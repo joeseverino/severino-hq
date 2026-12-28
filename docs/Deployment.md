@@ -1270,12 +1270,31 @@ It is the only way HQ writes a server's Caddy. A server's first load, in order:
    runs, less each site that is a line of `sites.caddy` now.
 2. Name the repository on a project with dependency updates on, which puts it
    in HQ's update plan, and let the GitHub App merge there (below).
-3. Install the receiver on the server (above), and name its folder in a file
-   only root may write:
+3. Install the receiver on the server (above) with `git`, and give it what it
+   checks a commit by, in files only root may write. It loads a commit only
+   when one of these keys signed it, so each is the git host's own key, which
+   signs what it merges, and never a person's:
+
+   | Commits signed with | The key's file | It holds | Also installed |
+   | --- | --- | --- | --- |
+   | OpenPGP, as GitHub signs | `/etc/severino-hq-edge.asc` | the armored public key, GitHub's being <https://github.com/web-flow.gpg> | `gnupg` |
+   | SSH, as Forgejo can | `/etc/severino-hq-edge.allowed_signers` | a line `* namespaces="git" ssh-ed25519 …` | `openssh-client` |
 
    ```sh
-   echo '{"repository":"example/apps","folder":"front-door/example-edge"}' | sudo install -o root -g root -m 0644 /dev/stdin /etc/severino-hq-edge.json
+   curl -fsS https://github.com/web-flow.gpg | sudo install -o root -g root -m 0644 /dev/stdin /etc/severino-hq-edge.asc
    ```
+
+   Then name the repository's https address and the server's folder in it:
+
+   ```sh
+   echo '{"repository":"https://github.com/example/apps","folder":"front-door/example-edge"}' | sudo install -o root -g root -m 0644 /dev/stdin /etc/severino-hq-edge.json
+   ```
+
+   The server fetches from that address alone and follows no redirect, so a
+   repository that moves is named again. It takes no commit that packs to over
+   64 MiB, and no Caddy file over 1 MiB. A repository whose certificate a private
+   authority signed needs that authority among those the server trusts
+   (`update-ca-certificates`).
 
 4. HQ has the server load its folder by itself. Where the server's `Caddyfile`
    differs from git's it waits, and the dashboard asks for it: press

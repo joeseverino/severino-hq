@@ -11,7 +11,6 @@ var siteName = regexp.MustCompile("^(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-
 var siteSnippet = regexp.MustCompile("^[a-z_]+$")
 var siteUpstream = regexp.MustCompile("^[1-9][0-9]{1,4}$")
 var siteNote = regexp.MustCompile("^[\\x20-\\x7a]*$")
-var repositoryShape = regexp.MustCompile("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 
 // tailnetRanges are what a tailnet numbers its machines from.
 var tailnetRanges = []netip.Prefix{netip.MustParsePrefix("100.64.0.0/10"), netip.MustParsePrefix("fd7a:115c:a1e0::/48")}

@@ -6,12 +6,15 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
+	"io/fs"
 	"maps"
 	"net"
 	"net/http"
+	"net/http/cgi"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -22,6 +25,7 @@ import (
 	"time"
 
 	"github.com/joeseverino/severino-hq/controller/host/hosttest"
+	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
 )
 
 const (
@@ -33,18 +37,25 @@ const (
 	photos     = "import app photos.example.com 2342\n"
 	notes      = "import app notes.example.com 8080\n"
 	private    = "import app wiki.example.home 8081\n"
-	nextCommit = "2222222222222222222222222222222222222222"
 )
+
+// sitesLogin is the token as git sends it.
+var sitesLogin = base64.StdEncoding.EncodeToString([]byte("x-access-token:" + sitesToken))
 
 // server is an edge whose Caddy serves the sites it was last reloaded with,
 // and whose repository is held here.
 type server struct {
 	*edge
-	// head, unverified, caddyfile and sites are what GitHub answers, and
-	// status its answer to a file.
-	head, unverified, caddyfile, sites string
-	status                             int
-	asked                              []string
+	// caddyfile and sites are what the repository's next commit holds, signed as
+	// signing has git sign, and head the last one.
+	head, caddyfile, sites string
+	signing                []string
+	repository             string
+	// home is root's own, trusts the authorities git trusts, moves whether the
+	// git host answers with a redirect, and asked each request it had.
+	home, trusts string
+	moves        bool
+	asked        []string
 	// down is each service that does not answer, by its port.
 	down []string
 	// breaks is how a caddy command fails, by its name, and mounted what the
@@ -64,10 +75,9 @@ type server struct {
 
 func newServer(t *testing.T) *server {
 	t.Helper()
-	s := &server{edge: newEdge(t), head: nextCommit, caddyfile: reviewed, sites: photos, status: http.StatusOK, breaks: map[string]string{}, loaded: func() {}}
+	s := &server{edge: newEdge(t), caddyfile: reviewed, sites: photos, breaks: map[string]string{}, loaded: func() {}}
 	s.write(CaddyfileName, reviewed)
 	s.write(SitesName, photos)
-	s.write("source.json", `{"repository":"example/apps","folder":"front-door/example-edge"}`)
 	s.running = [2]string{reviewed, photos}
 	s.host.Answer = s.program
 
@@ -85,33 +95,110 @@ func newServer(t *testing.T) *server {
 	t.Cleanup(caddy.Close)
 	s.Caddyfile, s.SitesFile = filepath.Join(s.dir, CaddyfileName), filepath.Join(s.dir, SitesName)
 	s.SourceFile = filepath.Join(s.dir, "source.json")
-	s.GitHub, s.Roots, s.SiteWait = s, x509.NewCertPool(), time.Second
+	s.Roots, s.SiteWait = x509.NewCertPool(), time.Second
 	s.Roots.AppendCertsFromPEM([]byte(served.chain))
 	_, s.Port, _ = net.SplitHostPort(caddy.Listener.Addr().String())
+	s.hosted()
 	return s
 }
 
-// RoundTrip is GitHub, in the shapes its REST description gives these reads.
-func (s *server) RoundTrip(request *http.Request) (*http.Response, error) {
-	s.asked = append(s.asked, request.URL.String())
-	if request.Header.Get("Authorization") != "Bearer "+sitesToken {
-		s.t.Errorf("asked %s without the token", request.URL)
+// hosted gives the server a repository on a git host of a private authority,
+// which signs with an SSH key, and a root whose own configuration ends any git
+// that reads it.
+func (s *server) hosted() {
+	folder := s.t.TempDir()
+	s.repository, s.home, s.Checkout = filepath.Join(folder, "example", "apps"), filepath.Join(folder, "root"), filepath.Join(folder, "checkout")
+	for _, dir := range []string{filepath.Join(s.repository, "front-door", "example-edge"), s.home} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			s.t.Fatal(err)
+		}
 	}
-	status, body := http.StatusOK, ""
-	const repository = "https://api.github.com/repos/example/apps"
-	switch strings.TrimPrefix(request.URL.String(), repository) {
-	case "/commits/HEAD?per_page=1":
-		body = fmt.Sprintf(`{"sha":%q,"commit":{"message":"m","verification":{"verified":%t,"reason":%q}},"files":[]}`,
-			s.head, s.unverified == "", s.unverified)
-	case "/contents/front-door/example-edge/Caddyfile?ref=" + s.head:
-		status, body = s.status, s.caddyfile
-	case "/contents/front-door/example-edge/sites.caddy?ref=" + s.head:
-		status, body = s.status, s.sites
-	default:
-		s.t.Errorf("asked %s", request.URL)
+	s.at(filepath.Join(s.home, ".gitconfig"), "[unread")
+	s.tool("git", "init", "--quiet")
+	s.tool("git", "config", "uploadpack.allowFilter", "true")
+	key := filepath.Join(folder, "key")
+	s.signing = s.sshKey(key)
+	s.SSHKeys, s.PGPKeys = filepath.Join(s.dir, "allowed_signers"), filepath.Join(s.dir, "keys.asc")
+	s.at(s.SSHKeys, "* "+s.read(key+".pub"))
+
+	backend := &cgi.Handler{
+		Path: filepath.Join(s.tool("git", "--exec-path"), "git-http-backend"), Env: []string{"GIT_PROJECT_ROOT=" + folder, "GIT_HTTP_EXPORT_ALL=1", "GIT_CONFIG_GLOBAL=" + os.DevNull},
 	}
-	return &http.Response{StatusCode: status, Header: http.Header{"Location": {"https://api.github.com/repositories/1"}},
-		Body: io.NopCloser(strings.NewReader(body)), Request: request}, nil
+	forge := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
+		s.asked = append(s.asked, request.URL.String())
+		if _, password, _ := request.BasicAuth(); password != sitesToken {
+			s.t.Errorf("asked %s without the token", request.URL)
+		}
+		if s.moves {
+			http.Redirect(w, request, "/moved"+request.URL.String(), http.StatusFound)
+			return
+		}
+		backend.ServeHTTP(w, request)
+	}))
+	s.t.Cleanup(forge.Close)
+	s.trusts = filepath.Join(folder, "authority.pem")
+	s.at(s.trusts, string(pemEncode(forge.Certificate().Raw)))
+	s.write("source.json", fmt.Sprintf(`{"repository":"%s/example/apps","folder":"front-door/example-edge"}`, forge.URL))
+}
+
+func (s *server) at(path, body string) {
+	s.t.Helper()
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		s.t.Fatal(err)
+	}
+}
+
+// tool is what a real program prints in the repository.
+func (s *server) tool(args ...string) string {
+	s.t.Helper()
+	command := hostcore.Process(context.Background(), []string{"PATH=" + os.Getenv("PATH"), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=" + os.DevNull}, args[0], args[1:]...)
+	command.Dir = s.repository
+	out, err := command.CombinedOutput()
+	if err != nil {
+		s.t.Fatalf("%v: %v: %s", args, err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// sshKey makes a key at path, and is how git signs with it.
+func (s *server) sshKey(path string) []string {
+	s.tool("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", path)
+	return []string{"-c", "gpg.format=ssh", "-c", "user.signingKey=" + path, "-c", "commit.gpgSign=true"}
+}
+
+// commits is the repository holding what it is to, in one commit more where it
+// does not yet.
+func (s *server) commits() {
+	folder := filepath.Join(s.repository, "front-door", "example-edge")
+	if s.head != "" && s.read(filepath.Join(folder, CaddyfileName)) == s.caddyfile && s.read(filepath.Join(folder, SitesName)) == s.sites {
+		return
+	}
+	s.at(filepath.Join(folder, CaddyfileName), s.caddyfile)
+	s.at(filepath.Join(folder, SitesName), s.sites)
+	s.tool("git", "add", "--all")
+	s.tool(slices.Concat([]string{"git", "-c", "user.name=Example", "-c", "user.email=person@example.com"}, s.signing, []string{"commit", "--quiet", "--message=m"})...)
+	s.head = s.tool("git", "rev-parse", "HEAD")
+}
+
+// fetches runs the receiver's own git and gpg, as root has them, and holds the
+// token to the one command that sends it.
+func (s *server) fetches(c hosttest.Call) error {
+	if strings.Contains(c.Line, " fetch ") {
+		s.commits()
+	} else if strings.Contains(strings.Join(c.Env, "\n"), sitesLogin) {
+		s.t.Errorf("%s is handed the token", c.Line)
+	}
+	program := hostcore.Process(c.Ctx, append([]string{"PATH=" + os.Getenv("PATH"), "HOME=" + s.home, "GIT_SSL_CAINFO=" + s.trusts}, c.Env...), c.Args[0], c.Args[1:]...)
+	program.Dir = c.Dir
+	out, err := program.Output()
+	_, _ = c.Stdout.Write(out)
+	_ = filepath.WalkDir(s.Checkout, func(path string, entry fs.DirEntry, _ error) error {
+		if entry != nil && entry.Type().IsRegular() && strings.Contains(s.read(path), sitesLogin) {
+			s.t.Errorf("%s holds the token", path)
+		}
+		return nil
+	})
+	return err
 }
 
 // serve is Caddy answering a name: a service's own answer carries Via, and
@@ -162,6 +249,8 @@ func (s *server) adapted(at string, files [2]string) string {
 
 func (s *server) program(c hosttest.Call) error {
 	switch {
+	case c.Is("sh -c "):
+		return s.fetches(c)
 	case c.Is("docker exec -i caddy tar -x -C /tmp"):
 		s.candidate = c.Given()
 		return nil
@@ -219,8 +308,11 @@ func (s *server) apply(ctx context.Context, stdin string) (int, SitesAnswer, str
 	s.t.Helper()
 	var stdout, stderr bytes.Buffer
 	code := s.Run(ctx, []string{OperationSitesApply}, strings.NewReader(stdin), &stdout, &stderr)
-	if everything := stdout.String() + stderr.String() + strings.Join(s.host.Lines(), "\n"); strings.Contains(everything, "QZXJ") {
+	if everything := stdout.String() + stderr.String() + strings.Join(s.host.Lines(), "\n"); strings.Contains(everything, "QZXJ") || strings.Contains(everything, sitesLogin) {
 		s.t.Errorf("the token shows in %s", everything)
+	}
+	if _, err := os.Stat(s.Checkout); err == nil {
+		s.t.Error("what was fetched is still there")
 	}
 	var answer SitesAnswer
 	if code == 0 {
@@ -254,7 +346,7 @@ func TestAServerStandsAtTheCommitOrWhereItStood(t *testing.T) {
 		"a new site":            {func(s *server) { s.sites = photos + notes }, "", SitesApplied, "", both},
 		"an approved Caddyfile": {func(s *server) { s.caddyfile, s.sites = newer, photos+notes }, blob([]byte(newer)), SitesApplied, "", both},
 		"another one approved":  {func(s *server) { s.caddyfile = newer }, blob([]byte(moved)), SitesWait, "", nil},
-		"an unsigned commit":    {func(s *server) { s.unverified, s.sites = "unsigned", notes }, "", SitesRefused, "unsigned", nil},
+		"no site left":          {func(s *server) { s.sites = "" }, "", SitesApplied, "", []SiteAnswer{{health, true, false}}},
 		"a name twice":          {func(s *server) { s.sites = photos + notes + photos }, "", SitesRefused, "line 3 of sites.caddy names photos.example.com", nil},
 		"what Caddy refuses": {func(s *server) {
 			s.sites, s.breaks["adapt"] = notes, "unrecognized directive: hunter2, at Caddyfile:75 import chain ['/etc/caddy/sites.caddy:1 (import app)']"
@@ -313,7 +405,7 @@ func TestAServerStandsAtTheCommitOrWhereItStood(t *testing.T) {
 				if answer.Fault != nil {
 					why = answer.Fault.Said
 				}
-				if code != 0 || answer.Commit != nextCommit || answer.Version != Version || c.outcome == SitesWait && answer.Judged != named(s.caddyfile, s.sites) ||
+				if code != 0 || answer.Commit != s.head || answer.Version != Version || c.outcome == SitesWait && answer.Judged != named(s.caddyfile, s.sites) ||
 					(answer.ServedAt == "") != (c.outcome != SitesApplied) || answer.Outcome != c.outcome || !slices.Equal(answer.Sites, c.sites) ||
 					!strings.Contains(why, c.reason) || (why == "") != (c.outcome != SitesRefused) || strings.Contains(why, "hunter2") {
 					t.Fatalf("exit %d, answered %+v (%s): %s", code, answer, why, said)
@@ -459,7 +551,7 @@ func TestFilesPutBackAreHeldOnceCaddyRunsThem(t *testing.T) {
 }
 
 // Without its own word on where the files are, a request it can read and
-// GitHub's answer, a run says so and touches nothing.
+// the git host's commit, a run says so and touches nothing.
 func TestARunThatReachesNoRulingTouchesNothing(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {
@@ -470,7 +562,20 @@ func TestARunThatReachesNoRulingTouchesNothing(t *testing.T) {
 	}{
 		"a source others may write": {func(s *server) { _ = os.Chmod(s.SourceFile, 0o666) }, sitesRequest("", ""), "names no repository", false},
 		"a request that names one":  {nil, `{"token":"` + sitesToken + `","repository":"example/other"}`, "Refusing", false},
-		"a file that moved":         {func(s *server) { s.status = http.StatusFound }, sitesRequest("", ""), "GitHub answered 302", true},
+		"a source of a name alone": {func(s *server) {
+			s.write("source.json", `{"repository":"example/apps","folder":"front-door/example-edge"}`)
+		}, sitesRequest("", ""), "https address", false},
+		"a source with a login": {func(s *server) {
+			s.write("source.json", strings.Replace(s.read(s.SourceFile), "https://", "https://person@", 1))
+		}, sitesRequest("", ""), "https address", false},
+		"a repository that moved":  {func(s *server) { s.moves = true }, sitesRequest("", ""), "302", true},
+		"an authority not trusted": {func(s *server) { s.at(s.trusts, issue(s.t, "other.example.test", time.Now().Add(time.Hour)).chain) }, sitesRequest("", ""), "certificate", false},
+		"no such folder": {func(s *server) {
+			s.write("source.json", strings.Replace(s.read(s.SourceFile), "example-edge", "another", 1))
+		}, sitesRequest("", ""), "front-door/another/", true},
+		"a file too large":            {func(s *server) { s.sites = strings.Repeat("#\n", MaxBody) }, sitesRequest("", ""), "could not read", true},
+		"no key file":                 {func(s *server) { _ = os.Remove(s.SSHKeys) }, sitesRequest("", ""), "Put the git host's public key in ", true},
+		"a key file others may write": {func(s *server) { _ = os.Chmod(s.SSHKeys, 0o666) }, sitesRequest("", ""), "Put the git host's public key in ", true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -485,8 +590,70 @@ func TestARunThatReachesNoRulingTouchesNothing(t *testing.T) {
 				said = answer.Fault.Said
 			}
 			if (code == 0) != (answer.Outcome == SitesFailed) || !strings.Contains(said, c.says) || !maps.Equal(s.stands(), want) ||
-				slices.ContainsFunc(s.host.Lines(), func(line string) bool { return line != asksState }) || (len(s.asked) != 0) != c.asks {
+				slices.ContainsFunc(s.host.Lines(), func(line string) bool { return line != asksState && !strings.HasPrefix(line, "sh -c ") }) || (len(s.asked) != 0) != c.asks {
 				t.Errorf("exit %d, asked %v and ran %v: %s", code, s.asked, s.host.Lines(), said)
+			}
+		})
+	}
+}
+
+// A commit is loaded for a key root put on the server, of either kind, and for
+// no other person's.
+func TestOnlyAnAcceptedKeysCommitIsLoaded(t *testing.T) {
+	t.Parallel()
+	// Short, since gpg's agent listens on a socket in it.
+	keys, err := os.MkdirTemp("/tmp", "hq")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(keys) })
+	made := newServer(t)
+	gpg := func(args ...string) string {
+		return made.tool(append([]string{"gpg", "--homedir", keys, "--batch"}, args...)...)
+	}
+	t.Cleanup(func() { made.tool("gpgconf", "--homedir", keys, "--kill", "all") })
+	// git runs one program to sign, which finds the keys here.
+	signer := filepath.Join(keys, "signer")
+	if err := os.WriteFile(signer, []byte("#!/bin/sh\nexec gpg --homedir "+keys+" \"$@\"\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	pgp := map[string][]string{}
+	for _, name := range []string{"host", "person"} {
+		gpg("--quiet", "--passphrase", "", "--quick-generate-key", name+"@example.com", "ed25519", "sign", "never")
+		pgp[name] = []string{"-c", "gpg.program=" + signer, "-c", "user.signingKey=" + name + "@example.com", "-c", "commit.gpgSign=true"}
+	}
+	accepted := gpg("--armor", "--export", "host@example.com")
+
+	for name, c := range map[string]struct {
+		signs   func(*server) []string
+		outcome string
+		says    string
+	}{
+		"the host's SSH key":       {nil, SitesApplied, ""},
+		"the host's OpenPGP key":   {func(*server) []string { return pgp["host"] }, SitesApplied, ""},
+		"a person's SSH key":       {func(s *server) []string { return s.sshKey(filepath.Join(s.home, "person")) }, SitesRefused, "no key in "},
+		"a person's OpenPGP key":   {func(*server) []string { return pgp["person"] }, SitesRefused, "no key in "},
+		"none":                     {func(*server) []string { return nil }, SitesRefused, "has no SSH or OpenPGP signature"},
+		"one of a kind not set up": {func(s *server) []string { _ = os.Remove(s.PGPKeys); return pgp["host"] }, SitesFailed, "Put the git host's public key in "},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := newServer(t)
+			s.at(s.PGPKeys, accepted)
+			s.sites = photos + notes
+			if c.signs != nil {
+				s.signing = c.signs(s)
+			}
+			want, why := s.stands(), ""
+			if c.outcome == SitesApplied {
+				want[SitesName] = s.sites
+			}
+			code, answer, said := s.apply(t.Context(), sitesRequest("", ""))
+			if answer.Fault != nil {
+				why = answer.Fault.Said
+			}
+			if code != 0 || answer.Commit != s.head || answer.Outcome != c.outcome || !strings.Contains(why, c.says) || (why == "") != (c.says == "") || !maps.Equal(s.stands(), want) {
+				t.Errorf("exit %d, answered %+v (%s): %s", code, answer, why, said)
 			}
 		})
 	}

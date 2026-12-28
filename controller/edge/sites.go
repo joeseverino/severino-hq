@@ -7,6 +7,7 @@ import (
 	"crypto/sha1" //nolint:gosec // G505: git names an object by its SHA-1
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	jsonv2 "encoding/json/v2"
@@ -26,7 +27,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/joeseverino/severino-hq/controller/internal/bounded"
 	"github.com/joeseverino/severino-hq/controller/internal/clock"
 	"github.com/joeseverino/severino-hq/controller/internal/ownfile"
 	"github.com/joeseverino/severino-hq/controller/internal/secret"
@@ -41,23 +41,14 @@ const (
 
 // What bounds an operation that writes, well inside the three minutes the
 // controller gives a command: the whole run, the wait for another one, and one
-// request to GitHub or to a site, which outlasts the few seconds a Caddyfile may have a
+// request to a site, which outlasts the few seconds a Caddyfile may have a
 // request wait for an app that is restarting. Putting files back has a time of
 // its own (backLimit).
 const (
-	runLimit    = 90 * time.Second
-	lockWait    = 30 * time.Second
-	githubLimit = 15 * time.Second
-	siteTry     = 8 * time.Second
-	sitePause   = 250 * time.Millisecond
-)
-
-const (
-	githubAPI        = "https://api.github.com"
-	githubAPIVersion = "2022-11-28"
-	// maxAnswer bounds one answer of GitHub's, which tells a commit with one
-	// file's patch.
-	maxAnswer = 4 << 20
+	runLimit  = 90 * time.Second
+	lockWait  = 30 * time.Second
+	siteTry   = 8 * time.Second
+	sitePause = 250 * time.Millisecond
 )
 
 // SitesRequest is what sites:apply reads on standard input.
@@ -81,8 +72,8 @@ const (
 	SitesWait = "waits_for_approval"
 	// SitesRefused is that the server stands as it did before.
 	SitesRefused = "refused"
-	// SitesFailed is a run that reached no ruling: the machine, GitHub or
-	// docker stopped it.
+	// SitesFailed is a run that reached no ruling: the machine, git or docker
+	// stopped it.
 	SitesFailed = "failed"
 )
 
@@ -257,17 +248,19 @@ func checkFolder(folder string) error {
 	return nil
 }
 
-// source is where this machine's Caddy files are kept, as its administrator
-// wrote it down.
+// source is the address and folder this machine's Caddy files are kept at, as
+// its administrator wrote them down.
 type source struct {
 	Repository string `json:"repository"`
 	Folder     string `json:"folder"`
 }
 
 var (
-	folderShape = regexp.MustCompile(`^[a-z0-9-]+(/[a-z0-9-]+)*$`)
-	objectShape = regexp.MustCompile(`^[0-9a-f]{40}$`)
-	tokenShape  = regexp.MustCompile(`^[\x21-\x7e]{1,512}$`)
+	addressShape  = regexp.MustCompile(`^https://[A-Za-z0-9.-]+(:\d+)?(/[A-Za-z0-9_.-]+)+$`)
+	folderShape   = regexp.MustCompile(`^[a-z0-9-]+(/[a-z0-9-]+)*$`)
+	objectShape   = regexp.MustCompile(`^[0-9a-f]{40}$`)
+	signatureKind = regexp.MustCompile(`^(?:.+\n)*?gpgsig -{5}BEGIN (SSH|PGP) SIGNATURE-{5}\n`)
+	tokenShape    = regexp.MustCompile(`^[\x21-\x7e]{1,512}$`)
 )
 
 func (r Receiver) source() (source, error) {
@@ -277,68 +270,79 @@ func (r Receiver) source() (source, error) {
 		return from, refuse("This machine names no repository for its Caddy files (%s): %v.", r.SourceFile, err)
 	}
 	if jsonv2.Unmarshal(data, &from, jsonv2.RejectUnknownMembers(true)) != nil ||
-		!repositoryShape.MatchString(from.Repository) || !folderShape.MatchString(from.Folder) {
-		return from, refuse("%s does not name one repository and one folder.", r.SourceFile)
+		!addressShape.MatchString(from.Repository) || !folderShape.MatchString(from.Folder) {
+		return from, refuse("%s does not name the https address of one repository and one folder.", r.SourceFile)
 	}
 	return from, nil
 }
 
-// github is GitHub's answer to one read.
-func (r Receiver) github(ctx context.Context, token secret.Value, path, accept string) ([]byte, error) {
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, githubAPI+path, http.NoBody)
-	if err != nil {
-		return nil, err
+// tool is what a program prints, run in Checkout, its home, repository and
+// keyring: no configuration, hook, credential or key of root's or the machine's
+// takes part. It reaches no host unless env allows a protocol, writes no file
+// over 64 MiB, in the 512 bytes ulimit counts, and fails with its last line.
+func (r Receiver) tool(ctx context.Context, env []string, args ...string) ([]byte, error) {
+	command := r.Command(ctx, "sh", append([]string{"-c", `ulimit -f 131072 && exec "$@"`, "sh"}, args...)...)
+	command.Dir, command.Env = r.Checkout, append(append(command.Env, "HOME="+r.Checkout, "GIT_DIR="+r.Checkout, "GNUPGHOME="+r.Checkout,
+		"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_TERMINAL_PROMPT=0", "GIT_ALLOW_PROTOCOL="), env...)
+	out, err := command.Output()
+	if exited, ok := errors.AsType[*exec.ExitError](err); ok {
+		err = errors.New(string(lastLine(exited.Stderr)))
 	}
-	request.Header.Set("Authorization", "Bearer "+token.Reveal())
-	request.Header.Set("Accept", accept)
-	request.Header.Set("X-GitHub-Api-Version", githubAPIVersion)
-	request.Header.Set("User-Agent", "severino-hq-edge")
-	client := http.Client{Transport: r.GitHub, Timeout: githubLimit, CheckRedirect: notFollowed}
-	answer, err := client.Do(request)
-	if err != nil {
-		return nil, fmt.Errorf("GitHub did not answer: %w", err)
-	}
-	defer answer.Body.Close()
-	if answer.StatusCode != http.StatusOK {
-		return nil, refuse("GitHub answered %d for %s.", answer.StatusCode, path)
-	}
-	return bounded.Read(answer.Body, maxAnswer, refuse("GitHub's answer for %s is larger than %d bytes.", path, maxAnswer))
+	return append([]byte{}, out...), cmp.Or(ctx.Err(), err)
 }
 
-// notFollowed leaves a redirect as the answer: from GitHub it names another
-// repository, and from a site it is the site answering.
+func lastLine(said []byte) []byte {
+	said = bytes.TrimSpace(said)
+	return said[bytes.LastIndexByte(said, '\n')+1:]
+}
+
+// fetch brings the commit the repository's default branch holds into Checkout,
+// and is its name. A git host takes the token as any account's password, and
+// leaves out a file over 1 MiB.
+func (r Receiver) fetch(ctx context.Context, token secret.Value, address string) (string, error) {
+	err := errors.Join(os.RemoveAll(r.Checkout), os.Mkdir(r.Checkout, 0o700))
+	if _, unmade := r.tool(ctx, nil, "git", "init", "--quiet", "--bare", "--template="); err != nil || unmade != nil {
+		return "", errors.Join(err, unmade)
+	}
+	login := base64.StdEncoding.EncodeToString([]byte("x-access-token:" + token.Reveal()))
+	if _, err := r.tool(ctx, []string{"GIT_ALLOW_PROTOCOL=https", "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=http.extraHeader", "GIT_CONFIG_VALUE_0=Authorization: Basic " + login},
+		"git", "-c", "http.followRedirects=false", "-c", "fetch.unpackLimit=1", "fetch", "--quiet", "--depth=1", "--filter=blob:limit=1m", "--no-tags", address, "HEAD"); err != nil {
+		return "", fmt.Errorf("git could not fetch %s: %w", address, err)
+	}
+	commit, err := r.tool(ctx, nil, "git", "rev-parse", "FETCH_HEAD")
+	return string(bytes.TrimSpace(commit)), err
+}
+
+// verify refuses a commit that no key this machine accepts has signed.
+func (r Receiver) verify(ctx context.Context, commit string) error {
+	text, err := r.tool(ctx, nil, "git", "cat-file", "commit", commit)
+	kind := signatureKind.FindSubmatch(text)
+	if kind == nil {
+		return cmp.Or(err, refusal("the commit has no SSH or OpenPGP signature. Merge the change on the git host, set to sign what it merges"))
+	}
+	keys := map[string]string{"SSH": r.SSHKeys, "PGP": r.PGPKeys}[string(kind[1])]
+	_, err = ownfile.Read(keys, r.UID, 0o022, MaxBody)
+	if err == nil && keys == r.PGPKeys {
+		_, err = r.tool(ctx, nil, "gpg", "--batch", "--quiet", "--output", "pubring.gpg", "--dearmor", keys)
+	}
+	if err != nil {
+		return refuse("This machine has no key to check the commit's %s signature by: %v. Put the git host's public key in %s, which only root may write.", kind[1], err, keys)
+	}
+	if _, err = r.tool(ctx, nil, "git", "-c", "gpg.ssh.allowedSignersFile="+r.SSHKeys, "verify-commit", commit); err == nil {
+		return nil
+	}
+	return cmp.Or(ctx.Err(), refusal("no key in %s signed the commit. Merge the change on the git host, or add the key it signs with there", keys))
+}
+
+// notFollowed leaves a redirect as the answer: it is the site answering.
 func notFollowed(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-
-// githubCommit is the part of a commit (GitHub's "Get a commit") that is read.
-type githubCommit struct {
-	SHA    string `json:"sha"`
-	Commit struct {
-		Verification struct {
-			Verified bool   `json:"verified"`
-			Reason   string `json:"reason"`
-		} `json:"verification"`
-	} `json:"commit"`
-}
-
-// head is the commit the repository's default branch holds now.
-func (r Receiver) head(ctx context.Context, token secret.Value, repository string) (githubCommit, error) {
-	var tip githubCommit
-	data, err := r.github(ctx, token, repository+"/commits/HEAD?per_page=1", "application/vnd.github+json")
-	if err != nil {
-		return tip, err
-	}
-	if json.Unmarshal(data, &tip) != nil || !objectShape.MatchString(tip.SHA) {
-		return tip, refuse("GitHub named no commit.")
-	}
-	return tip, nil
-}
 
 // blob is the name git gives content, "" for no file.
 func blob(content []byte) string {
 	if content == nil {
 		return ""
 	}
-	sum := sha1.Sum(append(fmt.Appendf(nil, "blob %d\x00", len(content)), content...)) //nolint:gosec // G401: the same name, and GitHub takes no object made to collide
+	sum := sha1.Sum(append(fmt.Appendf(nil, "blob %d\x00", len(content)), content...)) //nolint:gosec // G401: the same name, and git takes no object made to collide
 	return hex.EncodeToString(sum[:])
 }
 
@@ -424,7 +428,7 @@ func (r Receiver) toHead(ctx context.Context, asked SitesRequest, answer *SitesA
 	}
 	ctx, stop := context.WithTimeout(ctx, runLimit)
 	defer stop()
-	// Taken before GitHub is asked, so a run that read an older commit never
+	// Taken before git is asked, so a run that read an older commit never
 	// installs it over a newer one.
 	release, err := r.alone(ctx)
 	if err != nil {
@@ -444,20 +448,17 @@ func (r Receiver) toHead(ctx context.Context, asked SitesRequest, answer *SitesA
 	}
 	answer.Stood = stood.blobs()
 
-	repository := "/repos/" + from.Repository
-	tip, err := r.head(ctx, asked.Token, repository)
-	if err != nil {
+	defer os.RemoveAll(r.Checkout)
+	if answer.Commit, err = r.fetch(ctx, asked.Token, from.Repository); err != nil {
 		return err
 	}
-	answer.Commit = tip.SHA
-	if verification := tip.Commit.Verification; !verification.Verified {
-		return refusal("GitHub does not verify the commit's signature (%s)", verification.Reason)
+	if err := r.verify(ctx, answer.Commit); err != nil {
+		return err
 	}
 	var next pair
 	for name, file := range map[string]*[]byte{CaddyfileName: &next.Caddyfile, SitesName: &next.Sites} {
-		path := repository + "/contents/" + from.Folder + "/" + name + "?ref=" + tip.SHA
-		if *file, err = r.github(ctx, asked.Token, path, "application/vnd.github.raw+json"); err != nil {
-			return err
+		if *file, err = r.tool(ctx, nil, "git", "cat-file", "blob", answer.Commit+":"+from.Folder+"/"+name); err != nil {
+			return fmt.Errorf("git could not read %s/%s: %w", from.Folder, name, err)
 		}
 	}
 	answer.Judged = next.blobs()
@@ -597,8 +598,7 @@ func (r Receiver) caddy(ctx context.Context, args ...string) ([]byte, error) {
 	if _, exited := errors.AsType[*exec.ExitError](err); !exited || ctx.Err() != nil {
 		return out, cmp.Or(ctx.Err(), err)
 	}
-	last := bytes.TrimSpace(said.Bytes())
-	last = last[bytes.LastIndexByte(last, '\n')+1:]
+	last := lastLine(said.Bytes())
 	var record struct {
 		Message string `json:"msg"`
 	}
