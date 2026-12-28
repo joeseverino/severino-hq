@@ -18260,7 +18260,7 @@
         "description": "Its health as last read, and the condition behind it.",
         "properties": {
           "label": {
-            "description": "Its health in the words a page shows, such as `Working`.",
+            "description": "Its health in the words a page shows, such as `Matches live`.",
             "type": "string"
           },
           "message": {
@@ -25462,7 +25462,7 @@
             "type": "boolean"
           },
           "parked": {
-            "description": "Whether the name points at an address where nothing answers: a documentation one, or 0.0.0.0.",
+            "description": "Whether the name points at an address where nothing answers (``answers_nothing``).",
             "readOnly": true,
             "type": "boolean"
           },
@@ -34980,7 +34980,7 @@
             "type": "string"
           },
           "status_label": {
-            "description": "The service's health in the words its row shows, such as `Working`.",
+            "description": "The service's health in the words its row shows, such as `Running`.",
             "type": "string"
           }
         },
@@ -35548,7 +35548,7 @@
             "description": "When it came to stand so, an ISO 8601 date-time; null when unsaid."
           },
           "state": {
-            "description": "Its state in one word: `off`, `drifted`, `under_way`, `degraded`, `pending`, `unseen`, `stale`, `working`, `recorded`, `unread` or `stopped`.",
+            "description": "Its state in one word: `off`, `drifted`, `under_way`, `degraded`, `pending`, `unseen`, `stale`, `working`, `recorded`, `unread`, `away` or `stopped`.",
             "type": "string"
           },
           "tone": {

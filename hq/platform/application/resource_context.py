@@ -209,7 +209,13 @@ def record_status(resource, *, health: HealthPart | None = None) -> RecordStatus
             None,
             read_at,
         )
-    if state in (ResourceState.UNSEEN, ResourceState.UNREAD, ResourceState.STALE, ResourceState.STOPPED):
+    if state in (
+        ResourceState.UNSEEN,
+        ResourceState.UNREAD,
+        ResourceState.STALE,
+        ResourceState.STOPPED,
+        ResourceState.AWAY,
+    ):
         return RecordStatus(RecordState(state), health["label"], health["message"], None, read_at)
     if state is ResourceState.HEALTHY:
         return RecordStatus(RecordState.WORKING, health["label"], "", None, read_at)

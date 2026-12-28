@@ -57,7 +57,7 @@ lazy from .freshness import NOT_READ, OUT_OF_DATE, behind, last_read, never_read
 lazy from .instances import record_way
 lazy from .inventory import hold_apart, observe_last_read
 lazy from .locate import names_at
-lazy from .machines import running_on
+lazy from .machines import Machine, MachineState, machine_index, running_on
 lazy from .page_reads import here
 lazy from .record_needs import EDITED_HERE, declaring, writable
 lazy from .resource_capabilities import kind_converges
@@ -296,6 +296,8 @@ class ResourceState(Toned):
     UNSEEN = "unseen", Tone.NEUTRAL
     # Its connection has not answered since it was last found.
     UNREAD = "unread", Tone.NEUTRAL
+    # A machine that is not online: its own page says how bad that is.
+    AWAY = "away", Tone.NEUTRAL
     # A container that is not running: a name that leads to it makes that a fault, said there.
     STOPPED = "stopped", Tone.NEUTRAL
     # Found as declared, on a reading older than its kind's cadence allows.
@@ -324,6 +326,7 @@ class RecordState(Toned):
     WORKING = "working", Tone.GOOD
     RECORDED = "recorded", Tone.NEUTRAL
     UNREAD = ResourceState.UNREAD
+    AWAY = ResourceState.AWAY
     STOPPED = ResourceState.STOPPED
 
 
@@ -364,14 +367,23 @@ def resource_health(resource: ManagedResource) -> HealthPart:
         return _health(ResourceState.UNSEEN, "Not found lately")
     if read_at is not None and not read_now(resource.kind, resource.connection_ref):
         return _health(ResourceState.UNREAD, NOT_READ, message=ended(last_read(read_at)))
-    working = "Working"
+    # Nothing applies the kind or reads it back, so nothing was compared.
+    unchecked = kind_converges(resource.kind) is None and unswept(resource.kind)
+    working = "Matches live"
+    if (machine := _machine(resource)) is not None:
+        # A machine's record stands as the machine does.
+        working = capfirst(machine.state)
+        if machine.state is not MachineState.ONLINE:
+            return _health(ResourceState.AWAY, working)
+        if unchecked:
+            return _health(ResourceState.HEALTHY, working)
     if (container := _container(resource)) is not None:
         # A container stands as Docker says it does.
         working = capfirst(container.state.label)
         if not container.state.running:
             state = ResourceState.UNREAD if container.was is not None else ResourceState.STOPPED
             return _health(state, working, message=container.status)
-    if (ready := active.get(READY)) is not None:
+    if (ready := active.get(READY)) is not None and not unchecked:
         if read_at is None or record_age(resource).stale:
             return _health(ResourceState.STALE, OUT_OF_DATE, ready.get("reason", ""))
         return _health(ResourceState.HEALTHY, working, ready.get("reason", ""), ready.get("message", ""))
@@ -382,6 +394,16 @@ def resource_health(resource: ManagedResource) -> HealthPart:
     # The finding that says HQ could not check it keys on this head.
     absent = never_read(resource.kind)
     return _health(ResourceState.UNKNOWN, absent.head, message=ended(capfirst(absent.detail)))
+
+
+def _machine(resource: ManagedResource) -> Machine | None:
+    """The machine a record stands for, None for any other record."""
+
+    provider = PROVIDERS.get(resource.kind)
+    if provider is None or provider.stands_for is None:
+        return None
+    kind, name = provider.stands_for(resource.key, resource.spec)
+    return machine_index().of(name) if kind == MACHINE_KIND else None
 
 
 def _container(resource: ManagedResource) -> Running | None:

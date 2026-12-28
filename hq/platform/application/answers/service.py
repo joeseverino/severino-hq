@@ -24,7 +24,7 @@ class ServiceRow(TypedDict):
             "the last when nothing reads its health."
         ),
     ]
-    status_label: Annotated[str, Describe("The service's health in the words its row shows, such as `Working`.")]
+    status_label: Annotated[str, Describe("The service's health in the words its row shows, such as `Running`.")]
     origin: Annotated[dict[str, Any], Written(Origin)] | None
     project: Annotated[str | None, Describe("The name of the project published at this name; null for none.")]
     faults: Annotated[list[str], Describe("What is not set up right, each a sentence; empty when nothing is.")]
