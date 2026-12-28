@@ -2379,7 +2379,10 @@ A server's publish (`caddy.route:publish`) is in the same queue
 (`models.TAKES_ITS_TURN`), since a release of the server's apps locks the
 receiver out. It and a run wait for each other only where both change the
 machine: a preview, or a playbook that only reads, holds up no publish and
-waits for none.
+waits for none. Publishes of one server go one after another, so an approval
+pressed while HQ has the server load its folder again by itself runs once that
+load ends. Until that load says something of the Caddyfile, the approval before
+it still waits and is still offered.
 
 A queued run waits its turn (`automation_verdict.waits_its_turn`): while a
 claimed run, or one queued before it, shares its playbook or one of its

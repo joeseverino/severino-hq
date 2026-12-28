@@ -326,7 +326,8 @@ def enqueue(
         # Work asked with another input is another ask, never answered with this one's.
         if waiting is not None and _carried(waiting.input) != _carried(fields["input"]):
             waiting = None
-        if waiting is None:
+        # A publish waits its turn behind the one before it, which may be HQ's own load of the server.
+        if waiting is None and action not in TAKES_ITS_TURN:
             _supersede(resource.operations.filter(action=action), SUPERSEDED)
     if waiting is not None:
         return waiting, False

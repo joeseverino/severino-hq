@@ -20,6 +20,7 @@ lazy from django.conf import settings
 from hq.domains.control_plane.connection_kinds import CONNECTION_CREDENTIALS
 from hq.domains.control_plane.models import (
     OPERATION_LAPSE,
+    UNENDED,
     Applied,
     ManagedResource,
     OperationHost,
@@ -930,11 +931,13 @@ def _next_round(operation: OperationRequest, report: ControllerReport) -> dict[s
 def release_anchor(operation: OperationRequest) -> None:
     """Delete the record ``operation`` was done to, now that it ended, where
     its kind declares the record only so the operation had a target
-    (``ends_with``). The operation stays, filed in its workflow, with its
-    record unset."""
+    (``ends_with``) and no other waits to act on it. The operation stays,
+    filed in its workflow, with its record unset."""
 
     resource = operation.resource
-    if resource is not None and operation.action == PROVIDERS[resource.kind].ends_with:
+    if resource is None or operation.action != PROVIDERS[resource.kind].ends_with:
+        return
+    if not resource.operations.filter(state__in=UNENDED).exists():
         resource.delete()
 
 

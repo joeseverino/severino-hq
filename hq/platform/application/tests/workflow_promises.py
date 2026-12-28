@@ -395,8 +395,11 @@ class Promises:
 
     def _a_site_is_never_left_locked(self) -> None:
         """A site is free to change once its last work ended, unless its page takes that back, or HQ
-        has yet to start what follows; and one said never to have been applied never was."""
+        has yet to start what follows; and one said never to have been applied never was. Work that
+        waits its turn on its server is work the controller can take."""
 
+        queued = OperationRequest.objects.filter(action="publish", state=OperationRequest.State.QUEUED)
+        assert not queued.filter(resource=None).exists(), "a server's work waits with nothing to act on"
         spec = named_spec("site")
         for row in filter(attrgetter("runs"), every_row().filter(workflow=spec.name, key=SITE)):
             undone = [step for step in way(spec, row, self.test.person).steps if step.standing.note == "Never applied"]

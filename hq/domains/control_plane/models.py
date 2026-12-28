@@ -636,8 +636,9 @@ class OperationRequest(TimestampedModel):
         constraints = [
             models.UniqueConstraint(
                 fields=("resource", "action"),
-                # Runs of one playbook wait side by side, each for its turn (``automation_verdict.waits_its_turn``).
-                condition=models.Q(state="claimed") | (models.Q(state="queued") & ~models.Q(action="run")),
+                # What ``TAKES_ITS_TURN`` waits side by side, each for its turn (``automation_verdict.waits_its_turn``).
+                condition=models.Q(state="claimed")
+                | (models.Q(state="queued") & ~models.Q(action__in=("run", "publish"))),
                 name="one_active_operation_per_resource_action",
             ),
             one_of("state", OperationState, "operation_state_is_declared"),

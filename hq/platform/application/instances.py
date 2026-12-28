@@ -247,8 +247,9 @@ def _at_work(found: Stands, finding: Finding, listed: Instance, *, own: bool) ->
     awaited = unread(finding) if not own else None
     if (lines := listed.spec.lines(listed.sequence)) is None:
         return found
-    # Work that waits or runs past its step's stall still moves it.
-    waits = next((work_standing(each) for each in under_way(listed.row)), None) if own else None
+    # Work that waits or runs past its step's stall still moves it, but one that waits on a person's press.
+    moved = under_way(listed.row) if own and listed.sequence.yours is None else ()
+    waits = next(map(work_standing, moved), None)
     moving = lines.under_way or waits or awaited
     found = replace(found, under_way=found.under_way or moving, lead=listed.spec.opens(listed.row) if moving else None)
     if not listed.row.runs:

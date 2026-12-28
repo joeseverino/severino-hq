@@ -109,7 +109,8 @@ class Publishing(Landed):
         load is of whatever git held as it was asked, so the one before tells nothing of it."""
 
         asked = [run for run in self.filed.runs if run.action == OperationRequest.Action.PUBLISH and run != self.undo]
-        return tuple(run for run in asked if self.loads or not never_started(run)) or tuple(asked)
+        asks = tuple(run for run in asked if self.loads or not never_started(run)) or tuple(asked)
+        return asks[1:] if _tells_nothing_yet(*asks[:2]) else asks
 
     @property
     def work(self) -> OperationRequest | None:
@@ -162,6 +163,16 @@ class Publishing(Landed):
         return (
             _ANSWERED if self.status.answered else next((at for at in self.through if not self.reached(at)), _APPLIED)
         )
+
+
+def _tells_nothing_yet(newest: OperationRequest | None = None, before: OperationRequest | None = None) -> bool:
+    """Whether ``newest`` leaves the server's wait as ``before`` left it: HQ asked for the same again
+    without the approval that waits for, and it has yet to load it, wait or be refused."""
+
+    if newest is None or newest.completed_at is not None or not (waits := status_of(before).waits_for):
+        return False
+    said = status_of(newest)
+    return (newest.input or {}).get("approved") != waits and not (said.applied or said.waits_for or said.refused)
 
 
 def _reads(at: str, tells: Callable[[Publishing, Any], Read]) -> Callable[[Publishing], Read | None]:
@@ -410,6 +421,7 @@ SITE = SequenceSpec(
         "unwritten": Example("site-unwritten", "monitor.example.org", row="yours"),
         "untrusted": Example("site-untrusted", _MONITOR, row="yours"),
         "load-waits": Example("site-load-waits", _EDGE, CADDYFILE, IDLE, CADDYFILE, row="approve"),
+        "load-again": Example("site-load-again", _EDGE, CADDYFILE, IDLE, CADDYFILE, row="approve"),
         "load-refused": Example("site-load-refused", _EDGE, SERVED, FAILED, row="yours"),
     },
 )

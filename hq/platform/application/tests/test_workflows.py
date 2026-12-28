@@ -229,9 +229,11 @@ if HYPOTHESIS:
             self._post(data.draw(sampled_from(sorted(self._presses())), label="press"))
 
         def person_presses_the_first(self, of=""):
-            """The first press offered, or the first that names an instance ``of`` a workflow."""
+            """The first press offered, or the first that names an instance ``of`` a workflow, which starts its work."""
 
-            self._post(min(url for url in self._presses() if instance_named(url).startswith(of)))
+            url, before = min(url for url in self._presses() if instance_named(url).startswith(of)), self._written()
+            self._post(url)
+            assert self._written() != before, f"{url} was offered and did nothing"
 
         @precondition(lambda self: self._stale())
         @rule(door=sampled_from(("web", "api")))
@@ -777,17 +779,30 @@ if HYPOTHESIS:
                 self._read_sites()
 
         @precondition(lambda self: self._work(OperationRequest.Action.PUBLISH, OperationRequest.State.QUEUED))
+        @rule()
+        def the_folder_is_read_again(self):
+            """A sweep's read that finds what the last one did, whatever ran on the machine since."""
+
+            self._read_sites()
+
+        @rule()
+        def controller_takes_a_publish(self):
+            """The next one claimed, which has said nothing yet."""
+
+            if not self._work(OperationRequest.Action.PUBLISH, OperationRequest.State.CLAIMED):
+                claims = (("caddy.route", "publish"),)
+                self._acting(lambda: claim_next_operation(CONTROLLER, capabilities=claims, attempt=self._key()))
+
         @rule(ends=sampled_from(("loads", "loads", "refuses", "unreachable")))
         def controller_publishes(self, ends):
             """The line merged where git still holds it as it was asked over, and the server's word of the
             folder: it ``loads`` that, waits for its Caddyfile, or refuses it and has the line put back.
             One that ``forgets`` is a report HQ stopped in before it said what follows."""
 
-            claims = (("caddy.route", "publish"),)
-            claimed = self._acting(lambda: claim_next_operation(CONTROLLER, capabilities=claims, attempt=self._key()))
-            if claimed["operation"] is None:
+            self.controller_takes_a_publish()
+            if not (taken := self._work(OperationRequest.Action.PUBLISH, OperationRequest.State.CLAIMED)):
                 return  # A run has the machine.
-            work = OperationRequest.objects.get(pk=claimed["operation"]["id"])
+            work = taken[0]
             was, now, at = work.input["was"], work.input["now"], self.clock.at.isoformat()
             status, before, url = {}, dict(self.git.sites), "https://github.com/example/alpha/pull/9"
             if was != now and self.git.sites.get(SITE) == was:

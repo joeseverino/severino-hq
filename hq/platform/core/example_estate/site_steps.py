@@ -35,9 +35,9 @@ GOING, WAITS, TAKEN_BACK, PUT_BACK, DONE = "going", "waits", "taken-back", "put-
 # Served, but its name led elsewhere, was moved again since, is not HQ's to
 # write, or shows a certificate its server does not trust.
 MOVES, LEFT, UNWRITTEN, UNTRUSTED = "moves", "left", "unwritten", "untrusted"
-# The edge machine's own folder: its load waits or is refused, or its file cannot be read.
-LOAD_WAITS, LOAD_REFUSED, UNREADABLE = "load-waits", "load-refused", "unreadable"
-STANDS = (LOAD_WAITS, LOAD_REFUSED, UNREADABLE)
+# The edge machine's own folder: its load waits, and HQ has it load again meanwhile, or is refused, or its file cannot be read.
+LOAD_WAITS, LOAD_AGAIN, LOAD_REFUSED, UNREADABLE = "load-waits", "load-again", "load-refused", "unreadable"
+STANDS = (LOAD_WAITS, LOAD_AGAIN, LOAD_REFUSED, UNREADABLE)
 SITE, ELSEWHERE = f"monitor.{ZONE}", "monitor.example.org"
 # Where the site's name was moved to, an address of no machine of the estate's.
 MOVED_TO = "198.51.100.77"
@@ -130,9 +130,12 @@ def stands(owner, at: str, *, passes: Passes = lambda _by: None) -> None:
     moved = {**STOOD, "caddyfile": CADDYFILE}
     _edge(lambda folder: {**folder, "files": moved, "fault": _UNREAD if at == UNREADABLE else None})
     said: dict[str, Any] = {}
-    if at == LOAD_WAITS:
+    if at in (LOAD_WAITS, LOAD_AGAIN):
         works = partial(_waits, said, passes)
         _load(owner, EDGE, said, key="example-load-again", works=works, told=_TOLD)
+        if at == LOAD_AGAIN:
+            passes(timedelta(seconds=9))
+            _loads_again({**moved, "sites": WITH_SITE})
     elif at == LOAD_REFUSED:
         said.update(judged=moved, refused=_UNADAPTED)
         works = partial(passes, timedelta(seconds=4))
@@ -144,6 +147,21 @@ def stands(owner, at: str, *, passes: Passes = lambda _by: None) -> None:
             works=works,
             refused=f"{EDGE} refused {MERGED[:7]}: {_UNADAPTED['said']}.",
         )
+
+
+def _loads_again(files: dict[str, str]) -> None:
+    """The list of sites changed in git too, so HQ has the machine load its folder by itself, and that runs."""
+
+    from hq.platform.application.controller import claim_next_operation
+    from hq.platform.application.security import internal_principal
+    from hq.platform.application.site_publish import folders_moved
+    from hq.platform.application.site_servers import git_host, site_servers
+
+    _edge(lambda folder: {**folder, "files": files}, read_at=_now())
+    reading = git_host(site_servers()[EDGE].repository).reading
+    folders_moved((reading,), principal=internal_principal("controller"))
+    with doors.controller("claim"):
+        claim_next_operation(CONTROLLER, capabilities=(_CLAIMS,))
 
 
 def publishing(owner, at: str, *, passes: Passes = lambda _by: None) -> None:
@@ -201,14 +219,14 @@ def _leads(answer: str) -> None:
     amend("adguard.rewrite", {"connection_ref": ADGUARD, **rewrite}, change=lambda _record: None, domain=SITE)
 
 
-def _edge(change: Callable[[dict[str, Any]], dict[str, Any]]) -> None:
-    """The edge machine's folder in git, as ``change`` makes it."""
+def _edge(change: Callable[[dict[str, Any]], dict[str, Any]], **read: str) -> None:
+    """The edge machine's folder in git, as ``change`` makes it, and what else is ``read`` of its repository."""
 
     from hq.platform.application.site_servers import git_host, site_servers
 
     def changed(record: dict[str, Any]) -> dict[str, Any]:
         held = record["caddy_folders"]
-        return {**record, "caddy_folders": [change(each) if each["server"] == EDGE else each for each in held]}
+        return {**record, **read, "caddy_folders": [change(each) if each["server"] == EDGE else each for each in held]}
 
     repository = site_servers()[EDGE].repository
     amend(git_host(repository).reading, change=changed, repository=repository)

@@ -286,6 +286,14 @@ _TAKEN_OUT = (
     ("controller_settles_a_name",),
 )
 
+# A run that changes the machine ends, so HQ asks again by itself for what waits on its Caddyfile.
+_ASKED_AGAIN = (
+    ("person_runs_the_head",),
+    ("worker_arrives",),
+    ("worker_reports_a_run", "succeeded"),
+    ("the_folder_is_read_again",),
+)
+
 # Where an example opens: events of the walk's own, each with what it is given, in
 # an order the walk alone seldom takes, so each promise is asked where it could break.
 OPENINGS = {
@@ -330,6 +338,48 @@ OPENINGS = {
         ("controller_publishes", "loads"),
         ("the_caddyfile_goes_back", False),
         ("site_is_changed", "person", "undo"),
+        ("controller_publishes", "loads"),
+    ),
+    "a Caddyfile approved while HQ's own load of its server is queued": (
+        *_IN_SYNC,
+        *_PUBLISHED[::2],
+        *_ASKED_AGAIN,
+        ("person_presses_the_first", "site:"),
+        ("controller_publishes", "loads"),
+        ("controller_publishes", "loads"),
+    ),
+    "a Caddyfile approved while HQ's own load of its server runs": (
+        *_IN_SYNC,
+        *_PUBLISHED[::2],
+        *_ASKED_AGAIN,
+        ("controller_takes_a_publish",),
+        ("person_presses_the_first", "site:"),
+        ("controller_publishes", "loads"),
+        ("controller_publishes", "loads"),
+    ),
+    "a Caddyfile changed again, whose first approval's press is refused": (
+        *_PUBLISHED[::2],
+        *_PUBLISHED[::2],
+        ("person_presses_a_stale_link", "web"),
+    ),
+    "a site approved while HQ asks for it again by itself": (
+        *_IN_SYNC,
+        *_PUBLISHED,
+        *_ASKED_AGAIN,
+        ("controller_takes_a_publish",),
+        ("person_presses_the_first", f"site:{SITE}"),
+        ("controller_publishes", "loads"),
+        ("controller_publishes", "loads"),
+        ("controller_settles_a_name",),
+    ),
+    "a site undone while HQ asks for it again by itself": (
+        *_IN_SYNC,
+        *_PUBLISHED,
+        *_ASKED_AGAIN,
+        ("site_is_changed", "person", "undo"),
+        ("controller_publishes", "loads"),
+        ("controller_publishes", "loads"),
+        ("person_presses_the_first", "site:"),
         ("controller_publishes", "loads"),
     ),
     "a load cancelled while its server's Caddyfile still waits for approval": (
