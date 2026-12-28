@@ -16,7 +16,6 @@ from django.utils.text import get_text_list
 
 from hq.domains.control_plane.models import UNENDED, OperationRequest
 from hq.domains.control_plane.observations.caddy import CaddySite
-from hq.domains.control_plane.observations.github import PROVIDER as GITHUB
 from hq.domains.control_plane.observations.host import PROVIDER as HOST
 from hq.domains.control_plane.provider_adapters.caddy import (
     CaddyAnswered,
@@ -50,9 +49,11 @@ from .site_publish import (
     waiting,
 )
 from .site_servers import (
+    GITHUB,
     Behind,
     Reason,
     folder_of,
+    git_host,
     leads_to,
     line_url,
     resolves,
@@ -193,6 +194,16 @@ def _reads(at: str, tells: Callable[[Publishing, Any], Read]) -> Callable[[Publi
         return Read(Standing(RUNNING, since=since, own=True))
 
     return read
+
+
+def _in_git(read: Callable[[Publishing], Read | None]) -> Callable[[Publishing], Read | None]:
+    """The reader of a step the host of the server's repository takes, by its name."""
+
+    def by_host(publishing: Publishing) -> Read | None:
+        found = read(publishing)
+        return replace(found, by=git_host(publishing.names["repository"]).provider) if found is not None else None
+
+    return by_host
 
 
 def _timed(read: Read, began: datetime | None) -> Read:
@@ -357,8 +368,8 @@ APPROVAL: StepSpec[Publishing] = StepSpec(
 )
 SAVED = StepSpec(
     "Commit",
-    _reads(_MERGED, lambda _publishing, said: _pull_request(said)),
-    GITHUB,
+    _in_git(_reads(_MERGED, lambda _publishing, said: _pull_request(said))),
+    GITHUB.provider,
     applies=lambda publishing: not publishing.loads,
     asked=PERSON,
     then=Then(OperationRequest.Action.PUBLISH, site_answers),
@@ -372,7 +383,7 @@ SERVED = StepSpec(
     on=lambda publishing: publishing.names["server"],
 )
 ANSWERS = StepSpec("Health check", _reads(_ANSWERED, lambda _publishing, said: _sites(said)), HOST, asked=SERVED)
-UNDONE = StepSpec("Undone", _undone, GITHUB, asked=ANSWERS)
+UNDONE = StepSpec("Undone", _in_git(_undone), GITHUB.provider, asked=ANSWERS)
 NAMED = StepSpec("DNS name", _name, "adguard", asked=ANSWERS, stalls_after=timedelta(hours=1))
 
 # The example estate's site and its server (``example_estate.site_steps``).

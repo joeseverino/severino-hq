@@ -56,6 +56,7 @@ from .names import (
     EDGE_CONTAINERS,
     EDGE_NAME,
     EDGE_PORT,
+    FORGEJO,
     GITHUB,
     HQ,
     LAN,
@@ -65,6 +66,8 @@ from .names import (
     PORTAINER,
     PROXY,
     PUBLIC,
+    SERVERS,
+    SERVERS_URL,
     SERVICES,
     SOCKET_PROXY,
     SSH,
@@ -243,6 +246,7 @@ def connections(*more):
                 ["example"],
             ),
             answering("onepassword", "onepassword", "https://my.1password.com", "1 vault."),
+            answering(FORGEJO, "forgejo", SERVERS_URL.removesuffix(f"/{SERVERS}"), SERVERS),
             answering(BACKUPS, "r2", "https://backups.example.com", "Bucket example-backups."),
             # Two the controller holds and has no probe for, as it reports them.
             *(

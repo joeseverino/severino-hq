@@ -11,7 +11,7 @@ from django.utils import timezone
 
 from hq.domains.control_plane.bridge_actions import CONTROLLER
 from hq.domains.control_plane.observations.caddy import SERVER_KIND
-from hq.domains.control_plane.observations.github import REPOSITORY_KIND
+from hq.domains.control_plane.observations.forgejo import REPOSITORY_KIND
 from hq.platform.application.derivation_testing import frozen
 
 from . import automation, doors
@@ -24,13 +24,14 @@ from .names import (
     HOME_NAME,
     HOME_PORT,
     LAN,
+    SERVERS,
+    SERVERS_URL,
     SSH,
     ZONE,
     hexed,
 )
 from .sweep import amend
 from .update_steps import Passes
-from .work import APPS
 
 GOING, WAITS, TAKEN_BACK, PUT_BACK, DONE = "going", "waits", "taken-back", "put-back", "done"
 # Served, but its name led elsewhere, was moved again since, is not HQ's to
@@ -209,7 +210,7 @@ def _edge(change: Callable[[dict[str, Any]], dict[str, Any]]) -> None:
         held = record["caddy_folders"]
         return {**record, "caddy_folders": [change(each) if each["server"] == EDGE else each for each in held]}
 
-    amend(REPOSITORY_KIND, change=changed, repository=f"example/{APPS}")
+    amend(REPOSITORY_KIND, change=changed, repository=SERVERS)
 
 
 def _with(site: dict[str, str], folder: dict[str, Any], **files: str) -> dict[str, Any]:
@@ -221,8 +222,7 @@ def _now() -> str:
 
 
 def _pull(number: int, commit: str) -> dict[str, Any]:
-    url = f"https://github.com/example/{APPS}/pull/{number}"
-    return {"at": _now(), "number": number, "url": url, "commit": commit}
+    return {"at": _now(), "number": number, "url": f"{SERVERS_URL}/pulls/{number}", "commit": commit}
 
 
 def _in_git(said: dict[str, Any], passes: Passes) -> None:

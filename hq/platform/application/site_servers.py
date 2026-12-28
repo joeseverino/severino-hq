@@ -24,6 +24,9 @@ from hq.domains.control_plane.observations.caddy import (
     CaddyServerRecord,
     CaddySite,
 )
+from hq.domains.control_plane.observations.forgejo import REPOSITORY_KIND as FORGEJO_KIND, ForgejoRepositoryRecord
+from hq.domains.control_plane.observations.git_repository import GitRepositoryRecord
+from hq.domains.control_plane.observations.github import PROVIDER as GITHUB_APP, REPOSITORY_KIND as GITHUB_KIND
 from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
 from hq.domains.control_plane.provider_adapters.adguard import DEFINITION as REWRITE, family
 from hq.domains.control_plane.provider_adapters.caddy import CADDY_ROUTE_KIND, CaddyPublishStatus
@@ -40,6 +43,7 @@ from .projection import projected
 from .record_errors import Sentence, worded
 from .resource_operations import ACTION_CAPABILITY
 from .ui import ended
+from .web_addresses import web_url
 lazy from .automation_verdict import changes_its_machines
 lazy from .change_flow import takes_back
 lazy from .connections.rows import connection_rows
@@ -93,6 +97,40 @@ def text_of(site: CaddySite | None) -> str:
     return f"# {site['note']}\n{line_of(site)}" if site and site["note"] else line_of(site)
 
 
+@dataclass(frozen=True, slots=True)
+class GitHost:
+    """A git host servers' folders are read from: the provider a step there is
+    by, the reading they come in, and what its page of a branch's file has
+    between the repository's address and the branch."""
+
+    provider: str
+    reading: str
+    shows: str
+
+
+GITHUB = GitHost(GITHUB_APP, GITHUB_KIND, "blob")
+FORGEJO = GitHost("forgejo", FORGEJO_KIND, "src/branch")
+GIT_HOSTS = (GITHUB, FORGEJO)
+
+
+@projected
+def _kept() -> dict[str, tuple[GitHost, GitRepositoryRecord]]:
+    """Each repository HQ may change sites in, by its name: one a project has
+    HQ update on GitHub, and the one each Forgejo connection names."""
+
+    planned = {name for names in owners().values() for name in names}
+    found: dict[str, tuple[GitHost, GitRepositoryRecord]] = {
+        name: (GITHUB, held.record) for name, held in repositories().items() if repository_key(name) in planned
+    }
+    return found | {record.repository: (FORGEJO, record) for record in records_of(ForgejoRepositoryRecord)}
+
+
+def git_host(repository: str) -> GitHost:
+    """The host that keeps ``repository``, GitHub for one HQ reads no more."""
+
+    return _kept()[repository][0] if repository in _kept() else GITHUB
+
+
 def _line(server: SiteServer, fault: CaddyFault | None) -> ActionLink | None:
     """The line of the server's file in git that is why."""
 
@@ -102,10 +140,14 @@ def _line(server: SiteServer, fault: CaddyFault | None) -> ActionLink | None:
 
 
 def line_url(repository: str, server: str, fault: CaddyFault) -> str:
-    """Where git shows the line of a server's file that is why; "" for a fault of none."""
+    """Where its host shows the line of a server's file that is why; "" for a
+    fault of none, or a repository HQ reads no more."""
 
+    if not fault["file"] or repository not in _kept():
+        return ""
+    host, held = _kept()[repository]
     at = f"#L{fault['line']}" if fault["line"] else ""
-    return f"https://github.com/{repository}/blob/HEAD/{folder_of(server)}/{fault['file']}{at}" if fault["file"] else ""
+    return web_url(f"{held.url}/{host.shows}/{held.default_branch}/{folder_of(server)}/{fault['file']}{at}")
 
 
 def _receiver(_server: SiteServer, _fault: CaddyFault | None) -> ActionLink | None:
@@ -209,11 +251,10 @@ class SiteServer:
 
 @projected
 def site_servers() -> dict[str, SiteServer]:
-    """Each server whose Caddy takes its sites from a repository a project
-    has HQ update, by its machine's name: none where no such repository holds
+    """Each server whose Caddy takes its sites from a repository HQ may change
+    (``_kept``), by its machine's name: none where no such repository holds
     a folder of a machine HQ logs in to, so an install without one is offered nothing."""
 
-    planned = {name for names in owners().values() for name in names}
     index = machines_index()
     through = {
         index.resolve(row.endpoint) or host_of(row.endpoint): row.connection_ref
@@ -222,10 +263,8 @@ def site_servers() -> dict[str, SiteServer]:
     }
     said = {record.connection_ref: (record, at) for at, record in last_held(CaddyServerRecord)}
     found: dict[str, SiteServer] = {}
-    for repository, held in sorted(repositories().items()):
-        if repository_key(repository) not in planned:
-            continue
-        for folder in held.record.caddy_folders or ():
+    for repository, (_host, held) in sorted(_kept().items()):
+        for folder in held.caddy_folders or ():
             name = folder["server"]
             if name not in through or name in found:
                 continue
@@ -236,7 +275,7 @@ def site_servers() -> dict[str, SiteServer]:
                 ref,
                 repository,
                 folder["files"],
-                held.record.read_at,
+                held.read_at,
                 tuple(folder["snippets"]),
                 tuple(folder["sites"]),
                 folder["fault"],

@@ -53,6 +53,7 @@ SSH = MACHINE
 CONTROLLER = MACHINE
 GITHUB = "github"
 BACKUPS = "r2"
+FORGEJO = "forgejo"
 
 
 def hexed(*parts, length=64):
@@ -183,8 +184,10 @@ EDGE_PROXY = "edge-caddy"
 EDGE_NAME = f"uptime.{ZONE}"
 # The one name of the home's own, and the port of the app behind it.
 HOME_NAME, HOME_PORT = "homelab", 9443
-# The folder of each machine whose Caddy takes its sites from the apps'
-# repository. HQ's own site has a snippet made for it, and a name of the home's own its own certificate.
+# The repository on a git host of its own that keeps the edge machine's sites.
+SERVERS, SERVERS_URL = "example/servers", f"https://git.{ZONE}/example/servers"
+# The folder of each machine whose Caddy takes its sites from git: the edge
+# machine's in that repository, the other's in the apps'. HQ's own site has a snippet made for it, and a name of the home's own its own certificate.
 CADDY_FOLDERS: tuple[dict[str, Any], ...] = tuple(
     {
         "server": server,

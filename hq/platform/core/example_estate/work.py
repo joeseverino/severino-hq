@@ -9,6 +9,7 @@ from django.utils import timezone
 from hq.domains.control_plane.credential_reads import credential_permissions
 from hq.domains.control_plane.models import ManagedResource
 from hq.domains.control_plane.observations.cloudflare import WORKER_KIND
+from hq.domains.control_plane.observations.forgejo import REPOSITORY_KIND as SERVERS_KIND
 from hq.domains.control_plane.observations.github import (
     ALLOWANCE_KIND,
     CODE_SCANNING,
@@ -85,13 +86,17 @@ from .names import (
     BUILT,
     CADDY_FOLDERS,
     CONTAINERS,
+    EDGE,
     FIREWALL,
+    FORGEJO,
     GITHUB,
     GITHUB_LOGIN,
     MACHINE,
     NEWER,
     OPENED,
     OWNER_NAME,
+    SERVERS,
+    SERVERS_URL,
     SOURCES,
     UPDATER,
     back,
@@ -313,7 +318,7 @@ def repositories():
             record["compose"] = [f"compose/{app}/compose.yaml" for app in sorted(HELD_APPS)]
             record["compose_images"] = [_service(BUILT, build=True), DNS_SERVER]
             record["updater"] = UPDATER
-            record["caddy_folders"] = [*CADDY_FOLDERS]
+            record["caddy_folders"] = [each for each in CADDY_FOLDERS if each["server"] != EDGE]
             record["firewalls"] = [FIREWALL]
             # Two commits since its machine last applied it, one to an app whose pin it leaves alone.
             relayed = hexed("relayed", name, length=40)
@@ -325,6 +330,18 @@ def repositories():
         return record
 
     _store_repositories([repository(name) for name in REPOSITORIES])
+    store(
+        SERVERS_KIND,
+        {
+            "connection_ref": FORGEJO,
+            "repository": SERVERS,
+            "url": SERVERS_URL,
+            "default_branch": "main",
+            "head": {"sha": hexed("head", SERVERS, length=40)},
+            "caddy_folders": [each for each in CADDY_FOLDERS if each["server"] == EDGE],
+            "read_at": iso(timedelta(minutes=4)),
+        },
+    )
     # The App's hourly allowance as this sweep began, and what the sweep spent.
     store(
         ALLOWANCE_KIND,

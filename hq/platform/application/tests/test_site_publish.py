@@ -12,14 +12,13 @@ from django.utils import timezone
 
 from hq.domains.control_plane.models import ManagedResource, OperationHost, OperationRequest, WorkflowInstance
 from hq.domains.control_plane.observations.caddy import SERVER_KIND
-from hq.domains.control_plane.observations.github import REPOSITORY_KIND
+from hq.domains.control_plane.observations.forgejo import REPOSITORY_KIND
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.core import seeds
 from hq.platform.core.example_estate import doors, site_steps
-from hq.platform.core.example_estate.names import EDGE, EDGE_NAME, HOME_NAME, HQ, LAN, MACHINE, SIGN_IN
+from hq.platform.core.example_estate.names import EDGE, EDGE_NAME, HOME_NAME, HQ, LAN, MACHINE, SERVERS, SIGN_IN
 from hq.platform.core.example_estate.sweep import amend
 from hq.platform.core.example_estate.testing import sign_in
-from hq.platform.core.example_estate.work import APPS
 from hq.platform.core.models import Pin
 from hq.platform.core.testing import declare
 
@@ -102,7 +101,7 @@ class SitePublishTests(TestCase):
             folders = [{**each, **moved} if each["server"] == EDGE else each for each in record["caddy_folders"]]
             return {**record, "read_at": timezone.now().isoformat(), "caddy_folders": folders}
 
-        amend(REPOSITORY_KIND, change=change, repository=f"example/{APPS}")
+        amend(REPOSITORY_KIND, change=change, repository=SERVERS)
         if holds is not None:
             site_steps.holds(EDGE, holds)
         folders_moved((REPOSITORY_KIND,), principal=internal_principal("controller"))
