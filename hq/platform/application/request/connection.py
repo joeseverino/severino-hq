@@ -200,7 +200,7 @@ class Connection:
         total = len(self.checks.results)
         if self.holds:
             return Phrase(
-                f"All {total} checks passed"
+                f"{'All ' if total > 1 else ''}{counted(total, 'check')} passed"
                 if self.checks.met == total
                 else f"{self.checks.met} of {total} checks passed"
             )
