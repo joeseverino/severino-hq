@@ -247,7 +247,8 @@ def _approve(way: HeadWay) -> Read | None:
         return None
     preview, apply, _release = way.asked
     if preview is None or way.told is None:
-        return Read(Standing(IDLE))
+        # A preview that failed leaves a person nothing to approve.
+        return Read(Standing(IDLE), by=HOST if preview is not None and spent(preview) else "")
     if isinstance(way.told, InSync):
         return Read(Standing(DONE, word="Not needed", ended=preview.completed_at))
     if (found := way.rejected) is not None:
