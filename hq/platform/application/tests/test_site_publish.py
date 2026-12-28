@@ -24,7 +24,7 @@ from hq.domains.control_plane.site_views import OTHER, SiteForm
 from hq.platform.core import seeds
 from hq.platform.core.example_estate import doors, site_steps
 from hq.platform.core.example_estate.names import EDGE, EDGE_NAME, HOME_NAME, HQ, LAN, MACHINE, SERVERS, SIGN_IN
-from hq.platform.core.example_estate.sweep import amend
+from hq.platform.core.example_estate.sweep import amend, read_again
 from hq.platform.core.example_estate.testing import sign_in
 from hq.platform.core.models import Pin
 from hq.platform.core.testing import connection, declare
@@ -32,6 +32,7 @@ from hq.platform.core.testing import connection, declare
 from ..action_links import Press
 from ..checks import require
 from ..plugin_testing import form_keyed
+from ..reading_due import next_due
 from ..record_errors import HostRefusal, PolicyError
 from ..report_testing import refused_part
 from ..resource_operations import end
@@ -429,8 +430,12 @@ class SitePublishTests(TestCase):
         with self.sites.holding("site-done"):
             self.assertEqual(self.swept(files=_MOVED), [_LOAD])
             end(self.queued(), OperationRequest.State.CANCELLED, {OUTCOME: ended_as(Ending.CANCELLED)})
+            read_again(kind=SERVER_KIND)
             self.assertEqual(self.swept(), [])
-            self.assertEqual(Behind.of(site_servers()[EDGE]).reason, Reason.FAILED)
+            behind = Behind.of(site_servers()[EDGE])
+            self.assertEqual(behind.reason, Reason.FAILED)
+            # The controller is woken at that moment, not by the next pass on its clock.
+            self.assertEqual(next_due((SERVER_KIND,)), behind.again)
             with mock.patch("django.utils.timezone.now", return_value=timezone.now() + timedelta(minutes=6)):
                 self.assertEqual(self.swept(), [_LOAD])
 

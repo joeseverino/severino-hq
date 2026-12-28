@@ -34,6 +34,7 @@ from .command_fields import Checked, Describe
 from .command_target import Addressed
 from .effects import Effect
 from .integration_specs import CapabilitySpec
+from .reading_due import owe, own
 from .reasons import Reason
 from .record_errors import PolicyError, RecordNotFound
 from .records.commands import EDIT
@@ -682,7 +683,7 @@ def folders_moved(kinds: Iterable[str], *, principal: Principal) -> None:
     """Compare what each server holds with git once a sweep read either, and
     have it load what git holds where that is due (``Behind.again``): each
     change that is unfinished again, else its folder, as HQ, once for each
-    time it was asked before."""
+    time it was asked before. One due later has the server read again then."""
 
     if not {SERVER_KIND, *(host.reading for host in GIT_HOSTS)}.intersection(kinds):
         return
@@ -693,6 +694,8 @@ def folders_moved(kinds: Iterable[str], *, principal: Principal) -> None:
             _bring(behind, principal)
         elif server.answers and server.caddy is not None and server.caddy.installed == server.files:
             _go_on(server, loaded=True)
+        elif behind.again is not None and not behind.due:
+            owe(own((SERVER_KIND,)), behind.again)
 
 
 def _settled(server: SiteServer) -> None:
