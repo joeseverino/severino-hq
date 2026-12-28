@@ -103,8 +103,8 @@ func (c actionCase) holds(t *testing.T, key actionKey) {
 	// The bubble's clock passes whatever an action waits for.
 	run := func(controller *Controller, seen Object) (result Result, err error) {
 		synctest.Test(t, func(t *testing.T) {
-			ctx := runtime.WithVerification(t.Context(), &runtime.Verification{TimeoutSeconds: 30, IntervalSeconds: 5})
-			result, err = controller.runAction(runtime.WithInput(ctx, c.Input), key.kind, key.action, c.Spec, seen)
+			ctx := runtime.WithPending(t.Context(), runtime.Pending{Operation: &runtime.Operation{ID: "asked"}, Input: c.Input, Verification: &runtime.Verification{TimeoutSeconds: 30, IntervalSeconds: 5}})
+			result, err = controller.runAction(ctx, key.kind, key.action, c.Spec, seen)
 		})
 		return result, err
 	}

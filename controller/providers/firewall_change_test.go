@@ -43,7 +43,7 @@ const firewallText = `# Who may open what.
 
 func firewallHeld(paths string) firewallFiles {
 	file := func(name, text string) firewallFile {
-		return firewallFile{"firewall/edge/" + name, githubBlob{Oid: blobOf(text), Text: &text}}
+		return firewallFile{"firewall/edge/" + name, gitBlob{Oid: blobOf(text), Text: &text}}
 	}
 	schema := `{"items": {"properties": {"to": {"not": {"const": "vault"}}}}}`
 	return firewallFiles{
@@ -53,7 +53,7 @@ func firewallHeld(paths string) firewallFiles {
 			file(firewallNamesFile, "probe: {is: the probe, interface: tailscale0, ip: 192.0.2.7}\ntrap: {is: a trap}\nbuilds: {is: builds, interface: docker0}\n"),
 		},
 		paths:  file(firewallPathsFile, paths),
-		schema: githubBlob{Oid: blobOf(schema), Text: &schema},
+		schema: gitBlob{Oid: blobOf(schema), Text: &schema},
 	}
 }
 

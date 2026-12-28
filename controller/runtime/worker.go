@@ -301,6 +301,5 @@ func (w *Worker) report(ctx context.Context, operation string, report Controller
 
 // execute applies a claimed action.
 func (w *Worker) execute(ctx context.Context, pending Pending, resource Resource) (Result, error) {
-	ctx = WithInput(WithVerification(ctx, pending.Verification), pending.Input)
-	return w.Providers.Execute(ctx, resource, pending.Operation.Action)
+	return w.Providers.Execute(WithPending(ctx, pending), resource, pending.Operation.Action)
 }

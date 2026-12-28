@@ -2,35 +2,38 @@ package runtime
 
 import "context"
 
-type verificationKey struct{}
+type pendingKey struct{}
 
-// WithVerification carries the claimed operation's verification policy to the
-// action that applies it.
-func WithVerification(ctx context.Context, policy *Verification) context.Context {
-	if policy == nil {
-		return ctx
-	}
-	return context.WithValue(ctx, verificationKey{}, *policy)
+// WithPending carries the claimed operation to the action that applies it.
+func WithPending(ctx context.Context, pending Pending) context.Context {
+	return context.WithValue(ctx, pendingKey{}, pending)
+}
+
+func pendingFrom(ctx context.Context) Pending {
+	pending, _ := ctx.Value(pendingKey{}).(Pending)
+	return pending
 }
 
 // VerificationFrom is the policy the operation declared, if any.
 func VerificationFrom(ctx context.Context) (Verification, bool) {
-	policy, ok := ctx.Value(verificationKey{}).(Verification)
-	return policy, ok
+	if policy := pendingFrom(ctx).Verification; policy != nil {
+		return *policy, true
+	}
+	return Verification{}, false
 }
 
-type inputKey struct{}
-
-// WithInput carries what the claimed operation binds to, to the action that
-// is held to it.
-func WithInput(ctx context.Context, input *Pending_Input) context.Context {
-	return context.WithValue(ctx, inputKey{}, input)
+// OperationFrom is the operation's id, the same each time it is claimed.
+func OperationFrom(ctx context.Context) string {
+	if operation := pendingFrom(ctx).Operation; operation != nil {
+		return operation.ID
+	}
+	return ""
 }
 
 // AskedFrom is what the operation was asked for, read by the input's own As
 // method, nil where it names nothing, which the action refuses.
 func AskedFrom[T any](ctx context.Context, as func(Pending_Input) (T, error)) (*T, error) {
-	input, _ := ctx.Value(inputKey{}).(*Pending_Input)
+	input := pendingFrom(ctx).Input
 	if input == nil {
 		return nil, nil
 	}

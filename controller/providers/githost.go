@@ -1,0 +1,144 @@
+package providers
+
+import (
+	"context"
+
+	"github.com/joeseverino/severino-hq/controller/internal/secret"
+	"github.com/joeseverino/severino-hq/controller/runtime"
+)
+
+// gitHost is one repository on the git host that keeps it, as HQ changes it.
+// Each host is one implementation, and what lands a change (landing) knows
+// none. A proposal is what the host calls a pull request or a merge request.
+type gitHost interface {
+	// head is the default branch at its head, with every file of folder and of
+	// each folder in it, and what last changed the file at path.
+	head(ctx context.Context, folder, path string) (gitHead, error)
+	// open is the proposal open from branch, nil where none is.
+	open(ctx context.Context, branch string) (*gitProposal, error)
+	// propose commits the change on its branch, onto the head it was read at and
+	// no later one, and is the proposal open from there. An earlier try may have
+	// left the branch, with or without one open, which then holds this alone.
+	propose(ctx context.Context, change gitChange) (gitProposal, error)
+	// state is how the proposal stands at the commit HQ made.
+	state(ctx context.Context, proposal gitProposal) (gitState, error)
+	// squash merges the proposal as one commit, only while the commit HQ made
+	// heads it, saying title and body, or what the host writes where they are
+	// "". err is the host's own sentence for every answer but squashed.
+	squash(ctx context.Context, proposal gitProposal, title, body string) (commit string, answer squashing, err error)
+	// drop closes the proposal, unless Merged, and deletes its branch. Only one
+	// it could not close is an error.
+	drop(ctx context.Context, proposal gitProposal) error
+	// texts is each file's text by the git blob it is, without those no commit
+	// ever held and those that are no whole text.
+	texts(ctx context.Context, blobs ...string) (map[string]string, error)
+	// reading is a token that reads the repository and no more, for a server to
+	// fetch with.
+	reading(ctx context.Context) (secret.Value, error)
+}
+
+// gitHostOf is the repository on its host, to be read and written: the one way
+// there, and only to one HQ's update plan names.
+func (r *Registry) gitHostOf(ctx context.Context, repository string) (gitHost, error) {
+	if !(&githubRepository{r: r, name: repository}).optedIn() {
+		return nil, refusedChange("HQ's update plan does not name %s.", repository)
+	}
+	g, err := r.githubInstalledOn(ctx, repository)
+	if err != nil {
+		return nil, err
+	}
+	err = g.writesAs(ctx, githubMergeWrite)
+	return g, err
+}
+
+// gitHead is a default branch at its head.
+type gitHead struct {
+	Branch, Commit string
+	Files          serverFolders
+	// Changed is the last commit to the file asked about, "" for none, and Merge
+	// the proposal merged as that commit, by its Title, nil for none.
+	Changed, Title string
+	Merge          *runtime.GitMerge
+}
+
+// gitChange is one file changed by one commit onto On, from a branch of its own.
+type gitChange struct {
+	On                        gitHead
+	Branch, Path, Title, Body string
+	Content                   []byte
+}
+
+// gitProposal is a pull request, or a merge request, of HQ's own.
+type gitProposal struct {
+	Number      int
+	URL, Branch string
+	// Head is the commit that heads it as the host says, and Commit the one HQ
+	// made, "" where nothing says which that is.
+	Head, Commit string
+	Merged       bool
+}
+
+// gitState is how a proposal stands: the commit it was merged as, "" while it
+// is not, the default branch's head now, and each failed check by its name.
+type gitState struct {
+	Merged, Onto string
+	Failing      []string
+}
+
+// squashing is how a host answered a merge.
+type squashing int
+
+const (
+	squashRefused    squashing = iota // for good
+	squashed                          // merged by this
+	squashMoved                       // another commit heads the proposal
+	squashNotYet                      // may pass, as while a check is under way
+	squashUnanswered                  // may be merged
+)
+
+// serverFolders is a folder's files and those of each server's folder in it:
+// a file has text, a folder entries.
+type serverFolders struct {
+	Object gitEntries[struct {
+		gitBlob
+		gitEntries[gitBlob]
+	}] `json:"object"`
+}
+
+// gitBlob is a text file, whose text is left out where it is not one.
+type gitBlob struct {
+	Oid         string  `json:"oid"`
+	Text        *string `json:"text"`
+	IsTruncated bool    `json:"isTruncated"`
+}
+
+func (b gitBlob) whole(name string) (string, error) {
+	if b.Text == nil || b.IsTruncated {
+		return "", &ProviderError{Message: name + " is not a whole text file"}
+	}
+	return *b.Text, nil
+}
+
+type gitEntries[T any] struct {
+	Entries []gitEntry[T] `json:"entries"`
+}
+
+type gitEntry[T any] struct {
+	Name   string `json:"name"`
+	Object T      `json:"object"`
+}
+
+// serverFolder is one server's files, by their names.
+type serverFolder map[string]gitBlob
+
+func (f serverFolders) folder(server string) serverFolder {
+	files := serverFolder{}
+	for _, each := range f.Object.Entries {
+		if each.Name == server {
+			for _, file := range each.Object.Entries {
+				files[file.Name] = file.Object
+			}
+		}
+	}
+	return files
+}

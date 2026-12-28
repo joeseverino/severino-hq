@@ -124,7 +124,7 @@ func TestACertificatesFactsAreRecordedOnce(t *testing.T) {
 	})
 	reconcile := func() runtime.PublishedFact {
 		t.Helper()
-		result, err := e.controller().runAction(runtime.WithVerification(t.Context(), &runtime.Verification{TimeoutSeconds: 30, IntervalSeconds: 5}), runtime.ResourceKindTLSCertificate, "reconcile", Object{
+		result, err := e.controller().runAction(runtime.WithPending(t.Context(), runtime.Pending{Verification: &runtime.Verification{TimeoutSeconds: 30, IntervalSeconds: 5}}), runtime.ResourceKindTLSCertificate, "reconcile", Object{
 			"certificate_name": "a", "domains": []any{"app.example.com", "b.example.com"}, "consumers": []any{Object{"kind": "caddy", "name": "edge", "connection_ref": "edge", "verify_domains": []any{"app.example.com"}}},
 			"publish_to": []any{Object{"name": "vault", "connection_ref": "vault", "item": "cert", "vault": "Example"}},
 		}, nil)

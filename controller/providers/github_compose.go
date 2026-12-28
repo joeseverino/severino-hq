@@ -20,6 +20,7 @@ import (
 	"github.com/compose-spec/compose-go/v2/types"
 
 	"github.com/joeseverino/severino-hq/controller/api"
+	"github.com/joeseverino/severino-hq/controller/edge"
 	"github.com/joeseverino/severino-hq/controller/providers/githubapi"
 	"github.com/joeseverino/severino-hq/controller/runtime"
 )
@@ -116,10 +117,17 @@ type githubHistory struct {
 		Oid             string `json:"oid"`
 		MessageHeadline string `json:"messageHeadline"`
 		Parents         struct {
-			Nodes []struct {
-				Oid string `json:"oid"`
-			} `json:"nodes"`
+			Nodes []githubOid `json:"nodes"`
 		} `json:"parents"`
+		AssociatedPullRequests struct {
+			Nodes []struct {
+				Number      int       `json:"number"`
+				URL         string    `json:"url"`
+				Title       string    `json:"title"`
+				MergedAt    string    `json:"mergedAt"`
+				MergeCommit githubOid `json:"mergeCommit"`
+			} `json:"nodes"`
+		} `json:"associatedPullRequests"`
 	} `json:"nodes"`
 }
 
@@ -136,7 +144,7 @@ func (g *githubRepository) history(ctx context.Context, head string, apps []stri
 	}
 	query := `query($owner: String!, $name: String!, $head: String!, $kept: Int!` + declares.String() + `) {
   repository(owner: $owner, name: $name) { object(expression: $head) { ... on Commit {
-    all: history(first: $kept) { nodes { oid messageHeadline parents(first: 10) { nodes { oid } } } }` + asks.String() + ` front: ` + frontTree + ` firewall: ` + firewallTree + ` } } }
+    all: history(first: $kept) { nodes { oid messageHeadline parents(first: 10) { nodes { oid } } } }` + asks.String() + ` front: ` + githubFiles(edge.FrontDoor) + ` firewall: ` + githubFiles(firewallFolder) + ` } } }
 }`
 	answer, err := queried[struct {
 		Object map[string]struct {

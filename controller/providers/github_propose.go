@@ -55,12 +55,12 @@ func (r *Registry) githubPropose(ctx context.Context, spec runtime.GitHubProposa
 	if err := g.writesAs(ctx, githubMergeWrite); err != nil {
 		return Result{}, err
 	}
-	open, err := g.openFrom(ctx, spec.Branch)
+	open, err := g.open(ctx, spec.Branch)
 	if err != nil {
 		return Result{}, err
 	}
-	if len(open) > 0 {
-		status := runtime.GitHubProposalStatus{Number: open[0].Number, HeadSha: open[0].Head.Sha, URL: open[0].HTMLURL}
+	if open != nil {
+		status := runtime.GitHubProposalStatus{Number: open.Number, HeadSha: open.Head, URL: open.URL}
 		return Result{Status: status, Message: "Already proposed as " + spec.Repository + "#" + strconv.Itoa(status.Number) + "."}, nil
 	}
 	described, err := json200(g.api.ReposGetWithResponse(ctx, g.owner, g.repo))
@@ -112,11 +112,6 @@ func (r *Registry) githubPropose(ctx context.Context, spec runtime.GitHubProposa
 // proposalRefused is a refusal whose status names why.
 func proposalRefused(why runtime.GitHubProposalRefusal, message string) error {
 	return &ProviderError{Message: message, Status: runtime.GitHubProposalStatus{Refused: &why}}
-}
-
-// openFrom is the pull request open from branch, if one is.
-func (g *githubRepository) openFrom(ctx context.Context, branch string) ([]githubapi.PullRequestSimple, error) {
-	return json200(g.api.PullsListWithResponse(ctx, g.owner, g.repo, &githubapi.PullsListParams{State: new(githubapi.PullsListParamsStateOpen), Head: new(g.owner + ":" + branch), PerPage: new(1)}))
 }
 
 // branched starts branch at the commit onto, moved there where an earlier

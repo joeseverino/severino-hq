@@ -3,7 +3,6 @@ package providers
 import (
 	"context"
 	"errors"
-	"net/http"
 	"strconv"
 	"strings"
 
@@ -51,19 +50,19 @@ func (g *githubRepository) mergedAs(ctx context.Context, sha string) runtime.Git
 	return status
 }
 
+type githubOid struct {
+	Oid string `json:"oid"`
+}
+
 // githubMerging is what githubMergeQuery answers of the repository.
 type githubMerging struct {
 	DefaultBranchRef struct {
-		Name   string `json:"name"`
-		Target struct {
-			Oid string `json:"oid"`
-		} `json:"target"`
+		Name   string    `json:"name"`
+		Target githubOid `json:"target"`
 	} `json:"defaultBranchRef"`
 	PullRequest struct {
-		Merged      bool `json:"merged"`
-		MergeCommit struct {
-			Oid string `json:"oid"`
-		} `json:"mergeCommit"`
+		Merged            bool             `json:"merged"`
+		MergeCommit       githubOid        `json:"mergeCommit"`
 		HeadRefOid        string           `json:"headRefOid"`
 		BaseRefName       string           `json:"baseRefName"`
 		StatusCheckRollup githubRollupPage `json:"statusCheckRollup"`
@@ -115,29 +114,17 @@ func (r *Registry) githubMerge(ctx context.Context, spec runtime.GitHubPullReque
 	if err := of.writesAs(ctx, githubMergeWrite); err != nil {
 		return Result{}, err
 	}
-	merged, err := of.squashed(ctx, githubapi.PullsMergeJSONRequestBody{Sha: spec.HeadSha}, spec.Number)
-	switch httpStatus(err) {
-	case http.StatusConflict:
+	merged, answer, err := of.squash(ctx, gitProposal{Number: spec.Number, Commit: spec.HeadSha}, "", "")
+	switch answer {
+	case squashMoved:
 		return Result{}, moved
-	case http.StatusMethodNotAllowed:
+	case squashNotYet:
 		return Result{}, mergeRefused(runtime.GitHubMergeRefusalNotMergeable, "GitHub cannot merge "+which+" as it stands.")
 	}
 	if err != nil {
 		return Result{}, err
 	}
 	return Result{Changed: true, Status: of.mergedAs(ctx, merged), Message: "Merged " + which + " as " + short(merged, 7) + "."}, nil
-}
-
-// squashed merges a pull request as one commit, only while the as named heads
-// it, saying what as says or, where that is nothing, what GitHub writes, and
-// is the commit made. It judges nothing: what may merge is its caller's to say.
-func (g *githubRepository) squashed(ctx context.Context, as githubapi.PullsMergeJSONRequestBody, number int) (string, error) {
-	as.MergeMethod = githubapi.PullsMergeJSONBodyMergeMethodSquash
-	merged, err := json200(g.api.PullsMergeWithResponse(ctx, g.owner, g.repo, strconv.Itoa(number), as))
-	if err == nil && (!merged.Merged || merged.Sha == "") {
-		err = &ProviderError{Message: "GitHub did not merge " + g.name + "#" + strconv.Itoa(number) + "."}
-	}
-	return merged.Sha, err
 }
 
 // mergeRefused is a refusal whose status names why.

@@ -1357,7 +1357,7 @@ holds it up for nothing ([turns](Architecture.md#previewing-a-run)).
 Such a merge needs a repository HQ's update plan names, and a ruleset that lets
 the GitHub App merge a pull request of its own. Require a check that judges the
 files (`hq-edge sites:check`) and runs on HQ's own site branches
-(`hq/sites/<machine>/…`) too, since GitHub counts a skipped check as passed. HQ
+(`hq/sites/…`) too, since GitHub counts a skipped check as passed. HQ
 waits up to 60 seconds for it. A check that fails ends the publish by that
 check's name, and a pull request HQ gives up on, for any reason, is closed.
 
