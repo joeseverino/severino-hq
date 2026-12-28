@@ -113,27 +113,27 @@ def _policy(agents: int = 1) -> dict[str, DataTable]:
         Group(
             "Example records",
             (
-                row("example.edit", "Edit an example record", Effect.REMOTE_WRITE, "On", "allow"),
-                row("example.move", "Move an example record", Effect.REMOTE_WRITE, "On", None),
+                row("example.edit", "Edit an example record", Effect.REMOTE_WRITE, "Allow", "allow"),
+                row("example.move", "Move an example record", Effect.REMOTE_WRITE, "Allow", None),
                 row(
                     "example.stop",
                     "Stop an example container",
                     Effect.DESTRUCTIVE,
-                    "Ask me first",
+                    "Ask",
                     "approve",
                 ),
                 row(
                     "example.delete",
                     "Delete an example record",
                     Effect.DESTRUCTIVE,
-                    "Ask me first",
+                    "Ask",
                     "deny",
                 ),
             ),
         ),
         Group(
             "Example hosts",
-            (row("example.read", "Read an example host", Effect.READ, "On", None, "Not granted"),),
+            (row("example.read", "Read an example host", Effect.READ, "Allow", None, "Not granted"),),
         ),
     )
     return {"table": capability_policy.table("Example rules", columns, groups, settable=True)}
@@ -168,7 +168,7 @@ def _approval(
     pending = state == ApprovalRequest.State.PENDING
     shown, applies, applies_url = applies_to(
         settled(
-            compare({}, _RUN_SENDS, label="Asked with")
+            compare({}, _RUN_SENDS, label="Inputs")
             if runs
             else replace(
                 compare({"example_timeout_seconds": 60}, _CHANGED_AFTER, label="Would change"),
@@ -280,7 +280,7 @@ SELECT = Example(
     context={
         "options": (
             ("", "Default"),
-            ("allow", "On"),
+            ("allow", "Allow"),
             ("good", "Example good"),
             ("attention", "Example attention"),
             ("serious", "Example serious"),

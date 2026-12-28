@@ -108,14 +108,12 @@ forbidden_modules = ["tools", "demo"]
 name = "The whole roster of host sections is read only where one that is off still counts; everything else reads what is there"
 type = "protected"
 protected_modules = ["hq.platform.application.host_sections"]
-# The composition that filters it, its apps and routes, its permissions'
-# names, the switches, and the tests of every section's rules.
+# The composition that filters it, its apps and routes, the switches, and the tests of every section's rules.
 allowed_importers = [
   "hq.config.settings",
   "hq.config.urls",
   "hq.platform.application.plugins",
   "hq.platform.application.section_choice",
-  "hq.platform.application.security",
   "hq.platform.application.tests.finding_estates",
 ]
 broken_contract_guidance = "Read the sections that are on: domains.host_domains(), or plugins.composition().sections for a descriptor."

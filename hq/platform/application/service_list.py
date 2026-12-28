@@ -5,10 +5,10 @@ reading holds in a known domain that nothing declares, marked observed. The
 list page, the topology, the domain cards and the API read this one list.
 """
 
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, replace
 
-from hq.domains.control_plane.names import is_hostname, normalized_hostname
+from hq.domains.control_plane.names import certificate_covers, is_hostname, normalized_hostname
 from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
 
 from .adoption import ADOPT, ADOPTABLE, FOUND, AdoptCommand, adopt, adopting
@@ -112,6 +112,27 @@ def _placed(services: tuple[Service, ...]) -> Iterator[tuple[tuple[str, str], Se
         if answers.machine:
             found = machines.machine(answers.machine)
             yield (found.name if found else answers.machine, answers.container), service
+
+
+@dataclass(frozen=True, slots=True)
+class CertificateUse:
+    """A certificate from the side of what it serves: the services served
+    with it, and the names on it that no service is served under."""
+
+    used_by: tuple[str, ...] = ()
+    unused: tuple[str, ...] = ()
+
+
+def certificate_use(key: str, names: Iterable[str]) -> CertificateUse:
+    """What the certificate declared as ``key``, for ``names``, serves: the listed services that claim it."""
+
+    used_by = tuple(
+        service.hostname for service in listed_services() if any(claim.resource_key == key for claim in service.claims)
+    )
+    return CertificateUse(
+        used_by,
+        tuple(name for name in names if not any(certificate_covers(hostname, {name}) for hostname in used_by)),
+    )
 
 
 def served_on(machine: str) -> tuple[str, ...]:

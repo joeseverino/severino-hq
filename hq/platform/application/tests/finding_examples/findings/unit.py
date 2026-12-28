@@ -291,7 +291,7 @@ EXAMPLES = (
                         steps=(READ_RUN, *cleared("example-controller")),
                         evidence=(
                             ("Job", PULL),
-                            ("How it ended", "exit-code, status 3"),
+                            ("Exit status", "exit-code, status 3"),
                             ("Failed", "30\N{NO-BREAK SPACE}minutes ago"),
                         ),
                     ),

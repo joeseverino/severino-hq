@@ -22,6 +22,7 @@ from hq.platform.application.pieces import Partial
 from hq.platform.application.routes import reverse
 from hq.platform.application.tables import Below, Cell, DataTable, Field, Group, Piece, Row
 from hq.platform.application.ui import counted
+from hq.platform.application.workflow_contracts import ActionLink
 from hq.platform.core.templatetags.value_tags import is_this_page
 
 
@@ -78,7 +79,7 @@ CONNECTION_COLUMNS = (
     Field("Connection", kind="identifier"),
     Field("Reads", drop=3),
     Field("Reaches", css="optional-col", drop=1),
-    Field("State", kind="status", css="key-col"),
+    Field("Status", kind="status", css="key-col"),
 )
 
 
@@ -100,7 +101,7 @@ def _connection_row(row: Any, request: Any, *, starts: bool) -> Row:
     actions = tuple(
         action
         for link in (*filter(None, (connection.recommended_action,)), *connection.row_actions)
-        for action in (PageAction.of(link),)
+        for action in (_action(link, row),)
         if (action.method == "post" or not is_this_page(Context({"request": request}), action.url))
         and offered_now(action.url)
     )
@@ -130,6 +131,13 @@ def _connection_row(row: Any, request: Any, *, starts: bool) -> Row:
         asks=(read_ask(read.label, read.url, title=read.reason, compact=True),) if (read := row.read_now) else (),
         id=connection_anchor(str(connection.instance.label or "")),
     )
+
+
+def _action(link: ActionLink, row: Any) -> PageAction:
+    """``link`` as a control, the way to the connection's links saying how many it leads to."""
+
+    action = PageAction.of(link)
+    return replace(action, label=counted(row.links, "link")) if link.name == "relationships" else action
 
 
 def _name(row: Any, *, starts: bool) -> Cell:
@@ -188,7 +196,7 @@ def _name_below(row: Any) -> tuple[Below, ...]:
 
     said = row.sight.credential_refusal_detail if row.sight else ""
     return (
-        *((Below("Said", (Cell(Quoted(said)),)),) if said else ()),
+        *((Below("Error", (Cell(Quoted(said)),)),) if said else ()),
         *((Below("Also has access to", tuple(Cell(line) for line in row.more_scope)),) if row.more_scope else ()),
         *(
             (Below("To fix", (Cell(piece=Piece(Partial.CREDENTIAL_FIX, {"fix": row.fix}, row.fix.words)),)),)
@@ -225,7 +233,7 @@ def _state(row: Any) -> Cell:
     instance = connection.instance
     line = None
     if row.read_requested_at:
-        line = Cell(f"Read asked {when(row.read_requested_at)}", muted=True, shows="narrow-more")
+        line = Cell(f"Refresh requested {when(row.read_requested_at)}", muted=True, shows="narrow-more")
     elif said := connection.state_line:
         line = replace(
             Cell.toned(said, "serious", connection.state_url) if connection.says_fault else Cell(said),

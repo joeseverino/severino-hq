@@ -382,7 +382,7 @@ def _ring(repository: RepositoryKey, news: str, **metadata: Any) -> bool:
     if asked_at(repository) is not None:
         return False
     ask(reads=(KIND,), subject=repository)
-    record_operation(RUN_NOW, f"Asked Renovate in {repository} to look at {news}", metadata=metadata)
+    record_operation(RUN_NOW, f"Requested a Renovate run for {repository}: {news}", metadata=metadata)
     return True
 
 

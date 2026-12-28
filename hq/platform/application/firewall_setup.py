@@ -25,11 +25,12 @@ lazy from .automation_adoption import adopting, operation_registry, scanned_file
 lazy from .automation_heads import Rejection, rejection, replaced
 lazy from .automation_manifest import REVISION_INPUT as REVISION, selects
 lazy from .automation_procedures import AdoptedProcedure
-lazy from .automation_runs import CHECK, apply_for, manifest_of, resource_key
+lazy from .automation_runs import apply_for, manifest_of, resource_key
 lazy from .automation_sources import commits_between
 lazy from .automation_verdict import changes_its_machines, outdated, told
 lazy from .instance_rows import LEFT, handed, named_by, open_rows
 lazy from .locate import machines_index
+lazy from .run_evidence import CHECK
 
 # What a recap says alone changed a machine that is to load other rules and nothing else.
 FIREWALL = "Firewall"
@@ -159,16 +160,16 @@ def waits_because(preview: OperationRequest, saved: Saved) -> str:
     is adopted or released with it, and no other run changes the machines first."""
 
     if saved.work.approval_id is None and saved.work.requested_interface not in INTERACTIVE_INTERFACES:
-        return "No one approved it in HQ"
+        return "Not approved in HQ"
     called = machines_index().named
     said = {called(host) or host: each for host, each in hosts_said(preview).items()}
     its, name = saved.names["machine"], saved.names["name"]
     if not states_all(preview):
         return "Part of what its preview said is missing"
     if untold := sorted(host for host in {its, *said} if not _tells(said.get(host))):
-        return say(t"What changes on {Quoted(untold[0])} is not told")
+        return say(t"Can't tell what changes on {Quoted(untold[0])}")
     if others := sorted(host for host, each in said.items() if each.changed and host != its):
-        return say(t"{Quoted(others[0])} changes too")
+        return say(t"Also changes {Quoted(others[0])}")
     manifest, revision, file = manifest_of(preview.input), _revision(preview), saved.file
     # A host that holds no commit, as the one the playbook runs from may not, names none.
     since = {said[its].revision, *(each.revision for each in said.values() if each.revision)}
@@ -176,22 +177,22 @@ def waits_because(preview: OperationRequest, saved: Saved) -> str:
         scanned_files(each) or {} for each in (min(since) if len(since) == 1 else "", saved.commit, revision)
     )
     if manifest is None or not had:
-        return "The commit the machines have is not known"
+        return "Deployed commit unknown"
     if had.get(file) != handed(saved.work).get(SAW):
-        return "The machine does not have the list this changed"
+        return "The machine's firewall list is out of date"
     if said[its].only != FIREWALL or said[its].named != {name: saved.change}:
-        return "More changes than this path"
+        return "Includes other changes"
     if not left or left.get(file) != now.get(file):
-        return "The list changed in git since"
+        return "Firewall list changed since"
     if any(selects(manifest.paths, path) for path, _object in had.items() ^ now.items() if path != file):
-        return "Its commits change more than this list"
+        return "Includes other commits"
     adoption = adopting(revision)
     if adoption is not None or release_of(manifest, revision, adoption):
-        return "It adopts a playbook or releases an app too"
+        return "Also approves a playbook or releases an app"
     # Whoever asked one meanwhile, such as a rollback, saw no apply of this.
     machines = OperationHost.objects.filter(operation=preview).values("host")
     asked = OperationRequest.objects.filter(changes_its_machines(), state__in=UNENDED, hosts__host__in=machines)
-    return "Another run came first" if asked.exists() else ""
+    return "Another run is in progress" if asked.exists() else ""
 
 
 def _tells(said: HostSaid | None) -> bool:
@@ -211,7 +212,7 @@ def applied_alone(preview: OperationRequest) -> dict[str, Any]:
         if saved is None or not saved.within(_revision(preview)) or saved.runs[1:] != (None, None):
             continue
         if in_sync:
-            why = "Undone in git" if saved.undone else ""
+            why = "Reverted" if saved.undone else ""
         elif not (why := waits_because(preview, saved)):
             try:
                 with transaction.atomic():

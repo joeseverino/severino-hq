@@ -64,8 +64,8 @@ def workers_table(workers: tuple[ProfileWorker, ...]) -> DataTable:
     reached = reached_by_profile() if workers else {}
     columns = (
         Field("Profile", kind="identifier", value=lambda worker: Cell(worker.profile)),
-        Field("Reaches", drop=2, value=lambda worker: machines_cell(reached.get(worker.profile, ()))),
-        Field("State", kind="status", css="key-col", value=lambda worker: Cell.state(worker.standing.state)),
-        Field("Last claim", kind="status", drop=1, value=lambda worker: Cell(moment=worker.standing.claimed_at)),
+        Field("Machines", drop=2, value=lambda worker: machines_cell(reached.get(worker.profile, ()))),
+        Field("Status", kind="status", css="key-col", value=lambda worker: Cell.state(worker.standing.state)),
+        Field("Last run", kind="status", drop=1, value=lambda worker: Cell(moment=worker.standing.claimed_at)),
     )
     return DataTable.of("Playbook workers", columns, workers, keeps_order=True)

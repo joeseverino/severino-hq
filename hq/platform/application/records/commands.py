@@ -14,9 +14,10 @@ from typing import Any
 from ..command_target import Target, stored
 from ..contracts import Effect
 from ..deletion import DeleteCommand, RecordDeleted, delete_record
-from ..domains import host_records, records_of
+from ..domains import host_records
 from ..integration_specs import CapabilitySpec, Kept
 from ..labels import adding, one
+from ..plugins import records_of
 from ..section_declarations import load
 from ..security import Principal
 from .declaration import Records

@@ -274,7 +274,7 @@ def execute_contact_review(
     _declare(
         _change(inbox.current(), review),
         consented=consented,
-        said=f"Asked for contact submission #{identifier} to be reviewed.",
+        said=f"Requested that contact submission #{identifier} be reviewed.",
     )
     marked = status != review_of(current)["status"]
     done = f"marked {ended(SubmissionStatus(status).label.lower())}" if marked else "saved."
@@ -323,7 +323,7 @@ def execute_contact_delete(
     _declare(
         _change(held, {"delete": current}),
         consented=consented,
-        said=f"Asked for contact submission #{current} to be deleted.",
+        said=f"Requested that contact submission #{current} be deleted.",
     )
     return {
         "ok": True,

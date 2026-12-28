@@ -35,6 +35,7 @@ from ..read_requests import ASKED_OF
 from ..record_errors import RecordNotFound
 from ..records import saves as record_saves
 from ..records.saves import Later
+from ..references import Kind
 from ..security import Principal
 from ..standards import Measurement
 from ..tone import Tally, Tone
@@ -63,6 +64,7 @@ from .reach import ConnectionReach, connection_reach
 from .security import ConnectionSecurityPosture, connection_security_posture
 from .setup import ProviderSetup, setups
 lazy from .. import domains
+lazy from ..relationships import links_held
 lazy from .answers import (
     AbilityPart,
     ConnectionsPage,
@@ -124,6 +126,8 @@ class ConnectionRow:
     # How many problems are open about each page, asked only when a row's
     # count is read, since it judges every finding.
     problem_counts: Callable[[], Mapping[str, int]] = dict
+    # How many relationships each node of the map has, asked as late.
+    link_counts: Callable[[], Mapping[str, int]] = dict
 
     @property
     def read_now(self) -> ActionLink | None:
@@ -136,6 +140,12 @@ class ConnectionRow:
         """How many problems are open about it; ``problems_url`` is the queue showing only those."""
 
         return self.problem_counts().get(entity_link("connection", self.instance.label).url, 0)
+
+    @property
+    def links(self) -> int:
+        """How many relationships the map draws of it."""
+
+        return self.link_counts().get(Kind.CONNECTION.of(f"{self.group.spec.name}:{self.instance.id}"), 0)
 
     @property
     def problems_url(self) -> str:
@@ -396,6 +406,7 @@ def _rows(
     used_for = _used_for()
     # Shared by every row, and judged once, by the first that is asked.
     open_problems = cache(partial(problem_counts, principal))
+    links = cache(partial(links_held, principal=principal))
     rows = []
     for group in groups:
         found = []
@@ -418,6 +429,7 @@ def _rows(
                     reach=reach.get(ref),
                     used_for=used_for.get(group.spec.name, ""),
                     problem_counts=open_problems,
+                    link_counts=links,
                 )
             )
         # Within its group, a connection that needs a person comes first.

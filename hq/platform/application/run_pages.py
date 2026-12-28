@@ -75,14 +75,14 @@ def run_sections(
         *_weighed(work, record),
         Fact("Rejected", rejected.why if (rejected := rejection(work) if record["check"] else None) else None),
         *(each for each in shown if each.label in _SAID_OUTRIGHT),
-        Fact("Acts on", Listed(*acts_on)),
+        Fact("Target", Listed(*acts_on)),
         Fact("Workflow", workflow),
         # Who asked, its approval opening the approval's entry: read as the record's ``by`` was.
-        Fact("Asked by", who.asker, Linked(who.approved, who.approval_url)),
+        Fact("Requested by", who.asker, Linked(who.approved, who.approval_url)),
         Fact("Reason", Quoted(record["reason"])),
-        Fact("Asked", moment(record["created_at"])),
+        Fact("Requested", moment(record["created_at"])),
         Fact("Finished", moment(record["finished_at"])),
-        Fact("Took", worked_for(record["duration_seconds"])),
+        Fact("Duration", worked_for(record["duration_seconds"])),
     )
     capability = record["kind"]
     details = (
@@ -208,8 +208,8 @@ def pieces(evidence: RunEvidence | None) -> tuple[Piece, ...]:
     held = {
         "Machines": evidence.hosts and not evidence.machines_said,
         "Profile": evidence.profile,
-        "Correlation": evidence.correlation,
-        "Claimed by": evidence.worker,
+        "Correlation ID": evidence.correlation,
+        "Worker": evidence.worker,
         "Attempts": evidence.attempts > 1,
         "Now": evidence.under_way,
         "Tasks": evidence.events,

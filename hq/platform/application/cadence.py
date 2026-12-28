@@ -762,7 +762,7 @@ def ask(
             action=AuditLog.Action.OBSERVED,
             type_label=READ_REQUEST_AUDIT_TYPE,
             name=f"Read {named} now",
-            message=" ".join(filter(None, (f"Asked to read {named}", subject))),
+            message=" ".join(filter(None, (f"Requested a refresh of {named}", subject))),
             connection=refs[0] if len(refs) == 1 else "",
         )
     for kind, subject_of in panels or {}:

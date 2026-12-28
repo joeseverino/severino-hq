@@ -166,7 +166,7 @@ def tailnet_facts(record: MachineRecord, approve: PageAction | None) -> tuple[Fa
         ),
         Fact("Device", link),
         Fact("MagicDNS", Cell(link=dns, readout=True) if dns else None),
-        Fact("State", _state(device)),
+        Fact("Status", _state(device)),
         Fact("Last reached HQ", _reached_hq(device)),
         Fact("Node key", expiry_words(expires) if expires else "Does not expire"),
         Fact("Runs", _runs(device)),

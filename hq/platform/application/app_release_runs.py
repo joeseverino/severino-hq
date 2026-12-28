@@ -59,7 +59,7 @@ lazy from .app_updates import managed_containers
 lazy from .automation_adoption import Adoption, adopt_approved, operation_registry, scan_result, scanned_files
 lazy from .automation_manifest import REVISION_INPUT as REVISION, selects
 lazy from .automation_procedures import AdoptedProcedure
-lazy from .automation_runs import CHECK, manifest_of, may_run, queue_follow_up, resource_key
+lazy from .automation_runs import manifest_of, may_run, queue_follow_up, resource_key
 lazy from .automation_verdict import CHANGED, outdated
 lazy from .capabilities import Consented, consent
 lazy from .containers.findings import UPDATE
@@ -68,7 +68,7 @@ lazy from .infrastructure import save_carried
 lazy from .instance_rows import REFUSED, beside, handed, named_by, refusal
 lazy from .projection import read_once
 lazy from .resource_operations import declare_one, queue_carried
-lazy from .run_evidence import stated
+lazy from .run_evidence import CHECK, stated
 lazy from .run_outcome import HEARD_LATE
 lazy from .security import held_now
 lazy from .sequences import declared
@@ -153,7 +153,7 @@ def still_approved(asked: OperationRequest, onto: str) -> tuple[AdoptedProcedure
         raise PolicyError(CHANGED)
     manifest, hosts = operation_registry()[str(fixed["operation"])], tuple(map(str, fixed["hosts"]))
     if not set(named_on(hosts, onto)) <= set(fixed["commits"]):
-        raise PolicyError("It would apply commits its approval did not name. Ask again to review them.")
+        raise PolicyError("New commits since approval. Request it again.")
     may_run(manifest, held_now(acting_for(asked)))
     return manifest, hosts
 
@@ -173,7 +173,7 @@ def _parameters(manifest: AdoptedProcedure, revision: str) -> dict[str, Any]:
     try:
         return manifest.input_type.model_validate({REVISION: revision}).model_dump(mode="json")
     except ValidationError as refused:
-        raise PolicyError("The playbook refused the commit as its revision, so nothing ran.") from refused
+        raise PolicyError("The playbook rejected the commit. Nothing ran.") from refused
 
 
 def run_input(manifest: AdoptedProcedure, revision: str, hosts: tuple[str, ...]) -> dict[str, Any]:
@@ -289,7 +289,7 @@ def after_setup(run: OperationRequest) -> dict[str, Any]:
     if outdated(asked):
         raise PolicyError(CHANGED)
     if (run.result or {}).get(HEARD_LATE):
-        raise PolicyError("Its report came after HQ gave the run up.")
+        raise PolicyError("The run timed out before it reported.")
     said: dict[str, Any] = {}
 
     def release() -> None:

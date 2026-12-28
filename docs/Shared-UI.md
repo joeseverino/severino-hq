@@ -1581,7 +1581,7 @@ setting). With an `id` its `label` is shown, the `{% control_label %}` drawn bef
 id, as a question's fields are named (From, To, Port). A value alone is its
 own words (a year, a port), and `submit_on_change=True` sends the form as the choice changes,
 for a bar whose one choice is its whole query. `tone` says the choice in a status tone, the
-status part's ink, edged in it unless neutral, as an agent's rule reads "On" in the good tone and
+status part's ink, edged in it unless neutral, as an agent's rule reads "Allow" in the good tone and
 "Off" in the serious one. A select that narrows names the dimension it narrows (`every="type"`),
 and the part leads it with "Any type", which claims no total, so no summary contradicts it; with
 one choice of its own and none chosen it would narrow to what Any shows, so it is not drawn. A

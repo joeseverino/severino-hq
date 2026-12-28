@@ -190,6 +190,8 @@ class StepSpec[Subject]:
     # What it waits for while it stands at it idle with no word, where its
     # place in the order does not say it (``Once it is due``); "" for none.
     waiting: str = ""
+    # What leads the moment it waits for (``Read.until``).
+    until_said: str = "Until"
     # The press that takes it, so it is the person's only while the subject
     # offers that press (``SequenceSpec.press``); "" for a step no press takes.
     takes: str = ""
@@ -231,7 +233,7 @@ class StepSpec[Subject]:
             read.until if read.until is not None and not read.reached(read.until) else None,
         )
         if until is not None:
-            standing = replace(standing, state=IDLE, word=f"Until {when_at(until)}")
+            standing = replace(standing, state=IDLE, word=f"{self.until_said} {when_at(until)}")
         elif (
             self.stalls_after
             and standing.state in _UNDER_WAY

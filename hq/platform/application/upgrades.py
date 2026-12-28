@@ -311,7 +311,7 @@ def _blockers(item: Container, aim: Aim, introduces) -> tuple[Blocker, ...]:
     if item.mounts is None:
         found.append(Blocker("mounts-unread", "Its mounts have not been read, so the data it keeps is unknown."))
     if introduces:
-        found.append(Blocker("target-affected", f"{aim.tag} brings a known vulnerability of its own."))
+        found.append(Blocker("target-affected", f"{aim.tag} has a known vulnerability."))
     return tuple(found)
 
 
@@ -321,7 +321,7 @@ def _not_automatic(change: str, verified_by, blockers, unvetted=()) -> tuple[Blo
 
     found = [*blockers, *unvetted]
     if change != PATCH:
-        found.append(Blocker("not-a-patch", f"A {change} update waits for you."))
+        found.append(Blocker("not-a-patch", f"{capfirst(change)} updates need your approval."))
     if not verified_by:
         found.append(Blocker("unverifiable", "No check shows the new version works, only that it keeps running."))
     return tuple(found)

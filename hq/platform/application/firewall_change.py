@@ -53,7 +53,6 @@ lazy from .locate import machines_index
 lazy from .machine_ports import list_held
 lazy from .run_cancel import CancelRunCommand, cancel_run
 lazy from .sequence_steps import Flow
-lazy from .tables import Fact
 lazy from .ui import ended
 
 # The workflow each is a step of (``firewall_flow``), by its name.
@@ -426,13 +425,12 @@ _GOES_ON: Final = (
 
 
 def _shown(held: ApprovalRequest) -> ChangePreview:
-    """What it changes, and that approving it is all it asks of a person."""
+    """What it changes, one added said by its values."""
 
-    applies = Fact("On approval", "Saved to git, then applied if the preview shows only this change")
     shown = compared_with(held)
     # One added is said by its values, since each of them is new.
     leads = () if shown.compares else shown.rows
-    return replace(shown, facts=(applies,), beside="applied if the preview shows only this", leads=leads)
+    return replace(shown, leads=leads)
 
 
 def capabilities() -> tuple[CapabilitySpec, ...]:

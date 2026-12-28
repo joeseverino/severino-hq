@@ -132,7 +132,7 @@ def recent_work(
         return None
     # The page or the Machines column names each run's machines.
     said = [replace(run, evidence=replace(run.evidence, machines_said=True)) for run in runs]
-    leads = ("Playbook",) if by_machine else ("Asked", "Machines")
+    leads = ("Playbook",) if by_machine else ("Requested", "Machines")
     return Section(
         "Recent runs",
         _work_table(leads, _run_lead if by_machine else _playbook_lead, said, principal=principal),
@@ -164,11 +164,11 @@ def change_table(
 type _Cells = tuple[Cell, ...]
 # What a row of work says after what leads it, in the order of ``work_cells``.
 _WORK_COLUMNS = (
-    Field("State"),
+    Field("Status"),
     Field("Result", drop=2),
     Field("Duration", drop=3),
     Field("By", drop=1),
-    Field("Asked", drop=4),
+    Field("Requested", drop=4),
 )
 
 
@@ -195,7 +195,9 @@ def _work_table(
     at every width, for a list of many records' changes; a list of one
     thing's runs lets it leave a narrow box."""
 
-    said = [column.label not in leads and not (result_in_state and column.label == "State") for column in _WORK_COLUMNS]
+    said = [
+        column.label not in leads and not (result_in_state and column.label == "Status") for column in _WORK_COLUMNS
+    ]
     evident = evidence and reads_page(principal, "jobs:list")
 
     def cells(led: _Cells, says: _Cells) -> _Cells:
@@ -334,17 +336,17 @@ def _where(path) -> Fact:
     end = path.ends_at
     if path.redirects_to:
         link = entity_link("service", path.redirects_to)
-        return Fact("Where it runs", replace(link, label=f"Redirects to {path.redirects_to}"))
+        return Fact("Runs on", replace(link, label=f"Redirects to {path.redirects_to}"))
     if end is not None and end.step == "hq" and path.machine:
         # HQ's own name ends at HQ; where it runs is the machine HQ is on.
-        return Fact("Where it runs", entity_link("machine", path.machine), lines(end.detail))
+        return Fact("Runs on", entity_link("machine", path.machine), lines(end.detail))
     if end is not None and end.step in ("served", "external", "origin", "hq"):
         said = Quoted(f"{end.label} {end.name}".strip())
-        return Fact("Where it runs", replace(end.link, label=said) if end.link else said, lines(end.detail))
+        return Fact("Runs on", replace(end.link, label=said) if end.link else said, lines(end.detail))
     if path.machine:
         detail = _container_detail(path.machine, path.answers.container)
-        return Fact("Where it runs", entity_link("machine", path.machine), detail)
-    return Fact("Where it runs", Unreadable("not found"), lines(path.gaps[0] if path.gaps else ""))
+        return Fact("Runs on", entity_link("machine", path.machine), detail)
+    return Fact("Runs on", Unreadable("not found"), lines(path.gaps[0] if path.gaps else ""))
 
 
 def _container_detail(machine: str, container: str) -> tuple[str | Listed[str], ...]:

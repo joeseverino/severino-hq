@@ -157,7 +157,7 @@ class ChangePreview:
 # What an empty comparison says: every value sent is the one held, or what a
 # deletion takes was not read. An act that sends none is said whole by its title.
 NO_CHANGE = "No value changes"
-NOT_READ = "What it holds was not read"
+NOT_READ = "Current value unknown"
 
 
 def _text_fields(before: dict[str, Any], after: dict[str, Any]) -> tuple[str, ...]:
@@ -402,7 +402,7 @@ def _record_preview(spec, held: ApprovalRequest, holds: Mapping[str, Any], reade
     before = {name: holds.get(name, UNREAD) for name in sent} if amends else {}
     return ChangePreview(
         # With no target the sentence says what it wants; these are the values it sends.
-        label="Would change" if amends else "Asked with",
+        label="Would change" if amends else "Inputs",
         rows=_rows_for(reader, before, sent, schema),
         lines=(),
         amends=amends,
@@ -467,7 +467,7 @@ def _moves_said(held: ApprovalRequest, shown: ChangePreview) -> Phrase:
         return Phrase(shown.label)
     if shown.empty and shown.nothing == NO_CHANGE:
         return Phrase(NO_CHANGE)
-    return say(t"Asked {when(held.created_at)}")
+    return say(t"Requested {when(held.created_at)}")
 
 
 # Held requests are decided on their audit entry. State stays on ApprovalRequest.
@@ -795,14 +795,14 @@ def approval_facts(entry: Mapping[str, Any]) -> tuple[Fact, ...]:
         ended = Fact(state.label, held.decided_at or min(held.expires_at, timezone.now()))
     return (
         *entry["preview"].facts,
-        Fact("Asked by", dotted(Quoted(entry["who"].asker), held.created_at)),
+        Fact("Requested by", dotted(Quoted(entry["who"].asker), held.created_at)),
         ended,
         # Said already where a row of what it changes holds it.
         Fact("Reason", Quoted("" if any(row.after == held.reason for row in entry["preview"].rows) else held.reason)),
-        Fact("Decision note", Quoted(held.decision_note)),
+        Fact("Note", Quoted(held.decision_note)),
         Fact("Decision", entry["offer"].withheld),
-        Fact("Ends if", entry["ends"]),
-        Fact("Applies to", entry["resource_label"] if entry["resource_url"] else "", url=entry["resource_url"]),
+        Fact("Cancelled if", entry["ends"]),
+        Fact("Target", entry["resource_label"] if entry["resource_url"] else "", url=entry["resource_url"]),
         Fact("Run", ran and dotted(Cell.toned(ran.label, ran.tone, ran.url), ran.note, ran.stated)),
     )
 
@@ -831,7 +831,7 @@ def _resource_label(held: ApprovalRequest, record: Any, sentence: Asked) -> str:
 
 
 # The fact a held request's card says what waiting elsewhere would end it under.
-ENDS_ON = "Ends if"
+ENDS_ON = "Cancelled if"
 
 
 def ends(held: ApprovalRequest) -> str:

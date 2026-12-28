@@ -145,7 +145,7 @@ class ProposedFixTests(TestCase):
         self.read(PASSED)
 
         self.assertFalse(self.merges().exists())
-        self.assertIn("commits its approval did not name", self.proposals().get().result[THEN][REFUSED])
+        self.assertIn("New commits since approval", self.proposals().get().result[THEN][REFUSED])
 
     def test_one_press_merges_and_applies_the_commit_hq_made_once_its_checks_pass(self):
         self.propose()

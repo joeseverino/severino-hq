@@ -44,13 +44,13 @@ from .tone import Phrase, words_and_tone
 lazy from .agent_access import client_names
 lazy from .approval_review import change_said
 lazy from .automation_manifest import REVISION_INPUT
-lazy from .automation_runs import CHECK
 lazy from .automation_verdict import told as would_change
 lazy from .derivations import as_of
 lazy from .finding_flow import said_of
 lazy from .held_answer import held_in, reads_every_hold, unread_since
 lazy from .host_recap import InSync
 lazy from .moments import as_yesterday_began
+lazy from .run_evidence import CHECK
 lazy from .tables import Cell
 lazy from .work_runs import seen_state
 

@@ -4,7 +4,8 @@ Also how each relation ranks on a page, and the one way an edge is emitted, so
 every module that adds edges gives them the same stable id and phrase.
 """
 
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from datetime import datetime
 from hashlib import sha256
 from typing import Annotated, Literal
@@ -34,13 +35,16 @@ class RelationKind:
 
     ``phrase`` reads from the source, ``inverse`` from the target. A lower
     ``rank`` is shown first. ``stops`` is the end that stops when the other
-    does, "" where neither does.
+    does, "" where neither does. ``said_for`` names each relation
+    whose other end says this one too, in the words given: a container what the
+    names it answers are routed by, a service its container's firewall rules.
     """
 
     phrase: str
     inverse: str
     rank: int
     stops: Literal["source", "target", ""]
+    said_for: Mapping[str, str] = field(default_factory=dict)
 
 
 # Every structural edge kind, stated once. Reading edges take their phrase from
@@ -49,7 +53,7 @@ RELATIONS: dict[str, RelationKind] = {
     "runs_on": RelationKind("Runs on", "Serves", 10, "source"),
     "runs": RelationKind("Runs", "Runs on", 15, "target"),
     "talks_to": RelationKind("Shares a network with", "Shares a network with", 20, ""),
-    "contains": RelationKind("Names", "In domain", 30, "target"),
+    "contains": RelationKind("Names", "Domain", 30, "target"),
     "redirects_to": RelationKind("Redirects to", "Redirected from", 25, "source"),
     "reaches": RelationKind("Reads", "Read through", 70, ""),
     # A target a connection names as an estate node, kept apart from it by
@@ -58,17 +62,29 @@ RELATIONS: dict[str, RelationKind] = {
     # A connection to the container its endpoint is.
     "answered_by": RelationKind("Answered by", "Answers connection", 40, "source"),
     # A name to the container a request for it passes through (``machines.PASSES_THROUGH``).
-    "routes": RelationKind("Routed by", "Routes", 41, "source"),
-    "resolves": RelationKind("Resolved by", "Resolves", 42, "source"),
+    "routes": RelationKind("Routed by", "Routes", 41, "source", {"runs_in": "Routed by"}),
+    "resolves": RelationKind("Resolved by", "Resolves", 42, "source", {"runs_in": "Resolved by"}),
     # HQ's own service to the one at its issuer's name.
-    "signs_in": RelationKind("Signs people in through", "Signs people in to", 43, "source"),
+    "signs_in": RelationKind(
+        "Signs people in through", "Signs people in to", 43, "source", {"runs_in": "Signs people in through"}
+    ),
     # A certificate to each connection one of its installs goes through.
     "installs": RelationKind("Installed through", "Installs", 50, ""),
     # A service to each record HQ keeps that names it: a DNS record, a proxy
     # host or a route is a thing of its own, and may serve several names.
     "served_through": RelationKind("Served through", "Serves", 80, "source"),
     # A service to the container of the app that answers it.
-    "runs_in": RelationKind("Runs in", "Runs", 79, "source"),
+    "runs_in": RelationKind("Runs in", "Runs", 79, "source", {"served_through": "Served by"}),
+    # A domain to each record of a name under it, and to each certificate for one.
+    "records": RelationKind("Records", "Domain", 82, "target"),
+    "secured_by": RelationKind("Certificate", "Domain", 30, ""),
+    # A service to the certificate it is served with, and that to each machine a request meets it at.
+    "served_with": RelationKind("Certificate", "Used by", 45, "source"),
+    "served_at": RelationKind("Served by", "Certificates", 46, ""),
+    # What a firewall's rule leads from to what it leads to, and either to the
+    # machine whose firewall it is, said as the rules.
+    "opens": RelationKind("May open", "Opened by", 59, ""),
+    "let_through": RelationKind("Firewall rules", "Lets through", 60, "", {"runs_in": "Firewall rules"}),
     "carries": RelationKind("Holds", "Held on", 85, "target"),
     "used_by": RelationKind("Reads", "Read through", 85, ""),
     "enables": RelationKind("Can read", "Read through", 85, "target"),
@@ -302,7 +318,7 @@ class TopologyEdge:
     observed_at: ObservedAt | NotRead = ""
     entities: Annotated[
         tuple[EntityLink, ...],
-        Describe("Links to the records its reading covers. Empty without a reading."),
+        Describe("Links to what it is made of: the records its reading covers, or a firewall's rules."),
     ] = ()
     facet: Annotated[
         str,
@@ -313,9 +329,7 @@ class TopologyEdge:
     def dependent(self) -> str:
         """The end that stops when the other does (``RelationKind.stops``), or ""."""
 
-        relation = RELATIONS.get(self.kind)
-        # A kind HQ does not declare reads as one its source depends on.
-        stops = relation.stops if relation else "source"
+        stops = RELATIONS[self.kind].stops
         return {"source": self.source, "target": self.target, "": ""}[stops]
 
 
@@ -331,8 +345,7 @@ def relation_rank(edge: TopologyEdge) -> int:
 
     if edge.kind == "reading":
         return READING_RANKS.get(edge.facet, READING_RANKS[""])
-    relation = RELATIONS.get(edge.kind)
-    return relation.rank if relation else 99
+    return RELATIONS[edge.kind].rank
 
 
 @dataclass(frozen=True, slots=True)
@@ -420,16 +433,24 @@ def gate_covers(holder: tuple[str, ...], gate: tuple[str, ...]) -> bool:
     return set(gate) - _READ_FLOOR <= set(holder) - _READ_FLOOR
 
 
-def edge_between(source: str, target: str, kind: str, label: str = "", status: str = Tone.NEUTRAL) -> TopologyEdge:
-    """The edge of one relation kind from ``source`` to ``target``, with a stable id."""
+def edge_between(
+    source: str,
+    target: str,
+    kind: str,
+    status: str = Tone.NEUTRAL,
+    entities: tuple[EntityLink, ...] = (),
+) -> TopologyEdge:
+    """The edge of one relation kind from ``source`` to ``target``, with a stable id.
+    ``RELATIONS`` holds its kind, and so what each end says of the other."""
 
     return TopologyEdge(
         id=derived_id(Kind.EDGE, source, target, kind),
         source=source,
         target=target,
         kind=kind,
-        label=label or RELATIONS[kind].phrase,
+        label=RELATIONS[kind].phrase,
         status=status,
+        entities=entities,
     )
 
 

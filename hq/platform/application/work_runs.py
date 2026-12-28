@@ -32,13 +32,13 @@ from hq.platform.core.database import newest
 lazy from hq.domains.jobs.runner import AUDIT_TYPE as JOB_AUDIT_TYPE
 
 from .asks import DONE, FAILED, LIVE, RUNNING, UNSTATED, Standing, read_standing
-from .automation_runs import CHECK, RUN_END, RUN_START, capability_name, run_title
+from .automation_runs import RUN_END, RUN_START, capability_name, run_title
 from .conditions import PROBLEMS, READY, held_since, holding
 from .doors import NOBODY, Attribution
 from .moments import Fresh
 from .projection import Combined, projected, read_once
 from .quoted import Quoted
-from .run_evidence import STOPPED_REPORTING, RunEvidence, doing, run_events, run_said, stated, stopped_at
+from .run_evidence import CHECK, STOPPED_REPORTING, RunEvidence, doing, run_events, run_said, stated, stopped_at
 from .run_outcome import OUTCOME, REPORT_AWAITED, Ending
 from .security import Capability, Principal
 from .tone import Phrase, Tone, Toned
@@ -54,7 +54,7 @@ lazy from .derivations import as_of
 lazy from .entity_links import entity_link, kind_label, record_name
 lazy from .history import Acts, asked_by, asking, who_did_each
 lazy from .instance_rows import does, filed_after, refusal, taken_on, waits
-lazy from .labels import dotted, say
+lazy from .labels import dotted, lower_first, say
 lazy from .moments import Span
 lazy from .outbound_work import job_names
 lazy from .read_requests import read_request_lifetime
@@ -80,9 +80,9 @@ class Problem(Toned):
     # It waits while no worker will take it: neither under way nor waiting its turn.
     NOT_STARTED = "Not started", Tone.ATTENTION
     # It did all it could until a person approves what its server is to load.
-    WAITS_FOR_APPROVAL = "Waits for approval", Tone.ATTENTION
+    WAITS_FOR_APPROVAL = "Needs approval", Tone.ATTENTION
     # It did all it could, and what is left is a person's outside HQ, as its step says.
-    NEEDS_YOU = "Done, needs you", Tone.ATTENTION
+    NEEDS_YOU = "Done, action needed", Tone.ATTENTION
 
 
 def run_word(label: str) -> JobState | Problem:
@@ -263,7 +263,12 @@ def operation_name(operation: OperationRequest) -> str:
         return f"{operation.get_action_display()}{_BETWEEN}{run_profile(operation)}"
     if operation.action in _ITS_OWN or operation.resource is None:
         return operation.get_action_display()
-    return f"{operation.get_action_display()}{_BETWEEN}{record_words(operation.resource)}"
+    record = operation.resource
+    if operation.action == OperationRequest.Action.MERGE:
+        return f"{operation.get_action_display()} {record_name(record.kind, record.spec or {}, record.key)}"
+    if operation.action == OperationRequest.Action.SAVE:
+        return f"{operation.get_action_display()} {lower_first(record_words(record))}"
+    return f"{operation.get_action_display()}{_BETWEEN}{record_words(record)}"
 
 
 def verbs() -> Case:
@@ -808,6 +813,7 @@ def _run_row(operation: OperationRequest, now: datetime, by: Attribution) -> Wor
         attempts=operation.attempt_count,
         events=run_events(operation),
         stated=stated(result),
+        preview=asked.get(CHECK) is True,
         expected=str(status.get("expected_fingerprint_sha256") or ""),
         consumers=tuple(status.get("consumers") or ()),
     )

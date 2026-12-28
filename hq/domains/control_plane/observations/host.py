@@ -705,7 +705,7 @@ OBSERVATIONS = (
         PROVIDER,
         "Pending restart",
         HostRebootRecord,
-        title=lambda record: "Waiting on a restart" if record.pending else "No restart waiting",
+        title=lambda record: "Needs a restart" if record.pending else "No restart needed",
         relation="Restart state of",
         credential="none",
     ),
@@ -714,7 +714,7 @@ OBSERVATIONS = (
         "ssh",
         "Pending restart on a server",
         HostEdgeRebootRecord,
-        title=lambda record: "Waiting on a restart" if record.pending else "No restart waiting",
+        title=lambda record: "Needs a restart" if record.pending else "No restart needed",
         relation="Restart state of",
     ),
     ObservationSpec(

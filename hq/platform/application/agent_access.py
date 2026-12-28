@@ -125,7 +125,7 @@ def held_askers(*, drawn: bool = False) -> Q:
 AGENTS_PAUSED = Refused("An operator paused all agents in HQ. Try again later.", code=Code.AGENTS_PAUSED)
 AGENT_BLOCKED = Refused("An operator blocked this client in HQ.", code=Code.AGENT_BLOCKED)
 DEVICE_AWAITING_APPROVAL = Refused(
-    "This client is not approved on this device yet. Once it is approved on HQ's Agents page, the next call runs.",
+    "This client is not approved on this device yet. Approve it on HQ's Agents page, then call again.",
     code=Code.DEVICE_AWAITING_APPROVAL,
 )
 DEVICE_BLOCKED = Refused(
@@ -836,7 +836,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
         ),
         CapabilitySpec(
             SET_POLICY,
-            "Set whether one agent's call to one action runs, waits for approval, or is refused.",
+            "Set whether one agent's call to one action is allowed, asks for approval, or is blocked.",
             Effect.REMOTE_WRITE,
             Capability.GOVERN_AGENTS,
             PolicyCommand,

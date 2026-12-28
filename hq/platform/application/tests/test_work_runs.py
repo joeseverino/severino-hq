@@ -258,7 +258,7 @@ class ControllerWaitingTests(TestCase):
 
         self.assertEqual(
             [(work.record.identity, work.word.label) for work in page.waiting],
-            [("example-dns", "Waiting")],
+            [("example-dns", "Queued")],
         )
         # No controller reports to this HQ, so the read asked of it waits for nothing.
         self.assertEqual(

@@ -34,7 +34,6 @@ lazy from .automation_heads import acted, rejection, replaced
 lazy from .automation_procedures import AdoptedProcedure
 lazy from .automation_runs import (
     AGAIN,
-    CHECK,
     capability_name,
     claimant,
     manifest_of,
@@ -50,6 +49,7 @@ lazy from .labels import say
 lazy from .playbook_reach import reached, resolved_hosts
 lazy from .quoted import Quoted
 lazy from .resource_operations import acting_for
+lazy from .run_evidence import CHECK
 
 # Said where a playbook's record no longer pins the playbook adopted now.
 CHANGED = worded("The playbook changed since this was requested. Request it again.")
@@ -255,7 +255,7 @@ def run_again(capability: str, run_id: str) -> dict[str, Any]:
         run = OperationRequest.objects.filter(pk=run_id, action=OperationRequest.Action.RUN).first()
         asked = (run.input or {}) if run is not None else {}
         if asked and automation_runs.capability_name(str(asked.get("operation", ""))) == capability:
-            parameters = {} if automation_runs.CHECK in asked else asked.get("parameters") or {}
+            parameters = {} if CHECK in asked else asked.get("parameters") or {}
             return {
                 "hosts": list(asked.get("hosts") or ()),
                 **{f"parameters.{name}": value for name, value in parameters.items()},

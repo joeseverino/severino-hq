@@ -71,7 +71,7 @@ def _connection_not_answering(estate: FindingEstate) -> tuple[Finding, ...]:
                 else "",
                 evidence=(
                     *((("Error", error),) if error else ()),
-                    *(("Said", words) for words in fact_values(node, "credential-refused-said") if words),
+                    *(("Response", words) for words in fact_values(node, "credential-refused-said") if words),
                     *((("Last checked", when(node.observed_at)),) if node.observed_at else ()),
                     *((("Cause", credential_findings.FAILURE_LABELS[failure]),) if failure and not refused else ()),
                 ),

@@ -330,7 +330,7 @@ REPOSITORY_STANDARD = Standard(
 RULES: tuple[FindingRule, ...] = (
     FindingRule(
         WAITING_RULE,
-        "Deployments awaiting approval",
+        "Deployments that need approval",
         (WAITS, WAITED_LONG, LAST_KNOWN),
         _each(_waiting),
         remedy=Yours(Do("Approve or reject the run on GitHub.", label="Review run")),

@@ -12,7 +12,7 @@ from functools import cached_property
 from operator import itemgetter
 
 from hq.domains.control_plane.models import ManagedResource
-from hq.domains.control_plane.names import certificate_covers, in_zone, normalized_hostname
+from hq.domains.control_plane.names import in_zone, normalized_hostname
 from hq.domains.control_plane.providers import PROVIDERS, operator_label, registry_label, resource_home, service_facets
 from hq.platform.core.network import host_of
 
@@ -324,37 +324,6 @@ def served_here(origin: Origin | None, readings: Iterable[Joined] = ()) -> bool:
     """
 
     return (origin is None or not origin.external) and not any(item.spec.fronted_as for item in readings)
-
-
-def certificates_serving(hostname: str) -> tuple[str, ...]:
-    """The declared certificates a name is served with, by key. Read once per projection."""
-
-    wanted = normalized_hostname(hostname)
-    service = find_service(wanted)
-    if service is not None and not service.served_here:
-        return ()
-    return declared_names().covering(wanted)
-
-
-@dataclass(frozen=True, slots=True)
-class CertificateUse:
-    """A certificate from the side of what it serves: the services served
-    with it, and the names on it that no service is served under."""
-
-    used_by: tuple[str, ...] = ()
-    unused: tuple[str, ...] = ()
-
-
-def certificate_use(key: str, names: Iterable[str]) -> CertificateUse:
-    """The reverse of ``certificates_serving``, for the certificate's own page."""
-
-    used_by = tuple(
-        sorted(service.hostname for service in service_catalog() if key in certificates_serving(service.hostname))
-    )
-    return CertificateUse(
-        used_by,
-        tuple(name for name in names if not any(certificate_covers(hostname, {name}) for hostname in used_by)),
-    )
 
 
 @projected

@@ -375,15 +375,15 @@ def _record_change(row: ProviderInventory, before: list[Any], after: list[Any], 
     if old == new:
         return
     added, gone = len(new - old), len(old - new)
-    parts = [counted(added, "record new or changed", "records new or changed")] if added else []
-    parts += [counted(gone, "record gone", "records gone")] if gone else []
+    parts = [f"{added} added or changed"] if added else []
+    parts += [f"{gone} removed"] if gone else []
     record_event(
         action=AuditLog.Action.OBSERVED,
         obj=row,
         type_label=READING_AUDIT_TYPE,
         message=f"{registry_label(row.kind)} changed: {', '.join(parts)}",
         metadata={"kind": row.kind, "controller_id": controller_id, "new": added, "gone": gone},
-        name=f"{registry_label(row.kind)} at the provider",
+        name=registry_label(row.kind),
     )
 
 
@@ -619,7 +619,7 @@ def _forget(resource: ManagedResource, why: str) -> bool:
     if operations.filter(state__in=UNENDED).exists():
         return False
     operations.delete()
-    say_on_delete(resource, f"Forgot {record_name(resource.kind, resource.spec, resource.key)}: {why}")
+    say_on_delete(resource, f"Stopped tracking {record_name(resource.kind, resource.spec, resource.key)}: {why}")
     resource.delete()
     return True
 

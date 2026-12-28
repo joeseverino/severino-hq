@@ -51,7 +51,7 @@ from hq.platform.application.url_query import with_query
 from .providers import PROVIDERS
 
 # What a lane of the map is called where the node kind registry's words are not what the map says.
-_HEADINGS = {"ability": "What HQ can read", "dependency": "Not in HQ"}
+_HEADINGS = {"ability": "Available data", "dependency": "Not in HQ"}
 
 # A lane is one declared kind, so every card stands under the heading of what
 # it is: each node kind's, and in place of "record" a record's own kind, or
@@ -80,11 +80,9 @@ if repeated := [heading for heading, count in Counter(nouns[0] for nouns in _LAN
 
 # How one record of a node stands, each said only where it says something.
 _STANDING = (
-    Field[TopologyRecord](
-        "Changes", lambda r: None if r.managed else Cell("Read only", lines=(Cell("HQ does not change it"),))
-    ),
+    Field[TopologyRecord]("Changes", lambda r: None if r.managed else Cell("Read-only")),
     Field[TopologyRecord]("Settings", lambda r: r.applied),
-    Field[TopologyRecord]("HQ could not check", lambda r: codes(r.unconfirmed_fields)),
+    Field[TopologyRecord]("Not checked", lambda r: codes(r.unconfirmed_fields)),
 )
 
 
@@ -355,10 +353,10 @@ class TopologyView(PageMixin, TemplateView):
         """``edge`` as the end ``node_id`` states it: how it stands to the
         other end and which depends on which, once for each end it is."""
 
-        relation = RELATIONS.get(edge.kind)
+        relation = RELATIONS[edge.kind]
         # Said from where the node stands: a machine "Serves" a service that
         # "Runs on" it.
-        inverse = relation.inverse if relation and relation.phrase else edge.label
+        inverse = relation.inverse if relation.phrase else edge.label
         for end, other, label in ((edge.source, edge.target, edge.label), (edge.target, edge.source, inverse)):
             if end == node_id:
                 yield {
@@ -440,7 +438,7 @@ def _reading(node) -> Fact:
     """When it was last read."""
 
     if not observable(node):
-        return Fact("Reading", "None", "HQ does not read this")
+        return Fact("Reading", "None", "Not read")
     return Fact("Reading", Cell.reading(at=moment(node.observed_at, naive="keep")))
 
 

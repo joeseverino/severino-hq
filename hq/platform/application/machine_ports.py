@@ -376,11 +376,27 @@ def _listeners(port: Port, opened: list[FirewallPathPart]) -> list[tuple[Port, l
     ]
 
 
-def ports_and_ways_out(machine: Machine) -> Ports:
+def paths_of(machine: Machine) -> list[FirewallPathPart]:
+    """Each path ``machine``'s firewall lets through, its ends as what they are there."""
+
     held = firewall_of(machine.name)
     said = held["paths"] if held is not None else []
     names = _Names(machine, said)
-    paths = [names.path(path) for path in said]
+    return [names.path(path) for path in said]
+
+
+def apps_of(machine: Machine, end: PathEndPart) -> tuple[str, ...]:
+    """The containers of ``machine`` a path leads from: the one its end is, and each of its app or of every app."""
+
+    return tuple(
+        each.name
+        for each in machine.containers
+        if each.name == end["container"] or end["name"] in (each.stack, EVERY_APP)
+    )
+
+
+def ports_and_ways_out(machine: Machine) -> Ports:
+    held, paths = firewall_of(machine.name), paths_of(machine)
     ways_in: dict[int, list[FirewallPathPart]] = {}
     for path in paths:
         if path["leads"] != "out":
@@ -420,12 +436,7 @@ def of_container(machine: Machine, name: str) -> Ports:
     """The ports of ``machine`` its container ``name`` holds, and each path
     from it: to another place, or to another program there."""
 
-    stack = next((each.stack for each in machine.containers if each.name == name), "")
     ports, ways_out = ports_and_ways_out(machine)
     between = {path["name"]: path for port in ports for path in port["paths"] if path["leads"] == "between"}
-    from_it = [
-        path
-        for path in (*between.values(), *ways_out)
-        if path["source"]["container"] == name or path["source"]["name"] in {stack, EVERY_APP} - {""}
-    ]
+    from_it = [path for path in (*between.values(), *ways_out) if name in apps_of(machine, path["source"])]
     return Ports([port for port in ports if name in port["containers"]], from_it)

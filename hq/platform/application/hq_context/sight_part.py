@@ -299,7 +299,7 @@ def _late(row: Standing) -> bool:
 
 _SEES_COLUMNS = (
     Field("Reading", value=_reading),
-    Field("State", kind="status", css="key-col", value=_state),
+    Field("Status", kind="status", css="key-col", value=_state),
     Field("Records", kind="numeric", drop=2, value=lambda row: Cell(str(row.sight.records) if row.read else "")),
     Field(LAST_READ, kind="status", css="optional-col", drop=1, value=_age),
 )

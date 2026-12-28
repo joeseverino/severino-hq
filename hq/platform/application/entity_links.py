@@ -6,7 +6,7 @@ page here; a reading or resource kind may declare an external console link,
 built only from ids a record stores.
 """
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import KW_ONLY, dataclass
 from typing import Annotated, Any, Protocol
 
@@ -392,6 +392,25 @@ def container_link(host: str, name: str, watcher: str = "") -> EntityLink:
         kind="resource",
         kind_label="Container",
     )
+
+
+def port_anchor(number: int) -> str:
+    """The id of a port's row on its machine's page."""
+
+    return f"port-{number}"
+
+
+def way_out_anchor(rule: str) -> str:
+    """The id of the row of a rule that lets something out, on its machine's page."""
+
+    return f"out-{slugify(rule)}"
+
+
+def firewall_rule_link(machine: str, rule: str, ports: Sequence[int], *, out: bool) -> EntityLink:
+    """A rule of a machine's firewall by its name, at its row on the machine's page."""
+
+    anchor = way_out_anchor(rule) if out or not ports else port_anchor(ports[0])
+    return EntityLink(label=rule, url=f"{page_url(Kind.MACHINE, machine)}#{anchor}", kind_label="Firewall rule")
 
 
 def declared_link(label: str, url: str = "", kind: str = "target") -> EntityLink:

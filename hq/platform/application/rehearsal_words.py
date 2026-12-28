@@ -36,12 +36,12 @@ CHECKS: Mapping[str, Check] = {
     "live": Check("Live HQ", "Production's HQ restarted during the rehearsal."),
 }
 # What approving a release that failed its rehearsal comes to.
-REFUSAL = "Expect it to be refused and production left as it is: the deploy rehearses it again first."
+REFUSAL = "The deploy repeats this check and stops if it fails."
 # What a check found, where its outcome's own words do not say it.
 _FOUND = {
     "ok": "Passed",
     "host-config": "The release cannot read host.json",
-    "no-operator": "None read: nobody to sign in as",
+    "no-operator": "Skipped: no user to sign in as",
     "timeout": "Ran out of time",
 }
 

@@ -103,7 +103,7 @@ def _run(way: UnitWay) -> Read | None:
 
 
 SCHEDULE = StepSpec("Schedule", _schedule, HOST, stalls_after=OVERDUE_AFTER)
-RUN = StepSpec("Run", _run, HOST, waiting="Once it is due", stalls_after=STARTING_TOO_LONG)
+RUN = StepSpec("Run", _run, HOST, stalls_after=STARTING_TOO_LONG, until_said="Next run")
 
 
 def _held(snapshots: Iterable[Any]) -> dict[str, UnitState]:

@@ -140,7 +140,7 @@ EXAMPLES = (
                 raises=(
                     Raised(
                         on("Cloudflare API", "Credential refused"),
-                        evidence=(("Error", BLOCKED[0]), ("Said", BLOCKED[1]), ("Last checked", "just now")),
+                        evidence=(("Error", BLOCKED[0]), ("Response", BLOCKED[1]), ("Last checked", "just now")),
                     ),
                 ),
             ),

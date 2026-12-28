@@ -106,3 +106,16 @@ swap:
   turn off: disable
   turned on: enabled
   turned off: disabled
+  Turn down: Reject
+  turn down: reject
+  Called off: Cancelled
+  call off: cancel
+  Asked by: Requested by
+  Asked with: Inputs
+  Acts on: Target
+  Ask me first: Ask
+  Waits for approval: Needs approval
+  Waiting for approval: Needs approval
+  Held for approval: Needs approval
+  Waiting on a reviewer: Needs approval
+  Ends if: Cancelled if

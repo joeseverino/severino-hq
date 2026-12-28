@@ -16,9 +16,9 @@ from hq.platform.application.capabilities import execute_capability
 from hq.platform.application.command_routes import command_url
 from hq.platform.application.dependency_updates import DEPENDENCY_UPDATES, KIND as RUN_KIND, asked_at
 from hq.platform.application.derivation_testing import frozen
-from hq.platform.application.domains import records_of
 from hq.platform.application.markup_testing import all_elements, hrefs, select, within
 from hq.platform.application.plugin_testing import form_keyed
+from hq.platform.application.plugins import records_of
 from hq.platform.application.security import Capability, Principal, cli_principal
 from hq.platform.application.tests import test_github_estate as github
 from hq.platform.application.tests.test_github_estate import kept, store

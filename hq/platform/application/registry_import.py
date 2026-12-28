@@ -23,9 +23,9 @@ from hq.platform.core.models import AuditLog
 from .answer_fields import RecordSlug
 from .command_fields import Describe
 from .describe import listed
-from .domains import records_of
 from .input_errors import problem
 from .integration_specs import command_adapter
+from .plugins import records_of
 from .record_errors import HostRefusal, RecordConflict, RecordNotFound
 from .records.declaration import Records
 from .refusal_codes import Code

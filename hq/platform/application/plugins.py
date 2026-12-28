@@ -38,6 +38,7 @@ lazy from .findings.fold import one_per_cause
 lazy from .findings.told import Told
 lazy from .host_sections import HOST_DOMAINS
 lazy from .plugin_admission import enforce_plugin_admission
+lazy from .records.declaration import Records
 lazy from .references import Kind
 lazy from .section_declarations import NAVIGATION_GROUPS, DomainDescriptor
 lazy from .security import Capability, Principal, declared_capabilities, web_principal
@@ -442,6 +443,22 @@ def composition() -> Composition:
         if changed:
             forget()
         return _COMPOSED[0]
+
+
+def declared_records() -> tuple[Records, ...]:
+    """Every host section's records, a disabled one's too: what a record is
+    and is held to is read as modules load, whatever is enabled then."""
+
+    return tuple(each.records for each in HOST_DOMAINS if each.records)
+
+
+def records_of(resource: str) -> Records:
+    """The record declaration for one resource; a typo fails at first use."""
+
+    for records in declared_records():
+        if records.resource == resource:
+            return records
+    raise LookupError(f"No host domain declares records for {resource!r}.")
 
 
 def installed_plugins() -> tuple[PluginManifest, ...]:

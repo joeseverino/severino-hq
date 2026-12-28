@@ -290,7 +290,7 @@ def _deploy(deploy: Deploy) -> Read | None:
 
 def _production(deploy: Deploy) -> Read:
     if deploy.going:
-        return Read(Standing(IDLE, word="Once production runs it"))
+        return Read(Standing(IDLE))
     return Read(Standing(DONE, word="Current", ended=deploy.release.state_at if deploy.release else None))
 
 
@@ -314,12 +314,12 @@ def _mends(step: Step) -> Yours:
 
     if step.title == REHEARSAL.title and step.standing.word == "Failed":
         return Yours(Do("Fix the change that failed the check, then merge it. Production is as it was.", label=OPEN))
-    return Yours(Do("Open it, read where it stopped, then fix that.", label=OPEN))
+    return Yours(Do("See where the deploy failed.", label=OPEN))
 
 
 ON_ITS_WAY = Finds(
     "deploy-running",
-    "Deploys on their way",
+    "Deploys in progress",
     remedy=Yours(UNLESS_STALLED),
     clears="the deploy reaches production",
     under_way="a deploy is on its way to production",

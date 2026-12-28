@@ -348,7 +348,7 @@ class CommandView(CapabilityCommandMixin, FormView):
             return None
         for name in at.by:
             form.fields[name].widget = forms.HiddenInput()
-        return Fact("Acts on", Quoted(str(record)))
+        return Fact("Target", Quoted(str(record)))
 
     def _starts(self, start: tuple[str, str] | None) -> Notice | None:
         """Where a command that needs what only one page hands out (a held

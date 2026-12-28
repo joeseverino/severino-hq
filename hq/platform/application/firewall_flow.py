@@ -32,7 +32,6 @@ lazy from .instance_rows import carried, handed, left, named_by
 lazy from .work_runs import run_url, standing
 
 # What a save goes on to, said before its preview has begun.
-_ONLY = "HQ applies it if it shows only this change, else an operator does"
 _REPLACED = "A newer head took its place"
 
 
@@ -150,14 +149,14 @@ def _preview(changing: Changing) -> Read | None:
     if preview is None and apply is None and changing.saved is not None:
         # HQ asks for it once a scan has read its commit, and that waits for the worker as any work does.
         note = standing(scan).note if (scan := scanning()) is not None else ""
-        return Read(Standing(IDLE, since=changing.saved.work.completed_at, word="Waiting", note=note or _ONLY))
+        return Read(Standing(IDLE, since=changing.saved.work.completed_at, word="Waiting for preview", note=note))
     if preview is None:
         return Read(Standing(DONE if apply is not None else IDLE))
     if lapsed := changing.lapsed:
         # The next preview says what would change; one that never comes stalls it, so the path is free again.
         return Read(Standing(IDLE, lapsed, since=preview.completed_at, url=run_url(str(preview.pk))))
     stands = _unsaid(standing(preview))
-    return Read(replace(stands, word="In sync") if changing.in_sync else stands)
+    return Read(replace(stands, word="No changes") if changing.in_sync else stands)
 
 
 def _approve(changing: Changing) -> Read | None:
@@ -191,7 +190,7 @@ def _applied(changing: Changing) -> Read | None:
         # Its head goes on without it once it failed, so that says what is next.
         return Read(stands, within=_filed(apply), alone=changing.alone and stands.state != FAILED)
     if changing.in_sync and preview is not None and changing.saved is not None:
-        why = left(preview, changing.saved.work) or "Nothing to apply"
+        why = left(preview, changing.saved.work) or "Not needed"
         return Read(Standing(DONE, why, ended=preview.completed_at))
     return Read(Standing(IDLE))
 
@@ -223,14 +222,14 @@ def _undo(row: WorkflowInstance) -> Press | None:
     return undoing(changing.names["machine"], asked.get("was"), asked.get("now"))
 
 
-APPROVAL = StepSpec("Approval", _approval, PERSON)
-SAVED = StepSpec("Saved to git", _saved, GITHUB, asked=PERSON, then=Then(OperationRequest.Action.SAVE, _merged))
+APPROVAL = StepSpec("Change approval", _approval, PERSON)
+SAVED = StepSpec("Commit", _saved, GITHUB, asked=PERSON, then=Then(OperationRequest.Action.SAVE, _merged))
 UNDONE = StepSpec("Undone", _undone, GITHUB, asked=PERSON)
 PREVIEW = StepSpec("Preview", _preview, HOST, asked=SAVED, stalls_after=timedelta(hours=2))
 # Decided on its head's own way, whose row on Needs you has the press.
-APPROVE = StepSpec("Approve", _approve, PERSON)
+APPROVE = StepSpec("Apply approval", _approve, PERSON)
 APPLIED = StepSpec(
-    "Applied", _applied, HOST, asked=PREVIEW, on=lambda changing: changing.filed.key.partition("/")[0], retried=True
+    "Apply", _applied, HOST, asked=PREVIEW, on=lambda changing: changing.filed.key.partition("/")[0], retried=True
 )
 
 # The example estate's path and its machine (``example_estate.firewall_steps``).
@@ -266,7 +265,7 @@ FIREWALL = SequenceSpec(
             says="Runs after “Empty a cache” on edge-01.",
         ),
         "taken-back": Example("firewall-taken-back", _KEY, row="yours", says="Never applied"),
-        "undone": Example("firewall-undone", _KEY, row="yours", says="Undone in git"),
+        "undone": Example("firewall-undone", _KEY, row="yours", says="Reverted"),
         # Each waits for the one reason it is named by, the first for a recap that does not say what else changed.
         **{
             at: Example(f"firewall-{at}", _KEY, APPROVE, IDLE, APPROVE, says=why)

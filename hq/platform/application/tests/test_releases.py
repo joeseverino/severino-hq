@@ -299,7 +299,7 @@ class ReleaseTests(TestCase):
         read = next(each for each in kept if each.rehearsed and each.read_live)
         unread = replace(read, read_live=False)
         for case, taken, earlier, said in (
-            ("all of it", read, read, "Nothing moved"),
+            ("all of it", read, read, "No changes"),
             ("this release's production unread", unread, read, "Production not compared"),
             ("the one before's", read, unread, "Production not compared"),
         ):

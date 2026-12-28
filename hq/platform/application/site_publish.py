@@ -533,7 +533,7 @@ def site_answers(operation: OperationRequest) -> dict[str, Any]:
     if not said.applied:
         if said.put_back or operation.state == OperationRequest.State.CANCELLED:
             return {}
-        return {WAITS: "Waits for approval of its Caddyfile" if said.waits_for else "Waits for HQ to try again"}
+        return {WAITS: "Caddyfile needs approval" if said.waits_for else "Retrying automatically"}
     if server is None:
         return {}
     # A change asked before names could change says none.

@@ -197,7 +197,7 @@ class ContentPage(PageMixin):
 class ContentDetailView(RecordPageMixin, TemplateView):
     resource = "content"
     model = ContentItem
-    stored_related = ("related_projects", "related_assets", "related_documentation", "related_expenses")
+    stored_related = ("related_projects", "related_assets", "related_documentation", "related_expenses", "expenses")
 
     @override
     def body(self):
@@ -230,7 +230,7 @@ class ContentDetailView(RecordPageMixin, TemplateView):
                 related.links("Source document", documents.sources),
                 related.projects(item.related_projects.all(), documents.projects),
                 related.assets(item.related_assets.all()),
-                related.expenses(item.related_expenses.all()),
+                related.expenses(dict.fromkeys((*item.related_expenses.all(), *item.expenses.all()))),
                 *documents.groups,
             ),
         )

@@ -253,7 +253,7 @@ EXAMPLES = (
                 Raised(
                     "Host: Deploy to production needs your approval",
                     gist="Commit ccccccc of Host. Its rehearsal failed. Database migration: failed after 4 seconds."
-                    " Expect it to be refused and production left as it is: the deploy rehearses it again first.",
+                    " The deploy repeats this check and stops if it fails.",
                 )
             ),
         ),

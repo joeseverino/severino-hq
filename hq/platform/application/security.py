@@ -18,9 +18,8 @@ lazy from . import roles
 lazy from .agent_registry import identity_of
 lazy from .domains import host_records
 lazy from .doors import is_hq
-lazy from .host_sections import HOST_DOMAINS
 lazy from .linked_accounts import signed_in_as
-lazy from .plugins import composition, plugin_capabilities
+lazy from .plugins import composition, declared_records, plugin_capabilities
 lazy from .record_errors import Refused
 lazy from .records.declaration import Records
 
@@ -275,8 +274,7 @@ def declared_capabilities() -> frozenset[Capability | str]:
     """Everything the host could grant, with every section on: names no
     extension may take, whatever is off."""
 
-    declared = tuple(each.records for each in HOST_DOMAINS if each.records)
-    return frozenset(Capability) | _permissions(declared, "write", "delete")
+    return frozenset(Capability) | _permissions(declared_records(), "write", "delete")
 
 
 @dataclass(frozen=True, slots=True)

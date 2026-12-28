@@ -69,7 +69,7 @@ lazy from .inventory import read_after, record_identity
 lazy from .labels import dotted
 lazy from .projection import read_once
 lazy from .record_needs import LIFECYCLE_VERBS, acting, forgotten
-lazy from .run_evidence import RUN_EVENTS, STATED, RunEvidence, run_said
+lazy from .run_evidence import CHECK, RUN_EVENTS, STATED, RunEvidence, run_said
 lazy from .sequence_steps import Flow
 lazy from .sequences import after, own_flow
 lazy from .work_runs import WorkRun, run_rows, shown_result, standing_of
@@ -77,7 +77,7 @@ lazy from .work_runs import WorkRun, run_rows, shown_result, standing_of
 logger = logging.getLogger("severino.operations")
 
 # What a step says where an error of HQ's own kept what follows it from starting.
-BROKE = "HQ met an error as it started this. System's Errors holds it."
+BROKE = "HQ failed to start this. See Errors."
 
 type AskReason = Annotated[str, Describe(api="Why it is done, kept with the operation it queues.")]
 
@@ -85,7 +85,7 @@ type AskReason = Annotated[str, Describe(api="Why it is done, kept with the oper
 @stored_in(OperationRequest)
 @dataclass(frozen=True, slots=True)
 class OperationCommand:
-    reason: Annotated[AskReason, Field(title="Why")] = ""
+    reason: Annotated[AskReason, Field(title="Reason")] = ""
 
 
 # The reconcile a save queues, which every answer built on a save carries.
@@ -433,7 +433,11 @@ def end(
     if cancelled:
         message = str(dotted(word, outcome["message"]))
     else:
-        evidence = RunEvidence(events=tuple(result.get(RUN_EVENTS) or ()), stated=recapped(operation))
+        evidence = RunEvidence(
+            events=tuple(result.get(RUN_EVENTS) or ()),
+            stated=recapped(operation),
+            preview=(operation.input or {}).get(CHECK) is True,
+        )
         message = (run_said(result, evidence) if outcome else str(result.get("message") or "")) or word
     failure = Failure(message=message[:400], kind=str(outcome.get("ending") or result.get("reason") or state))
     seconds = (ended_at - operation.claimed_at).total_seconds() if operation.claimed_at else None
@@ -480,10 +484,10 @@ def requeue(operation: OperationRequest, result: dict[str, Any]) -> None:
 
 
 # What queued work an ask for its record as it stands replaced says it ended as.
-SUPERSEDED = {OUTCOME: ended_as(Ending.CANCELLED, message="Asked again for its record's newer settings.")}
+SUPERSEDED = {OUTCOME: ended_as(Ending.CANCELLED, message="Replaced by a newer run.")}
 
 
-RUN_SUPERSEDED = {OUTCOME: ended_as(Ending.CANCELLED, message="HQ asked for this again and runs the newer one.")}
+RUN_SUPERSEDED = {OUTCOME: ended_as(Ending.CANCELLED, message="Replaced by a newer run.")}
 
 
 def _supersede(asked: QuerySet[OperationRequest], ending: dict[str, Any]) -> None:

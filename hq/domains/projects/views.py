@@ -43,7 +43,7 @@ from hq.platform.application.pages import PageAction, PageBadge, PageMixin
 from hq.platform.application.pieces import Partial
 from hq.platform.application.quoted import Quoted
 from hq.platform.application.record_pages import RecordPageMixin
-from hq.platform.application.references import Kind
+from hq.platform.application.references import Kind, referenced_by_row
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import web_principal
 from hq.platform.application.short_lists import short_list
@@ -239,6 +239,7 @@ class ProjectDetailView(RecordPageMixin, TemplateView):
                 related.expenses(project.expenses.all()),
                 *documents.groups,
                 related.links("Related projects", documents.projects),
+                *referenced_by_row(project, principal=web_principal(self.request.user)),
             ),
         )
 

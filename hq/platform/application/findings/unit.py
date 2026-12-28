@@ -360,7 +360,7 @@ def _failed(estate: FindingEstate) -> tuple[Finding, ...]:
                 gist=_why(unit) if unit.status else _not_run_since(node.label, unit),
                 evidence=(
                     ("Job", unit.unit.said),
-                    ("How it ended", _ended(unit)),
+                    ("Exit status", _ended(unit)),
                     ("Failed", _failed_when(node.label, unit)),
                 ),
                 steps=on_unit("infrastructure.resource.start", unit.unit, node.label)
@@ -539,7 +539,7 @@ def _absent(estate: FindingEstate) -> tuple[Finding, ...]:
                     else f"{counted(len(group), 'HQ unit', 'HQ units')} are not set up",
                     gist=sentence,
                     evidence=tuple(
-                        item for unit in group for item in (("Job", unit.unit.said), ("State", unit.absent))
+                        item for unit in group for item in (("Job", unit.unit.said), ("Status", unit.absent))
                     ),
                     steps=steps,
                 )
@@ -611,7 +611,7 @@ def _stalled_finding(node: TopologyNode, stalled: tuple[tuple[UnitWay, str], ...
             for (way, why), timer in zip(stalled, timers, strict=True)
             for item in (
                 ("Timer", timer.unit.said),
-                *((("Why", why),) if len(stalled) > 1 else ()),
+                *((("Reason", why),) if len(stalled) > 1 else ()),
                 ("Last ran", when(timer.last_trigger_at)),
             )
         ),
@@ -646,7 +646,7 @@ _restarting = OnEachMachine(
     evidence=lambda unit: (
         ("Service", unit.unit.said),
         ("Restarted", f"{counted(int(unit.restarts), 'time')} since it was last started"),
-        ("How it last ended", _ended(unit)),
+        ("Last exit status", _ended(unit)),
     ),
     fixes=lambda node, unit: on_unit(
         "infrastructure.resource.reset_failed", unit.unit, node.label, intent="Clear restart count"

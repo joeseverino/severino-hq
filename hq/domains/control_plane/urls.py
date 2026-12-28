@@ -134,7 +134,7 @@ urlpatterns = [
             of="server",
             variants=("", REVIEW),
             asks="Approve {}'s Caddyfile?",
-            note="To say no, revert it in git.",
+            note="To reject it, revert the commit.",
         ),
         name="caddyfile_approve",
     ),

@@ -21,6 +21,8 @@ from django.views.generic import FormView, TemplateView
 
 from hq.domains.control_plane.forms import MailFailuresForm, MailPolicyForm, MailSendersForm
 from hq.domains.control_plane.models import ManagedResource
+from hq.domains.control_plane.observations import OBSERVATIONS
+from hq.domains.control_plane.observations.adguard import QUERY_KIND
 from hq.platform.application.action_links import Press
 from hq.platform.application.asks import APPLIES_SHORTLY
 from hq.platform.application.card_items import Answer
@@ -55,6 +57,7 @@ from hq.platform.application.security import web_principal
 from hq.platform.application.short_lists import short_list
 from hq.platform.application.tables import Cell, DataTable, Fact, Field, Group, Piece, Region, Row, Said
 from hq.platform.application.tone import Phrase, Tone
+from hq.platform.application.topology_model import RELATIONS
 from hq.platform.application.ui import counted
 from hq.platform.application.zones import ADOPT_ZONE, RECORD_KIND, ZoneRecord, find_zone, zone_catalog
 from hq.platform.core.writes import CapabilityCommandMixin, CommandPress
@@ -84,10 +87,11 @@ def _page_relationships(domain, relationships):
     """What a domain relates to, as its own page says it: each thing once.
 
     The cards at the head of the page already name the domain's services, so
-    a relation whose every end is linked from a card is not said again. The
-    connections the domain is read with are how HQ knows, not something the
-    domain relates to, and are named apart, after the relations. The readings
-    as they arrived are for the topology view, which the section links to.
+    a relation whose every end is linked from a card is not said again. Each
+    record and each name's lookups are its service's to say. The connections
+    the domain is read with are how HQ knows, not something the domain relates
+    to, and are named apart, after the relations. The readings as they arrived are for the
+    topology view, which the section links to.
     """
 
     carded = {
@@ -99,12 +103,13 @@ def _page_relationships(domain, relationships):
         )
         if url
     }
+    relationships = relationships.without(RELATIONS["records"].phrase, OBSERVATIONS[QUERY_KIND].relation)
     kept, read_with = [], []
     for group in relationships.groups:
         ends = [item.entity for item in group.items]
         if ends and all(end.kind == "connection" for end in ends):
             read_with.extend(ends)
-        elif not (carded and all(end.url in carded for end in ends)):
+        elif not all(end.url in carded for end in ends):
             kept.append(group)
     return replace(relationships, groups=tuple(kept), readouts=()), tuple(read_with)
 
@@ -556,7 +561,7 @@ def records_table(
         Field("Type", kind="identifier", css="key-col"),
         Field("Value", kind="identifier", drop=4),
         *((Field("TTL", kind="status", drop=3),) if ttl_set else ()),
-        *((Field("State", kind="status"),) if managed else ()),
+        *((Field("Status", kind="status"),) if managed else ()),
     )
 
     def rows(found, folded=""):
@@ -585,7 +590,13 @@ def records_table(
 
 def _record_cells(record: Mapping, *, ttl_set: bool, managed: bool) -> tuple[Cell, ...]:
     summary = record.get("summary")
-    name = Cell.of(entity_link("service", record["service"])) if record.get("service") else Cell(record["name"])
+    name = (
+        Cell.of(entity_link(Kind.RESOURCE, record["declaration"], label=record["name"]))
+        if record.get("declaration")
+        else Cell.of(entity_link(Kind.SERVICE, record["service"]))
+        if record.get("service")
+        else Cell(record["name"])
+    )
     proxied = Listed(Cell.toned("Proxied", "neutral") if record.get("proxied") else None, join="spaced")
     return (
         replace(name, lines=(Cell(summary, muted=True, role="data", shows="narrow"),) if summary else ()),

@@ -118,7 +118,7 @@ class HQContext:
         return (
             Fact("Container", running.name, url=container.url),
             Fact("Health", Listed(health, restarts)),
-            Fact("How it is run", (posture.passing, *unmet)),
+            Fact("Security checks", (posture.passing, *unmet)),
         )
 
     @property

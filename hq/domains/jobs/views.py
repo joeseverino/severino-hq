@@ -68,16 +68,16 @@ EVERYTHING = "everything"
 WORKFLOWS = (
     Field("Run", kind="prose", value=_workflow),
     Field(
-        "State",
+        "Status",
         sort="open",
         css="key-col",
         kind="status",
         value=lambda row: Cell.toned(declared_word(row["state_label"], row["tone"]), row["tone"]),
     ),
     Field("Result", kind="prose", value=_result),
-    Field("Asked", sort="opened_at", value=lambda row: Cell(moment=moment(row["opened_at"]))),
-    Field("Took", kind="numeric", value=lambda row: Cell(worked_for(row["duration_seconds"]))),
-    Field("Asked by", kind="prose", value=lambda row: Cell(row["asked_by"] or "HQ")),
+    Field("Requested", sort="opened_at", value=lambda row: Cell(moment=moment(row["opened_at"]))),
+    Field("Duration", kind="numeric", value=lambda row: Cell(worked_for(row["duration_seconds"]))),
+    Field("Requested by", kind="prose", value=lambda row: Cell(row["asked_by"] or "HQ")),
 )
 
 
@@ -97,13 +97,13 @@ class JobListView(ListPageMixin, TemplateView):
     work_columns = (
         Field("Run", sort="title", kind="prose", value=_title),
         Field(
-            "State",
+            "Status",
             sort="failed",
             css="key-col",
             kind="status",
             value=lambda row: Cell.state(run_word(row["state_label"])),
         ),
-        Field("Asked", sort="created_at", value=lambda row: Cell(moment=moment(row["created_at"]))),
+        Field("Requested", sort="created_at", value=lambda row: Cell(moment=moment(row["created_at"]))),
         Field("Duration", kind="numeric", value=lambda row: Cell(worked_for(row["duration_seconds"]))),
         Field("Result", kind="prose", value=lambda row: Cell(row["headline"] or "")),
         Field("Requested by", kind="prose", value=lambda row: Cell(row["by"], cut=bool(row["by"]))),

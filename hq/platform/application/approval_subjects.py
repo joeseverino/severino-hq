@@ -164,7 +164,7 @@ def every_call(_command: Any) -> bool:
 
 
 # What each such command says of itself, for an agent to read before it asks.
-WAITS_FOR_APPROVAL = "When an agent asks, the call waits for an operator's approval."
+WAITS_FOR_APPROVAL = "Agents need approval for this."
 
 
 def no_rule_allows(spec) -> bool:

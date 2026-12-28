@@ -291,7 +291,7 @@ class Unjudged:
     def evidence(self) -> tuple[tuple[str, str], ...]:
         return (
             (LAST_READ, when(self.taken)),
-            *((("Why it has not been read since", self.refusal.detail),) if self.refusal else ()),
+            *((("Reason", self.refusal.detail),) if self.refusal else ()),
         )
 
     def finding(self, scope: str) -> Finding:

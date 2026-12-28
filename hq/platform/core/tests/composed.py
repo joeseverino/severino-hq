@@ -20,7 +20,7 @@ INSTALLED = frozenset({
     "hq.platform.application.plugins.installed_integrations",
     "django.apps.apps.get_app_configs",
     "django.apps.apps.get_models",
-    "django.urls.get_resolver",
+    "hq.platform.application.routes.resolver_in_force",
 })  # fmt: skip
 COLLECTIONS = {"dict", "frozenset", "list", "set", "tuple", "Iterable", "Iterator", "Mapping", "Sequence"}
 # The share of the host's tests below which the rule is taken to have lost the registries.

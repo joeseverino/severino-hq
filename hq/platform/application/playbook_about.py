@@ -127,7 +127,7 @@ def _held_runs(manifest: AdoptedProcedure, principal: Principal) -> Section | No
         (
             machines_cell([str(host) for host in held.baseline.get("hosts") or ()]),
             Cell.toned(
-                "Waiting for approval",
+                "Needs approval",
                 Tone.ATTENTION,
                 held_answer.request_url(held.id),
             ),
@@ -138,7 +138,7 @@ def _held_runs(manifest: AdoptedProcedure, principal: Principal) -> Section | No
     )
     if not records:
         return None
-    return Section("Waiting for approval", listed(("Machines", "State", "Asked", "By"), records))
+    return Section("Needs approval", listed(("Machines", "Status", "Requested", "By"), records))
 
 
 def about(manifest: AdoptedProcedure, principal: Principal) -> CommandAbout:
@@ -233,7 +233,7 @@ def run_preview(held: ApprovalRequest) -> ChangePreview:
     if (previewed := preview_of({"operation_id": held.baseline.get(PREVIEWED)})) is not None:
         facts = (_previewed(previewed), *facts)
     beside = str(dotted(*(answer.beside(label) for label, answer in weighed if label not in CARRIED)))
-    return ChangePreview(label="Asked with", rows=rows, lines=(), leads=leads, facts=facts, beside=beside)
+    return ChangePreview(label="Inputs", rows=rows, lines=(), leads=leads, facts=facts, beside=beside)
 
 
 def held_title(held: ApprovalRequest) -> str:

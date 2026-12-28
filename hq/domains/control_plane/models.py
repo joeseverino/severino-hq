@@ -981,9 +981,9 @@ class CapabilityRule(models.Model):
         """Each rule as the policy page and its audit rows call it, beside
         "Default", which is neutral, and the tone its setting is drawn in."""
 
-        ALLOW = "allow", Tone.GOOD, "On"
-        APPROVE = "approve", Tone.ATTENTION, "Ask me first"
-        DENY = "deny", Tone.SERIOUS, "Off"
+        ALLOW = "allow", Tone.GOOD, "Allow"
+        APPROVE = "approve", Tone.ATTENTION, "Ask"
+        DENY = "deny", Tone.SERIOUS, "Block"
 
     # An agent subject (``security.agent_subject``): a client id of up to 160 and its person's key.
     subject = models.CharField(max_length=255)

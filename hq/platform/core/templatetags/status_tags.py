@@ -72,7 +72,7 @@ def _state_in_a_cell() -> DataTable:
         Urgency.FINE: "",
     }
     state = Field(
-        "State",
+        "Status",
         kind="status",
         value=lambda each: replace(Cell.state(each), lines=quiet(notes[each])),
     )

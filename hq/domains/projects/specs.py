@@ -7,7 +7,7 @@ from hq.domains.docs_index.models import DocumentationRecord
 from hq.domains.projects import services as projects
 from hq.platform.application import dependency_updates, pull_requests, registry_import
 from hq.platform.application.contracts import Effect
-from hq.platform.application.domains import is_on, records_of
+from hq.platform.application.domains import is_on
 from hq.platform.application.integration_specs import (
     CapabilitySpec,
     ListFilter,
@@ -16,6 +16,7 @@ from hq.platform.application.integration_specs import (
     ListToggle,
     ResourceSpec,
 )
+from hq.platform.application.plugins import records_of
 from hq.platform.application.records.commands import acts_on
 from hq.platform.application.search_contracts import SearchDefinition
 from hq.platform.application.security import Capability

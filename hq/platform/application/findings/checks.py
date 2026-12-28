@@ -56,7 +56,7 @@ def _stands_in_for(rule: FindingRule) -> str:
 
     titles = {each.name: f"“{each.title}”" for each in finding_rules() if here(each.tools)}
     others = [titles[name] for name in stood_for(rule.name) if name in titles]
-    return f"Stands in for {get_text_list(others, 'and')}" if others else ""
+    return f"Replaces {get_text_list(others, 'and')}" if others else ""
 
 
 def _to_resolve(remedy: Remedy) -> Cell:
@@ -85,9 +85,9 @@ COLUMNS = (
         ),
     ),
     Field("Severity", kind="status", value=lambda check: Cell.state(check.rule.severity.urgency)),
-    Field("Raised", drop=2, value=lambda check: _raised(check.rule)),
+    Field("When", drop=2, value=lambda check: _raised(check.rule)),
     Field(
-        "To resolve",
+        "Fix",
         drop=1,
         value=lambda check: _to_resolve(check.rule.remedy),
     ),

@@ -721,7 +721,11 @@ def _connections_lost(estate: FindingEstate) -> tuple[Finding, ...]:
                     steps=(
                         *_refresh_steps(node.label),
                         *(
-                            Press(FORGET, each.connection_ref, intent=f"Forget {each.label}" if len(about) > 1 else "")
+                            Press(
+                                FORGET,
+                                each.connection_ref,
+                                intent=f"Stop tracking {each.label}" if len(about) > 1 else "",
+                            )
                             for each in about
                         ),
                     ),

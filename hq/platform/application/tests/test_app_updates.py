@@ -85,7 +85,7 @@ class AppUpdateTests(TestCase):
         checked = next(step for step in state.flow.steps if step.title == "Checks")
 
         # Its version, how many and in what, never the digest the scan named.
-        self.assertIn("v1.2.1 brings 1 fixable vulnerability", checked.standing.note)
+        self.assertIn("v1.2.1 adds 1 fixable vulnerability", checked.standing.note)
         self.assertIn("libexample", checked.standing.note)
         self.assertNotIn("sha256", checked.detail)
         # What it brings reads from the same refusal, each id named.

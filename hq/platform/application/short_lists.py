@@ -16,7 +16,7 @@ from .tables import Cell, DataTable, Field, Piece, Row, Said, quiet
 if TYPE_CHECKING:
     from .findings.told import Told
 
-_DUE = (Field("Day"), Field("Due"), Field("State", kind="status"))
+_DUE = (Field("Day"), Field("Due"), Field("Status", kind="status"))
 _SHARES = (Field("Name"), Field("Count", kind="numeric"))
 
 

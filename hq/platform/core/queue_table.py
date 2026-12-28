@@ -251,16 +251,16 @@ def raised_by(item: Mapping[str, Any]) -> dict[str, Any]:
 
     rule = rule_origin(rule_of(item["key"]))
     facts = (
-        Fact("Why", item.get("why", "")),
+        Fact("Reason", item.get("why", "")),
         Fact("Domain", Quoted(item["source"])),
         *((Fact("Rule", Listed(rule["title"], Code(rule["rule"]), join="spaced")),) if rule else ()),
         *(
-            (Fact("Severity", Cell.state(rule["severity"].urgency)), Fact("Defined at", Code(rule["where"])))
+            (Fact("Severity", Cell.state(rule["severity"].urgency)), Fact("Source", Code(rule["where"])))
             if rule
             else ()
         ),
         Fact("Key", Code(item["key"])),
-        *((Fact("Stands in for", codes(rule["stands_for"])),) if rule else ()),
+        *((Fact("Replaces", codes(rule["stands_for"])),) if rule else ()),
     )
     return {"item": item, "facts": facts}
 

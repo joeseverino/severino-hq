@@ -688,6 +688,14 @@ the declarations:
   (`machines.served_by`): the proxy that `routes` it and the DNS server that
   `resolves` it. The edge is the name's, since the container behind the name
   runs without either.
+- A domain `records` each record that is in it or names a host under it, and is
+  `secured_by` each certificate for one (`ProviderSpec.hostnames`).
+- A service is `served_with` each certificate that covers it, which is
+  `served_at` each machine a request meets it at (`ServicePath.certified_at`).
+- A container or another machine a firewall's rule leads from or to is
+  `let_through` by the machine whose firewall it is, and the edge is said as
+  its rules (`machine_ports.paths_of`). One that a rule leads from `opens` the
+  one it leads to.
 - HQ's own service `signs_in` through the service at its issuer's name
   (`settings.OIDC_ISSUER`).
 
@@ -716,8 +724,11 @@ its path lands (`ServicePath.answers`): the last address a proxy forwards to,
 placed by `whereabouts.locate`, else the machine the walk ends on.
 `service_list.served_from` groups the listed services by that machine and
 container, and the runs-on edges, a machine's and a container's Serves and the
-machine list read that one grouping. A container's answer also says what the
-names it serves are routed, resolved and signed in through. `topology_model.RELATIONS`
+machine list read that one grouping. A relation one step on is said where its
+kind names the step (`RelationKind.said_for`): a container says what the names
+it serves are routed, resolved and signed in through, a DNS record the
+container behind its name, a service its container's firewall rules.
+`topology_model.RELATIONS`
 states each structural edge kind's phrase, inverse and rank once. A reading
 edge takes its phrase from the reading's `relation` and its rank from its facet
 (`READING_RANKS`). So what serves a name comes first, and an overlay with no

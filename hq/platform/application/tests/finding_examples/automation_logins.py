@@ -66,7 +66,7 @@ EXAMPLES = (
                         evidence=(
                             ("Login", "hq-runner (read)"),
                             ("Blocks", TITLE),
-                            ("Said", REFUSED["said"]),
+                            ("Error", REFUSED["said"]),
                         ),
                         steps=(
                             Do(

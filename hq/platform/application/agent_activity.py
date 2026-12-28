@@ -180,7 +180,7 @@ class Admission(Toned):
     # Granted, and its first call has not come.
     READY = "Ready", Tone.NEUTRAL
     # Granted, and refused from every device it called from.
-    DEVICE_WAITS = "Device waiting", Tone.ATTENTION
+    DEVICE_WAITS = "Needs approval", Tone.ATTENTION
     DEVICE_BLOCKED = "Device blocked", Tone.SERIOUS
     NO_ROLE = "No role", Tone.ATTENTION
     BLOCKED = "Blocked", Tone.SERIOUS

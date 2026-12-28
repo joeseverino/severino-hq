@@ -2,6 +2,7 @@
 
 from datetime import date
 from decimal import Decimal
+from itertools import permutations
 from unittest import mock
 
 from django.core.exceptions import ValidationError
@@ -12,8 +13,11 @@ from django.urls import reverse
 
 from hq.domains.assets.models import Asset
 from hq.domains.calendars.models import Entry
+from hq.domains.content.models import ContentItem
+from hq.domains.docs_index.models import DocumentationRecord
 from hq.domains.expenses.models import Expense
 from hq.domains.projects.models import Project
+from hq.domains.receipts.models import Receipt
 from hq.platform.application.markup_testing import all_elements, elements, hrefs, text, texts
 from hq.platform.core import testing
 from hq.platform.core.testing import operator
@@ -330,9 +334,43 @@ class PageTests(TestCase):
         self.assertIn("Recent changes", " ".join(texts(response, "h2")))
         self.assertIn("Links to machine:gone, which doesn't exist", text(response))
 
-    def test_an_asset_page_links_what_it_is_and_lists_what_names_it(self):
-        entry = Entry.objects.create(title="Replace the fan", starts_on=date(2026, 3, 1), about="asset:a-server")
+    def test_two_records_one_names_link_each_other(self):
+        """Every way a record of the host holds another, by whichever page is opened."""
 
+        records = (
+            self.asset,
+            Project.objects.create(name="A project", slug="a-project"),
+            ContentItem.objects.create(title="A writeup", slug="a-writeup"),
+            DocumentationRecord.objects.create(doc_id="rb-example", title="A runbook"),
+            an_expense(),
+            Receipt.objects.create(vendor="Example Registrar", original_filename="a.pdf"),
+            Entry.objects.create(title="Replace the fan", starts_on=date(2026, 3, 1)),
+        )
+
+        def hold(holder, field, value):
+            if field.many_to_many:
+                getattr(holder, field.name).set([value] if value else [])
+            else:
+                type(holder).objects.filter(pk=holder.pk).update(**{field.name: value})
+
+        for holder, held in permutations(records, 2):
+            named = getattr(held, "referable", None)
+            for field in holder._meta.get_fields():
+                if isinstance(field, ReferenceField) and named and field.accepts(named.kind):
+                    value, none = str(references.reference_to(held)), ""
+                elif isinstance(field, models.ManyToManyField | models.ForeignKey) and field.related_model is type(
+                    held
+                ):
+                    value, none = held, None
+                else:
+                    continue
+                with self.subTest(holder=holder._meta.label, field=field.name, held=held._meta.label):
+                    hold(holder, field, value)
+                    for page, other in permutations((holder.get_absolute_url(), held.get_absolute_url())):
+                        self.assertIn(other, hrefs(self.client.get(page)))
+                hold(holder, field, none)
+
+    def test_an_asset_page_links_what_it_is(self):
         response = self.client.get(self.asset.get_absolute_url())
 
         said, linked = fact(response, "This is")
@@ -341,7 +379,6 @@ class PageTests(TestCase):
             [(link.words, link.attrs["href"], link.attrs["data-entity"]) for link in linked],
             [("lab-1", reverse("control_plane:machine", kwargs={"name": "lab-1"}), "Machine")],
         )
-        self.assertIn(entry.get_absolute_url(), hrefs(response))
 
         # One whose machine has gone keeps its name, as text.
         Asset.objects.filter(pk=self.asset.pk).update(infrastructure="machine:lab-9", infrastructure_name="lab-9")

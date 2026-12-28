@@ -119,7 +119,7 @@ MACHINE_COLUMNS = (
     Field("Read through", kind="identifier", drop=3),
     Field("Containers", drop=2, tools=("portainer",)),
     Field("Serves", kind="identifier", drop=1),
-    Field("State", kind="status", css="key-col"),
+    Field("Status", kind="status", css="key-col"),
 )
 
 

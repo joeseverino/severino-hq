@@ -248,7 +248,7 @@ class DashboardProjectionTests(TestCase):
             override_settings(SEVERINO_FISCAL_YEAR_START_MONTH=today.month),
             uncached(),
         ):
-            (card,) = expenses()
+            card = expenses()[0]
         self.assertEqual(card["value"], money(Decimal("10.00")))
 
         # Fiscal year starting next month began ~11 months ago: both past
@@ -257,7 +257,7 @@ class DashboardProjectionTests(TestCase):
             override_settings(SEVERINO_FISCAL_YEAR_START_MONTH=today.month % 12 + 1),
             uncached(),
         ):
-            (card,) = expenses()
+            card = expenses()[0]
         self.assertEqual(card["value"], money(Decimal("17.00")))
 
 

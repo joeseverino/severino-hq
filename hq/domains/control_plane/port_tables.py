@@ -6,7 +6,7 @@ from typing import Any
 
 from hq.platform.application.action_links import Press
 from hq.platform.application.display_words import Code
-from hq.platform.application.entity_links import EntityLink, container_link, entity_link
+from hq.platform.application.entity_links import EntityLink, container_link, entity_link, port_anchor, way_out_anchor
 from hq.platform.application.figured import Figure
 from hq.platform.application.firewall_change import SET
 from hq.platform.application.integration_specs import ADD
@@ -82,9 +82,14 @@ def _why(paths: Iterable[FirewallPathPart]) -> tuple[Below, ...]:
 
 
 def _row(
-    machine: str, columns: Iterable[Field[Any]], thing: Any, paths: Iterable[FirewallPathPart], folded: str = ""
+    machine: str,
+    columns: Iterable[Field[Any]],
+    thing: Any,
+    paths: Iterable[FirewallPathPart],
+    folded: str = "",
+    at: str = "",
 ) -> Row:
-    return Row(tuple(column.cell(thing) for column in columns), folded=folded, actions=_edits(machine, paths))
+    return Row(tuple(column.cell(thing) for column in columns), id=at, folded=folded, actions=_edits(machine, paths))
 
 
 def _edits(machine: str, paths: Iterable[FirewallPathPart]) -> tuple[PageAction, ...]:
@@ -147,8 +152,22 @@ def _ports_table(machine: str, columns: tuple[Field[PortPart], ...], ports: Sequ
     """Each port, those the firewall blocks and those nothing outside the
     machine reaches each folded away under what they are."""
 
+    # A port two programs hold apart has two rows, and the first is the one a link lands on.
+    lands = {port["port"]: port for port in reversed(ports)}
+
     def rows(states: set[PortState], folded: str = "") -> tuple[Row, ...]:
-        return tuple(_row(machine, columns, port, port["paths"], folded) for port in ports if port["state"] in states)
+        return tuple(
+            _row(
+                machine,
+                columns,
+                port,
+                port["paths"],
+                folded,
+                port_anchor(port["port"]) if lands[port["port"]] is port else "",
+            )
+            for port in ports
+            if port["state"] in states
+        )
 
     # A port the tailnet opens for nothing stays in sight, though no fold's heading says it.
     first = rows({PortState.OPEN, PortState.FIREWALL_BLOCKS})
@@ -191,7 +210,11 @@ def _paths_table(label: str, ends: _Ends, paths: Sequence[FirewallPathPart], *, 
             ),
         ),
     )
-    return DataTable(label, columns, tuple(_row(ends.machine, columns, path, (path,)) for path in paths))
+    return DataTable(
+        label,
+        columns,
+        tuple(_row(ends.machine, columns, path, (path,), at=way_out_anchor(path["name"])) for path in paths),
+    )
 
 
 def machine_ports(machine: Machine) -> tuple[Section, ...]:

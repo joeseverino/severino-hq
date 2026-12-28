@@ -78,17 +78,17 @@ def _settled(way: FindingRun) -> Read | None:
         return Read(Standing(IDLE))
     look = read_once("finding_flow.look", lambda: stored(FIRST_SEEN))
     if look is None or look.observed_at < ended:
-        return Read(Standing(RUNNING, since=ended, word="Reading again"))
+        return Read(Standing(RUNNING, since=ended, word="Checking…"))
     if way.key not in (look.value or {}):
         # Gone because its reading failed is no answer: only one taken since says it cleared.
         rule = rule_for(rule_of(way.key))
         read = kinds_read().get(rule.reads) if rule is not None and rule.reads else None
         waits = _waits_on_a_reading(ended, read) if read is not None else None
-        return Read(waits or Standing(DONE, word="Cleared", ended=look.observed_at))
+        return Read(waits or Standing(DONE, word="Resolved", ended=look.observed_at))
     # Only a reading taken since the work ended says it did not clear: the
     # controller's next pass, or the machine's next report, may yet.
     read_at = way.seen[0] if way.seen is not None else _read_at(way.key)
-    return Read(_waits_on_a_reading(ended, read_at) or Standing(FAILED, word="Still found"))
+    return Read(_waits_on_a_reading(ended, read_at) or Standing(FAILED, word="Not resolved"))
 
 
 def _waits_on_a_reading(ended: datetime, read_at: datetime | None) -> Standing | None:
@@ -144,12 +144,12 @@ def _read_again(run: OperationRequest) -> dict[str, Any]:
 
 
 # How work that ended stands until what it was to settle is read again.
-UNREAD = "Waiting on a reading"
+UNREAD = "Checking…"
 # The workflow's name, which a press's link names its instances by.
 NAME = "finding_run"
 RUN = StepSpec("Run", _run, HOST, asked=PERSON, then=Then(OperationRequest.Action.RUN, _read_again))
 # A look a day after it ran that cannot say has stalled.
-SETTLED = StepSpec("Settled", _settled, HOST, stalls_after=timedelta(days=1))
+SETTLED = StepSpec("Check", _settled, HOST, stalls_after=timedelta(days=1))
 
 
 @projected

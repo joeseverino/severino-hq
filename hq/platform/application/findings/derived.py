@@ -622,7 +622,7 @@ def auto_remediable(*, principal: Principal, limit: int = 10) -> tuple[Repair, .
             Repair(
                 resource_key=node.key,
                 rule=finding.rule,
-                reason=ended(f"Automatic repair of a problem HQ found: {finding.rule}"),
+                reason=ended(f"Automatic fix: {rule.title}"),
             )
         )
         if len(repairs) >= limit:

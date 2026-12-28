@@ -471,9 +471,9 @@ def _holds(capabilities: tuple[tuple[str, str], ...], stopped: Q) -> tuple[tuple
         # what it asks next. Left queued, so lifting the brake resumes it.
         (stopped, "Waiting: the agent that asked is paused or blocked."),
         (waits_its_turn(stopped), BEHIND),
-        (_awaiting_read(), "Waiting for a fresh read of its record."),
+        (_awaiting_read(), "Checking its record first."),
         (_awaiting_round(), "Rate limited. Waiting to retry."),
-        (~_performs(capabilities), "No controller does this work."),
+        (~_performs(capabilities), "No controller available."),
     )
 
 

@@ -123,7 +123,7 @@ def raising_section(finding: Finding) -> str:
 # replaces, and one switched off is applied and checked by nothing. Every
 # other state, a record nothing converges or reads back included, is one the
 # queue speaks for, since it is where it stays.
-_HELD_BY = {ResourceState.PENDING: "Once its change applies", ResourceState.OFF: "Not while disabled"}
+_HELD_BY = {ResourceState.PENDING: "After its change applies", ResourceState.OFF: "Not while disabled"}
 # Why a finding about a kind waits: HQ checks none of its records, each one
 # waiting to apply, switched off, or of a kind it only records, so a claim
 # about reading the kind is one nobody can act on.
@@ -239,7 +239,7 @@ def devices_awaiting(principal: Principal) -> tuple[Finding, ...]:
 
 
 # What a device awaiting approval means, said by its item.
-DEVICE_HELD = "Its agent's calls from it do nothing until you approve or block it."
+DEVICE_HELD = "The agent can't use this device until you approve it."
 
 
 def readable_by[Item: Mapping[str, Any]](principal: Principal, items: list[Item]) -> list[Item]:
@@ -316,6 +316,6 @@ def _offering[Item: Mapping[str, Any]](item: Item, row: ApprovalRequest, offer: 
                     if not (isinstance(step, Press) and (own or step.capability == row.capability))
                 ),
             ),
-            "evidence": [*evidence, written_fact("Asked", entry)],
+            "evidence": [*evidence, written_fact("Requested", entry)],
         },
     )

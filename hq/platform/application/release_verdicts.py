@@ -40,7 +40,7 @@ class VerdictRecord(TypedDict):
     said: Annotated[
         str,
         Describe(
-            "What moved, in a few words: 1 unit failing, Nothing moved, or Redeploy of 6e4a9b8 before what got"
+            "What moved, in a few words: 1 unit failing, No changes, or Redeploy of 6e4a9b8 before what got"
             " worse; Production not compared where its units were not read in both; empty where it never went live"
             " or nothing was kept to compare."
         ),
@@ -97,7 +97,7 @@ class Verdict:
             return capfirst(", ".join(parts))
         if not self.compared_with:
             return ""
-        return "Nothing moved" if self.units else "Production not compared"
+        return "No changes" if self.units else "Production not compared"
 
     @property
     def tone(self) -> Tone:
@@ -215,7 +215,7 @@ def unsettled_table(release: Mapping[str, Any]) -> DataTable:
 
     columns = (
         Field("Page", kind="identifier", value=_page),
-        Field("What kept running", kind="status", css="key-col", value=lambda page: Cell(page["unsettled"])),
+        Field("Still running", kind="status", css="key-col", value=lambda page: Cell(page["unsettled"])),
     )
     return DataTable.of("Queries not measured", columns, [page for page in release["pages"] if page["unsettled"]])
 

@@ -68,7 +68,7 @@ def landing_body(work: OperationRequest) -> str:
     spec = named(row.workflow) if row is not None else None
     parts = (
         "\n".join(filter(None, (*lines, landing.breaks))),
-        f"Asked by {_inert(who.words)}" if who else "",
+        f"Requested by {_inert(who.words)}" if who else "",
         f"In HQ: {site_url(spec.url(row))}" if spec is not None and row is not None else "",
     )
     return "\n\n".join(filter(None, parts))

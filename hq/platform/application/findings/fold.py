@@ -26,7 +26,7 @@ lazy from ..finding_flow import FINDING_RUN
 
 # How each consequence is said beneath its cause, and its reason beside it.
 CAUSES = "Causes"
-WHY = "Why"
+WHY = "Reason"
 
 
 def finding_key(finding: Finding) -> str:

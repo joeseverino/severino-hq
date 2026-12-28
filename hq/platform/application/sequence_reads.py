@@ -486,7 +486,7 @@ def resources() -> tuple[ResourceSpec, ...]:
                 filters=(
                     ListFilter(
                         "state",
-                        "State",
+                        "Status",
                         ((OPEN, "Open"), *WorkflowEnd.choices),
                         narrows=lambda states: (
                             Q(ended_as__in=states) | (Q(ended_at=None) if OPEN in states else Q(pk=None))

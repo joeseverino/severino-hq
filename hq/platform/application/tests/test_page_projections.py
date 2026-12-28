@@ -200,7 +200,7 @@ class ConnectionProjectionTests(TestCase):
         }
         self.assertIsNotNone(rows["example-tailnet"]["read_requested_at"])
         self.assertIsNone(rows["example-host"]["read_requested_at"])
-        self.assertContains(self.client.get(reverse("control_plane:connections")), "Read asked")
+        self.assertContains(self.client.get(reverse("control_plane:connections")), "Refresh requested")
 
     def test_a_reader_sees_no_read_now(self):
         reader = READER

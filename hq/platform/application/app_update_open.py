@@ -152,7 +152,9 @@ def open_update(command: OpenUpdateCommand, *, current: tuple[UpdateState, ...])
     # Asked again while it is under way, or once Renovate opened it, it is
     # the same request: answered with where it stands, never refused.
     if under_way := next((state.pull for state in current if state.pull and state.pull.live), None):
-        return Asked(under_way, message=ended(f"Already asked. {dotted(under_way.label, under_way.note)!s}")).answer()
+        return Asked(
+            under_way, message=ended(f"Already requested. {dotted(under_way.label, under_way.note)!s}")
+        ).answer()
     held = _held_branch(current)
     if held is None:
         return Asked(Standing(DONE, OPENED), message=OPENED).answer()
@@ -177,14 +179,14 @@ def open_standing(repository: str, branch: Branch) -> Standing | None:
         return Standing(FAILED, str(dotted(RENOVATE, run.seen.label, ASKS_AGAIN)), word="Failed")
     if branch.pull_request is None:
         return None
-    return _opening(f"Renovate opened pull request #{branch.pull_request}", "HQ reads it next")
+    return _opening(f"Renovate opened pull request #{branch.pull_request}", "")
 
 
 # How a Create PR stands, as its card says it.
 OPENING = "Opening"
 RENOVATE = "Renovate's run"
 ASKS_AGAIN = f"{LABEL} asks again"
-ASKED = "Renovate is asked to open its pull request."
+ASKED = "Requested a pull request from Renovate."
 OPENED = "Renovate has opened its pull request."
 
 
@@ -250,7 +252,7 @@ def _held_file(item: Container) -> Managed:
 
     managed = managed_by(item)
     if managed is None:
-        raise PolicyError("No repository HQ reads holds its Compose file, so HQ has nowhere to propose the fix.")
+        raise PolicyError("Its Compose file isn't in a connected repository.")
     return managed
 
 
@@ -263,12 +265,12 @@ def proposal_of(item: Any, check_id: str) -> dict[str, Any]:
     if check is None:
         raise RecordNotFound("No hardening check has that id.")
     if item.posture.state_of(check_id) != Met.UNMET:
-        raise PolicyError("It meets that check already.")
+        raise PolicyError("That check already passes.")
     managed = _held_file(item)
     hardening = item.hardening
     edit = hardening.edit(check_id)
     if edit is None:
-        raise PolicyError("HQ cannot write the change that meets it.")
+        raise PolicyError("HQ can't fix this check.")
     named = re.sub(r"[^a-z0-9._-]+", "-", f"{managed.app}-{hardening.service}-{check_id}".lower()).strip("-.")
     return {
         "repository": managed.repository,
@@ -399,9 +401,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             Capability.MANAGE_INFRASTRUCTURE,
             ProposeFixCommand,
             propose_fix,
-            addressed=Addressed(
-                find=_fixing, missing="HQ reads no container at that address.", by=("address", "check")
-            ),
+            addressed=Addressed(find=_fixing, missing="No container found at that address.", by=("address", "check")),
             change=Declares(PROPOSAL_KIND, _proposing),
             waits=every_call,
             shown=_shown,
@@ -410,7 +410,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
                 "Commit that file on a branch of HQ's own and open a pull request into the default branch.",
                 "One branch per container and check: asked again, it answers the pull request already open.",
                 (
-                    "Once every check on the commit HQ made has passed, merge at that commit and apply the merge "
+                    "After every check on the commit HQ made passes, merge at that commit and apply the merge "
                     "where the container runs, each as you. A head that moved since stops it."
                 ),
             ),

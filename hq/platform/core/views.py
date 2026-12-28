@@ -423,7 +423,7 @@ class AgentPolicyView(PageMixin, CapabilityCommandMixin, FormView):
             (
                 Fact("Rules", self.rules[0]),
                 Fact(
-                    "Held for approval",
+                    "Needs approval",
                     len(awaiting_ids(web_principal(self.request.user))) or None,
                     url=with_query(log, {"awaiting": 1}),
                 ),

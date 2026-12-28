@@ -268,7 +268,7 @@ class SitePublishTests(TestCase):
         with self.sites.holding("site-unwritten") as owner:
             row = WorkflowInstance.objects.get(workflow=SITE.name, key=site_steps.ELSEWHERE)
             page = workflow_page(f"{SITE.name}:{row.key}", SITE.url(row), user=owner)
-            self.assertEqual(page.state.label, "Done, needs you")
+            self.assertEqual(page.state.label, "Done, action needed")
 
     def test_a_name_kept_at_another_family_of_answer_is_never_given_an_address_beside_it(self):
         """AdGuard follows a CNAME, or an IPv6 answer, whatever address stands beside it."""

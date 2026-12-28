@@ -373,7 +373,7 @@ class Lines:
         return (
             *(((self.step.title, said.stated),) if said.stated else ()),
             *((("Since", when(since)),) if since else ()),
-            *((("Stalls after", Span(self.stalls_after)),) if self.stalls_after and not self.failed else ()),
+            *((("Timeout", Span(self.stalls_after)),) if self.stalls_after and not self.failed else ()),
         )
 
 

@@ -130,7 +130,7 @@ def _waited(rows: tuple[RebootState, ...]) -> str:
 def _evidence(row: RebootState) -> tuple[tuple[str, str], ...]:
     since = moment(row.since)
     return (
-        *((("Waiting", since_when(since)),) if row.pending and since else ()),
+        *((("Needed", since_when(since)),) if row.pending and since else ()),
         *((("Packages", ", ".join(row.packages)),) if row.packages else ()),
         *((("Scheduled", f"To {row.action} at {row.scheduled}"),) if row.scheduled else ()),
     )
@@ -364,7 +364,7 @@ def _readied(restart: Restart) -> bool:
 
 def _schedule(restart: Restart) -> Read | None:
     if restart.replaced:
-        return Read(Standing(FAILED, "A later update waits on a restart of its own", word="Replaced"))
+        return Read(Standing(FAILED, "Replaced by a newer update", word="Replaced"))
     if not restart.waiting or restart.scheduled_at:
         return Read(_by(restart.schedules))
     if restart.asked is not None:
@@ -376,7 +376,7 @@ def _schedule(restart: Restart) -> Read | None:
         return Read(replace(said, word="Refused"), yours=ready)
     read_at = moment(restart.reading.read_at) if restart.reading else None
     if said.state == DONE and run and run.completed_at and (read_at is None or read_at < run.completed_at):
-        return Read(replace(of_run(run), state=RUNNING, since=run.completed_at, word="Waiting on a reading"))
+        return Read(replace(of_run(run), state=RUNNING, since=run.completed_at, word="Checking…"))
     # Ended well with a reading since that holds nothing: cancelled, so it is the person's again.
     return Read(said) if said.state in (QUEUED, RUNNING) else Read(Standing(IDLE), yours=ready)
 
@@ -395,7 +395,7 @@ def _back(restart: Restart) -> Read | None:
     if restart.restarted:
         return Read(replace(restart.checked, state=DONE, ended=restart.started))
     if not restart.checkers(boot=True):
-        return Read(Standing(FAILED, f"No check that reads a start reaches {restart.host}", word="Not checked"))
+        return Read(Standing(FAILED, f"No health check for {restart.host}", word="Not checked"))
     newest = restart.checks[0] if restart.checks else None
     if newest is not None and (said := standing(newest)).state in (QUEUED, RUNNING):
         return Read(said)
@@ -405,7 +405,7 @@ def _back(restart: Restart) -> Read | None:
             replace(
                 restart.checked,
                 state=FAILED,
-                note="The flag went, and the machine did not start again",
+                note="Restart no longer required, but the machine never restarted",
                 word="Not restarted",
             )
         )
@@ -435,11 +435,11 @@ def _verifies(restart: Restart) -> bool:
 
 
 # HQ asks it as the machine's reading first shows the flag (``ask_due``).
-READY = StepSpec("Check", _ready, HOST, waiting="Once HQ checks", stalls_after=_HOUR, retried=True, applies=_readied)
+READY = StepSpec("Check", _ready, HOST, stalls_after=_HOUR, retried=True, applies=_readied)
 SCHEDULE = StepSpec("Schedule", _schedule, HOST, asked=PERSON)
 SCHEDULED = StepSpec("Restart", _scheduled, HOST, asked=SCHEDULE, stalls_after=_HOUR)
 # HQ asks its check each sweep until it reads a start (``ask_due``); a day with none is stalled.
-BACK = StepSpec("Start up", _back, HOST, waiting="Once HQ checks", asked=SCHEDULED, stalls_after=timedelta(days=1))
+BACK = StepSpec("Start up", _back, HOST, asked=SCHEDULED, stalls_after=timedelta(days=1))
 VERIFIED = StepSpec("Health check", _verified, HOST, asked=BACK, applies=_verifies)
 
 
@@ -551,7 +551,7 @@ _WAITING = "machine:docker-host-01@2026-12-01T03:00:00Z"
 
 PENDING = Finds(
     RULE,
-    "Waiting on a restart",
+    "Needs a restart",
     Plays(Do("Schedule the restart for a quiet hour.", label="Schedule restart")),
     clears="",
     under_way="an update waits on a restart to take effect",

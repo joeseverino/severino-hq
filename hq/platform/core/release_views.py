@@ -110,7 +110,7 @@ class ReleaseListView(ListPageMixin, TemplateView):
     table_empty_remedy = False
     table_columns = (
         Field("Release", kind="prose", value=_release),
-        Field("Since the release before", kind="prose", css="key-col", value=_verdict),
+        Field("Since last release", kind="prose", css="key-col", value=_verdict),
         *STANDS,
     )
 
@@ -165,7 +165,7 @@ class ReleaseView(RecordPageMixin, TemplateView):
         band = (
             *facts(record, *STANDS),
             Fact(
-                "Since the release before",
+                "Since last release",
                 Phrase(verdict["said"], verdict["tone"]),
                 Commit(compared, previous["url"]) if verdict["said"] and compared else None,
             ),

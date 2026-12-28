@@ -49,6 +49,8 @@ class StatedKind:
 
     label: str
     says: Callable[[Mapping[str, Any]], Stated]
+    # ``says`` for a preview's record, where what it tells is not yet done.
+    previews: Callable[[Mapping[str, Any]], Stated] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -68,7 +70,12 @@ class Reading:
 
 
 def worded(
-    kind: str, host: str, records: Sequence[Mapping[str, Any]], declared: Declared | StatedKind | None
+    kind: str,
+    host: str,
+    records: Sequence[Mapping[str, Any]],
+    declared: Declared | StatedKind | None,
+    *,
+    preview: bool = False,
 ) -> Reading:
     """One reading a run stated, in the words ``declared`` for its kind
     (``run_evidence.wording``)."""
@@ -79,7 +86,8 @@ def worded(
         typed, _refused = declared.record.admit(records)
         described = tuple((declared.title(record), declared.describe(record), "", ()) for record in typed)
         return Reading(kind, declared.label, host, described, len(records))
-    stated = [declared.says(record) for record in records]
+    says = declared.previews if preview and declared.previews else declared.says
+    stated = [says(record) for record in records]
     worded = tuple((each.title, each.said, each.tone, each.lines) for each in stated)
     told = tuple((each.clause, each.tone) for each in stated if each.clause)
     return Reading(kind, declared.label, host, worded, len(records), told)

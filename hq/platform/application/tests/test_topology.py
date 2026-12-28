@@ -140,7 +140,7 @@ class PolicyVerdictTests(TestCase):
 class TopologyTraceTests(SimpleTestCase):
     def test_a_trace_follows_the_hops_asked_and_shows_only_the_links_it_took(self):
         def edge(source, target):
-            return TopologyEdge(f"{source}-{target}", source, target, "feeds", "Feeds")
+            return TopologyEdge(f"{source}-{target}", source, target, "runs_on", "Runs on")
 
         graph = Topology(
             nodes=tuple(

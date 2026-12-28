@@ -420,7 +420,7 @@ RULES: tuple[FindingRule, ...] = (
     ),
     FindingRule(
         "tailnet-device-unapproved",
-        "Waiting for tailnet approval",
+        "Needs tailnet approval",
         (Level(Tone.SERIOUS, "a device waits for approval to join the tailnet"),),
         _unauthorized,
         gathered=True,

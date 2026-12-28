@@ -126,7 +126,7 @@ def _judged(row: AgentDevice, now) -> str:
         row.approved_at, row.approved_by = now, person
         return f"approved: its tailnet owner {row.owner} is {person.get_username()}"
     row.approved_at, row.approved_by = None, None
-    return "awaiting approval"
+    return "needs approval"
 
 
 class DeviceStanding(TonedChoices):

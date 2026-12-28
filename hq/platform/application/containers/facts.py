@@ -76,7 +76,7 @@ def container_band(
     checked = capfirst(running.check.said) if running.check else None
     state = Phrase(running.state.label, running.state.tone)
     known = (
-        Fact("State", state, (up, Listed(checked, where)), icon="activity"),
+        Fact("Status", state, (up, Listed(checked, where)), icon="activity"),
         Fact(
             "Version",
             Code(standing.tag) if standing.tag else "No version tag",
@@ -159,7 +159,7 @@ def upgrade_facts(standing: ImageStanding, plan: Any) -> tuple[Fact, ...]:
         Fact("To", target, Listed(exact, _dated("released", release and release.published_at)), icon="deploy"),
         Fact("Fixes", plan.fixes_said if standing.known_vulnerabilities else None, icon="shield"),
         Fact("Data", plan.data_said, icon="layers"),
-        Fact("Checks after", plan.verified_said, icon="check-circle"),
+        Fact("Health check", plan.verified_said, icon="check-circle"),
     )
 
 
@@ -283,7 +283,7 @@ def declared_facts(container: WatchedContainer) -> tuple[Fact, ...]:
     role = Cell(machine.role, muted=True) if machine and machine.role else None
     return (
         Fact("Runs on", Listed(machine.link, role, join="spaced") if machine and not standing else None),
-        *(_last_read(running, standing) if running else (Fact("State", "Not read yet"),)),
+        *(_last_read(running, standing) if running else (Fact("Status", "Not read yet"),)),
         _serves(container.serves),
     )
 
@@ -291,7 +291,7 @@ def declared_facts(container: WatchedContainer) -> tuple[Fact, ...]:
 def _last_read(running: Any, standing: ImageStanding | None) -> tuple[Fact, ...]:
     said = Cell(running.status, muted=True) if running.status else None
     return (
-        Fact("State", None if standing else Listed(Cell.state(running.state), said, join="spaced")),
+        Fact("Status", None if standing else Listed(Cell.state(running.state), said, join="spaced")),
         Fact("Image", None if standing else Cell(running.image_label, readout=True)),
         Fact("Reading", Cell.reading(at=running.observed_at)),
         Fact(

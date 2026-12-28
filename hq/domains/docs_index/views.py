@@ -91,7 +91,7 @@ class DocsPage(PageMixin):
 class DocsDetailView(RecordPageMixin, TemplateView):
     resource = "documentation"
     model = DocumentationRecord
-    stored_related = ("related_projects", "related_assets", "related_expenses", "content_items")
+    stored_related = ("related_projects", "related_assets", "related_expenses", "expenses", "content_items")
 
     @override
     def body(self):
@@ -110,7 +110,7 @@ class DocsDetailView(RecordPageMixin, TemplateView):
             *related.related(
                 related.projects(found.related_projects.all()),
                 related.assets(found.related_assets.all()),
-                related.expenses(found.related_expenses.all()),
+                related.expenses(dict.fromkeys((*found.related_expenses.all(), *found.expenses.all()))),
                 related.writeups(found.content_items.all()),
             ),
         )

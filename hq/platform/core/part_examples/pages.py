@@ -863,7 +863,7 @@ PAGE_SECTIONS_STATES = {
                     (
                         *_stacked(),
                         Section(
-                            "Example record", (Fact("Asked by", Quoted("example-agent")),), folded=True, opened=True
+                            "Example record", (Fact("Requested by", Quoted("example-agent")),), folded=True, opened=True
                         ),
                     ),
                 ),

@@ -78,27 +78,28 @@ def command_schema(command_type: type) -> dict[str, Any]:
     ``command_fields`` markers write themselves in. A field that names records
     of a section that is off is not in it, so no form or caller is offered one."""
 
-    return _command_schema(command_type, composition().absent)
+    return _command_schema(command_type, absent_fields(command_type))
 
 
 def absent_fields(command_type: type) -> frozenset[str]:
     """The fields of a command that name records of a section that is off."""
 
-    return _absent_fields(command_type, composition().absent)
+    named = _naming_records(command_type)
+    return frozenset(name for name, resource in named if resource in composition().absent)
 
 
 @cache
-def _absent_fields(command_type: type, absent: frozenset[str]) -> frozenset[str]:
+def _naming_records(command_type: type) -> tuple[tuple[str, str], ...]:
+    """Each field of a command that names records, and the resource they are of."""
+
     declared = fields(sent_schema(command_adapter(command_type)))
-    return frozenset(
-        name for name, said in declared.items() if (named := named_records(said)) and named["resource"] in absent
-    )
+    return tuple((name, named["resource"]) for name, said in declared.items() if (named := named_records(said)))
 
 
 @cache
-def _command_schema(command_type: type, absent: frozenset[str]) -> dict[str, Any]:
+def _command_schema(command_type: type, gone: frozenset[str]) -> dict[str, Any]:
     schema = sent_schema(command_adapter(command_type))
-    if not (gone := _absent_fields(command_type, absent)):
+    if not gone:
         return schema
     offered = {name: said for name, said in schema["properties"].items() if name not in gone}
     return {**schema, "properties": offered}

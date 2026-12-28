@@ -64,7 +64,7 @@ if TYPE_CHECKING:
     from .pages import PageAction
 
 # HQ's own act of asking for a scan, as its audit rows name it.
-SCAN = Titled("automation.source.scan", "Asked for a scan of the playbooks")
+SCAN = Titled("automation.source.scan", "Requested a scan of the playbooks")
 # The page the source's and its playbooks' commands belong to.
 PLAYBOOKS = "control_plane:playbooks"
 # The one source's record: the repository is the host's configuration, so
@@ -559,11 +559,11 @@ def commits_between(since: Iterable[str], revision: str) -> dict[str, dict[str, 
     held = repository_for(found.repository) if found is not None and found.repository else None
     at = short_commit(revision)
     if held is None or not any(revision == each["sha"] for each in held.history):
-        return {UNKNOWN: {at: "HQ has not read the commit's history"}}
+        return {UNKNOWN: {at: "Commit history not read"}}
     carried: dict[str, dict[str, Any]] = {}
     for before in dict.fromkeys(since):
         if not any(before == each["sha"] for each in held.history):
-            why = "Its last commit is older than the ones HQ read" if before else "HQ has read no apply of it"
+            why = "Last applied commit is too old to compare" if before else "Never applied"
             carried.setdefault(UNKNOWN, {})[at] = why
             continue
         for label, was, now in ((APPLIES, before, revision), (UNDOES, revision, before)):

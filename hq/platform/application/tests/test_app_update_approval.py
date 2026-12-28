@@ -245,7 +245,7 @@ class ApproveUpdateTests(TestCase):
         self.assertEqual(
             {fact.label: fact.said.text for fact in shown.facts},
             {
-                "Commits unknown": "Every app on example-box",
+                "Commits unknown": "All apps on example-box",
                 "Interrupts resolving": "hq.example.com",
                 "Interrupts serving": "wiki.example.com",
             },
@@ -510,9 +510,7 @@ class ApproveUpdateTests(TestCase):
         self.assertIn(short_commit("7" * 40), said)
         self.assertNotIn("Applied", said)
         self.assertNotIn(tone, ("good", "serious"))
-        self.assertEqual(
-            [said for _title, said, *_ in words["apps.pull"]], ["Left as it was", "Released", "Left as it was"]
-        )
+        self.assertEqual([said for _title, said, *_ in words["apps.pull"]], ["Unchanged", "Released", "Unchanged"])
         titles = [title for title, *_ in words["apps.pull"]]
         self.assertEqual(len(set(titles)), 3, titles)
         self.assertIn("proxy", titles[2])
@@ -573,7 +571,7 @@ class ApproveUpdateTests(TestCase):
 
                 self.assertEqual(self.applies().exclude(idempotency_key="example-last-pull").exists(), applied)
                 said = str((merge.result.get(THEN) or {}).get(REFUSED, ""))
-                self.assertEqual("commits its approval did not name" in said, not applied)
+                self.assertEqual("New commits since approval" in said, not applied)
                 transaction.set_rollback(True)
 
     def test_a_failed_apply_is_applied_at_main_in_one_press(self):

@@ -49,7 +49,7 @@ lazy from .held_answer import pending
 lazy from .history import asking
 lazy from .pages import Offering
 lazy from .security import Principal, operator_capabilities
-lazy from .services import certificate_use
+lazy from .service_list import certificate_use
 lazy from .whereabouts import machine_link, opened_by
 
 

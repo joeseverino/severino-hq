@@ -43,7 +43,6 @@ from ..answer_fields import CallMessage
 from ..command_fields import Names, names_of
 from ..contracts import pascal
 from ..describe import Describe
-from ..domains import records_of
 from ..json_schemas import Written, as_written
 from ..labels import Listed
 from ..record_errors import RecordNotFound, StaleRecord
@@ -51,7 +50,7 @@ from ..refusal_codes import Code
 from ..section_declarations import load
 from ..security import Principal
 from .declaration import Records
-lazy from ..plugins import composition
+lazy from ..plugins import composition, records_of
 lazy from ..projection import answered, iso
 lazy from ..resources import masked_kind, resource_registry
 lazy from ..ui import ended

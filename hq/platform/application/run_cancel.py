@@ -76,15 +76,13 @@ def _unended(operation: OperationRequest) -> Reading:
 
 # What a run must be to be cancelled.
 CANCELLABLE = (
-    Need(
-        "run-unclaimed", _unclaimed, "A worker started this run, so it runs until it ends or the worker stops reporting"
-    ),
+    Need("run-unclaimed", _unclaimed, "This run has already started"),
     Need("run-unended", _unended, "This run already ended"),
 )
 
 
 def cancellable(operation: OperationRequest) -> bool:
-    """Whether a cancel would call ``operation`` off as it stands."""
+    """Whether a cancel would end ``operation`` as it stands."""
 
     return broken(CANCELLABLE, operation) is None
 
@@ -107,7 +105,7 @@ def cancel_run(_command: CancelRunCommand, *, principal: Principal, current: Ope
     if operation.state in UNENDED:
         end(operation, OperationRequest.State.CANCELLED, {OUTCOME: ended_as(Ending.CANCELLED)})
     elif waits(operation):
-        go_on(operation, {REFUSED: "Called off", CALLED_OFF: True})
+        go_on(operation, {REFUSED: "Cancelled", CALLED_OFF: True})
         # Its end was audited as it ended, so this is a change of the row like any other.
         operation.save(update_fields=("result",))
     return operation_asked(operation, queued=False)
@@ -140,7 +138,7 @@ def capability_specs() -> tuple[CapabilitySpec, ...]:
             ),
             label="Cancel run",
             # Read on a held cancel's card, after "example-agent wants to".
-            wants="call off work before a worker starts it",
+            wants="cancel a run",
             reached_from="jobs:list",
             home=PLAYBOOKS,
         ),

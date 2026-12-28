@@ -92,7 +92,7 @@ class AuditLogListView(ListPageMixin, TemplateView):
             actions.append(PageAction("All entries", listing, primary=not awaiting))
             actions.append(
                 PageAction(
-                    str(dotted("Waiting for your approval", waiting)),
+                    str(dotted("Needs your approval", waiting)),
                     f"{listing}?awaiting=1",
                     primary=awaiting,
                 )

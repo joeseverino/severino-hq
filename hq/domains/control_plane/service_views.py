@@ -214,7 +214,7 @@ class ServiceDetailView(RecordPageMixin, TemplateView):
                 PageAction.of(Press(ADOPT, {"kind": CONTAINER_KIND, "token": container.token}, variant=CONTAINER_KIND))
             )
         if self.own is not None:
-            actions.append(PageAction("How HQ is doing", reverse("hq_self")))
+            actions.append(PageAction("HQ status", reverse("hq_self")))
         elif self.service.zone_key:
             actions.append(PageAction("Domain", page_url(Kind.ZONE, self.service.zone_key)))
         return tuple(actions)

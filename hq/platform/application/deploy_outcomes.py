@@ -32,7 +32,7 @@ _GOING = ("Deploying", Tone.ATTENTION)
 ENDED_STATES = frozenset(_STATES)
 # deploy/outcomes.json's standings of a release before its deploy ends.
 AWAITING, DEPLOYING = "awaiting", "deploying"
-REVIEWED = "Waiting on a reviewer"
+REVIEWED = "Needs approval"
 # The outcome of a release its reviewer turned down, or a newer one took the place of: nothing was deployed.
 NOT_APPROVED = "not-approved"
 

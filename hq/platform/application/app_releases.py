@@ -84,11 +84,11 @@ def read_as[Model: BaseModel](model: type[Model], record: Mapping[str, Any]) -> 
 # close up without it.
 _RESULTS = {
     RELEASED: ("Released", "", Tone.GOOD),
-    "refused": ("Refused", "; its trial failed, so it runs as before", Tone.ATTENTION),
+    "refused": ("", " failed its trial; the old version still runs", Tone.ATTENTION),
     "rolled_back": ("Rolled back", "", Tone.ATTENTION),
     "failed": ("Failed to release", "", Tone.SERIOUS),
 }
-_UNCHANGED = ("Left", " as it was", Tone.NEUTRAL)
+_UNCHANGED = ("", " unchanged", Tone.NEUTRAL)
 
 
 def _pulled(record: Mapping[str, Any]) -> Stated:
@@ -110,10 +110,10 @@ def _pulled(record: Mapping[str, Any]) -> Stated:
     image = ImageRef.parse(release.image)
     version = image.said if image else ""
     app = " ".join(filter(None, (release.project, service if service != release.project else "", version)))
-    clause = f"{before} {app}{after}" if app else f"{before}{after}"
+    clause = (" ".join(filter(None, (before, app))) + after).strip()
     return Stated(
         title,
-        str(dotted(f"{before}{after}", version, release.health)),
+        str(dotted(capfirst(f"{before}{after}".strip()), version, release.health)),
         tone,
         f"{clause}, {release.health}" if release.health else clause,
     )
@@ -136,7 +136,7 @@ def _receipt(record: Mapping[str, Any]) -> Stated:
     elif receipt.ok:
         said, tone = f"Apps released, unit failed: {receipt.unit_result}", Tone.SERIOUS
     elif receipt.last_attempt == receipt.revision:
-        said, tone = "Not every app released", Tone.SERIOUS
+        said, tone = "Some apps not released", Tone.SERIOUS
     else:
         # The pull diffs from the revision its last attempt proved, so with none it releases every app.
         said = (
@@ -358,19 +358,19 @@ def carried_by(
     for host in hosts:
         apps = pulls.releases.get(host)
         if repository is None or apps is None:
-            why = "HQ has read no list of its apps" if repository else "HQ has not read the commit's history"
-            found[UNKNOWN][f"Every app on {host}"] = why
+            why = "App list not read" if repository else "Commit history not read"
+            found[UNKNOWN][f"All apps on {host}"] = why
             continue
         held = {path.split("/")[-2] for path in repository.compose}
         since: list[set[str]] = []
         for app in sorted(apps):
             applied = pulls.released.get((host, app), "")
             if app not in held:
-                found[UNKNOWN][app] = "HQ has not read its directory"
+                found[UNKNOWN][app] = "App folder not read"
             elif not applied:
-                found[UNKNOWN][app] = "HQ has read no release of it"
+                found[UNKNOWN][app] = "No earlier release found"
             elif not any(applied == commit["sha"] for commit in repository.history):
-                found[UNKNOWN][app] = f"Its last release is not in the newest {kept} commits"
+                found[UNKNOWN][app] = f"Last release is more than {kept} commits back"
             else:
                 brings, undoes = (
                     commits_since(repository, applied, revision),
@@ -386,7 +386,7 @@ def carried_by(
         new = set[str].intersection(*since) if since else set[str]()
         changed = {app for commit in repository.history if commit["sha"] in new for app in commit.get("apps", ())}
         for app in sorted((changed & held) - placed):
-            found[UNKNOWN][app] = "HQ has read no machine that runs it"
+            found[UNKNOWN][app] = "No machine runs it yet"
     return {label: each for label, each in found.items() if each}
 
 

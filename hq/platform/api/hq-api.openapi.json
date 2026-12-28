@@ -7061,7 +7061,7 @@
           },
           "payload": {
             "additionalProperties": false,
-            "description": "The held request to take back, which you asked for.",
+            "description": "The held request to withdraw, which you asked for.",
             "properties": {
               "approval_id": {
                 "description": "The held request to withdraw. The `approval.id` its held answer carried.",
@@ -8499,7 +8499,7 @@
           },
           "payload": {
             "additionalProperties": false,
-            "description": "The preview to turn down, by its run's id, and why.",
+            "description": "The preview to reject, by its run's id, and why.",
             "properties": {
               "operation_id": {
                 "description": "The preview to reject. Its `operation.id`; only one that waits to be applied is rejected.",
@@ -10106,7 +10106,7 @@
             "type": "array"
           },
           "label": {
-            "description": "What its rows are, such as `Would change` or `Asked with`.",
+            "description": "What its rows are, such as `Would change` or `Inputs`.",
             "type": "string"
           },
           "nothing": {
@@ -25102,7 +25102,7 @@
             "$ref": "#/components/schemas/AskReason",
             "default": "",
             "maxLength": 300,
-            "title": "Why"
+            "title": "Reason"
           }
         },
         "type": "object"
@@ -34462,7 +34462,7 @@
                 "$ref": "#/components/schemas/AskReason",
                 "default": "",
                 "maxLength": 300,
-                "title": "Why"
+                "title": "Reason"
               },
               "server": {
                 "description": "The machine that waits, by its name in HQ.",
@@ -35039,7 +35039,7 @@
                 "$ref": "#/components/schemas/AskReason",
                 "default": "",
                 "maxLength": 300,
-                "title": "Why"
+                "title": "Reason"
               },
               "server": {
                 "description": "The machine that loads it, by its name in HQ.",
@@ -36903,7 +36903,7 @@
                 "$ref": "#/components/schemas/AskReason",
                 "default": "",
                 "maxLength": 300,
-                "title": "Why"
+                "title": "Reason"
               },
               "routes": {
                 "default": [],
@@ -37313,7 +37313,7 @@
           },
           "entities": {
             "default": [],
-            "description": "Links to the records its reading covers. Empty without a reading.",
+            "description": "Links to what it is made of: the records its reading covers, or a firewall's rules.",
             "items": {
               "$ref": "#/components/schemas/EntityLink"
             },
@@ -37329,7 +37329,7 @@
             "type": "string"
           },
           "kind": {
-            "description": "The relation: `runs_on`, `runs`, `talks_to`, `contains`, `redirects_to`, `reaches`, `stands_for`, `answered_by`, `routes`, `resolves`, `signs_in`, `installs`, `served_through`, `runs_in`, `carries`, `used_by`, `enables`, `governs` or `reading`, the last for one a reading supports.",
+            "description": "The relation: `runs_on`, `runs`, `talks_to`, `contains`, `redirects_to`, `reaches`, `stands_for`, `answered_by`, `routes`, `resolves`, `signs_in`, `installs`, `served_through`, `runs_in`, `records`, `secured_by`, `served_with`, `served_at`, `opens`, `let_through`, `carries`, `used_by`, `enables`, `governs` or `reading`, the last for one a reading supports.",
             "type": "string"
           },
           "label": {
@@ -38801,7 +38801,7 @@
             "type": "string"
           },
           "said": {
-            "description": "What moved, in a few words: 1 unit failing, Nothing moved, or Redeploy of 6e4a9b8 before what got worse; Production not compared where its units were not read in both; empty where it never went live or nothing was kept to compare.",
+            "description": "What moved, in a few words: 1 unit failing, No changes, or Redeploy of 6e4a9b8 before what got worse; Production not compared where its units were not read in both; empty where it never went live or nothing was kept to compare.",
             "type": "string"
           },
           "sentence": {
@@ -40170,7 +40170,7 @@
     },
     "/api/v2/capabilities/approval.withdraw/": {
       "post": {
-        "description": "Take back a change you asked for that still waits for approval, so no operator is asked to decide it.",
+        "description": "Withdraw your request while it needs approval, so no operator is asked to decide it.",
         "operationId": "approvalWithdrawV2",
         "parameters": [
           {
@@ -40235,7 +40235,7 @@
             ]
           }
         ],
-        "summary": "Withdraw a held change",
+        "summary": "Withdraw a request",
         "tags": [
           "hq.approvals"
         ],
@@ -40657,7 +40657,7 @@
     },
     "/api/v2/capabilities/automation.run.reject/": {
       "post": {
-        "description": "Turn down a preview that waits to be applied, so nothing applies it. Any one that waits, whoever asked for it.",
+        "description": "Reject a preview that waits to be applied, so nothing applies it. Any one that waits, whoever asked for it.",
         "operationId": "automationRunRejectV2",
         "parameters": [
           {
@@ -53399,7 +53399,7 @@
             "$ref": "#/components/parameters/HeldText"
           },
           {
-            "description": "Only the records whose state is one of these, comma-separated; absent, every one.",
+            "description": "Only the records whose status is one of these, comma-separated; absent, every one.",
             "explode": false,
             "in": "query",
             "name": "state",
@@ -53418,7 +53418,7 @@
               },
               "maxItems": 6,
               "minItems": 1,
-              "title": "State",
+              "title": "Status",
               "type": "array"
             },
             "style": "form"
@@ -53647,7 +53647,7 @@
             "$ref": "#/components/parameters/HeldText"
           },
           {
-            "description": "Only the records whose state is one of these, comma-separated; absent, every one.",
+            "description": "Only the records whose status is one of these, comma-separated; absent, every one.",
             "explode": false,
             "in": "query",
             "name": "state",
@@ -53666,7 +53666,7 @@
               },
               "maxItems": 6,
               "minItems": 1,
-              "title": "State",
+              "title": "Status",
               "type": "array"
             },
             "style": "form"

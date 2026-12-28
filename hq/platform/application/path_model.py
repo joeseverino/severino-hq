@@ -471,6 +471,21 @@ class ServicePath:
     unled: tuple[Route, ...] = ()
 
     @property
+    def certified_at(self) -> frozenset[tuple[str, str]]:
+        """``(machine, certificate)``: each certificate HQ holds that a request
+        meets on the way, by the machine it had reached there."""
+
+        found = set()
+        for route in (*self.routes, *self.unled):
+            machine = ""
+            for hop in route.hops:
+                if hop.step == "machine":
+                    machine = hop.name
+                if machine and hop.certificate is not None and hop.certificate.record and not hop.certificate.unread:
+                    found.add((machine, hop.certificate.record))
+        return frozenset(found)
+
+    @property
     def observed_line(self) -> Listed[str]:
         """What the observing readings say about the name, once each."""
 

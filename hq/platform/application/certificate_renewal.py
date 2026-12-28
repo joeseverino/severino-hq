@@ -153,7 +153,7 @@ DUE = Finds(
 )
 
 ISSUED = StepSpec("Issued", _issued, _AUTHORITY, asked=RENEW)
-RENEWAL = StepSpec("Renewal", _renewal, _AUTHORITY, waiting="Once it is issued", takes=RENEW, finds=DUE)
+RENEWAL = StepSpec("Renewal", _renewal, _AUTHORITY, takes=RENEW, finds=DUE, until_said="Renews")
 
 # The example estate's one certificate HQ issues.
 _CERTIFICATE = "wildcard-example-com"

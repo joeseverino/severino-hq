@@ -163,20 +163,6 @@ def disabled_resources() -> frozenset[str]:
     return frozenset(spec.name for provider in providers if provider is not None for spec in provider())
 
 
-def records_of(resource: str) -> Records:
-    """The record declaration for one resource; a typo fails at first use.
-
-    One of a disabled section still answers, since a module that names it may
-    be loaded while the section is disabled and used once it is enabled.
-    """
-
-    composed = plugins.composition()
-    for section in (*composed.sections, *composed.off):
-        if section.records and section.records.resource == resource:
-            return section.records
-    raise LookupError(f"No host domain declares records for {resource!r}.")
-
-
 # What a whole host means by "recent". A week, so a quiet Tuesday does not read
 # as a site nobody visits: long enough to be a shape, short enough to still be
 # news. A writeup earns its traffic over months (analytics' own content window);

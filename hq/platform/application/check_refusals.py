@@ -57,7 +57,7 @@ IMAGE_SCAN = Refusal(
     says=re.compile(r"^(?P<image>\S+) adds fixable HIGH or CRITICAL findings its old pin lacked: (?P<found>.+?)\.?$"),
     each=re.compile(r"^(?P<id>\S+) in (?P<part>\S+)$"),
     found_as=("fixable vulnerability", "fixable vulnerabilities"),
-    words="{version} brings {found} its current version lacks ({parts})",
+    words="{version} adds {found} ({parts})",
     waits="Waiting for a fixed image.",
 )
 

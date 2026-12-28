@@ -354,7 +354,7 @@ class JobsPageTests(TestCase):
 
         page = text(self.client.get(reverse("jobs:run", kwargs={"pk": run})))
 
-        self.assertRegex(page, r"Asked by\s+example")
+        self.assertRegex(page, r"Requested by\s+example")
         self.assertRegex(page, r"Audit entries.*Applied")
 
     def test_a_job_is_named_as_declared_and_never_by_its_kind(self):

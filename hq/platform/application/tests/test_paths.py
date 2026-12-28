@@ -247,7 +247,8 @@ class PathTests(TestCase):
         """A CNAME to a hosted page is served with that host's certificate,
         though HQ's wildcard covers the name."""
 
-        from ..services import certificate_use, certificates_serving, find_service
+        from ..service_list import certificate_use
+        from ..services import find_service
 
         declare_certificate()
         hosted = record("status.example.com", "CNAME", "example-status.pages.example.net", proxied=False)
@@ -260,7 +261,6 @@ class PathTests(TestCase):
 
             self.assertTrue(service.origin.external)
             self.assertEqual(certificate.claims, ())
-            self.assertEqual(certificates_serving("status.example.com"), ())
             self.assertNotIn("status.example.com", certificate_use("example-wildcard", ("*.example.com",)).used_by)
 
         # Nothing HQ could add would be what the hosted page serves it with, so none is offered.

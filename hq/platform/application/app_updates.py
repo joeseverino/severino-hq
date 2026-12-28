@@ -1001,7 +1001,5 @@ def _unmatched(item: Container) -> tuple[str, str] | None:
         if held := next((path for path in repository.compose if app_in(path) in apps), ""):
             if files:
                 return name, ended(f"It holds {held}, and {item.machine.name} runs it from {files[0]}")
-            return name, ended(
-                f"HQ has not read the Compose files this container runs from, so it cannot match them to {held}"
-            )
+            return name, ended(f"Compose files not read yet, so they cannot be matched to {held}")
     return None

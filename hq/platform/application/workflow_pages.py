@@ -100,10 +100,10 @@ def _facts(held: Any, changed: OperationRequest | None, row: Any, asked_by: str)
         Fact("Changes", _changes(held)),
         *(change_facts(changed) if changed is not None else ()),
         *(reach_fact(each.label, each.answer) for each in held.weighed),
-        Fact("Acts on", Listed(*on)),
-        Fact("Asked by", Quoted(asked_by)),
+        Fact("Target", Listed(*on)),
+        Fact("Requested by", Quoted(asked_by)),
         Fact("Opened", row.opened_at if row else None),
-        Fact("Took", Span(row.ended_at - row.opened_at) if row and row.ended_at else None),
+        Fact("Duration", Span(row.ended_at - row.opened_at) if row and row.ended_at else None),
     )
 
 

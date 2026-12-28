@@ -482,7 +482,7 @@ def set_items_aside(command: SetAsideCommand, *, principal: Principal) -> ItemsA
             with projection_scope():
                 set_aside(user, command.keys, aside=True, current=dashboard.readable_queue(principal))
         count = len(command.rows) + len(command.keys)
-        _audit(user, "Set items aside.", count)
+        _audit(user, "Dismissed action items.", count)
     return {"ok": True, "count": count}
 
 
@@ -502,5 +502,5 @@ def restore(command: RestoreCommand, *, principal: Principal) -> ItemsActedOn:
             # A row that says several holds no mark of its own, so the queue says which it names.
             with projection_scope():
                 set_aside(user, command.keys, aside=False, current=dashboard.readable_queue(principal))
-        _audit(user, "Brought items back.", len(command.keys))
+        _audit(user, "Restored action items.", len(command.keys))
     return {"ok": True, "count": len(command.keys)}
