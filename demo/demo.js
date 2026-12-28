@@ -7,15 +7,14 @@
 // - says so, by kind (a sort, a page, a filter), on a page whose query the demo
 //   has no copy of;
 // - answers the connection panel's header read with the headers HQ sent at build;
-// - saves dismissals in localStorage, and answers Notifications as HQ draws it with them;
-//   shows "Demo only: nothing was saved" for any other form that posts;
+// - shows "Demo only: nothing was saved" for a form that posts;
 // - keeps the chosen theme in localStorage, as HQ keeps it on the account;
 // - locks the Demo data switch on;
 // - adds "Reset demo" to the user menu, which clears localStorage.
 (() => {
   const STORE = "hq-demo";
   const read = () => {
-    try { return JSON.parse(localStorage.getItem(STORE)) || { dismissed: [] }; } catch { return { dismissed: [] }; }
+    try { return JSON.parse(localStorage.getItem(STORE)) || {}; } catch { return {}; }
   };
   const write = (state) => {
     try { localStorage.setItem(STORE, JSON.stringify(state)); } catch { /* private window */ }
@@ -97,43 +96,6 @@
   };
   const regionPosts = (url) => [...document.querySelectorAll("form[data-fragment-target]")].some((form) => form.action === url.href);
 
-  // Notifications as HQ draws it with the dismissals kept here: each dismissed
-  // row moved from the page as saved to the Dismissed fold of the copy the
-  // build saved with every row dismissed, and each count over the rows that
-  // are left. A row is cut from its own <tr> to the next one, its detail row
-  // with it: Notifications is one table, with no table inside a row.
-  const NOTIFICATIONS = "/notifications/";
-  const TRIAGE = /\/(dismiss|restore)\/$/;
-  const allDismissed = once("/__fragments__/dismissed.html", (r) => r.text());
-  const attribute = (text) => text.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/'/g, "&#x27;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-  const nextRow = (page, from) => Math.min(...[page.indexOf("<tr", from), page.indexOf("</tbody>", from)].filter((at) => at >= 0));
-  const cut = (page, value) => {
-    const at = page.indexOf(`name="key" value="${value}"`);
-    if (at < 0) return page;
-    let end = nextRow(page, at);
-    if (page.startsWith('<tr class="row-detail"', end)) end = nextRow(page, end + 1);
-    return page.slice(0, page.lastIndexOf("<tr", at)) + page.slice(end);
-  };
-  const counted = (rows) => (rows.match(/data-notification-row/g) || []).length;
-  const GROUP = /<tr class="row-group">([\s\S]*?<span class="count">)\d+(<\/span>[\s\S]*?<\/tr>)([\s\S]*?)(?=<tr class="row-group">|<\/tbody>)/g;
-  const recount = (page) => page.replace(/(<span class="count">)\d+(<\/span><\/h2>)([\s\S]*?<\/table>)/g, (_, open, close, body) =>
-    `${open}${counted(body)}${close}${body.replace(GROUP, (group, head, rest, rows) => (counted(rows) ? `<tr class="row-group">${head}${counted(rows)}${rest}${rows}` : rows))}`);
-  const withDismissals = async (page) => {
-    const kept = read().dismissed.map(attribute);
-    if (!kept.length) return page;
-    const copy = await allDismissed();
-    const from = copy.lastIndexOf("<", copy.indexOf(" data-dismissed"));
-    let aside = copy.slice(from, copy.indexOf("</main>"));
-    [...aside.matchAll(/name="key" value="([^"]*)"/g)].forEach(([, value]) => { if (!kept.includes(value)) aside = cut(aside, value); });
-    const left = kept.reduce(cut, page);
-    return recount(left.replace("</main>", counted(aside) ? `${aside}</main>` : "</main>"));
-  };
-  // The page this document was served from, as HQ would draw it now.
-  const servedNow = async () => {
-    const page = await (await plainFetch(demo.served)).text();
-    return demo.served === NOTIFICATIONS ? withDismissals(page) : page;
-  };
-
   window.fetch = async (input, init = {}) => {
     // A request is asked by a string, a URL (the command center's) or a Request.
     const url = new URL(input instanceof Request ? input.url : String(input), location.href);
@@ -144,10 +106,6 @@
     // answered as it was drawn: nothing changed, and an empty answer would
     // empty the region.
     if (method !== "GET" && !partial) return new Response("", { status: 200 });
-    // A Dismiss or Restore is answered with the page it was pressed on, and
-    // Notifications, asked for again, is drawn with the dismissals kept here.
-    const listed = demo.served === NOTIFICATIONS && url.pathname === NOTIFICATIONS && !url.search;
-    if (partial && !demo.leaving && (TRIAGE.test(url.pathname) || listed)) return new Response(await servedNow(), { headers: await sent() });
     if (partial && method !== "GET" && asksAt(url).length) return readAgain(url);
     if (partial) {
       // This page is being replaced by its address's saved copy
@@ -243,13 +201,6 @@
     if (demo.unanswered) unanswered();
     if (demo.answeredAs) answeredAs();
 
-    // Notifications drawn with the dismissals kept here, and every other count
-    // the build's less them.
-    const content = document.getElementById("content");
-    if (demo.served === NOTIFICATIONS && content && read().dismissed.length) hqFragment.swap(content, { background: true }).catch(() => {});
-    hqFragment.each("[data-notification-count]", lessDismissed);
-    hqFragment.each('.page-facts a[href="/notifications/"] strong', lessDismissed);
-
     // Demo data is always on here.
     const demoSwitch = document.querySelector('[role="switch"][formaction="/demo/"]');
     if (demoSwitch) {
@@ -268,29 +219,7 @@
     else document.querySelector(".site-header")?.append(reset);
   });
 
-  // What a Dismiss or Restore covers: its row's key, else each row its
-  // family folds, else each row of its part of Notifications not yet dismissed.
-  const covered = (button) => {
-    if (button.name === "key") return [button.value];
-    const fold = button.closest("tr[id]");
-    const rows = fold ? document.querySelectorAll(`[data-folded="${fold.id}"]`) : button.closest("section")?.querySelectorAll("[data-notification-row]") || [];
-    return [...rows].filter((row) => !row.closest("[data-dismissed]"))
-      .map((row) => row.querySelector('.row-actions button[name="key"]')?.value).filter(Boolean);
-  };
-  // A count the build saved, less the dismissals kept here, in its own words.
-  const lessDismissed = (count) => {
-    const saved = Number(count.textContent.match(/\d+/)?.[0]);
-    if (!count.textContent.trim() || Number.isNaN(saved)) return;
-    const left = Math.max(0, saved - read().dismissed.length);
-    if (count.matches("[data-notification-count]")) {
-      count.textContent = String(left);
-      count.hidden = left === 0;
-    } else {
-      count.textContent = left ? `${left} ${left === 1 ? "notification" : "notifications"}` : "Nothing to do";
-    }
-  };
-
-  // Every other form that posts shows the note instead. A filter or a search
+  // Every form that posts shows the note instead. A filter or a search
   // is a GET, answered from its saved copy like any address with a query. A
   // post to an address the demo saved an answer from (a Refresh) asks for a
   // reading again, and says the demo can't; an ask's own control says so
@@ -304,14 +233,6 @@
     // A button's formAction is the page's own address when it names none.
     const button = event.submitter?.hasAttribute("formaction") ? event.submitter : null;
     const action = new URL(button?.formAction || event.target.action, location.href).pathname;
-    // A Dismiss or Restore saves what it covers, and is posted as in HQ.
-    if (button && TRIAGE.test(action)) {
-      const state = read();
-      const keys = covered(button);
-      state.dismissed = action.endsWith("/dismiss/") ? [...new Set([...state.dismissed, ...keys])] : state.dismissed.filter((key) => !keys.includes(key));
-      write(state);
-      return;
-    }
     event.preventDefault();
     const [saved, found] = await Promise.all([answers(), demo.routes()]);
     if (Object.keys(saved).some((address) => address.split(/[?|]/)[0] === action)) say(READ_AGAIN);

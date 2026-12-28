@@ -34,15 +34,17 @@ run inside the image, which `demo/` is not copied into. `seed` refuses a
 database that already holds records rather than merging into it.
 
 The example homelab is healthy and at rest, and what it leaves to do is
-declared: `LEFT_ON_PURPOSE` in `hq/platform/core/example_estate/__init__.py`
-and the agent's held DNS change, the one request the dashboard opens with. A
+declared: `LEFT_ON_PURPOSE` in `hq/platform/core/example_estate/__init__.py`,
+which the demo settles, and the agent's held DNS change, the one request the
+demo's dashboard opens with. A
 state worth testing and not worth showing belongs in the crowded homelab, a
 part's `example`, or the seed whose workflow draws it, never here.
 
-For the showcase, `first_glance.py` adds two changes carried to their end a
+For the showcase, `first_glance.py` adds three changes carried to their end a
 few days ago, through the capabilities and controller reports HQ's own pages
-use: an app update approved, applied and live as a GitHub deployment, and the
-thumbnailer's Fix merged and applied. It then has the controller read what
+use: two app updates, each approved, applied and live as a GitHub deployment,
+and the thumbnailer's Fix merged and applied. The site's Worker is off
+workers.dev. It then has the controller read what
 each read still asked for forces, so no read stands under way. It dismisses
 nothing, and a build whose notifications hold anything but what is left on purpose stops.
 
@@ -87,9 +89,7 @@ cannot do four things HQ relies on, and each is handled here, never in HQ:
   says so and reloads nothing. On a page whose query has no copy, `demo.js`
   says which kind it was ("The demo can't sort"). Each page
   carries the policy HQ sends for its own route, so the API reference loads.
-- **Forms** have nowhere to post. Dismissals are kept in the browser's
-  localStorage, and Notifications is drawn with them: each dismissed row from a
-  copy the build saves with every row dismissed, under its Dismissed fold.
+- **Forms** have nowhere to post.
   A read command's form (a lookup) says the demo can't run it,
   any other form shows "Demo only: nothing was saved" as an HQ message, and
   a post a script sends (a page asking for its readings as it opens) is
@@ -143,8 +143,8 @@ so Scalar does not offer GitHub Pages as one.
   page carries HQ's policy without the nonce and `'strict-dynamic'`, since a
   nonce saved into HTML is the same on every visit, and no tag carries one.
 - The first glance is healthy: no alarm on the dashboard, every control on
-  the connection panel passing, and only the things left to do on purpose,
-  each offering a way to do it, and nothing else waiting in Notifications or
+  the connection panel passing, and only the agent's held change to do,
+  offering a way to do it, and nothing else waiting in Notifications or
   dismissed there. No page draws anything else HQ raises. The
   dashboard's Notifications holds one row, the agent's change to
   photos.example.com: anything else HQ raises there is settled in
@@ -160,7 +160,6 @@ so Scalar does not offer GitHub Pages as one.
 - The dashboard keeps its readings once it settles, and no reading's caption
   runs past it at 402 and 1360px.
 - A machine's addresses read as one list that fits.
-- A dismissal survives a reload until Reset demo clears it.
 - About the demo stays in the bottom left corner at 390, 402, 820 and
   1360px, the dashboard, a list and Notifications end with room for it so no
   control is left under it, and it opens the dialog by keyboard, which

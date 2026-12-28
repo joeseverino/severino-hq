@@ -86,11 +86,11 @@ REFUSED = automation.Ended(
 )
 
 
-def opened() -> None:
-    """The updated app's newer release out, and Renovate's update to it open."""
+def opened(app: str = UPDATED_APP) -> None:
+    """``app``'s newer release out, and Renovate's update to it open."""
 
     docker.update_out()
-    update_opened()
+    update_opened(app=app)
 
 
 def _moved_on(merged: str) -> None:
@@ -178,7 +178,14 @@ def _opened_by_last_run(update: dict) -> None:
         "pull_request": update["number"],
         "upgrades": upgrades,
     }
-    amend(DEPENDENCY_RUN_KIND, change=lambda run: {**run, "branches": [*run["branches"], opened]}, outcome="ok")
+    amend(
+        DEPENDENCY_RUN_KIND,
+        change=lambda run: {
+            **run,
+            "branches": [*(each for each in run["branches"] if each["branch"] != opened["branch"]), opened],
+        },
+        outcome="ok",
+    )
 
 
 def _stale_pull() -> None:
@@ -207,20 +214,20 @@ def _paired(update: dict) -> dict:
     return {**update, **moved}
 
 
-def approval(owner, ended: str, *, paired: bool = False, built: bool = False) -> None:
-    """The open app update approved by ``owner`` and left as ``ended`` says,
+def approval(owner, ended: str, *, paired: bool = False, built: bool = False, app: str = UPDATED_APP) -> None:
+    """The open update of ``app`` approved by ``owner`` and left as ``ended`` says,
     each step through the path a real one takes; given ``paired``, its pull
     request moves a second app (``_paired``); given ``built``, it is the
     update of an image its host builds, which pins none and which GitHub
     squashes into a commit of its own."""
 
-    update = source_update() if built else app_update(APPS)
+    update = source_update() if built else app_update(APPS, app)
     if paired:
         update = _paired(update)
-    app, image = (BUILT, "") if built else (UPDATED_APP, update["apps"][0]["images"][0]["after"])
-    merged, person = hexed("merged", APPS, length=40), web_principal(owner)
+    app, image = (BUILT, "") if built else (app, update["apps"][0]["images"][0]["after"])
+    merged, person = hexed("merged", APPS, app, length=40), web_principal(owner)
     failed = ended in (NOT_APPLIED, MERGED_SINCE)
-    with numbered(_STEPS):
+    with numbered(uuid5(_STEPS, app)):
         if built:
             # The release its machine runs, which an apply before this one brought.
             automation.released_before(person, app, hexed("before", APPS, length=40))
@@ -228,7 +235,7 @@ def approval(owner, ended: str, *, paired: bool = False, built: bool = False) ->
             clock.step = TICK
             containers_read()
             asked = {"repository": f"example/{APPS}", "number": update["number"], "head_sha": update["head"]}
-            automation.pressed(APPROVE, asked, person=person, key="example-approve")
+            automation.pressed(APPROVE, asked, person=person, key=f"example-approve-{app}")
             run = merge_made(merged, clock.shift) if ended != MERGING else None
             if run is not None and ended != APPLY_QUEUED:
                 unit = "exit-code" if ended in (UNIT_FAILED, PARTLY) else "success"
