@@ -54,7 +54,7 @@ lazy from .github_estate import repositories
 lazy from .github_public import repository_key
 lazy from .infrastructure import enabled_resources
 lazy from .instance_rows import waiting
-lazy from .locate import machines_index
+lazy from .locate import machines_index, observed_answers
 lazy from .reading_due import RETRY_SOONEST, waited
 lazy from .service_declarations import declared_names
 
@@ -438,6 +438,10 @@ def resolves(name: str, server: SiteServer) -> Resolves:
     if name in live and name not in declared:
         return Resolves(held, "", f"AdGuard Home has it at {held}, set by hand. Point it to {here} there")
     if not any(each.partition(".")[2] == domain for each in declared):
+        # Another DNS provider HQ reads may lead it there already, by its own record or its domain's wildcard.
+        seen = observed_answers().get(name) or observed_answers().get(f"*.{domain}", ())
+        if seen and not held and all(index.resolve(answer) == server.name for answer in seen):
+            return Resolves(seen[0], seen[0])
         return Resolves(held, "", f"HQ doesn't manage DNS for {domain}, so point it to {here} there")
     if apart := next((answer for answer in elsewhere if family(answer) != family(here)), ""):
         return Resolves(apart, "", f"Its record at {apart} is another type than {here}, so remove it first")

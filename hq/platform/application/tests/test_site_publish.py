@@ -287,10 +287,23 @@ class SitePublishTests(TestCase):
                 self.assertContains(page, 'data-fragment-asks="nothing"', count=nothing)
 
     def test_what_hq_cannot_do_for_a_site_is_said_once_it_ended(self):
-        with self.sites.holding("site-unwritten") as owner:
-            row = WorkflowInstance.objects.get(workflow=SITE.name, key=site_steps.ELSEWHERE)
-            page = workflow_page(f"{SITE.name}:{row.key}", SITE.url(row), user=owner)
-            self.assertEqual(page.state.label, "Done, action needed")
+        """Unless another DNS provider HQ reads leads its name there already."""
+
+        name = site_steps.ELSEWHERE
+        zone = name.partition(".")[2]
+        for record, there, says in (
+            (name, False, "Done, action needed"),
+            (name, True, "Done"),
+            (f"*.{zone}", True, "Done"),
+        ):
+            with self.subTest(record=record, there=there), self.sites.holding("site-done") as owner:
+                leads = resolves(site_steps.SITE, site_servers()[EDGE]).now if there else "192.0.2.99"
+                amend("cloudflare.dns_record", {"zone": zone, "name": record, "record_type": "A", "content": leads})
+                self.change(owner, name)
+                doors.settled(_LOAD, _applied(name))
+                row = self.site(name)
+                page = workflow_page(f"{SITE.name}:{row.key}", SITE.url(row), user=owner)
+                self.assertEqual(page.state.label, says)
 
     def test_a_name_kept_at_another_family_of_answer_is_never_given_an_address_beside_it(self):
         """AdGuard follows a CNAME, or an IPv6 answer, whatever address stands beside it."""
