@@ -45,8 +45,8 @@ def consoles() -> tuple[tuple[str, str], ...]:
 def served_sites() -> tuple[tuple[str, str], ...]:
     """The listed services a browser can open, as (label, url).
 
-    One is known to answer where a proxy forwards its name, a reading names
-    what serves it, or HQ publishes its record. A name HQ holds a socket to is
+    One is known to answer where a proxy forwards its name or its path ends at
+    something HQ knows serves or redirects it. A DNS record alone says neither. A name HQ holds a socket to is
     where events arrive, not a page.
     """
 
@@ -58,7 +58,8 @@ def site_of(service: Service) -> str:
 
     name, origin = service.hostname, service.origin
     public = service.served_by or any(PROVIDERS[claim.kind].public_effect for claim in service.claims)
-    answers = service.served_by or (origin and not origin.parked and (origin.routed or public))
+    answered = service.path.serves_site or service.path.redirects_to
+    answers = service.served_by or (origin and not origin.parked and (origin.routed or answered))
     if not answers or "*" in name or name in _sockets():
         return ""
     # A public name keeps https, which its provider may end in front of it.

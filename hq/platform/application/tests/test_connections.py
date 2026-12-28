@@ -379,7 +379,6 @@ class OutwardLinkChoiceTests(TestCase):
             [
                 "https://portainer.example.com:443",
                 "https://status.example.com",
-                "https://www.example.com",
             ],
         )
 
