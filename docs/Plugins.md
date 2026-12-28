@@ -451,7 +451,7 @@ queue and every page that counts findings, each with its rule's name, and are
 told only to a reader of what the extension declares. A finding about one of
 its records names it in `about`, the row's reference
 (`hq_sdk.references.reference_to(row)`, for a model that declares
-`referable`), and leaves `subject` empty; `subject` is an estate node. HQ
+`referable`), and leaves `subject` empty; `subject` is a node of the map. HQ
 links the finding's title to the record's page, which draws it
 (`hq_sdk.pages.RecordPageMixin`), and leads its line elsewhere with the record's name.
 It tells the finding only to a reader the record is named to: one without the
@@ -522,7 +522,7 @@ A finding that is the consequence of another says so on its own rule, and
 nowhere else: `follows=(Follows(<the cause's rule>, <how the two are joined>),)`.
 The join is `Joined.SAME_RECORD` (both are about one record and part),
 `Joined.ITS_KIND` (the cause's `scope` is the kind of the record) or a function
-of the finding and the estate that answers the causes' keys, each built with
+of the finding and what rules read that answers the causes' keys, each built with
 `matter_key`. While the cause stands, the finding is beneath it and has no row
 of its own, HQ repairs nothing about it unattended, and the cause stands at the
 worst severity of the two. The cause's panel gives it a line, unless
@@ -1615,7 +1615,7 @@ field is asked within `stored_values`, which also wraps a function.
 - **The audit log reads the same declaration.** A record's history keeps its
   real words outside a demo, and in one hides only the private fields.
 - **One walk holds it.** A test plants a value in every private field of every
-  installed model and reads each page of the example estate in a demo, so an
+  installed model and reads each page of the example homelab in a demo, so an
   extension's demo data is all its pages need
   (`hq/platform/application/tests/test_private_fields.py`).
 
@@ -1623,7 +1623,7 @@ field is asked within `stored_values`, which also wraps a function.
 
 An extension's pages are worth looking at only with records in them, so it
 ships a demo the host's showcase and standard data sets write beside the
-example estate (`hq/platform/core/seeds.py`). A composed `mise run dev:scratch
+example homelab (`hq/platform/core/seeds.py`). A composed `mise run dev:scratch
 --seed showcase`, `mise run dev:look --composed` and the layout gate then draw
 its pages with data, its record pages included.
 
@@ -1660,7 +1660,7 @@ A demo is code, not a Django fixture (`loaddata` and an app's `fixtures/`):
   its extension audits is refused unless it is written inside
   `hq_sdk.audit.seeded_by_hand(path, at=...)`. The event is then the set's
   owner's, in the browser, one request for the page at `path`, at the moment
-  `at`, as each of the example estate's events is. Outside a demo being
+  `at`, as each of the example homelab's events is. Outside a demo being
   written it is refused, since writing an event as somebody at a past moment
   is a seed's power alone.
 

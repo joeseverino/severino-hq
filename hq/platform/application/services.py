@@ -241,7 +241,7 @@ def fault_rows(hostname: str, faults: Sequence[str], reader: Principal) -> list[
     return dashboard.estate_rows(contradiction_findings.WIRING_INCOMPLETE.says((found,)), reader)
 
 
-@derivation("estate.services", reads=ESTATE_READS, vary=estate_variant)
+@derivation("infrastructure.services", reads=ESTATE_READS, vary=estate_variant)
 def _service_catalog() -> tuple[Service, ...]:
     """Every hostname HQ declares, assembled from the resources that name it."""
 

@@ -59,7 +59,7 @@ def listed_services(favorites: tuple[str, ...] = ()) -> tuple[Service, ...]:
     return ordered_services(_listed(), favorites)
 
 
-@derivation("estate.listed_services", reads=ESTATE_READS, vary=estate_variant)
+@derivation("infrastructure.listed_services", reads=ESTATE_READS, vary=estate_variant)
 def _listed() -> tuple[Service, ...]:
     """The declared services, HQ's own, and observed names, by name.
 
@@ -82,7 +82,7 @@ def _listed() -> tuple[Service, ...]:
     return tuple(sorted(marked + unlisted, key=lambda service: service.hostname))
 
 
-@derivation("estate.served_from", reads=ESTATE_READS, vary=estate_variant)
+@derivation("infrastructure.served_from", reads=ESTATE_READS, vary=estate_variant)
 def served_from() -> dict[tuple[str, str], tuple[str, ...]]:
     """``{(machine, container): names}``: every listed name by where it runs
     (``Service.answers``), the machine as the catalog names it and the
@@ -252,7 +252,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             Capability.MANAGE_INFRASTRUCTURE,
             AdoptCommand,
             adopt,
-            subject_resource="infrastructure",
+            subject_resource="records",
             addressed=FOUND,
             needs=ADOPTABLE,
             change=adopting,

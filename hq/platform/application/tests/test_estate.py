@@ -175,7 +175,7 @@ class EstateCardTests(TestCase):
         from ..estate import cards
 
         with host_only():
-            return next(card for card in cards(principal=cli_principal()) if card["id"] == "hq.estate.machines")
+            return next(card for card in cards(principal=cli_principal()) if card["id"] == "hq.infrastructure.machines")
 
     def test_the_machines_line_names_only_the_machines_that_need_a_reader(self):
         server = {"tags": ["tag:server"]}

@@ -18,25 +18,25 @@ as HQ; no page is made for the demo alone.
 
 | Seed | Built with | What it shows |
 | --- | --- | --- |
-| Showcase (default) | the example estate | A small homelab that has run for months: every reading present and current, every service set up, every expense with its receipt. Every connection lets HQ make changes and public DNS changes are on, so every action is offered. Advanced HQ Posture is on. |
+| Showcase (default) | the example homelab | One that has run for months: every reading present and current, every service set up, every expense with its receipt. Every connection lets HQ make changes and public DNS changes are on, so every action is offered. Advanced HQ Posture is on. |
 | Standard | `standard` | The same homelab with its app updates open, merged and held, and Advanced HQ Posture off. |
 | Empty | `empty` | A fresh install: one signed-in user and nothing else. What someone sees the first time. |
 
-## The example estate and its crowding
+## The example homelab and its crowding
 
-| Estate | Where | What it is for |
+| Homelab | Where | What it is for |
 | --- | --- | --- |
-| The example estate | `hq/platform/core/example_estate/` | The one homelab HQ is shown with: this demo, a dev database (`manage.py seed showcase`, every set named in `hq/platform/core/seeds.py`), the rendered-page and export tests, and the layout gate's realistic pass, which reads every page the navigation reaches. The checks and the demo read the same data. |
-| The crowded estate | `crowd()` in `hq/platform/core/tests/crowding.py`, laid on top of the example estate | Long names, many rows, held requests, long histories and each state a healthy homelab never stands in, added to the example estate so the layout gate tests layouts at their worst. It lives in the test tree, so the demo never loads it. |
+| The example homelab | `hq/platform/core/example_estate/` | The one homelab HQ is shown with: this demo, a dev database (`manage.py seed showcase`, every set named in `hq/platform/core/seeds.py`), the rendered-page and export tests, and the layout gate's realistic pass, which reads every page the navigation reaches. The checks and the demo read the same data. |
+| The crowded homelab | `crowd()` in `hq/platform/core/tests/crowding.py`, laid on top of the example homelab | Long names, many rows, held requests, long histories and each state a healthy homelab never stands in, added to the example homelab so the layout gate tests layouts at their worst. It lives in the test tree, so the demo never loads it. |
 
-The example estate lives in `hq/`, not here, because `seed` and the suite
+The example homelab lives in `hq/`, not here, because `seed` and the suite
 run inside the image, which `demo/` is not copied into. `seed` refuses a
 database that already holds records rather than merging into it.
 
-The example estate is a healthy homelab at rest, and what it leaves to do is
+The example homelab is healthy and at rest, and what it leaves to do is
 declared: `LEFT_ON_PURPOSE` in `hq/platform/core/example_estate/__init__.py`
 and the agent's held DNS change, the one request the dashboard opens with. A
-state worth testing and not worth showing belongs in the crowded estate, a
+state worth testing and not worth showing belongs in the crowded homelab, a
 part's `example`, or the seed whose workflow draws it, never here.
 
 For the showcase, `first_glance.py` adds two changes carried to their end a
@@ -53,7 +53,7 @@ addresses are derived from the range HQ declares, never written out.
 
 Pages are asked for the way production answers them: over HTTPS, from a tailnet
 laptop through the proxy, signed in with single sign-on only, with demo data
-switched on (`as_production()` in the example estate), with static files
+switched on (`as_production()` in the example homelab), with static files
 collected and named by content as the image build does, so a new build is never
 read from a stale cache. A static host
 cannot do four things HQ relies on, and each is handled here, never in HQ:
@@ -145,9 +145,9 @@ so Scalar does not offer GitHub Pages as one.
 - The first glance is healthy: no alarm on the dashboard, every control on
   the connection panel passing, and only the things left to do on purpose,
   each offering a way to do it, and nothing else waiting in Notifications or
-  dismissed there. No page draws anything else the estate raises. The
+  dismissed there. No page draws anything else HQ raises. The
   dashboard's Notifications holds one row, the agent's change to
-  photos.example.com: anything else the estate raises there is settled in
+  photos.example.com: anything else HQ raises there is settled in
   `first_glance.py`.
 - Playbooks and Jobs show no warning, error or failed scan, and a playbook
   Playbooks links has a run a person approved that finished, each task's
@@ -197,12 +197,12 @@ repository's Pages settings. `demo/` is not copied into the Docker image.
 | Path | What it is |
 | --- | --- |
 | `build.py` | The crawl (a test, so it gets its own database). |
-| `first_glance.py` | The estate settled for a first-time visitor, and the things it leaves to do on purpose. |
+| `first_glance.py` | The homelab settled for a first-time visitor, and the things it leaves to do on purpose. |
 | `demo.js` | The script the demo adds to each page. |
 | `demo-theme.js` | Runs first: the chosen theme, and the saved copy of an address with a query. |
 | `serve.py` | The built demo served over plain HTTP, as a static host serves it, for `browser:demo` and `dev:look`. |
 | `../tools/demo_shots.py` | The docs' screenshots, each declared in `SHOTS` and drawn from the built showcase (`dev:look --docs`). |
 | `examples.py` | A page's own markup apart from the examples it draws in shadow roots, which the build never follows or saves. |
-| `tests/` | Each estate the demo is built from settles; fast and `lint:source` run it on a checkout. |
+| `tests/` | Each data set the demo is built from settles; fast and `lint:source` run it on a checkout. |
 | `../tools/demo_check.py` | The checks above; plain unittest, no Django. |
 | `../tools/demo_pages.py` | What a reader sees on a saved page, as the checks read it. |

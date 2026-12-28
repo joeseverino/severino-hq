@@ -142,7 +142,7 @@ pipeline runs them on a production-like clone. `image:verify:upgrade`, one of
 the checks `mise run build` runs (Build verify on a pull request), pulls the
 host image of the commit production runs (`tools/pipeline/production.py
 running`). That release migrates a new volume and seeds it with the bench's
-synthetic estate at the bench tests' small scale (`manage.py seed scale
+synthetic records at the bench tests' small scale (`manage.py seed scale
 --scale`, `hq/platform/core/bench.py`). The candidate's release phase then
 migrates it, its web must come up healthy, and every stored value must load
 through its shapes (`manage.py stored_json`). How long a migration takes is

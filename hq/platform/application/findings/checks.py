@@ -8,7 +8,7 @@ from operator import attrgetter
 from django.utils.text import get_text_list
 
 from ..labels import capfirst
-from ..notification_sources import INFRASTRUCTURE, rated
+from ..notification_sources import RECORDS, rated
 from ..routes import reverse
 from ..security import Principal
 from ..tables import Cell, DataTable, Field, Group, Row
@@ -107,7 +107,7 @@ def checks(principal: Principal) -> DataTable:
         if not (raised[rule.name] or here(rule.tools)):
             continue
         check = Check(rule, raised[rule.name])
-        grouped.setdefault(rule.domain or INFRASTRUCTURE, []).append(
+        grouped.setdefault(rule.domain or RECORDS, []).append(
             Row(
                 tuple(column.cell(check) for column in COLUMNS if column.value),
                 id=_anchor(rule.name),

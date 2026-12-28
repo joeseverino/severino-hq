@@ -112,7 +112,7 @@ class ReleaseReprojectionTests(TransactionTestCase):
         from hq.platform.search_index.models import SearchDocument
 
         node = declare("lighthouse", "example.device", {"hostname": "alpha"})
-        row = SearchDocument.objects.filter(scope="infrastructure", object_id=node.key)
+        row = SearchDocument.objects.filter(scope="records", object_id=node.key)
         row.update(body="harbor")
 
         said = StringIO()

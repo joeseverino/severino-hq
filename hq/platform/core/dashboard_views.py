@@ -289,7 +289,10 @@ def _highlight(domain: dict[str, Any]) -> Section:
         domain["label"],
         Band(tuple(domain["figures"]), size="lead"),
         aside=overview.period if overview else None,
-        more=Linked(f"View {domain['label']}", (overview.url if overview else "") or domain["cards"][0]["url"]),
+        more=Linked(
+            (overview.opens if overview else "") or f"View {domain['label']}",
+            (overview.url if overview else "") or domain["cards"][0]["url"],
+        ),
     )
 
 

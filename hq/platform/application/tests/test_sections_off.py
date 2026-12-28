@@ -33,7 +33,7 @@ from ..findings.rules import finding_rules
 from ..held_answer import request_url
 from ..host_work import declare_readings
 from ..integrations import held_graph
-from ..notification_sources import INFRASTRUCTURE, raised
+from ..notification_sources import RECORDS, raised
 from ..references import reference_to
 from ..resources import resource_registry
 from ..section_choice import SWITCHES, SectionCommand, set_section
@@ -49,7 +49,7 @@ OF_EACH = {
     "Business": ("expense.create", {"date": "2026-07-25", "vendor": "Example Store", "item": "Cable"}, Asset),
 }
 # What a lab is run from, whatever is disabled.
-ALWAYS = {"hq.infrastructure", "hq.zones", "hq.connections", "hq.self", "hq.audit", "hq.agents"}
+ALWAYS = {"hq.records", "hq.zones", "hq.connections", "hq.self", "hq.audit", "hq.agents"}
 
 
 def composed() -> dict[str, set[str]]:
@@ -75,7 +75,7 @@ def through_connections() -> set[tuple[str, str]]:
 
 
 def estate_findings() -> set[tuple[str, str, str]]:
-    return {(each.rule, each.subject, each.part) for each in raised(INFRASTRUCTURE)}
+    return {(each.rule, each.subject, each.part) for each in raised(RECORDS)}
 
 
 def held(capability: str, payload: dict) -> ApprovalRequest:

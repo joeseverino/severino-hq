@@ -84,7 +84,7 @@ def accounts() -> tuple[Account, ...]:
 # The history every audited write adds to, read near each drift for what
 # likely caused it, so its answer moves only when a change lands near one.
 @derivation(
-    "estate.drift_near",
+    "infrastructure.drift_near",
     reads=(
         "control_plane.ManagedResource",
         "control_plane.ProviderInventory",
@@ -104,7 +104,9 @@ def drift_near() -> tuple[tuple[str, datetime, tuple[tuple[str, datetime], ...]]
 # A repository's events tell of each run and job of every branch, and the map
 # draws the checks of an update alone, so what it draws keys it, not their rows.
 @derivation(
-    "estate.repositories_told", reads=("control_plane.InboundFact", "control_plane.ProviderInventory"), compared=True
+    "infrastructure.repositories_told",
+    reads=("control_plane.InboundFact", "control_plane.ProviderInventory"),
+    compared=True,
 )
 def repositories_told() -> tuple[str, ...]:
     """What the map draws of each repository, as read and told since: its
@@ -117,7 +119,9 @@ def repositories_told() -> tuple[str, ...]:
 
 
 @derivation(
-    "estate.repositories_judged", reads=("control_plane.InboundFact", "control_plane.ProviderInventory"), compared=True
+    "infrastructure.repositories_judged",
+    reads=("control_plane.InboundFact", "control_plane.ProviderInventory"),
+    compared=True,
 )
 def repositories_judged() -> tuple[str, ...]:
     """What the findings, Notifications and the dashboard draw of each repository
@@ -155,7 +159,9 @@ def judgment() -> tuple[Heard, ...]:
 
 # A run asked, claimed or finished moves the map only by the removals among them.
 @derivation(
-    "estate.removals_pending", reads=("control_plane.OperationRequest", "control_plane.ManagedResource"), compared=True
+    "infrastructure.removals_pending",
+    reads=("control_plane.OperationRequest", "control_plane.ManagedResource"),
+    compared=True,
 )
 def removals_pending() -> tuple[str, ...]:
     """The key of each resource with a deletion queued or claimed."""
@@ -166,7 +172,9 @@ def removals_pending() -> tuple[str, ...]:
 
 # A press on a certificate is offered by whether its renewal is under way.
 @derivation(
-    "estate.renewals_pending", reads=("control_plane.OperationRequest", "control_plane.OperationLease"), compared=True
+    "infrastructure.renewals_pending",
+    reads=("control_plane.OperationRequest", "control_plane.OperationLease"),
+    compared=True,
 )
 def renewals_pending() -> tuple[tuple[str, str, bool], ...]:
     """Each certificate renewal queued or claimed, its state, and whether its claim's lease ran out."""
@@ -218,14 +226,14 @@ def blocked() -> Blocked:
     return agent_access.blocks()
 
 
-@derivation("estate.reads_owed", reads=("control_plane.ReadingDue",), compared=True)
+@derivation("infrastructure.reads_owed", reads=("control_plane.ReadingDue",), compared=True)
 def owed() -> tuple[Row, ...]:
     """Every row a read somebody asked for by now is owed of, the oldest ask first."""
 
     return tuple(row for row in reading_due.asked() if row.asked_at and reached(row.asked_at))
 
 
-@derivation("estate.runs_asked", reads=(owed,), compared=True)
+@derivation("infrastructure.runs_asked", reads=(owed,), compared=True)
 def runs_asked() -> tuple[tuple[str, datetime], ...]:
     """What each pending ask of the dependency update run names, oldest
     first, with when it was asked (``dependency_updates.asked_at``)."""
@@ -233,7 +241,7 @@ def runs_asked() -> tuple[tuple[str, datetime], ...]:
     return tuple((row.subject, row.asked_at) for row in owed() if row.kind == DEPENDENCY_RUN_KIND and row.asked_at)
 
 
-@derivation("estate.first_seen", reads=("core.UpstreamReading",), compared=True)
+@derivation("infrastructure.first_seen", reads=("core.UpstreamReading",), compared=True)
 def first_seen_at() -> tuple[tuple[str, datetime], ...]:
     """When each open item of Notifications was first seen, by what it is about (``first_seen``)."""
 
@@ -242,14 +250,16 @@ def first_seen_at() -> tuple[tuple[str, datetime], ...]:
 
 # Which of the attempts each App's delivery log holds HQ stored the event of,
 # which moves far less often than the events stored.
-@derivation("estate.delivered", reads=("control_plane.InboundEvent", "control_plane.ProviderInventory"), compared=True)
+@derivation(
+    "infrastructure.delivered", reads=("control_plane.InboundEvent", "control_plane.ProviderInventory"), compared=True
+)
 def delivered() -> tuple[str, ...]:
     """The guids of the logged attempts HQ stored an event of (``github_findings.stored_deliveries``)."""
 
     return github_findings.stored_deliveries()
 
 
-@derivation("estate.heads_filed", reads=("control_plane.WorkflowInstance",), compared=True)
+@derivation("infrastructure.heads_filed", reads=("control_plane.WorkflowInstance",), compared=True)
 def heads_filed() -> tuple[int, int, datetime | None, datetime | None]:
     """What moves as a head's way (``automation_heads.HEAD``) opens or ends, and as no other workflow does."""
 

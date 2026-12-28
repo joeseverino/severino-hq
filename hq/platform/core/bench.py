@@ -199,7 +199,7 @@ def _projects(scale: float) -> list[Project]:
                 slug=f"example-project-{index}",
                 category=categories[index % len(categories)],
                 status=statuses[index % len(statuses)],
-                description="A project in the bench estate.",
+                description="A project in the bench homelab.",
                 technologies_used="Django, SQLite, Go",
                 repository_url=f"https://example.com/repos/example-project-{index}",
             )
@@ -302,7 +302,7 @@ def _expenses(rng, scale, today, projects, assets, content, records) -> list[Exp
                 total_cost=cost,
                 business_use_percentage=share,
                 payment_method=methods[index % len(methods)],
-                business_purpose="Operating the example estate",
+                business_purpose="Operating the example homelab",
                 related_project=related(index, 2, projects),
                 related_asset=related(index, 5, assets),
                 related_content=related(index, 11, content),

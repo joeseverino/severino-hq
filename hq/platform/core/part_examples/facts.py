@@ -245,7 +245,7 @@ def _estate() -> dict[str, tuple[dict[str, Any], ...]]:
     )
     return {
         "cards": tuple(
-            card(f"Example estate in {where} card", width, machines, services, lapsed=at % 2 == 0)
+            card(f"Example homelab in {where} card", width, machines, services, lapsed=at % 2 == 0)
             for at, (where, width, machines, services) in enumerate(widths)
         )
     }
@@ -265,7 +265,7 @@ def _new_estate() -> dict[str, Any]:
     widths = (("a phone's", "372px"), ("a 1000px window's", "432px"), ("a 1435px window's", "644px"))
     return {
         "cards": tuple(
-            {"title": f"Example estate in {where} card", "width": width, "estate": estate} for where, width in widths
+            {"title": f"Example homelab in {where} card", "width": width, "estate": estate} for where, width in widths
         )
     }
 
@@ -496,7 +496,7 @@ FACTS_STATES = {
     ),
     # A lead that counts nothing, one size with the figures after it.
     "figure-lead-zero": Example(
-        '{% section "Example estate" %}{% facts layout="band" size="lead" items=items %}{% endsection %}',
+        '{% section "Example homelab" %}{% facts layout="band" size="lead" items=items %}{% endsection %}',
         lambda: {
             "items": [Fact("Example machines", 0), Fact("Example service", 1), Fact("Example links", 3, "3 built in")]
         },
@@ -647,8 +647,8 @@ FACTS_STATES = {
     # A page's headline figures (`size="large"`), two drawn as well as said,
     # standing alone and in a section's frame.
     "band-figures": Example(
-        '{% card element="div" %}{% facts layout="band" size="large" label="Example estate" items=items %}{% endcard %}'
-        '{% section "Example estate" %}{% facts layout="band" size="large" items=items %}{% endsection %}',
+        '{% card element="div" %}{% facts layout="band" size="large" label="Example homelab" items=items %}{% endcard %}'
+        '{% section "Example homelab" %}{% facts layout="band" size="large" items=items %}{% endsection %}',
         lambda: _items(
             Fact("Example hosts online", "7 of 10", "3 example hosts offline", icon="server", drawing=hosts()),
             Fact("Example runs", "4 of 6", "The last six example runs", icon="activity", drawing=runs()),

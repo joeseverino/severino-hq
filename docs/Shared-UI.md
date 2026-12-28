@@ -265,7 +265,7 @@ where the number alone would not say what it counts (`counts=groups noun="image"
 `nouns` its plural, which a noun of more than one word is written with (`noun="key set" nouns="key sets"`).
 
 `more_label` and `more_url` end the aside with the quiet link to the whole of what the section
-shows part of ("View Estate", "All runs"), after a dot when the aside says something too, never a
+shows part of ("All records", "All runs"), after a dot when the aside says something too, never a
 foot under the list. With no address the link is left out, so a page passes the one it has. A
 line that dates or sources a section goes beside its heading, not loose under it. A section whose
 rows are the latest of more names the rest as its `more_label` and `more_url`.
@@ -1066,8 +1066,8 @@ a time it settles by itself, whatever it offers meanwhile), each headed by its s
 (`notifications.by_doing`), their order in Notifications kept within each. A refused press asks nothing, so
 its row is Yours, and a request decided elsewhere (a deploy held for its reviewer) is held, so
 Approve. No action needed, then Dismissed, follow as one list each. The machine reads carry the
-same class as `doing`. Filters that match nothing offer a way back; they never imply a
-healthy estate.
+same class as `doing`. Filters that match nothing offer a way back; they never say
+that nothing is wrong.
 
 #### partials/_row_actions.html
 

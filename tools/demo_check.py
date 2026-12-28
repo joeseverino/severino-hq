@@ -33,7 +33,7 @@ _ADDRESS = re.compile(r'(?:href|src|data-[\w-]+-url)="(/[^"#?]*)')
 # since its scripts answer the press, but they never reach an example's.
 _SENDS = re.compile(r'\s(?:action|formaction)="(/[^"#?]*)')
 # The main pages, including the one with cards to dismiss.
-_VISITED = ("/", "/hq/", "/infrastructure/findings/", "/notifications/", "/infrastructure/", "/connection/")
+_VISITED = ("/", "/hq/", "/infrastructure/findings/", "/notifications/", "/infrastructure/records/", "/connection/")
 # What a healthy homelab never says on its dashboard.
 _ALARMS = ("No reading yet", "Not configured", "not fully set up", "not answering", " failed", "not confirmed")
 # Each thing the demo leaves to do on purpose, its notification key by where it is on

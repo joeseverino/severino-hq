@@ -17,7 +17,7 @@ from .refusal_status import next_call
 
 # The resources that hold each type of managed record (``PROVIDERS``, by its
 # ``kind`` filter) and each type of reading (``OBSERVATIONS``, by identifier).
-INFRASTRUCTURE = "infrastructure"
+RECORDS = "records"
 READINGS = "readings"
 
 
@@ -95,7 +95,7 @@ def unknown(name: str, names: Iterable[str]) -> UnknownResource:
         return UnknownResource(
             "HQ serves no resource by that name: it is a type of record the infrastructure resource holds, "
             "and details.next lists those records.",
-            details={"next": next_call("list_resource", name=INFRASTRUCTURE, filters={"kind": name})},
+            details={"next": next_call("list_resource", name=RECORDS, filters={"kind": name})},
         )
     if name in OBSERVATIONS:
         return UnknownResource(

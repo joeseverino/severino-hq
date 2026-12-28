@@ -265,7 +265,7 @@ dotted snake_case:
   set the verb acts on whole (`dashboard.panels.refresh`).
 - A resource is `[<owner>.]<noun>`: plural for records read one by one
   (`projects`, `contact.submissions`), a mass or singular noun for a whole
-  read at once (`tailnet`, `infrastructure`). The owner comes first only
+  read at once (`tailnet`, `records`). The owner comes first only
   where the noun alone would not say whose records they are, and no resource
   is named `resources`: the path it is served at says so.
 
@@ -445,7 +445,7 @@ is the scheduled `registry.refresh` job (`manage.py refresh_public_registry
 --force` by hand). It runs when what it reads is due and when a sweep finds
 an image it has not read, and no caller triggers it.
 
-`connections` returns the estate half of the connections page. How the
+`connections` returns the infrastructure half of the connections page. How the
 request being answered reached HQ (network admission, transport, proxy
 identity and the caller's first hop) is Your connection's, which
 `request.path` reads.
@@ -693,7 +693,7 @@ names one the caller could not list. For a resource name HQ does not serve
 (`unknown_resource`, the same refusal on both doors), it is the
 `describe_resources` of each resource named near it. A type of managed record
 sent as a resource's name (`cloudflare.dns_record`) is answered with
-`details.next` the `infrastructure` list narrowed by that `kind`, and a type of
+`details.next` the `records` list narrowed by that `kind`, and a type of
 reading (`adguard.client`) its read from `readings`. `details.field` is the
 argument to send (`Idempotency-Key` on the API, `payload.idempotency_key` over
 MCP, `target`). `details.scope` is the
@@ -911,7 +911,7 @@ as its `format`, which the suite draws from that document's own examples; a
 rule between two fields is listed under `x-hq-rules`, and a valid case leaves
 those fields at their defaults.
 
-`manage.py test tests.fuzz.api_links` runs that walk over the example estate,
+`manage.py test tests.fuzz.api_links` runs that walk over the example homelab,
 with read authority and the writes of the records that live in HQ's database,
 each scenario rolled back. Besides conformance it fails a next page that
 repeats a record of the page before it, a read an answer named that finds

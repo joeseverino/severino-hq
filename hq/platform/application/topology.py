@@ -467,7 +467,7 @@ def relation_graph(*, principal: Principal) -> RelationGraph:
     return _relations(shared_reader(principal))
 
 
-@derivation("estate.relations", reads=ESTATE_READS, vary=estate_variant)
+@derivation("infrastructure.relations", reads=ESTATE_READS, vary=estate_variant)
 def _relations(principal: Principal) -> RelationGraph:
     edges: dict[str, TopologyEdge] = {}
     resources = declared_resources()
@@ -477,7 +477,7 @@ def _relations(principal: Principal) -> RelationGraph:
     return RelationGraph(Topology(tuple(nodes.values()), tuple(edges.values())), subjects)
 
 
-@derivation("estate.topology", reads=ESTATE_READS, vary=estate_variant)
+@derivation("infrastructure.topology", reads=ESTATE_READS, vary=estate_variant)
 def _derive(principal: Principal) -> Topology:
     edges: dict[str, TopologyEdge] = {}
     resources = declared_resources()

@@ -259,7 +259,7 @@ class ApproveUpdateTests(TestCase):
         from hq.platform.core.testing import connection, declare, operator
 
         from ..approval_review import change_said, preview
-        from ..notification_sources import INFRASTRUCTURE, raised
+        from ..notification_sources import RECORDS, raised
 
         # Two apps run beside the update's own, and the machine states it releases web, never kuma.
         # Web is the machine's proxy, whose routes HQ reads through its login, and serves one name itself.
@@ -340,7 +340,7 @@ class ApproveUpdateTests(TestCase):
         self.assertEqual(asked["status"], "awaiting_approval", asked)
         self.assertEqual(facts(), reached)
         # So do the row and the page a person presses it on.
-        (row,) = (each for each in raised(INFRASTRUCTURE) if each.claim == "Update app")
+        (row,) = (each for each in raised(RECORDS) if each.claim == "Update app")
         self.assertIn("also releases web", row.gist)
         operator(self.client)
         page = self.client.get(row.primary.url, follow=True).content.decode().replace("<wbr>", "")

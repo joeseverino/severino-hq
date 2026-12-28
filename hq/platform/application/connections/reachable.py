@@ -244,7 +244,7 @@ def _controller_contract() -> tuple[tuple[ConnectionAbility, ...], Mapping[str, 
             summary=spec.summary,
             effect=Effect.INFRASTRUCTURE_CHANGE,
             governs_kinds=(kind,),
-            subject_resource="infrastructure",
+            subject_resource="records",
             **_change_grant(kind, spec),
         )
         for kind, spec in sorted(PROVIDERS.items())

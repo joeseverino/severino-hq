@@ -146,8 +146,8 @@ NOTIFICATIONS = _part(
     (`notifications.by_doing`), their order in Notifications kept within each. A refused press asks nothing, so
     its row is Yours, and a request decided elsewhere (a deploy held for its reviewer) is held, so
     Approve. No action needed, then Dismissed, follow as one list each. The machine reads carry the
-    same class as `doing`. Filters that match nothing offer a way back; they never imply a
-    healthy estate.
+    same class as `doing`. Filters that match nothing offer a way back; they never say
+    that nothing is wrong.
     """,
     example=records.NOTIFICATIONS,
     states=records.NOTIFICATIONS_STATES,

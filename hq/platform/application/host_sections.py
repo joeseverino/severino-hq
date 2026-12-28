@@ -318,7 +318,7 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
     DomainDescriptor(
         id="hq.findings",
         label="Findings",
-        description="What HQ finds wrong across the estate, with the evidence and a remedy.",
+        description="What HQ finds wrong, with the evidence and a remedy.",
         # Checks, the rules every finding comes from, opens from the Findings
         # page's own action rather than an entry of its own.
         navigation=(NavigationItem("control_plane:findings", 133, "Infrastructure"),),
@@ -363,9 +363,9 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
         ),
     ),
     DomainDescriptor(
-        id="hq.estate",
-        label="Estate",
-        description="Machines, services, domains, renewals and connections, counted as one estate.",
+        id="hq.infrastructure",
+        label="Infrastructure",
+        description="How many machines, services, domains and connections you have, and what renews next.",
         # No page of its own. Its card is machines, services, domains and
         # connections at once, each figure linking to the page that lists it.
         integration=PluginIntegration(
@@ -377,8 +377,8 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
         ),
     ),
     DomainDescriptor(
-        id="hq.infrastructure",
-        label="Infrastructure",
+        id="hq.records",
+        label="Records",
         description="Every record HQ manages: what HQ expects of each and what is live.",
         navigation=(NavigationItem("control_plane:list", 137, "Infrastructure"),),
         integration=PluginIntegration(
@@ -404,7 +404,7 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
     DomainDescriptor(
         id="hq.machines",
         label="Machines",
-        description="The machines the estate runs on, as the services and agents on them report them.",
+        description="Your machines, as the services and agents on them report them.",
         navigation=(NavigationItem("control_plane:machines", 132, "Infrastructure"),),
         integration=PluginIntegration(
             resources=_provider("hq.platform.application.machines:resources"),

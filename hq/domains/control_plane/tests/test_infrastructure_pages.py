@@ -19,7 +19,7 @@ from hq.platform.application.inventory_testing import store
 from hq.platform.application.markup_testing import hrefs, select, text
 from hq.platform.application.plugin_testing import form_keyed
 from hq.platform.application.report_testing import certificate_served
-from hq.platform.application.resource_refusals import INFRASTRUCTURE
+from hq.platform.application.resource_refusals import RECORDS
 from hq.platform.application.resources import get_resource
 from hq.platform.core.testing import READER, claimed, connection, declare, managing_everything, operator
 
@@ -75,7 +75,7 @@ class CertificatePageTests(TestCase):
 
         self.assertIn("edge-caddy", text(self.page()))
         # Nor as checked at its name, where something else may answer.
-        read = get_resource(INFRASTRUCTURE, self.resource.key, principal=READER)
+        read = get_resource(RECORDS, self.resource.key, principal=READER)
         self.assertEqual(set(read["checked"]), {"a-shared-host"})
 
     def test_history_names_each_consumer_that_serves_another_certificate_and_none_that_gave_no_answer(self):
@@ -131,7 +131,7 @@ class PageTests(TestCase):
             with self.subTest(endpoint):
                 connection("adguard", "an-adguard", controller_id="a-controller", endpoint=endpoint)
 
-                read = get_resource(INFRASTRUCTURE, rewrite.key, principal=READER)
+                read = get_resource(RECORDS, rewrite.key, principal=READER)
 
                 named = {edge: read[edge]["name"] for edge in ("provider_machine", "origin_machine")}
                 self.assertEqual(named, {"provider_machine": runs_on, "origin_machine": "app-server"})

@@ -801,6 +801,8 @@ class DomainOverview:
     url: str
     kpis: tuple[Fact, ...]
     _: KW_ONLY
+    # What the page at ``url`` is called, where it is not the domain's own.
+    opens: str = ""
     charts: tuple[StackedBarChart, ...] = ()
     calendars: tuple[ActivityCalendar, ...] = ()
     # What it holds with a day ahead of it, each a ``short_lists.due``.

@@ -239,7 +239,7 @@ def record_name(kind: str, spec: Mapping[str, Any], key: str = "", *, leads: boo
 
 # A record is named by its settings, a playbook's by its adopted title.
 @derivation(
-    "estate.record_names",
+    "infrastructure.record_names",
     reads=(
         "control_plane.ManagedResource",
         "control_plane.ProviderConnection",

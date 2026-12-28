@@ -146,7 +146,7 @@ What each subject holds, with `HELD_ONLY_AT` and `NEEDS_A_PERSON` applied on top
 
 Every page reads under `read`, and under the one capability it declares
 beside it, and a signed-in person opens it only while their role holds both.
-`read` is never replaced, since every page reads the estate HQ draws around
+`read` is never replaced, since every page reads the records HQ draws around
 it. A viewer opens every page that declares nothing, which is most of HQ, and
 is refused the audit log (`read_audit_log`) and the calendar
 (`read_calendar`).

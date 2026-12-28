@@ -777,7 +777,7 @@ def ask(
 
 
 class ControllerSweepRequested(AskedAnswer):
-    """The controller, woken to read the estate, and what it has to read."""
+    """The controller, woken to read, and what it has to read."""
 
     due: Annotated[
         bool, Describe("Whether the controller has anything to read now, what this call asked for included.")

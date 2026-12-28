@@ -69,7 +69,7 @@ class ResourceExecutionTests(TestCase):
         declare("policy", "tailscale.policy")
 
         listed = list_resource(
-            "infrastructure",
+            "records",
             {"kinds": "tailscale.device,tailscale.policy", "limit": 2},
             principal=READER,
         )

@@ -1070,30 +1070,6 @@
           "type": "string"
         }
       },
-      "EstateFigurePageFields": {
-        "description": "The fields to keep in each record: a name keeps that whole value (`observed_at`); a dotted path keeps only that part, in every element of a list (`items.waiting`); `*` keeps every field. Absent, a list keeps the fields `describe_resources` names as its `operations.list.fields`, and a read of one record keeps the whole record. Sent as one comma-separated value (`observed_at,items.waiting`).",
-        "explode": false,
-        "in": "query",
-        "name": "fields",
-        "required": false,
-        "schema": {
-          "items": {
-            "enum": [
-              "id",
-              "label",
-              "value",
-              "detail",
-              "status",
-              "url",
-              "*"
-            ],
-            "type": "string"
-          },
-          "minItems": 1,
-          "type": "array"
-        },
-        "style": "form"
-      },
       "ExpenseRecordFields": {
         "description": "The fields to keep in each record: a name keeps that whole value (`observed_at`); a dotted path keeps only that part, in every element of a list (`items.waiting`); `*` keeps every field. Absent, a list keeps the fields `describe_resources` names as its `operations.list.fields`, and a read of one record keeps the whole record. Sent as one comma-separated value (`observed_at,items.waiting`).",
         "explode": false,
@@ -1464,15 +1440,29 @@
         },
         "style": "form"
       },
-      "InfrastructureKeyIdentifier": {
-        "description": "The record's `key`, as each item of the list carries it.",
-        "example": "hq-dns",
-        "in": "path",
-        "name": "identifier",
-        "required": true,
+      "InfrastructureFigurePageFields": {
+        "description": "The fields to keep in each record: a name keeps that whole value (`observed_at`); a dotted path keeps only that part, in every element of a list (`items.waiting`); `*` keeps every field. Absent, a list keeps the fields `describe_resources` names as its `operations.list.fields`, and a read of one record keeps the whole record. Sent as one comma-separated value (`observed_at,items.waiting`).",
+        "explode": false,
+        "in": "query",
+        "name": "fields",
+        "required": false,
         "schema": {
-          "type": "string"
-        }
+          "items": {
+            "enum": [
+              "id",
+              "label",
+              "value",
+              "detail",
+              "status",
+              "url",
+              "*"
+            ],
+            "type": "string"
+          },
+          "minItems": 1,
+          "type": "array"
+        },
+        "style": "form"
       },
       "InstanceAnswerFields": {
         "description": "The fields to keep in each record: a name keeps that whole value (`observed_at`); a dotted path keeps only that part, in every element of a list (`items.waiting`); `*` keeps every field. Absent, a list keeps the fields `describe_resources` names as its `operations.list.fields`, and a read of one record keeps the whole record. Sent as one comma-separated value (`observed_at,items.waiting`).",
@@ -2670,6 +2660,16 @@
           "type": "array"
         },
         "style": "form"
+      },
+      "RecordsKeyIdentifier": {
+        "description": "The record's `key`, as each item of the list carries it.",
+        "example": "hq-dns",
+        "in": "path",
+        "name": "identifier",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
       },
       "RelationshipsRecordFields": {
         "description": "The fields to keep in each record: a name keeps that whole value (`observed_at`); a dotted path keeps only that part, in every element of a list (`items.waiting`); `*` keeps every field. Absent, a list keeps the fields `describe_resources` names as its `operations.list.fields`, and a read of one record keeps the whole record. Sent as one comma-separated value (`observed_at,items.waiting`).",
@@ -6136,7 +6136,7 @@
             "type": "integer"
           },
           "name": {
-            "description": "The kept answer, such as `estate.findings`.",
+            "description": "The kept answer, such as `infrastructure.findings`.",
             "type": "string"
           },
           "unchanged": {
@@ -9634,7 +9634,7 @@
       },
       "CertificateAuthoritySpec": {
         "additionalProperties": false,
-        "description": "A certificate authority this estate trusts, and where its key lives.\n\nNot `tls.certificate`: that is a certificate HQ renews and installs. This is\nthe authority a certificate was issued *by*, including one HQ can never\nreach, because the whole point of an offline root is that nothing can. An\nauthority nothing sweeps still has an expiry, and an expiry nobody is\nwatching is the failure this records.",
+        "description": "A certificate authority your machines trust, and where its key lives.\n\nNot `tls.certificate`: that is a certificate HQ renews and installs. This is\nthe authority a certificate was issued *by*, including one HQ can never\nreach, because the whole point of an offline root is that nothing can. An\nauthority nothing sweeps still has an expiry, and an expiry nobody is\nwatching is the failure this records.",
         "properties": {
           "covers": {
             "default": "",
@@ -13298,7 +13298,7 @@
       },
       "ControllerSweepRequested": {
         "additionalProperties": false,
-        "description": "The controller, woken to read the estate, and what it has to read.",
+        "description": "The controller, woken to read, and what it has to read.",
         "properties": {
           "due": {
             "description": "Whether the controller has anything to read now, what this call asked for included.",
@@ -16192,118 +16192,6 @@
           "code",
           "message"
         ],
-        "type": "object"
-      },
-      "EstateFigure": {
-        "additionalProperties": false,
-        "properties": {
-          "detail": {
-            "description": "A line under it, such as how many are offline; empty for none.",
-            "type": "string"
-          },
-          "id": {
-            "description": "The figure's stable id, such as `hq.estate.machines`.",
-            "type": "string"
-          },
-          "label": {
-            "description": "What it counts, as the dashboard heads it.",
-            "type": "string"
-          },
-          "status": {
-            "description": "`attention` when it needs a look; empty otherwise.",
-            "type": "string"
-          },
-          "url": {
-            "description": "The page that lists what it counts, or of the one thing it is about.",
-            "type": "string"
-          },
-          "value": {
-            "description": "The figure as a page shows it, such as `3` or `24 days`.",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "label",
-          "value",
-          "detail",
-          "status",
-          "url"
-        ],
-        "type": "object"
-      },
-      "EstateFigurePageSuccess": {
-        "additionalProperties": false,
-        "properties": {
-          "data": {
-            "additionalProperties": false,
-            "description": "The operation's result, in its response schema.",
-            "properties": {
-              "count": {
-                "$ref": "#/components/schemas/AnyPage/properties/count"
-              },
-              "items": {
-                "items": {
-                  "$ref": "#/components/schemas/EstateFigurePartial"
-                },
-                "type": "array"
-              },
-              "next": {
-                "$ref": "#/components/schemas/AnyPage/properties/next"
-              },
-              "previous": {
-                "$ref": "#/components/schemas/AnyPage/properties/previous"
-              },
-              "total": {
-                "$ref": "#/components/schemas/AnyPage/properties/total"
-              },
-              "truncated": {
-                "$ref": "#/components/schemas/AnyPage/properties/truncated"
-              }
-            },
-            "required": [
-              "total",
-              "truncated",
-              "next",
-              "previous",
-              "items",
-              "count"
-            ],
-            "type": "object"
-          },
-          "ok": {
-            "$ref": "#/components/schemas/Outcome",
-            "const": true
-          }
-        },
-        "required": [
-          "ok",
-          "data"
-        ],
-        "type": "object"
-      },
-      "EstateFigurePartial": {
-        "additionalProperties": false,
-        "properties": {
-          "detail": {
-            "$ref": "#/components/schemas/EstateFigure/properties/detail"
-          },
-          "id": {
-            "$ref": "#/components/schemas/EstateFigure/properties/id"
-          },
-          "label": {
-            "$ref": "#/components/schemas/EstateFigure/properties/label"
-          },
-          "status": {
-            "$ref": "#/components/schemas/EstateFigure/properties/status"
-          },
-          "url": {
-            "$ref": "#/components/schemas/EstateFigure/properties/url"
-          },
-          "value": {
-            "$ref": "#/components/schemas/EstateFigure/properties/value"
-          }
-        },
         "type": "object"
       },
       "Evidence": {
@@ -20241,6 +20129,118 @@
           }
         },
         "required": [],
+        "type": "object"
+      },
+      "InfrastructureFigure": {
+        "additionalProperties": false,
+        "properties": {
+          "detail": {
+            "description": "A line under it, such as how many are offline; empty for none.",
+            "type": "string"
+          },
+          "id": {
+            "description": "The figure's stable id, such as `hq.infrastructure.machines`.",
+            "type": "string"
+          },
+          "label": {
+            "description": "What it counts, as the dashboard heads it.",
+            "type": "string"
+          },
+          "status": {
+            "description": "`attention` when it needs a look; empty otherwise.",
+            "type": "string"
+          },
+          "url": {
+            "description": "The page that lists what it counts, or of the one thing it is about.",
+            "type": "string"
+          },
+          "value": {
+            "description": "The figure as a page shows it, such as `3` or `24 days`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "value",
+          "detail",
+          "status",
+          "url"
+        ],
+        "type": "object"
+      },
+      "InfrastructureFigurePageSuccess": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "additionalProperties": false,
+            "description": "The operation's result, in its response schema.",
+            "properties": {
+              "count": {
+                "$ref": "#/components/schemas/AnyPage/properties/count"
+              },
+              "items": {
+                "items": {
+                  "$ref": "#/components/schemas/InfrastructureFigurePartial"
+                },
+                "type": "array"
+              },
+              "next": {
+                "$ref": "#/components/schemas/AnyPage/properties/next"
+              },
+              "previous": {
+                "$ref": "#/components/schemas/AnyPage/properties/previous"
+              },
+              "total": {
+                "$ref": "#/components/schemas/AnyPage/properties/total"
+              },
+              "truncated": {
+                "$ref": "#/components/schemas/AnyPage/properties/truncated"
+              }
+            },
+            "required": [
+              "total",
+              "truncated",
+              "next",
+              "previous",
+              "items",
+              "count"
+            ],
+            "type": "object"
+          },
+          "ok": {
+            "$ref": "#/components/schemas/Outcome",
+            "const": true
+          }
+        },
+        "required": [
+          "ok",
+          "data"
+        ],
+        "type": "object"
+      },
+      "InfrastructureFigurePartial": {
+        "additionalProperties": false,
+        "properties": {
+          "detail": {
+            "$ref": "#/components/schemas/InfrastructureFigure/properties/detail"
+          },
+          "id": {
+            "$ref": "#/components/schemas/InfrastructureFigure/properties/id"
+          },
+          "label": {
+            "$ref": "#/components/schemas/InfrastructureFigure/properties/label"
+          },
+          "status": {
+            "$ref": "#/components/schemas/InfrastructureFigure/properties/status"
+          },
+          "url": {
+            "$ref": "#/components/schemas/InfrastructureFigure/properties/url"
+          },
+          "value": {
+            "$ref": "#/components/schemas/InfrastructureFigure/properties/value"
+          }
+        },
         "type": "object"
       },
       "InfrastructureResourceAcceptObservedRequest": {
@@ -24420,7 +24420,7 @@
       },
       "NetworkSpec": {
         "additionalProperties": false,
-        "description": "A range of addresses this estate is built on, and what it means.\n\nDeclared, because nothing sweeps a network. HQ learns addresses from the\nthings that answer at them (a container's published port, a device's\ntailnet address) and never learns what range they belong to or what that\nrange implies. An address on the LAN and one on the tailnet are reachable\nby different people, and only the ranges say which is which.",
+        "description": "A range of addresses your machines use, and what it means.\n\nDeclared, because nothing sweeps a network. HQ learns addresses from the\nthings that answer at them (a container's published port, a device's\ntailnet address) and never learns what range they belong to or what that\nrange implies. An address on the LAN and one on the tailnet are reachable\nby different people, and only the ranges say which is which.",
         "properties": {
           "cidr": {
             "description": "The range in CIDR form, e.g. 198.51.100.0/24.",
@@ -39649,7 +39649,6 @@
                 "dashboard",
                 "documentation",
                 "domains",
-                "estate",
                 "expenses",
                 "health",
                 "hq",
@@ -39664,6 +39663,7 @@
                 "reading.records",
                 "readings",
                 "receipts",
+                "records",
                 "relationships",
                 "releases",
                 "request.path",
@@ -39788,7 +39788,7 @@
         ],
         "summary": "Apply update",
         "tags": [
-          "hq.infrastructure"
+          "hq.records"
         ],
         "x-hq-capability": "app_update.apply",
         "x-hq-effect": "infrastructure_change"
@@ -39863,7 +39863,7 @@
         ],
         "summary": "Approve update",
         "tags": [
-          "hq.infrastructure"
+          "hq.records"
         ],
         "x-hq-capability": "app_update.approve",
         "x-hq-effect": "infrastructure_change"
@@ -39938,7 +39938,7 @@
         ],
         "summary": "Create PR",
         "tags": [
-          "hq.infrastructure"
+          "hq.records"
         ],
         "x-hq-capability": "app_update.open",
         "x-hq-effect": "infrastructure_change"
@@ -41191,7 +41191,7 @@
         ],
         "summary": "Renew a certificate",
         "tags": [
-          "hq.infrastructure"
+          "hq.records"
         ],
         "x-hq-capability": "certificate.renew",
         "x-hq-effect": "infrastructure_change"
@@ -41415,7 +41415,7 @@
         ],
         "summary": "Fix hardening check",
         "tags": [
-          "hq.infrastructure"
+          "hq.records"
         ],
         "x-hq-capability": "container.hardening.apply",
         "x-hq-effect": "infrastructure_change"
@@ -42759,7 +42759,7 @@
         ],
         "summary": "Remove a name from Access applications",
         "tags": [
-          "hq.infrastructure"
+          "hq.records"
         ],
         "x-hq-capability": "infrastructure.access_name.remove",
         "x-hq-effect": "infrastructure_change"
@@ -42983,7 +42983,7 @@
         ],
         "summary": "Keep the live version",
         "tags": [
-          "hq.infrastructure"
+          "hq.records"
         ],
         "x-hq-capability": "infrastructure.resource.accept_observed",
         "x-hq-effect": "remote_write"
@@ -43132,7 +43132,7 @@
         ],
         "summary": "Add a record",
         "tags": [
-          "hq.infrastructure"
+          "hq.records"
         ],
         "x-hq-capability": "infrastructure.resource.create",
         "x-hq-effect": "remote_write"
@@ -43207,7 +43207,7 @@
         ],
         "summary": "Enable an HQ unit",
         "tags": [
-          "hq.infrastructure"
+          "hq.records"
         ],
         "x-hq-capability": "infrastructure.resource.enable",
         "x-hq-effect": "infrastructure_change"
@@ -43281,7 +43281,7 @@
         ],
         "summary": "Apply HQ's config",
         "tags": [
-          "hq.infrastructure"
+          "hq.records"
         ],
         "x-hq-capability": "infrastructure.resource.reconcile",
         "x-hq-effect": "infrastructure_change"
@@ -43356,7 +43356,7 @@
         ],
         "summary": "Remove a record",
         "tags": [
-          "hq.infrastructure"
+          "hq.records"
         ],
         "x-hq-capability": "infrastructure.resource.remove",
         "x-hq-effect": "destructive"
@@ -43431,7 +43431,7 @@
         ],
         "summary": "Clear the failure of an HQ unit",
         "tags": [
-          "hq.infrastructure"
+          "hq.records"
         ],
         "x-hq-capability": "infrastructure.resource.reset_failed",
         "x-hq-effect": "infrastructure_change"
@@ -43505,7 +43505,7 @@
         ],
         "summary": "Restart a container or HQ unit",
         "tags": [
-          "hq.infrastructure"
+          "hq.records"
         ],
         "x-hq-capability": "infrastructure.resource.restart",
         "x-hq-effect": "infrastructure_change"
@@ -43579,7 +43579,7 @@
         ],
         "summary": "Start a container or HQ unit",
         "tags": [
-          "hq.infrastructure"
+          "hq.records"
         ],
         "x-hq-capability": "infrastructure.resource.start",
         "x-hq-effect": "infrastructure_change"
@@ -43654,7 +43654,7 @@
         ],
         "summary": "Stop a container",
         "tags": [
-          "hq.infrastructure"
+          "hq.records"
         ],
         "x-hq-capability": "infrastructure.resource.stop",
         "x-hq-effect": "destructive"
@@ -43729,7 +43729,7 @@
         ],
         "summary": "Edit a record",
         "tags": [
-          "hq.infrastructure"
+          "hq.records"
         ],
         "x-hq-capability": "infrastructure.resource.update",
         "x-hq-effect": "remote_write"
@@ -43804,7 +43804,7 @@
         ],
         "summary": "Manage a service in HQ",
         "tags": [
-          "hq.infrastructure"
+          "hq.records"
         ],
         "x-hq-capability": "infrastructure.service.adopt",
         "x-hq-effect": "remote_write"
@@ -43879,7 +43879,7 @@
         ],
         "summary": "Disable a Worker's workers.dev address",
         "tags": [
-          "hq.infrastructure"
+          "hq.records"
         ],
         "x-hq-capability": "infrastructure.worker.workers_dev.close",
         "x-hq-effect": "infrastructure_change"
@@ -44029,7 +44029,7 @@
         ],
         "summary": "Remove left-over challenge records",
         "tags": [
-          "hq.infrastructure"
+          "hq.records"
         ],
         "x-hq-capability": "infrastructure.zone.challenges.delete",
         "x-hq-effect": "infrastructure_change"
@@ -44104,7 +44104,7 @@
         ],
         "summary": "Raise a domain's TLS settings",
         "tags": [
-          "hq.infrastructure"
+          "hq.records"
         ],
         "x-hq-capability": "infrastructure.zone.tls.update",
         "x-hq-effect": "infrastructure_change"
@@ -45655,7 +45655,7 @@
         ],
         "summary": "Remove loopback ports",
         "tags": [
-          "hq.infrastructure"
+          "hq.records"
         ],
         "x-hq-capability": "tailnet.policy.loopback_ports.remove",
         "x-hq-effect": "infrastructure_change"
@@ -45730,7 +45730,7 @@
         ],
         "summary": "Remove empty groups",
         "tags": [
-          "hq.infrastructure"
+          "hq.records"
         ],
         "x-hq-capability": "tailnet.policy.remove_empty_groups",
         "x-hq-effect": "infrastructure_change"
@@ -45805,7 +45805,7 @@
         ],
         "summary": "Allow a blocked Tailscale connection",
         "tags": [
-          "hq.infrastructure"
+          "hq.records"
         ],
         "x-hq-capability": "tailnet.reach.allow",
         "x-hq-effect": "infrastructure_change"
@@ -45880,7 +45880,7 @@
         ],
         "summary": "Approve routes",
         "tags": [
-          "hq.infrastructure"
+          "hq.records"
         ],
         "x-hq-capability": "tailnet.routes.approve",
         "x-hq-effect": "infrastructure_change"
@@ -46388,7 +46388,6 @@
                 "dashboard",
                 "documentation",
                 "domains",
-                "estate",
                 "expenses",
                 "health",
                 "hq",
@@ -46403,6 +46402,7 @@
                 "reading.records",
                 "readings",
                 "receipts",
+                "records",
                 "relationships",
                 "releases",
                 "request.path",
@@ -49121,83 +49121,6 @@
         "x-hq-resource": "domains"
       }
     },
-    "/api/v2/resources/estate/": {
-      "get": {
-        "description": "Machines and their states, services, domains, next renewals and connections needing attention.",
-        "operationId": "listEstateV2",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/WholeLimit"
-          },
-          {
-            "$ref": "#/components/parameters/PageNumber"
-          },
-          {
-            "$ref": "#/components/parameters/EstateFigurePageFields"
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/EstateFigurePageSuccess"
-                }
-              }
-            },
-            "description": "Success.",
-            "headers": {
-              "Cache-Control": {
-                "$ref": "#/components/headers/CacheControl"
-              }
-            },
-            "links": {
-              "listEstateV2": {
-                "operationId": "listEstateV2",
-                "parameters": {
-                  "query.fields": "$request.query.fields",
-                  "query.limit": "$request.query.limit",
-                  "query.page": "$response.body#/data/next"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/InvalidInput"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "405": {
-            "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
-          },
-          "429": {
-            "$ref": "#/components/responses/TooManyRequests"
-          },
-          "500": {
-            "$ref": "#/components/responses/InternalServerError"
-          },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
-          }
-        },
-        "security": [
-          {
-            "bearer": [
-              "read"
-            ]
-          }
-        ],
-        "summary": "Estate: the list",
-        "tags": [
-          "hq.estate"
-        ],
-        "x-hq-resource": "estate"
-      }
-    },
     "/api/v2/resources/expenses/": {
       "get": {
         "description": "Expense records with stable relationship identifiers.",
@@ -49920,104 +49843,17 @@
     },
     "/api/v2/resources/infrastructure/": {
       "get": {
-        "description": "Everything HQ manages: what HQ expects and what is live.",
+        "description": "Machines and their states, services, domains, next renewals and connections needing attention.",
         "operationId": "listInfrastructureV2",
         "parameters": [
           {
-            "description": "Only the records of this type.",
-            "explode": true,
-            "in": "query",
-            "name": "kind",
-            "required": false,
-            "schema": {
-              "enum": [
-                "tls.certificate",
-                "github.delivery",
-                "github.pull_request",
-                "github.proposal",
-                "github.deployment",
-                "github.firewall_path",
-                "portainer.container",
-                "tailscale.device",
-                "tailscale.policy",
-                "network",
-                "pki.authority",
-                "machine",
-                "tls.delivery_target",
-                "caddy.route",
-                "adguard.rewrite",
-                "cloudflare.dns_record",
-                "cloudflare.zone",
-                "cloudflare.contact_inbox",
-                "cloudflare.zone_tls",
-                "cloudflare.workers_dev",
-                "cloudflare.access_names",
-                "automation.operation",
-                "automation.source",
-                "calendar.subscription",
-                "pocket_id.api",
-                "host.unit"
-              ],
-              "type": "string"
-            },
-            "style": "form"
-          },
-          {
-            "$ref": "#/components/parameters/SearchText"
-          },
-          {
-            "description": "Only the records whose type is one of these, comma-separated; absent, every one.",
-            "explode": false,
-            "in": "query",
-            "name": "kinds",
-            "required": false,
-            "schema": {
-              "items": {
-                "enum": [
-                  "tls.certificate",
-                  "github.delivery",
-                  "github.pull_request",
-                  "github.proposal",
-                  "github.deployment",
-                  "github.firewall_path",
-                  "portainer.container",
-                  "tailscale.device",
-                  "tailscale.policy",
-                  "network",
-                  "pki.authority",
-                  "machine",
-                  "tls.delivery_target",
-                  "caddy.route",
-                  "adguard.rewrite",
-                  "cloudflare.dns_record",
-                  "cloudflare.zone",
-                  "cloudflare.contact_inbox",
-                  "cloudflare.zone_tls",
-                  "cloudflare.workers_dev",
-                  "cloudflare.access_names",
-                  "automation.operation",
-                  "automation.source",
-                  "calendar.subscription",
-                  "pocket_id.api",
-                  "host.unit"
-                ],
-                "type": "string"
-              },
-              "maxItems": 26,
-              "minItems": 1,
-              "title": "Type",
-              "type": "array"
-            },
-            "style": "form"
-          },
-          {
-            "$ref": "#/components/parameters/PageLimit"
+            "$ref": "#/components/parameters/WholeLimit"
           },
           {
             "$ref": "#/components/parameters/PageNumber"
           },
           {
-            "$ref": "#/components/parameters/ManagedResourceListedPageFields"
+            "$ref": "#/components/parameters/InfrastructureFigurePageFields"
           }
         ],
         "responses": {
@@ -50025,7 +49861,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ManagedResourceListedPageSuccess"
+                  "$ref": "#/components/schemas/InfrastructureFigurePageSuccess"
                 }
               }
             },
@@ -50036,136 +49872,12 @@
               }
             },
             "links": {
-              "certificateRenewV2": {
-                "description": "Only for a record whose `kind` is `tls.certificate`.",
-                "operationId": "certificateRenewV2",
-                "requestBody": {
-                  "target": "{$response.body#/data/items/0/key}"
-                }
-              },
-              "dashboardMachineSelectV2": {
-                "description": "Only for a record whose `kind` is `machine`.",
-                "operationId": "dashboardMachineSelectV2",
-                "requestBody": {
-                  "target": "{$response.body#/data/items/0/key}"
-                }
-              },
-              "getInfrastructureV2": {
-                "operationId": "getInfrastructureV2",
-                "parameters": {
-                  "path.identifier": "$response.body#/data/items/0/key"
-                }
-              },
-              "infrastructureResourceAcceptObservedV2": {
-                "operationId": "infrastructureResourceAcceptObservedV2",
-                "requestBody": {
-                  "target": "{$response.body#/data/items/0/key}"
-                }
-              },
-              "infrastructureResourceEnableV2": {
-                "description": "Only for a record whose `kind` is `host.unit`.",
-                "operationId": "infrastructureResourceEnableV2",
-                "requestBody": {
-                  "target": "{$response.body#/data/items/0/key}"
-                }
-              },
-              "infrastructureResourceReconcileV2": {
-                "operationId": "infrastructureResourceReconcileV2",
-                "requestBody": {
-                  "target": "{$response.body#/data/items/0/key}"
-                }
-              },
-              "infrastructureResourceRemoveV2": {
-                "operationId": "infrastructureResourceRemoveV2",
-                "requestBody": {
-                  "target": "{$response.body#/data/items/0/key}"
-                }
-              },
-              "infrastructureResourceResetFailedV2": {
-                "description": "Only for a record whose `kind` is `host.unit`.",
-                "operationId": "infrastructureResourceResetFailedV2",
-                "requestBody": {
-                  "target": "{$response.body#/data/items/0/key}"
-                }
-              },
-              "infrastructureResourceRestartV2": {
-                "description": "Only for a record whose `kinds` is `portainer.container,host.unit`.",
-                "operationId": "infrastructureResourceRestartV2",
-                "requestBody": {
-                  "target": "{$response.body#/data/items/0/key}"
-                }
-              },
-              "infrastructureResourceStartV2": {
-                "description": "Only for a record whose `kinds` is `portainer.container,host.unit`.",
-                "operationId": "infrastructureResourceStartV2",
-                "requestBody": {
-                  "target": "{$response.body#/data/items/0/key}"
-                }
-              },
-              "infrastructureResourceStopV2": {
-                "description": "Only for a record whose `kind` is `portainer.container`.",
-                "operationId": "infrastructureResourceStopV2",
-                "requestBody": {
-                  "target": "{$response.body#/data/items/0/key}"
-                }
-              },
-              "infrastructureResourceUpdateV2": {
-                "operationId": "infrastructureResourceUpdateV2",
-                "requestBody": {
-                  "target": "{$response.body#/data/items/0/key}"
-                }
-              },
-              "infrastructureZoneChallengesDeleteV2": {
-                "description": "Only for a record whose `kind` is `cloudflare.zone`.",
-                "operationId": "infrastructureZoneChallengesDeleteV2",
-                "requestBody": {
-                  "target": "{$response.body#/data/items/0/key}"
-                }
-              },
-              "infrastructureZoneTlsUpdateV2": {
-                "description": "Only for a record whose `kind` is `cloudflare.zone`.",
-                "operationId": "infrastructureZoneTlsUpdateV2",
-                "requestBody": {
-                  "target": "{$response.body#/data/items/0/key}"
-                }
-              },
               "listInfrastructureV2": {
                 "operationId": "listInfrastructureV2",
                 "parameters": {
                   "query.fields": "$request.query.fields",
-                  "query.kind": "$request.query.kind",
-                  "query.kinds": "$request.query.kinds",
                   "query.limit": "$request.query.limit",
-                  "query.page": "$response.body#/data/next",
-                  "query.query": "$request.query.query"
-                }
-              },
-              "tailnetPolicyLoopbackPortsRemoveV2": {
-                "description": "Only for a record whose `kind` is `tailscale.policy`.",
-                "operationId": "tailnetPolicyLoopbackPortsRemoveV2",
-                "requestBody": {
-                  "target": "{$response.body#/data/items/0/key}"
-                }
-              },
-              "tailnetPolicyRemoveEmptyGroupsV2": {
-                "description": "Only for a record whose `kind` is `tailscale.policy`.",
-                "operationId": "tailnetPolicyRemoveEmptyGroupsV2",
-                "requestBody": {
-                  "target": "{$response.body#/data/items/0/key}"
-                }
-              },
-              "tailnetReachAllowV2": {
-                "description": "Only for a record whose `kind` is `tls.certificate`.",
-                "operationId": "tailnetReachAllowV2",
-                "requestBody": {
-                  "target": "{$response.body#/data/items/0/key}"
-                }
-              },
-              "tailnetRoutesApproveV2": {
-                "description": "Only for a record whose `kind` is `tailscale.device`.",
-                "operationId": "tailnetRoutesApproveV2",
-                "requestBody": {
-                  "target": "{$response.body#/data/items/0/key}"
+                  "query.page": "$response.body#/data/next"
                 }
               }
             }
@@ -50199,212 +49911,10 @@
             ]
           }
         ],
-        "summary": "Records: the list",
+        "summary": "Infrastructure: the list",
         "tags": [
           "hq.infrastructure"
         ],
-        "x-hq-resource": "infrastructure"
-      }
-    },
-    "/api/v2/resources/infrastructure/{identifier}/": {
-      "get": {
-        "description": "One record of Records, by its `key`.",
-        "operationId": "getInfrastructureV2",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/InfrastructureKeyIdentifier"
-          },
-          {
-            "$ref": "#/components/parameters/ManagedResourceRecordFields"
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ManagedResourceRecordSuccess"
-                }
-              }
-            },
-            "description": "Success.",
-            "headers": {
-              "Cache-Control": {
-                "$ref": "#/components/headers/CacheControl"
-              }
-            },
-            "links": {
-              "certificateRenewV2": {
-                "description": "Only for a record whose `kind` is `tls.certificate`.",
-                "operationId": "certificateRenewV2",
-                "requestBody": {
-                  "expected_updated_at": "{$response.body#/data/updated_at}",
-                  "target": "{$response.body#/data/key}"
-                }
-              },
-              "dashboardMachineSelectV2": {
-                "description": "Only for a record whose `kind` is `machine`.",
-                "operationId": "dashboardMachineSelectV2",
-                "requestBody": {
-                  "expected_updated_at": "{$response.body#/data/updated_at}",
-                  "target": "{$response.body#/data/key}"
-                }
-              },
-              "infrastructureResourceAcceptObservedV2": {
-                "operationId": "infrastructureResourceAcceptObservedV2",
-                "requestBody": {
-                  "expected_updated_at": "{$response.body#/data/updated_at}",
-                  "target": "{$response.body#/data/key}"
-                }
-              },
-              "infrastructureResourceEnableV2": {
-                "description": "Only for a record whose `kind` is `host.unit`.",
-                "operationId": "infrastructureResourceEnableV2",
-                "requestBody": {
-                  "expected_updated_at": "{$response.body#/data/updated_at}",
-                  "target": "{$response.body#/data/key}"
-                }
-              },
-              "infrastructureResourceReconcileV2": {
-                "operationId": "infrastructureResourceReconcileV2",
-                "requestBody": {
-                  "expected_updated_at": "{$response.body#/data/updated_at}",
-                  "target": "{$response.body#/data/key}"
-                }
-              },
-              "infrastructureResourceRemoveV2": {
-                "operationId": "infrastructureResourceRemoveV2",
-                "requestBody": {
-                  "expected_updated_at": "{$response.body#/data/updated_at}",
-                  "target": "{$response.body#/data/key}"
-                }
-              },
-              "infrastructureResourceResetFailedV2": {
-                "description": "Only for a record whose `kind` is `host.unit`.",
-                "operationId": "infrastructureResourceResetFailedV2",
-                "requestBody": {
-                  "expected_updated_at": "{$response.body#/data/updated_at}",
-                  "target": "{$response.body#/data/key}"
-                }
-              },
-              "infrastructureResourceRestartV2": {
-                "description": "Only for a record whose `kinds` is `portainer.container,host.unit`.",
-                "operationId": "infrastructureResourceRestartV2",
-                "requestBody": {
-                  "expected_updated_at": "{$response.body#/data/updated_at}",
-                  "target": "{$response.body#/data/key}"
-                }
-              },
-              "infrastructureResourceStartV2": {
-                "description": "Only for a record whose `kinds` is `portainer.container,host.unit`.",
-                "operationId": "infrastructureResourceStartV2",
-                "requestBody": {
-                  "expected_updated_at": "{$response.body#/data/updated_at}",
-                  "target": "{$response.body#/data/key}"
-                }
-              },
-              "infrastructureResourceStopV2": {
-                "description": "Only for a record whose `kind` is `portainer.container`.",
-                "operationId": "infrastructureResourceStopV2",
-                "requestBody": {
-                  "expected_updated_at": "{$response.body#/data/updated_at}",
-                  "target": "{$response.body#/data/key}"
-                }
-              },
-              "infrastructureResourceUpdateV2": {
-                "operationId": "infrastructureResourceUpdateV2",
-                "requestBody": {
-                  "expected_updated_at": "{$response.body#/data/updated_at}",
-                  "target": "{$response.body#/data/key}"
-                }
-              },
-              "infrastructureZoneChallengesDeleteV2": {
-                "description": "Only for a record whose `kind` is `cloudflare.zone`.",
-                "operationId": "infrastructureZoneChallengesDeleteV2",
-                "requestBody": {
-                  "expected_updated_at": "{$response.body#/data/updated_at}",
-                  "target": "{$response.body#/data/key}"
-                }
-              },
-              "infrastructureZoneTlsUpdateV2": {
-                "description": "Only for a record whose `kind` is `cloudflare.zone`.",
-                "operationId": "infrastructureZoneTlsUpdateV2",
-                "requestBody": {
-                  "expected_updated_at": "{$response.body#/data/updated_at}",
-                  "target": "{$response.body#/data/key}"
-                }
-              },
-              "tailnetPolicyLoopbackPortsRemoveV2": {
-                "description": "Only for a record whose `kind` is `tailscale.policy`.",
-                "operationId": "tailnetPolicyLoopbackPortsRemoveV2",
-                "requestBody": {
-                  "expected_updated_at": "{$response.body#/data/updated_at}",
-                  "target": "{$response.body#/data/key}"
-                }
-              },
-              "tailnetPolicyRemoveEmptyGroupsV2": {
-                "description": "Only for a record whose `kind` is `tailscale.policy`.",
-                "operationId": "tailnetPolicyRemoveEmptyGroupsV2",
-                "requestBody": {
-                  "expected_updated_at": "{$response.body#/data/updated_at}",
-                  "target": "{$response.body#/data/key}"
-                }
-              },
-              "tailnetReachAllowV2": {
-                "description": "Only for a record whose `kind` is `tls.certificate`.",
-                "operationId": "tailnetReachAllowV2",
-                "requestBody": {
-                  "expected_updated_at": "{$response.body#/data/updated_at}",
-                  "target": "{$response.body#/data/key}"
-                }
-              },
-              "tailnetRoutesApproveV2": {
-                "description": "Only for a record whose `kind` is `tailscale.device`.",
-                "operationId": "tailnetRoutesApproveV2",
-                "requestBody": {
-                  "expected_updated_at": "{$response.body#/data/updated_at}",
-                  "target": "{$response.body#/data/key}"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/InvalidInput"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "405": {
-            "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
-          },
-          "429": {
-            "$ref": "#/components/responses/TooManyRequests"
-          },
-          "500": {
-            "$ref": "#/components/responses/InternalServerError"
-          },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
-          }
-        },
-        "security": [
-          {
-            "bearer": [
-              "read"
-            ]
-          }
-        ],
-        "summary": "Records: one by key",
-        "tags": [
-          "hq.infrastructure"
-        ],
-        "x-hq-identifier": "key",
         "x-hq-resource": "infrastructure"
       }
     },
@@ -50584,10 +50094,10 @@
                 "hq.contacts",
                 "hq.content",
                 "hq.errors",
-                "hq.estate",
                 "hq.expenses",
                 "hq.infrastructure",
                 "hq.receipts",
+                "hq.records",
                 "hq.self",
                 "hq.sites"
               ],
@@ -52255,6 +51765,496 @@
         "x-hq-resource": "receipts"
       }
     },
+    "/api/v2/resources/records/": {
+      "get": {
+        "description": "Everything HQ manages: what HQ expects and what is live.",
+        "operationId": "listRecordsV2",
+        "parameters": [
+          {
+            "description": "Only the records of this type.",
+            "explode": true,
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "enum": [
+                "tls.certificate",
+                "github.delivery",
+                "github.pull_request",
+                "github.proposal",
+                "github.deployment",
+                "github.firewall_path",
+                "portainer.container",
+                "tailscale.device",
+                "tailscale.policy",
+                "network",
+                "pki.authority",
+                "machine",
+                "tls.delivery_target",
+                "caddy.route",
+                "adguard.rewrite",
+                "cloudflare.dns_record",
+                "cloudflare.zone",
+                "cloudflare.contact_inbox",
+                "cloudflare.zone_tls",
+                "cloudflare.workers_dev",
+                "cloudflare.access_names",
+                "automation.operation",
+                "automation.source",
+                "calendar.subscription",
+                "pocket_id.api",
+                "host.unit"
+              ],
+              "type": "string"
+            },
+            "style": "form"
+          },
+          {
+            "$ref": "#/components/parameters/SearchText"
+          },
+          {
+            "description": "Only the records whose type is one of these, comma-separated; absent, every one.",
+            "explode": false,
+            "in": "query",
+            "name": "kinds",
+            "required": false,
+            "schema": {
+              "items": {
+                "enum": [
+                  "tls.certificate",
+                  "github.delivery",
+                  "github.pull_request",
+                  "github.proposal",
+                  "github.deployment",
+                  "github.firewall_path",
+                  "portainer.container",
+                  "tailscale.device",
+                  "tailscale.policy",
+                  "network",
+                  "pki.authority",
+                  "machine",
+                  "tls.delivery_target",
+                  "caddy.route",
+                  "adguard.rewrite",
+                  "cloudflare.dns_record",
+                  "cloudflare.zone",
+                  "cloudflare.contact_inbox",
+                  "cloudflare.zone_tls",
+                  "cloudflare.workers_dev",
+                  "cloudflare.access_names",
+                  "automation.operation",
+                  "automation.source",
+                  "calendar.subscription",
+                  "pocket_id.api",
+                  "host.unit"
+                ],
+                "type": "string"
+              },
+              "maxItems": 26,
+              "minItems": 1,
+              "title": "Type",
+              "type": "array"
+            },
+            "style": "form"
+          },
+          {
+            "$ref": "#/components/parameters/PageLimit"
+          },
+          {
+            "$ref": "#/components/parameters/PageNumber"
+          },
+          {
+            "$ref": "#/components/parameters/ManagedResourceListedPageFields"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ManagedResourceListedPageSuccess"
+                }
+              }
+            },
+            "description": "Success.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControl"
+              }
+            },
+            "links": {
+              "certificateRenewV2": {
+                "description": "Only for a record whose `kind` is `tls.certificate`.",
+                "operationId": "certificateRenewV2",
+                "requestBody": {
+                  "target": "{$response.body#/data/items/0/key}"
+                }
+              },
+              "dashboardMachineSelectV2": {
+                "description": "Only for a record whose `kind` is `machine`.",
+                "operationId": "dashboardMachineSelectV2",
+                "requestBody": {
+                  "target": "{$response.body#/data/items/0/key}"
+                }
+              },
+              "getRecordsV2": {
+                "operationId": "getRecordsV2",
+                "parameters": {
+                  "path.identifier": "$response.body#/data/items/0/key"
+                }
+              },
+              "infrastructureResourceAcceptObservedV2": {
+                "operationId": "infrastructureResourceAcceptObservedV2",
+                "requestBody": {
+                  "target": "{$response.body#/data/items/0/key}"
+                }
+              },
+              "infrastructureResourceEnableV2": {
+                "description": "Only for a record whose `kind` is `host.unit`.",
+                "operationId": "infrastructureResourceEnableV2",
+                "requestBody": {
+                  "target": "{$response.body#/data/items/0/key}"
+                }
+              },
+              "infrastructureResourceReconcileV2": {
+                "operationId": "infrastructureResourceReconcileV2",
+                "requestBody": {
+                  "target": "{$response.body#/data/items/0/key}"
+                }
+              },
+              "infrastructureResourceRemoveV2": {
+                "operationId": "infrastructureResourceRemoveV2",
+                "requestBody": {
+                  "target": "{$response.body#/data/items/0/key}"
+                }
+              },
+              "infrastructureResourceResetFailedV2": {
+                "description": "Only for a record whose `kind` is `host.unit`.",
+                "operationId": "infrastructureResourceResetFailedV2",
+                "requestBody": {
+                  "target": "{$response.body#/data/items/0/key}"
+                }
+              },
+              "infrastructureResourceRestartV2": {
+                "description": "Only for a record whose `kinds` is `portainer.container,host.unit`.",
+                "operationId": "infrastructureResourceRestartV2",
+                "requestBody": {
+                  "target": "{$response.body#/data/items/0/key}"
+                }
+              },
+              "infrastructureResourceStartV2": {
+                "description": "Only for a record whose `kinds` is `portainer.container,host.unit`.",
+                "operationId": "infrastructureResourceStartV2",
+                "requestBody": {
+                  "target": "{$response.body#/data/items/0/key}"
+                }
+              },
+              "infrastructureResourceStopV2": {
+                "description": "Only for a record whose `kind` is `portainer.container`.",
+                "operationId": "infrastructureResourceStopV2",
+                "requestBody": {
+                  "target": "{$response.body#/data/items/0/key}"
+                }
+              },
+              "infrastructureResourceUpdateV2": {
+                "operationId": "infrastructureResourceUpdateV2",
+                "requestBody": {
+                  "target": "{$response.body#/data/items/0/key}"
+                }
+              },
+              "infrastructureZoneChallengesDeleteV2": {
+                "description": "Only for a record whose `kind` is `cloudflare.zone`.",
+                "operationId": "infrastructureZoneChallengesDeleteV2",
+                "requestBody": {
+                  "target": "{$response.body#/data/items/0/key}"
+                }
+              },
+              "infrastructureZoneTlsUpdateV2": {
+                "description": "Only for a record whose `kind` is `cloudflare.zone`.",
+                "operationId": "infrastructureZoneTlsUpdateV2",
+                "requestBody": {
+                  "target": "{$response.body#/data/items/0/key}"
+                }
+              },
+              "listRecordsV2": {
+                "operationId": "listRecordsV2",
+                "parameters": {
+                  "query.fields": "$request.query.fields",
+                  "query.kind": "$request.query.kind",
+                  "query.kinds": "$request.query.kinds",
+                  "query.limit": "$request.query.limit",
+                  "query.page": "$response.body#/data/next",
+                  "query.query": "$request.query.query"
+                }
+              },
+              "tailnetPolicyLoopbackPortsRemoveV2": {
+                "description": "Only for a record whose `kind` is `tailscale.policy`.",
+                "operationId": "tailnetPolicyLoopbackPortsRemoveV2",
+                "requestBody": {
+                  "target": "{$response.body#/data/items/0/key}"
+                }
+              },
+              "tailnetPolicyRemoveEmptyGroupsV2": {
+                "description": "Only for a record whose `kind` is `tailscale.policy`.",
+                "operationId": "tailnetPolicyRemoveEmptyGroupsV2",
+                "requestBody": {
+                  "target": "{$response.body#/data/items/0/key}"
+                }
+              },
+              "tailnetReachAllowV2": {
+                "description": "Only for a record whose `kind` is `tls.certificate`.",
+                "operationId": "tailnetReachAllowV2",
+                "requestBody": {
+                  "target": "{$response.body#/data/items/0/key}"
+                }
+              },
+              "tailnetRoutesApproveV2": {
+                "description": "Only for a record whose `kind` is `tailscale.device`.",
+                "operationId": "tailnetRoutesApproveV2",
+                "requestBody": {
+                  "target": "{$response.body#/data/items/0/key}"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "405": {
+            "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "Records: the list",
+        "tags": [
+          "hq.records"
+        ],
+        "x-hq-resource": "records"
+      }
+    },
+    "/api/v2/resources/records/{identifier}/": {
+      "get": {
+        "description": "One record of Records, by its `key`.",
+        "operationId": "getRecordsV2",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RecordsKeyIdentifier"
+          },
+          {
+            "$ref": "#/components/parameters/ManagedResourceRecordFields"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ManagedResourceRecordSuccess"
+                }
+              }
+            },
+            "description": "Success.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControl"
+              }
+            },
+            "links": {
+              "certificateRenewV2": {
+                "description": "Only for a record whose `kind` is `tls.certificate`.",
+                "operationId": "certificateRenewV2",
+                "requestBody": {
+                  "expected_updated_at": "{$response.body#/data/updated_at}",
+                  "target": "{$response.body#/data/key}"
+                }
+              },
+              "dashboardMachineSelectV2": {
+                "description": "Only for a record whose `kind` is `machine`.",
+                "operationId": "dashboardMachineSelectV2",
+                "requestBody": {
+                  "expected_updated_at": "{$response.body#/data/updated_at}",
+                  "target": "{$response.body#/data/key}"
+                }
+              },
+              "infrastructureResourceAcceptObservedV2": {
+                "operationId": "infrastructureResourceAcceptObservedV2",
+                "requestBody": {
+                  "expected_updated_at": "{$response.body#/data/updated_at}",
+                  "target": "{$response.body#/data/key}"
+                }
+              },
+              "infrastructureResourceEnableV2": {
+                "description": "Only for a record whose `kind` is `host.unit`.",
+                "operationId": "infrastructureResourceEnableV2",
+                "requestBody": {
+                  "expected_updated_at": "{$response.body#/data/updated_at}",
+                  "target": "{$response.body#/data/key}"
+                }
+              },
+              "infrastructureResourceReconcileV2": {
+                "operationId": "infrastructureResourceReconcileV2",
+                "requestBody": {
+                  "expected_updated_at": "{$response.body#/data/updated_at}",
+                  "target": "{$response.body#/data/key}"
+                }
+              },
+              "infrastructureResourceRemoveV2": {
+                "operationId": "infrastructureResourceRemoveV2",
+                "requestBody": {
+                  "expected_updated_at": "{$response.body#/data/updated_at}",
+                  "target": "{$response.body#/data/key}"
+                }
+              },
+              "infrastructureResourceResetFailedV2": {
+                "description": "Only for a record whose `kind` is `host.unit`.",
+                "operationId": "infrastructureResourceResetFailedV2",
+                "requestBody": {
+                  "expected_updated_at": "{$response.body#/data/updated_at}",
+                  "target": "{$response.body#/data/key}"
+                }
+              },
+              "infrastructureResourceRestartV2": {
+                "description": "Only for a record whose `kinds` is `portainer.container,host.unit`.",
+                "operationId": "infrastructureResourceRestartV2",
+                "requestBody": {
+                  "expected_updated_at": "{$response.body#/data/updated_at}",
+                  "target": "{$response.body#/data/key}"
+                }
+              },
+              "infrastructureResourceStartV2": {
+                "description": "Only for a record whose `kinds` is `portainer.container,host.unit`.",
+                "operationId": "infrastructureResourceStartV2",
+                "requestBody": {
+                  "expected_updated_at": "{$response.body#/data/updated_at}",
+                  "target": "{$response.body#/data/key}"
+                }
+              },
+              "infrastructureResourceStopV2": {
+                "description": "Only for a record whose `kind` is `portainer.container`.",
+                "operationId": "infrastructureResourceStopV2",
+                "requestBody": {
+                  "expected_updated_at": "{$response.body#/data/updated_at}",
+                  "target": "{$response.body#/data/key}"
+                }
+              },
+              "infrastructureResourceUpdateV2": {
+                "operationId": "infrastructureResourceUpdateV2",
+                "requestBody": {
+                  "expected_updated_at": "{$response.body#/data/updated_at}",
+                  "target": "{$response.body#/data/key}"
+                }
+              },
+              "infrastructureZoneChallengesDeleteV2": {
+                "description": "Only for a record whose `kind` is `cloudflare.zone`.",
+                "operationId": "infrastructureZoneChallengesDeleteV2",
+                "requestBody": {
+                  "expected_updated_at": "{$response.body#/data/updated_at}",
+                  "target": "{$response.body#/data/key}"
+                }
+              },
+              "infrastructureZoneTlsUpdateV2": {
+                "description": "Only for a record whose `kind` is `cloudflare.zone`.",
+                "operationId": "infrastructureZoneTlsUpdateV2",
+                "requestBody": {
+                  "expected_updated_at": "{$response.body#/data/updated_at}",
+                  "target": "{$response.body#/data/key}"
+                }
+              },
+              "tailnetPolicyLoopbackPortsRemoveV2": {
+                "description": "Only for a record whose `kind` is `tailscale.policy`.",
+                "operationId": "tailnetPolicyLoopbackPortsRemoveV2",
+                "requestBody": {
+                  "expected_updated_at": "{$response.body#/data/updated_at}",
+                  "target": "{$response.body#/data/key}"
+                }
+              },
+              "tailnetPolicyRemoveEmptyGroupsV2": {
+                "description": "Only for a record whose `kind` is `tailscale.policy`.",
+                "operationId": "tailnetPolicyRemoveEmptyGroupsV2",
+                "requestBody": {
+                  "expected_updated_at": "{$response.body#/data/updated_at}",
+                  "target": "{$response.body#/data/key}"
+                }
+              },
+              "tailnetReachAllowV2": {
+                "description": "Only for a record whose `kind` is `tls.certificate`.",
+                "operationId": "tailnetReachAllowV2",
+                "requestBody": {
+                  "expected_updated_at": "{$response.body#/data/updated_at}",
+                  "target": "{$response.body#/data/key}"
+                }
+              },
+              "tailnetRoutesApproveV2": {
+                "description": "Only for a record whose `kind` is `tailscale.device`.",
+                "operationId": "tailnetRoutesApproveV2",
+                "requestBody": {
+                  "expected_updated_at": "{$response.body#/data/updated_at}",
+                  "target": "{$response.body#/data/key}"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "405": {
+            "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "Records: one by key",
+        "tags": [
+          "hq.records"
+        ],
+        "x-hq-identifier": "key",
+        "x-hq-resource": "records"
+      }
+    },
     "/api/v2/resources/relationships/{identifier}/": {
       "get": {
         "description": "One machine, service, domain or record and everything related to it.",
@@ -53851,7 +53851,6 @@
                 "dashboard",
                 "documentation",
                 "domains",
-                "estate",
                 "expenses",
                 "health",
                 "hq",
@@ -53866,6 +53865,7 @@
                 "reading.records",
                 "readings",
                 "receipts",
+                "records",
                 "releases",
                 "request.path",
                 "search",
@@ -53946,12 +53946,12 @@
                 "credentials",
                 "documentation",
                 "domains",
-                "infrastructure",
                 "machines",
                 "playbooks",
                 "projects",
                 "pull_requests",
                 "readings",
+                "records",
                 "relationships",
                 "releases",
                 "runs",
@@ -54273,65 +54273,72 @@
       "summary": "Reports"
     },
     {
-      "description": "What HQ expects of the live systems and keeps them to, and the machines and services they run on.",
+      "description": "What HQ expects of the live systems and keeps them to, and the machines and services they run on.\n\n- [Services](#tag/hqservices)\n- [Containers](#tag/hqcontainers)\n- [Machines](#tag/hqmachines)\n- [Findings](#tag/hqfindings)\n- [Playbooks](#tag/hqprocedures)\n- [Tailnet](#tag/hqtailnet)\n- [Map](#tag/hqtopology)\n- [Records](#tag/hqrecords)\n- [Tools](#tag/hqtools)",
       "kind": "nav",
-      "name": "hq.infrastructure",
+      "name": "nav.infrastructure",
       "summary": "Infrastructure"
     },
     {
       "description": "Every service by its name, and the state of its DNS, proxy and certificate.",
       "kind": "nav",
       "name": "hq.services",
-      "parent": "hq.infrastructure",
+      "parent": "nav.infrastructure",
       "summary": "Services"
     },
     {
       "description": "The containers each machine runs, and whether each is current and safe.",
       "kind": "nav",
       "name": "hq.containers",
-      "parent": "hq.infrastructure",
+      "parent": "nav.infrastructure",
       "summary": "Containers"
     },
     {
-      "description": "The machines the estate runs on, as the services and agents on them report them.",
+      "description": "Your machines, as the services and agents on them report them.",
       "kind": "nav",
       "name": "hq.machines",
-      "parent": "hq.infrastructure",
+      "parent": "nav.infrastructure",
       "summary": "Machines"
     },
     {
-      "description": "What HQ finds wrong across the estate, with the evidence and a remedy.",
+      "description": "What HQ finds wrong, with the evidence and a remedy.",
       "kind": "nav",
       "name": "hq.findings",
-      "parent": "hq.infrastructure",
+      "parent": "nav.infrastructure",
       "summary": "Findings"
     },
     {
       "description": "The playbooks HQ can run, and the scans of your repository you adopt them from.",
       "kind": "nav",
       "name": "hq.procedures",
-      "parent": "hq.infrastructure",
+      "parent": "nav.infrastructure",
       "summary": "Playbooks"
     },
     {
       "description": "The private network the machines share: its policy, grants and members.",
       "kind": "nav",
       "name": "hq.tailnet",
-      "parent": "hq.infrastructure",
+      "parent": "nav.infrastructure",
       "summary": "Tailnet"
     },
     {
       "description": "The infrastructure as one graph: what depends on what, and the questions it answers.",
       "kind": "nav",
       "name": "hq.topology",
-      "parent": "hq.infrastructure",
+      "parent": "nav.infrastructure",
       "summary": "Map"
+    },
+    {
+      "description": "Every record HQ manages: what HQ expects of each and what is live.",
+      "kind": "nav",
+      "name": "hq.records",
+      "parent": "nav.infrastructure",
+      "summary": "Records"
     },
     {
       "description": "Lookups of what the outside world holds, such as public DNS.",
       "kind": "nav",
       "name": "hq.tools",
-      "parent": "hq.infrastructure",
+      "parent": "nav.infrastructure",
       "summary": "Tools"
     },
     {
@@ -54341,16 +54348,16 @@
       "summary": "Approvals"
     },
     {
-      "description": "Machines, services, domains, renewals and connections, counted as one estate.",
-      "kind": "nav",
-      "name": "hq.estate",
-      "summary": "Estate"
-    },
-    {
       "description": "Who may open what on a machine, one path at a time, in the list its repository keeps.",
       "kind": "nav",
       "name": "hq.firewalls",
       "summary": "Firewalls"
+    },
+    {
+      "description": "How many machines, services, domains and connections you have, and what renews next.",
+      "kind": "nav",
+      "name": "hq.infrastructure",
+      "summary": "Infrastructure"
     },
     {
       "description": "One query across every domain, answered with what the reader may read.",

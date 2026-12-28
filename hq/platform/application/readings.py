@@ -93,7 +93,7 @@ def judged(silent_after: Callable[[str], timedelta]) -> tuple[Heard, ...]:
 
 
 # The derivation of every heartbeat's judgment (``derived_inputs.judgment``).
-HEARD = "estate.heard"
+HEARD = "infrastructure.heard"
 
 
 def withheld() -> bool:

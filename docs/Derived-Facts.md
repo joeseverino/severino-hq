@@ -1,6 +1,6 @@
 # Derived Facts
 
-HQ learns the estate from its connections. An operator adds credentials; HQ
+HQ learns your infrastructure from its connections. An operator adds credentials; HQ
 reads what they can see, joins it, and says where each fact came from. Nothing
 HQ can read is typed in.
 
@@ -52,7 +52,7 @@ read(r, runtime.ResourceKindCloudflareWorker, r.cloudflareWorkers)
 `r.cloudflareWorkers` returns `[]runtime.CloudflareWorkerRecord`, the Go type
 generated from `WorkerRecord` (`mise run fix:derived`), so a new reading is its
 record, its `ObservationSpec`, its reader and an example of it in the example
-estate (`hq/platform/core/example_estate/`), which `test_example_estate` asks of
+homelab (`hq/platform/core/example_estate/`), which `test_example_estate` asks of
 every kind. A member is added in the record alone. `read` refuses, as the controller starts, a reader that returns
 any other type. A resource kind HQ also reads names its record the same way
 (`ProviderSpec(record=…)`), and the registry refuses a kind that a sweep reads
@@ -85,8 +85,8 @@ Rules:
   (`github_repositories.plan`).
 - **A finding over a reading starts from its connection.** A spec's `facts`
   turns each record into `(key, value)` pairs on the node of the connection
-  that read it, and a rule walks them with `connections_carrying(estate, key)`
-  (`findings/model.py`), as `findings/dns.py` does. The estate already holds
+  that read it, and a rule walks them with `connections_carrying`
+  (`findings/model.py`), as `findings/dns.py` does. What a rule reads already holds
   every connection's node, so a new finding of this kind needs no read of its
   own. A fact is one value: a rule that reads several fields of a record
   together is `gathered` and reads the record as a typed row
@@ -197,7 +197,7 @@ Rules:
 
 `adguard.query_summary` is the only reading taken from a log of what people
 do, so the controller reduces it in memory before anything leaves. It keeps one
-record per name AdGuard rewrites (the estate's own names), with the count and
+record per name AdGuard rewrites (your own names), with the count and
 how many were blocked. The record also holds the distinct clients (the busiest
 ten kept), when the name was last seen and the span covered (up to a day,
 bounded by pages read). A rewritten name
@@ -705,7 +705,7 @@ trace follows that: `inbound` to what stops when the focus does, which is what
 "Impact" opens, and `outbound` to what the focus stops without. `both` follows
 every edge.
 
-An estate node's last observed time is the newest of what describes it. For a
+A node's last observed time is the newest of what describes it. For a
 domain that is the zone record; for a machine, the device reading, telemetry
 and containers; for every node, its joined readings and the records it holds
 or is served through. A node no sweep or reading can observe says so; one that can but has not
@@ -1328,7 +1328,7 @@ the App's registration where no installation grants them.
 
 ## Machine roles
 
-What a machine does for the estate is derived from the tailnet readings by the
+What a machine does is derived from the tailnet readings by the
 rules in `hq.platform.application.machine_roles.ROLES`. An exit node has both
 default routes approved, read from its routes alone by
 `TailnetDeviceRecord.exit_node_approved`, which the machine page's Tailnet card and the
@@ -1336,12 +1336,12 @@ tailnet findings read too. The tailnet DNS server holds an address the
 policy names as a nameserver. The machine list, the machine page's Serves card
 and search read `Machine.roles`.
 
-## The estate at a glance
+## Infrastructure at a glance
 
 `hq.platform.application.estate.estate_reading` reads the machine catalog,
 the service catalog, the zone names, the connection rows and the joined
-readings once per projection. The dashboard's estate card, the estate notifications (offline machines, managed certificates in their renewal window) and the
-command center's estate results read it. Every derived read is a registered
+readings once per projection. The dashboard's Infrastructure card, the notifications (offline machines, managed certificates in their renewal window) and the
+command center's results read it. Every derived read is a registered
 resource, so the API, MCP, CLI and SDK answer what the page shows
 ([API](API.md#what-each-surface-exposes)).
 

@@ -61,12 +61,12 @@ def _window(first: date, last: date) -> tuple[datetime, datetime]:
 def estate_sources() -> tuple[CalendarSource, ...]:
     return (
         CalendarSource(
-            id="estate.certificates",
+            id="infrastructure.certificates",
             label="Certificates",
             events=certificate_events,
         ),
         CalendarSource(
-            id="estate.registrations",
+            id="infrastructure.registrations",
             label="Domain renewals",
             events=registration_events,
             url=reverse("zones:index"),

@@ -20,7 +20,7 @@ from ..exposure import OPEN, Exposure, RouteExposure
 from ..findings.derived import finding_key
 from ..findings.model import Finding, Level, rule_of
 from ..findings.steps import Do
-from ..notification_sources import INFRASTRUCTURE, raised
+from ..notification_sources import RECORDS, raised
 from ..public_registry import wanted_digests, wanted_images
 from ..security import cli_principal
 from ..tone import Tone
@@ -40,7 +40,7 @@ def queued(rule=""):
     """The containers' findings as Notifications carries them, each keyed by its rule."""
 
     with uncached():
-        found = [item for item in raised(INFRASTRUCTURE) if rule_of(finding_key(item)) in {ADVISORY, UPDATE}]
+        found = [item for item in raised(RECORDS) if rule_of(finding_key(item)) in {ADVISORY, UPDATE}]
     return tuple(item for item in found if not rule or rule_of(finding_key(item)) == rule)
 
 
@@ -435,7 +435,7 @@ class PageTests(SignedInTestCase):
         image = about("container-image-update", part="kuma")
         urgent = about("container-image-update", Tone.SERIOUS, part="db")
         found = (restart, key, image, urgent)
-        entries = gather_notifications((("hq.infrastructure", "Infrastructure", lambda: found, ()),))
+        entries = gather_notifications((("hq.records", "Records", lambda: found, ()),))
         record = {"url": machine.url, "containers": [{"name": "kuma", "watcher": ""}], "presence": {}}
         with mock.patch("hq.platform.application.domains.domain_notifications", return_value=entries):
             drawn = grouped(problems_by_part(problem_parts(record), cli_principal()))

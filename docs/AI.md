@@ -67,7 +67,7 @@ attributable, revocable principal, and the token's client is the actor in the
 audit log ([Security](Security.md#agents),
 [API](API.md#setting-up-a-client)).
 
-In the example estate, the operator has blocked the agent from allowing
+In the example homelab, the operator has blocked the agent from allowing
 Tailscale connections. It asked to allow one, and the audit log records the
 refusal under its name, beside the change it asked for next:
 
@@ -87,7 +87,7 @@ pauses every agent and fails closed
 
 A held call waits in the audit log's approvals queue (`/audit/?awaiting=1`)
 and on the "Notifications" list, where a person approves or rejects it. In the
-example estate, the operator asks to see every record the agent changes
+example homelab, the operator asks to see every record the agent changes
 first, and the agent asked to answer the photos library's name with the
 server's tailnet address. The request shows that address beside the one it
 replaces:

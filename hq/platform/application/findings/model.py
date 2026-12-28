@@ -460,7 +460,7 @@ class FindingRule:
     # The host section whose records a rule is about (``hq.expenses``): its
     # findings are raised under that section, and told only to a reader of
     # what the section declares. Empty for a rule about the estate, whose
-    # subject gates it and which Infrastructure raises.
+    # subject gates it and which Records raises.
     domain: str = ""
     # The resource whose gate joins its findings' read gate.
     read_through: str = ""

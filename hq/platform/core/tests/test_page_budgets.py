@@ -131,7 +131,13 @@ STORED_PAGES = (
     "search?q=example",
 )
 # What a page's notifications are derived from, each costly over a real estate.
-ESTATE_CHAIN = ("estate.services", "estate.topology", "estate.findings", "notifications.raised", "dashboard.sections")
+ESTATE_CHAIN = (
+    "infrastructure.services",
+    "infrastructure.topology",
+    "infrastructure.findings",
+    "notifications.raised",
+    "dashboard.sections",
+)
 
 
 def _twice(url: str, sent: list[Counter[str]]) -> dict[str, list[str]]:

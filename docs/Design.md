@@ -142,7 +142,7 @@ its own fixture writes into a sheet it serves (`gate.lifted`).
 `RenderedPageTests` over every page and fragment, an extension's included; every browser test,
 which fails on a refusal or a report to `/csp-report/`, and
 `ExampleEstateBrowserTests`, which hears a refused page's report after
-every page of the estate it reads.
+every page of the example homelab it reads.
 
 **No script builds markup.** What a script adds to a page is a `<template>`
 the server drew, in the partial that owns the region (a notice's tone in
@@ -529,7 +529,7 @@ the page's messages, which stand over the page in the window's corner and
 take no room in it. A row whose work moves keeps its shape in every state
 that work can stand in: its state is a mark on the row's own line.
 *Gate:* `PressedRefreshBrowserTests` (`tools/browser/refresh.py`), which
-answers a press on every estate page that offers one, draws every live region
+answers a press on every page that offers one, draws every live region
 again, and reads every box of the content before and after.
 
 A radio group shows where the keyboard is through its chosen state. Safari

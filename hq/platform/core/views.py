@@ -530,7 +530,7 @@ class SearchView(PageMixin, TemplateView):
     palette_result_limit = 25
     palette_group_limit = 5
     palette_scope_priority: ClassVar[dict[str, int]] = {
-        "infrastructure": 0,
+        "records": 0,
         "projects": 1,
         "content": 2,
         "documentation": 3,

@@ -58,7 +58,7 @@ from hq.platform.application.resource_operations import (
     changes,
     history_runs,
 )
-from hq.platform.application.resource_refusals import INFRASTRUCTURE
+from hq.platform.application.resource_refusals import RECORDS
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import safe_next, web_principal
 from hq.platform.application.service_context import change_table, operation_history
@@ -274,7 +274,7 @@ class ResourceRemoveView(CommandPress):
 
 
 class InfrastructureListView(RecordListMixin, TemplateView):
-    resource = INFRASTRUCTURE
+    resource = RECORDS
     records: list[ManagedResourceListed]
     fields = ("key", "kind", "name", "summary", "standing", "origin_machine", "last_observed_at")
     page_title = "All records"
@@ -364,7 +364,7 @@ def _waits(way: WayHere) -> tuple[Fact, ...]:
 
 
 class InfrastructureDetailView(RecordPageMixin, TemplateView):
-    resource = INFRASTRUCTURE
+    resource = RECORDS
     visits = "resource"
 
     @cached_property

@@ -83,7 +83,7 @@ def list_estate(*, principal: Principal) -> ResourceCollection:
                     "status": card_tone(card),
                     "url": card["url"],
                 }
-                for card in checked_cards("hq.estate", estate.cards(principal=principal))
+                for card in checked_cards("hq.infrastructure", estate.cards(principal=principal))
             ]
         )
 

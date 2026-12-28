@@ -140,7 +140,7 @@ RULES: dict[str, Rule] = {
         ),
     ),
     "seeded-procedure": Rule(
-        "The host draws a playbook from the adopted catalog alone: name none of the example estate's",
+        "The host draws a playbook from the adopted catalog alone: name none of the example homelab's",
         (*_HOST_MODULES, "**/*.html"),
         _procedures_named,
         refuses=('OPERATION = "homelab.cache_flush"',),

@@ -32,7 +32,7 @@ from hq.platform.application.findings.read import findings
 from hq.platform.application.infrastructure import serialize_resource
 from hq.platform.application.linked_accounts import linked_login
 from hq.platform.application.markup_testing import all_elements, elements, select, within
-from hq.platform.application.notification_sources import APPROVALS, INFRASTRUCTURE
+from hq.platform.application.notification_sources import APPROVALS, RECORDS
 from hq.platform.application.notifications import item_key
 from hq.platform.application.page_reads import pages_reading, readers as connections_reading
 from hq.platform.application.projection import projection_scope
@@ -381,7 +381,7 @@ class LeftToDoTests(TestCase):
             notified = {item["key"]: item["presses"] for item in readable_notifications(web_principal(owner))}
             # What a page draws of its findings, those Notifications leaves out included.
             raised = {row["key"] for row in estate_rows(raised_findings(principal=cli_principal()), cli_principal())}
-        left = {item_key(INFRASTRUCTURE, matter_key(*finding)) for finding in LEFT_ON_PURPOSE}
+        left = {item_key(RECORDS, matter_key(*finding)) for finding in LEFT_ON_PURPOSE}
 
         self.assertEqual(held.target, REWRITE)
         self.assertEqual(len(left), 2)

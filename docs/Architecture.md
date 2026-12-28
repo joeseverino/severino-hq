@@ -89,7 +89,7 @@ every adapter:
 | Projection | Module | Also served as |
 |---|---|---|
 | Dashboard snapshot: each domain's cards, notifications, activity | `dashboard.py` | the `dashboard` resource |
-| A managed resource's allowed actions, removal mode, machines, services, readout, certificate expiry | `resource_context.py` | the `infrastructure` detail, and the record's page |
+| A managed resource's allowed actions, removal mode, machines, services, readout, certificate expiry | `resource_context.py` | the `records` detail, and the record's page |
 | The tailnet page | `tailnet_context.py` | the `tailnet` resource |
 | The connections page | `connections/context.py` | the `connections` resource |
 | HQ's own page: release, machine and container, units, readings, problems | `hq_context/` (`release_part.py`, `work_part.py`, `sight_part.py`, composed in `__init__.py`) | the `hq` resource |
@@ -229,7 +229,7 @@ findings (`findings.perimeter`, `findings.controller`, `docker_estate`,
 derived from the closed `RULE_MODULES` tuple there; `finding_rules()` adds
 each domain's own (`PluginIntegration.findings`), raised under that domain,
 and `findings.derived`
-keeps only the pipeline: estate, derivation, suppression, resolution,
+keeps only the pipeline: gathering, derivation, suppression, resolution,
 serialization.
 
 Every detector runs through `findings.rules.ran`, so a rule that raises costs only
@@ -348,7 +348,7 @@ record `SAMPLES` names for it, and one with no sample fails.
 ### A page while HQ writes
 
 SQLite has one write lock, so the cost that matters is a page's while
-something else writes. `manage.py bench_contention` seeds the same estate and
+something else writes. `manage.py bench_contention` seeds the same records and
 browses every page from several threads twice. First it browses alone. Then it
 browses beside the two writers production has: the controller's report
 (`--sweep-every` seconds), and an import job run by the runner, batches back to
@@ -413,7 +413,7 @@ sends no statement twice. A repeat is a statement sent again by its text
 before its parameters (`page_costs.repeats`), as the release record counts it.
 
 The first request after a change derives what it needs and stores it, about
-five statements per derivation on top of the reads. One change of the estate
+five statements per derivation on top of the reads. One change of a record
 costs five derivations in all, whichever pages ask first: Notifications, the
 catalog, the relation graph, the topology and the findings.
 
@@ -441,7 +441,7 @@ functions of a few tables, of who is reading, and of the clock. They are
 declared that way and computed once per change of those inputs:
 
 ```python
-@derivation("estate.topology", reads=ESTATE_READS, vary=estate_variant)
+@derivation("infrastructure.topology", reads=ESTATE_READS, vary=estate_variant)
 def _derive(principal): ...
 ```
 
@@ -544,8 +544,8 @@ overdue, a run asked, when an item was first seen) changes far less often, so
 the findings and everything composed from them name those three
 (`derived_inputs`). GitHub tells of every run and job of every branch, and
 they draw few of them, so the map is keyed on what it draws of each repository
-(`estate.repositories_told`), and the findings on what they draw beside that
-(`estate.repositories_judged`): a job no page draws derives neither, and
+(`infrastructure.repositories_told`), and the findings on what they draw beside that
+(`infrastructure.repositories_judged`): a job no page draws derives neither, and
 `test_repositories_told` holds each to saying what was told. Who a row names is read through the accounts as one
 answer (`people.accounts`: each one's name and whether it may sign in), so a
 sign-in, which moves when its account last signed in, leaves them stored. A
@@ -575,11 +575,11 @@ asked through a derivation the host declares as it meets the provider,
 learned from the statements the provider runs, in a projection of its own. It
 varies by whether the reader asked for a demo and by which function answers.
 A section's finding rules, a host section's or an extension's, run as the
-estate is gathered, through `findings.<section id>`, which learns the tables
-they read the same way, apart from the estate's own reads and every other
+records are gathered, through `findings.<section id>`, which learns the tables
+they read the same way, apart from the host's own reads and every other
 section's, and varies by the reader and the rules asked. They read their
 records and the reader, never the topology: which of their findings name a
-site that serves nothing is read after, so a change to the estate composes
+site that serves nothing is read after, so a change elsewhere composes
 them as they stand.
 
 An extension reads the clock through the same functions, from `hq_sdk.reads`
@@ -590,8 +590,8 @@ longer than it does. The rules an extension keeps are in
 [Extensions](Plugins.md#derived-reads).
 
 **Asked again when the change lands.** The controller reports what each event
-and each opened page asks for, and every report moves a revision the estate
-reads. The first request after each would otherwise derive while a person waits.
+and each opened page asks for, and every report moves a revision HQ's answers
+read. The first request after each would otherwise derive while a person waits.
 
 So every top-level question a page asks is remembered, with its arguments,
 context and seeded projection. What an agent, a job or the controller asks is
@@ -814,7 +814,7 @@ An extension that must reach out declares the work as
 and what it is posted, inside a rolled-back transaction, with the doorbell
 unrung and a job's work held.
 `hq/platform/core/tests/test_action_budgets.py` pins each one's
-queries at two estate sizes, and asserts it answers before the work it asked
+queries at two sizes of data, and asserts it answers before the work it asked
 for.
 
 ### An agent's call
@@ -1774,7 +1774,7 @@ worker's strike and the repository posture read too. It strikes rather than refu
 because an outsider writes some of those strings, such as a contact form's
 message. A query holding one is refused, since only the controller writes it.
 The strike is the action's own read (`Action.read`), so a report a test or the
-example estate sends meets the same door. One member passes it: a member whose
+example homelab sends meets the same door. One member passes it: a member whose
 type carries `VERIFIED_TOKEN` keeps a string that is one JSON Web Token whole,
 and has anything else struck. Only a back-channel logout's token carries it
 ([Security](Security.md)).

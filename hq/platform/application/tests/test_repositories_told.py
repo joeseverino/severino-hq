@@ -91,10 +91,10 @@ class ToldRepositoryTests(TestCase):
         reader = web_principal(owner)
         with projection_scope():
             return {
-                "estate.findings": estate_findings(principal=reader),
-                "estate.relations": relation_graph(principal=reader),
-                "estate.machines": machine_catalog(),
-                "estate.listed_services": service_list._listed(),
+                "infrastructure.findings": estate_findings(principal=reader),
+                "infrastructure.relations": relation_graph(principal=reader),
+                "infrastructure.machines": machine_catalog(),
+                "infrastructure.listed_services": service_list._listed(),
                 "notifications.by_subject": _by_subject(),
                 "notifications.readable": dashboard.readable_notifications(reader),
                 "dashboard.sections": domains.domain_dashboard_sections(reader),
@@ -118,8 +118,8 @@ class ToldRepositoryTests(TestCase):
                     served = self._read(owner)
                 with uncached():
                     anew = self._read(owner)
-                fails = [each for each in served["estate.findings"] if (each.rule, each.part) == (FAILING, HQ)]
+                fails = [each for each in served["infrastructure.findings"] if (each.rule, each.part) == (FAILING, HQ)]
                 with self.subTest(step=step, event=event):
                     self.assertEqual([name for name in anew if served[name] != anew[name]], [])
-                    self.assertEqual((ran["estate.findings"] > 0) + (ran["estate.topology"] > 0), draws)
+                    self.assertEqual((ran["infrastructure.findings"] > 0) + (ran["infrastructure.topology"] > 0), draws)
                     self.assertEqual(bool(fails), failing)

@@ -43,8 +43,8 @@ lazy from .findings.told import Kept, standing_rows, with_beneath
 lazy from .held_answer import held_in, pending, request_url
 lazy from .history import asked_by
 
-# The section that raises a finding about the estate, which its subject gates.
-INFRASTRUCTURE = "hq.infrastructure"
+# The section that raises a finding about a record, which its subject gates.
+RECORDS = "hq.records"
 # The section that raises each change an agent asked for, held for a person.
 APPROVALS = "hq.approvals"
 # What a device awaiting a person's approval is raised under.
@@ -82,11 +82,11 @@ def rated(level: Level) -> str:
 
 
 def raising_domains() -> frozenset[str]:
-    """Each domain that raises items in Notifications: Infrastructure for the
-    estate's findings, each one a rule names for its records, and Approvals
-    for the held requests."""
+    """Each domain that raises items in Notifications: Records for what no
+    rule names a domain for, each one a rule names, and Approvals for the held
+    requests."""
 
-    named = frozenset({INFRASTRUCTURE, APPROVALS, *(rule.domain for rule in finding_rules() if rule.domain)})
+    named = frozenset({RECORDS, APPROVALS, *(rule.domain for rule in finding_rules() if rule.domain)})
     if unknown := named - {domain.id for domain in all_domains()}:
         raise ImproperlyConfigured(f"A finding rule names a section HQ does not have: {', '.join(sorted(unknown))}.")
     return named
@@ -94,8 +94,8 @@ def raising_domains() -> frozenset[str]:
 
 def raised(domain: str) -> tuple[Finding, ...]:
     """What ``domain`` raises in Notifications: the findings of each rule about
-    its records, and under Infrastructure, each finding about the estate that
-    HQ can speak for now."""
+    its records, and under Records, each other finding that HQ can speak for
+    now."""
 
     return _raised().get(domain, ())
 
@@ -110,11 +110,11 @@ def _raised() -> dict[str, tuple[Finding, ...]]:
 
 
 def raising_section(finding: Finding) -> str:
-    """The domain that raises ``finding``: its rule's, else Infrastructure.
+    """The domain that raises ``finding``: its rule's, else Records.
     Its notification's key starts with it, wherever the finding is drawn."""
 
     rule = rule_for(finding.rule)
-    return (rule.domain if rule is not None else "") or INFRASTRUCTURE
+    return (rule.domain if rule is not None else "") or RECORDS
 
 
 # Why a finding that asks waits outside Notifications, by the state of the record it

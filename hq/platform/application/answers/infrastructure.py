@@ -5,8 +5,8 @@ from typing import Annotated, TypedDict
 from ..describe import Describe
 
 
-class EstateFigure(TypedDict):
-    id: Annotated[str, Describe("The figure's stable id, such as `hq.estate.machines`.")]
+class InfrastructureFigure(TypedDict):
+    id: Annotated[str, Describe("The figure's stable id, such as `hq.infrastructure.machines`.")]
     label: Annotated[str, Describe("What it counts, as the dashboard heads it.")]
     value: Annotated[str, Describe("The figure as a page shows it, such as `3` or `24 days`.")]
     detail: Annotated[str, Describe("A line under it, such as how many are offline; empty for none.")]

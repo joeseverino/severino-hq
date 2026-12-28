@@ -1,9 +1,9 @@
-"""What deriving the estate's findings costs, cold: on the stress estate, or
+"""What deriving HQ's findings costs, cold: on the stress set, or
 on a copy of a real database (``--path``), which it never writes to.
 
     python manage.py findings_profile [--path <database>] [--user <name>]
 
-Each run derives ``estate.findings`` with nothing stored, as a new process's
+Each run derives ``infrastructure.findings`` with nothing stored, as a new process's
 first request does, and prints each run's time, the statements one run sends,
 where one run's time goes by cumulative time, and each table of the read
 sets it was asked under that it never read: one whose write outdates the
@@ -34,16 +34,16 @@ from hq.platform.core.bench import busy, unchanged_sweep
 from hq.platform.core.database_copy import on_a_copy
 
 # The derivations whose read sets are weighed: the findings, and the topology they are derived from.
-WEIGHED = ("estate.findings", "estate.topology")
+WEIGHED = ("infrastructure.findings", "infrastructure.topology")
 
 
 class Command(BaseCommand):
-    help = "Time and profile deriving the estate's findings cold, on the stress estate or a copy of a database."
+    help = "Time and profile deriving HQ's findings cold, on the stress set or a copy of a database."
     requires_system_checks = ()
 
     @override
     def add_arguments(self, parser):
-        parser.add_argument("--path", help="A database file to copy and read; the stress estate without")
+        parser.add_argument("--path", help="A database file to copy and read; the stress set without")
         parser.add_argument(
             "--user", help="Whose findings, by username; the active operator who signed in last without"
         )

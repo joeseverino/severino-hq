@@ -1,4 +1,5 @@
 from django.urls import path
+from django.views.generic import RedirectView
 
 from hq.platform.application.adoption import ADOPT
 from hq.platform.application.app_update_approval import APPLY, APPROVE
@@ -42,7 +43,9 @@ from .models import OperationRequest
 app_name = "control_plane"
 
 urlpatterns = [
-    path("", views.InfrastructureListView.as_view(), name="list"),
+    path("", RedirectView.as_view(pattern_name="control_plane:list"), name="index"),
+    # Before <slug:key>, which would otherwise swallow "records" as a resource key.
+    path("records/", views.InfrastructureListView.as_view(), name="list"),
     path("findings/", finding_views.FindingsView.as_view(), name="findings"),
     path("findings/checks/", finding_views.ChecksView.as_view(), name="checks"),
     path("topology/", topology_views.TopologyView.as_view(), name="topology"),

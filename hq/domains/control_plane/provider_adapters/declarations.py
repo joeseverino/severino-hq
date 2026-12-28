@@ -44,7 +44,7 @@ _CIDR = rf"^(?:{IPV4}(?:/(?:3[0-2]|[12]?[0-9]))?|{IPV6}(?:/(?:12[0-8]|1[01][0-9]
 
 
 class NetworkSpec(ProviderModel):
-    """A range of addresses this estate is built on, and what it means.
+    """A range of addresses your machines use, and what it means.
 
     Declared, because nothing sweeps a network. HQ learns addresses from the
     things that answer at them (a container's published port, a device's
@@ -79,7 +79,7 @@ _EXPIRES_ON = Reason("expires_on_day", "must be an ISO date, such as 2036-05-02,
 
 
 class CertificateAuthoritySpec(ProviderModel):
-    """A certificate authority this estate trusts, and where its key lives.
+    """A certificate authority your machines trust, and where its key lives.
 
     Not `tls.certificate`: that is a certificate HQ renews and installs. This is
     the authority a certificate was issued *by*, including one HQ can never

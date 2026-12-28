@@ -282,15 +282,15 @@ class WithheldSpecTests(TestCase):
         with override_settings(OIDC_ISSUER=ISSUER, SEVERINO_API_RESOURCE=RESOURCE), _serving():
             told = {"HTTP_AUTHORIZATION": f"Bearer {_token(scope='read manage_contacts')}"}
             asked = {"HTTP_AUTHORIZATION": f"Bearer {_token(scope='read')}"}
-            for path in ("infrastructure/", f"infrastructure/{key}/"):
+            for path in ("records/", f"records/{key}/"):
                 answer = client.get(f"/api/v2/resources/{path}", **told)
                 self.assertEqual(answer.status_code, 200)
                 shown[f"API {path}"] = answer.content.decode()
             self.assertNotEqual(client.get("/api/v2/resources/contact.submissions/", **asked).status_code, 200)
 
         with patch.object(services, "current_principal", mcp_principal):
-            shown["MCP list"] = str(services.list_resource("infrastructure"))
-            shown["MCP record"] = str(services.get_resource("infrastructure", key))
+            shown["MCP list"] = str(services.list_resource("records"))
+            shown["MCP record"] = str(services.get_resource("records", key))
 
         operator(self.client, "op")
         for name in ("detail", "list", "report_download"):

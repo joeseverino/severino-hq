@@ -10,9 +10,9 @@ def passed() -> None:
     """The passes of a busy hour, in a process that has run for longer."""
 
     answers = {
-        "estate.topology": Derived(38, 31, 3.92),
-        "estate.findings": Derived(41, 29, 2.38),
-        "estate.relations": Derived(19, 17, 0.61),
+        "infrastructure.topology": Derived(38, 31, 3.92),
+        "infrastructure.findings": Derived(41, 29, 2.38),
+        "infrastructure.relations": Derived(19, 17, 0.61),
         "dashboard.snapshot": Derived(41, 12, 0.44),
         "notifications.raised": Derived(41, 29, 0.27),
         "calendar.deploys": Derived(74, 70, 0.21),

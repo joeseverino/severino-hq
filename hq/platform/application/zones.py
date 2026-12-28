@@ -631,7 +631,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             Capability.MANAGE_INFRASTRUCTURE,
             AdoptZoneCommand,
             adopt_zone,
-            subject_resource="infrastructure",
+            subject_resource="records",
             addressed=Addressed(
                 find=lambda named: find_unmanaged(ZONE_KIND, token=named.get("token", "")),
                 missing="HQ found no new domain by that token. It may be managed already, or gone.",

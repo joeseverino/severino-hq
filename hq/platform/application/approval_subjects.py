@@ -20,7 +20,7 @@ if TYPE_CHECKING:
     from .record_errors import Refused
     from .sequence_steps import Flow
 
-DECLARATIONS = "infrastructure"
+DECLARATIONS = "records"
 
 
 def fingerprint(capability: str, target: Any, payload: dict[str, Any], baseline: dict[str, Any]) -> str:

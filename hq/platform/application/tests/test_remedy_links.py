@@ -50,7 +50,7 @@ class EveryTargetedCommandPreselectsTests(TestCase):
             )
             for index in range(MAX_PAGE_SIZE + 1)
         )
-        commands = [spec for spec in capability_registry() if spec.subject_resource == "infrastructure" and spec.target]
+        commands = [spec for spec in capability_registry() if spec.subject_resource == "records" and spec.target]
         self.assertTrue(commands)
         for spec in commands:
             kind = _kind_for(spec)

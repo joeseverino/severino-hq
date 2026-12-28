@@ -19,8 +19,8 @@ that runs its own servers, containers, domains and services.
   index of your documentation, linked to each other.
 
 Each person signs in as an operator, who can do everything, or a viewer, who
-only reads. Everyone sees the same estate: HQ is not built to keep tenants
-apart.
+only reads. Everyone sees the same machines and services:
+HQ is not built to keep tenants apart.
 
 **See it.** The [demo](https://demo.jseverino.com/) is HQ's own pages filled
 with an example homelab, saved as a static site
@@ -44,16 +44,16 @@ server: x86-64, with Docker and systemd 257 or later (Debian 13 or Ubuntu
 answers by default, or on [a network you name](docs/Install-Without-Tailscale.md).
 It takes no fork and no other account.
 
-![The Severino HQ dashboard on the demo's example homelab: a change an agent asked for waits for approval, above the estate, the calendar and the projects](docs/images/dashboard.png)
+![The Severino HQ dashboard on the demo's example homelab: a change an agent asked for waits for approval, above the infrastructure figures, the calendar and the projects](docs/images/dashboard.png)
 
 Nothing a connection can report is typed in. A controller holds the
 credentials and reads what each can see; HQ stores the readings, derives the
 rest, and changes nothing through a connection you have not let make changes
 ([Derived Facts](docs/Derived-Facts.md)).
 
-![Derived estate: the controller reads what each credential sees, readings are joined into one relation graph that every surface reads, and every write passes the manages gate](docs/diagrams/derived-estate.png)
+![What HQ derives: the controller reads what each credential sees, readings are joined into one relation graph that every surface reads, and every write passes the manages gate](docs/diagrams/derived-infrastructure.png)
 
-<sup>Source: [`docs/diagrams/derived-estate.mmd`](docs/diagrams/derived-estate.mmd), pre-rendered with [`diagram`](https://github.com/joeseverino/tools/tree/main/lib/diagram).</sup>
+<sup>Source: [`docs/diagrams/derived-infrastructure.mmd`](docs/diagrams/derived-infrastructure.mmd), pre-rendered with [`diagram`](https://github.com/joeseverino/tools/tree/main/lib/diagram).</sup>
 
 An extension adds a whole domain to HQ (its pages, data and work) from its own
 repository. This one names none of them: it holds the contract they meet at

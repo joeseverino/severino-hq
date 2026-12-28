@@ -64,7 +64,7 @@ lazy from hq.platform.application.freshness import never_read
 lazy from hq.platform.application.github_estate import check_state, repositories, repository_for
 lazy from hq.platform.application.github_posture import STANDARD, features_of, posture_of, postures
 lazy from hq.platform.application.linked_accounts import linked_login
-lazy from hq.platform.application.notification_sources import INFRASTRUCTURE, raised, standings_of
+lazy from hq.platform.application.notification_sources import RECORDS, raised, standings_of
 lazy from hq.platform.application.page_reads import Remedy
 lazy from hq.platform.core.models import LinkedAccount
 
@@ -658,7 +658,7 @@ class PostureView(PageMixin, TemplateView):
 
     def _failing(self) -> Section | None:
         principal = web_principal(self.request.user)
-        unmet = (resolved(finding, principal) for finding in raised(INFRASTRUCTURE) if finding.rule == POSTURE)
+        unmet = (resolved(finding, principal) for finding in raised(RECORDS) if finding.rule == POSTURE)
         ranked = sorted(unmet, key=lambda finding: finding.severity.rank)
         rows = offered_rows(finding_rows("standards", "Standards", ranked, standings_of(ranked)), principal)
         if not rows:

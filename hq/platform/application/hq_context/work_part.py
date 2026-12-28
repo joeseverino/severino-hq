@@ -539,7 +539,7 @@ NAMED = 5
 
 
 class AnswerCost(TypedDict):
-    name: Annotated[str, Describe("The kept answer, such as `estate.findings`.")]
+    name: Annotated[str, Describe("The kept answer, such as `infrastructure.findings`.")]
     derived: Annotated[int, Describe("How many times the passes derived it.")]
     unchanged: Annotated[int, Describe("How many of those came out as the answer kept before.")]
     cpu_ms: Annotated[int, Describe("The CPU it took, in milliseconds, less that of the answers it is made from.")]

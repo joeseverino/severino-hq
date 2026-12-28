@@ -31,7 +31,7 @@ from ..github_estate import Repository, repositories, workflow_run
 from ..github_estate_testing import check_runs
 from ..github_posture import EXAMPLES, STANDARD
 from ..inbound_testing import told
-from ..notification_sources import INFRASTRUCTURE, raised
+from ..notification_sources import RECORDS, raised
 from ..report_testing import refused_part
 
 
@@ -184,7 +184,7 @@ class PostureHelpTests(TestCase):
         """Each command offered to meet a check example/alpha, read as ``record``, does not."""
 
         store(private=True, **{"access": kept(), "variables": [], **record})
-        item = {finding_key(item): item for item in raised(INFRASTRUCTURE)}[f"finding:github-posture::{key}"]
+        item = {finding_key(item): item for item in raised(RECORDS)}[f"finding:github-posture::{key}"]
         return [step.command for step in item.steps if isinstance(step, ByHand)]
 
     def test_requiring_pinning_is_offered_last_and_only_where_no_run_it_would_stop_is_left(self):
