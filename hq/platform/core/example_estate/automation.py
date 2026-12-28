@@ -840,7 +840,7 @@ def head_applying(person: Principal, stand: str) -> None:
 
     failed = _reported(released("jellyfin", NEWEST_HEAD, failed=CHANGED_APPS[0]))
     releases = {
-        "releasing": _working(((PULL_TASK, "started", ""),)),
+        "releasing": _working(((PULL_TASK, "started", f"{CHANGED_APPS[0]}: pull (1 of 2)"),)),
         "released": _reported(released(CHANGED_APPS[0], NEWEST_HEAD)),
         "release-failed": failed,
         "release-settled": failed,

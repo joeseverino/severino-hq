@@ -141,6 +141,7 @@ class RenewTests(LeasedRunTestCase):
         gist, ran = said("Second")
 
         self.assertIn("Second", gist)
+        self.assertNotIn(event()["task"], gist)
         self.assertLessEqual(ran, {"runs.leased"})
 
     def test_a_worker_told_to_stop_keeps_time_to_report(self):

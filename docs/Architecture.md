@@ -2864,25 +2864,56 @@ What Ansible loads from beside a playbook or inside a role, no setting turns
 off, so a scan reports each such directory. While it runs the worker renews
 the lease and stops when HQ answers stop, never for want of an answer, and
 ansible-runner's own job timeout ends it at the playbook's `timeout_seconds`.
-Each task's start on a machine (`runner_on_start`), each pass of a task that
-polls with `until:` and goes again (`runner_retry`), and its outcome reach HQ
+Each task's start on a machine (`runner_on_start`) and its outcome reach HQ
 on the next renewal, which ansible-runner's cancel callback asks for every few
 seconds on the thread that passes each event, and once more as the playbook
-ends (`worker._Hold`). One event per task and machine, a retry and then its
-outcome taking its start's place (`events.Tasks`), built from Ansible's message
-alone and struck of secrets: the run's secret parameters, the token and each
-identity's path. A retry is still under way, and its message is the line its
-module printed (`res.stdout`), the one stdout of a task the worker reads:
-ansible-runner 2.4.3 hands a retry over with the task's whole result as `res`
-(`display_callback/callback/awx_display.py`, `v2_runner_retry`), whose `msg` a
-polling command leaves empty, and AWX stores the event as it comes and shows
-only Ansible's own "FAILED - RETRYING" line for it (`awx/main/models/events.py`,
-`runner_retry` among `EVENT_TYPES`). That line is what a polling task writes for
-HQ to read, how far the work it follows has got, as a task writes its `msg`,
-so the same bounds hold it: struck of every secret shape and learned value,
-cut to one line and clipped to a message's length, and `censored` under
-`no_log`. Any other event's stdout, and every other field of a result, never
-leaves the worker.
+ends (`worker._Hold`). One event per task and machine, its outcome taking its
+start's place (`events.Tasks`), built from Ansible's message alone and struck
+of secrets: the run's secret parameters, the token and each identity's path.
+
+A task that polls a systemd unit with `until:` says how far the unit is while
+it waits. The unit writes that line itself (`STATUS=`, sd_notify(3)), and
+`ansible.builtin.systemd_service` returns it as `status.StatusText`. Each pass
+that goes again (`runner_retry`) puts it on the task under way as its message,
+struck and clipped as any message is, and a row that follows the run says it
+in place of the task's name. A pass with no line keeps the last one. Nothing
+else of a pass leaves the worker: any other task that polls stands as started
+until it ends. A playbook starts the unit beside the poll:
+
+```yaml
+- name: Start the example backup
+  ansible.builtin.command: systemctl start --wait example-backup.service
+  async: 1800
+  poll: 0
+  register: example_backup
+  changed_when: true
+
+- name: Follow the example backup
+  ansible.builtin.systemd_service:
+    name: example-backup.service
+  register: example_unit
+  until: example_unit.status.ActiveState != "activating"
+  retries: 600
+  delay: 3
+  check_mode: false
+
+- name: Read how the example backup ended
+  ansible.builtin.async_status:
+    jid: "{{ example_backup.ansible_job_id }}"
+  register: example_ended
+  until: example_ended is finished
+  retries: 600
+  delay: 3
+```
+
+The last task fails with the exit code of `systemctl start --wait`, which is
+how the unit ended. `status.Result` never is: systemd drops a unit as it ends,
+and a dropped one answers `success` even after a failure. `retries` times
+`delay` covers the longest the unit runs, since a poll that runs out fails and
+Ansible's default is three. `check_mode: false` has the poll read the unit in a
+preview too; a preview that starts a unit of its own, one that applies nothing,
+gives it to all three tasks, since check mode skips the other two.
+
 A run Ansible stops before any task fails or a machine goes unreached (a
 file that does not parse, a module no installed collection provides) says
 the first line Ansible printed as an error, color stripped, with the file and

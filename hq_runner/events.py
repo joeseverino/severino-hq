@@ -3,7 +3,8 @@
 An event takes six fields of what Ansible said, never its whole result, so
 what a module returned beside its message and its warnings never leaves the
 worker, and no program's output does. A task that polls with ``until:`` stands as started
-until it ends: a pass that goes again is no event. The worker strikes each
+until it ends, and a pass that goes again is an event only where it read a
+systemd unit that says how far it is (``_unit_line``). The worker strikes each
 event whole (``struck_all``) before anything here reads it, of what it alone
 knows to be secret; HQ strikes known credential shapes again at the bridge.
 """
@@ -35,6 +36,7 @@ STARTED = "started"
 # Ansible's host events, by the outcome each reports.
 _OUTCOMES = {
     "runner_on_start": STARTED,
+    "runner_retry": STARTED,
     "runner_on_ok": "ok",
     "runner_on_failed": "failed",
     "runner_on_skipped": "skipped",
@@ -164,10 +166,22 @@ def _acted_on(play_host: str, result: Mapping[str, Any], said: Any, logins: Mapp
     return reached[0] if len(reached) == 1 else play_host
 
 
+def _unit_line(result: Mapping[str, Any]) -> str:
+    """The line a systemd unit wrote about its own state for people to read
+    (``STATUS=``, sd_notify(3)), from the properties
+    ``ansible.builtin.systemd_service`` returns as ``status``; "" for a unit
+    that says none and for any other result. No other property is read: a
+    unit systemd dropped as it ended answers defaults, ``Result=success`` too."""
+
+    unit = result.get("status")
+    line = unit.get("StatusText") if isinstance(unit, Mapping) else None
+    return _one_line(line) if isinstance(line, str) else ""
+
+
 def from_ansible(event: Mapping[str, Any], logins: Mapping[str, Target]) -> Event | None:
     """The outcome one ansible-runner event reports, ``STARTED`` for a task it
-    begins on a machine, or None for an event that is neither; a task's
-    machine is the one of ``logins`` it acted on (``_acted_on``)."""
+    begins on a machine or polls again with a unit's line to say, or None for
+    any other event; a task's machine is the one of ``logins`` it acted on (``_acted_on``)."""
 
     outcome = _OUTCOMES.get(str(event.get("event", "")))
     data = event.get("event_data")
@@ -178,6 +192,10 @@ def from_ansible(event: Mapping[str, Any], logins: Mapping[str, Target]) -> Even
     # A task's start carries no result, so it says nothing.
     result = data.get("res")
     result = result if isinstance(result, Mapping) else {}
+    if event["event"] == "runner_retry":
+        if not (line := _unit_line(result)):
+            return None
+        result = {"msg": line}
     if outcome == "ok" and result.get("changed") is True:
         outcome = "changed"
     warned = result.get("warnings")
@@ -190,7 +208,9 @@ def from_ansible(event: Mapping[str, Any], logins: Mapping[str, Target]) -> Even
     message = HIDDEN if hidden else _one_line(said) if isinstance(said, str) else ""
     returned = "" if hidden or isinstance(said, str) else json.dumps(said, sort_keys=True, default=str)
     play_host = _clip(_one_line(data.get("host", "")), HOST_LIMIT)
-    host = _clip(_one_line(_acted_on(play_host, result, said, logins)), HOST_LIMIT)
+    # A task under way stands under the play's host, where its outcome finds it (``Tasks.add``).
+    acted_on = play_host if outcome == STARTED else _acted_on(play_host, result, said, logins)
+    host = _clip(_one_line(acted_on), HOST_LIMIT)
     task = _one_line(data.get("task", ""))
     return Event(
         host,
@@ -450,20 +470,22 @@ _KEPT_FIRST = frozenset({STARTED, "changed", "failed", "unreachable", LOGIN_REFU
 
 class Tasks:
     """A run's tasks so far, as HQ is told them: a task's outcome takes the
-    place of its start on the same machine, so a task still under way is one
-    whose start stands. ``changed`` says whether HQ has yet to hear the latest."""
+    place of its start on the same machine, as each new line of a unit it polls
+    does, so a task still under way is one whose start stands. ``changed`` says whether HQ has yet to hear the latest."""
 
     def __init__(self) -> None:
         self._events: list[Event] = []
         self.changed = False
 
     def add(self, event: Event) -> None:
-        self.changed = True
         for index in range(len(self._events) - 1, -1, -1):
             held = self._events[index]
             if held.outcome == STARTED and (held.host, held.task) == (event.play_host or event.host, event.task):
+                # A poll that read the same line again is nothing new to tell.
+                self.changed = self.changed or event != held
                 self._events[index] = event
                 return
+        self.changed = True
         self._events.append(event)
 
     @property

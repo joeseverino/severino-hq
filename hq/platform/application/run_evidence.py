@@ -326,10 +326,10 @@ def run_events(operation: OperationRequest) -> tuple[dict[str, Any], ...]:
 
 
 def doing(events: Iterable[Mapping[str, Any]]) -> str:
-    """The tasks of ``events`` a run's worker runs now, with what each said; "" between two."""
+    """The tasks of ``events`` a run's worker runs now, each by the line it says of how far it is, else by its name; "" between two."""
 
     started = [event for event in events if event.get("outcome") == TaskOutcome.STARTED]
-    return get_text_list([str(dotted(event.get("task") or "", event.get("message") or "")) for event in started], "and")
+    return get_text_list([str(event.get("message") or event.get("task") or "") for event in started], "and")
 
 
 def stopped_at(events: Iterable[Mapping[str, Any]]) -> tuple[str, Quoted] | None:
