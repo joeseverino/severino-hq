@@ -36,6 +36,23 @@ business rule" ([API](API.md)).
 
 <sup>Source: [`docs/images/ai/agent-call.fig`](images/ai/agent-call.fig), pre-rendered with [`brand`](https://github.com/joeseverino/branding-engine) by `mise run fix:figures`.</sup>
 
+### Let an agent in
+
+The steps are the same with Tailscale and without it:
+
+1. **Sign in through Pocket ID.** Agents sign in there too, so set up
+   [Single Sign-On](Single-Sign-On.md) first.
+2. **Enable agent access.** Set `SEVERINO_API_RESOURCE` to HQ's address with
+   `/api` after it, such as `https://hq.example.com/api`, where HQ's
+   [other settings](Deployment.md#configuration) are.
+3. **Let HQ manage agents in Pocket ID.** This takes
+   [two steps there](API.md#setting-up-a-client), once.
+4. **Add the agent.** In HQ, open **Agents** and press **Add an agent**. It lists
+   each step, with the command to copy. The agent's device has to be on a network
+   HQ lets in: your tailnet, or [one you named](Install-Without-Tailscale.md#6-let-others-in).
+5. **Choose what it may do.** On **Agents**, set each action to
+   [Allow, Ask or Block](#holds-approvals-and-the-pause-switch).
+
 ### Reads and one write
 
 HQ's MCP server offers one tool for each handler in `HANDLERS`

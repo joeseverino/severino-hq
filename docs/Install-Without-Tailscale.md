@@ -100,6 +100,7 @@ what a new HQ can do next, a [provider](Install.md#4-connect-a-provider) first.
   `sudo docker exec -it severino-hq python manage.py createsuperuser`. For a team, or
   someone who should only look, set up [Single Sign-On](Single-Sign-On.md), which
   runs on Pocket ID.
+- **An AI agent** signs in through Pocket ID too: [Let an agent in](AI.md#let-an-agent-in).
 - **Another network** is let in beside the first:
 
 ```sh

@@ -342,7 +342,7 @@ class AgentPolicyView(PageMixin, CapabilityCommandMixin, FormView):
 
         endpoint = listing.endpoint()
         if endpoint is None:
-            return Cell(agent_guide.OFF, muted=True)
+            return agent_guide.off()
         told = {
             "id": "mcp-told",
             "title": "Agent instructions",
