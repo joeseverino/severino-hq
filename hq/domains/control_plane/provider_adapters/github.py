@@ -12,7 +12,8 @@ from typing import Annotated, Any, Literal, TypedDict, get_args
 from django.utils.text import get_text_list
 from pydantic import Field
 
-from hq.platform.application.deploy_outcomes import ENDED_STATES, PRODUCTION
+from hq.platform.application.command_fields import Choices
+from hq.platform.application.deploy_outcomes import ENDED_STATES, PRODUCTION, state_said
 from hq.platform.application.describe import Describe
 from hq.platform.application.json_schemas import MESSAGE
 from hq.platform.application.labels import capfirst, prose, short_commit
@@ -334,7 +335,10 @@ FIREWALL_PATH = ProviderSpec(
 DEPLOYMENT_KIND = "github.deployment"
 # What HQ asks a deployment to say of its apply: under way while the run
 # runs, then how it ended, in GitHub's words for a deployment's state.
-type GitHubDeploymentState = Literal["in_progress", "success", "failure"]
+_DeploymentState = Literal["in_progress", "success", "failure"]
+type GitHubDeploymentState = Annotated[
+    _DeploymentState, Choices((state, state_said(state)[0]) for state in get_args(_DeploymentState))
+]
 
 
 def deployments_page(repository: str, environment: str) -> str:
@@ -357,7 +361,7 @@ class GitHubDeploymentSpec(ProviderModel):
         pattern=r"^[0-9a-f-]{36}$", title="Run"
     )
     state: Annotated[GitHubDeploymentState, Describe(api="The state its newest status is to say.")] = Field(
-        title="Status"
+        title="Deployment status"
     )
     log_url: Annotated[str, Describe(api="The run's page, which its status links as the log.")] = Field(
         pattern=r"^https://", max_length=2000, title="Run page"
@@ -419,7 +423,7 @@ SHARED = (
     ),
     SharedValue(
         "GitHubDeploymentState",
-        get_args(GitHubDeploymentState.__value__),
+        get_args(_DeploymentState),
         "The state HQ asks a github.deployment's newest status to say.",
     ),
     SharedValue(

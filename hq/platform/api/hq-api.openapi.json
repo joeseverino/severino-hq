@@ -18045,7 +18045,7 @@
           "state": {
             "$ref": "#/components/schemas/GitHubDeploymentState",
             "description": "The state its newest status is to say.",
-            "title": "Status"
+            "title": "Deployment status"
           }
         },
         "required": [
@@ -18064,7 +18064,12 @@
           "success",
           "failure"
         ],
-        "type": "string"
+        "type": "string",
+        "x-enumDescriptions": {
+          "failure": "Deploy failed",
+          "in_progress": "Deploying",
+          "success": "Deployed"
+        }
       },
       "GithubPath": {
         "description": "The doc's path in its repository; empty for none.",

@@ -123,6 +123,12 @@ def went_live(deployment: Deployment) -> bool:
     return production(deployment) == release_timeline.RELEASE
 
 
+def state_said(state: str) -> tuple[str, Tone]:
+    """GitHub's state of a deployment as what happened to it, and its tone."""
+
+    return _STATES.get(state, _GOING)
+
+
 def said(deployment: Deployment, *, reviewed: bool, replaced: bool = False) -> tuple[str, Tone]:
     """How it stands or ended, in a few words, and in which tone: one a later
     deploy ``replaced`` says so, and one waiting for approval says it waits on
@@ -134,7 +140,7 @@ def said(deployment: Deployment, *, reviewed: bool, replaced: bool = False) -> t
     if declared_outcome is None:
         if deployment.awaiting and reviewed:
             return REVIEWED, Tone.ATTENTION
-        return _STATES.get(deployment.state, _GOING)
+        return state_said(deployment.state)
     if declared_outcome["production"] == "release":
         return ("Live, a check failed", Tone.ATTENTION) if declared_outcome["check_failed"] else ("Live", Tone.GOOD)
     if declared_outcome["production"] == "previous":
