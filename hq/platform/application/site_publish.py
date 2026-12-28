@@ -721,7 +721,7 @@ def _bring(behind: Behind, principal: Principal) -> None:
 def approving(command: ApproveCaddyfileCommand | None, current: OperationRequest) -> Change:
     names, changes = named_by(current), status_of(current).changes
     before: Mapping[str, Any] = (changes.was if changes else None) or {}
-    unknown = () if before else ("The running files aren't in git, so they're shown in full.",)
+    unknown = () if before else ("The running files aren't in git, so the new ones are shown in full.",)
     after: Mapping[str, Any] = changes.now if changes else {}
     return Change(
         kind=Kind.MACHINE,
