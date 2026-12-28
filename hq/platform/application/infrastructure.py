@@ -369,7 +369,7 @@ def resource_health(resource: ManagedResource) -> HealthPart:
         return _health(ResourceState.UNREAD, NOT_READ, message=ended(last_read(read_at)))
     # Nothing applies the kind or reads it back, so nothing was compared.
     unchecked = kind_converges(resource.kind) is None and unswept(resource.kind)
-    working = "Matches live"
+    working = "In sync"
     if (machine := _machine(resource)) is not None:
         # A machine's record stands as the machine does.
         working = capfirst(machine.state)

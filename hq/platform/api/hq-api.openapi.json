@@ -18260,7 +18260,7 @@
         "description": "Its health as last read, and the condition behind it.",
         "properties": {
           "label": {
-            "description": "Its health in the words a page shows, such as `Matches live`.",
+            "description": "Its health in the words a page shows, such as `In sync`.",
             "type": "string"
           },
           "message": {

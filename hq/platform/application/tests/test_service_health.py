@@ -70,7 +70,7 @@ class ServiceHealthTests(TestCase):
         says("Not checked", None)
         site = {"connection_ref": "lab-1", "upstream": "198.51.100.10:9000", "domain": "other.example.com"}
         store("caddy.route", site)
-        says("Nothing serves it", "attention")
+        says("No proxy host", "attention")
         # Behind a proxy HQ only reads, on a machine it knows and one it does not.
         for upstream in ("198.51.100.10:8080", "203.0.113.9:8080"):
             store(
@@ -88,7 +88,7 @@ class ServiceHealthTests(TestCase):
         # Configured is not healthy: nothing behind the proxy was read running.
         says("Not checked", None)
         running("other", 9000)
-        says("Nothing on that port", "attention")
+        says("No container", "attention")
         running("app", 8080)
         says("Running", "good")
         running("app", 8080, status="Up 2 hours (healthy)")

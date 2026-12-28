@@ -220,7 +220,7 @@ def record_status(resource, *, health: HealthPart | None = None) -> RecordStatus
     if state is ResourceState.HEALTHY:
         return RecordStatus(RecordState.WORKING, health["label"], "", None, read_at)
     if not applies:
-        return RecordStatus(RecordState.RECORDED, "Recorded only", "", None, read_at)
+        return RecordStatus(RecordState.RECORDED, health["label"], "", None, read_at)
     return RecordStatus(RecordState.UNREAD, health["label"], health["message"], None, read_at)
 
 

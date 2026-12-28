@@ -41,7 +41,7 @@ def _graph() -> Topology:
                     "Example machine",
                     kind_key="adguard.rewrite",
                     status="good",
-                    status_label="Matches live",
+                    status_label="In sync",
                     applied=Applied.CHECKED,
                 ),
                 TopologyRecord(

@@ -61,7 +61,7 @@ class WhatServesWhatTests(TestCase):
                     self.assertTrue(end.container, end.address)
                     self.assertIn(service.hostname, serving[end.machine, end.container])
             with self.subTest("that it is answered", name=service.hostname):
-                self.assertFalse(answered and service.health.label == "Nothing serves it")
+                self.assertFalse(answered and service.health.label == "No proxy host")
                 self.assertFalse(answered and "runtime" in missing)
             with self.subTest("the certificate it is served", name=service.hostname):
                 if any(hop.certificate and hop.certificate.name for hop in route.hops):

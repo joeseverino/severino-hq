@@ -190,7 +190,7 @@ def _estate() -> dict[str, tuple[dict[str, Any], ...]]:
                         f"app{index}.example.com",
                         service_health.Health(Tone.SERIOUS, "Down")
                         if index % 5 == 0
-                        else service_health.Health(Tone.ATTENTION, "Nothing serves it")
+                        else service_health.Health(Tone.ATTENTION, "No proxy host")
                         if index % 6 == 0
                         else service_health.Health(None, "Not checked")
                         if index % 7 == 0

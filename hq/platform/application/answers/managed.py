@@ -40,7 +40,7 @@ class HealthPart(TypedDict):
     """Its health as last read, and the condition behind it."""
 
     state: Annotated[str, Describe("Its health in one word, such as `healthy`, `pending` or `unknown`.")]
-    label: Annotated[str, Describe("Its health in the words a page shows, such as `Matches live`.")]
+    label: Annotated[str, Describe("Its health in the words a page shows, such as `In sync`.")]
     reason: Annotated[str, Describe("The reason on the condition behind it, as reported; empty for none.")]
     message: Annotated[str, Describe("The message on that condition, or why it has not been read yet; empty for none.")]
 

@@ -107,12 +107,12 @@ def _as_routed(service: Any) -> Health:
             return Health(None, "No DNS record")
         return Health(None, NOT_READ, " ".join(map(ended, service.path.gaps[-1:])))
     if machine := unserved(service.hostname, route):
-        return Health(Tone.ATTENTION, "Nothing serves it", f"No site for it on {machine}")
+        return Health(Tone.ATTENTION, "No proxy host", f"On {machine}")
     end = route.forwards[-1] if route.forwards else None
     if end is not None and end.container:
         return _running(service.container)
     if end is not None and end.machine and nothing_on(end.machine, end.address):
-        return Health(Tone.ATTENTION, "Nothing on that port", f"{end.address} on {end.machine}")
+        return Health(Tone.ATTENTION, "No container", f"{end.address} on {end.machine}")
     return Health(None, NOT_CHECKED.head)
 
 
