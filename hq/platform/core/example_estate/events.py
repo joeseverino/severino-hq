@@ -1,7 +1,7 @@
 """What the estate was told happened outside it: GitHub's deliveries and a
 Cloudflare alert through the event listener, one it does not take, a unit
-HQ's host saw end, a container it saw start, and Pocket ID's client change and sign-out through the
-Worker on HQ's host."""
+HQ's host saw end, a container it saw start, and Pocket ID's client change
+and sign-out through the Worker on HQ's host."""
 
 from datetime import timedelta
 

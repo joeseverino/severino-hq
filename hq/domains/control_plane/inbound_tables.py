@@ -21,11 +21,15 @@ from hq.platform.application.ui import counted
 
 def _event(item: dict[str, Any]) -> Cell:
     """The event in its declaration's words, in the tone of what it reports,
-    and beneath them who sent it."""
+    and beneath them what it is about, where it names something, and who sent it."""
 
     words, tone = words_and_tone(event_words(item["provider"], item["event"]))
-    sender = (Cell(item["provider_label"], muted=True),)
-    return replace(Cell.toned(words, tone), lines=sender) if tone else Cell(words, lines=sender)
+    beneath = Cell(item["provider_label"], muted=True)
+    if item["subject"]:
+        # Text HQ did not write: shown as the provider wrote it, and never a link.
+        subject = Quoted(subject_words(item["provider"], item["subject"]))
+        beneath = Cell(subject, cut=True, parts=Listed(beneath))
+    return replace(Cell.toned(words, tone) if tone else Cell(words), lines=(beneath,))
 
 
 def _made_due(item: dict[str, Any]) -> Cell:
@@ -59,14 +63,7 @@ def _outcome(item: dict[str, Any]) -> Cell:
 
 EVENT_COLUMNS = (
     Field("Event", kind="identifier", value=_event),
-    # Text HQ did not write: shown as the provider wrote it, and never a link.
-    Field(
-        "Subject",
-        kind="identifier",
-        drop=2,
-        value=lambda item: Cell(Quoted(subject_words(item["provider"], item["subject"])), cut=True),
-    ),
-    Field("Triggered", drop=3, value=_made_due),
+    Field("Triggered", value=_made_due),
     # Only an event HQ does not take is worth a word; taking one is what HQ does.
     Field("Outcome", kind="status", css="key-col", value=_outcome),
     Field("Received", sort="applied_at", value=lambda item: Cell(moment=moment(item["applied_at"]))),
