@@ -42,7 +42,6 @@ class ControlPlaneConfig(AppConfig):
             OperationRequest,
         )
         from .playbook_models import AdoptedCatalog, SourceProposal
-        from .providers import PROVIDERS
         from .sealed_secret import SealedSecret
 
         # A run's readings are worded by the swept readings' specs, then by the kinds only a playbook states.
@@ -55,8 +54,7 @@ class ControlPlaneConfig(AppConfig):
             redact_for=_withheld_fields,
             subject=lambda resource: Reference(Kind.RESOURCE, resource.key),
             named=lambda resource: record_name(resource.kind, resource.spec or {}, resource.key),
-            # One declared only for a piece of work to act on goes as that ends: the work is the event.
-            unrecorded=lambda resource: bool((provider := PROVIDERS.get(resource.kind)) and provider.ends_with),
+            unrecorded=_made_for_work,
         )
         register_audit(
             OperationRequest,
@@ -119,6 +117,15 @@ def _withheld_fields(resource) -> tuple[str, ...]:
     from .providers import spec_withheld
 
     return ("spec",) if spec_withheld(resource.kind) else ()
+
+
+def _made_for_work(resource) -> bool:
+    """Whether a record is declared only for a piece of work to act on, and goes as that ends: the work is the event."""
+
+    from .providers import PROVIDERS
+
+    provider = PROVIDERS.get(resource.kind)
+    return provider is not None and bool(provider.ends_with)
 
 
 def _resource_connection(resource) -> str:

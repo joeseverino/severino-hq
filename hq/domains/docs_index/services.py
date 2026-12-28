@@ -17,7 +17,7 @@ from hq.domains.docs_index.importer import (
     import_manifest_data,
     validate_manifest_data,
 )
-from hq.domains.docs_index.models import DocumentationRecord
+from hq.domains.docs_index.models import AUDIT_TYPE, DocumentationRecord
 from hq.domains.projects.models import Project
 from hq.platform.application.answer_fields import (
     CallMessage,
@@ -46,8 +46,6 @@ from hq.platform.core.models import AuditLog
 
 MAX_MANIFEST_ITEMS = 2000
 SYNC = "documentation.sync"
-# What the audit log files a doc's events under.
-AUDIT_TYPE = "DocumentationRecord"
 
 # A project's own note in the vault is ``project-<slug>``: the document that
 # stands for the project, so a page links the project and not the note.

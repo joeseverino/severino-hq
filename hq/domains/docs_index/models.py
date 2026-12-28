@@ -19,6 +19,9 @@ from hq.platform.core.rules import Rule
 from hq.platform.core.timestamped import TimestampedModel
 lazy from hq.platform.application.entity_links import page_url
 
+# What the audit log files a doc's events under.
+AUDIT_TYPE = "DocumentationRecord"
+
 
 class DocStatus(TonedChoices):
     DRAFT = "draft", Tone.NEUTRAL, "Draft"
