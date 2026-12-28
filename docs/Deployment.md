@@ -1358,7 +1358,7 @@ holds it up for nothing ([turns](Architecture.md#previewing-a-run)).
 On GitHub such a merge needs a repository HQ's update plan names, and a ruleset
 that lets the GitHub App merge a pull request of its own. Require a check that
 judges the files (`hq-edge sites:check`) and runs on HQ's own site branches
-(`hq/sites/…`) too, since GitHub counts a skipped check as passed. On Forgejo it
+(`hq/sites/<id>`) too, since GitHub counts a skipped check as passed. On Forgejo it
 needs a branch HQ's account may merge into and not push to, as `setup.sh` makes. HQ
 waits up to 60 seconds for a check. One that fails ends the publish by that
 check's name, and a pull request HQ gives up on, for any reason, is closed.
