@@ -1268,8 +1268,9 @@ It is the only way HQ writes a server's Caddy. A server's first load, in order:
 
 1. Commit the server's two files to its folder. Its `Caddyfile` is the one it
    runs, less each site that is a line of `sites.caddy` now.
-2. Name the repository on a project with dependency updates on, which puts it
-   in HQ's update plan, and let the GitHub App merge there (below).
+2. Let HQ change the repository. On GitHub, name it on a project with
+   dependency updates on, which puts it in HQ's update plan, and let the GitHub
+   App merge there (below). On Forgejo, [connect it](Forgejo.md#3-connect-it-in-hq).
 3. Install the receiver on the server (above) with `git`, and give it what it
    checks a commit by, in files only root may write. It loads a commit only
    when one of these keys signed it, so each is the git host's own key, which
@@ -1354,11 +1355,12 @@ alone, and what it missed is asked again once it answers. A publish asked while
 a playbook changes the machine starts as that run ends; a preview or a read
 holds it up for nothing ([turns](Architecture.md#previewing-a-run)).
 
-Such a merge needs a repository HQ's update plan names, and a ruleset that lets
-the GitHub App merge a pull request of its own. Require a check that judges the
-files (`hq-edge sites:check`) and runs on HQ's own site branches
-(`hq/sites/…`) too, since GitHub counts a skipped check as passed. HQ
-waits up to 60 seconds for it. A check that fails ends the publish by that
+On GitHub such a merge needs a repository HQ's update plan names, and a ruleset
+that lets the GitHub App merge a pull request of its own. Require a check that
+judges the files (`hq-edge sites:check`) and runs on HQ's own site branches
+(`hq/sites/…`) too, since GitHub counts a skipped check as passed. On Forgejo it
+needs a branch HQ's account may merge into and not push to, as `setup.sh` makes. HQ
+waits up to 60 seconds for a check. One that fails ends the publish by that
 check's name, and a pull request HQ gives up on, for any reason, is closed.
 
 A changed `Caddyfile` waits until its content is approved, and every change to

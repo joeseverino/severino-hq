@@ -62,7 +62,21 @@ connected, the server runs that file in place of its own.
 
 ## 3. Connect it in HQ
 
-<!-- The step that connects it in HQ goes here. -->
+```sh
+sudo hq-host connect forgejo repository='operator/servers' url='https://git.example.com' manages=yes
+```
+
+It asks for the read token, then the write token: `setup.sh` said where each is.
+It keeps them once Forgejo has answered to both. Then delete both files.
+
+Then have the server take its files from it, as
+[Sites from git](Deployment.md#sites-from-git) says from its third step. The key
+its commits are signed with is the signing key `setup.sh` printed:
+
+```sh
+echo '* namespaces="git" ssh-ed25519 KEY' | sudo install -o root -g root -m 0644 /dev/stdin /etc/severino-hq-edge.allowed_signers
+echo '{"repository":"https://git.example.com/operator/servers","folder":"front-door/box"}' | sudo install -o root -g root -m 0644 /dev/stdin /etc/severino-hq-edge.json
+```
 
 ## Update it
 
@@ -96,7 +110,8 @@ sudo docker compose start
 
 ## Replace the tokens
 
-This ends both tokens of HQ's and writes new ones, which HQ then needs:
+This ends both tokens of HQ's and writes new ones. Then
+[connect it](#3-connect-it-in-hq) again with them:
 
 ```sh
 sudo ./setup.sh --new-tokens box example.com
