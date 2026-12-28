@@ -640,8 +640,8 @@ whole and long ones share the rest, and the room left past every column's values
 change's fields) is `DataTable(packed=True)`: its naming column is as wide as its values too, and
 that room goes to a last track no cell stands in, which each row's rule still crosses. The grid has a track for each of `table_layout.TRACKS` columns
 after a row's tick-box, a row's controls among them, and a table that declares more is refused,
-so no column is drawn over another. A figure, a date and a row's controls keep their line, so their
-columns start whole. A value wraps, or a chip is cut, only where the table has no room for it, and
+so no column is drawn over another. A heading, a figure, a date and a row's controls keep their line, so a
+column starts at those whole. A value wraps, or a chip is cut, only where the table has no room for it, and
 no word is long enough to make a table wider than its region.
 
 A run of short parts in a cell (a project's technologies, what a connection reads) is
