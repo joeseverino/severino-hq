@@ -1020,7 +1020,7 @@ that variable names. `test_settings_env.py` holds this table to the code.
 | `SEVERINO_CLIENT_KEY` | platform | what holds the key HQ's client signs in to the identity provider with ([Security](Security.md#sign-in-key)), which `hq-host run-web` sets from `signer` in `host.json` on every start: `file`, a key in HQ's own state, or `tpm:` and the host signer's socket; unset is `file` on a development server or in a sandboxed run, and anywhere else HQ does not start (`hq.E114`) |
 | `SEVERINO_PASSWORD_LOGIN_ENABLED` | installer | break-glass: `1` reopens the password form beside SSO; follows `SEVERINO_OIDC_ENABLED` when unset |
 | `SEVERINO_API_RESOURCE` | installer | the identity provider's API audience; empty disables the machine API and MCP |
-| `SEVERINO_MCP_ALLOWED_NETWORKS` | installer | the networks MCP answers; Tailscale's ranges by default |
+| `SEVERINO_MCP_ALLOWED_NETWORKS` | installer | the networks MCP answers, to keep agents to fewer than people; those of `SEVERINO_TRUSTED_NETWORKS` by default |
 | `SEVERINO_MCP_ALLOWED_ORIGINS` | installer | browser origins MCP accepts; none by default |
 | `SEVERINO_FINDINGS_AUTO_REMEDY` | installer | `1` lets HQ queue a repair for a finding with nobody asking; the controller still claims and runs it |
 | `SEVERINO_INFRASTRUCTURE_ENABLE_PUBLIC_DNS` | installer | `1` lets public DNS declarations reconcile |

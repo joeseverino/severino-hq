@@ -1,4 +1,4 @@
-"""ASGI entrypoint for the HQ web UI and tailnet-only MCP endpoint.
+"""ASGI entrypoint for the HQ web UI and private MCP endpoint.
 
 The controller bridge is started from here and served elsewhere: on a private
 Unix socket, never on this application's listener.
@@ -26,7 +26,7 @@ lazy from hq.platform.core.ahead import keeping
 lazy from hq.platform.core.doorway import BoundDoor
 lazy from hq.platform.core.network import ForwardedCaller, TrustedNetworkASGI
 lazy from hq.platform.core.static import CachedStaticFiles
-lazy from hq.platform.mcp.security import MCPBoundary, ResourceMetadata, TailnetGate, metadata_paths
+lazy from hq.platform.mcp.security import MCPBoundary, NetworkGate, ResourceMetadata, metadata_paths
 lazy from hq.platform.mcp.server import mcp
 
 # Before any name above is first used, which is when its module loads.
@@ -115,7 +115,7 @@ async def mcp_serving():
 
 
 mcp_on_demand = StartedOnDemand(mcp_serving)
-mcp_gate = TailnetGate(
+mcp_gate = NetworkGate(
     allowed_hosts=[settings.SEVERINO_SITE_HOST],
     allowed_networks=settings.SEVERINO_MCP_ALLOWED_NETWORKS,
     allowed_origins=settings.SEVERINO_MCP_ALLOWED_ORIGINS,

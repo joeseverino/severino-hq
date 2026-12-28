@@ -268,9 +268,8 @@ SEVERINO_ENFORCE_TRUSTED_NETWORK = True
 # network genuinely is the boundary names its ranges, so opening one is a
 # decision rather than a default. Loopback is in whatever it names, or the
 # healthcheck would find HQ dead.
-SEVERINO_TRUSTED_NETWORKS = list(
-    dict.fromkeys(("127.0.0.0/8", "::1/128", *env_list("SEVERINO_TRUSTED_NETWORKS", default=list(TAILNET_RANGES))))
-)
+NETWORKS_LET_IN = env_list("SEVERINO_TRUSTED_NETWORKS", default=list(TAILNET_RANGES))
+SEVERINO_TRUSTED_NETWORKS = list(dict.fromkeys(("127.0.0.0/8", "::1/128", *NETWORKS_LET_IN)))
 # Whose `X-Forwarded-For` HQ believes. Narrower than the networks above on
 # purpose: this is not "who may connect", it is "who may *name someone else*",
 # which is a far stronger claim to accept. The TLS proxy is on the LAN; a
@@ -679,10 +678,20 @@ SEVERINO_SEAL_PUBLIC_KEY = env_secret("SEVERINO_SEAL_PUBLIC_KEY")
 # Private MCP endpoint, enforced by the ASGI boundary. Callers authenticate with
 # an access token from the identity provider (SEVERINO_API_RESOURCE and the
 # issuer settings), at HQ's own name; without that, MCP is off.
-SEVERINO_MCP_ALLOWED_NETWORKS = env_list(
-    "SEVERINO_MCP_ALLOWED_NETWORKS",
-    default=list(TAILNET_RANGES),
-)
+#
+# It answers the networks HQ lets in, unless this setting names others. Its
+# security properties:
+#   - A network let in gains no capability by it: the machine API takes the
+#     same tokens, for the same capabilities, from every network HQ lets in.
+#   - A caller with no token learns the identity provider's address, the API's
+#     audience and its permission names, and reaches no tool.
+#   - With no network named, these are the tailnet's ranges alone. One named in
+#     their place closes them here too, since another network may number its
+#     devices from them.
+#   - Loopback, which HQ lets in for its own healthcheck, is not among them.
+#   - Networks named here win, so an operator can keep agents to fewer than
+#     people. `hq-host` refuses a public address in either setting.
+SEVERINO_MCP_ALLOWED_NETWORKS = env_list("SEVERINO_MCP_ALLOWED_NETWORKS", default=NETWORKS_LET_IN)
 SEVERINO_MCP_ALLOWED_ORIGINS = env_list("SEVERINO_MCP_ALLOWED_ORIGINS")
 # How much one agent may ask, on /mcp/ and the machine API alike
 # (application.agent_limits): calls at once, its own and every agent's

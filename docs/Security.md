@@ -39,10 +39,12 @@ on it, a guest's among them, is one that may try to sign in.
 - **What it opens is the sign-in.** Before it signs in, an admitted device
   reaches only `PUBLIC_SURFACE` ([Who can reach it](#who-can-reach-it)) and `/static/`: the sign-in
   form, or the way to the identity provider, whether HQ is healthy, and files the
-  public image holds. It reads no record. The machine API still asks for a token,
-  and MCP answers its own networks alone (`SEVERINO_MCP_ALLOWED_NETWORKS`,
-  Tailscale's by default), which letting a network in does not widen. Once signed
-  in, a person holds their role, on that network as on any.
+  public image holds. It reads no record. Once signed in, a person holds their
+  role, on that network as on any.
+- **An agent there needs a token.** The machine API and MCP both answer the
+  networks let in, and take the same tokens. With none, a device learns from MCP
+  where agents sign in and what they may ask for, and reaches no tool. To keep
+  MCP to fewer networks, name them in `SEVERINO_MCP_ALLOWED_NETWORKS`.
 - **What limits guessing there is the account and the address.** Five failed
   sign-ins within 15 minutes, for one name or from one address, bar that name
   from everywhere and that address for every name, until 15 minutes after the
@@ -683,9 +685,10 @@ is refused the audit log (`read_audit_log`) and the calendar
   reached through the TLS proxy like every page. Uvicorn binds loopback only,
   and the caller is the address the proxy saw, as the forwarded-header
   middleware above resolves it for every route.
-  The door admits only a caller in Tailscale's IPv4/IPv6 ranges, checks an
-  explicit Host allowlist, and rejects browser Origins unless allowlisted
-  (`TailnetGate` in `hq/platform/mcp/security.py`). The gate is HQ's because
+  The door admits only a caller on a network HQ lets in, or on those
+  `SEVERINO_MCP_ALLOWED_NETWORKS` names in their place, checks an explicit
+  Host allowlist, and rejects browser Origins unless allowlisted
+  (`NetworkGate` in `hq/platform/mcp/security.py`). The gate is HQ's because
   the MCP SDK's transport security never judges the caller's address and runs
   only after authentication.
 - Agents authenticate to `/api/mcp/` with identity-provider access tokens, verified
@@ -1651,8 +1654,7 @@ nothing leaked.
       HQ when web secrets change. Existing bind mounts use in-place writes;
       rotation is not a multi-file transaction ([Secrets](Secrets.md)).
 - [ ] The MCP client connects to `https://<hq-host>/api/mcp/`, and the proxy
-      forwards `/api/mcp/` and `/.well-known/oauth-protected-resource/api` to HQ behind
-      the tailnet access list.
+      forwards `/api/mcp/` and `/.well-known/oauth-protected-resource/api` to HQ.
 - [ ] `SEVERINO_API_RESOURCE` is `https://<hq-host>/api`, the Pocket ID API
       resource's identifier. Both machine doors sit under its path, so one
       audience covers them, and the metadata names what a token is asked for.

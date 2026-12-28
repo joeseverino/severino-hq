@@ -1,4 +1,4 @@
-"""Fail-closed ASGI boundary for the tailnet-only MCP endpoint and its resource metadata.
+"""Fail-closed ASGI boundary for the private MCP endpoint and its resource metadata.
 
 The bearer and the 401 are the MCP SDK's own middleware's; who a token is comes
 from HQ's one admission. Where HQ keeps its own (the network gates, the 403,
@@ -62,8 +62,8 @@ LISTEN = "subscriptions/listen"
 
 # Not the SDK's TransportSecuritySettings: it runs after authentication, never
 # in front of the metadata route, and never judges the peer.
-class TailnetGate:
-    """The network gates every MCP route stands behind: a tailnet peer, an allowed Host, no foreign Origin.
+class NetworkGate:
+    """The network gates every MCP route stands behind: a peer on its networks, an allowed Host, no foreign Origin.
 
     They make the endpoint unreachable rather than merely unauthorized, so
     without an allowed host or network it is off.
@@ -85,7 +85,7 @@ class TailnetGate:
         """Answer a request the gates refuse, and say whether it was refused."""
 
         headers = Headers(scope=scope)
-        if not self._tailnet_peer(scope):
+        if not self._allowed_peer(scope):
             await _deny(scope, receive, send, 404, "not_found")
         elif strict_host(headers.get("host", "")) not in self.allowed_hosts:
             await _deny(scope, receive, send, 400, "invalid_host")
@@ -95,7 +95,7 @@ class TailnetGate:
             return False
         return True
 
-    def _tailnet_peer(self, scope: Scope) -> bool:
+    def _allowed_peer(self, scope: Scope) -> bool:
         client = scope.get("client")
         if not client:
             return False
@@ -109,7 +109,7 @@ class TailnetGate:
 class MCPBoundary:
     """/api/mcp/: the gates, then a token HQ's admission names, then the server."""
 
-    def __init__(self, app: ASGIApp, *, gate: TailnetGate, resource: str = "", admit: Admit | None = None) -> None:
+    def __init__(self, app: ASGIApp, *, gate: NetworkGate, resource: str = "", admit: Admit | None = None) -> None:
         self.app = app
         self.gate = gate
         self.resource = resource
@@ -299,7 +299,7 @@ class ResourceMetadata:
     admission checks on either door. It is served at each of ``metadata_paths``.
     """
 
-    def __init__(self, *, gate: TailnetGate, resource: str, authorization_server: str) -> None:
+    def __init__(self, *, gate: NetworkGate, resource: str, authorization_server: str) -> None:
         self.gate = gate
         self.resource = resource
         self.authorization_server = authorization_server

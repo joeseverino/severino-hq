@@ -37,7 +37,7 @@ from hq.platform.application.security import MCP_INTERFACE, MCP_OPERATION, Princ
 from hq.platform.core.doorway import BoundDoor
 from hq.platform.core.management.commands.hq_call import answered
 from hq.platform.core.testing import thrown_away
-from hq.platform.mcp.security import MCPBoundary, TailnetGate
+from hq.platform.mcp.security import MCPBoundary, NetworkGate
 from hq.platform.mcp.server import ToolServer, mcp
 from hq_sdk.capabilities import execute_capability as sdk_execute
 
@@ -193,7 +193,7 @@ def mcp_application(server: ToolServer = mcp) -> tuple[StreamableHTTPSessionMana
 
     served = server.served()
     # The networks production trusts: the tailnet, and loopback for the proxy and the health probe.
-    gate = TailnetGate(allowed_hosts=(MCP_HOST,), allowed_networks=("100.64.0.0/10", "127.0.0.0/8"))
+    gate = NetworkGate(allowed_hosts=(MCP_HOST,), allowed_networks=("100.64.0.0/10", "127.0.0.0/8"))
     boundary = MCPBoundary(served.application, gate=gate, resource=RESOURCE, admit=admit_agent)
     door = BoundDoor(boundary, interface=MCP_INTERFACE, operation=MCP_OPERATION)
     return served.sessions, Starlette(routes=[Mount(MCP_DOOR, app=door)])
