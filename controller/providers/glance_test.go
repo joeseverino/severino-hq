@@ -26,10 +26,9 @@ func glanced(t *testing.T) *estate {
 			{"Id":1,"Name":"local","URL":"unix:///var/run/docker.sock","Type":1,"Status":1},
 			{"Id":2,"Name":"edge","URL":"tcp://192.0.2.9:9001","Type":2,"Status":1},
 			{"Id":3,"Name":"down","URL":"tcp://192.0.2.30:9001","Type":2,"Status":2}]`),
-		dockerAPI + "info": []byte(`{"NCPU":4,"MemTotal":8589934592}`),
-		dockerAPI + strings.TrimPrefix(glanceDiskUsage, "/"): []byte(`{"LayersSize":1073741824,"Volumes":[{"UsageData":{"Size":1073741824}},{"UsageData":{"Size":-1}},{}],"BuildCache":[{"Size":1073741824}]}`),
-		dockerAPI + "containers/json?all=false":              []byte(`[{"Id":"a"},{"Id":"b"}]`),
-		"GET weather.example.com/points/40.0000,-75.0000":    []byte(`{"properties":{"forecastHourly":"https://weather.example.com/hourly","relativeLocation":{"properties":{"city":"Example","state":"PA"}}}}`),
+		dockerAPI + "info":                                []byte(`{"NCPU":4,"MemTotal":8589934592}`),
+		dockerAPI + "containers/json?all=false":           []byte(`[{"Id":"a"},{"Id":"b"}]`),
+		"GET weather.example.com/points/40.0000,-75.0000": []byte(`{"properties":{"forecastHourly":"https://weather.example.com/hourly","relativeLocation":{"properties":{"city":"Example","state":"PA"}}}}`),
 		"GET weather.example.com/hourly": []byte(`{"properties":{"periods":[
 			{"startTime":"2026-07-01T14:00:00-04:00","temperature":70.5,"temperatureUnit":"F","probabilityOfPrecipitation":{"value":60}},
 			{"startTime":"2026-07-01T15:00:00-04:00","probabilityOfPrecipitation":{"value":null}}]}}`),
@@ -84,9 +83,8 @@ func TestTheGlanceReadsEachMachineAndTheWeather(t *testing.T) {
 		if machine, read := machines["elsewhere"]; !read || machine.Docker != nil || machine.RefreshFailed != "" {
 			t.Errorf("%+v", machine)
 		}
-		// Two cores busy of four is half the machine; the storage is the
-		// layers, the measured volume and the build cache.
-		if docker := machines[estateMachine].Docker; docker == nil || docker.CPUPercent != 50 || docker.MemoryUsed != 2*153092096 || docker.Storage != 3*1073741824 {
+		// Two cores busy of four is half the machine.
+		if docker := machines[estateMachine].Docker; docker == nil || docker.CPUPercent != 50 || docker.MemoryUsed != 2*153092096 {
 			t.Errorf("%+v", docker)
 		}
 		if machines["down"].RefreshFailed != "network" {

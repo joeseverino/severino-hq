@@ -35,7 +35,6 @@ class Docker(_Shape):
     cores: int
     memory_used: Bytes
     memory_total: Bytes
-    storage: Bytes
 
 
 class Machine(_Shape):

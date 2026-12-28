@@ -17,7 +17,6 @@ DOCKER = {
     "cores": 4,
     "memory_used": 2_147_483_648,
     "memory_total": 8_589_934_592,
-    "storage": 3_221_225_472,
 }
 
 

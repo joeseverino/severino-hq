@@ -6412,18 +6412,13 @@
           "memory_total": {
             "minimum": 0,
             "type": "integer"
-          },
-          "storage": {
-            "minimum": 0,
-            "type": "integer"
           }
         },
         "required": [
           "cpu_percent",
           "cores",
           "memory_used",
-          "memory_total",
-          "storage"
+          "memory_total"
         ],
         "type": "object"
       },

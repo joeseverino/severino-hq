@@ -168,19 +168,6 @@ type dockerInfo struct {
 	MemTotal int64 `json:"MemTotal"`
 }
 
-// dockerDiskUsage is GET /system/df. Docker answers -1 for a size it did not compute.
-type dockerDiskUsage struct {
-	LayersSize int64 `json:"LayersSize"`
-	Volumes    []struct {
-		UsageData *struct {
-			Size int64 `json:"Size"`
-		} `json:"UsageData"`
-	} `json:"Volumes"`
-	BuildCache []struct {
-		Size int64 `json:"Size"`
-	} `json:"BuildCache"`
-}
-
 // dockerStats is one GET /containers/{id}/stats?stream=false&one-shot=true
 // sample. A one-shot sample leaves precpu_stats empty, so its CPU counter is
 // only a share across two samples (cpuShare), and the type names no other.

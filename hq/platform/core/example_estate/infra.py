@@ -621,7 +621,6 @@ def _telemetry(read_at):
                 "cores": 4,
                 "memory_used": 4_123_000_000,
                 "memory_total": 8_589_934_592,
-                "storage": 41_000_000_000,
             },
         },
         read_at=read_at,

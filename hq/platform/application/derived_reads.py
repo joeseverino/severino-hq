@@ -37,7 +37,7 @@ lazy from .entity_links import entity_link, provider_label
 lazy from .estate import estate_reading
 lazy from .facts import stored_snapshot
 lazy from .findings.told import NOTIFICATION
-lazy from .glance import machine_metrics
+lazy from .glance import machine_words
 lazy from .infrastructure import enabled_resources
 lazy from .machine_context import header_addresses
 lazy from .machine_ports import ports_and_ways_out
@@ -122,7 +122,10 @@ def _presence(machine: Any) -> PresencePart | None:
 def _load(machine: Any) -> LoadPart | None:
     if not machine.telemetry:
         return None
-    return {"metrics": machine_metrics(machine.telemetry), "observed_at": _moment(machine.telemetry_observed_at)}
+    return {
+        "metrics": machine_words(machine.telemetry, machine.name)["metrics"],
+        "observed_at": _moment(machine.telemetry_observed_at),
+    }
 
 
 def serialize_machine(machine: Any) -> MachineRecord:

@@ -3514,7 +3514,6 @@ type GlanceObservationDocker struct {
 	CPUPercent  float64 `json:"cpu_percent"`
 	MemoryTotal int     `json:"memory_total"`
 	MemoryUsed  int     `json:"memory_used"`
-	Storage     int     `json:"storage"`
 }
 
 // GlanceObservationHour One hour of the Weather Service's hourly forecast.

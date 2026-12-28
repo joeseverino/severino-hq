@@ -106,10 +106,10 @@ provider credentials.
 
 ### The dashboard glance
 
-The page-head glance is a projection, never an owner. A machine's CPU, memory
-and storage are its record of the `machine.telemetry` reading, so the
-machine page, the resource API and the dashboard summarize one timestamped
-fact. The operator picks the machine with "Show on dashboard" on its edit form;
+The page-head glance is a projection, never an owner. A machine's CPU and
+memory are its record of the `machine.telemetry` reading, and its disk is the
+root filesystem of the `host.filesystem` one, so the machine page, the resource
+API and the dashboard say the same words of the same records. The operator picks the machine with "Show on dashboard" on its edit form;
 the choice lives in `DashboardConfiguration`. Weather is the configured point's
 record of the `nws.forecast` reading, the point edited in the dashboard's
 Settings popover. Every value HQ reads from outside is an observation kind's,
