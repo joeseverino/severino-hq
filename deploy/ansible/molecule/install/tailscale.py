@@ -43,17 +43,25 @@ https://%s {
 """
 
 
+def keep(path: Path, text: str) -> None:
+    """``text`` at ``path``, which stands untouched where it holds that already: tailscaled asked twice changes nothing."""
+
+    if not path.exists() or path.read_text() != text:
+        path.write_text(text)
+
+
 def serve(proxy: str) -> None:
     STATE.mkdir(exist_ok=True)
-    CADDYFILE.write_text(CADDY % (CERTIFICATES, NAME, proxy, DEVICE))
+    keep(CADDYFILE, CADDY % (CERTIFICATES, NAME, proxy, DEVICE))
     handlers = {f"{NAME}:443": {"Handlers": {"/": {"Proxy": proxy}}}}
-    SERVES.write_text(json.dumps({"TCP": {"443": {"HTTPS": True}}, "Web": handlers}, indent=2))
-    UNIT.write_text(
-        f"[Service]\nType=notify\nExecStartPre=/usr/sbin/ip address replace {ADDRESS} dev lo\nExecStart=/usr/bin/caddy run --config {CADDYFILE} --adapter caddyfile\nRestart=on-failure\n[Install]\nWantedBy=multi-user.target\n"
+    keep(SERVES, json.dumps({"TCP": {"443": {"HTTPS": True}}, "Web": handlers}, indent=2))
+    keep(
+        UNIT,
+        f"[Service]\nType=notify\nExecStartPre=/usr/sbin/ip address replace {ADDRESS} dev lo\nExecStart=/usr/bin/caddy run --config {CADDYFILE} --adapter caddyfile\nRestart=on-failure\n[Install]\nWantedBy=multi-user.target\n",
     )
     subprocess.run(["systemctl", "enable", "--quiet", "--now", UNIT.name], check=True)
     # Caddy has made it once it says it is up, readable by root alone.
-    CERTIFICATE.write_bytes((CERTIFICATES / "pki/authorities/local/root.crt").read_bytes())
+    keep(CERTIFICATE, (CERTIFICATES / "pki/authorities/local/root.crt").read_text())
     print(f"Available within your tailnet:\n\nhttps://{NAME}/\n|-- proxy {proxy}\n")
     print("Serve started and running in the background.\nTo disable the proxy, run: tailscale serve --https=443 off")
 

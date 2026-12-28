@@ -173,15 +173,20 @@ func (d *Deployer) probed(ctx context.Context) error {
 	return nil
 }
 
-// Record writes image as the release the web unit runs.
+// Record writes image as the release the web unit runs. One recorded already
+// keeps the time it was recorded at (beforeRelease).
 func (m *Machine) Record(image string) error {
 	if _, err := Pinned(image); err != nil {
 		return err
 	}
+	line := []byte(image + "\n")
+	if now, err := os.ReadFile(m.ReleasePath()); err == nil && bytes.Equal(now, line) {
+		return nil
+	}
 	if err := os.MkdirAll(m.State, 0o755); err != nil {
 		return err
 	}
-	return atomicfile.WriteFile(m.ReleasePath(), []byte(image+"\n"), 0o644)
+	return atomicfile.WriteFile(m.ReleasePath(), line, 0o644)
 }
 
 // unitFiles is every unit file and drop-in of this repository's in the
