@@ -129,6 +129,7 @@ INBOUND = {
                 for result in readings.WENT_WRONG
             },
             **{f"{readings.MANAGER_KEY}.{result}": (API_KIND, readings.UNIT_KIND) for result in readings.WENT_WRONG},
+            readings.MACHINE_STARTED: (readings.REBOOT_KIND, readings.UNIT_KIND),
             **dict.fromkeys((readings.DOCKER_CONTAINER, *_CONTAINER_EVENTS), readings.CONTAINER_CHANGED),
         },
         named={
@@ -146,6 +147,7 @@ INBOUND = {
                 f"{readings.MANAGER_KEY}.{result}": readings.ended("Manager key probe", result)
                 for result in readings.JOB_ENDS
             },
+            readings.MACHINE_STARTED: "Machine started",
             # Its health is said with Docker's own word after it.
             readings.DOCKER_CONTAINER: "Container",
             **_CONTAINER_EVENTS,

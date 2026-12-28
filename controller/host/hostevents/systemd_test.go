@@ -164,6 +164,12 @@ func TestAUnitsJobIsToldOnlyWhereItSaysSomethingNew(t *testing.T) {
 	ends(host.RenovateUnit, "done")
 	hears("HQ's own runs", "own_run.failed", "own_run.failed", "dependency_run.done", "dependency_run.done")
 
+	signals <- &dbus.Signal{
+		Path: "/org/freedesktop/systemd1", Name: "org.freedesktop.systemd1.Manager.StartupFinished",
+		Body: []any{uint64(0), uint64(0), uint64(1), uint64(0), uint64(2), uint64(3)},
+	}
+	hears("the machine has started", "machine.started")
+
 	close(signals)
 	if err := <-ended; !errors.Is(err, errBusClosed) || len(stream.amiss) != 0 {
 		t.Errorf("ended %v, holding %q of units that all stand well", err, stream.amiss)

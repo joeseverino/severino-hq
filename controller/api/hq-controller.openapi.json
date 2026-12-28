@@ -6710,6 +6710,7 @@
           "own_run",
           "sign_in_key",
           "manager_key",
+          "machine.started",
           "docker.container"
         ],
         "x-enum-varnames": [
@@ -6718,6 +6719,7 @@
           "HostEventOwnRun",
           "HostEventSignInKey",
           "HostEventManagerKey",
+          "HostEventMachineStarted",
           "HostEventDockerContainer"
         ]
       },

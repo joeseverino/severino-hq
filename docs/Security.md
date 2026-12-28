@@ -1433,8 +1433,8 @@ which states its security properties). It holds Docker's socket, which the
 controller's units hold already, and the system bus, under the shared
 sandbox alone: no network, no address family but `AF_UNIX`, no capability
 and no credential. It reads only Docker's event stream, the names of the units
-systemd holds failed, and systemd's `JobRemoved` and units' `PropertiesChanged`
-signals, matched to the bus name systemd owns so no other client of the bus
+systemd holds failed, and systemd's `JobRemoved`, `StartupFinished` and units'
+`PropertiesChanged` signals, matched to the bus name systemd owns so no other client of the bus
 speaks for it, and tells HQ only names (the container's,
 Docker's action, id and time; the unit's, the job's result and id) through
 `hq-controller events`, so a forged event costs one read of the containers

@@ -780,6 +780,9 @@ OWN_RUN = "own_run"
 # as a boot and an install do.
 SIGN_IN_KEY = "sign_in_key"
 MANAGER_KEY = "manager_key"
+# The machine has started and no job of its start is left. A watcher that
+# began after systemd said so tells HQ it reconnected, which asks the same.
+MACHINE_STARTED = "machine.started"
 # The sign-in key as the web holds it (``core.sign_in_key``), which the web
 # reads again itself (``host_work``) when its probe ends.
 SIGN_IN_KEY_KIND = "sign_in.key"
@@ -806,7 +809,7 @@ def ended(what: str, result: str) -> Phrase:
 SHARED = (
     SharedValue(
         "HostEvent",
-        (UNIT_JOB, DEPENDENCY_RUN, OWN_RUN, SIGN_IN_KEY, MANAGER_KEY, DOCKER_CONTAINER),
+        (UNIT_JOB, DEPENDENCY_RUN, OWN_RUN, SIGN_IN_KEY, MANAGER_KEY, MACHINE_STARTED, DOCKER_CONTAINER),
         "An event HQ's own host tells it of from the controller.",
     ),
     SharedValue("HostJobResult", JOB_ENDS, "How a job HQ's host tells it of ended, as systemd says it."),

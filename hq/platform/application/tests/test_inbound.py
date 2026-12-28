@@ -88,6 +88,7 @@ class ApplyEventsTests(TestCase):
             ("worker", alert, ["cloudflare.alert", "cloudflare.tunnel"]),
             *(("host", {**DIED, "event": f"docker.container.{action}"}, moved) for action in died),
             *(("host", {**DIED, "event": f"own_run.{ending}"}, []) for ending in ("failed", "timeout", "canceled")),
+            ("host", {**DIED, "event": "machine.started", "subject": ""}, ["host.reboot", "host.unit"]),
             ("worker", {**PUSH, "event": "star.created"}, None),
             *(
                 ("host", {**DIED, "event": undeclared}, None)
@@ -294,7 +295,8 @@ class ApplyEventsTests(TestCase):
     def test_a_reconnect_asks_every_reading_its_own_worker_carries(self):
         """A gap in one channel is repaired by reading again what that
         channel carries: Cloudflare's Worker GitHub's, the host's own Pocket
-        ID's, and neither the other's."""
+        ID's, and neither the other's. The host's watcher starts with the
+        machine, so whether a restart still waits is among its own."""
 
         answer = self.apply({**worker(), "reconnected": True})
 
@@ -306,6 +308,10 @@ class ApplyEventsTests(TestCase):
         self.assertEqual(
             (answer["asked"], asked_kinds()), (["pocket_id.api"], []), "a reconcile reads it, and no sweep"
         )
+        nothing_asked()
+
+        self.apply({"source": "host", "events": [], "reconnected": True})
+        self.assertIn("host.reboot", asked_kinds())
         nothing_asked()
 
         self.apply({**worker(), "reconnected": False})

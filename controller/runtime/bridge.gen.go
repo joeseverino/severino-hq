@@ -495,6 +495,7 @@ func (e GlancePanelID) Valid() bool {
 const (
 	HostEventDependencyRun   HostEvent = "dependency_run"
 	HostEventDockerContainer HostEvent = "docker.container"
+	HostEventMachineStarted  HostEvent = "machine.started"
 	HostEventManagerKey      HostEvent = "manager_key"
 	HostEventOwnRun          HostEvent = "own_run"
 	HostEventSignInKey       HostEvent = "sign_in_key"
@@ -507,6 +508,8 @@ func (e HostEvent) Valid() bool {
 	case HostEventDependencyRun:
 		return true
 	case HostEventDockerContainer:
+		return true
+	case HostEventMachineStarted:
 		return true
 	case HostEventManagerKey:
 		return true
