@@ -212,13 +212,17 @@ DENIED = {"error": "1 dependency has a denied license", "log": ["example-lib 1.2
 def failed(conclusion: str = "failure", **failures: dict) -> dict[str, Any]:
     """The record of a workflow run whose jobs failed as ``failures`` say, and what it came to."""
 
-    jobs = check_runs(**dict.fromkeys(failures, "failure"))
+    url = "https://github.com/example/alpha/actions/runs/1"
+    jobs = [
+        {**job, "url": f"{url}/job/{at}"} for at, job in enumerate(check_runs(**dict.fromkeys(failures, "failure")))
+    ]
     run = {
+        "id": 1,
         "name": "CI",
         "branch": "main",
         "sha": "abc",
         "conclusion": conclusion,
-        "url": "https://github.com/example/alpha/actions/runs/1",
+        "url": url,
         "jobs": jobs,
     }
     return {"check_runs": jobs, "failures": failures, "runs": (run,)}

@@ -131,8 +131,10 @@ class CommitChecks:
     failures: Mapping[str, JobFailure] = field(default_factory=dict)
     # What fails its branch from another commit: a job of a workflow whose newest run was there.
     beside: frozenset[str] = frozenset()
-    # The jobs of the commit's own workflow runs, which fail it as their run does: a workflow may let one fail.
+    # A branch's jobs, which fail it as their workflow's run does: a workflow may let one fail.
     judged: frozenset[str] = frozenset()
+    # Whether one of them failed in a run HQ has not read, so nothing says whether the branch fails.
+    unread: bool = False
 
     @classmethod
     def of(cls, record: PullRequestRecord | RepositoryRecord) -> Self:
@@ -153,11 +155,11 @@ class CommitChecks:
 
     @property
     def state(self) -> str:
-        """Failing once any fails, pending while any runs, "" where none is said."""
+        """Failing once any fails, pending while any runs, "" where none is said or a failed job's run is unread."""
 
         if self.failing:
             return "failure"
-        return "pending" if self.running else "success" if self.runs else ""
+        return "pending" if self.running else "success" if self.runs and not self.unread else ""
 
 
 def laid[R: (PullRequestRecord, RepositoryRecord, WorkflowRunRecord)](
@@ -325,7 +327,8 @@ class Repository:
         """Its head's checks as read and told since (``laid``), those told
         alone for a head pushed since, with what fails the branch: a workflow
         fails it from a run that failed until one passes, by its failing jobs,
-        or by its own name where none of them says so."""
+        or by its own name where none of them says so. A failed job of a run
+        HQ has not read says neither."""
 
         sha, read = self.head.get("sha", ""), self.record
         if sha != read.head.get("sha", ""):
@@ -336,8 +339,14 @@ class Repository:
             jobs = {job.name for job in run.jobs if job.conclusion in FAILING_CONCLUSIONS}
             beside |= jobs or {run.name}
             failures = {name: why for name, why in run.failures.items() if name in jobs} | failures
-        judged = frozenset(job.name for run in self.runs if run.sha == sha for job in run.jobs)
-        return replace(head, failures=failures, beside=frozenset(beside), judged=judged)
+        ours, held = [check for check in head.runs if check.run_id], {run.id for run in self.runs}
+        return replace(
+            head,
+            failures=failures,
+            beside=frozenset(beside),
+            judged=frozenset(job.name for job in ours),
+            unread=any(job.conclusion in FAILING_CONCLUSIONS and job.run_id not in held for job in ours),
+        )
 
     @property
     def _failing_runs(self) -> tuple[WorkflowRunRecord, ...]:
