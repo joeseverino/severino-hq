@@ -1,7 +1,7 @@
 """Readings a controller takes of the machine it runs on and the servers it can see."""
 
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from datetime import timedelta
 from typing import Annotated, Any, Literal, get_args
 
@@ -10,7 +10,7 @@ from pydantic.json_schema import SkipJsonSchema
 
 from hq.platform.application.reasons import Checked
 from hq.platform.application.tone import Phrase, Tone
-lazy from hq.platform.application.labels import human_bytes, short_commit
+lazy from hq.platform.application.labels import capfirst, human_bytes, short_commit
 lazy from hq.platform.application.ui import counted
 
 from ..provider_spec import SharedValue
@@ -480,6 +480,34 @@ class HostBootRecord(ObservationRecord):
     read_at: Stamp = None
 
 
+def _wrong(well: str, *wrong: str) -> Phrase:
+    """``well`` in a good tone, or each thing ``wrong`` there is to act on."""
+
+    said = ", ".join(filter(None, wrong))
+    return Phrase(capfirst(said), Tone.ATTENTION) if said else Phrase(well, Tone.GOOD)
+
+
+def _failed(units: Sequence[str]) -> str:
+    if len(units) == 1:
+        return f"unit {SystemdName(units[0]).said} failed"
+    return f"{counted(len(units), 'unit')} failed" if units else ""
+
+
+def _health(record: HostHealthRecord) -> Phrase:
+    disabled = len(record.sources_disabled)
+    return _wrong(
+        "Healthy",
+        _failed(record.units_failed),
+        f"{counted(disabled, 'package source', 'package sources')} disabled" if disabled else "",
+        "" if record.clock_synchronized else "clock not synchronized",
+    )
+
+
+def _boot(record: HostBootRecord) -> Phrase:
+    said = "" if record.came_back else f"systemd says {record.system_state}"
+    return _wrong("Came back healthy", said, _failed(record.units_failed))
+
+
 def security_waiting_since(last: Iterable[Mapping[str, Any]], records: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Each health record with when its security upgrades were first stated
     waiting, from the same machine's record kept last."""
@@ -736,6 +764,7 @@ OBSERVATIONS = (
             f"{counted(record.upgrades_waiting, 'upgrade')} waiting" if record.upgrades_waiting else "Up to date"
         ),
         describe=lambda record: f"{record.security_upgrades:,} security" if record.security_upgrades else "",
+        verdict=_health,
         relation="Updates",
         read_by="run",
         # A playbook whose sidecar names it states it, and HQ runs that playbook each day (``automation_runs.READS``).
@@ -749,6 +778,7 @@ OBSERVATIONS = (
         "Restart check",
         HostBootRecord,
         title=lambda record: "Came back" if record.came_back else record.system_state,
+        verdict=_boot,
         relation="Restart check",
         read_by="run",
         every=timedelta(days=1),

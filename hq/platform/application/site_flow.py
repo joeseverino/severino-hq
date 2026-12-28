@@ -28,7 +28,7 @@ from hq.domains.control_plane.provider_adapters.contracts import GitMerge
 
 from .action_links import ActionLink, Press
 from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing
-from .change_flow import UNDO, Landed, approval, never_started, undone
+from .change_flow import UNDO, Landed, approval, merged_said, never_started, undone
 from .findings.model import Finding, FindingEstate, FindingRule, Level
 from .findings.steps import ByHand, Do, Yours
 from .labels import capfirst
@@ -64,7 +64,7 @@ from .site_servers import (
 )
 from .tone import Phrase, Tone
 from .ui import counted
-from .work_runs import ACTION_NEEDED
+from .work_runs import ACTION_NEEDED, sites_answered
 lazy from .instance_rows import THEN, carried, refusal
 lazy from .work_runs import standing
 
@@ -225,7 +225,7 @@ def _done(said: Said, note: str = "", url: str = "", parts: tuple[Step, ...] = (
 
 
 def _pull_request(said: GitMerge) -> Read:
-    return _done(said, f"#{said.number}", said.url)
+    return _done(said, merged_said(said), said.url)
 
 
 def _answer(site: CaddySiteAnswer) -> Standing:
@@ -239,7 +239,7 @@ def _sites(said: CaddyAnswered) -> Read:
     if doubted := [each.name for each in said.sites if each.untrusted]:
         note = f"Give its server a certificate it trusts for {get_text_list(doubted, 'and')}"
         return _done(said, note, parts=parts, word=ACTION_NEEDED)
-    return _done(said, counted(len(parts), "site"), parts=parts)
+    return _done(said, sites_answered([each.answers for each in said.sites]), parts=parts)
 
 
 def _caddyfile(publishing: Publishing) -> Read | None:

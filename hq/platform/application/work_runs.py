@@ -52,6 +52,7 @@ lazy from .cadence import AUTOMATION_WORK, automation_standing, controller_stand
 lazy from .capabilities import capability_spec
 lazy from .controller import held
 lazy from .derivations import as_of
+lazy from .effects import Effect
 lazy from .entity_links import entity_link, kind_label, record_name
 lazy from .history import Acts, asked_by, asking, who_did_each
 lazy from .instance_rows import does, filed_after, refusal, taken_on, waits
@@ -808,6 +809,7 @@ def _run_row(operation: OperationRequest, now: datetime, by: Attribution) -> Wor
     word = NOT_STARTED if untaken and operation.action in AUTOMATION_WORK else PROBLEM_FOUND if problem else seen
     word = Problem.WAITS_FOR_APPROVAL if status.get("waits_for") and waits(operation) else word
     procedure = str(asked.get("operation") or "") if operation.action == OperationRequest.Action.RUN else ""
+    effect = str((record.spec or {}).get("effect", "")) if record else ""
     evidence = RunEvidence(
         hosts=tuple(asked.get("hosts") or ()),
         profile=run_profile(operation) if operation.action in AUTOMATION_WORK else "",
@@ -818,6 +820,7 @@ def _run_row(operation: OperationRequest, now: datetime, by: Attribution) -> Wor
         events=run_events(operation),
         stated=stated(result),
         preview=asked.get(CHECK) is True,
+        reads=effect == Effect.READ,
         expected=str(status.get("expected_fingerprint_sha256") or ""),
         consumers=tuple(status.get("consumers") or ()),
     )
@@ -838,7 +841,7 @@ def _run_row(operation: OperationRequest, now: datetime, by: Attribution) -> Wor
         # A run whose worker stopped was last heard from when its lease ran out.
         duration=_worked(seen, operation.claimed_at, operation.completed_at, until, now),
         evidence=evidence,
-        effect=str((record.spec or {}).get("effect", "")) if record else "",
+        effect=effect,
         resource=record.key if record else "",
         preview=asked.get(CHECK) is True,
     )
@@ -849,6 +852,13 @@ def _kind_of(action: str, procedure: str) -> str:
     is run through, else its action."""
 
     return capability_name(procedure) if action == OperationRequest.Action.RUN else action
+
+
+def sites_answered(answers: Sequence[bool]) -> str:
+    """How many of a server's sites answered it, in a line."""
+
+    every = f"{counted(len(answers), 'site')} answered"
+    return every if all(answers) else f"{sum(answers)} of {every}"
 
 
 def _said(
@@ -872,8 +882,7 @@ def _said(
     sites = ((result.get("status") or {}).get("answered") or {}).get("sites")
     if (told := (problem or {}).get("message") or said) or not sites:
         return Quoted(told)
-    well, every = sum(each["answers"] for each in sites), counted(len(sites), "site")
-    return f"{every} answered" if well == len(sites) else f"{well} of {every} answered"
+    return sites_answered([each["answers"] for each in sites])
 
 
 def shown_result(result: dict[str, Any]) -> dict[str, Any]:

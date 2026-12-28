@@ -3,6 +3,7 @@ them, the readings its playbook stated, and how it ended in a sentence.
 Every list of work (``work_runs``) and each run's page read a run through
 these."""
 
+import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -145,6 +146,8 @@ class RunEvidence:
     machines_said: bool = False
     # Whether it ran in check mode, so what it says would be done is not yet done.
     preview: bool = False
+    # Whether it only reads, so its tasks' changes are nothing to count.
+    reads: bool = False
 
     def __post_init__(self) -> None:
         # Every way a run's evidence is built reads its tasks through one parser.
@@ -213,14 +216,15 @@ class RunEvidence:
         What each record is (a revision, a digest) is the run's detail. A
         task's warnings stand beside the task, never in what the run did."""
 
-        said = [line for line, _tone in self.amiss or self._toned(Tone.GOOD)]
+        said = list(dict.fromkeys(line for line, _tone in self.amiss or self._toned(Tone.GOOD)))
         return "; ".join(said[:1] + [lower_first(line) for line in said[1:]])
 
     @property
     def tallied(self) -> str:
         """How many of its tasks ended and what they did, in words ("8 tasks,
-        2 changed", "3 tasks, no changes, 1 failed"; "will change" in a preview);
-        "" with none ended. Each task's outcome is the run's detail."""
+        2 changed", "3 tasks, no changes, 1 failed"; "will change" in a
+        preview; "3 tasks, none failed" of a run that only reads); "" with
+        none ended. Each task's outcome is the run's detail."""
 
         tally = Tally(str(event.get("outcome") or "") for event in self.events)
         ended = sum(tally[each] for each in TaskOutcome if each != TaskOutcome.STARTED)
@@ -228,8 +232,8 @@ class RunEvidence:
             return ""
         changed = tally[TaskOutcome.CHANGED]
         did = f"{changed} {'will change' if self.preview else 'changed'}" if changed else "no changes"
-        amiss = (f"{count} {outcome}" for count, outcome in tally.drawn(TaskOutcome) if outcome.tone == Tone.SERIOUS)
-        return ", ".join([counted(ended, "task"), did, *amiss])
+        amiss = [f"{count} {outcome}" for count, outcome in tally.drawn(TaskOutcome) if outcome.tone == Tone.SERIOUS]
+        return ", ".join([counted(ended, "task"), *((amiss or ["none failed"]) if self.reads else (did, *amiss))])
 
     @property
     def affected(self) -> tuple[dict[str, Any], ...]:
@@ -252,6 +256,26 @@ class RunEvidence:
         )
 
 
+# How a check of logind's locks words those that refuse a shutdown, as its
+# run's result says it: "0 blocking and 1 delaying shutdown locks".
+_BLOCKING = re.compile(r"\b(\d+) blocking\b")
+
+
+def locks_held(message: str) -> int | None:
+    """How many locks refuse a shutdown, as a check's ``message`` counts them; None where it counts none."""
+
+    found = _BLOCKING.search(message)
+    return int(found[1]) if found else None
+
+
+def locks_said(message: str) -> str:
+    """What ``locks_held`` of a check's ``message`` comes to, in a line; "" where it counts none."""
+
+    if (held := locks_held(message)) is None:
+        return ""
+    return f"{counted(held, 'lock blocks', 'locks block')} a restart" if held else "Nothing blocks a restart"
+
+
 def run_said(result: Mapping[str, Any], evidence: RunEvidence) -> str:
     """What an ended run did, in a sentence, from how it ended (``ended_as``),
     then what its report left out: one that ran to the end says what its
@@ -267,7 +291,8 @@ def run_said(result: Mapping[str, Any], evidence: RunEvidence) -> str:
     task, host = found["task"], found["host"]
     match Ending(found["ending"]):
         case Ending.SUCCEEDED:
-            said = evidence.told or message or evidence.tallied
+            tallied = evidence.tallied
+            said = evidence.told or locks_said(message) or message or (f"Ran {tallied}" if tallied else "")
         case Ending.TASK_FAILED:
             # The task's name in quotes, so the playbook's words read as the name they are beside the State.
             said = f"Failed at “{task}” on {host}" if host else f"Failed at “{task}”"

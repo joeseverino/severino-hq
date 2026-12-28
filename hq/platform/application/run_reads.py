@@ -31,6 +31,7 @@ from .automation_runs import CORRELATION_CHARACTER, CORRELATION_LONGEST
 from .call_envelope import FiledIn
 from .conditions import READY
 from .describe import Describe, listed
+from .effects import Effect
 from .integration_specs import DetailRead, ListFilter, ListRead, ListSort, ListToggle, ResourceSpec
 from .moments import moment
 from .projection import iso, page_of
@@ -183,6 +184,7 @@ def evidence_of(item: Mapping[str, Any]) -> RunEvidence:
         events=tuple(item["events"]),
         stated=tuple(item["stated"]),
         preview=item.get("check", False),
+        reads=item["effect"] == Effect.READ,
         expected=item["expected"],
         consumers=(
             *({**served, "matches_expected": False} for served in item["affected"]),

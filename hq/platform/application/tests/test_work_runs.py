@@ -6,7 +6,7 @@ import json
 from datetime import UTC, datetime, timedelta
 from unittest import mock
 
-from django.test import TestCase
+from django.test import SimpleTestCase, TestCase
 from django.utils import timezone
 from pydantic import MISSING
 
@@ -27,6 +27,7 @@ from ..moments import moment
 from ..pages import PageAction
 from ..resource_operations import end
 from ..resources import list_resource
+from ..run_evidence import RunEvidence
 from ..run_outcome import PREVIEW_BYTES, Ending, ended_as
 from ..run_reads import get_run
 from ..security import Principal, cli_principal, operator_capabilities
@@ -56,6 +57,38 @@ HEALTH = {
     "ntp_enabled": True,
     "uptime_seconds": 86400,
 }
+
+
+class ToldTests(SimpleTestCase):
+    """A run's one line: what it did, or what is wrong, never each record."""
+
+    def told(self, kind: str, **machines) -> str:
+        return RunEvidence(
+            stated=tuple({"host": host, "kind": kind, "records": records} for host, records in machines.items())
+        ).told
+
+    def test_a_check_says_healthy_or_what_is_wrong_and_where(self):
+        well = {**HEALTH, "units_failed": [], "sources_disabled": []}
+
+        self.assertEqual(self.told("host.health", a=[well], b=[well]), "Healthy")
+        wrong = self.told("host.health", a=[well], b=[HEALTH])
+        self.assertNotIn("Healthy", wrong)
+        for part in ("example-agent.service", "1 package source", "on b"):
+            self.assertIn(part, wrong)
+
+    def test_a_release_counts_its_apps_and_names_only_one_that_is_not_well(self):
+        def app(name, result="ok", **said):
+            where = "healthy, HTTP 200 from http://127.0.0.1:8080/health"
+            return {"project": name, "service": name, "result": result, "changed": True, "health": where, **said}
+
+        apps = [app("example-a"), app("example-a", service="example-sidecar"), app("example-b")]
+
+        self.assertEqual(self.told("apps.pull", host=apps), "Released 2 apps on host")
+        wrong = self.told("apps.pull", host=[*apps, app("example-c", "failed"), app("example-d", health="unhealthy")])
+        self.assertIn("Released 3 apps", wrong)
+        self.assertIn("example-c", wrong)
+        self.assertIn("example-d is unhealthy", wrong)
+        self.assertNotIn("http", wrong)
 
 
 class WorkRunsTestCase(TestCase):

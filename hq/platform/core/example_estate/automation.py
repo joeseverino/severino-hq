@@ -81,6 +81,7 @@ from hq.platform.core.models import UpstreamReading
 
 from . import docker, doors
 from .agents import CLAIMS, assistant_claims, placed, ruled, signed_in
+from .infra import HEALTHY
 from .names import (
     APPLY_REVISION,
     CONTAINERS,
@@ -1399,6 +1400,13 @@ REPORTED = Ended(
     },
 )
 
+# How it ended where it stated its machine's health, and no result of its own.
+FOUND_HEALTHY = Ended(
+    Ending.SUCCEEDED,
+    events=(("Read the mount's use", "ok", ""), ("Read the failed units", "ok", "")),
+    readings={HEALTH_KIND: [HEALTHY]},
+)
+
 
 # What the applier stated of each service it released (its ``compose_project_outcomes``),
 # one the commit did not change left as it ran, and of the pull, which applied it.
@@ -1594,7 +1602,7 @@ _WEEKS = (
     (CACHE_FLUSH, MACHINE, 29, DONE, True),
     (PACKAGE_UPGRADE, MACHINE, 26, UPGRADED, False),
     (PACKAGE_UPGRADE, EDGE, 25, UPGRADED, False),
-    (DISK_REPORT, EDGE, 22, REPORTED, True),
+    (DISK_REPORT, EDGE, 22, FOUND_HEALTHY, True),
     (PACKAGE_UPGRADE, MACHINE, 19, UPGRADE_FAILED, False),
     (PACKAGE_UPGRADE, MACHINE, 18, UPGRADED, False),
     (PACKAGE_UPGRADE, EDGE, 17, UPGRADED, False),

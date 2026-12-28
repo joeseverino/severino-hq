@@ -2,7 +2,7 @@
 the commits a release at a revision applies to the apps that pull names: each
 moves to the revision, whether or not its pin does."""
 
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Final
 
@@ -13,8 +13,9 @@ from .tone import Tone
 lazy from .absence import NoneHeld, Unreadable
 lazy from .automation_manifest import selects
 lazy from .images import ImageRef, version
-lazy from .labels import capfirst, dotted, short_commit
+lazy from .labels import capfirst, dotted, lower_first, short_commit
 lazy from .projection import read_once
+lazy from .ui import counted
 
 if TYPE_CHECKING:
     from hq.domains.control_plane.observations.github import MainCommit
@@ -80,8 +81,7 @@ def read_as[Model: BaseModel](model: type[Model], record: Mapping[str, Any]) -> 
 
 # How the applier's result for an app is said: the words before the app and
 # after it, and the tone a record of it is said in; one that released an app
-# it did not change is said as left alone. Beside its app's name, the words
-# close up without it.
+# it did not change is said as left alone.
 _RESULTS = {
     RELEASED: ("Released", "", Tone.GOOD),
     "refused": ("", " failed its trial; the old version still runs", Tone.ATTENTION),
@@ -94,32 +94,60 @@ _UNCHANGED = ("", " unchanged", Tone.NEUTRAL)
 def _pulled(record: Mapping[str, Any]) -> Stated:
     """What the applier did with one service: the app, and its service where
     that has a name of its own; what it did, the release it runs and the
-    health it found; and the same as one clause of the run's result,
-    "Released example-app 1.2, healthy"."""
+    health it found."""
 
     project, service = str(record.get("project") or ""), str(record.get("service") or "")
     title = str(dotted(project, service)) if service not in ("", project) else project
     release = read_as(AppRelease, record)
     if release is None:
-        unreadable = Unreadable("not an app release").words
-        return Stated(title, unreadable, Tone.NEUTRAL, unreadable)
-    unchanged = release.result == RELEASED and not release.changed
-    before, after, tone = (
-        _UNCHANGED if unchanged else _RESULTS.get(release.result, (f"{capfirst(release.result)}:", "", Tone.NEUTRAL))
-    )
+        return Stated(title, Unreadable("not an app release").words, Tone.NEUTRAL)
+    before, after, tone = _result(release)
+    return Stated(title, str(dotted(capfirst(f"{before}{after}".strip()), _version(release), release.health)), tone)
+
+
+def _result(release: AppRelease) -> tuple[str, str, Tone]:
+    """What the applier did with ``release``: the words before it and after it, and their tone."""
+
+    if release.result == RELEASED and not release.changed:
+        return _UNCHANGED
+    return _RESULTS.get(release.result, (f"{capfirst(release.result)}:", "", Tone.NEUTRAL))
+
+
+def _version(release: AppRelease) -> str:
     image = ImageRef.parse(release.image)
-    version = image.said if image else ""
-    app = " ".join(filter(None, (release.project, service if service != release.project else "", version)))
-    clause = (" ".join(filter(None, (before, app))) + after).strip()
-    return Stated(
-        title,
-        str(dotted(capfirst(f"{before}{after}".strip()), version, release.health)),
-        tone,
-        f"{clause}, {release.health}" if release.health else clause,
-    )
+    return image.said if image else ""
 
 
-PULLED_KIND = StatedKind("App releases", _pulled)
+def _released(records: Sequence[Mapping[str, Any]]) -> tuple[str, Tone]:
+    """What a pull did on its machine, in a line: the app it released, or how
+    many, then each it did not release or left unhealthy. "" for a pull that changed none."""
+
+    releases = [release for record in records if (release := read_as(AppRelease, record)) is not None]
+    whole = {app for app, well in released_apps(records).items() if well}
+    moved = [each for each in releases if each.changed and each.project in whole]
+    amiss: dict[str, tuple[str, Tone]] = {}
+    for each in releases:
+        before, after, tone = _result(each)
+        if each.result != RELEASED:
+            amiss.setdefault(each.project, (f"{before} {each.project}{after.partition(';')[0]}".strip(), tone))
+        elif each.health.startswith("unhealthy"):
+            amiss.setdefault(each.project, (f"{each.project} is unhealthy", Tone.ATTENTION))
+    apps = len({each.project for each in moved})
+    lead = ""
+    if apps == 1:
+        own = next((each for each in moved if each.service == each.project), moved[0])
+        lead = f"Released {own.project} {_version(own)}".strip()
+    elif apps:
+        lead = f"Released {counted(apps, 'app')}"
+    if not amiss:
+        return lead, Tone.GOOD
+    wrong = [said for said, _tone in amiss.values()]
+    if lead:
+        wrong = [lead, *(lower_first(said) for said in wrong)]
+    return ", ".join(wrong), Tone.worst(tone for _said, tone in amiss.values())
+
+
+PULLED_KIND = StatedKind("App releases", _pulled, sums=_released)
 
 
 def _receipt(record: Mapping[str, Any]) -> Stated:

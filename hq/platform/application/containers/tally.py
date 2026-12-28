@@ -76,9 +76,7 @@ class Tally:
             return Phrase(BUILT_HERE)
         if self.up_to_date == self.compared:
             return Phrase("All up to date", Tone.GOOD)
-        return Phrase(
-            f"{self.up_to_date} of {measured(self.compared, 'up to date')}" if self.up_to_date else "Unknown"
-        )
+        return Phrase(f"{self.up_to_date} of {measured(self.compared, 'up to date')}" if self.up_to_date else "Unknown")
 
     @property
     def pinned_said(self) -> Phrase:

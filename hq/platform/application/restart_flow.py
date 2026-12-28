@@ -8,7 +8,6 @@ a flag removed by hand looks the same. Its row is the ``reboot-pending``
 finding, which says beside it what restarts and since when it waits, before
 either surprises anyone (docs/Derived-Facts.md says how they are read)."""
 
-import re
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
@@ -33,9 +32,9 @@ from .integration_specs import Offer
 from .labels import dotted, prose, say
 from .moments import moment, since_when, when_at
 from .projection import projected
-from .quoted import Quoted
 from .reading_facts import OnEachMachine, ReadingRow, placed
 from .references import Kind
+from .run_evidence import locks_held, locks_said
 from .sequence_steps import PERSON, UNLESS_STALLED
 from .sequences import Example, Filed, Finds, Read, SequenceSpec, StepSpec
 from .topology_model import TopologyNode
@@ -197,9 +196,6 @@ def _waiting(estate: FindingEstate) -> dict[str, Finding]:
     }
 
 
-# How a check of logind's locks words those that refuse a shutdown, as its
-# run's result says it: "0 blocking and 1 delaying shutdown locks".
-_BLOCKING = re.compile(r"\b(\d+) blocking\b")
 # How long a step HQ moves may stand before it reads stalled: a check runs in
 # a minute, and a restart takes minutes past its time.
 _HOUR = timedelta(hours=1)
@@ -324,8 +320,8 @@ def _locks(run: OperationRequest) -> tuple[int, str] | None:
     """The locks that refuse a shutdown and what the run said of them, where it said."""
 
     said = str(((run.result or {}).get("outcome") or {}).get("message") or "")
-    found = _BLOCKING.search(said)
-    return (int(found[1]), said) if found else None
+    held = locks_held(said)
+    return None if held is None else (held, locks_said(said))
 
 
 def _ready(restart: Restart) -> Read | None:
@@ -343,9 +339,8 @@ def _ready(restart: Restart) -> Read | None:
                 replace(
                     said,
                     state=FAILED if blocking else DONE,
-                    note="",
+                    note=words,
                     word="Blocked" if blocking else "",
-                    stated=Quoted(words),
                 )
             )
     return Read(Standing(IDLE))

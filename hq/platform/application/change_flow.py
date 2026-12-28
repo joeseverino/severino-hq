@@ -92,6 +92,10 @@ class Landed:
         raise NotImplementedError
 
 
+def merged_said(merged: GitMerge) -> str:
+    return f"Merged #{merged.number}"
+
+
 def merged_by(work: OperationRequest) -> Standing:
     """How ``work`` stands until it says what it merged, then that: git holds it, whatever comes after."""
 
@@ -101,7 +105,7 @@ def merged_by(work: OperationRequest) -> Standing:
     merged = GitMerge.model_validate(said["merged"])
     ended = moment(merged.at)
     return Standing(
-        DONE, f"#{merged.number}", since=stands.since, ended=ended, url=merged.url, run=stands.run, own=True
+        DONE, merged_said(merged), since=stands.since, ended=ended, url=merged.url, run=stands.run, own=True
     )
 
 

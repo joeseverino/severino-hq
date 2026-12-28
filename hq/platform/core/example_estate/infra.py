@@ -376,24 +376,26 @@ def edge():
     stated_health(EDGE)
 
 
+# A machine as the host health playbook states it: up two weeks, nothing failed and its clock kept.
+HEALTHY = {
+    "journal_errors": 0,
+    "journal_errors_by_unit": {},
+    "units_failed": [],
+    "upgrades_waiting": 0,
+    "security_upgrades": 0,
+    "sources_disabled": [],
+    "clock_synchronized": True,
+    "ntp_enabled": True,
+    "uptime_seconds": 14 * 86400,
+}
+
+
 def stated_health(machine):
     """What the daily runs of the host health playbook stated of ``machine``
-    a day and two hours ago, and two hours ago: up two weeks, nothing failed
-    and its clock kept."""
+    a day and two hours ago, and two hours ago (``HEALTHY``)."""
 
-    record = {
-        "journal_errors": 0,
-        "journal_errors_by_unit": {},
-        "units_failed": [],
-        "upgrades_waiting": 0,
-        "security_upgrades": 0,
-        "sources_disabled": [],
-        "clock_synchronized": True,
-        "ntp_enabled": True,
-        "uptime_seconds": 14 * 86400,
-    }
     for ago in (timedelta(days=1, hours=2), timedelta(hours=2)):
-        keep_stated({machine: {"host.health": [record]}}, read_at=timezone.now() - ago)
+        keep_stated({machine: {"host.health": [HEALTHY]}}, read_at=timezone.now() - ago)
 
 
 # Two containers of the machine that do not run, each proxied by name: the one stopped is

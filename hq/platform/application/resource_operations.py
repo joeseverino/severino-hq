@@ -60,6 +60,7 @@ lazy from .automation_runs import playing, read_moved
 lazy from .automation_sources import scan_ended
 lazy from .capabilities import Consent, Consented, capability_words, consent
 lazy from .doors import is_hq
+lazy from .effects import Effect
 lazy from .entity_links import record_name
 lazy from .history import Acts, asked_by, asking, who_did_each
 lazy from .host_recap import recapped
@@ -438,6 +439,7 @@ def end(
             events=tuple(result.get(RUN_EVENTS) or ()),
             stated=recapped(operation),
             preview=(operation.input or {}).get(CHECK) is True,
+            reads=operation.resource is not None and operation.resource.spec.get("effect") == Effect.READ,
         )
         message = (run_said(result, evidence) if outcome else str(result.get("message") or "")) or word
     failure = Failure(message=message[:400], kind=str(outcome.get("ending") or result.get("reason") or state))
