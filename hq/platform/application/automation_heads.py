@@ -207,12 +207,12 @@ class HeadWay:
     @property
     def press(self) -> Press | None:
         """The press that applies its head: of its newest preview; or the one
-        that adopts what it changes, where that alone is left."""
+        that adopts what it changes, where that alone is left; none for a preview that failed, which nothing applies."""
 
         if (alone := self.adopts_alone) is not None:
             scan = {"proposal": str(alone.proposal.pk)}
             return Press(automation_adoption.ADOPT, scan, sends=scan)
-        if (preview := self.asked[0]) is None:
+        if (preview := self.asked[0]) is None or spent(preview):
             return None
         named = {"operation_id": str(preview.pk)}
         return Press(APPLY_PRESS, named, sends=named)
@@ -786,7 +786,11 @@ HEAD = SequenceSpec(
     stands_on=None,
     filed_as=lambda way: way.filed,
     press=lambda way: way.press,
-    rejects=lambda way: rejecting(str(way.asked[0].pk)) if way.asked[0] and way.adopts_alone is None else None,
+    rejects=lambda way: (
+        rejecting(str(preview.pk))
+        if (preview := way.asked[0]) and not spent(preview) and way.adopts_alone is None
+        else None
+    ),
     called=_called,
     carries=_carries,
     # A head is applied once, by whichever command asked, and its preview never once turned down.
@@ -796,13 +800,12 @@ HEAD = SequenceSpec(
     examples={
         # HQ's preview of the newest head failed, and a person's preview of it passed since, with nothing to change.
         "superseded": Example("head-superseded", "automation-homelab-host_apply"),
-        # HQ's preview of the newest head runs, or failed: its apply and its reject are refused for that one reason.
+        # HQ's preview of the newest head runs: its apply and its reject are refused for that one reason.
         "previewing": Example(
             "head-previewing", "automation-homelab-host_apply", PREVIEW, RUNNING, APPROVE, row="waiting"
         ),
-        "preview-failed": Example(
-            "head-preview-failed", "automation-homelab-host_apply", PREVIEW, FAILED, APPROVE, row="yours"
-        ),
+        # That preview failed: nothing of it to apply or reject.
+        "preview-failed": Example("head-preview-failed", "automation-homelab-host_apply", PREVIEW, FAILED, row="yours"),
         # A head that changes the machines and HQ's own playbooks: one approval applies it and adopts them.
         "waits": Example("head-change-waits", "automation-homelab-host_apply", APPROVE, IDLE, APPROVE, row="approve"),
         # One that changes a variables file every playbook reads: named by it, and by one count of them.
