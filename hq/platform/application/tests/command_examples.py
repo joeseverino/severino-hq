@@ -619,7 +619,7 @@ EXAMPLES = (
         breaks=(
             asks := {
                 "no login": no_login,
-                "switched off": changed(ManagedResource, enabled=False),
+                "disabled": changed(ManagedResource, enabled=False),
                 "worker silent": worker_silent,
             }
         ),
@@ -635,7 +635,7 @@ EXAMPLES = (
             "preview-newest": previewed_since,
             "preview-changes": changed(OperationRequest, result=in_sync),
             "preview-unrejected": preview_decided("automation.run.reject", reason="Not on a Friday"),
-            "switched off": changed(ManagedResource, enabled=False),
+            "disabled": changed(ManagedResource, enabled=False),
             MISSING: gone(OperationRequest),
         },
     ),
@@ -717,7 +717,7 @@ EXAMPLES = (
             "more files than read": lambda: update_open(changed_files=101),
             "files unread": lambda: update_open(files=None, changed_files=0),
             "a file outside its apps": lambda: update_open(files=[OUTSIDE], changed_files=1),
-            "playbook switched off": changed(ManagedResource, enabled=False),
+            "playbook disabled": changed(ManagedResource, enabled=False),
         },
     ),
     CommandExample(

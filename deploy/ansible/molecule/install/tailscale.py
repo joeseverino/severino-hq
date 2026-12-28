@@ -78,6 +78,7 @@ def forward(proxy: str) -> None:
     Forward.proxy = proxy
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 443), Forward)
     trust = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    trust.minimum_version = ssl.TLSVersion.TLSv1_3
     trust.load_cert_chain(CERTIFICATE, KEY)
     server.socket = trust.wrap_socket(server.socket, server_side=True)
     server.serve_forever()

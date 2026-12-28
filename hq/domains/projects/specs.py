@@ -58,7 +58,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             ),
             target_initial_fields=("dependency_updates",),
             label="Turn dependency updates on or off",
-            variants=(("on", "Turn on updates"), ("off", "Turn off updates")),
+            variants=(("on", "Enable updates"), ("off", "Disable updates")),
             wants="turn dependency updates on or off for {target}",
             tools=("github_app",),
         ),

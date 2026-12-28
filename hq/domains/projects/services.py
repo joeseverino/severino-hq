@@ -233,7 +233,7 @@ def _updates_refusal(project: Project) -> str:
 
     repository = repository_for(project.repository_url)
     if (updater := updated_by(False, repository)) is None and repository is not None:
-        return "This repository's workflows are not read yet. Turn it on after they are."
+        return "This repository's workflows are not read yet. Enable it after they are."
     if updater not in {Updater.NONE, None}:
         return f"{updater.label} already updates this repository's dependencies."
     posture = posture_of(repository) if repository is not None else None

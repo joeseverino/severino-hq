@@ -342,9 +342,10 @@ extends = "drift"
 vars = { command = "bridge_contract", writes = "controller/api/hq-controller.openapi.json controller/api/hq-connections.openapi.json hq/config/controller-connections.json" }
 
 ["lint:drift-connections-reference"]
-description = "docs/Connections.md is what the providers declare"
+description = "docs/Connections.md and README.md's table of providers are what the providers declare"
 hide = true
 extends = "drift"
+# README.md is written by hand around its table, so it is not among the files written whole.
 vars = { command = "connections_reference", writes = "docs/Connections.md" }
 
 ["lint:drift-posture-reference"]

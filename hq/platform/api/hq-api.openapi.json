@@ -44004,7 +44004,7 @@
     },
     "/api/v2/capabilities/infrastructure.worker.workers_dev.close/": {
       "post": {
-        "description": "Turn off a Worker's workers.dev address and Preview URLs, so it answers only at its custom domains.",
+        "description": "Disable a Worker's workers.dev address and Preview URLs, so it answers only at its custom domains.",
         "operationId": "infrastructureWorkerWorkersDevCloseV2",
         "parameters": [
           {
@@ -44069,7 +44069,7 @@
             ]
           }
         ],
-        "summary": "Turn off a Worker's workers.dev address",
+        "summary": "Disable a Worker's workers.dev address",
         "tags": [
           "hq.infrastructure"
         ],

@@ -339,7 +339,7 @@ def resource_health(resource: ManagedResource) -> HealthPart:
     current and no sweep has read its siblings without it."""
 
     if not resource.enabled:
-        return _health(ResourceState.OFF, "Switched off in HQ", message="HQ does not apply or check it.")
+        return _health(ResourceState.OFF, "Disabled in HQ", message="HQ does not apply or check it.")
     active = {condition.get("type"): condition for condition in holding(resource.conditions)}
     if (drift := active.get(DRIFTED)) is not None:
         return _health(ResourceState.DRIFTED, DRIFT_LABEL, drift.get("reason", ""), drift.get("message", ""))

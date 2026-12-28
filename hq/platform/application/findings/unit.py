@@ -189,7 +189,7 @@ class UnitState(ReadingRow):
         if not self.installed:
             return "Not installed"
         if self.file_state in NOT_ENABLED:
-            return "Switched off"
+            return "Disabled"
         if self.kept_active and self.active not in ("active", "failed"):
             return "Not started"
         return ""
@@ -465,9 +465,9 @@ SETUP = {
     INSTALLED_BY_RELEASE: Setup(
         "Installing HQ's release sets {it} up.", "Install HQ's release", lambda _unit: f"{HQ_HOST} install", ()
     ),
-    "Switched off": Setup(
+    "Disabled": Setup(
         "Turning {it} on sets {it} up.",
-        "Turn on",
+        "Enable",
         lambda unit: f"systemctl enable --now {shlex.quote(unit.unit)}",
         ("infrastructure.resource.enable", "infrastructure.resource.start"),
     ),
@@ -727,7 +727,7 @@ RULES: tuple[FindingRule, ...] = (
     FindingRule(
         NOT_INSTALLED,
         "HQ unit not set up",
-        (Level(Tone.SERIOUS, "a job HQ needs is not installed or not turned on"),),
+        (Level(Tone.SERIOUS, "a job HQ needs is not installed or not enabled"),),
         _absent,
         gathered=True,
         reads=UNIT_KIND,

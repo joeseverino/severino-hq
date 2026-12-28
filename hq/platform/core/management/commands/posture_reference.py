@@ -19,7 +19,7 @@ falls behind.
 with the step that meets it. The panel then reads **Advanced HQ posture
 enabled**, with a lock.
 
-## Turning it on
+## Enabling it
 
 Set `"SEVERINO_POSTURE": "advanced"` under `settings` in `host.json`
 ([Deployment](Deployment.md#configuration)). HQ will not start on any other

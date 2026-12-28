@@ -829,12 +829,14 @@ def head_applying(person: Principal, stand: str) -> None:
     refuses = {
         "release-readopted": lambda: _releaser_moved(person),
         "release-replaced": lambda: _releaser_moved(person),
-        "release-unnamed": lambda: _edge_released(person, HOST_REVISION, timedelta(minutes=3), UNREAD_APP),
     }
     with numbered(_APPLYING_HEAD):
         _heads_previewed(person, HOST_CHANGES, releases=stand != "applying")
         run = _applied_from(_previews().latest("created_at"), person)
         at, began = run.created_at, _working(((HOST_TASK, "started", ""),))
+        if stand == "release-unnamed":
+            # The worker does one run at a time, so this one, asked first, ends before the apply starts.
+            _edge_released(person, HOST_REVISION, timedelta(minutes=5), UNREAD_APP)
         if stand in refuses:
             _carry_out(run, at, began)
             refuses[stand]()

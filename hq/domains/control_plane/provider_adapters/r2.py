@@ -9,6 +9,7 @@ from ..connection_shapes import S3_BUCKET
 from ..observations import r2 as readings
 from ..permissions import Cloudflare
 from ..provider_spec import ConnectionKind
+from ..works_with import WorksWith
 
 OBSERVATIONS = readings.OBSERVATIONS
 
@@ -25,4 +26,15 @@ CONNECTIONS = {
         writes=(Cloudflare.R2_OBJECT_WRITE,),
         gives="An off-site copy of each nightly backup, in a bucket whose lock refuses overwrite and delete.",
     )
+}
+
+WORKS_WITH = {
+    "r2": WorksWith(
+        reads={
+            "the newest backup copy": ("r2.backup",),
+        },
+        changes={
+            "adds backup copies": ("r2.backup",),
+        },
+    ),
 }

@@ -174,7 +174,7 @@ RULES: tuple[FindingRule, ...] = (
         _DEVICES_JOIN_WITHOUT_APPROVAL,
         claim="New devices join the tailnet without approval",
         remedy=Yours(
-            Do("In Tailscale's device management settings, turn on Device approval.", label="Turn on Device approval")
+            Do("In Tailscale's device management settings, enable Device approval.", label="Enable Device approval")
         ),
         tools=("tailscale",),
     ),

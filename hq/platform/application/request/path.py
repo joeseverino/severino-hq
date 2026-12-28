@@ -276,8 +276,8 @@ def _device_check(found: Connection) -> HopCheck | None:
         Standing.UNMET,
         f"{found.address} is in none of the ranges HQ accepts.",
         Do(
-            "Turn on the trusted-network check in HQ's settings so HQ refuses other networks.",
-            label="Turn on network check",
+            "Enable the trusted-network check in HQ's settings so HQ refuses other networks.",
+            label="Enable network check",
         ),
     )
 

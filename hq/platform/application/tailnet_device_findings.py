@@ -210,14 +210,14 @@ def _key_expiring(estate: FindingEstate) -> tuple[Finding, ...]:
             evidence=(("Key expires" if days > 0 else "Key expired", when_day(expires)),),
             steps=(
                 Do(
-                    f"{again}, or turn off key expiry for it in the Tailscale admin console."
+                    f"{again}, or disable key expiry for it in the Tailscale admin console."
                     if days > 0 and not declared
                     else ended(again),
                     notes=() if declared else _console(row),
                     label="Sign in again",
                 ),
             ),
-            offers=(Press(UPDATE_CAPABILITY, declared, {"key_expiry_disabled": "true"}, intent="Turn off key expiry"),)
+            offers=(Press(UPDATE_CAPABILITY, declared, {"key_expiry_disabled": "true"}, intent="Disable key expiry"),)
             if declared
             else (),
         )
@@ -401,7 +401,7 @@ RULES: tuple[FindingRule, ...] = (
         _key_expiring,
         gathered=True,
         remedy=Yours(
-            Do("Sign in to Tailscale again on the machine, or turn off its key expiry.", label="Sign in again")
+            Do("Sign in to Tailscale again on the machine, or disable its key expiry.", label="Sign in again")
         ),
         card=TAILNET_CARD,
         clears=f"the key runs more than {KEY_EXPIRY_ATTENTION_DAYS} out, or key expiry is off",

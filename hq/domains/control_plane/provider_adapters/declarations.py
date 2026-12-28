@@ -31,6 +31,7 @@ from ..provider_spec import (
     locked,
     named_page,
 )
+from ..works_with import WorksWith
 
 NETWORK_KIND = "network"
 AUTHORITY_KIND = "pki.authority"
@@ -512,5 +513,28 @@ CONNECTIONS = {
         create_url="https://man.openbsd.org/ssh-keygen",
         gives="Proxy hosts and certificates on your machines, and which of their ports answer.",
         logs_in=True,
+    ),
+}
+
+WORKS_WITH = {
+    "onepassword": WorksWith(
+        reads={
+            "credentials kept there": (),
+        },
+        changes={
+            "certificates": ("tls.delivery_target",),
+        },
+    ),
+    "ssh": WorksWith(
+        reads={
+            "Caddy sites": ("caddy.route", "caddy.server"),
+            "open ports": ("host.perimeter",),
+            "logins": ("automation.login",),
+            "restarts due": ("host.edge_reboot",),
+        },
+        changes={
+            "Caddy sites": ("caddy.route",),
+            "certificates": ("tls.certificate", "tls.delivery_target"),
+        },
     ),
 }

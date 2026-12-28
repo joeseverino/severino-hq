@@ -382,8 +382,10 @@ func TestAPassingRehearsalGoesOnToTheRelease(t *testing.T) {
 func (f *fakeHost) imageRunsFromTheTree(t *testing.T) {
 	t.Helper()
 	for name, body := range map[string]string{
-		"severino-hq-example.service":                   "[Unit]\nDescription=Example\n\n[Service]\nType=oneshot\nExecStartPre=/bin/rm -f /run/example\nExecStart=" + Lib + "/deploy/bin/hq-secrets\nTimeoutStartSec=4min\nRuntimeDirectory=example\nReadWritePaths=/run/example\n",
-		"severino-hq-.service.d/20-sandbox.conf":        "[Service]\nProcSubset=pid\nCapabilityBoundingSet=\nSystemCallFilter=~@privileged @resources\n",
+		"severino-hq-example.service":            "[Unit]\nDescription=Example\n\n[Service]\nType=oneshot\nExecStartPre=/bin/rm -f /run/example\nExecStart=" + Lib + "/deploy/bin/hq-secrets\nTimeoutStartSec=4min\nRuntimeDirectory=example\nReadWritePaths=/run/example\n",
+		"severino-hq-.service.d/20-sandbox.conf": "[Service]\nProcSubset=pid\nCapabilityBoundingSet=\nSystemCallFilter=~@privileged @resources\n",
+		// Not set up on this host, so systemd skips it, and its sandbox's paths may not be there either.
+		"severino-hq-later.service":                     "[Unit]\nConditionPathExists=/nonexistent/example.env\n\n[Service]\nExecStart=" + Lib + "/deploy/bin/hq-secrets\n",
 		"severino-hq-example.service.d/30-sandbox.conf": "[Service]\nProcSubset=all\nCapabilityBoundingSet=CAP_CHOWN\n",
 		"severino-hq-other.service":                     "[Service]\nExecStart=/usr/bin/docker exec example true\n",
 		"../bin/hq-secrets":                             "#!/bin/sh\n",
@@ -417,7 +419,7 @@ func TestARehearsalStartsEachProgramInItsUnitsSandbox(t *testing.T) {
 		}
 	}
 	if len(runs) != 1 {
-		t.Fatalf("want one dry run, of the one service that runs a program of the tree:\n%s", strings.Join(runs, "\n"))
+		t.Fatalf("want one dry run, of the one service that runs a program of the tree and is set up here:\n%s", strings.Join(runs, "\n"))
 	}
 	run := runs[0]
 	f.before(t, "systemd-run ", "systemctl stop severino-hq-secrets.timer")

@@ -704,7 +704,7 @@ may say the same words. A composition where they do fails at startup
 (`connection.repeated_words`).
 
 A command whose one field is a yes or no is a switch. Declaring its `on` and
-`off` variants, `variants=(("on", "Turn on updates"), ("off", "Turn off
+`off` variants, `variants=(("on", "Enable updates"), ("off", "Disable
 updates"))`, presses it as those two words. A page opened for one record says
 where it stands and offers only the word that changes it. Without both, it is
 a checkbox pressed by its name.
@@ -716,7 +716,7 @@ example-note". It is read from the same declaration (`spec.wanted()`):
 | Command | Reads as |
 | --- | --- |
 | Any | the command's `label` mid-sentence with the record after it, its "a" read as "the" ("Delete a note" says "delete the note example-note") |
-| A switch | the variant it sets ("turn off updates for example-project") |
+| A switch | the variant it sets ("disable updates for example-project") |
 | A change of one short value | that change ("change the status of example-note from draft to done") |
 
 Where a name does not read that way, `wants` says it, with `{target}` where the

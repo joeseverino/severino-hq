@@ -336,7 +336,7 @@ class JobsPageTests(TestCase):
     def test_only_an_operation_that_ended_well_unasked_and_changing_nothing_is_routine(self):
         """Routine work is left off Runs until asked for (the list walk holds that), and nothing else is."""
 
-        degraded = {"type": "Degraded", "status": True, "reason": "Disabled", "message": "Switched off."}
+        degraded = {"type": "Degraded", "status": True, "reason": "Disabled", "message": "Disabled."}
         self.applied("example-unchanged", CONTROLLER_INTERFACE, changed=False)
         stays = {
             self.applied("example-changed", CONTROLLER_INTERFACE, changed=True),

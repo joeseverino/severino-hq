@@ -26,6 +26,7 @@ from hq.platform.application.tests.writers import keyed
 from hq.platform.application.work_runs import asked_operation
 from hq.platform.core.models import AgentAccess
 from hq.platform.core.testing import claimed, connection, declare, managing_everything, operator
+from hq_sdk.testing import plain
 
 from ..models import ManagedResource, OperationRequest
 from ..observations.portainer import CONTAINER_KIND
@@ -277,7 +278,7 @@ class UnitTests(Estate):
         (reason,) = {allowed.reason for allowed in offered.values()}
         self.assertTrue(reason)
         self.assertFalse(any(allowed.enabled for allowed in offered.values()))
-        self.assertIn(reason, self.client.get(self.verb("detail", "there")).content.decode())
+        self.assertIn(reason, plain(self.client.get(self.verb("detail", "there")).content))
 
         self.press("stop", "there")
         agent = Principal("example-agent", "mcp", frozenset(Capability))

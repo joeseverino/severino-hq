@@ -10,6 +10,7 @@ from datetime import timedelta
 from pydantic import ConfigDict
 
 from ..glance_shapes import Machine, Weather
+from ..works_with import WorksWith
 from .contract import ObservationRecord, ObservationSpec, Stamp
 from .portainer import PROVIDER as PORTAINER
 
@@ -64,3 +65,12 @@ OBSERVATIONS = (
         on_open="when the dashboard opens",
     ),
 )
+
+WORKS_WITH = {
+    "nws": WorksWith(
+        name="National Weather Service",
+        reads={
+            "forecast and alerts": ("nws.forecast",),
+        },
+    ),
+}

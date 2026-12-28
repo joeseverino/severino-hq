@@ -100,7 +100,7 @@ def _pocket_id_replay(client: PocketIDClient, subject: str, owner: str) -> Itera
             Do(
                 "On the client's Credentials tab, under Advanced, turn Replay protection on and "
                 "save. Pocket ID then takes each assertion once.",
-                label="Turn on Replay protection",
+                label="Enable Replay protection",
             ),
         ),
         client.held_replay,
@@ -145,7 +145,7 @@ def _pocket_id_claims(policy: PocketIDPolicy, subject: str, owner: str) -> Itera
     built_in = policy.name == BUILT_IN_POLICY
     steps = (
         Do(
-            "In Pocket ID, under Administration, Configuration, Features, turn on Claim mappings.",
+            "In Pocket ID, under Administration, Configuration, Features, enable Claim mappings.",
             label="Claim mappings",
         ),
         Do(
@@ -156,7 +156,7 @@ def _pocket_id_claims(policy: PocketIDPolicy, subject: str, owner: str) -> Itera
             label="Open policy",
         ),
         Do(
-            "Turn on Access token in each of these mappings, keeping its scope and source, and save.",
+            "Enable Access token in each of these mappings, keeping its scope and source, and save.",
             value=" ".join(policy.missing),
             label="Access token",
         ),

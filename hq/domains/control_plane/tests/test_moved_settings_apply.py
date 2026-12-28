@@ -253,7 +253,7 @@ class APassThatFindsNothingLeavesNothingDueTests(_Estate):
             # A record no pass has work for, and what it leaves due before any pass.
             for state, fields, due in (
                 ("applied", {"observed_generation": 2}, None if kind in rechecked else False),
-                ("switched off", {"enabled": False}, False),
+                ("disabled", {"enabled": False}, False),
                 ("applied only when asked", {}, False if kind in asked_only else None),
             ):
                 with self.subTest(kind=kind, state=state):

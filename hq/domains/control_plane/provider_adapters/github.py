@@ -30,6 +30,7 @@ from ..observations.github import PROVIDER
 from ..observations.github_pulls import FAILING_CONCLUSIONS
 from ..permissions import GitHub, Permission
 from ..provider_spec import ConnectionKind, ProviderModel, ProviderSpec, ReadoutRow, SharedValue, applies, locked
+from ..works_with import WorksWith
 from .contracts import GitMerge, Landed
 
 KIND = "github.delivery"
@@ -1028,6 +1029,21 @@ INBOUND = {
                     "repository": {"full_name": "example/app", "pushed_at": 1768479000, "default_branch": "main"},
                 },
             ),
+        },
+    ),
+}
+
+WORKS_WITH = {
+    "github_app": WorksWith(
+        reads={
+            "repositories": ("github.repository", "github.profile"),
+            "pull requests": ("github.open_pull_request",),
+            "workflows": ("github.workflow_run", "github.dependency_run"),
+            "and more": ("github.delivery", "github.allowance", "github.webhook", "github.installation"),
+        },
+        changes={
+            "pull requests": ("github.pull_request", "github.proposal", "github.firewall_path"),
+            "deploys": ("github.deployment", "github.delivery"),
         },
     ),
 }

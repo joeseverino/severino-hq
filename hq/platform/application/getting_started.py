@@ -84,7 +84,7 @@ def steps(principal: Principal) -> tuple[SetupStep, ...]:
             "backup",
             "Set up backups",
             "Encrypted nightly backups.",
-            docs_url("Backup.md", "turning-it-on"),
+            docs_url("Backup.md", "enabling-it"),
             False,
         )
         if backup_waits()

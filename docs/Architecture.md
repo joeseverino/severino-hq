@@ -1212,6 +1212,10 @@ import, and so does a connection HQ does nothing through: each is a kind's
 `observes`, which together are the abilities its row on the Connections page
 lists (`USES`).
 
+`WORKS_WITH` says in a few words what HQ reads from a provider and changes
+there, each phrase naming the kinds it stands for. README's table is written
+from it, and `lint:drift-connections-reference` fails on a kind no phrase holds.
+
 A provider's readings are a module in
 `hq/domains/control_plane/observations/`, which its adapter brings as
 `OBSERVATIONS`; a source HQ reads with no connection a person makes (the

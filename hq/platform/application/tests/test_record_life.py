@@ -91,7 +91,7 @@ ORDERS = {
     ),
     # The sweeps while it was off never moved when it was seen.
     **{
-        f"a record switched on again is judged by the last read, which found {live}": (
+        f"a record enabled again is judged by the last read, which found {live}": (
             *APPLIED,
             ("switch_off", KEY),
             ("changed_at_adguard", APP, live),
@@ -252,7 +252,7 @@ if HYPOTHESIS:
                     assert "generation" in asked.result["message"], f"it ended without why: {asked.result}"
                     return
                 if switched:
-                    assert ended == ("cancelled", "SwitchedOff"), f"work switched off as it was done is {ended}"
+                    assert ended == ("cancelled", "SwitchedOff"), f"work disabled as it was done is {ended}"
                 elif lets_go == "lapsed" and asked.attempt_count >= TRIES:
                     assert ended == ("failed", "Lapsed"), f"work that lapsed {asked.attempt_count} times is {ended}"
                 else:

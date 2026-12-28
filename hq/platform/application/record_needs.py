@@ -82,7 +82,7 @@ PUBLIC_DNS = Need(
     "Public DNS changes are off on this server",
     applies=_seen_by_the_public,
 )
-SWITCHED_ON = Need("switched-on", lambda record: record.enabled, "It is switched off in HQ")
+SWITCHED_ON = Need("switched-on", lambda record: record.enabled, "It is disabled in HQ")
 
 
 def _stays(record: ManagedResource | Declaration) -> Reading:
@@ -101,7 +101,7 @@ EDITED_HERE = Need("edited-here", lambda record: not spec_withheld(record.kind),
 OF_ITS_SOURCE = Need(
     "of-its-source",
     _as_its_source_wrote,
-    "Managed by HQ. You can only turn it on or off",
+    "Managed by HQ. You can only enable or disable it",
     applies=lambda each: (
         not each.anchors and not {each.kind, each.was.kind if each.was else each.kind} <= {*AUTHORED_KINDS}
     ),

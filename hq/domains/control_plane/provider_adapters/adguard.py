@@ -12,6 +12,7 @@ from ..connection_shapes import LOGIN
 from ..names import normalized_hostname
 from ..observations import adguard as readings
 from ..provider_spec import ConnectionKind, ProviderModel, ProviderSpec, ReadoutRow, applies
+from ..works_with import WorksWith
 
 
 def _answers(spec: dict[str, Any]) -> tuple[str, ...]:
@@ -128,4 +129,18 @@ CONNECTIONS = {
         create_url="https://github.com/AdguardTeam/AdGuardHome/wiki/Configuration",
         gives="Your internal DNS records, and which devices look up what.",
     )
+}
+
+WORKS_WITH = {
+    "adguard": WorksWith(
+        reads={
+            "DNS records": ("adguard.rewrite",),
+            "devices": ("adguard.client",),
+            "lookups": ("adguard.query_summary",),
+            "settings": ("adguard.dns",),
+        },
+        changes={
+            "DNS records": ("adguard.rewrite",),
+        },
+    ),
 }

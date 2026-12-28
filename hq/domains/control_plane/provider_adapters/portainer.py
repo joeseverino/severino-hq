@@ -24,6 +24,7 @@ from ..provider_spec import (
     applies,
     key_from,
 )
+from ..works_with import WorksWith
 
 # A check of the container standard, by id.
 CheckId = Annotated[str, OneOf(sorted(CHECK_IDS))]
@@ -152,4 +153,19 @@ CONNECTIONS = {
         create_url="https://docs.portainer.io/api/access",
         gives="Every container on your machines, with its image, stack, volumes and networks.",
     )
+}
+
+WORKS_WITH = {
+    "portainer": WorksWith(
+        reads={
+            "containers": ("portainer.container", "portainer.runtime", "portainer.compose_project"),
+            "images": ("portainer.image",),
+            "networks": ("portainer.network",),
+            "volumes": ("portainer.volume",),
+            "load": ("machine.telemetry", "portainer.environment"),
+        },
+        changes={
+            "start, stop, restart": ("portainer.container",),
+        },
+    ),
 }

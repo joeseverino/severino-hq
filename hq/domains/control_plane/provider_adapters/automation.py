@@ -27,6 +27,7 @@ lazy from hq.platform.application.routes import reverse
 
 from ..observations import automation as readings
 from ..provider_spec import ProviderModel, ProviderSpec, ReadoutRow, locked
+from ..works_with import WorksWith
 
 OPERATION_KIND = "automation.operation"
 SOURCE_KIND = "automation.source"
@@ -156,3 +157,15 @@ SOURCE = ProviderSpec(
 DEFINITIONS = (OPERATION, SOURCE)
 # The readings module's declarations, which admitting this adapter admits.
 OBSERVATIONS = readings.OBSERVATIONS
+
+WORKS_WITH = {
+    "ansible": WorksWith(
+        name="Ansible",
+        reads={
+            "playbooks and their runs": (),
+        },
+        changes={
+            "what a playbook changes": (),
+        },
+    ),
+}

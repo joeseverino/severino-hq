@@ -473,8 +473,9 @@ beside it.
 A file generated from a source is declared once, by the `lint:drift-*` gate
 that holds it, in `mise-tasks/lint.toml`: the gate is tagged `derived`, and its
 `vars.writes` names each file its fix mode writes whole. `mise tasks -x
---hidden --tag derived` lists them. Adding
-one is its writer and that gate; everything else reads the declaration:
+--hidden --tag derived` lists them. README.md is written by hand around the one
+table `connections_reference` writes into it, so no gate names it. Adding one is
+its writer and that gate; everything else reads the declaration:
 
 - `mise run fix` (`fix:derived`) runs every derived gate's fix mode, then
   `go generate` for the Go types the controller's contracts feed, which

@@ -229,7 +229,7 @@ def _steps(manager: str, origin: str, public_key: str) -> tuple[Do, ...]:
     # what its API takes.
     return (
         Do(
-            "In Pocket ID, under Administration, Configuration, Features, turn on Federated client credentials and "
+            "In Pocket ID, under Administration, Configuration, Features, enable Federated client credentials and "
             "APIs.",
             label="Features",
         ),

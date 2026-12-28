@@ -586,7 +586,8 @@ func (r *rehearsing) cgroup(ctx context.Context, file string) map[string]int64 {
 
 // sandboxes starts each program a shipped service runs from the image's tree
 // once, as a dry run, in the sandbox the image's units and drop-ins give that
-// service (sandboxed), and waits for it to end. It is "ok" when every one
+// service (sandboxed), and waits for it to end. One that waits for a file this
+// host does not have is skipped, as systemd skips it. It is "ok" when every one
 // exits 0, else "refused-" and the first service whose dry run failed.
 func (r *rehearsing) sandboxes(ctx context.Context) string {
 	units := filepath.Join(r.tree, "deploy", "systemd")
@@ -596,6 +597,9 @@ func (r *rehearsing) sandboxes(ctx context.Context) string {
 		return "unread"
 	}
 	for _, service := range services {
+		if _, err := os.Stat(service.needs); service.needs != "" && errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
 		args := append([]string{"--wait", "--pipe", "--collect", "--service-type=exec",
 			"--unit=" + dryRunUnit(service.name), "--property=RuntimeMaxSec=1min"}, service.properties...)
 		// After the unit's own, so the dry run yields to the live app whatever it sets.
@@ -611,16 +615,18 @@ func (r *rehearsing) sandboxes(ctx context.Context) string {
 }
 
 // sandboxedService is one service as its sandbox runs it: its name, the
-// program of the tree it runs, and its sandbox as systemd-run's properties.
+// program of the tree it runs, the file it is skipped without ("" for none),
+// and its sandbox as systemd-run's properties.
 type sandboxedService struct {
-	name, program string
-	properties    []string
+	name, program, needs string
+	properties           []string
 }
 
 // sandboxed is each service under units that runs a program of the tree: a
 // template once for each instance the units want, as that instance, and once
 // as itself when they want none. A service that gives an X- key in [Service] is
 // refused whatever it runs: systemd ignores one there, and systemd-run does not.
+// So is one that waits for more than a file, which a rehearsal would not know to skip.
 func sandboxed(units string) ([]sandboxedService, error) {
 	shipped, err := Shipped(units)
 	if err != nil {
@@ -642,6 +648,9 @@ func sandboxed(units string) ([]sandboxedService, error) {
 			}
 			program := ""
 			for _, set := range settings {
+				if set.section == "[Unit]" && strings.HasPrefix(set.key, "Condition") && (set.key != "ConditionPathExists" || !filepath.IsAbs(set.value)) {
+					return nil, fmt.Errorf("%s gives %s=%s, and a rehearsal reads only a ConditionPathExists= of one path", name, set.key, set.value)
+				}
 				if set.section == "[Service]" && strings.HasPrefix(set.key, "X-") {
 					return nil, fmt.Errorf("%s gives %s in [Service], which systemd-run refuses: it belongs in [Unit]", name, set.key)
 				}
@@ -654,7 +663,10 @@ func sandboxed(units string) ([]sandboxedService, error) {
 				}
 			}
 			if program != "" {
-				services = append(services, sandboxedService{name, program, sandboxProperties(settings)})
+				services = append(services, sandboxedService{
+					name: name, program: program, needs: ends(settings, "[Unit]", "ConditionPathExists"),
+					properties: sandboxProperties(settings),
+				})
 			}
 		}
 	}

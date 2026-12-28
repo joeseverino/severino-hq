@@ -13,6 +13,7 @@ from typing import ClassVar
 lazy from hq.platform.application.labels import short_digests
 
 from ..names import organization_name
+from ..works_with import WorksWith
 from .contract import ObservationRecord, ObservationSpec, Stamp
 from .join_keys import Address, Hostname
 
@@ -273,3 +274,15 @@ OBSERVATIONS = (
         every=_DAY,
     ),
 )
+
+WORKS_WITH = {
+    "public_registries": WorksWith(
+        name="Public registries",
+        reads={
+            "domains": ("registry.domain",),
+            "addresses": ("registry.address", "dns.reverse"),
+            "images": ("registry.image", "registry.digest", "registry.upstream"),
+            "vulnerabilities": ("registry.vulnerabilities",),
+        },
+    ),
+}

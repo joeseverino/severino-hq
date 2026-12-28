@@ -355,7 +355,7 @@ def switched_off(operation: OperationRequest) -> bool:
 
 # How work its record's switch-off called off ends, waiting or claimed; its
 # row names the record, and a run reads as cancelled for it.
-_SWITCHED_OFF = "Switched off"
+_SWITCHED_OFF = "Disabled"
 CALLED_OFF = {
     "ok": False,
     "message": _SWITCHED_OFF,

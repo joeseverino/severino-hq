@@ -329,7 +329,7 @@ func (d *Deployer) prerequisites(ctx context.Context, first bool) (has, missing 
 		if slices.ContainsFunc(docker.SecurityOptions, func(option string) bool {
 			return strings.HasPrefix(option, "name=rootless") || strings.HasPrefix(option, "name=userns")
 		}) {
-			missing = append(missing, "its Docker gives containers other accounts than the host's, so HQ could not read its own files: turn off rootless mode, or userns-remap in /etc/docker/daemon.json")
+			missing = append(missing, "its Docker gives containers other accounts than the host's, so HQ could not read its own files: disable rootless mode, or userns-remap in /etc/docker/daemon.json")
 		}
 	}
 
@@ -386,7 +386,7 @@ func (d *Deployer) tailnet(ctx context.Context) (address string, missing []strin
 	name := strings.TrimSuffix(status.Self.DNSName, ".")
 	address = "https://" + name
 	if !slices.Contains(status.CertDomains, name) {
-		missing = append(missing, "its tailnet gives it no HTTPS certificate: turn on MagicDNS and HTTPS Certificates at https://login.tailscale.com/admin/dns"+own)
+		missing = append(missing, "its tailnet gives it no HTTPS certificate: enable MagicDNS and HTTPS Certificates at https://login.tailscale.com/admin/dns"+own)
 	}
 	var serves struct {
 		TCP map[string]struct{ TCPForward string }

@@ -47,7 +47,7 @@ func (r *Registry) cloudflareWorkersDevClose(ctx context.Context, spec runtime.C
 		return Result{}, err
 	}
 	status = runtime.CloudflareWorkersDevStatus{Enabled: set.Enabled, PreviewsEnabled: set.PreviewsEnabled}
-	return result(true, status, "Reconciled", "Its workers.dev address and Preview URLs were turned off.", "Worker taken off workers.dev."), nil
+	return result(true, status, "Reconciled", "Its workers.dev address and Preview URLs were disabled.", "Worker taken off workers.dev."), nil
 }
 
 // accessAnswerOnly are the fields Get an Access application answers that

@@ -158,6 +158,8 @@ select:not(:has(option[value="other"]:checked)) + .select-other { display: none;
   opacity: 0; cursor: pointer;
 }
 .dropzone :is(a[href], label:has(> input[type=checkbox])) { position: relative; z-index: 1; }
+/* The zone's input lies under all of it, so the box is a target of its own, not by its words. */
+.dropzone label { --tick-box: var(--target-min); }
 .dropzone > .dropzone-title { margin: 0; color: var(--ink); }
 .dropzone-hint { font-size: var(--text-xs); color: var(--muted); }
 .dropzone-files {

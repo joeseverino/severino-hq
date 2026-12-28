@@ -122,6 +122,6 @@ RULES: tuple[FindingRule, ...] = (
         "No visitor counts",
         (Level(Tone.ATTENTION, "a name visitors reach has no visitor counts"),),
         _reached_but_unmeasured,
-        remedy=Yours(Do("Turn on analytics for the name.", label="Turn on analytics")),
+        remedy=Yours(Do("Enable analytics for the name.", label="Enable analytics")),
     ),
 )

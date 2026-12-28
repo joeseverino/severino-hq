@@ -42,7 +42,7 @@ So a restore, onto a new machine too, needs no secret entered again. An
 identity that opens an archive therefore opens every secret HQ holds, and signs
 as HQ: keep it as you keep those secrets.
 
-### Turning it on
+### Enabling it
 
 ```sh
 sudo hq-host backup --key

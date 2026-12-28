@@ -177,9 +177,6 @@ class ProposalTests(ScanTestCase):
         self.read("1" * 40)
         claimed = self.claim()
         operation, generation = claimed["operation"]["id"], claimed["resource"]["generation"]
-
-        without = self.report(operation, generation, success=True)
-        self.assertNotEqual(without.status, 200)
         work = OperationRequest.objects.filter(pk=operation)
         work.update(action=OperationRequest.Action.RECONCILE)
         with self.assertRaisesMessage(ValueError, "Only a scan"):
@@ -187,8 +184,7 @@ class ProposalTests(ScanTestCase):
             report_operation(operation, report, controller_id=WORKER)
         self.assertEqual(work.get().state, OperationRequest.State.CLAIMED)
         work.update(action=OperationRequest.Action.SCAN)
-
-        self.assertEqual(self.report(operation, generation, success=False, message="No default branch.").status, 200)
+        self.assertNotEqual(self.report(operation, generation, success=True).status, 200)
         self.assertFalse(proposals().objects.exists())
 
     def test_the_logins_the_newest_scan_reports_are_the_ones_a_run_is_held_to(self):

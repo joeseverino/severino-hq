@@ -342,7 +342,7 @@ STANDARD: tuple[Check, ...] = (
         "Tailnet lock is on",
         _tailnet_lock,
         "a device added to your tailnet without your key",
-        Do("Turn on tailnet lock, with signing keys on devices you hold.", label="Turn on tailnet lock"),
+        Do("Enable tailnet lock, with signing keys on devices you hold.", label="Enable tailnet lock"),
         unmet="Tailnet lock is off",
         tools=TAILNET_TOOLS,
         boundary="Device identity",

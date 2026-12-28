@@ -313,7 +313,7 @@ def _registration_lapsing(estate: FindingEstate) -> tuple[Finding, ...]:
                 ),
                 steps=(
                     Do(
-                        ended(f"Renew {domain} or turn on auto-renew at {registrar or 'its registrar'}"),
+                        ended(f"Renew {domain} or enable auto-renew at {registrar or 'its registrar'}"),
                         label="Renew domain",
                     ),
                 ),
@@ -406,7 +406,7 @@ RULES: tuple[FindingRule, ...] = (
         "Domain registration expiring",
         (_SOON, _WITHIN),
         _registration_lapsing,
-        remedy=Yours(Do("Renew the domain or turn on auto-renew at its registrar.", label="Renew domain")),
+        remedy=Yours(Do("Renew the domain or enable auto-renew at its registrar.", label="Renew domain")),
         clears=f"auto-renew is on, or the domain runs more than {WINDOW_DAYS} out",
         card=REGISTRATION_CARD,
         unserved_names=True,

@@ -20,6 +20,7 @@ from ..observations import host as readings
 from ..observations.github import DEPENDENCY_RUN_KIND
 from ..observations.host import SystemdName, UnitName
 from ..provider_spec import SAVED_ONLY, ProviderModel, ProviderSpec, ReadoutRow, applies, key_from
+from ..works_with import WorksWith
 from .pocket_id import API_KIND
 
 
@@ -159,3 +160,18 @@ INBOUND = {
     )
 }
 SHARED = readings.SHARED
+
+WORKS_WITH = {
+    "host": WorksWith(
+        name="HQ's own machine",
+        reads={
+            "firewall": ("host.firewall",),
+            "disk": ("host.filesystem",),
+            "restarts due": ("host.reboot",),
+            "HQ's units": ("host.unit", "host.render_status", "host.rehearsal", "host.tailnet_lock"),
+        },
+        changes={
+            "HQ's units": ("host.unit",),
+        },
+    ),
+}

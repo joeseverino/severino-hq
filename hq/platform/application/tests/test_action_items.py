@@ -233,7 +233,7 @@ class GroupTests(SimpleTestCase):
                 part_label=name,
                 crossed=rule.levels[0],
                 claim=rule.title,
-                steps=(Do("Turn on analytics.", label="Turn on analytics"),),
+                steps=(Do("Enable analytics.", label="Enable analytics"),),
             )
             for name in ("example.org", "2 services")
         )

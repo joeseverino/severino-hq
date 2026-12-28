@@ -75,7 +75,7 @@ def startable(manifest: AdoptedProcedure) -> None:
     if untaken := automation_standing(claimant(manifest.privilege)).cannot("run"):
         raise PolicyError(untaken)
     if not record.enabled:
-        raise PolicyError("This playbook is switched off in HQ.")
+        raise PolicyError("This playbook is disabled in HQ.")
 
 
 def adopted_record(manifest: AdoptedProcedure) -> ManagedResource:

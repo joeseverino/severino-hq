@@ -34,6 +34,7 @@ from ..provider_spec import (
     applies,
     named_page,
 )
+from ..works_with import WorksWith
 
 DNS_RECORD_KIND = "cloudflare.dns_record"
 ZONE_KIND = "cloudflare.zone"
@@ -892,5 +893,34 @@ INBOUND = {
         secret_binding="CLOUDFLARE_WEBHOOK_SECRET",  # noqa: S106 - the Worker secret's name, never its value
         # Cloudflare states no cap; a notification is a few kilobytes.
         max_body_bytes=1024 * 1024,
+    ),
+}
+
+WORKS_WITH = {
+    "cloudflare_api": WorksWith(
+        reads={
+            "domains": ("cloudflare.zone", "cloudflare.edge_certificate", "cloudflare.redirect"),
+            "DNS": ("cloudflare.dns_record",),
+            "visits": ("analytics.read",),
+            "tunnels": ("cloudflare.tunnel",),
+            "Workers": ("cloudflare.worker", "cloudflare.d1_database"),
+            "and more": (
+                "cloudflare.access_app",
+                "cloudflare.access_service_token",
+                "cloudflare.alert",
+                "cloudflare.api_token",
+                "cloudflare.contact_submission",
+            ),
+        },
+        changes={
+            "DNS": ("cloudflare.dns_record", "tls.certificate"),
+            "TLS": ("cloudflare.zone_tls",),
+            "and more": ("cloudflare.access_names", "cloudflare.contact_inbox", "cloudflare.workers_dev"),
+        },
+    ),
+    "cloudflare_events": WorksWith(
+        reads={
+            "other providers' events": ("inbound_events.hear",),
+        },
     ),
 }
