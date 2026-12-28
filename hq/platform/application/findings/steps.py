@@ -127,7 +127,7 @@ class Runs:
     reads off the finding and the node it is about, that node where none is
     given: its rule's ``Press``, read off the finding. ``otherwise`` is what is
     done where that press would not run now (``capabilities.refusal``, or a target
-    "" names none), and the only reason beside it."""
+    "" names none)."""
 
     capability: str
     _: KW_ONLY
@@ -167,33 +167,25 @@ class Plays:
 
 @display
 class Outside:
-    """A finding settled outside HQ: what to do, why HQ cannot, and ``page``,
-    where it is done, read off the finding and its subject and drawn as the
-    finding's primary link."""
+    """A finding settled outside HQ: what to do, and ``page``, where it is
+    done, read off the finding and its subject and drawn as the finding's
+    primary link."""
 
     step: Do
-    why: RequiredText
-    page: Callable[[Finding, TopologyRecord | None], ActionLink]
+    page: Callable[[Finding, TopologyRecord | None], ActionLink | None]
 
     def __post_init__(self) -> None:
-        holds_something(self)
+        pickled_by_name(self.page)
 
 
 @display
 class Yours:
-    """A finding its operator settles by judgment HQ cannot make for them:
-    what to decide, and why it is theirs."""
+    """A finding its operator settles by a judgment HQ cannot make for them."""
 
     step: Do
-    why: RequiredText
-    _: KW_ONLY
-
-    def __post_init__(self) -> None:
-        holds_something(self)
 
 
-# How a finding is settled, the one place its reason is said: a remedy HQ
-# runs has nowhere to put a sentence that HQ cannot.
+# How a finding is settled.
 type Remedy = Runs | Plays | Outside | Yours
 
 
@@ -228,7 +220,7 @@ type WrittenSteps = Annotated[
     ),
 ]
 type WrittenReason = Annotated[
-    str, Describe("Why HQ can neither run a fix nor name an exact command for it; empty when it can do either.")
+    str, Describe("Why HQ would refuse every press it offers for it now; empty when it would take one or offers none.")
 ]
 
 

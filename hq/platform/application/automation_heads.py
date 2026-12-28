@@ -2,10 +2,10 @@
 of its repository's default branch, declared as a sequence (``HEAD``): the
 preview HQ asks for itself on the machines the playbook names, with the head as
 its revision; your approval, once that preview shows a change; the run that applies it
-(``automation_runs.apply_preview``); and, once that succeeds, the release of
-the apps its commit changes (``app_release_runs.after_setup``). As Argo CD diffs
-each commit and waits for a sync, a merge reaches its machines only through a press. Each step is
-read from the runs filed under the playbook's record: docs/Architecture.md,
+(``automation_runs.apply_preview``); and, once that succeeds, the adoption of what the head
+changes of HQ's own playbooks and the release of the apps its commit changes
+(``app_release_runs.after_setup``). As Argo CD diffs each commit and waits for a sync, a merge
+reaches its machines, and HQ's playbooks, only through a press. Each step is read from the runs filed under the playbook's record: docs/Architecture.md,
 "Applying each head".
 """
 
@@ -18,47 +18,59 @@ from typing import Any
 
 from django.db.models import Q
 
-from hq.domains.control_plane.models import ManagedResource, OperationRequest, WorkflowInstance
+from hq.domains.control_plane.models import (
+    ApprovalRequest,
+    ApprovalState,
+    ManagedResource,
+    OperationRequest,
+    WorkflowInstance,
+)
 from hq.domains.control_plane.observations.host import PROVIDER as HOST
+from hq.domains.control_plane.playbook_models import AdoptedCatalog
 from hq.domains.control_plane.provider_adapters.automation import OPERATION_KIND
 lazy from hq.domains.control_plane.observations.github import HISTORY_KEPT
 lazy from hq.domains.control_plane.provider_adapters.declarations import MACHINE_KIND
 lazy from hq.platform.core.attribution import hqs_own
 
+from . import automation_adoption
 from .app_release_runs import after_setup, carries, named_on, release_of, released_since, sets_up_apps
-from .asks import DONE, FAILED, IDLE, RUNNING, Standing
+from .asks import DONE, FAILED, IDLE, RUNNING, Standing, decided
 from .automation_manifest import REVISION_INPUT as REVISION, selects
 from .automation_runs import APPLY as APPLY_PRESS
-from .automation_sources import commits_between, source_head, subject_of, waiting_changes
+from .automation_sources import commits_between, entry_url, source_head, subject_of
 from .findings.steps import Do, Yours
-from .host_recap import Changes, InSync, NotTold
+from .host_recap import Changes, InSync, NotTold, only_moves
 from .instance_rows import did_again
-from .labels import say
+from .labels import dotted, say
 from .projection import projected, read_once
 from .quoted import Quoted
-from .security import internal_principal
+from .security import INTERNAL_INTERFACE, internal_principal
 from .sequence_steps import PERSON, Flow
 from .sequences import Example, Finds, Read, SequenceSpec, StepSpec, Then
 from .titled import Titled
-lazy from . import automation_adoption
 lazy from .action_links import Press
 lazy from .app_releases import APPLIES
-lazy from .app_update_approval import carried_said, release_said
-lazy from .automation_adoption import operation_registry, scanned_files
+lazy from .app_update_approval import applies_said
+lazy from .automation_adoption import Adoption, adopting, operation_registry, scanned_files
 lazy from .automation_procedures import AdoptedProcedure
 lazy from .automation_runs import (
     CHECK,
     NEVER_STARTED,
+    applying,
     manifest_of,
     queue_own,
+    rejecting,
     resource_key,
     run_title,
 )
 lazy from .automation_verdict import OUTDATED, outdated, told
+lazy from .doors import NOBODY, Attribution
 lazy from .github_estate import repositories
+lazy from .history import asking, who_did_each
 lazy from .instance_rows import Carried, Weighed, handed, refusal, replacing
 lazy from .instances import flow_of
 lazy from .problems import grouped
+lazy from .resource_operations import answering
 lazy from .work_runs import run_url, standings
 
 # HQ's own ask for the previews of a new head.
@@ -113,9 +125,25 @@ class HeadWay:
         named it once applied, else as it stands now (``release_of``)."""
 
         if (apply := self.asked[1]) is not None:
-            return handed(apply)
+            return hands if "operation" in (hands := handed(apply)) else {}
         manifest = None if isinstance(self.told, InSync) else self.manifest
-        return release_of(manifest, self.head) if manifest is not None and self.head else {}
+        return release_of(manifest, self.head, self.adoption) if manifest is not None and self.head else {}
+
+    @cached_property
+    def adoption(self) -> Adoption | None:
+        """What its head changes of HQ's own playbooks that waits to be adopted."""
+
+        return adopting(self.head) if self.head else None
+
+    @property
+    def adopts_alone(self) -> Adoption | None:
+        """What waits to be adopted by a decision of its own: nothing is left to apply that would adopt it."""
+
+        apply = self.asked[1]
+        applied = (
+            apply.state == OperationRequest.State.SUCCEEDED if apply is not None else isinstance(self.told, InSync)
+        )
+        return self.adoption if applied else None
 
     @cached_property
     def commits(self) -> Mapping[str, Any]:
@@ -129,10 +157,19 @@ class HeadWay:
 
     @cached_property
     def outdated(self) -> bool:
-        """Whether its preview is no longer its playbook's (``outdated``)."""
+        """Whether its preview is no longer its playbook's (``outdated``): one
+        whose apply began stays its preview, though adopting the head moves its playbook, as one turned down does."""
 
         preview = self.asked[0]
-        return preview is not None and outdated(preview.input or {})
+        if preview is None or self.rejected is not None:
+            return False
+        return outdated(preview.input or {}) and not _began(preview)
+
+    @cached_property
+    def rejected(self) -> Rejection | None:
+        """Who turned its head down, None while nobody did, or once a run acted at it since."""
+
+        return rejection(self.asked[0]) if self.asked[0] is not None and self.asked[1] is None else None
 
     @cached_property
     def told(self) -> InSync | Changes | NotTold | None:
@@ -145,8 +182,12 @@ class HeadWay:
 
     @property
     def press(self) -> Press | None:
-        """The press that applies its head: of its newest preview."""
+        """The press that applies its head: of its newest preview; or the one
+        that adopts what it changes, where that alone is left."""
 
+        if (alone := self.adopts_alone) is not None:
+            scan = {"proposal": str(alone.proposal.pk)}
+            return Press(automation_adoption.ADOPT, scan, sends=scan)
         if (preview := self.asked[0]) is None:
             return None
         named = {"operation_id": str(preview.pk)}
@@ -187,6 +228,8 @@ def _approve(way: HeadWay) -> Read | None:
         return Read(Standing(DONE, word="Nothing to approve", ended=preview.completed_at))
     if apply is not None:
         return Read.approved(apply)
+    if (found := way.rejected) is not None:
+        return found.read
     # Its preview's page shows what would change, or all it left, beside the press that applies it.
     return Read(Standing(IDLE, way.told.said, url=run_url(str(preview.pk))), yours=True)
 
@@ -213,22 +256,49 @@ def _release(way: HeadWay) -> Read | None:
     return Read(stands)
 
 
-def _carries(way: HeadWay) -> Carried | None:
-    """What its reader weighs before they approve it: the commits its apply
-    brings and the release it goes on to, kept as approved once applied."""
+def _adopt(way: HeadWay) -> Read | None:
+    """How what its head changes of HQ's playbooks stands: adopted, by whom
+    ever; with its apply; or a decision of its own. None where it changes none."""
 
-    if way.asked[1] is not None:
+    if not way.head:
         return None
-    said = (*carried_said(way.commits), *release_said(way.release))
+    if way.adoption is None:
+        adopted = AdoptedCatalog.objects.filter(proposal__revision=way.head).values_list("created_at", flat=True)
+        at = read_once(f"automation_heads.adopted:{way.head}", adopted.last)
+        return Read(Standing(DONE, word="Adopted", ended=at)) if at is not None else None
+    if (alone := way.adopts_alone) is None:
+        return Read(Standing(IDLE, word="" if way.rejected else "Once it is applied"), by=HOST)
+    return Read(Standing(IDLE, url=entry_url(alone.proposal)), yours=True)
+
+
+def _carries(way: HeadWay) -> Carried | None:
+    """What its reader weighs before they approve it (``applies_said``), kept
+    as approved once applied but for what is then left to adopt."""
+
+    if (applied := way.asked[1] is not None) and way.adopts_alone is None:
+        return None
+    adopts = way.adoption.bound if way.adoption is not None else {}
+    said = applies_said({} if applied else way.commits, {} if applied else way.release, adopts)
     return Carried(weighed=tuple(Weighed.of(label, answer) for label, answer in said))
 
 
 def _about(way: HeadWay) -> str:
-    """The commit it brings (``brings``), else its playbook."""
+    """What its press applies: what alone it changes, else its playbook, then the commit it brings (``brings``)."""
 
-    preview, manifest = way.asked[0], way.manifest
-    named = brings(manifest, preview.input or {}, before=preview.created_at) if preview is not None else ""
-    return named or Quoted(subject_of(way.head)) or way.playbook
+    preview = way.asked[0]
+    if way.told is not None and preview is not None and (only := only_moves(preview)):
+        return _applies(only, subject_of(way.head), len(way.commits.get(APPLIES, {})) - 1)
+    named = brings(way.manifest, preview.input or {}, before=preview.created_at) if preview is not None else ""
+    return named or _applies(way.playbook, subject_of(way.head))
+
+
+def _applies(playbook: str, subject: str, rest: int = 0) -> str:
+    """``playbook``, then the commit it applies by its ``subject`` ("" for one HQ has not read) and ``rest`` more."""
+
+    if not subject:
+        return playbook
+    applied = say(t"{Quoted(playbook)}: {Quoted(subject)}")
+    return say(t"{applied} and {rest} more") if rest > 0 else applied
 
 
 def _playbook(record: ManagedResource) -> str:
@@ -236,16 +306,17 @@ def _playbook(record: ManagedResource) -> str:
 
 
 def brings(manifest: AdoptedProcedure | None, bound: Mapping[str, Any], *, before: datetime) -> str:
-    """What a run of ``manifest`` ``bound`` as its input is brings at a head:
-    that commit by its subject, and how many more came with it by what had
-    succeeded ``before``; "" for a playbook that previews none, or a commit HQ has not read."""
+    """What a run of ``manifest`` ``bound`` as its input applies at a head:
+    its playbook, so two of one commit read apart, then that commit by its
+    subject, and how many more came with it by what had succeeded
+    ``before``; "" for a playbook that previews none."""
 
     revision = str((bound.get("parameters") or {}).get(REVISION, ""))
-    if manifest is None or not manifest.previews_head or not (subject := subject_of(revision)):
+    if manifest is None or not manifest.previews_head:
         return ""
     commits = commits_applied(manifest, revision, bound.get("hosts") or (), before=before)
     rest = len(commits.get(APPLIES, {})) - 1
-    return say(t"{Quoted(subject)} and {rest} more") if rest > 0 else Quoted(subject)
+    return _applies(run_title(manifest.id, automation_adoption.playbook_titles()), subject_of(revision), rest)
 
 
 def _called(row: WorkflowInstance) -> str:
@@ -264,13 +335,16 @@ def head_flow(manifest: AdoptedProcedure, bound: Mapping[str, Any]) -> Flow | No
     playbook's at the revision it runs, so each run of a playbook that
     previews each head stands on that head's way however it was asked, held
     or queued, and a newer one replaces a failed one; none for any other
-    playbook. It hands on the release ``bound`` names (``release_of``)."""
+    playbook. It hands on the release ``bound`` names (``release_of``), and
+    the scan its approval adopts, by its id and its digest."""
 
     revision = (bound.get("parameters") or {}).get(REVISION)
     if not manifest.previews_head or not revision:
         return None
     release = bound.get("release") or {}
     hands = release and {**release, "commits": named_on(release["hosts"], str(revision))}
+    if adopts := bound.get("adopts"):
+        hands = {**hands, "proposal": adopts["proposal"], "digest": adopts["digest"]}
     return HEAD.flow(_at(resource_key(manifest.id), str(revision)), hands=hands)
 
 
@@ -303,32 +377,110 @@ def _previews() -> dict[str, tuple[OperationRequest, OperationRequest | None, Op
     # In that order the last of each playbook's is its newest.
     newest = dict(at_heads.order_by("instance__opened_at", "created_at").values_list("resource", "pk"))
     runs = OperationRequest.objects.select_related("resource", "approval", "instance")
-    found = {each.instance_id: each for each in runs.filter(pk__in=newest.values())}
-    acted = runs.filter(instance__in=found).exclude(input__has_key=CHECK).order_by("created_at")
+    found = {each.instance.key: each for each in runs.filter(pk__in=newest.values()) if each.instance}
+    at_them = runs.filter(instance__workflow=HEAD.name)
+    acted = at_them.filter(instance__key__in=found).exclude(input__has_key=CHECK).order_by("created_at")
     own = acted.filter(resource__in=[each.resource_id for each in found.values()])
     applies = {
-        each.instance_id: each
+        each.instance.key: each
         for each in own.exclude(NEVER_STARTED)
-        if each.created_at > found[each.instance_id].created_at
+        if each.instance and each.created_at > found[each.instance.key].created_at
     }
     # What follows an apply in its instance is the release: of another playbook, whether or not it started.
-    after = acted.filter(instance__in=applies, action=OperationRequest.Action.RUN) if applies else ()
+    after = acted.filter(instance__key__in=applies, action=OperationRequest.Action.RUN) if applies else ()
     releases = {
-        each.instance_id: each
+        each.instance.key: each
         for each in after
-        if each.resource_id != found[each.instance_id].resource_id
-        and each.created_at > applies[each.instance_id].created_at
+        if each.instance
+        and each.resource_id != found[each.instance.key].resource_id
+        and each.created_at > applies[each.instance.key].created_at
     }
     return {each.resource.key: (each, applies.get(at), releases.get(at)) for at, each in found.items() if each.resource}
+
+
+def _began(preview: OperationRequest) -> bool:
+    """Whether a run that acts at the head of ``preview`` began after it and did not fail."""
+
+    states = (OperationRequest.State.CLAIMED, OperationRequest.State.SUCCEEDED)
+    at = {"instance__workflow": HEAD.name, "instance__key": preview.instance.key} if preview.instance else {}
+    since = OperationRequest.objects.filter(**at, resource=preview.resource_id, created_at__gt=preview.created_at)
+    return since.filter(state__in=states).exclude(input__has_key=CHECK).exists()
+
+
+def _way_of(preview: OperationRequest) -> Asked | None:
+    """What was last asked on the way ``preview`` ran on, None where it ran at no head."""
+
+    flow, record = flow_of(preview), preview.resource
+    return _previews()[record.key] if flow is not None and flow.sequence == HEAD.name and record is not None else None
 
 
 def replaced(preview: OperationRequest) -> bool:
     """Whether ``preview`` ran at a head and is not the one its playbook's way stands on."""
 
-    flow, record = flow_of(preview), preview.resource
-    if flow is None or flow.sequence != HEAD.name or record is None:
-        return False
-    return _previews()[record.key][0] != preview
+    return (way := _way_of(preview)) is not None and way[0] != preview
+
+
+def acted(preview: OperationRequest) -> OperationRequest | None:
+    """The run that did what ``preview`` showed, however asked, None while none did."""
+
+    if (way := _way_of(preview)) is not None:
+        return way[1]
+    once = applying(preview)
+    run = answering([(None, OperationRequest.Action.RUN, once)]).get(once)
+    # One that ended before a worker took it did nothing (``NEVER_STARTED``).
+    return None if run is None or (run.completed_at and run.claimed_at is None) else run
+
+
+@dataclass(frozen=True)
+class Rejection:
+    """How a preview was turned down: the request to apply it that a person or an agent rejected."""
+
+    request: ApprovalRequest
+
+    @property
+    def told(self) -> bool:
+        return self.request.requested_interface == INTERNAL_INTERFACE
+
+    @cached_property
+    def by(self) -> Attribution:
+        (who,) = who_did_each(asking(ApprovalRequest, (self.request,), changed="state"))
+        return who.get(str(self.request.pk), NOBODY)
+
+    @property
+    def note(self) -> str:
+        """Why, as everyone is told it: the note on an agent's own request is that agent's alone to read."""
+
+        return Quoted(self.request.decision_note if self.told else "")
+
+    @property
+    def why(self) -> str:
+        """Who and why, on one line."""
+
+        return str(dotted(Quoted(self.by.named), self.note))
+
+    @property
+    def read(self) -> Read:
+        # Its request is told only to who may read it, so its preview's page stands for it.
+        shown = run_url(str(self.request.payload["operation_id"]))
+        stood = replace(decided(self.request), by=self.by.one_who_asked, note=self.note, url=shown)
+        return Read(stood, approval=str(self.request.pk))
+
+
+def rejection(preview: OperationRequest) -> Rejection | None:
+    """How what ``preview`` would apply was turned down, None where nobody
+    did: by a request to apply it, or, for one that ran at a head, any preview
+    of that head, which stays turned down until a newer one is previewed."""
+
+    if preview.resource is None:
+        return None
+    of = Q(payload__operation_id=str(preview.pk))
+    if (flow := flow_of(preview)) is not None and flow.sequence == HEAD.name:
+        of |= Q(instance__workflow=flow.sequence, instance__key=flow.key)
+    asked = ApprovalRequest.objects.filter(of, resource_key=preview.resource.key, capability=APPLY_PRESS)
+    rejected = asked.filter(state=ApprovalState.REJECTED)
+    found = read_once(f"automation_heads.rejection:{preview.pk}", lambda: tuple(map(Rejection, rejected)))
+    # HQ's own ask says why to everyone.
+    return min(found, key=lambda each: not each.told, default=None)
 
 
 def commits_applied(
@@ -424,13 +576,14 @@ def _changes(manifest: AdoptedProcedure, before: Mapping[str, str], after: Mappi
 def _due(manifest: AdoptedProcedure, head: str) -> bool:
     """Whether ``head`` changes a path of ``manifest`` since the head it was
     last previewed at, as the scans of the two read them, or the playbook
-    was adopted anew since its preview of ``head``: one preview for each
-    head and each revision of its playbook. A head not yet scanned waits
-    for its scan; one with no preview or scan before it is due."""
+    was adopted anew since its preview of ``head``, which nothing applied:
+    one preview for each head and each revision of its playbook. A head not
+    yet scanned waits for its scan; one with no preview or scan before it is due."""
 
-    since, revision = _previewed(resource_key(manifest.id))
+    since, revision = _previewed(key := resource_key(manifest.id))
     if since == head:
-        return revision != manifest.revision
+        preview = _previews()[key][0]
+        return revision != manifest.revision and not _began(preview) and rejection(preview) is None
     after = scanned_files(head)
     if after is None:
         return False
@@ -444,15 +597,14 @@ def preview_heads() -> None:
     that changes one of its paths and each revision of the playbook it runs
     as. Called wherever one may have become due: a reading of the
     repositories or a scan is stored, or a playbook change is adopted or
-    rejected. None of a playbook whose change waits for a person
-    (``waiting_changes``): adopting or rejecting it would replace it."""
+    rejected. It runs the playbook as adopted, whatever the head changes of
+    it, so nothing of the head's own playbooks runs before a person adopts them."""
 
     head = source_head()
     if not head:
         return
-    waiting = waiting_changes()
     for manifest in operation_registry().values():
-        if not manifest.previews_head or manifest.id in waiting or not _due(manifest, head):
+        if not manifest.previews_head or not _due(manifest, head):
             continue
         parameters = manifest.input_type.model_validate({REVISION: head}).model_dump(mode="json")
         bound = {"operation": manifest.id, "revision": manifest.revision, "parameters": parameters}
@@ -468,13 +620,19 @@ def preview_heads() -> None:
 WAITS = Finds(
     "head-change-waits",
     "Merged changes waiting to apply",
-    remedy=Yours(
-        Do("Read on its preview's page what would change, and apply it there.", label="Open preview"),
-        "HQ applies a change to the machines only once you approve it.",
-    ),
-    clears="its apply runs, or a newer head previews with nothing to change",
+    remedy=Yours(Do("Read on its preview's page what would change, and apply it there.", label="Open preview")),
+    clears="its apply runs, it is rejected, or a newer head previews with nothing to change",
     under_way="a merge to its branch changes the machines a playbook runs on once applied",
     failed="its preview, its apply or the release after it failed",
+)
+
+ADOPTION_WAITS = Finds(
+    "head-adoption-waits",
+    "Playbook changes waiting to be adopted",
+    remedy=Yours(Do("Read what the commit changes of HQ's playbooks, and adopt it.", label="Open changes")),
+    clears="the change is adopted or rejected, or a newer head takes its place",
+    under_way="a merge changes HQ's playbooks and leaves nothing to apply on the machines",
+    failed="",
 )
 
 # HQ's sweep asks for it as it reads a new head (``preview_heads``), and a preview runs well inside this.
@@ -484,11 +642,13 @@ APPROVE = StepSpec("Approve", _approve, PERSON, takes=APPLY_PRESS, finds=WAITS)
 APPLY = StepSpec(
     "Apply", _apply, HOST, asked=APPLY_PRESS, then=Then(OperationRequest.Action.RUN, after_setup), retried=True
 )
+# The apply adopts it, and a person where nothing is left to apply.
+ADOPT = StepSpec("Adopt", _adopt, PERSON, takes=automation_adoption.ADOPT, finds=ADOPTION_WAITS)
 RELEASE = StepSpec("Release", _release, HOST, asked=APPLY, retried=True)
 
 HEAD = SequenceSpec(
     "head_apply",
-    (PREVIEW, APPROVE, APPLY, RELEASE),
+    (PREVIEW, APPROVE, APPLY, ADOPT, RELEASE),
     about=_about,
     record=OPERATION_KIND,
     subject=lambda filed: HeadWay(filed.record),
@@ -496,28 +656,31 @@ HEAD = SequenceSpec(
     stands_on=None,
     filed_as=lambda way: way.filed,
     press=lambda way: way.press,
+    rejects=lambda way: rejecting(str(way.asked[0].pk)) if way.asked[0] and way.adopts_alone is None else None,
     called=_called,
     carries=_carries,
-    # A head is applied once, by whichever command asked.
-    needs=lambda way, _capability: way.asked[1] is None,
+    # A head is applied once, by whichever command asked, and its preview never once turned down.
+    needs=lambda way, capability: way.asked[1] is None and (capability != APPLY_PRESS or way.rejected is None),
     again=did_again,
     finds=WAITS,
     examples={
         # HQ's preview of the newest head failed, and a person's preview of it passed since, with nothing to change.
         "superseded": Example("head-superseded", "automation-homelab-host_apply"),
-        # A head whose change to its playbook waits for a person: HQ previews it once that is decided.
-        "waits": Example("head-change-waits", "automation-homelab-host_apply", PREVIEW, IDLE, APPROVE),
-        # A person's passed preview of a head, its playbook adopted anew since, and HQ's preview at the playbook
+        # A head that changes the machines and HQ's own playbooks: one approval applies it and adopts them.
+        "waits": Example("head-change-waits", "automation-homelab-host_apply", APPROVE, IDLE, APPROVE, row="approve"),
+        # One that changes HQ's playbooks alone, which waits for that decision.
+        "adopts": Example("head-adoption-waits", "automation-homelab-host_apply", ADOPT, IDLE, ADOPT, row="approve"),
+        # HQ's passed preview of a head, its playbook adopted anew since, and HQ's preview at the playbook
         # as adopted now, passed with changes: yours to approve.
         "adopted": Example(
             "head-previewed-then-adopted", "automation-homelab-host_apply", APPROVE, IDLE, APPROVE, row="approve"
         ),
         # HQ's preview passed and what it stated never reached HQ, so what would change is not known: yours to decide.
         "untold": Example("head-untold", "automation-homelab-host_apply", APPROVE, IDLE, APPROVE, row="approve"),
-        # Another playbook's preview at that head, waiting at once: each is approved on a row of its own.
-        "beside": Example("head-untold", "automation-homelab-firewall_apply", APPROVE, IDLE, APPROVE, row="approve"),
         # HQ's preview passed with changes, and an agent's apply of it, with the release after it, is held.
         "asked": Example("head-asked", "automation-homelab-host_apply", APPROVE, IDLE, APPROVE, row="approve"),
+        # That preview turned down: nobody's to do.
+        "rejected": Example("head-rejected", "automation-homelab-host_apply", APPROVE, FAILED, row="yours"),
         # HQ's preview passed with changes and ended, and the apply a person asked for from it runs.
         "applying": Example("head-applying", "automation-homelab-host_apply", APPLY, RUNNING, row="waiting"),
         # That apply done, and the release its approval named under way.

@@ -138,9 +138,11 @@ def _refused_at_each_door(case: TestCase, example: CommandExample, check: str, b
             drawn = refusal(example.command, target)
             case.assertEqual(drawn and drawn.said, said, "as its press is drawn")
         if asker is not None and held is not None:
-            case.assertEqual(_why(case, _asked(example, asker, target), code), said, "before it is held")
+            # What broke it may be a request of its own: a preview turned down is one.
             asked = ApprovalRequest.objects.filter(capability=example.command)
-            case.assertEqual(asked.count(), 1, "a call that could not run was held")
+            before = asked.count()
+            case.assertEqual(_why(case, _asked(example, asker, target), code), said, "before it is held")
+            case.assertEqual(asked.count(), before, "a call that could not run was held")
             offered = {action.label: action.refusal for action in offers(decider, (held,))[held.pk].actions}
             if stands(held) is ApprovalState.PENDING:
                 case.assertIn(said, offered.values(), "as Approve is drawn")

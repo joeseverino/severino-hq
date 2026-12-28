@@ -156,6 +156,12 @@ def for_a_request(*, ahead: bool = False) -> Iterator[None]:
 _BEHIND: ContextVar[bool] = ContextVar("hq_behind_requests", default=False)
 
 
+def behind() -> bool:
+    """Whether the request in progress is a visit of HQ's own (``behind_requests``), which its log line says."""
+
+    return _BEHIND.get()
+
+
 @contextmanager
 def behind_requests() -> Iterator[None]:
     """Visit a page behind every reader's request: before each statement the

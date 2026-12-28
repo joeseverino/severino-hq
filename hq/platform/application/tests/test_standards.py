@@ -134,7 +134,7 @@ class RaisesTests(SimpleTestCase):
                 checks=held,
                 subjects=lambda _estate: measured,
                 raises=raises,
-                remedy=Yours(Do("Meet the check.", label="Meet the check"), "HQ does not change it."),
+                remedy=Yours(Do("Meet the check.", label="Meet the check")),
             ).rule()
             self.assertTrue(rule.gathered, "its rule reads beyond the projection")
             return {

@@ -44,12 +44,10 @@ class Measured:
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Help:
     """What a standard's finding offers for one check beyond its fix in words:
-    the commands HQ runs, the steps that stand in for its fix, and why HQ
-    cannot settle it where that is the check's own rather than its standard's."""
+    the commands HQ runs, and the steps that stand in for its fix."""
 
     fixes: tuple[Advice, ...] = ()
     offers: tuple[ActionLink, ...] = ()
-    why: str = ""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -111,7 +109,6 @@ class Standard:
                         about=about,
                         said=said,
                         primary=primary,
-                        remedy=self.remedy,
                     )
                 )
         return tuple(found)
@@ -133,7 +130,6 @@ def worded(
     about: Measured | None = None,
     said: list[Help] | None = None,
     primary: ActionLink | None = None,
-    remedy: Yours | None = None,
 ) -> Finding:
     """What is wrong as the claim, led by the subject's name for a finding
     about one; what reaches it as its gist; where it fails and what was read
@@ -173,9 +169,6 @@ def worded(
             ),
         ),
         offers=tuple(dict.fromkeys(offer for help in helped for offer in help.offers)),
-        remedy=replace(remedy, why=own)
-        if remedy and (own := next((help.why for help in helped if help.why), ""))
-        else None,
         read_capabilities=tuple(
             dict.fromkeys(name for _item, result in failing for name in result.reading.read_capabilities)
         ),

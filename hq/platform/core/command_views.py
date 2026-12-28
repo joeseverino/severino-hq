@@ -2,12 +2,14 @@
 
 import json
 import secrets
+from collections.abc import Mapping
 from dataclasses import replace
 from functools import cached_property
 from typing import TYPE_CHECKING, Any, override
 
 from django import forms
 from django.contrib import messages
+from django.db.models import Model
 from django.http import Http404
 from django.shortcuts import redirect
 from django.template.response import TemplateResponse
@@ -297,9 +299,10 @@ class CommandView(CapabilityCommandMixin, FormView):
         submit = PageAction.of(press, primary=True)
         # A workflow's press none of its steps offers starts where its steps are listed.
         waits = press.answered or withheld(self.spec.name, press.target or press.given, self.principal)
-        start = starting_page(self.spec) or (page_named("action_items") if waits else None)
+        about_one = self._named_record(form, given)
+        start = None if about_one else starting_page(self.spec) or (page_named("action_items") if waits else None)
         # What the page was opened for and where a switch stands, facts the form names.
-        form.stands = (*filter(None, (chosen, state and Fact(self.spec.title, state))), *self._beside())
+        form.stands = (*filter(None, (chosen, about_one, state and Fact(self.spec.title, state))), *self._beside())
         form.opened_for_one = chosen is not None
         about = self.spec.about(web_principal(self.request.user)) if self.spec.about is not None else None
         sections = (
@@ -333,6 +336,19 @@ class CommandView(CapabilityCommandMixin, FormView):
             "form": form,
             "submit": submit,
         }
+
+    def _named_record(self, form, given: Mapping[str, Any]) -> Fact | None:
+        """The record a press named by its command's own fields, by its title
+        in place of the fields that name it, which the form still sends."""
+
+        at = self.spec.addressed
+        if at is None or not at.by or not all(map(given.get, at.by)):
+            return None
+        if not isinstance(record := at.record(given, self.principal), Model):
+            return None
+        for name in at.by:
+            form.fields[name].widget = forms.HiddenInput()
+        return Fact("Acts on", Quoted(str(record)))
 
     def _starts(self, start: tuple[str, str] | None) -> Notice | None:
         """Where a command that needs what only one page hands out (a held

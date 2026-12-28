@@ -4,6 +4,7 @@ from hq.platform.application.adoption import ADOPT
 from hq.platform.application.app_update_approval import APPLY, APPROVE
 from hq.platform.application.app_update_open import FIX, OPEN
 from hq.platform.application.approvals import APPROVE as APPROVE_HELD, REJECT as REJECT_HELD
+from hq.platform.application.firewall_change import ADD as ADD_PATH, REMOVE as REMOVE_PATH
 from hq.platform.application.resource_capabilities import CREATE_CAPABILITY, UPDATE_CAPABILITY
 from hq.platform.application.site_publish import (
     AGAIN,
@@ -18,9 +19,11 @@ from hq.platform.core.writes import CommandPress
 
 from . import (
     approval_views,
+    change_views,
     connection_views,
     controller_views,
     finding_views,
+    firewall_views,
     inbound_views,
     machine_views,
     playbook_views,
@@ -77,6 +80,21 @@ urlpatterns = [
     # Before <slug:key>, which would otherwise swallow a machine name.
     path("machines/<str:name>/", machine_views.MachineDetailView.as_view(), name="machine"),
     path(
+        "machines/<str:server>/firewall/",
+        firewall_views.FirewallPathView.as_view(variants=(ADD_PATH,)),
+        name="firewall_add",
+    ),
+    path(
+        "machines/<str:server>/firewall/<slug:name>/",
+        firewall_views.FirewallPathView.as_view(),
+        name="firewall_path",
+    ),
+    path(
+        "machines/<str:server>/firewall/<slug:name>/remove/",
+        firewall_views.PathPress.as_view(submits=REMOVE_PATH, success_url_name="control_plane:machines"),
+        name="firewall_remove",
+    ),
+    path(
         "services/<str:key>/pin/",
         service_views.ServicePinView.as_view(),
         name="service_pin",
@@ -90,30 +108,35 @@ urlpatterns = [
     path("services/publish/", site_views.SitePublishView.as_view(), name="site_publish"),
     path(
         "services/publish/again/",
-        site_views.SiteAsk.as_view(submits=PUBLISH, variants=(UNDO, AGAIN), asks="Publish {} again?"),
+        change_views.AskedPress.as_view(
+            submits=PUBLISH, success_url_name="control_plane:services", variants=(UNDO, AGAIN), asks="Publish {} again?"
+        ),
         name="site_press",
     ),
     path(
         "services/remove/",
-        site_views.SiteAsk.as_view(submits=REMOVE, variants=("", UNDO, AGAIN), asks="Remove {}?"),
+        change_views.AskedPress.as_view(
+            submits=REMOVE, success_url_name="control_plane:services", variants=("", UNDO, AGAIN), asks="Remove {}?"
+        ),
         name="site_remove",
     ),
     path(
         "services/sites/<str:server>/load/",
-        site_views.SitePress.as_view(submits=LOAD),
+        change_views.QueuedPress.as_view(submits=LOAD, success_url_name="control_plane:services"),
         name="sites_load",
     ),
     path(
         "services/caddyfile/<str:server>/<str:caddyfile>/approve/",
-        site_views.SiteAsk.as_view(
+        change_views.AskedPress.as_view(
             submits=APPROVE_CADDYFILE,
+            success_url_name="control_plane:services",
+            of="server",
             variants=("", REVIEW),
             asks="Approve {}'s Caddyfile?",
             note="To say no, revert it in git.",
         ),
         name="caddyfile_approve",
     ),
-    path("services/new/", service_views.ServiceStartView.as_view(), name="service_start"),
     path("new/", resource_form_views.ResourceFormView.as_view(submits=CREATE_CAPABILITY), name="create"),
     path("services/<str:hostname>/", service_views.ServiceDetailView.as_view(), name="service"),
     path("adopt/<str:hostname>/", resource_form_views.AdoptView.as_view(), name="adopt"),

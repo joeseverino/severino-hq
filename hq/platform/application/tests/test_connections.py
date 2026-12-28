@@ -36,7 +36,7 @@ from ..derivation_testing import frozen
 from ..naming import name_context
 from ..outward_links import OUTSIDE, link_choices, outward_links
 from ..provider_choices import container
-from ..report_testing import bridged, refused_part, report_connections
+from ..report_testing import bridged, report_connections
 from ..security import cli_principal
 from ..service_facets import ServiceFacet
 from .sentinel import CONNECTION, SentinelMixin, plant_credentials
@@ -329,28 +329,16 @@ class OutwardLinkChoiceTests(TestCase):
             {**A_PORTAINER, "connection_ref": "a-loopback", "endpoint": "http://127.0.0.1:81"},
             {**A_PORTAINER, "connection_ref": "an-inbox", "endpoint": "wss://events.example.com/socket"},
         )
-        for name in ("status", "plain", "portainer", "*.apps"):
-            route = {"connection_ref": "an-edge", "domain": f"{name}.example.com", "upstream": "a-container:3001"}
-            declare(f"route-{name.strip('*.')}", "caddy.route", route)
-        declare("route-health", "caddy.route", {"connection_ref": "an-edge", "domain": "health.example.com"})
         for name, address in (("www", "198.51.100.7"), ("events", "100::"), ("parked", "192.0.2.1")):
             record = {"zone": "example.com", "record_type": "AAAA" if ":" in address else "A", "ttl": 1}
             declare(
                 f"record-{name}", "cloudflare.dns_record", {**record, "name": f"{name}.example.com", "content": address}
             )
-        # One on an edge whose last read was refused is known by its declaration alone.
-        unread = {"connection_ref": "another-edge", "domain": "unread.example.com", "upstream": "a-container:3001"}
-        declare("route-unread", "caddy.route", unread)
         read = {"connection_ref": "an-edge", "upstream": "a-container:3001"}
         store(
             "caddy.route",
-            {
-                **read,
-                "domain": "status.example.com",
-                "certificate": {"provider": "example-ca", "name": "example", "expires_on": None},
-            },
-            {**read, "domain": "plain.example.com"},
-            refused_parts=[refused_part("", connection_ref="another-edge")],
+            *({**read, "domain": f"{name}.example.com"} for name in ("status", "portainer", "*.apps")),
+            {"connection_ref": "an-edge", "domain": "health.example.com"},
         )
 
         with mock.patch("hq.platform.application.reach.DOCUMENTATION", (ip_network("192.0.2.0/24"),)):
@@ -359,10 +347,8 @@ class OutwardLinkChoiceTests(TestCase):
         self.assertCountEqual(
             offered,
             [
-                "http://plain.example.com",
                 "https://portainer.example.com:443",
                 "https://status.example.com",
-                "http://unread.example.com",
                 "https://www.example.com",
             ],
         )

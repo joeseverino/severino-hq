@@ -37,7 +37,11 @@ lazy from hq.platform.core.testing import thrown_away
 
 # Where a site published at the edge machine is left, and where that machine stands to its folder in git.
 _SITES = ("going", "waits", "put-back", "done", "moves", "left", "unwritten", "untrusted")
-_SERVERS = ("load-waits", "load-refused", "never-loaded", "unreadable")
+_SERVERS = ("load-waits", "load-refused", "unreadable")
+_FIREWALLS = (
+    *("done", "added", "removed", "agent-asked", "agent-done", "undone", "rejected", "waits", "two-paths"),
+    *("unapproved", "not-told", "other-machine", "behind", "other-file", "git-moved"),
+)
 # The owner of the set whose extension demo is being written, set only while one is.
 _DEMO_OWNER: ContextVar[Any] = ContextVar("hq_seed_demo_owner", default=None)
 
@@ -165,8 +169,8 @@ def _hq_as_run(owner: AbstractBaseUser) -> None:
 
 
 def _shell_free(owner: AbstractBaseUser) -> None:
-    """The example estate with a container whose image holds no shell and
-    runs no health check, so what HQ says Docker cannot check is drawn."""
+    """The example estate with three containers that run no health check: an
+    image with no shell, one HQ cannot tell of, and one HQ writes a check for."""
 
     example_estate.docker.shell_free()
 
@@ -706,7 +710,7 @@ SEEDS: dict[str, Seed] = {
     "app-updates": _on_estate(seeded_updates.updates),
     # HQ's preview of each head failed, then a person's preview of the newest passed.
     "head-superseded": _on_estate(lambda owner: example_estate.automation.head_superseded(web_principal(owner))),
-    # HQ's preview of the newest head passed, what it stated left out of its report, and another playbook's beside it.
+    # HQ's preview of the newest head passed, what it stated left out of its report.
     "head-untold": _on_estate(lambda owner: example_estate.automation.head_untold(web_principal(owner))),
     # HQ's preview of the newest head ended, and the apply a person pressed from it runs, failed, or is
     # done and went on to release the apps the head changes, refused where something moved meanwhile.
@@ -731,9 +735,15 @@ SEEDS: dict[str, Seed] = {
     "head-release-unread": _on_estate(lambda owner: example_estate.automation.head_unread(web_principal(owner))),
     # HQ's preview of the newest head passed with changes, and an agent asks to apply it.
     "head-asked": _on_estate(lambda owner: example_estate.automation.head_asked(web_principal(owner))),
-    # A head whose change to its playbook waits for a person, which HQ has not previewed.
+    # A previewed head that changes the machines and HQ's own playbooks: one approval for both.
     "head-change-waits": _on_estate(lambda owner: example_estate.automation.head_change_waits(web_principal(owner))),
-    # A person's passed preview of a head whose change to its playbook was adopted since, and HQ's preview after it.
+    # That head's preview turned down, and why.
+    "head-rejected": _on_estate(lambda owner: example_estate.automation.head_rejected(web_principal(owner))),
+    # A previewed head that changes HQ's own playbooks alone, which a person adopts.
+    "head-adoption-waits": _on_estate(
+        lambda owner: example_estate.automation.head_adoption_waits(web_principal(owner))
+    ),
+    # HQ's passed preview of a head whose change to its playbook was adopted on its own since, and its preview after it.
     "head-previewed-then-adopted": _on_estate(
         lambda owner: example_estate.automation.head_previewed_then_adopted(web_principal(owner))
     ),
@@ -772,6 +782,8 @@ SEEDS: dict[str, Seed] = {
     **{f"fix-{at}": _on_estate(seeded_updates.fixing(at)) for at in ("checking", "checks-failed", "applied")},
     # A site published at the edge machine, and that machine behind its folder in git, in each state either can be in.
     **{f"site-{at}": _on_estate(seeded_updates.site_left(at)) for at in (*_SITES, *_SERVERS)},
+    # A path of the machine's firewall changed from its page: its preview says more than that, or that alone.
+    **{f"firewall-{at}": _on_estate(seeded_updates.path_changed(at)) for at in _FIREWALLS},
     # Applied only by a playbook written for another machine.
     "app-updates-elsewhere": _on_estate(seeded_updates.updates_elsewhere),
     # The merged app released on its machine by another playbook than the one that applies updates.

@@ -25,7 +25,7 @@ from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing, approval_of
 from .conditions import DEGRADED, holding
 from .findings.steps import Remedy, Yours
 from .labels import dotted
-from .record_errors import Refused
+from .record_errors import PolicyError, Refused
 from .sequence_steps import INSTANCE, OPEN, PERSON, Flow, Lines, Sequence, Step
 from .tone import Tone
 lazy from . import integration_specs
@@ -92,6 +92,10 @@ class Read:
     approval: str = ""
     # The run that failed here before one of another instance settled it, by id; "" for none.
     instead: str = ""
+    # The instance of another workflow its work is filed in, by name, whose row stands
+    # for this one's, or gives way to it where that work is this one's ``alone``; "" for none.
+    within: str = ""
+    alone: bool = False
 
     def __post_init__(self) -> None:
         if self.by and not _admitted(self.by):
@@ -109,7 +113,7 @@ class Read:
         it: who took it, where that is known, and the held request they approved, if any."""
 
         at = work.created_at
-        return cls(Standing(DONE, by, since=at, word="Approved", ended=at), approval=str(work.approval_id or ""))
+        return cls(Standing(DONE, by=by, since=at, word="Approved", ended=at), approval=str(work.approval_id or ""))
 
     def reached(self, moment: datetime) -> bool:
         """Whether ``moment`` had come when the record was read: a fact of the
@@ -233,7 +237,19 @@ class StepSpec[Subject]:
         mover = PERSON if yours else read.by or self.by
         retried = self.retried or standing.word == STALLED
         title = f"{self.title} on {self.on(subject)}" if self.on is not None else self.title
-        return Step(title, standing, read.parts, mover, until, read.held, retried, read.approval, read.instead)
+        return Step(
+            title,
+            standing,
+            read.parts,
+            mover,
+            until,
+            read.held,
+            retried,
+            read.approval,
+            read.instead,
+            read.within,
+            read.alone,
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -252,6 +268,8 @@ class Example:
     yours: StepSpec[Any] | None = None
     # The group of Needs you its one row stands under there (``decisions.Doing``), "" where it has none.
     row: str = ""
+    # What that step, or its last once all are done, says of why it stands so, where the example is of that.
+    says: str = ""
 
     def __post_init__(self) -> None:
         if (self.at is None) != (self.state == "") or (self.at is not None and self.state not in _OPEN):
@@ -344,6 +362,8 @@ class SequenceSpec[Subject]:
     # which only the step that takes it (``StepSpec.takes``) makes the person's.
     # A field's default, never a bare class attribute, which reads as a method.
     press: Callable[[Subject], Press | None] = field(default=_no_press)
+    # The press beside that one, which turns down what it approves; None for a workflow with none.
+    rejects: Callable[[Subject], Press | None] | None = None
     # The read set (``core.live``) a page asks again on while a step is under way.
     follows: str = "estate"
     # The kind of record each subject is, by its key, where one is: its page
@@ -380,6 +400,10 @@ class SequenceSpec[Subject]:
     explains: frozenset[str] = frozenset()
     # The press an instance's page offers once it ended: what takes it back, or asks for it again; None for none.
     once_ended: Callable[[WorkflowInstance], Press | None] | None = None
+    # The workflow the runs of its later steps are filed in, so it ends as one of those does; "" for none.
+    beside: str = ""
+    # What it has HQ queue as a preview of a head ends, where that waits for no one; {} for nothing.
+    on_preview: Callable[[OperationRequest], dict[str, Any]] | None = None
     # What an open instance is called once nothing HQ reads says its way but its own work; "" for as that work is.
     called: Callable[[WorkflowInstance], str] | None = None
     # Whether its subjects run on a clock of their own (a timer's unit), so one
@@ -602,7 +626,7 @@ class SequenceSpec[Subject]:
         step = next((step for step in way.steps if any(each.declares(step) for each in takes)), way.at)
         if step is None:
             return None
-        said = ended(dotted(step.said, step.standing.note))
+        said = ended(dotted(step.said, step.standing.sentence))
         return pressed[0].key, Refused(said, settles=way.under_way)
 
     def _pressed(self, capability: str, call: Named | None = None, key: str = "") -> Iterator[_Pressed[Subject]]:
@@ -671,7 +695,11 @@ class SequenceSpec[Subject]:
         press = self.press(subject)
         if press is None or not self._yours(self.of(subject, key), press.capability):
             return ()
-        return (replace(press, given={**press.given, **self.naming(instance)}),)
+        return (replace(press, given={**press.given, **self.naming(instance)}), *self._beside(subject))
+
+    def _beside(self, subject: Subject) -> tuple[Press, ...]:
+        found = self.rejects(subject) if self.rejects is not None else None
+        return (found,) if found is not None else ()
 
     def rules(self) -> tuple[FindingRule, ...]:
         """A finding rule for each finding it raises (``finds``); one another module raises is that module's."""
@@ -716,7 +744,9 @@ class SequenceSpec[Subject]:
         press = own if own is not None and self._yours(lines.sequence, own.capability) else None
         # The row holds the press, so it says what its reader weighs before it too.
         now = self.carried_now(subject) if press else None
-        weighs = [f"{each.label} {each.said}" for each in now.weighed] if now else []
+        # What asks to be read leads, since a phone cuts the line.
+        weighs = [(bool(each.tone), each.answer.beside(each.label)) for each in now.weighed] if now else []
+        leads, rest = ([said for toned, said in weighs if toned is first] for first in (True, False))
         lead = self.opens(self.instance(key, subject))
         # A press decided on a page of its own (a preview's) leads there, by the control its remedy names.
         if press and at.standing.url and isinstance(finds.remedy, Yours):
@@ -725,11 +755,12 @@ class SequenceSpec[Subject]:
             **held.placed,
             claim=lines.claim,
             crossed=finds.levels[1 if lines.failed else 0],
-            gist=str(dotted(at.standing.note, *weighs)) if weighs else lines.explanation,
+            gist=str(dotted(*leads, at.standing.sentence, *rest)) if weighs else lines.explanation,
             evidence=lines.facts,
             primary=lead,
             steps=(
                 self.pressing(self.instance(key, subject), press.capability, press.target or key, sends=press.sends),
+                *self._beside(subject),
             )
             if press
             else (),
@@ -788,6 +819,7 @@ class SequenceSpec[Subject]:
             lines is None
             or lines.sequence.at is None
             or lines.sequence.unread
+            or lines.step.turned_down
             or not isinstance(finds := lines.finds, Finds)
         ):
             return None
@@ -800,6 +832,19 @@ class SequenceSpec[Subject]:
 
         reasons = {str(condition.get("reason", "")) for condition in holding(resource.conditions, DEGRADED)}
         return self.now().get(resource.key) if reasons and reasons <= self.explains else None
+
+
+def one_at_a_time(workflow: str, key: str) -> None:
+    """Refuse a change of what ``key`` names while another of it is under
+    way or waits on a decision: each names what it replaces, which the one before has yet to settle."""
+
+    row, spec = open_rows().get(workflow, {}).get(key), named(workflow)
+    if row is None or not row.runs or spec is None:
+        return
+    way = spec.live(row)
+    if way.at is not None and not way.stopped:
+        first = {"change": [way.about], "stands": [way.said], "workflow": [spec.url(row)]}
+        raise PolicyError("Another change of it is not over. Ask again once it is.", details=first)
 
 
 def _ids(holds: Holds) -> str:

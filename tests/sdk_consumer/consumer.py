@@ -363,7 +363,7 @@ def a_finding_rule() -> None:
     def unasked() -> tuple[findings.Finding, ...]:
         return ()
 
-    remedy = findings.Yours(findings.Do("Example.", label="Example"), "Example.")
+    remedy = findings.Yours(findings.Do("Example.", label="Example"))
     plugin.PluginIntegration(findings=(findings.FindingRule("example", "Example", "attention", detect, remedy=remedy),))  # type: ignore[arg-type]
     findings.FindingRule("example", "Example", "attention", unasked, remedy=remedy)  # type: ignore[arg-type]
     # A cause is joined by what the two are about or by a function, never by a word.

@@ -480,6 +480,14 @@ EXAMPLES = (
                 },
                 raises=(Raised("Vulnerability alerts are off", evidence=(("Not met in", "kept"),)),),
             ),
+            # Its workflows were not read, which its one step notes.
+            alpha(
+                private=True,
+                access=access(pinning_required=False),
+                variables=[],
+                read_at=NOW,
+                raises=(Raised("Unpinned actions can run", evidence=(("Not met in", "alpha"),)),),
+            ),
         ),
         quiet=(alpha(private=True, access=access(), variables=[], read_at=NOW),),
     ),

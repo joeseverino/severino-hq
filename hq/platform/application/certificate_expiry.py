@@ -314,10 +314,7 @@ RULES: tuple[FindingRule, ...] = (
         remedy=Runs(
             RENEW,
             target_of=_renewed_here,
-            otherwise=Yours(
-                Do("Renew it at its provider.", label="Renew certificate"),
-                "HQ renews only a certificate it issues.",
-            ),
+            otherwise=Yours(Do("Renew it at its provider.", label="Renew certificate")),
         ),
         clears=f"the certificate runs more than {WARN_DAYS} out",
     ),

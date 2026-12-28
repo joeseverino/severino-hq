@@ -13,6 +13,7 @@ from functools import cached_property
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Annotated, Any, Self
 
+from django.utils.text import get_text_list
 from pydantic import BaseModel, StringConstraints, ValidationError, model_validator
 
 from .automation_inputs import AdoptedInput, ProcedureDeclaration, input_type, procedure_inputs
@@ -146,12 +147,21 @@ def judged_procedures(
         if isinstance(said := scanned["declaration"], dict) and isinstance(said.get("id"), str)
     }
     alike = alike_ids(declared)
+    # An approval of a head takes the whole scan, so one playbook brings the head to its machines.
+    previewing = [
+        scanned["sidecar"]
+        for scanned in proposal.procedures
+        if isinstance(said := scanned["declaration"], dict) and said.get("previews_head") is True
+    ]
     found: dict[str, AdoptedProcedure] = {}
     unadoptable: dict[str, Unadoptable] = {}
     for scanned in proposal.procedures:
         name = scanned["sidecar"]
         problems = [alike_words(declared[name], alike[name])] if name in alike else []
         problems += [*scanned["problems"], *undeclared(scanned["declaration"])]
+        if name in previewing and len(previewing) > 1:
+            sets = get_text_list(previewing, "and")
+            problems.append(f"HQ previews one playbook at each head, and {sets} set previews_head. Import them in one.")
         procedure = _procedure(proposal, scanned, objects, used[name], shared, problems)
         if procedure is not None:
             found[procedure.id] = procedure

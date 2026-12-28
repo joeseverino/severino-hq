@@ -45,12 +45,14 @@ if TYPE_CHECKING:
     from django.contrib.auth.base_user import AbstractBaseUser
     from django.contrib.auth.models import AnonymousUser
 
+    from .action_links import ActionLink
     from .findings.model import Finding, FindingRule
     from .freshness import ReadCadence
+    from .topology_model import TopologyRecord
 
 logger = logging.getLogger("severino.composition")
 
-PLUGIN_API_VERSION = 59
+PLUGIN_API_VERSION = 60
 
 PLUGIN_ID = re.compile(r"^[a-z][a-z0-9]*(?:\.[a-z][a-z0-9_]*)+$")
 PLUGIN_DISTRIBUTION = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
@@ -103,7 +105,7 @@ def _distinct(values: tuple[str, ...], _: Any) -> bool:
 
 @dataclass(frozen=True, slots=True)
 class NavigationItem:
-    """A page's place in HQ, which calls it what the page calls itself (``domains.page_name``)."""
+    """A page's place in the menu, which calls it what the page calls itself (``domains.page_name``)."""
 
     route: str
     order: int = 500
@@ -112,11 +114,6 @@ class NavigationItem:
     # one click, and so existing manifests keep their current placement.
     group: str = ""
     _: KW_ONLY
-    # The route of the page it opens from, which draws the link to it and heads
-    # its trail (``pages``). The menu then leaves it out, and its group still
-    # says which section it is in. One under the search page is found there,
-    # among every page HQ lists.
-    under: str = ""
 
     def __post_init__(self) -> None:
         if violations := _violations(self, NAVIGATION_CHECKS):
@@ -486,6 +483,10 @@ def said(error: ServerError) -> Quoted:
     return Quoted(Truncator(error.said).chars(160))
 
 
+def _where_it_leads(finding: Finding, _node: TopologyRecord | None) -> ActionLink | None:
+    return finding.primary
+
+
 def unreadable_attention(
     source_id: str, label: str, error: ServerError, read_capabilities: tuple[str, ...] = ()
 ) -> tuple[Finding, ...]:
@@ -507,8 +508,7 @@ def unreadable_attention(
             primary=page[0] if page else None,
             remedy=finding_steps.Outside(
                 finding_steps.Do("Read its traceback.", label=page[0].label),
-                "No command of HQ's fixes it.",
-                lambda *_: page[0],
+                _where_it_leads,
             )
             if page
             else None,

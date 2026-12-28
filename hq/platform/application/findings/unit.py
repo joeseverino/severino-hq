@@ -670,10 +670,7 @@ def _lapsed(estate: FindingEstate) -> Iterator[Finding]:
                     claim=f"{spec.label} could not be read",
                     gist=ended(dotted(snapshot.error, reading.age.last_read)),
                     steps=(Press(READ_NOW_CAPABILITY),),
-                    remedy=Yours(
-                        Do("Fix what the error says on the controller's machine.", label="Fix reading"),
-                        "HQ reads that it failed, not why.",
-                    ),
+                    remedy=Yours(Do("Fix what the error says on the controller's machine.", label="Fix reading")),
                 )
 
 
@@ -724,8 +721,7 @@ RULES: tuple[FindingRule, ...] = (
             Do(
                 "Read the job's log on the machine, fix the error it reports, then start it again.",
                 label="Read job log",
-            ),
-            "HQ reads that the job failed, not why.",
+            )
         ),
     ),
     FindingRule(
@@ -735,10 +731,7 @@ RULES: tuple[FindingRule, ...] = (
         _absent,
         gathered=True,
         reads=UNIT_KIND,
-        remedy=Yours(
-            Do("Install HQ's release on the machine, or start the job there.", label="Install HQ"),
-            "Only a deploy of HQ installs its jobs on the machine.",
-        ),
+        remedy=Yours(Do("Install HQ's release on the machine, or start the job there.", label="Install HQ")),
     ),
     FindingRule(
         STALLED_RULE,
@@ -752,10 +745,7 @@ RULES: tuple[FindingRule, ...] = (
         _stalled,
         gathered=True,
         reads=UNIT_KIND,
-        remedy=Yours(
-            _READ_JOB,
-            "HQ reads that the job is late, not why.",
-        ),
+        remedy=Yours(_READ_JOB),
         clears=f"the timer runs within {Span(OVERDUE_AFTER)} of when it is due",
     ),
     FindingRule(
@@ -774,8 +764,7 @@ RULES: tuple[FindingRule, ...] = (
             Do(
                 "Read the service's log on the machine, fix the error it reports, then clear its restart count.",
                 label="Read service log",
-            ),
-            "HQ reads that the service restarts, not why.",
+            )
         ),
         clears=f"the service stays up for {Span(SETTLED_AFTER)}, or its restart count is cleared",
     ),
@@ -790,8 +779,7 @@ RULES: tuple[FindingRule, ...] = (
             Do(
                 "Check that systemd answers on the controller's machine. If it does and HQ still cannot read its units, deploy HQ.",
                 label="Check systemd",
-            ),
-            "HQ reads nothing from systemd there to act on.",
+            )
         ),
     ),
 )

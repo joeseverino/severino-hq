@@ -6,6 +6,7 @@ from hq.domains.control_plane.provider_adapters.contracts import ADDRESS_FAILURE
 
 from ..action_links import READ_NOW_CAPABILITY, Press
 from ..automation_logins import RULE as LOGIN_REFUSED, refused_there
+from ..certificates import served, served_right
 from ..entity_links import entity_link
 from ..findings.controller import LOST, lost_with
 from ..findings.model import (
@@ -20,7 +21,8 @@ from ..findings.model import (
 )
 from ..findings.steps import Do, Yours
 from ..freshness import LAST_READ
-from ..labels import say
+from ..infrastructure import enabled_resources
+from ..labels import capfirst, say
 from ..moments import when
 from ..tone import Tone
 from ..topology_model import TopologyNode
@@ -28,7 +30,7 @@ from ..ui import agreed, ended
 from . import credential_findings
 from .credential_sight import Sight, lapsed, sight_by_connection
 from .lifecycle import STATE_FACT, Lifecycle
-lazy from ..topology_facts import PATH_DENIED, UNREACHABLE
+lazy from ..topology_facts import PATH_DENIED
 
 # The states in which nothing reads through a connection.
 _SHUT = (Lifecycle.UNREPORTED, Lifecycle.REVOKED, Lifecycle.UNREACHABLE)
@@ -96,6 +98,12 @@ def _reading_lapsed(node: TopologyNode, failed: tuple[Sight, ...]) -> Finding:
     )
 
 
+_UNSEEN = Level(
+    Tone.SERIOUS, "a place a certificate is installed does not answer, so HQ cannot see which one it serves"
+)
+_STILL_SERVED = Level(Tone.ATTENTION, "HQ cannot check a certificate on a server whose sites all serve the right one")
+
+
 def _unreachable_consumer(estate: FindingEstate) -> tuple[Finding, ...]:
     """A name this estate serves that the last reading could not reach.
 
@@ -106,13 +114,18 @@ def _unreachable_consumer(estate: FindingEstate) -> tuple[Finding, ...]:
     """
 
     found: list[Finding] = []
-    for held in estate.records():
-        node = held.record
-        # Every entry shares one key, so a dictionary of the node's facts would
-        # report one unreachable name however many there were.
-        names = fact_values(node, UNREACHABLE)
-        if not names:
+    records = estate.by_key()
+    for resource in enabled_resources():
+        certificate = served(resource)
+        missed = certificate.unreachable_consumers if certificate else []
+        if certificate is None or not missed or (held := records.get(resource.key)) is None:
             continue
+        node = held.record
+        # A server that could not be asked stands for every name it serves.
+        servers = {each.consumer: each.reason for each in missed if not each.domain}
+        names = [each.domain for each in missed if each.domain]
+        apart = [each.domain for each in missed if each.domain and each.consumer not in servers]
+        reasons = tuple(dict.fromkeys(filter(None, servers.values())))
         # The tailnet refusing the path is a different claim from the consumer
         # being down, and only one of them has a fix worth offering. Present,
         # the policy was asked and said no; absent, it said yes or was never
@@ -121,11 +134,14 @@ def _unreachable_consumer(estate: FindingEstate) -> tuple[Finding, ...]:
         found.append(
             Finding(
                 **held.placed,
-                claim=f"Could not check it on {names[0]}"
-                if len(names) == 1
-                else f"Could not check it in {len(names)} places",
-                gist=agreed(
-                    len(names),
+                claim=f"Could not check it on {get_text_list([*servers] or apart, 'and')}"
+                if servers or len(apart) == 1
+                else f"Could not check it in {len(apart)} places",
+                crossed=_STILL_SERVED if served_right(certificate) else _UNSEEN,
+                gist=" ".join(ended(capfirst(each)) for each in reasons)
+                if reasons and not refused
+                else agreed(
+                    len(servers or apart),
                     *(
                         ("The tailnet policy blocks it.", "The tailnet policy blocks them.")
                         if refused
@@ -133,6 +149,7 @@ def _unreachable_consumer(estate: FindingEstate) -> tuple[Finding, ...]:
                     ),
                 ),
                 evidence=(
+                    *(servers.items() if len(reasons) > 1 else ()),
                     *(("Did not answer", entity_link("service", name)) for name in names),
                     *(("Blocked by tailnet policy", path) for path in refused),
                 ),
@@ -155,24 +172,14 @@ RULES: tuple[FindingRule, ...] = (
         ),
         _connection_not_answering,
         gathered=True,
-        remedy=Yours(
-            Do("Open the connection and fix what its error says.", label="Fix connection"),
-            "HQ cannot change its credential store or your network.",
-        ),
+        remedy=Yours(Do("Open the connection and fix what its error says.", label="Fix connection")),
         follows=(Follows(LOST, lost_with, quiet=True), Follows(LOGIN_REFUSED, refused_there, quiet=True)),
     ),
     FindingRule(
         "unreachable-consumer",
         "Certificate not checked",
-        (
-            Level(
-                Tone.SERIOUS, "a place a certificate is installed does not answer, so HQ cannot see which one it serves"
-            ),
-        ),
+        (_UNSEEN, _STILL_SERVED),
         _unreachable_consumer,
-        remedy=Yours(
-            Do("Make it reachable from the controller's machine.", label="Fix network path"),
-            "HQ cannot reach it any other way.",
-        ),
+        remedy=Yours(Do("Settle what stops its server, then apply HQ's config again.", label="Fix server")),
     ),
 )

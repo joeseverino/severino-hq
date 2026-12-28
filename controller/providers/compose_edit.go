@@ -34,9 +34,7 @@ func composeEdit(file []byte, service, set string, remove []string) ([]byte, err
 	if block == nil || len(block.Content) == 0 {
 		return nil, errNoService
 	}
-	text := string(file)
-	trailing := strings.HasSuffix(text, "\n")
-	lines := strings.Split(strings.TrimSuffix(text, "\n"), "\n")
+	lines := fileLines(string(file))
 	limit := len(lines)
 	if next != nil {
 		limit = next.Line - 1
@@ -46,25 +44,21 @@ func composeEdit(file []byte, service, set string, remove []string) ([]byte, err
 	if err != nil {
 		return nil, err
 	}
-	type edit struct {
-		start, end int
-		with       []string
-	}
-	edits := []edit{}
+	edits := []lineEdit{}
 	added := []string{}
 	for _, key := range sortedKeys(pieces) {
 		if slices.Contains(remove, key) {
 			return nil, errors.New("a key is both set and removed: " + key)
 		}
 		if at, ok := extents[key]; ok {
-			edits = append(edits, edit{at[0], at[1], pieces[key]})
+			edits = append(edits, lineEdit{at[0], at[1], pieces[key]})
 		} else {
 			added = append(added, pieces[key]...)
 		}
 	}
 	for _, key := range remove {
 		if at, ok := extents[key]; ok {
-			edits = append(edits, edit{at[0], at[1], nil})
+			edits = append(edits, lineEdit{at[0], at[1], nil})
 		}
 	}
 	if len(added) > 0 {
@@ -72,17 +66,34 @@ func composeEdit(file []byte, service, set string, remove []string) ([]byte, err
 		for _, at := range extents {
 			end = max(end, at[1])
 		}
-		edits = append(edits, edit{end, end, added})
+		edits = append(edits, lineEdit{end, end, added})
 	}
-	slices.SortFunc(edits, func(a, b edit) int { return b.start - a.start })
+	edited := withLines(string(file), edits)
+	return checkedEdit(file, []byte(edited), service, wanted, remove)
+}
+
+// lineEdit is the lines [start, end) of a file, and what takes their place.
+type lineEdit struct {
+	start, end int
+	with       []string
+}
+
+func fileLines(text string) []string {
+	return strings.Split(strings.TrimSuffix(text, "\n"), "\n")
+}
+
+// withLines is text with each of edits made, and every other line as written.
+func withLines(text string, edits []lineEdit) string {
+	lines := fileLines(text)
+	slices.SortStableFunc(edits, func(a, b lineEdit) int { return b.start - a.start })
 	for _, each := range edits {
 		lines = slices.Concat(lines[:each.start], each.with, lines[each.end:])
 	}
 	edited := strings.Join(lines, "\n")
-	if trailing {
+	if strings.HasSuffix(text, "\n") {
 		edited += "\n"
 	}
-	return checkedEdit(file, []byte(edited), service, wanted, remove)
+	return edited
 }
 
 // documentMapping is a document's top mapping, nil for any other document.

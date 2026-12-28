@@ -319,8 +319,7 @@ RULES: tuple[FindingRule, ...] = (
         others_spent,
         gathered=True,
         remedy=Yours(
-            Do("Delete every App key on GitHub that is not HQ's, then rotate HQ's.", label="Delete other keys"),
-            "GitHub lists the App's keys only on its settings page.",
+            Do("Delete every App key on GitHub that is not HQ's, then rotate HQ's.", label="Delete other keys")
         ),
         tools=("github_app",),
     ),
@@ -334,8 +333,7 @@ RULES: tuple[FindingRule, ...] = (
             Do(
                 "Fix the error the missed delivery returned, and tick each event HQ takes in the App's settings.",
                 label="Fix delivery",
-            ),
-            "HQ reads the App's settings and never changes them.",
+            )
         ),
         clears="the App's newest deliveries all reached HQ and it is subscribed to every event HQ takes",
         tools=("github_app",),
@@ -350,8 +348,7 @@ RULES: tuple[FindingRule, ...] = (
             Do(
                 "Choose the repository in the App's installation settings, or install the App on its account.",
                 label="Choose repository",
-            ),
-            "Only the account's owner can choose which repositories an installation covers.",
+            )
         ),
         clears="an installation of the App covers every repository HQ acts on",
         tools=("github_app",),

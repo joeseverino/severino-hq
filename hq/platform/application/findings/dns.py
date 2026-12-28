@@ -67,10 +67,7 @@ RULES: tuple[FindingRule, ...] = (
         levels=(Level(Tone.ATTENTION, "AdGuard's protection is switched off"),),
         detect=_PROTECTION_OFF,
         claim="Protection is off",
-        remedy=Yours(
-            Do("Turn protection back on in AdGuard.", label="Turn on protection"),
-            "HQ has no command that switches AdGuard's protection on.",
-        ),
+        remedy=Yours(Do("Turn protection back on in AdGuard.", label="Turn on protection")),
         tools=("adguard",),
     ),
     FindingRule(
@@ -79,10 +76,7 @@ RULES: tuple[FindingRule, ...] = (
         levels=(Level(Tone.ATTENTION, "AdGuard's filtering is switched off"),),
         detect=_FILTERING_OFF,
         claim="Filtering is off",
-        remedy=Yours(
-            Do("Turn filtering on under Filters, DNS blocklists in AdGuard.", label="Turn on filtering"),
-            "HQ has no command that switches AdGuard's filtering on.",
-        ),
+        remedy=Yours(Do("Turn filtering on under Filters, DNS blocklists in AdGuard.", label="Turn on filtering")),
         tools=("adguard",),
     ),
     FindingRule(
@@ -91,11 +85,7 @@ RULES: tuple[FindingRule, ...] = (
         levels=(Level(Tone.NEUTRAL, "an upstream server takes lookups unencrypted"),),
         detect=_PLAIN_UPSTREAM,
         remedy=Yours(
-            Do(
-                "Switch each to its DNS-over-TLS or DNS-over-HTTPS address in AdGuard.",
-                label="Encrypt upstreams",
-            ),
-            "HQ has no command that changes AdGuard's upstream servers.",
+            Do("Switch each to its DNS-over-TLS or DNS-over-HTTPS address in AdGuard.", label="Encrypt upstreams")
         ),
         tools=("adguard",),
     ),
@@ -105,13 +95,7 @@ RULES: tuple[FindingRule, ...] = (
         levels=(Level(Tone.NEUTRAL, "no device has looked up a name AdGuard answers for"),),
         detect=unused_names,
         claim="No device looked it up",
-        remedy=Yours(
-            Do(
-                "Remove the service, or check its devices use AdGuard for DNS.",
-                label="Check DNS",
-            ),
-            "HQ cannot tell whether anything still needs it.",
-        ),
+        remedy=Yours(Do("Remove the service, or check its devices use AdGuard for DNS.", label="Check DNS")),
         unserved_names=True,
         tools=("adguard",),
     ),

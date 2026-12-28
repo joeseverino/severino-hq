@@ -99,7 +99,7 @@ def _renewals() -> dict[UUID | None, tuple[OperationRequest, Standing]]:
 
     newest_runs = OperationRequest.objects.filter(
         pk__in=newest(OperationRequest, "resource", "action"), action=OperationRequest.Action.RENEW
-    ).select_related("resource", "lease")
+    ).select_related("resource")
     # A taken renewal is seen lost once its lease runs out.
     now = as_of(OPERATION_LAPSE, newest_runs)
     found = list(newest_runs)
@@ -145,10 +145,7 @@ def _renewal(certificate: Certificate) -> Read | None:
 DUE = Finds(
     "certificate-renewal",
     "Certificate renewals due",
-    remedy=Yours(
-        Do("Renew it from its page, or read there why its renewal failed.", label="Renew"),
-        "Only its authority issues the new certificate.",
-    ),
+    remedy=Yours(Do("Renew it from its page, or read there why its renewal failed.", label="Renew")),
     clears="the renewal issues a new certificate",
     under_way="a certificate HQ renews is inside its renewal window",
     failed=f"its renewal failed, or has not run with {SERIOUS_DAYS} left",

@@ -4,7 +4,7 @@ Connections page shows them: the manager, what the operator registers there
 once by hand and whether Pocket ID took it, and the sign-in; and for each,
 what holds its key and, where the host's signer cannot use it, the command on
 the host that fixes it; then the Pocket ID card, what the last apply read
-there, judged where the drift finding is (``findings.controller``).
+there, judged where the drift finding is (``findings.pocket_id``).
 
 Every value is public: the client's id, what its assertions name, and the
 public half of each key (docs/Security.md#pocket-id).
@@ -27,7 +27,7 @@ from hq.platform.core import sign_in_key
 from .action_links import Press
 from .agent_devices import placement_posture
 from .display_words import Code
-from .findings.controller import PocketIDReading, pocket_id_reading, pocket_id_roles, public_key_step
+from .findings.pocket_id import PocketIDReading, pocket_id_reading, pocket_id_roles, public_key_step
 from .findings.steps import ByHand, Do, Step, Why
 from .labels import dotted
 from .moments import when

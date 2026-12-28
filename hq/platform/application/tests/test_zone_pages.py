@@ -133,26 +133,10 @@ class PendingRemovalTests(TestCase):
 
 
 class PublishAServiceTests(TestCase):
-    """Starting from a name, which is the only thing HQ cannot work out.
-
-    The name is typed once and seeds every resource the service needs.
-    """
+    """A record added from a service's page is part of building that service."""
 
     def setUp(self):
         operator(self.client, "op")
-
-    def test_a_name_is_all_it_asks_for_and_what_is_none_is_refused(self):
-        start = reverse("control_plane:service_start")
-        self.assertRedirects(
-            self.client.get(start, {"hostname": "New.Example.com."}),
-            reverse("control_plane:service", kwargs={"hostname": "new.example.com"}),
-        )
-        for sent in ("not a hostname", "an_app.example.com", "192.0.2.10"):
-            with self.subTest(sent=sent):
-                response = self.client.get(start, {"hostname": sent})
-
-                self.assertEqual(response.status_code, 400)
-                self.assertIn("hostname", response.context["form"].errors)
 
     def test_saving_returns_to_the_service_being_built(self):
         """Landing on each resource's own page made the next step a navigation

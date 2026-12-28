@@ -5,7 +5,10 @@
 # FAILURE_LOG_RECIPIENT, and to FAILURE_LOG_CONTROLLER_RECIPIENT where the
 # workflow sets it: an artifact anyone can download and only the holder of a
 # matching identity can open (`mise run failure-logs`, or HQ's controller,
-# which says why the job failed). Prints nothing from DIR.
+# which says why the job failed). Prints nothing from DIR, except where the job
+# read no extension (COMPOSES_HOST_ALONE, tools/pipeline/pinned_extensions.py):
+# what is withheld there is this repository's own, so the log shows it and
+# nothing is sealed.
 set -euo pipefail
 
 dir="${1:?usage: seal-failure-logs.sh DIR OUT}"
@@ -14,6 +17,11 @@ out="${2:?usage: seal-failure-logs.sh DIR OUT}"
 
 if [ -z "$(find "$dir" -type f -size +0 -print -quit 2>/dev/null)" ]; then
   echo "nothing withheld from this run's log"
+  exit 0
+fi
+
+if [ "${COMPOSES_HOST_ALONE:-}" = true ]; then
+  find "$dir" -type f -size +0 -print -exec cat {} \;
   exit 0
 fi
 

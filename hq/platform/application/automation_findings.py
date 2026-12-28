@@ -102,8 +102,7 @@ RULES: tuple[FindingRule, ...] = (
             Do(
                 f"Add an automation entry to {HOST_CONFIGURATION}, then run {HQ_HOST} automation as root.",
                 label="Add automation entry",
-            ),
-            "HQ cannot change its own machine's setup.",
+            )
         ),
         follows=(Follows(RULE, _read_worker, quiet=True), *follows_unit(lambda _finding: AUTOMATION_UNIT)),
     ),

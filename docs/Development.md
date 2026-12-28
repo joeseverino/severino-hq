@@ -35,16 +35,9 @@ production's configuration is in [Deployment](Deployment.md#configuration).
 ## Tasks
 
 Every gate and server is a mise task, and
-[AGENTS.md](../AGENTS.md#start-here) says which to start from. mise prints
-the rest live, so no doc copies it:
-
-| To see | Run |
-| --- | --- |
-| the tasks to start from, each with when to reach for it | `mise tasks` |
-| every step they run as well | `mise tasks --hidden` |
-| what one task takes: its flags, arguments and environment | `mise tasks info <task>` |
-| a task's examples, where it carries some | `mise run <task> --help` |
-| whether this checkout can compose its extensions, with the fix for each gap | `mise doctor project` |
+[AGENTS.md](../AGENTS.md#start-here) says which to start from and how to list
+the rest. `mise doctor project` says whether this checkout can compose its
+extensions, with the fix for each gap.
 
 ### Proving a test fails without the fix
 
@@ -877,7 +870,7 @@ A component catalog entry (`part/notice-error`, `table/figures`, every key of
 `CATALOG`, which `hq/platform/core/tests/browser/catalog/` gathers from each
 `Part`'s examples and its families' modules) is drawn by the
 catalog gate's own `catalog.page`, so a look and that gate never
-draw an entry apart. HQ's System > HQ > Design page draws each part's default
+draw an entry apart. HQ's System > Design page draws each part's default
 entry once, grouped by its `Part.purpose` as docs/Shared-UI.md groups its
 rules, under the part's name, which opens a page of its own below it
 (`/design/facts/`) drawing that part's every entry, as each family's page
@@ -1110,9 +1103,9 @@ is marked moved, and the closing line counts those pages.
 
 Each side composes the extension set its own commit can load
 ([The extension set](#the-extension-set)): a base at another plugin API
-composes the extensions' newest commit at that API. A base that can load no
-commit of them makes the run measure the host alone on both sides, as
-`--host-alone` asks, so the extensions' cost is never counted as the change's.
+composes the extensions' newest commit at that API. Where either side can load
+no commit of them, the run measures the host alone on both, as `--host-alone`
+asks, so the extensions' cost is never counted as the change's.
 Its closing line says why. A server that will not start is a failure that line
 names, its output kept in `<run>.<side>.log`.
 

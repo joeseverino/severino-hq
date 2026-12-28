@@ -125,8 +125,7 @@ RULES: tuple[FindingRule, ...] = (
                 Do(
                     "Edit the record to name a connection or domain HQ has, or add the missing one.",
                     label="Edit record",
-                ),
-                "HQ cannot tell which one was meant.",
+                )
             ),
         ),
     ),

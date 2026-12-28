@@ -31,7 +31,8 @@ from .tables import Fact
 from .tone import Phrase, Tone
 lazy from . import automation_adoption, held_answer
 lazy from .absence import Unreadable
-lazy from .app_update_approval import carried_said, reach_fact, release_said
+lazy from .app_releases import CARRIED
+lazy from .app_update_approval import applies_said, reach_fact
 lazy from .approval_review import ChangePreview
 lazy from .automation_verdict import preview_of, told
 lazy from .doors import NOBODY
@@ -227,11 +228,11 @@ def run_preview(held: ApprovalRequest) -> ChangePreview:
         *leads,
         *changed_words({}, pins),
     )
-    then = release_said(held.baseline.get("release") or {})
-    facts = tuple(reach_fact(*said) for said in (*carried_said(held.baseline.get("commits") or {}), *then))
+    weighed = applies_said(*(held.baseline.get(each) or {} for each in ("commits", "release", "adopts")))
+    facts = tuple(reach_fact(*said) for said in weighed)
     if (previewed := preview_of({"operation_id": held.baseline.get(PREVIEWED)})) is not None:
         facts = (_previewed(previewed), *facts)
-    beside = str(dotted(*(f"{label} {answer.short}" for label, answer in then)))
+    beside = str(dotted(*(answer.beside(label) for label, answer in weighed if label not in CARRIED)))
     return ChangePreview(label="Asked with", rows=rows, lines=(), leads=leads, facts=facts, beside=beside)
 
 

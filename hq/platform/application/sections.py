@@ -44,8 +44,9 @@ CALENDAR_ROWS = 6
 
 def watching() -> tuple[Card, ...]:
     """What is new in what you watch: advisories published in the last month,
-    else releases. HQ has one operator, so the linked account is theirs; with
-    more than one there is no single "you" and the card stays away."""
+    else releases. They are of the one GitHub account linked to a sign-in;
+    where several people linked theirs there is no single "you", and the card
+    stays away."""
 
     # A profile is only ever read for a signed-in person's own linked account,
     # so its reading names them. A profile no account links is nobody's and is

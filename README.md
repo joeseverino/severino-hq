@@ -4,23 +4,46 @@
 &nbsp;[![Scorecard](https://github.com/joeseverino/severino-hq/actions/workflows/scorecard.yml/badge.svg)](https://github.com/joeseverino/severino-hq/actions/workflows/scorecard.yml)
 &nbsp;![python](https://img.shields.io/badge/python-3.15-blue)
 
-A self-hosted operations app for one operator, reachable only over a tailnet.
-It reads what each credential it is given can see (machines, services,
-domains, certificates, containers) and joins those readings into one picture.
-It changes infrastructure only through one gated path that the web UI, the
-HTTP API, MCP, the CLI and the extension SDK share. It also keeps the
-operator's projects, assets, expenses, receipts and documentation index, linked
-to each other.
+Severino HQ is a self-hosted web app for a person, a household or a small team
+that runs its own servers, containers, domains and services.
 
-HQ is a host. Extensions add whole domains to it from their own repositories,
-and this repository names none of them: it holds the contracts they meet at.
+- **It shows what you run.** HQ reads each provider you connect (a tailnet, a
+  DNS host, a container manager, a proxy) and joins what they say into one
+  picture, with a page for every machine, service and domain.
+- **It says what needs you:** a certificate about to expire, an update to
+  approve, a container that stopped, each with what fixes it.
+- **It makes changes** (a DNS record, a proxy route, a container update)
+  through one path that checks who asks, can wait for approval and records
+  what was done, the same for a person, a script or an AI agent.
+- **It keeps the rest beside it:** projects, assets, expenses, receipts and an
+  index of your documentation, linked to each other.
 
-The [demo](https://demo.jseverino.com/) is HQ's own pages filled with an
-example homelab, saved as a static site ([how it is built](demo/README.md)).
+Each person signs in as an operator, who can do everything, or a viewer, who
+only reads. Everyone sees the same estate: HQ is not built to keep tenants
+apart.
+
+**See it.** The [demo](https://demo.jseverino.com/) is HQ's own pages filled
+with an example homelab, saved as a static site
+([how it is built](demo/README.md)).
+
+**Try it on your laptop.** On macOS or Linux, with git, openssl and
+[mise](https://mise.jdx.dev) installed:
+
+```sh
+git clone --depth 1 https://github.com/joeseverino/severino-hq.git && cd severino-hq && mise trust && MISE_ENABLE_TOOLS=uv mise run dev:scratch --seed showcase
+```
+
+It serves the demo's example homelab to this machine alone, needs no account or
+credential, and ends on an `Open:` link that signs you in.
+
+**Run it for real.** A deployment needs a Linux host with systemd and Docker on
+a [Tailscale](https://tailscale.com) network, which is the only place HQ
+answers; a proxy on that host that serves HTTPS; and a 1Password vault for the
+credentials HQ reads. [Install](docs/Install.md) is the steps, in order.
 
 ![The Severino HQ dashboard on the demo's example homelab: a change an agent asked for waits for approval, above the estate, the calendar and the projects](docs/images/dashboard.png)
 
-Nothing about the infrastructure is typed in. A controller holds the
+No machine, service or domain is typed in. A controller holds the
 credentials and reads what each can see; HQ stores the readings, derives the
 rest, and acts only through a connection that declares it `manages` what it
 touches. How is in [Derived Facts](docs/Derived-Facts.md) and
@@ -29,6 +52,10 @@ touches. How is in [Derived Facts](docs/Derived-Facts.md) and
 ![Derived estate: the controller reads what each credential sees, readings are joined into one relation graph that every surface reads, and every write passes the manages gate](docs/diagrams/derived-estate.png)
 
 <sup>Source: [`docs/diagrams/derived-estate.mmd`](docs/diagrams/derived-estate.mmd), pre-rendered with [`diagram`](https://github.com/joeseverino/tools/tree/main/lib/diagram).</sup>
+
+An extension adds a whole domain to HQ (its pages, data and work) from its own
+repository. This one names none of them: it holds the contract they meet at
+([Plugins](docs/Plugins.md)).
 
 ## Stack
 

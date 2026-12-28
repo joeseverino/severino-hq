@@ -35,8 +35,7 @@ lazy from .certificate_renewal import RENEWAL, RENEWALS
 lazy from .certificates import certificate_expires
 lazy from .estate import PUBLIC_REGISTRY, edge_certificates, registrar_named, zone_read
 lazy from .exposure import UNKNOWN
-lazy from .findings.registration import REGISTRATION_CARD
-lazy from .findings.zone import MAIL_CARD, SECURITY_CARD
+lazy from .findings.zone import MAIL_CARD, REGISTRATION_CARD, SECURITY_CARD
 lazy from .freshness import never_read
 lazy from .service_list import services_by_zone
 

@@ -55,7 +55,6 @@ def own_sources() -> tuple[CalendarSource, ...]:
             id=OWN_SOURCE,
             label="My events",
             events=entry_events,
-            description="Events you or your agents added.",
             url=reverse("calendar:month"),
         ),
     )

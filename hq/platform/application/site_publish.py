@@ -51,14 +51,15 @@ from .resource_operations import (
     request_step,
 )
 from .security import Capability, Principal
+from .sequences import one_at_a_time
 from .site_servers import (
     HOME,
     LETS_IN,
-    LOAD,
     NAME_KIND,
     NOWHERE,
     PLAIN,
     ROUTE_KIND,
+    SERVED,
     Behind,
     Resolves,
     SiteServer,
@@ -84,7 +85,7 @@ lazy from .doors import is_hq
 lazy from .entity_links import entity_link
 lazy from .hq_self import hq_hostnames, sign_in_hostname
 lazy from .infrastructure import save_carried
-lazy from .instance_rows import REFUSED, WAITS, Carried, Move, Place, Weighed, carried, go_on, named_by, open_rows
+lazy from .instance_rows import REFUSED, WAITS, Carried, Move, Place, Weighed, carried, go_on, named_by
 lazy from .pins import follow
 lazy from .sequence_steps import Flow
 
@@ -95,6 +96,8 @@ PUBLISH: Final[str] = ACTION_CAPABILITY[OperationRequest.Action.PUBLISH]
 CHANGE, UNDO, AGAIN, RETRY, REVIEW = "change", "undo", "again", "retry", "review"
 # The capability that takes a site away.
 REMOVE: Final = "service.remove"
+# The capability that has a server load what its repository holds.
+LOAD: Final = "service.sites.apply"
 # The capability that lets a server load a Caddyfile that changed.
 APPROVE: Final = "service.caddyfile.approve"
 NONE_WAITS: Final = (
@@ -284,7 +287,7 @@ class SiteChange:
 def _server(command: PublishCommand | RemoveSiteCommand, name: str) -> SiteServer:
     servers = site_servers()
     may = {"servers": [*servers]}
-    if not servers or (command.server and command.server not in servers):
+    if command.server and command.server not in servers:
         raise RecordNotFound("No repository holds a folder of that server. Name one of those listed.", details=may)
     if command.server:
         return servers[command.server]
@@ -313,7 +316,7 @@ def planned(command: PublishCommand | RemoveSiteCommand) -> SiteChange:
     stands, renames = given or name, given if given != name else ""
     server = _able(_server(command, stands))
     for each in {name, stands}:
-        _alone(each)
+        one_at_a_time(WORKFLOW, each)
     was, undone = server.site(stands), _undone(command.undoes, stands)
     if isinstance(command, RemoveSiteCommand):
         return _removal(name, server, was, undone)
@@ -418,17 +421,6 @@ def _left(name: str, server: SiteServer, undone: _Undone) -> tuple[Resolves, str
 
     left, named = leaving(name, server)
     return (Resolves(left.was, undone.led), "") if undone.led else (left, named)
-
-
-def _alone(name: str) -> None:
-    """Refuse a change of ``name`` while another of it is not over: each names
-    what it replaces, which the one before it has yet to settle."""
-
-    row, spec = open_rows().get(WORKFLOW, {}).get(name), sequences.named(WORKFLOW)
-    if row is not None and row.runs and spec is not None:
-        way = spec.live(row)
-        first = {"change": [way.about], "stands": [way.said], "workflow": [spec.url(row)]}
-        raise PolicyError("Another change of that name is not over. Ask again once it is.", details=first)
 
 
 def _change(
@@ -685,7 +677,7 @@ def _bring(behind: Behind, principal: Principal) -> None:
     with hqs_own(LOAD):
         route = _route(load.names, principal)
         fields = asked_fields(principal, reason="", generation=route.generation, **_input(load.names))
-        once = f"load:{behind.last.pk if behind.last else ''}"
+        once = f"load:{behind.last.pk if behind.last else behind.server.name}"
         enqueue(OperationRequest.Action.PUBLISH, lambda: (route, fields), once=once, flow=load.flow)
     ask()
 
@@ -749,6 +741,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             Capability.MANAGE_INFRASTRUCTURE,
             PublishCommand,
             publish_site,
+            needs=(SERVED,),
             change=partial(_change, partial(PublishCommand, upstream="")),
             waits=every_call,
             subject_resource="services",

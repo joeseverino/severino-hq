@@ -190,7 +190,10 @@ class DashboardView(PageMixin, TemplateView):
                 (
                     (Cell(step.label, muted=True), Cell.toned("Done", Tone.GOOD))
                     if step.done
-                    else (Cell(step.label, step.url, name=True, lines=quiet(step.why)),)
+                    else Row(
+                        (Cell(step.label, lines=quiet(step.why)),),
+                        actions=(PageAction("Open", step.url, title=step.label),),
+                    )
                     for step in getting_started.steps(self.principal)
                 ),
             ),

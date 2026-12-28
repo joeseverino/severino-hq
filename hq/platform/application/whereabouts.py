@@ -318,21 +318,30 @@ def _is_hq(record: ContainerRecord) -> bool:
     )
 
 
-def holders(machine: str, port: str | int) -> tuple[str, ...]:
+def holders(machine: str, port: str | int, *, away: bool = False) -> tuple[str, ...]:
     """The containers said to answer on a port of ``machine``: the running
     ones, else those that would once started; several where nothing tells them
-    apart."""
+    apart. From ``away``, none published on the machine's loopback alone."""
 
     if not str(port).isdigit():
         return ()
     at, ports = (machine, int(port)), _ports()
-    return tuple(sorted(ports.held.get(at) or ports.kept.get(at) or ()))
+    names = ports.held.get(at) or ports.kept.get(at) or ()
+    return tuple(sorted(name for name in names if not (away and on_loopback(machine, name, port))))
 
 
-def holder(machine: str, port: str | int) -> str:
-    """The one container answering on a port of ``machine``, "" where none is known, or several are."""
+def on_loopback(machine: str, container: str, port: str | int) -> bool:
+    """Whether a container publishes a port on its machine's loopback alone."""
 
-    names = holders(machine, port)
+    runtime = _runtimes().get((machine, container))
+    bound = [each.host_ip for each in runtime.port_bindings if each.host_port == str(port)] if runtime else []
+    return bool(bound) and all(map(is_loopback, bound))
+
+
+def holder(machine: str, port: str | int, *, away: bool = False) -> str:
+    """The one of ``holders``, "" where none is known, or several are."""
+
+    names = holders(machine, port, away=away)
     return names[0] if len(names) == 1 else ""
 
 

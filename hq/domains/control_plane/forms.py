@@ -21,30 +21,6 @@ from hq.platform.application.mail_policy import (
 )
 from hq.platform.application.printable import format_html
 
-from .names import is_hostname, normalized_hostname
-
-
-class ServiceStartForm(forms.Form):
-    """The name a service answers at: the one thing HQ cannot work out."""
-
-    hostname = forms.CharField(
-        label="Hostname",
-        widget=forms.TextInput(
-            attrs={
-                "spellcheck": "false",
-                "autocapitalize": "none",
-                "autocorrect": "off",
-                "autofocus": True,
-                "placeholder": "app.example.com",
-            }
-        ),
-    )
-
-    def clean_hostname(self) -> str:
-        if not is_hostname(hostname := self.cleaned_data["hostname"]):
-            raise forms.ValidationError("Enter a hostname, like app.example.com.")
-        return normalized_hostname(hostname)
-
 
 class MailPolicyForm(forms.Form):
     """One of the mail page's policies, each posting only its own record.

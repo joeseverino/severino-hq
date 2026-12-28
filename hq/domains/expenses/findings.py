@@ -21,10 +21,7 @@ RULES: tuple[FindingRule, ...] = (
             query={NO_RECEIPT.name: "1"},
             named=lambda: named(Expense.objects.filter(NO_RECEIPT.keeps).order_by("-date")),
         ),
-        remedy=Yours(
-            Do("Upload or attach the receipt for each expense.", label="Attach receipts"),
-            "A receipt is a file only you can hand HQ.",
-        ),
+        remedy=Yours(Do("Upload or attach the receipt for each expense.", label="Attach receipts")),
         bar="an expense has no receipt, and a deduction needs its receipt",
     ),
     links_to_nothing("expense-links-to-nothing", Expense),

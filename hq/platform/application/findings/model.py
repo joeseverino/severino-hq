@@ -25,7 +25,7 @@ from ..references import Reference
 from ..tone import Phrase, Tone, Urgency
 from ..topology_model import Topology, TopologyNode, TopologyRecord
 from ..web_addresses import link_url
-from .steps import Do, OfferedPress, Plays, Remedy, Runs, Step
+from .steps import OfferedPress, Remedy, Step
 
 if TYPE_CHECKING:
     from ..cadence import ControllerSweepCommand
@@ -369,21 +369,10 @@ class Finding:
 
     @property
     def no_help_reason(self) -> str:
-        """Why HQ offers no press for it, from its remedy: a held press's
-        refusal, said beside it; else, where its steps are words alone, why its
-        remedy is a person's. A command or a value to set says itself."""
+        """Why HQ would refuse what it offers for it now, while it would refuse every press."""
 
-        if offered := self.offered:
-            return "" if any(not link.refusal for link in offered) else offered[0].refusal
-        remedy = self.remedy
-        if isinstance(remedy, Runs):
-            # An operator's to press, its step says so; only what is done otherwise has a why.
-            remedy = otherwise if (otherwise := remedy.otherwise) and otherwise.step in self.steps else None
-        if remedy is None or isinstance(remedy, Plays):
-            return ""
-        if any(not isinstance(step, Do) or step.value or step.text == remedy.why for step in self.steps):
-            return ""
-        return remedy.why
+        refusals = [link.refusal for link in self.offered]
+        return refusals[0] if refusals and all(refusals) else ""
 
     @property
     def pages(self) -> tuple[ActionLink, ...]:
@@ -714,11 +703,6 @@ def distinct(findings: Iterable[Finding]) -> tuple[Finding, ...]:
 
 
 PLAYBOOK_INVESTIGATION = "playbook-investigation"
-
-
-# Why a job on a machine is the owner's to start where no press offers it:
-# HQ starts one only through the unit it declares (``steps.on_unit``).
-RUNS_DECLARED_UNITS = "HQ runs a job on a machine only where it declares the job's unit."
 
 
 # A machine page's card of its containers, for a rule about one of them, and

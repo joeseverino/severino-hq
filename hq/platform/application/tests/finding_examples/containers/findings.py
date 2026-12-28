@@ -234,6 +234,22 @@ def update(
     return Example(given=given, raises=(*raises, KUMA))
 
 
+def on_both(changed: Example) -> Example:
+    """``changed``, its app running on example-edge too, under the same name."""
+
+    def given():
+        applied = changed.given()
+        image = "ghcr.io/example/app:v1.2.0@sha256:aaa"
+        apps = [running("app", image, host=host) for host in (BOX, EDGE)]
+        store("portainer.container", *apps, running("kuma", "example/kuma@sha256:bbb"))
+        project = {"name": "app", "config_files": ["/srv/apps/app/compose.yaml"]}
+        store("portainer.compose_project", *({**project, "host": host} for host in (BOX, EDGE)))
+        store("portainer.runtime", *({**runtime("app", service="app"), "host": host} for host in (BOX, EDGE)))
+        return applied
+
+    return Example(given=given, raises=changed.raises)
+
+
 def held_branch(image: str, tag: str = "v1.2.1", digest: str = TARGET) -> dict:
     """Renovate's branch held until its release is old enough, moving ``image`` in app's Compose file to ``tag``."""
 
@@ -538,6 +554,25 @@ STATES = (
         pull(moves=[moved()]),
         on=(EDGE,),
         raises=(held_by("The playbook that applies it does not run on every machine the app runs on."),),
+    ),
+    on_both(
+        update(
+            pull(moves=[moved()]),
+            on=(BOX, EDGE),
+            raises=(
+                Raised(
+                    APP,
+                    presses=(APPROVE,),
+                    evidence=(
+                        ("Container", "example-box\xa0· app"),
+                        ("Container", "example-edge\xa0· app"),
+                        ("Machine", "example-box"),
+                        ("Machine", "example-edge"),
+                        *REPINNED,
+                    ),
+                ),
+            ),
+        )
     ),
     # Its machine states the apps the playbook releases there, and not this one, which
     # another playbook releases: neither its approval nor its apply is offered.

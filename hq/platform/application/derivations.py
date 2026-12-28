@@ -43,6 +43,7 @@ from .projection import answering, projection_scope, read_once, seeded, shared_r
 from .request import context as request_context
 lazy from .request.identity import signed_in
 lazy from .security import WEB_INTERFACE
+lazy from .visit_refresh import VISIT_REFRESH
 
 logger = logging.getLogger("severino.derivations")
 
@@ -435,15 +436,17 @@ def _answer(
 
 
 # What decides who a reader is and what they may read: accounts and their
-# groups, each person's role and linked sign-in, the sessions signed in, the
-# agents' pause, grants, blocks and devices, and the rules on capabilities. An
-# answer is never served while refreshed across a write to one, so a sign-out,
-# a revocation or a role change is never answered from before it.
+# groups, each person's role and linked sign-in, the agents' pause, grants,
+# blocks and devices, and the rules on capabilities. An answer is never served
+# while refreshed across a change to what their rows say, so a revocation or a
+# role change is never answered from before it. Listed by hand, since each door
+# decides its reader by reads of its own, which no one call makes. Sessions are
+# not among them: a request's own is read before it asks anything, and no
+# answer is derived from one.
 _ACCESS_READS = (
     "auth.User",
     "auth.Group",
     "auth.User_groups",
-    "sessions.Session",
     "core.PersonRole",
     "core.LinkedAccount",
     "core.AgentAccess",
@@ -451,11 +454,60 @@ _ACCESS_READS = (
     "core.AgentDevice",
     "control_plane.CapabilityRule",
 )
+# The one field of a table that says only when its row was last confirmed,
+# which a sign-in, a renewal or an agent's call writes again. No answer is
+# derived from it, and what it decides is decided before a request asks
+# anything (docs/Architecture.md, Served while refreshed). Every field not
+# named here counts.
+_ACCESS_STAMPS = {
+    "auth.User": "last_login",
+    "core.PersonRole": "resolved_at",
+    "core.AgentIdentity": "last_seen",
+    "core.AgentDevice": "last_seen",
+}
+# What each access table's rows said when this process last read them, by table: its count then, and a digest.
+_ACCESS_SAID: dict[str, tuple[int, str]] = {}
 
 
 @cache
-def _access_tables() -> tuple[str, ...]:
-    return tuple(sorted(tables(_ACCESS_READS)))
+def _access_tables() -> dict[str, str]:
+    """The model label of each access table, by the table."""
+
+    return {apps.get_model(label)._meta.db_table: label for label in _ACCESS_READS}
+
+
+def _access(found: revisions.Revisions) -> str | None:
+    """What the access tables' rows say at the counts in ``found``, as a
+    digest, reading only a table whose count moved since this process last
+    did; None, which is never served while refreshed, where it cannot be told."""
+
+    labels = _access_tables()
+    if (counts := found.of(labels)) is None:
+        return None
+    said = _ACCESS_SAID.copy()
+    if moved := {
+        table: count for table, count in zip(labels, counts, strict=True) if said.get(table, (None,))[0] != count
+    }:
+        if connection.in_atomic_block:
+            # Rows that may yet roll back, whose counts others would then reach.
+            return None
+        said |= {table: (count, _rows_say(labels[table])) for table, count in moved.items()}
+        # The counts again after the rows, so a change that landed as they were read is never held under the ones before.
+        if (now := revisions.read()) is None or now.of(labels) != counts:
+            return None
+        _ACCESS_SAID.update(said)
+    return hashlib.sha256(repr([said[table][1] for table in labels]).encode()).hexdigest()
+
+
+def _rows_say(label: str) -> str:
+    """A digest of every row of the model ``label``, but for its stamp (``_ACCESS_STAMPS``)."""
+
+    model = apps.get_model(label)
+    fields = [each.attname for each in model._meta.concrete_fields if each.name != _ACCESS_STAMPS.get(label)]
+    # Outside whatever derivation asks: what decides access is never one of its reads.
+    with within(None):
+        rows = list(model._base_manager.order_by("pk").values_list(*fields))
+    return hashlib.sha256(repr(rows).encode()).hexdigest()
 
 
 # Set while a reader's key is read, so the answers it is keyed on are never
@@ -498,6 +550,14 @@ def reader() -> tuple[str, str] | None:
     return context.interface, context.actor or (user.get_username() if user is not None else "")
 
 
+def writer() -> tuple[str, str] | None:
+    """Whose own change the write in progress is (``reader``): nobody's where
+    a page asks for its due readings as it opens, which no one pressed."""
+
+    context = bound()
+    return None if context is not None and context.operation == VISIT_REFRESH else reader()
+
+
 def _keyed_on(declared: Derivation) -> tuple[str, ...]:
     """The answers that key ``declared``, as they key it."""
 
@@ -526,7 +586,8 @@ def _key(declared: Derivation, variant: str) -> derived_store.Key | None:
     if found is None or counts is None:
         return None
     stamp = hashlib.sha256(f"{counts}|{_keyed_on(declared)}".encode()).hexdigest()
-    return derived_store.Key(_slot(declared, variant), stamp, found.total, found.of(_access_tables()))
+    access = read_once("derivation.access", partial(_access, found))
+    return derived_store.Key(_slot(declared, variant), stamp, found.total, access)
 
 
 # ----- A page's stored answers, read in one statement ---------------------------
@@ -740,6 +801,7 @@ def forget() -> None:
         declared._learned.clear()
         declared._learned_answers.clear()
     derived_store.forget()
+    _ACCESS_SAID.clear()
     with _ASKS_LOCK:
         _ASKS.clear()
     with _PAGE_ASKS_LOCK:

@@ -257,7 +257,9 @@ Compose writes what it withholds to `WITHHELD_DIR`;
 `tools/pipeline/seal-failure-logs.sh` encrypts it with [age](https://age-encryption.org)
 to `FAILURE_LOG_RECIPIENT` in [`tools/pipeline/toolchain.env`](../tools/pipeline/toolchain.env),
 and to the repository variable `FAILURE_LOG_CONTROLLER_RECIPIENT` where it is
-set. `mise run failure-logs RUN_ID` opens it with the identity in
+set. A repository that names no extensions has nothing private to withhold, so its
+job's own log shows it instead. `mise run failure-logs RUN_ID` opens a sealed
+one with the identity in
 `SEVERINO_FAILURE_LOG_IDENTITY`, and fetches Fuzz's inputs beside it as they
 are. To rotate, generate a pair with
 `age-keygen -pq`, store the identity, and replace the recipient; runs sealed
@@ -950,7 +952,7 @@ and written once that release is deployed.
 Every setting is a value in [`hq/config/settings.py`](../hq/config/settings.py).
 The environment carries only what differs per installation or is secret, and
 these are all the variables HQ reads. An installer sets the *installer* rows on
-the application-environment item ([Install](Install.md#7-create-the-application-environment));
+the application-environment item ([Install](Install.md#6-create-the-application-environment));
 the image, the composition and `hq-host run-web` set the *platform* rows; the
 *development* rows are for a checkout, its gates and CI. A real environment
 variable wins over the rendered file, so a platform row set on the item
@@ -1243,13 +1245,12 @@ It is the only way HQ writes a server's Caddy. A server's first load, in order:
    echo '{"repository":"example/apps","folder":"front-door/example-edge"}' | sudo install -o root -g root -m 0644 /dev/stdin /etc/severino-hq-edge.json
    ```
 
-4. Press **Update from git** on the machine's page, beside "It never loaded its
-   folder". The server waits for its `Caddyfile`.
-5. Where the server's `Caddyfile` differs from git's, press **Review**, which
-   shows what changes in both files, or both whole where no commit ever held
-   what the server has, then **Approve Caddyfile**. The server loads both files
-   and asks each site.
-6. Delete any file of `/opt/apps/caddy/front-door` the new `Caddyfile` no
+4. HQ has the server load its folder by itself. Where the server's `Caddyfile`
+   differs from git's it waits, and the dashboard asks for it: press
+   **Review**, which shows what changes in both files, or both whole where no
+   commit ever held what the server has, then **Approve Caddyfile**. The server
+   loads both files and asks each site.
+5. Delete any file of `/opt/apps/caddy/front-door` the new `Caddyfile` no
    longer imports.
 
 From then on, HQ brings the server to each change of its folder by itself.
@@ -1289,12 +1290,12 @@ address. Remove, and the Undo of a site that was new, ask first.
 Each server says which files it holds, by their git blobs, and HQ compares them
 with its folder in git, whoever changed either: a push, a hand edit, a rebuild.
 HQ asks the server as a push, a load or a playbook run ends, and with each
-sweep. It has one that is behind load its folder: at once when the folder
-moved or a playbook changed the machine, and after a growing wait, up to a day,
+sweep. It has one that is behind load its folder: at once when it never
+did, the folder moved or a playbook changed the machine, and after a growing wait, up to a day,
 where the last try failed. A change that is in git and that its server has yet
 to apply is asked again whole, so its DNS name follows it. While one stays
-behind, HQ raises one finding on its machine with the reason: it never loaded
-its folder, its `Caddyfile` waits for approval, it refused the folder, the
+behind, HQ raises one finding on its machine with the reason: its
+`Caddyfile` waits for approval, it refused the folder, the
 last load failed before it ruled on it, or a line of `sites.caddy` is no site.
 The same finding says that Caddy is not running, or that the receiver is older
 than HQ needs. A server that does not answer raises its connection's finding
@@ -1351,7 +1352,7 @@ you sign in; the audit log records the sign-in.
 | 502 from the proxy | nothing holds `127.0.0.1:8000`: `systemctl status severino-hq-web.socket` |
 | the web unit stays `activating` | the environment has not rendered: `journalctl -u severino-hq-secrets.service` |
 | CSRF errors on sign-in | `DJANGO_CSRF_TRUSTED_ORIGINS` lacks the full origin, scheme and host, or the proxy's address is not in `SEVERINO_TRUSTED_PROXIES`, so HQ does not believe its `X-Forwarded-Proto` |
-| Compose fails in "Fetch the pinned extensions" | no commit of the extensions' repository is the one `composition/extensions.json` pins (its branch was never pushed), or `EXTENSIONS_REPOSITORY` or `EXTENSIONS_DEPLOY_KEY` is not set |
+| Compose fails in "Fetch the pinned extensions" | no commit of the extensions' repository is the one `composition/extensions.json` pins (its branch was never pushed), or `EXTENSIONS_DEPLOY_KEY` is not set |
 | an extension merged and nothing deployed | the host's `main` does not pin its commit: `mise run extensions:pin` in a host pull request |
 | the Deploy step failed | the deployment's description says what production runs: the previous image, the release with a check failed, or unknown when the rollback failed too or the deploy was interrupted after hq-host began; the detail is in `/var/log/severino-hq/` on the host |
 | a deploy refuses an image that drops an extension | the composition does not say it was meant: name the extension in `retired.json` in the extensions' repository and pin that commit, or restore it |

@@ -7,9 +7,7 @@ import (
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
-	"net/http"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -45,31 +43,8 @@ const putBackVerb = "back"
 // sitesFile is a server's file of sites.
 func sitesFile(server string) string { return edge.FrontDoor + "/" + server + "/" + edge.SitesName }
 
-// mergeWait is how long a pull request of its own is given to pass the checks
-// its branch's rules require, which judge the files it changes.
-const mergeWait = 60 * time.Second
-
-// closeWait is how long closing one takes at most, once whatever asked has ended.
-const closeWait = 15 * time.Second
-
 // githubContentsRead is what the token handed to a server holds.
 var githubContentsRead = githubapi.AppPermissions{Contents: githubapi.AppPermissionsContentsRead}
-
-// frontQuery asks for every server's sites at the default branch's head, the
-// commit that last changed one server's, and the last pull request merged from
-// a change's branch, so a change asked for again finds what it did.
-const frontQuery = `query($owner: String!, $name: String!, $path: String!, $branch: String!) {
-  repository(owner: $owner, name: $name) {
-    defaultBranchRef { name target { ... on Commit {
-      oid
-      history(first: 1, path: $path) { nodes { oid } }
-      ` + frontTree + `
-    } } }
-    pullRequests(headRefName: $branch, states: [MERGED], first: 1, orderBy: {field: CREATED_AT, direction: DESC}) {
-      nodes { number url mergedAt mergeCommit { oid } }
-    }
-  }
-}`
 
 // frontStoodQuery asks for two files by what git names them, null for one no
 // commit ever held.
@@ -82,77 +57,6 @@ const frontStoodQuery = `query($owner: String!, $name: String!, $caddyfile: GitO
 
 // frontTree is every file of each server's Caddy folder, as part of a commit.
 const frontTree = `file(path: "` + edge.FrontDoor + `") ` + serverFiles
-
-// serverFiles is every file of a folder and of each server's folder in it.
-const serverFiles = `{ object { ... on Tree { entries { name object { ` + wholeText + ` ... on Tree { entries { name object { ` + wholeText + ` } } } } } } } }`
-
-const wholeText = `... on Blob { oid text isTruncated }`
-
-// serverFolders is what serverFiles answers: a file has text, a folder entries.
-type serverFolders struct {
-	Object githubEntries[struct {
-		githubBlob
-		githubEntries[githubBlob]
-	}] `json:"object"`
-}
-
-// githubBlob is a text file, whose text GitHub leaves out where it is not one.
-type githubBlob struct {
-	Oid         string  `json:"oid"`
-	Text        *string `json:"text"`
-	IsTruncated bool    `json:"isTruncated"`
-}
-
-func (b githubBlob) whole(name string) (string, error) {
-	if b.Text == nil || b.IsTruncated {
-		return "", &ProviderError{Message: name + " is not a file GitHub sent whole"}
-	}
-	return *b.Text, nil
-}
-
-type githubEntries[T any] struct {
-	Entries []struct {
-		Name   string `json:"name"`
-		Object T      `json:"object"`
-	} `json:"entries"`
-}
-
-// front is what frontQuery answers.
-type front struct {
-	DefaultBranchRef struct {
-		Name   string `json:"name"`
-		Target struct {
-			Oid     string        `json:"oid"`
-			History githubHistory `json:"history"`
-			File    serverFolders `json:"file"`
-		} `json:"target"`
-	} `json:"defaultBranchRef"`
-	PullRequests struct {
-		Nodes []struct {
-			Number      int    `json:"number"`
-			URL         string `json:"url"`
-			MergedAt    string `json:"mergedAt"`
-			MergeCommit struct {
-				Oid string `json:"oid"`
-			} `json:"mergeCommit"`
-		} `json:"nodes"`
-	} `json:"pullRequests"`
-}
-
-// serverFolder is one server's files, by their names.
-type serverFolder map[string]githubBlob
-
-func (f serverFolders) folder(server string) serverFolder {
-	files := serverFolder{}
-	for _, each := range f.Object.Entries {
-		if each.Name == server {
-			for _, file := range each.Object.Entries {
-				files[file.Name] = file.Object
-			}
-		}
-	}
-	return files
-}
 
 // blobs is what git names each of the two files.
 func (f serverFolder) blobs() runtime.CaddyFiles {
@@ -204,16 +108,6 @@ func (f serverFolders) servers() []runtime.CaddyFolder {
 		found = append(found, folder)
 	}
 	return found
-}
-
-// madeLast is the merge of the change's own that is the last commit to the
-// server's file, nil where another is.
-func (f front) madeLast() *runtime.CaddyMerge {
-	changed, pulls := f.DefaultBranchRef.Target.History.Nodes, f.PullRequests.Nodes
-	if len(changed) == 0 || len(pulls) == 0 || pulls[0].MergeCommit.Oid != changed[0].Oid {
-		return nil
-	}
-	return &runtime.CaddyMerge{At: pulls[0].MergedAt, Number: pulls[0].Number, URL: pulls[0].URL, Commit: pulls[0].MergeCommit.Oid}
 }
 
 // siteNamed is the site of sites called name, nil where none is.
@@ -272,15 +166,11 @@ type publishing struct {
 	status                runtime.CaddyRouteStatus
 }
 
-func refusedPublish(format string, args ...any) error {
-	return &ProviderError{Message: fmt.Sprintf(format, args...)}
-}
-
 // caddyPublish puts or removes one site's line and has its server serve the
 // result, or has the server serve what the default branch holds already.
 // Asked again after an answer was lost, it goes on from what git holds.
 func (r *Registry) caddyPublish(ctx context.Context, spec runtime.CaddyRouteSpec, _ Object) (Result, error) {
-	asked, err := runtime.PublishFrom(ctx)
+	asked, err := runtime.AskedFrom(ctx, runtime.Pending_Input.AsPublishInput)
 	if err != nil {
 		return Result{}, err
 	}
@@ -303,7 +193,7 @@ func (r *Registry) caddyPublish(ctx context.Context, spec runtime.CaddyRouteSpec
 
 func (p *publishing) run(ctx context.Context, r *Registry, asked runtime.PublishInput) (bool, string, error) {
 	if !(&githubRepository{r: r, name: asked.Repository}).optedIn() {
-		return false, "", refusedPublish("HQ's update plan does not name %s.", asked.Repository)
+		return false, "", refusedChange("HQ's update plan does not name %s.", asked.Repository)
 	}
 	g, err := r.githubInstalledOn(ctx, asked.Repository)
 	if err != nil {
@@ -319,7 +209,7 @@ func (p *publishing) run(ctx context.Context, r *Registry, asked runtime.Publish
 	p.name = site.Name
 	for _, each := range []*edge.Site{was, now} {
 		if each != nil && !each.Holds() {
-			return false, "", refusedPublish("%q is not a site %s takes.", strings.Join(each.Lines(), "\n"), sitesFile(p.server))
+			return false, "", refusedChange("%q is not a site %s takes.", strings.Join(each.Lines(), "\n"), sitesFile(p.server))
 		}
 	}
 	verb, title := "put", "Serve "+p.name+" on "+p.server
@@ -332,7 +222,7 @@ func (p *publishing) run(ctx context.Context, r *Registry, asked runtime.Publish
 	if err := g.writesAs(ctx, githubMergeWrite); err != nil {
 		return false, "", err
 	}
-	merged, at, err := p.land(ctx, verb, title, "", was, now)
+	merged, at, err := p.landing(verb, title, "", was, now).land(ctx)
 	if err != nil {
 		return false, "", err
 	}
@@ -356,132 +246,25 @@ func (p *publishing) stands(answer edge.SitesAnswer) string {
 	return p.server + " serves " + short(answer.Commit, 7) + "."
 }
 
-// land has the default branch hold the site as now where it holds it as was,
-// through a pull request of one commit merged once its checks pass, and is the
-// commit that then holds it. Where the branch holds it as now already it writes
-// nothing, and answers the commit, and the merge that put it there when that is
-// this change's own. A branch that moved under it is read again, once.
-func (p *publishing) land(ctx context.Context, verb, title, body string, was, now *edge.Site) (merged *runtime.CaddyMerge, at string, err error) {
-	g, path := p.g, sitesFile(p.server)
+// landing is the change of the site from was to now, on a branch named for it.
+func (p *publishing) landing(verb, title, body string, was, now *edge.Site) landing {
 	branch := sitesBranch + p.server + "/" + verb + "/" + p.name
-	for again := false; ; again = true {
-		held, err := p.front(ctx, branch)
-		if err != nil {
-			return nil, "", err
-		}
-		text, err := p.edited(held, was, now)
-		if err != nil {
-			return nil, "", err
-		}
-		base := held.DefaultBranchRef
-		if text == nil {
-			return held.madeLast(), base.Target.Oid, nil
-		}
-		if err := g.branched(ctx, branch, base.Target.Oid); err != nil {
-			return nil, "", err
-		}
-		commit, err := g.committed(ctx, branch, base.Target.Oid, path, []byte(*text), title, body)
-		if err != nil {
-			return nil, "", err
-		}
-		pull, err := json201(g.create(ctx, branch, base.Name, title, body))
-		number, address := pull.Number, pull.HTMLURL
-		if err != nil {
-			// One is open from the branch already, and now holds this commit: an
-			// earlier try's, or this one's, whose answer was lost.
-			open, unread := g.openFrom(ctx, branch)
-			if unread != nil || len(open) == 0 {
-				return nil, "", err
-			}
-			number, address = open[0].Number, open[0].HTMLURL
-		}
-		made, moved, err := p.merged(ctx, number, commit, base.Target.Oid)
-		if moved && !again {
-			continue
-		}
-		if err != nil {
-			return nil, "", p.closed(ctx, number, branch, err)
-		}
-		// The next change from it starts it again, so one left behind costs nothing.
-		_, _ = g.api.GitDeleteRefWithResponse(ctx, g.owner, g.repo, "heads/"+branch)
-		return &runtime.CaddyMerge{At: stamp(g.r.Now()), Number: number, URL: address, Commit: made}, made, nil
-	}
+	return landing{p.g, frontTree, sitesFile(p.server), branch, title, body, func(files serverFolders) (*string, error) {
+		return p.edited(files, was, now)
+	}}
 }
 
-// merged merges the pull request at head, asked again while GitHub answers that
-// it cannot be merged yet (405), for as long as a check of it takes. GitHub's
-// own answer for the pull request says what became of it, a merge whose answer
-// was lost included, and a check that failed ends it by its name. moved is a
-// head that is not the pull request's (409), or a base that has moved.
-func (p *publishing) merged(ctx context.Context, number int, head, base string) (made string, moved bool, err error) {
-	for ends := time.Now().Add(mergeWait); ; {
-		made, err = p.g.squashed(ctx, number, head)
-		status := httpStatus(err)
-		if err == nil || status == http.StatusConflict {
-			return made, err != nil, err
-		}
-		lost := status == 0 || status >= http.StatusInternalServerError
-		if status != http.StatusMethodNotAllowed && !lost {
-			return "", false, err
-		}
-		now, unread := queried[githubMerging](ctx, p.g, githubPullStatesRead, githubMergeQuery, map[string]any{"number": number}, "merge")
-		if unread == nil {
-			pull := now.PullRequest
-			if pull.Merged {
-				return pull.MergeCommit.Oid, false, nil
-			}
-			if now.DefaultBranchRef.Target.Oid != base {
-				return "", true, refusedPublish("The branch #%d goes into moved twice: %v", number, err)
-			}
-			checks, _ := pull.StatusCheckRollup.checks(head)
-			if failing := checksFailing(checks); len(failing) > 0 {
-				return "", false, refusedPublish("#%d fails its check: %s.", number, strings.Join(failing, ", "))
-			}
-		}
-		if lost {
-			return "", false, err
-		}
-		if !time.Now().Before(ends) {
-			return "", false, refusedPublish("GitHub did not merge #%d in %s: %v", number, mergeWait, err)
-		}
-		if err := clock.Sleep(ctx, 2*time.Second); err != nil {
-			return "", false, err
-		}
-	}
-}
-
-// closed is refusal, with the pull request it gives up on closed, so nothing
-// merges it later, though what asked for it has run out of time.
-func (p *publishing) closed(ctx context.Context, number int, branch string, refusal error) error {
-	g := p.g
-	if httpStatus(refusal) == http.StatusUnauthorized {
-		return refusal // HQ's credential closes nothing either.
-	}
-	ctx, stop := context.WithTimeout(context.WithoutCancel(ctx), closeWait)
-	defer stop()
-	if _, err := json200(g.api.PullsUpdateWithResponse(ctx, g.owner, g.repo, strconv.Itoa(number), githubapi.PullsUpdateJSONRequestBody{State: githubapi.PullsUpdateJSONBodyStateClosed})); err != nil {
-		return fmt.Errorf("HQ could not close #%d, so look at it on GitHub: %w", number, refusal)
-	}
-	_, _ = g.api.GitDeleteRefWithResponse(ctx, g.owner, g.repo, "heads/"+branch)
-	return refusal
-}
-
-func (p *publishing) front(ctx context.Context, branch string) (front, error) {
-	now, err := queried[front](ctx, p.g, githubMergeWrite, frontQuery, map[string]any{"path": sitesFile(p.server), "branch": branch}, "server's sites")
-	if err == nil && (now.DefaultBranchRef.Name == "" || now.DefaultBranchRef.Target.Oid == "") {
-		err = &ProviderError{Message: "GitHub named no default branch of " + p.g.name}
-	}
-	return now, err
+func (p *publishing) front(ctx context.Context) (gitHead, error) {
+	return p.g.headOf(ctx, frontTree, sitesFile(p.server), sitesBranch)
 }
 
 // edited is the server's file with the site as now in place of was, or nil
 // where it holds that already. A site git holds another way, or one that has
 // the name was is to take, is someone's change whoever asked has not seen.
-func (p *publishing) edited(held front, was, now *edge.Site) (*string, error) {
-	files := held.DefaultBranchRef.Target.File
+func (p *publishing) edited(files serverFolders, was, now *edge.Site) (*string, error) {
 	sites, text, err := files.folder(p.server).sites()
 	if err != nil {
-		return nil, refusedPublish("%s could not be read: %v.", sitesFile(p.server), err)
+		return nil, refusedChange("%s could not be read: %v.", sitesFile(p.server), err)
 	}
 	named := func(site *edge.Site) *edge.Site {
 		if site == nil {
@@ -495,10 +278,10 @@ func (p *publishing) edited(held front, was, now *edge.Site) (*string, error) {
 		return nil, nil
 	}
 	if renames && taken != nil {
-		return nil, refusedPublish("%s is on %s already.", now.Name, p.server)
+		return nil, refusedChange("%s is on %s already.", now.Name, p.server)
 	}
 	if !same(stands, was) {
-		return nil, refusedPublish("%s holds %s another way than this change replaces. Look at it again, then ask for the change once more.", sitesFile(p.server), cmp.Or(was, now).Name)
+		return nil, refusedChange("%s holds %s another way than this change replaces. Look at it again, then ask for the change once more.", sitesFile(p.server), cmp.Or(was, now).Name)
 	}
 	for _, server := range files.Object.Entries {
 		other := files.folder(server.Name)
@@ -507,10 +290,10 @@ func (p *publishing) edited(held front, was, now *edge.Site) (*string, error) {
 		}
 		others, _, err := other.sites()
 		if err != nil {
-			return nil, refusedPublish("%s could already hold %s: %v.", sitesFile(server.Name), now.Name, err)
+			return nil, refusedChange("%s could already hold %s: %v.", sitesFile(server.Name), now.Name, err)
 		}
 		if siteNamed(others, now.Name) != nil {
-			return nil, refusedPublish("%s is on %s already.", now.Name, server.Name)
+			return nil, refusedChange("%s is on %s already.", now.Name, server.Name)
 		}
 	}
 	return new(withSite(text, stands, now)), nil
@@ -535,7 +318,7 @@ func (p *publishing) serve(ctx context.Context, asked runtime.PublishInput, at s
 		return answer, err
 	}
 	for tries := 1; ; tries++ {
-		now, err := p.front(ctx, sitesBranch)
+		now, err := p.front(ctx)
 		if err != nil {
 			return answer, err
 		}
@@ -553,7 +336,7 @@ func (p *publishing) serve(ctx context.Context, asked runtime.PublishInput, at s
 			answer.Fault = &edge.Fault{Said: "it did not say why"}
 		}
 		if answer.Outcome == edge.SitesFailed {
-			return answer, refusedPublish("%s did not load it: %s", p.server, answer.Fault.Said)
+			return answer, refusedChange("%s did not load it: %s", p.server, answer.Fault.Said)
 		}
 		head := now.DefaultBranchRef.Target.Oid
 		if answer.Commit == head && (at == "" || at == head || tries > 1) {
@@ -573,10 +356,10 @@ func (p *publishing) serve(ctx context.Context, asked runtime.PublishInput, at s
 	}
 	if answer.Outcome == edge.SitesRefused {
 		p.status.Refused = faultOf(answer.Fault)
-		return answer, refusedPublish("%s refused %s: %s.", p.server, short(answer.Commit, 7), answer.Fault.Said)
+		return answer, refusedChange("%s refused %s: %s.", p.server, short(answer.Commit, 7), answer.Fault.Said)
 	}
 	if runtime.CaddyFiles(answer.Judged) != *p.status.Judged {
-		return answer, refusedPublish("%s does not serve %s: the folder its own file names is another.", p.server, sitesFile(p.server))
+		return answer, refusedChange("%s does not serve %s: the folder its own file names is another.", p.server, sitesFile(p.server))
 	}
 	if answer.Outcome == edge.SitesWait {
 		// What an approval is given to is read before anything waits for one.
@@ -614,13 +397,13 @@ func (p *publishing) changes(ctx context.Context, files serverFolder, stood edge
 // the server's refusal may be of that change.
 func (p *publishing) putBack(ctx context.Context, commit, title string, now, was *edge.Site, refusal error) error {
 	runtime.Reached(ctx, p.status)
-	var merged *runtime.CaddyMerge
-	held, err := p.front(ctx, sitesBranch)
+	var merged *runtime.GitMerge
+	held, err := p.front(ctx)
 	if err == nil {
 		if last := held.DefaultBranchRef.Target.History.Nodes; len(last) == 0 || last[0].Oid != commit {
 			err = &ProviderError{Message: sitesFile(p.server) + " changed again since"}
 		} else {
-			merged, _, err = p.land(ctx, putBackVerb, "Put back: "+title, refusal.Error(), now, was)
+			merged, _, err = p.landing(putBackVerb, "Put back: "+title, refusal.Error(), now, was).land(ctx)
 		}
 	}
 	if err != nil {

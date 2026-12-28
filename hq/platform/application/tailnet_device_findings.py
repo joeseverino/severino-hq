@@ -247,7 +247,6 @@ def _sign_key(name: str) -> tuple[ByHand, ...]:
 
 
 SIGN_IT = Do("On a machine that can sign, run tailscale lock sign with the machine's key.", label="Sign key")
-ONLY_SIGNERS = "Only a machine holding a tailnet lock key can sign."
 
 
 def _locked_out(estate: FindingEstate) -> tuple[Finding, ...]:
@@ -346,7 +345,7 @@ def _update_steps(row: TailnetDevice, why: Why) -> tuple[ByHand | Do, ...]:
     return (Do("Update Tailscale from its app store.", label="Update Tailscale"),)
 
 
-_UPDATED_BY_HAND = Yours(Do("Update Tailscale on the machine.", label="Update Tailscale"), "HQ has no login there.")
+_UPDATED_BY_HAND = Yours(Do("Update Tailscale on the machine.", label="Update Tailscale"))
 
 
 def _client_update(estate: FindingEstate) -> tuple[Finding, ...]:
@@ -402,11 +401,7 @@ RULES: tuple[FindingRule, ...] = (
         _key_expiring,
         gathered=True,
         remedy=Yours(
-            Do(
-                "Sign in to Tailscale again on the machine, or turn off its key expiry.",
-                label="Sign in again",
-            ),
-            "HQ cannot sign the machine in.",
+            Do("Sign in to Tailscale again on the machine, or turn off its key expiry.", label="Sign in again")
         ),
         card=TAILNET_CARD,
         clears=f"the key runs more than {KEY_EXPIRY_ATTENTION_DAYS} out, or key expiry is off",
@@ -419,7 +414,7 @@ RULES: tuple[FindingRule, ...] = (
         _locked_out,
         gathered=True,
         claim="Locked out of the tailnet",
-        remedy=Yours(SIGN_IT, ONLY_SIGNERS),
+        remedy=Yours(SIGN_IT),
         card=TAILNET_CARD,
         tools=("tailscale",),
     ),
@@ -429,10 +424,7 @@ RULES: tuple[FindingRule, ...] = (
         (Level(Tone.SERIOUS, "a device waits for approval to join the tailnet"),),
         _unauthorized,
         gathered=True,
-        remedy=Yours(
-            Do("Approve it in the Tailscale admin console, under Machines.", label="Approve device"),
-            "HQ has no command that approves a device.",
-        ),
+        remedy=Yours(Do("Approve it in the Tailscale admin console, under Machines.", label="Approve device")),
         card=TAILNET_CARD,
         tools=("tailscale",),
     ),
@@ -442,7 +434,7 @@ RULES: tuple[FindingRule, ...] = (
         (Level(Tone.SERIOUS, "a device has no tailnet lock signature"),),
         _lock_unsigned,
         gathered=True,
-        remedy=Yours(SIGN_IT, ONLY_SIGNERS),
+        remedy=Yours(SIGN_IT),
         card=TAILNET_CARD,
         tools=("tailscale",),
     ),
@@ -457,8 +449,7 @@ RULES: tuple[FindingRule, ...] = (
             Do(
                 "On another signing device, run tailscale lock remove with the server's key.",
                 label="Remove signing key",
-            ),
-            "Only a signing device changes the keys tailnet lock trusts.",
+            )
         ),
         card=TAILNET_CARD,
         tools=("tailscale",),
@@ -481,11 +472,7 @@ RULES: tuple[FindingRule, ...] = (
         _routes_unapproved,
         gathered=True,
         remedy=Yours(
-            Do(
-                "Approve the routes you want on the machine's page, and stop offering the rest.",
-                label="Approve routes",
-            ),
-            "Only you know which routes to approve.",
+            Do("Approve the routes you want on the machine's page, and stop offering the rest.", label="Approve routes")
         ),
         card=TAILNET_CARD,
         tools=("tailscale",),

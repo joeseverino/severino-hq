@@ -115,8 +115,7 @@ RULES: tuple[FindingRule, ...] = (
             Do(
                 "Check that the event listener on HQ's machine is running and reaches the Worker.",
                 label="Check listener",
-            ),
-            "HQ cannot tell why the listener does not reach the Worker.",
+            )
         ),
         follows=follows_unit(lambda finding: READERS[InboundSource(finding.part)]),
     ),
@@ -132,8 +131,7 @@ RULES: tuple[FindingRule, ...] = (
             Do(
                 "Run Deploy Worker, which deploys the events Worker from the commit production runs.",
                 label="Deploy Worker",
-            ),
-            "HQ has no command that deploys the Worker.",
+            )
         ),
         clears="the deployed Worker's version carries the routes HQ generates",
         tools=("cloudflare_events",),
@@ -146,8 +144,7 @@ RULES: tuple[FindingRule, ...] = (
         gathered=True,
         reads=WORKER_KIND,
         remedy=Yours(
-            Do("Set the Worker's secret for the route to the one its sender uses.", label="Set Worker secret"),
-            "HQ has no command that sets a Worker's secret.",
+            Do("Set the Worker's secret for the route to the one its sender uses.", label="Set Worker secret")
         ),
         clears="the route accepts a request again",
         tools=("cloudflare_events",),

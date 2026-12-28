@@ -13,11 +13,13 @@ from typing import TYPE_CHECKING, Any
 from hq.config.networks import is_loopback
 from hq.domains.control_plane.names import normalized_hostname
 lazy from hq.domains.control_plane.observations.host import PROVIDER as HOST
+lazy from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE_KIND
 lazy from hq.domains.control_plane.providers import provider_reads
 lazy from hq.platform.core.network import host_of
 
 from ..entity_links import EntityLink, entity_link
 from ..reach import NETWORKS, network_of
+lazy from ..infrastructure import enabled_resources
 lazy from ..locate import observed_answers
 lazy from ..machines import Machine, machine_index
 lazy from .rows import offered_rows
@@ -128,8 +130,10 @@ def connection_reach(connections: Iterable[Any]) -> dict[str, ConnectionReach]:
 
 def read_through(hosts: Iterable[str]) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """What HQ reads through the machines ``hosts`` names: each connection
-    that opens one or whose endpoint is on one, and the kinds HQ's controller
-    reads on its own host, where that is one of them."""
+    that opens one or whose endpoint is on one, the kinds HQ's controller
+    reads on its own host, where that is one of them, and its certificates,
+    where one is placed through such a connection: each is placed again as it
+    is read (``rechecked``)."""
 
     index, rows = machine_index(), offered_rows()
     machines = [machine for host in hosts if (machine := index.of(host))]
@@ -138,7 +142,12 @@ def read_through(hosts: Iterable[str]) -> tuple[tuple[str, ...], tuple[str, ...]
     refs |= {ref for ref, reach in connection_reach(rows).items() if reach.machine in links}
     here = provider_reads()[HOST] if any(machine.runs_hq for machine in machines) else ()
     offered = dict.fromkeys(row.connection_ref for row in rows)
-    return tuple(ref for ref in offered if ref in refs), tuple(read.kind for read in here)
+    placed = any(
+        each.kind == CERTIFICATE_KIND and refs.intersection(each.spec.get("install_on") or ())
+        for each in enabled_resources()
+    )
+    kinds = (*(read.kind for read in here), *((CERTIFICATE_KIND,) if placed else ()))
+    return tuple(ref for ref in offered if ref in refs), kinds
 
 
 def _address_of(host: str, answers: dict[str, tuple[str, ...]]) -> str:

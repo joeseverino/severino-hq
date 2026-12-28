@@ -246,6 +246,7 @@ class OnEachConnection:
     # A value as a person says it, where the reading states a machine's word for it.
     words: Mapping[str, str] = field(default_factory=dict)
     look_into: Callable[[FindingEstate, TopologyNode], LookInto] = field(default=lambda _estate, _node: LookInto())
+    offers: Callable[[], tuple[Press, ...]] = tuple
 
     def __call__(self, estate: FindingEstate) -> tuple[Finding, ...]:
         stated = (
@@ -260,6 +261,7 @@ class OnEachConnection:
                 gist=self.gist(values),
                 evidence=tuple((self.shown_as, value) for value in values if self.shown_as),
                 look_into=self.look_into(estate, node),
+                offers=self.offers(),
             )
             for node, values in stated
             if values

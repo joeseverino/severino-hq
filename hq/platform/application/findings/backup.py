@@ -20,7 +20,7 @@ from ..moments import Span, when
 from ..projection import projected
 from ..tone import Tone
 from ..ui import counted
-from .model import RUNS_DECLARED_UNITS, Finding, FindingEstate, FindingRule, Level, LookInto
+from .model import Finding, FindingEstate, FindingRule, Level, LookInto
 from .steps import Do, Yours, on_unit
 from .unit import follows_unit, unit_machine
 lazy from ..connections.rows import connection_rows
@@ -147,8 +147,7 @@ RULES: tuple[FindingRule, ...] = (
             Do(
                 "Check the backup unit ran, then that the controller copies its archive off-site on its next pass.",
                 label="Check backup unit",
-            ),
-            RUNS_DECLARED_UNITS,
+            )
         ),
         clears=f"a copy newer than {_ALLOWED} arrives",
         follows=follows_unit(lambda _finding: BACKUP_UNIT),

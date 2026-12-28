@@ -134,11 +134,10 @@ until a genuine shared contract appears.
 | Change | Owner |
 | --- | --- |
 | Business rule or mutation | application service in its domain |
-| HTTP, CLI, MCP, or view parsing/rendering | adapter calling that service |
+| A field on a page | its view's `body()`, returning `Section`s (`hq/platform/application/page_body.py`) |
+| A new command | [Adding a capability](docs/Architecture.md#adding-a-capability) |
+| A new reading | [Readings](docs/Derived-Facts.md#readings) |
 | Plugin-facing primitive | implementation in HQ plus export from `hq_sdk` |
-| Repeated layout or interaction | shared partial/CSS/JS primitive |
-| Plugin identity or domain semantics | the extension, in its own repository |
-| Cross-plugin compatibility | generic composition check in HQ |
 
 A provider is named once, in `ADMITTED`
 (`hq/domains/control_plane/provider_adapters/__init__.py`). Everything else
@@ -232,8 +231,8 @@ than styling a page.
 - Avoid N+1 queries. Prefetch relation panels and add a query-budget regression
   test for a projection that can grow with data or plugins.
 - Scripts are deferred and respect `prefers-reduced-motion`; only
-  `js/transitions.js` and `js/specimens.js` run before the first frame. Nothing moves
-  once a page is drawn: a script fills space the server's HTML already holds.
+  `js/specimens.js` runs before the first frame. Nothing moves once a page is
+  drawn: a script fills space the server's HTML already holds.
 
 ## Structural checks
 

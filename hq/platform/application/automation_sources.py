@@ -345,7 +345,7 @@ def standing(proposal: int | None = None) -> SourceStanding:
     if proposal is not None and found is None:
         raise RecordNotFound("No scan result has that ID.")
     asked = models.OperationRequest.objects.filter(resource__key=SOURCE_KEY, action=models.OperationRequest.Action.SCAN)
-    scans = asked.select_related("resource", "lease").order_by("-created_at")
+    scans = asked.select_related("resource").order_by("-created_at")
     scan = scans.first()
     # While a newer scan has not ended, started or not, what the page says of
     # the repository's reach is still the last one that ended.
@@ -413,6 +413,7 @@ def decisions(pending: Reviewed | None, principal: Principal, *, diff: bool) -> 
     if pending is None or not pending.pending:
         return ()
     plan = pending.plan
+    scan = {"proposal": str(plan.proposal.pk)}
     adopts, rejects = _deciding(principal)
     shown: list[PageAction | None] = []
     if diff and principal.permits(Capability.READ_AUDIT_LOG):
@@ -420,9 +421,9 @@ def decisions(pending: Reviewed | None, principal: Principal, *, diff: bool) -> 
     adoptable = not plan.unplaced and any(not change.problems for change in plan.changes)
     if adoptable and adopts:
         variant = automation_adoption.ADOPTABLE if plan.refused else "all"
-        shown.append(pages.PageAction.of(Press(automation_adoption.ADOPT, str(plan.proposal.pk), variant=variant)))
+        shown.append(pages.PageAction.of(Press(automation_adoption.ADOPT, scan, variant=variant)))
     if rejects:
-        shown.append(pages.PageAction.of(Press(automation_adoption.REJECT, str(plan.proposal.pk), variant="all")))
+        shown.append(pages.PageAction.of(Press(automation_adoption.REJECT, scan, variant="all")))
     return tuple(action for action in shown if action is not None)
 
 
@@ -484,15 +485,11 @@ def _row(
 
     actions: list[PageAction | None] = []
     if change is not None and review is not None:
-        sent = {"playbook": change.key}
+        sent, scan = {"playbook": change.key}, {"proposal": str(review.plan.proposal.pk)}
         if adopts and not change.problems and not review.plan.unplaced:
-            actions.append(
-                pages.PageAction.of(Press(automation_adoption.ADOPT, str(review.plan.proposal.pk), sends=sent))
-            )
+            actions.append(pages.PageAction.of(Press(automation_adoption.ADOPT, scan, sends=sent)))
         if rejects:
-            actions.append(
-                pages.PageAction.of(Press(automation_adoption.REJECT, str(review.plan.proposal.pk), sends=sent))
-            )
+            actions.append(pages.PageAction.of(Press(automation_adoption.REJECT, scan, sends=sent)))
     kind = change.change if change is not None else ""
     state = change_cell(kind)
     shown = tuple(filter(None, actions))

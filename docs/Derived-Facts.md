@@ -51,8 +51,9 @@ read(r, runtime.ResourceKindCloudflareWorker, r.cloudflareWorkers)
 
 `r.cloudflareWorkers` returns `[]runtime.CloudflareWorkerRecord`, the Go type
 generated from `WorkerRecord` (`mise run fix:derived`), so a new reading is its
-record, its `ObservationSpec` and its reader, and a member is added in the
-record alone. `read` refuses, as the controller starts, a reader that returns
+record, its `ObservationSpec`, its reader and an example of it in the example
+estate (`hq/platform/core/example_estate/`), which `test_example_estate` asks of
+every kind. A member is added in the record alone. `read` refuses, as the controller starts, a reader that returns
 any other type. A resource kind HQ also reads names its record the same way
 (`ProviderSpec(record=…)`), and the registry refuses a kind that a sweep reads
 and no record describes.
@@ -1084,7 +1085,8 @@ this one answer.
 
 `machine_ports.py` says each port open or held on a machine once: what holds it,
 who its firewall lets in and why, who the tailnet lets in, and where that leaves
-it (`PortState`). The machine's page, the page of each app there and the
+it (`PortState`). A port a container publishes on loopback alone is a row apart
+from what a path from elsewhere opens there. The machine's page, the page of each app there and the
 `machines` resource read it.
 
 A machine's firewall is a list in the repository that holds its Caddy folder:

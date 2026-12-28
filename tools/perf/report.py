@@ -152,13 +152,15 @@ def served(names: tuple[str, ...], every: list[str]) -> list[str]:
 def set_up(base: str | None = None) -> tuple[str, dict[str, str], str]:
     """Django set up with the pages the servers measured will compose, why the host is measured
     alone (nothing where the set is composed), and the set the ``base`` commit's server composes,
-    with the commits it composes. A base that can load no extension this tree composes has the host
-    measured alone on both sides, so the extensions' cost is never counted as the change's."""
+    with the commits it composes. Where either side can load no extension, the host is
+    measured alone on both, so the extensions' cost is never counted as the change's."""
 
     alone = "--host-alone asked for it" if usage().switch("host_alone") else ""
     base_set: dict[str, str] = {}
     base_at = ""
-    if base and not alone and os.environ.get("SEVERINO_HQ_PLUGINS"):
+    if base and not alone and not os.environ.get("SEVERINO_HQ_PLUGINS"):
+        alone = extension_set.for_tree(ROOT).said
+    elif base and not alone:
         picked = extension_set.at_commit(base)
         print(f"Base {base[:12]}: {picked.said}", flush=True)
         if picked.plugins:

@@ -360,7 +360,8 @@ content's edge.
 `size` sets the values: `small`, an even grid of small centered figures read across, as a
 forecast's hours are, a note under one marked; `regular`, status facts; `large`, the headline
 figures a page is read for; `lead`, headline figures led by the first, which stands larger and on
-a row of its own where the band has no room for it beside them; `glance`, the readings beside a
+a row of its own where the band has no room for it beside them, and is one size with the others
+where it counts nothing; `glance`, the readings beside a
 page's title. Under 24rem a band reads as a list, each fact a row of its own, its
 value beside its label; a value holding an identifier stays there only while it fits whole, and
 takes a line of its own under the label where it does not. Small figures keep their grid, and a band beside a page's title its counted rows, two to a
@@ -388,8 +389,7 @@ one does not hold it, and takes the line under it only where the line does not h
 Every `large` value is one size, and a figure alone on
 a row narrower than it wraps at its words.
 
-**A band's values are one size.** A domain's overview is a band of facts at `size="large"`, every
-figure the same size, in its contributor's order. Overview cards fit their available width, placing three domains side by side
+A domain's overview is a band of facts at `size="lead"`, in its contributor's order. Overview cards fit their available width, placing three domains side by side
 when space permits; empty contributors take no space.
 
 A band of facts beside a page's title (`glance`, the dashboard's) stands on the page's ground: beside
@@ -1104,7 +1104,7 @@ of it. The line beneath holds, in order:
   serious") is never emitted;
 - what to do, where a command or an instruction is a step, one standing alone and several
   numbered, without the words a button beside it says. A command is `{% command text=... %}`;
-- the reason it cannot be done from here, as a sentence and never as a step;
+- why HQ would refuse its press now, where the button does not say it;
 - the pages that help look into it (`Finding.offers`), each in words, the map's opening
   with its icon; under a title that opens its subject's page, only those that page does not
   draw (`Finding.own_pages`): the map around it, what it affects, its own reads and the list

@@ -45,7 +45,7 @@ trap cleanup EXIT
 mkdir "$scratch/bell"
 chmod 0777 "$scratch/bell"
 printf '%s\n' "DJANGO_SECRET_KEY='ci-only-container-key-0123456789abcdef0123456789abcdef'" \
-  "DJANGO_ALLOWED_HOSTS='127.0.0.1'" "SEVERINO_LOG_LEVEL='WARNING'" >"$scratch/app.env"
+  "DJANGO_ALLOWED_HOSTS='hq.example.com'" "SEVERINO_LOG_LEVEL='WARNING'" >"$scratch/app.env"
 chmod 0644 "$scratch/app.env"
 
 # The docker arguments IMAGE's hq-host gives a web or release phase

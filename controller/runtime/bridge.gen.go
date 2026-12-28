@@ -1113,6 +1113,7 @@ const (
 	ActionCloudflareZoneTLSReconcile      ResourceAction = "cloudflare.zone_tls:reconcile"
 	ActionGitHubDeliveryReconcile         ResourceAction = "github.delivery:reconcile"
 	ActionGitHubDeploymentReconcile       ResourceAction = "github.deployment:reconcile"
+	ActionGitHubFirewallPathSave          ResourceAction = "github.firewall_path:save"
 	ActionGitHubProposalPropose           ResourceAction = "github.proposal:propose"
 	ActionGitHubPullRequestMerge          ResourceAction = "github.pull_request:merge"
 	ActionHostUnitEnable                  ResourceAction = "host.unit:enable"
@@ -1154,6 +1155,8 @@ func (e ResourceAction) Valid() bool {
 	case ActionGitHubDeliveryReconcile:
 		return true
 	case ActionGitHubDeploymentReconcile:
+		return true
+	case ActionGitHubFirewallPathSave:
 		return true
 	case ActionGitHubProposalPropose:
 		return true
@@ -1224,6 +1227,7 @@ const (
 	ResourceKindGitHubDelivery               ResourceKind = "github.delivery"
 	ResourceKindGitHubDependencyRun          ResourceKind = "github.dependency_run"
 	ResourceKindGitHubDeployment             ResourceKind = "github.deployment"
+	ResourceKindGitHubFirewallPath           ResourceKind = "github.firewall_path"
 	ResourceKindGitHubInstallation           ResourceKind = "github.installation"
 	ResourceKindGitHubOpenPullRequest        ResourceKind = "github.open_pull_request"
 	ResourceKindGitHubProfile                ResourceKind = "github.profile"
@@ -1339,6 +1343,8 @@ func (e ResourceKind) Valid() bool {
 	case ResourceKindGitHubDependencyRun:
 		return true
 	case ResourceKindGitHubDeployment:
+		return true
+	case ResourceKindGitHubFirewallPath:
 		return true
 	case ResourceKindGitHubInstallation:
 		return true
@@ -2321,14 +2327,6 @@ type CaddyFolder struct {
 	Snippets []string    `json:"snippets"`
 }
 
-// CaddyMerge A pull request the controller merged, and the commit its merge made.
-type CaddyMerge struct {
-	At     string `json:"at"`
-	Commit string `json:"commit"`
-	Number int    `json:"number"`
-	URL    string `json:"url"`
-}
-
 // CaddyRequestedHost An upstream that names the host each request names, with an optional fixed port (the captured group).
 type CaddyRequestedHost = string
 
@@ -2361,8 +2359,8 @@ type CaddyRouteStatus struct {
 	Applied  *CaddyApplied     `json:"applied,omitempty"`
 	Changes  *CaddyFilesChange `json:"changes,omitempty"`
 	Judged   *CaddyFiles       `json:"judged,omitempty"`
-	Merged   *CaddyMerge       `json:"merged,omitempty"`
-	PutBack  *CaddyMerge       `json:"put_back,omitempty"`
+	Merged   *GitMerge         `json:"merged,omitempty"`
+	PutBack  *GitMerge         `json:"put_back,omitempty"`
 	Refused  *CaddyFault       `json:"refused,omitempty"`
 	WaitsFor string            `json:"waits_for,omitempty"`
 }
@@ -3020,13 +3018,39 @@ type FirewallEnd struct {
 	Said string `json:"said"`
 }
 
+// FirewallEntry One path as a change of a server's list says it.
+type FirewallEntry struct {
+	Name string `json:"name"`
+
+	// Ports Each port it opens; empty for its target's own, or for any where it leads from the tailnet to the internet.
+	Ports     []int    `json:"ports"`
+	Protocols []string `json:"protocols"`
+	Reason    string   `json:"reason"`
+	Source    string   `json:"source"`
+	Target    string   `json:"target"`
+}
+
 // FirewallList A folder “firewall/<server>/“ of the default branch: every path the machine it is named for lets through.
 type FirewallList struct {
 	Fault  string         `json:"fault"`
 	Files  []GitFile      `json:"files"`
+	Names  []FirewallName `json:"names"`
 	Paths  []FirewallPath `json:"paths"`
 	Server string         `json:"server"`
 }
+
+// FirewallName A name a server's list may use for an end of a path.
+type FirewallName struct {
+	App   bool   `json:"app"`
+	Asks  bool   `json:"asks"`
+	Name  string `json:"name"`
+	Opens bool   `json:"opens"`
+	Ports []int  `json:"ports"`
+	Said  string `json:"said"`
+}
+
+// FirewallNameShape What a server's firewall list calls a path or an end of one.
+type FirewallNameShape = string
 
 // FirewallPath One path a server's firewall lets through.
 type FirewallPath struct {
@@ -3046,6 +3070,9 @@ type FirewallPath struct {
 
 // FirewallPathLeads defines model for FirewallPath.Leads.
 type FirewallPathLeads string
+
+// FirewallReason Why a path is open, in one sentence a person reads.
+type FirewallReason = string
 
 // GitFile A file of a repository, by the name git gives its content.
 type GitFile struct {
@@ -3136,6 +3163,24 @@ type GitHubDeploymentState string
 
 // GitHubFailingConclusion A conclusion that fails a check, a job or a run, as GitHub words it.
 type GitHubFailingConclusion string
+
+// GitHubFirewallPathSpec One path of one server's firewall, in the list its repository keeps.
+type GitHubFirewallPathSpec struct {
+	// Name What the list calls the path, for good.
+	Name string `json:"name"`
+
+	// Repository The repository, as owner/name.
+	Repository Repository `json:"repository"`
+
+	// Server The machine whose list holds it, by its name in HQ.
+	Server string `json:"server"`
+}
+
+// GitHubFirewallPathStatus What a save reports: the merge that made the change, null where git held it so already, and the commit that then held it.
+type GitHubFirewallPathStatus struct {
+	Commit string    `json:"commit,omitempty"`
+	Merged *GitMerge `json:"merged,omitempty"`
+}
 
 // GitHubInstallationRecord One installation of the App: the account it is on, the repositories it lets the App reach, from “GET /installation/repositories“, and the permissions it grants, from “GET /app/installations“.
 type GitHubInstallationRecord struct {
@@ -3378,6 +3423,14 @@ type GitHubWorkflowRunRecord struct {
 	Status        string                `json:"status"`
 	UpdatedAt     string                `json:"updated_at"`
 	URL           string                `json:"url"`
+}
+
+// GitMerge A pull request the controller merged, and the commit its merge made.
+type GitMerge struct {
+	At     string `json:"at"`
+	Commit string `json:"commit"`
+	Number int    `json:"number"`
+	URL    string `json:"url"`
 }
 
 // GlanceMachineTarget defines model for GlanceMachineTarget.
@@ -3943,7 +3996,7 @@ type PassPhases struct {
 
 // Pending The operation a claim leased, with the contract version and resource it is of. verification is the action's declared verification policy, when it has one; input is what claimed work binds to.
 type Pending struct {
-	// Input What a claimed run, try of the logins, approval of routes or publish of a route binds to; a claim of any other work carries none.
+	// Input What a claimed run, try of the logins, approval of routes, publish of a route or save of a firewall's path binds to; a claim of any other work carries none.
 	Input         *Pending_Input `json:"input,omitempty"`
 	OK            bool           `json:"ok"`
 	Operation     *Operation     `json:"operation"`
@@ -3954,7 +4007,7 @@ type Pending struct {
 	Verification *Verification `json:"verification,omitempty"`
 }
 
-// Pending_Input What a claimed run, try of the logins, approval of routes or publish of a route binds to; a claim of any other work carries none.
+// Pending_Input What a claimed run, try of the logins, approval of routes, publish of a route or save of a firewall's path binds to; a claim of any other work carries none.
 type Pending_Input struct {
 	union json.RawMessage
 }
@@ -4782,6 +4835,15 @@ type RuntimeMount struct {
 	ReadOnly    bool   `json:"read_only"`
 	Source      string `json:"source"`
 	Type        string `json:"type"`
+}
+
+// SaveInput What a claimed save of a server's firewall path changes in git, as it was asked for.
+type SaveInput struct {
+	// Now The path as git is to hold it; null takes it out.
+	Now *FirewallEntry `json:"now"`
+
+	// Was The path as whoever asked saw it, each port it opened said; git holding another refuses it. Null for a new one.
+	Was *FirewallEntry `json:"was"`
 }
 
 // ScannedFile A file of the repository, by its path and the git object id that names its content.
@@ -5750,6 +5812,32 @@ func (t *Pending_Input) FromPublishInput(v PublishInput) error {
 
 // MergePublishInput performs a merge with any union data inside the Pending_Input, using the provided PublishInput
 func (t *Pending_Input) MergePublishInput(v PublishInput) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsSaveInput returns the union data inside the Pending_Input as a SaveInput
+func (t Pending_Input) AsSaveInput() (SaveInput, error) {
+	var body SaveInput
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromSaveInput overwrites any union data inside the Pending_Input as the provided SaveInput
+func (t *Pending_Input) FromSaveInput(v SaveInput) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeSaveInput performs a merge with any union data inside the Pending_Input, using the provided SaveInput
+func (t *Pending_Input) MergeSaveInput(v SaveInput) error {
 	b, err := runtime.JSONMarshal(v)
 	if err != nil {
 		return err

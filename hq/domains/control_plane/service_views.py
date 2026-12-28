@@ -4,7 +4,6 @@ from functools import cached_property
 from typing import override
 
 from django.shortcuts import redirect
-from django.urls import reverse_lazy
 from django.views.generic import TemplateView
 
 from hq.platform.application import references
@@ -18,7 +17,7 @@ from hq.platform.application.hq_self import hq_service
 from hq.platform.application.inventory import inventory_state, sweeps_read
 from hq.platform.application.labels import Listed, capfirst
 from hq.platform.application.outward_links import site_press
-from hq.platform.application.page_body import Band, Body, Form, Section, Way
+from hq.platform.application.page_body import Band, Body, Section, Way
 from hq.platform.application.pages import PageAction, PageMixin, RowMark, RowOrder
 from hq.platform.application.pins import FAVORITES, MOVE, PIN, SERVICE, ordered
 from hq.platform.application.quoted import Quoted
@@ -44,13 +43,11 @@ from hq.platform.application.service_list import listed_service, listed_services
 from hq.platform.application.services import alias_summary, alias_target, fault_rows
 from hq.platform.application.site_flow import site_presses
 from hq.platform.application.site_publish import PUBLISH
-from hq.platform.application.site_servers import site_servers
 from hq.platform.application.tables import Cell, DataTable, Fact
 from hq.platform.application.ui import counted
 from hq.platform.core.writes import CommandPress
 lazy from hq.platform.application.page_relations import for_service, relations
 
-from .forms import ServiceStartForm
 from .models import ManagedResource
 from .observations.portainer import CONTAINER_KIND
 from .providers import PROVIDERS, service_facets
@@ -83,10 +80,7 @@ class ServiceListView(PageMixin, TemplateView):
 
     @override
     def get_page_actions(self):
-        # "Add" on the services board starts a service, not the resource picker.
-        if site_servers():
-            return (PageAction.of(Press(PUBLISH, intent="Publish a site"), primary=True),)
-        return (PageAction("Publish a site", reverse("control_plane:service_start"), primary=True),)
+        return (PageAction.of(Press(PUBLISH, intent="Publish a site"), primary=True),)
 
     @override
     def body(self):
@@ -117,7 +111,6 @@ class ServiceListView(PageMixin, TemplateView):
             [facet for facet in service_facets() if facet[0] != RUNTIME_FACET],
             projects=any(item.project for item in found),
             empty="No services yet.",
-            start_url=reverse("control_plane:service_start"),
         )
 
     def _unmanaged(self) -> Section:
@@ -314,34 +307,6 @@ class ServiceDetailView(RecordPageMixin, TemplateView):
         source = hop.source
         said = (Cell(source.phrase), Cell.reading(at=source.observed_at) if source.observed_at else None)
         return Cell(f"{hop.phrase}:", parts=Listed(Listed(Cell.of(hop.link), *said), join="spaced"))
-
-
-class ServiceStartView(PageMixin, TemplateView):
-    """Ask for a hostname, then stand on its page.
-
-    The whole of "publish a site" is knowing the name. Everything after it
-    is already offered, seeded, by the page that name leads to.
-    """
-
-    page_title = "Publish a site"
-    page_trail = (("Services", reverse_lazy("control_plane:services")),)
-
-    @cached_property
-    def form(self) -> ServiceStartForm:
-        return ServiceStartForm(self.request.GET if "hostname" in self.request.GET else None)
-
-    @override
-    def get(self, request, *args, **kwargs):
-        """The question, or with its answer the page that name leads to: a
-        lookup, so its form is a GET and sending it writes nothing."""
-
-        if self.form.is_valid():
-            return redirect(page_url(Kind.SERVICE, self.form.cleaned_data["hostname"]))
-        return self.render_to_response(self.get_context_data(**kwargs), status=400 if self.form.is_bound else 200)
-
-    @override
-    def body(self):
-        return (Form(self.form, "Continue", cancel=reverse("control_plane:services"), method="get"),)
 
 
 class ServicePinView(CommandPress):

@@ -20,7 +20,7 @@ from ..observations.caddy import (
     decided_per_request,
 )
 from ..provider_spec import ProviderModel, ProviderSpec, ReadoutRow, SharedValue, applies, locked
-from .contracts import ServedCertificate
+from .contracts import GitMerge, ServedCertificate
 
 CADDY_ROUTE_KIND = "caddy.route"
 OBSERVATIONS = readings.OBSERVATIONS
@@ -131,15 +131,6 @@ def publish_title(server: str, site: str, *, was: object, now: object, renames: 
     return f"{'Remove' if not now else 'Change' if was else 'Publish'} {site}"
 
 
-class CaddyMerge(ProviderModel):
-    """A pull request the controller merged, and the commit its merge made."""
-
-    at: str
-    number: int
-    url: str
-    commit: str
-
-
 class CaddyApplied(ProviderModel):
     """That the server's Caddy loaded what git holds, and kept it."""
 
@@ -174,11 +165,11 @@ class CaddyPublishStatus(ProviderModel):
     """Each step a publish reached and when it ended. One it did not reach is
     absent, and one asked again names what an earlier try did."""
 
-    merged: CaddyMerge | None = None
+    merged: GitMerge | None = None
     applied: CaddyApplied | None = None
     answered: CaddyAnswered | None = None
     # The merge that undid the change in git.
-    put_back: CaddyMerge | None = None
+    put_back: GitMerge | None = None
     # Why the server refused what git holds.
     refused: CaddyFault | None = None
     # The Caddyfile the server waits to have approved, by its git blob.

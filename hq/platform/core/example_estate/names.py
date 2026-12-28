@@ -230,6 +230,7 @@ def _way(
 _CALLED = {
     "tailnet": "anyone on the tailnet",
     "house": "the house's network",
+    "edge": EDGE,
     "internet": "the internet",
     "trap": "a trap for scanners",
     "hq-web": "Severino HQ",
@@ -251,6 +252,7 @@ FIREWALL: dict[str, Any] = {
         ),
         _way("dns-house", "in", "house", "adguard", 53, udp=True, why="Names are answered in the house."),
         _way("scanners", "in", "house", "trap", 23, 445, why="Whoever tries these is looking around."),
+        _way("photos-answer", "in", "edge", "immich", 2283, why="The edge machine asks whether the photos answer."),
         _way("nightly-copy", "in", "nas", "copy-intake", 8022, why="The storage box fetches the nightly copy."),
         _way("photos", "between", "caddy", "immich", 2283, why="The photos are a site of their own."),
         _way("hq", "between", "caddy", "hq-web", 8000, fixed=True, why="HQ is a site here."),
@@ -260,6 +262,28 @@ FIREWALL: dict[str, Any] = {
         _way("travel", "out", "tailnet", "internet", why="A laptop on hotel Wi-Fi goes online from here."),
     ],
 }
+
+
+def _names() -> list[dict[str, Any]]:
+    """What the list gives a name to: what its paths lead between, each app by
+    its port, and one that only asks. Only what comes from elsewhere is never opened."""
+
+    ports = {container: port for container, port, _image in CONTAINERS}
+    ends = {end["name"]: end for path in FIREWALL["paths"] for end in (path["source"], path["target"])}
+    ends["apps"] = {"name": "apps", "said": "every app", "app": False}
+    asks = {"tailnet", "house", "edge", "nas", "hq-web", "apps"}
+    return [
+        {
+            **end,
+            "asks": end["app"] or name in asks,
+            "opens": name not in ("tailnet", "apps"),
+            "ports": [ports[name]] if name in ports else [8000] if name == "hq-web" else [],
+        }
+        for name, end in sorted(ends.items())
+    ]
+
+
+FIREWALL["names"] = _names()
 EDGE_CONTAINERS = (
     (EDGE_CONTAINER, (EDGE_PORT,), "louislam/uptime-kuma:1.23.16"),
     (EDGE_PROXY, (80, 443), "caddy:2.8.4"),

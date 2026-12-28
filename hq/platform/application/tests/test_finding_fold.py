@@ -133,7 +133,7 @@ class OneCauseTests(TestCase):
     which keeps their press where their rule's playbook runs on each."""
 
     def alike(self, name: str, rule: str = "example-release", **fields) -> Finding:
-        remedy = Yours(Do("Example step.", label="Example step"), "Example.")
+        remedy = Yours(Do("Example step.", label="Example step"))
         said = {"claim": f"Example {rule}", "crossed": Level(Tone.ATTENTION), "remedy": remedy, **fields}
         return finding(rule, Kind.MACHINE.of(name), **said)
 

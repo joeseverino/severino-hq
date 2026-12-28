@@ -147,7 +147,7 @@ func (r *WebRunner) first(ctx context.Context) (*serving, error) {
 	// Every start migrates first, in a container of its own, as an init
 	// container runs before its pod's: a deploy's restart, a boot and the first
 	// start on an empty volume alike. A web never starts on a schema its image
-	// would not have (hq/config/serve.py migrated).
+	// would not have.
 	if err := r.migrate(ctx, web); err != nil {
 		return nil, err
 	}

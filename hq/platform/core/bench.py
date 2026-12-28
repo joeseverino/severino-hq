@@ -50,7 +50,7 @@ from hq.platform.application.security import (
     web_principal,
 )
 from hq.platform.core.example_estate import automation, doors, rehearsals
-from hq.platform.core.example_estate.names import UPDATER, hexed
+from hq.platform.core.example_estate.names import FIREWALL, UPDATER, hexed
 from hq.platform.core.models import AuditLog, ServerError
 from hq.platform.search_index.services import reproject
 lazy from hq.domains.control_plane.bridge_actions import ACTIONS
@@ -82,6 +82,8 @@ VENDORS = (
     "Example Storage",
 )
 ZONES = ("example.com", "example.net", "example.org")
+# A path of a machine's firewall that its list in git lets a person change.
+LISTED_PATH = {"server": "lab-1", "name": "dns-house"}
 EDGE_ADDRESS = "198.51.100.20"
 CONTROLLER = "example-controller"
 
@@ -627,6 +629,7 @@ def _playbooks_read() -> dict[str, Any]:
         "repository": automation.SOURCE_REPOSITORY,
         "url": f"https://github.com/{automation.SOURCE_REPOSITORY}",
         "default_branch": "main",
+        "firewalls": [{**FIREWALL, "server": LISTED_PATH["server"]}],
         "head": {"sha": commits[0]},
         "history": [
             {"sha": sha, "subject": f"Change a playbook (#{at})", "parents": list(commits[at + 1 : at + 2])}

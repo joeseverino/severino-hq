@@ -12,13 +12,12 @@ ports all the same, and nothing said of a firewall.
 
 import re
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from itertools import chain
 from typing import TYPE_CHECKING, NamedTuple
 
-from django.utils.text import get_text_list
-
 from hq.config.networks import is_loopback
-from hq.domains.control_plane.observations.github import FirewallEnd, FirewallList, FirewallPath
+from hq.domains.control_plane.observations.firewall import FirewallEnd, FirewallList, FirewallPath
 lazy from hq.config.serve import LISTENS_AT
 lazy from hq.domains.control_plane.connection_kinds import CONNECTION_KINDS
 lazy from hq.domains.control_plane.observations.portainer import RuntimeRecord
@@ -42,7 +41,7 @@ lazy from .machines import machine_index
 lazy from .policy_links import PolicyNames
 lazy from .tables import Cell
 lazy from .tailnet import devices, policy
-lazy from .whereabouts import answering, held_ports, holder, reads_runtimes
+lazy from .whereabouts import answering, held_ports, holder, on_loopback, reads_runtimes
 
 if TYPE_CHECKING:
     from .machines import Machine
@@ -100,12 +99,6 @@ class Port:
     @property
     def bound_at(self) -> tuple[str, ...]:
         return tuple(dict.fromkeys(binding.address or "every address" for binding in self.bound))
-
-    @property
-    def held(self) -> str:
-        """What serves it and where it is bound, as one phrase: "example-db is bound only to 127.0.0.1"."""
-
-        return f"{self.label} is bound only to {get_text_list(list(self.bound_at), 'and')}"
 
 
 def single_port(entry) -> tuple[str, int] | None:
@@ -298,6 +291,12 @@ def firewall_of(machine: str) -> FirewallList | None:
     return _lists().get(machine, ("", None))[1]
 
 
+def list_held(machine: str) -> tuple[str, FirewallList] | None:
+    """A machine's list with the repository that holds it."""
+
+    return _lists().get(machine)
+
+
 def applied(machine: str) -> Said:
     """The commit ``machine`` last ran its list at, and whether git holds a
     newer one: what the playbook of the same repository that sets it up at
@@ -325,17 +324,16 @@ def applied(machine: str) -> Said:
 
 class _Names:
     """What the names of a machine's list are there: an app the container of
-    its Compose folder, any other the one container that holds its port."""
+    its Compose folder, any other the one container that holds each port of it."""
 
     def __init__(self, machine: Machine, paths: list[FirewallPath]) -> None:
         self.machine = machine
-        self.held = {
-            path["target"]["name"]: container
-            for path in paths
-            if path["leads"] != "out" and not path["target"]["app"]
-            for port in path["ports"]
-            if (container := holder(machine.name, port))
-        }
+        held: dict[str, set[str]] = {}
+        for path in paths:
+            if path["leads"] != "out" and not path["target"]["app"]:
+                found = (holder(machine.name, port, away=path["leads"] == "in") for port in path["ports"])
+                held.setdefault(path["target"]["name"], set()).update(found)
+        self.held = {name: next(iter(found)) for name, found in held.items() if len(found) == 1}
 
     def _end(self, end: FirewallEnd) -> PathEndPart:
         name = end["name"]
@@ -364,6 +362,20 @@ def _state(port: Port, paths: list[FirewallPathPart], *, listed: bool) -> PortSt
     return PortState.HERE if paths else PortState.REFUSED
 
 
+def _listeners(port: Port, opened: list[FirewallPathPart]) -> list[tuple[Port, list[FirewallPathPart]]]:
+    """A port with the paths to it, twice where what holds it does so on
+    loopback alone: what a path from elsewhere opens there is another listener."""
+
+    away = [path for path in opened if path["leads"] == "in" and path["target"]["container"] not in port.containers]
+    here = [on_loopback(port.machine, each, port.number) for each in port.containers]
+    if not away or not here or not all(here):
+        return [(port, opened)]
+    return [
+        (replace(port, serves=(), containers=(), bound=()), away),
+        (replace(port, open_to=()), [path for path in opened if path not in away]),
+    ]
+
+
 def ports_and_ways_out(machine: Machine) -> Ports:
     held = firewall_of(machine.name)
     said = held["paths"] if held is not None else []
@@ -375,8 +387,8 @@ def ports_and_ways_out(machine: Machine) -> Ports:
             for number in path["ports"]:
                 ways_in.setdefault(number, []).append(path)
     ports: list[PortPart] = []
-    for port in every_port(machine.name, ways_in):
-        opened = ways_in.get(port.number, [])
+    every = every_port(machine.name, ways_in)
+    for port, opened in chain.from_iterable(_listeners(each, ways_in.get(each.number, [])) for each in every):
         ports.append(
             {
                 "port": port.number,
@@ -391,6 +403,17 @@ def ports_and_ways_out(machine: Machine) -> Ports:
             }
         )
     return Ports(ports, [path for path in paths if path["leads"] == "out"])
+
+
+def listed_as(machine: Machine, container: str) -> str:
+    """What the machine's list calls ``container``, a name a path may lead to; "" for none."""
+
+    held = firewall_of(machine.name)
+    stack = next((each.stack for each in machine.containers if each.name == container), "")
+    apps = {
+        each["name"] for each in (held.get("names", ()) if held is not None else ()) if each["app"] and each["opens"]
+    }
+    return next((each for each in (container, stack) if each in apps), "")
 
 
 def of_container(machine: Machine, name: str) -> Ports:

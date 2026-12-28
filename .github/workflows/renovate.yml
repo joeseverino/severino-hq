@@ -29,7 +29,17 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Is HQ's GitHub App set up
+        id: app-set-up
+        env:
+          SET_UP: ${{ secrets.HQ_APP_CLIENT_ID != '' }}
+        run: |
+          echo "is=$SET_UP" >> "$GITHUB_OUTPUT"
+          if [ "$SET_UP" != true ]; then
+            echo "::notice title=Renovate skipped::HQ's GitHub App is not set up here: docs/Install.md, Set up the repository."
+          fi
+      - if: steps.app-set-up.outputs.is == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           sparse-checkout: |
@@ -41,6 +51,7 @@ jobs:
       # told the commit alone, and only one that holds the commit pinned now.
       - name: Read the commit the extensions' pin may move to
         id: extensions
+        if: steps.app-set-up.outputs.is == 'true'
         env:
           EXTENSIONS_REPOSITORY: ${{ secrets.EXTENSIONS_REPOSITORY }}
           EXTENSIONS_DEPLOY_KEY: ${{ secrets.EXTENSIONS_DEPLOY_KEY }}
@@ -50,11 +61,13 @@ jobs:
       # The host runs the same image, so the one declaration is read here.
       - name: Read the Renovate image
         id: image
+        if: steps.app-set-up.outputs.is == 'true'
         run: |
           ref=$(cat deploy/renovate/image)
           echo "ref=${ref:?}" >> "$GITHUB_OUTPUT"
       - name: Mint a token for Renovate
         id: app
+        if: steps.app-set-up.outputs.is == 'true'
         uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ secrets.HQ_APP_CLIENT_ID }}
@@ -70,7 +83,8 @@ jobs:
           permission-statuses: write
           permission-workflows: write
           permission-vulnerability-alerts: read
-      - uses: renovatebot/github-action@6207c0d561960041bfbfef7521f6603c895b286a # v48.0.4
+      - if: steps.app-set-up.outputs.is == 'true'
+        uses: renovatebot/github-action@6207c0d561960041bfbfef7521f6603c895b286a # v48.0.4
         with:
           token: ${{ steps.app.outputs.token }}
           renovate-image: ${{ steps.image.outputs.ref }}

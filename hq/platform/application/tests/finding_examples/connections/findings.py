@@ -3,6 +3,7 @@ from hq.platform.core.testing import connection, declare
 
 from ....findings.steps import Do
 from ....report_testing import certificate_served, report_connections
+from ....tone import Tone
 from .. import Example, Examples, Raised, Says, managed, on, stored
 from ..restart_flow import OUT_OF_DATE
 
@@ -19,6 +20,7 @@ TAILNET = {
     )
 }
 RECONCILE = "infrastructure.resource.reconcile"
+OLDER = "the receiver is older than HQ needs: install the receiver of release hq-edge-v8 or later"
 # A refused credential as the controller reports it: HQ's sentence, the provider's words behind it.
 BLOCKED = (
     "Cloudflare refused HQ's credential",
@@ -60,17 +62,30 @@ def signed_in() -> None:
     adguard("The address answered with a sign-in page at sso.example.com, not the API.", "address")
 
 
-def certificate(*consumers: dict, claim: str = "", presses=(RECONCILE,), readings=None) -> Example:
-    """A certificate whose last sweep could not reach ``consumers``, which says ``claim``."""
+def certificate(
+    *consumers: dict,
+    claim: str = "",
+    gist: str | None = None,
+    severity: Tone | None = None,
+    presses=(RECONCILE,),
+    serves=(),
+    readings=None,
+) -> Example:
+    """A certificate whose last apply could not check ``consumers``, and read
+    those that ``serves`` names serving the right one, which says ``claim``."""
+
+    read = [{"consumer": each, "domain": f"{each}.example.com", "matches_expected": True} for each in serves]
 
     def given() -> None:
         managed("tls.certificate")
-        declare("a-certificate", "tls.certificate", status=certificate_served(unreachable=consumers))
+        declare("a-certificate", "tls.certificate", status=certificate_served(consumers=read, unreachable=consumers))
 
     return Example(
         readings=readings or {},
         given=given,
-        raises=(Raised((f"a-certificate: {claim}", claim), presses=presses),) if claim else (),
+        raises=(Raised((f"a-certificate: {claim}", claim), gist=gist, severity=severity, presses=presses),)
+        if claim
+        else (),
     )
 
 
@@ -147,6 +162,23 @@ EXAMPLES = (
                 {"domain": "two.example.com"},
                 {"domain": "three.example.com"},
                 claim="Could not check it in 3 places",
+            ),
+            # Servers too old to be asked, whose every site serves the right one: said once, and nothing urgent.
+            certificate(
+                {"consumer": "edge-caddy", "reason": OLDER},
+                {"consumer": "server-caddy", "reason": OLDER},
+                serves=("edge-caddy", "server-caddy"),
+                claim="Could not check it on edge-caddy and server-caddy",
+                gist="The receiver is older than HQ needs: install the receiver of release hq-edge-v8 or later.",
+                severity=Tone.ATTENTION,
+            ),
+            # One that did not answer at all may serve any.
+            certificate(
+                {"consumer": "edge-caddy", "reason": "timed out"},
+                {"consumer": "edge-caddy", "domain": "app.example.com"},
+                claim="Could not check it on edge-caddy",
+                gist="Timed out.",
+                severity=Tone.SERIOUS,
             ),
             # The tailnet refusing the path is offered the amendment to it.
             certificate(

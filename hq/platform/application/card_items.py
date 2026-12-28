@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Literal
 from .display_words import display, refused
 from .labels import Listed, dotted, prose, restates
 from .tone import Phrase, Tone, words_and_tone
-lazy from .ui import agreed, counted_forms, ended
+lazy from .ui import agreed, counted_forms, ended, unended
 
 if TYPE_CHECKING:
     from .entity_links import EntityLink
@@ -114,6 +114,13 @@ class Answer:
 
         reasons = self.worded
         return prose(*map(ended, (self.short, *reasons))) if reasons else self.short
+
+    def beside(self, label: str) -> str:
+        """It as a row's one line says it after ``label``: its short, or, where
+        that asks something of a reader, each thing it counts, which the count would hide."""
+
+        listed = self.each if self.tone else ()
+        return f"{label}: {', '.join(unended(str(each)) for each in listed)}" if listed else f"{label} {self.short}"
 
     @property
     def worded(self) -> tuple[str | Listed[str], ...]:

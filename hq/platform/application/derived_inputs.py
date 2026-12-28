@@ -172,7 +172,7 @@ def renewals_pending() -> tuple[tuple[str, str, bool], ...]:
     renewals = OperationRequest.objects.filter(action=OperationRequest.Action.RENEW, state__in=UNENDED)
     return tuple(
         (str(each.pk), each.state, each.lease is not None and reached(each.lease.expires_at))
-        for each in renewals.select_related("lease").order_by("pk")
+        for each in renewals.order_by("pk")
     )
 
 

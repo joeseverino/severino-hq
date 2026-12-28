@@ -21,11 +21,11 @@ from hq.domains.control_plane.observations.host import PROVIDER as HOST
 from hq.domains.control_plane.provider_adapters.caddy import (
     CaddyAnswered,
     CaddyApplied,
-    CaddyMerge,
     CaddyPublishStatus,
     CaddySiteAnswer,
     publish_title,
 )
+from hq.domains.control_plane.provider_adapters.contracts import GitMerge
 
 from .action_links import ActionLink, Press
 from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing
@@ -70,7 +70,7 @@ lazy from .work_runs import standing
 if TYPE_CHECKING:
     from hq.domains.control_plane.models import WorkflowInstance
 
-type Said = CaddyMerge | CaddyApplied | CaddyAnswered
+type Said = GitMerge | CaddyApplied | CaddyAnswered
 
 # What the controller's action goes through, in order, by its status.
 _MERGED, _APPLIED, _ANSWERED = ORDER = ("merged", "applied", "answered")
@@ -197,7 +197,7 @@ def _done(said: Said, note: str = "", url: str = "", parts: tuple[Step, ...] = (
     return Read(Standing(DONE, note, ended=moment(said.at), word=word, url=url, own=True), parts)
 
 
-def _pull_request(said: CaddyMerge) -> Read:
+def _pull_request(said: GitMerge) -> Read:
     return _done(said, f"#{said.number}", said.url)
 
 
@@ -427,10 +427,7 @@ RULES: tuple[FindingRule, ...] = (
         "Servers behind git",
         (Level(Tone.ATTENTION, "a server does not serve the sites its folder in git holds"),),
         _behind,
-        remedy=Yours(
-            Do("Settle what stops it. HQ has the server load its folder again by itself.", label="Read why"),
-            "HQ loads what git holds and cannot tell what it should say.",
-        ),
+        remedy=Yours(Do("Settle what stops it. HQ has the server load its folder again by itself.", label="Read why")),
         clears="the server serves what its folder in git holds",
     ),
 )

@@ -23,16 +23,21 @@ from .contracts import Effect
 from .describe import Describe
 from .held_answer import HELD, HeldRequest
 from .integration_specs import CapabilitySpec, DetailRead, ListRead, ResourceSpec
+from .labels import prose
 from .projection import page_of
 from .record_errors import RecordNotFound, Refused
 from .refusal_codes import Code
 from .resource_operations import serialize_operation
 from .resources import EmptyQuery
 from .security import Capability, Principal
+from .site import site_url
 from .ui import ended
 from .work_runs import CallWork, call_work
 lazy from .history import asked_by
-lazy from .instances import filed_in
+lazy from .instance_rows import rows, way
+lazy from .instances import filed_in, workflow_of
+lazy from .sequence_steps import PERSON
+lazy from .sequences import named
 
 
 class HeldRequestItem(HeldRequest):
@@ -99,9 +104,27 @@ def standing(held: ApprovalRequest) -> HoldStanding:
         return HoldStanding(None, f"It was approved in HQ, at {review_url}, and its work has not ended. {stood}", work)
     if isinstance(answered, Refused):
         return HoldStanding(answered, f"It was approved {not_done}", work)
-    # Work that ended with something still to do or to look at says so.
-    ends = "it is applied." if work.standing.word == JobState.SUCCEEDED else f"its work ended. {stood}"
-    return HoldStanding(answered, f"It was approved in HQ, and {ends}", work)
+    if work.standing.word != JobState.SUCCEEDED:
+        # Work that ended with something still to do or to look at says so.
+        return HoldStanding(answered, f"It was approved in HQ, and its work ended. {stood}", work)
+    if comes := _comes_next(held):
+        said = f"It was approved in HQ. {comes}"
+        return HoldStanding({**answered, "message": said}, said, work)
+    return HoldStanding(answered, "It was approved in HQ, and it is applied.", work)
+
+
+def _comes_next(held: ApprovalRequest) -> str:
+    """What the workflow ``held`` is a step of has done and stands at, in its
+    steps' words, and where to read it later; "" once it is done, or for none."""
+
+    row = rows().filter(approvals=held, ended_at=None).first()
+    spec = named(row.workflow) if row is not None else None
+    sequence = way(spec, row) if spec is not None and row is not None else None
+    link = workflow_of(held)
+    if sequence is None or (at := sequence.at) is None or link is None:
+        return ""
+    done = (step.said for step in sequence.steps if step.done and step.by != PERSON)
+    return prose(*map(ended, (*done, at.said, at.standing.sentence, f"Read it at {site_url(link.url)}")))
 
 
 def ran(answer: Mapping[str, Any], work: CallWork, *, failed: str) -> dict[str, Any] | Refused | None:

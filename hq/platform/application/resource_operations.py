@@ -205,7 +205,7 @@ def changes(operations: QuerySet[OperationRequest], limit: int) -> list[Operatio
 
     last: dict[tuple[Any, str], tuple[Any, ...]] = {}
     kept: list[OperationRequest] = []
-    for operation in reversed(list(operations.select_related("resource", "lease")[:HISTORY_WINDOW])):
+    for operation in reversed(list(operations.select_related("resource")[:HISTORY_WINDOW])):
         key = (operation.resource_id, operation.action)
         said = signature(operation)
         repeats = (
@@ -825,14 +825,16 @@ ACTION_CAPABILITY: dict[OperationRequest.Action, str] = {
     OperationRequest.Action.MERGE: "app_update.approve",
     OperationRequest.Action.PROPOSE: "container.hardening.apply",
     OperationRequest.Action.PUBLISH: "service.publish",
+    OperationRequest.Action.SAVE: "firewall.path.set",
 }
 # The verbs whose press follows the operation it asked for (``asks.operation_ask``)
 # until the read its end asks for is in (``controller._read_back``). A merge,
-# a proposed pull request and a published site are followed by their own steps.
+# a proposed pull request, a published site and a firewall's path are followed by their own steps.
 FOLLOWED: Final = frozenset(ACTION_CAPABILITY) - {
     OperationRequest.Action.MERGE,
     OperationRequest.Action.PROPOSE,
     OperationRequest.Action.PUBLISH,
+    OperationRequest.Action.SAVE,
 }
 # The verb each followed command asks for.
 ASKED_ACTION = {capability: action for action, capability in ACTION_CAPABILITY.items() if action in FOLLOWED}

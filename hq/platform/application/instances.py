@@ -24,7 +24,7 @@ from hq.domains.control_plane.models import (
 from .asks import DONE, FAILED, QUEUED, Standing, waits_for_person
 from .derivations import derivation
 from .derived_inputs import QUEUE_READS
-from .findings.model import Finding, FindingEstate, Level, matter_key, opens
+from .findings.model import Finding, FindingEstate, Level, Notice, matter_key, opens
 from .instance_rows import (
     asker,
     carried,
@@ -45,7 +45,7 @@ from .projection import projected, read_once
 from .quoted import Quoted
 from .record_errors import HostRefusal, PolicyError, RecordNotFound
 from .security import AGENT_SURFACES, OPERATOR_INTERFACES, internal_principal
-from .sequence_steps import Flow, Sequence
+from .sequence_steps import Flow, Sequence, Step
 from .sequences import Finds, SequenceSpec, declared, lines_of, named, own_flow
 from .tone import Tone
 from .workflow_contracts import ActionLink
@@ -106,6 +106,18 @@ def instances() -> dict[str, Instance]:
     # What ended first, and what is open last, so an open instance is the one its name finds.
     asked.sort(key=lambda row: (row.ended_at is None, row.ended_at or row.opened_at))
     return {row.name: found for row in asked if (found := _listed(row)) is not None}
+
+
+def beside(listed: Mapping[str, Instance]) -> list[tuple[str, Step]]:
+    """Each of ``listed`` by its name with each step of it that is filed in
+    another. The two end together, so one that ended is beside none that is open: that is a later time through."""
+
+    return [
+        (name, step)
+        for name, each in listed.items()
+        for step in each.sequence.steps
+        if step.within and not (each.row.ended_at and (other := listed.get(step.within)) and other.row.ended_at is None)
+    ]
 
 
 def _offers(row: WorkflowInstance) -> bool:
@@ -243,8 +255,11 @@ def _at_work(found: Stands, finding: Finding, listed: Instance, *, own: bool) ->
     if (at := lines.step.standing).state == DONE and not own:
         return replace(found, standing=awaited, asked_by=who if awaited else "")
     # A step that failed with no word of its own says where: its mark says only that it did.
-    said = _latest(at, _askers_of_work().get(listed.name)) or (lines.claim if lines.failed and not at.word else "")
-    return replace(found, standing=at, asked_by=who, said=said, own_words=found.own_words or bool(said))
+    said = _latest(at, _askers_of_work().get(listed.name), who) or (lines.claim if lines.failed and not at.word else "")
+    own_words = found.own_words or bool(said)
+    # A finding that holds its press says that among what its reader weighs before it (``SequenceSpec._found``).
+    said = "" if said in finding.gist else said
+    return replace(found, standing=at, asked_by=who, said=said, own_words=own_words)
 
 
 def filed_in(work: OperationRequest | ApprovalRequest) -> str | None:
@@ -346,33 +361,37 @@ def _asked_first(work: OperationRequest | ApprovalRequest) -> str:
 
 def row(instance: Instance) -> Finding | None:
     """The row of ``instance`` where no finding is: its way's, by the step it
-    stands at, with the press that takes that step where it is the person's."""
+    stands at, with the press that takes that step where it is the person's;
+    news alone once a person turned it down."""
 
     spec = instance.spec
     if (lines := spec.lines(instance.sequence)) is None:
         return None
+    rejected = lines.step.turned_down
     return Finding(
         rule=spec.name,
         subject=instance.key,
-        crossed=Level(Tone.SERIOUS if lines.failed else Tone.ATTENTION),
+        crossed=Level(Tone.SERIOUS if lines.failed and not rejected else Tone.ATTENTION),
         claim=instance.sequence.about,
         evidence=(*lines.stopped, *lines.facts),
         steps=spec.offered(instance.key, instance.row),
         primary=spec.opens(instance.row),
         since=lines.step.standing.since,
         instance=instance.name,
+        notice=Notice(str(instance.row.pk)) if rejected else None,
     )
 
 
-def _latest(standing: Standing, who: Attribution | None) -> str:
+def _latest(standing: Standing, who: Attribution | None, named: str) -> str:
     """An instance's latest status as one phrase beside its mark, never
     restating it: who approved its work while it waits its turn, else what
     its step says (the task under way, the result stated), or where it failed
-    and what that said, once and unclosed, as a cut line is read."""
+    and what that said, once and unclosed, as a cut line is read. ``named``,
+    whom the row names already, is not named again."""
 
-    if standing.state == QUEUED and who is not None and who.approved_by:
+    if standing.state == QUEUED and who is not None and who.approved_by not in ("", named):
         return say(t"Approved by {Quoted(who.approved_by)}")
-    return _phrase(standing.note, str(standing.stated) if standing.state == FAILED else "")
+    return _phrase(standing.beside(named).sentence, str(standing.stated) if standing.state == FAILED else "")
 
 
 @rewords
@@ -425,8 +444,10 @@ def file_in(work: OperationRequest | ApprovalRequest, flow: Flow | None) -> None
         return
     row = opened_in(flow, work, _asked_first(work) if asked else "")
     _made_of(work, row)
-    if isinstance(work, OperationRequest) and (held := work.approval) is not None and held.instance_id != row.pk:
-        # The request that asked for it is a step of the instance its work is in, wherever it was asked.
+    if not isinstance(work, OperationRequest) or (held := work.approval) is None or held.instance_id == row.pk:
+        return
+    if not OperationRequest.objects.filter(approval=held, instance=held.instance_id).exists():
+        # The request is a step of the instance the first work it approved is in, wherever it was asked.
         left = held.instance_id
         _made_of(held, row)
         if left is not None:

@@ -69,13 +69,17 @@ class RefusedPlaybookTests(SimpleTestCase):
         twin = procedure("twin", id="example.check", privilege="example.root")
         alike = procedure("other", id="example.che_ck"), procedure("third", id="example.che.ck")
 
-        said = refusals(catalog(wrong, twin, *alike))
+        previewing = [procedure(name, previews_head=True) for name in ("first", "second")]
+
+        said = refusals(catalog(wrong, twin, *alike, *previewing))
 
         for sidecar, whys in {
             "check": ("hosts", "effect", "example-unknown", "example.none", "the id example.check too"),
             "twin": ("privilege", "the id example.check too"),
             "other": ("ExampleCheCk",),
             "third": ("ExampleCheCk",),
+            "first": ("HQ previews one playbook at each head",),
+            "second": ("HQ previews one playbook at each head",),
         }.items():
             for why in whys:
                 with self.subTest(sidecar, why=why):
@@ -367,9 +371,9 @@ class ReadAgainTests(AdoptionTestCase):
         self.assertTrue(answer["adopted"], answer)
         self.assertFalse(self.runs.exists())
 
-    def test_a_playbook_previewed_at_each_head_waits_for_an_adopt_only_where_the_worker_reads_a_change(self):
+    def test_a_playbook_previewed_at_each_head_adopts_only_a_change_the_worker_reads(self):
         """Its commits are judged and played on the host, so one that changes
-        nothing the worker runs or loads waits for its preview's approval alone."""
+        nothing the worker runs or loads leaves its playbook as adopted."""
 
         previewed = taking("revision", previews_head=True)
         head = patch("hq.platform.application.automation_heads.source_head", return_value=FIRST)
@@ -387,21 +391,7 @@ class ReadAgainTests(AdoptionTestCase):
                     proposal = self.proposed(catalog(previewed, revision=revision, moved={path: MOVED}))
                     changed = [change.key for change in judged(proposal).changes]
                     self.assertEqual(changed, ["example.check"] if waits else [])
-                    self.assertEqual(self.runs.filter(input__parameters__revision=revision).exists(), not waits)
         self.assertEqual(self.adopted(), [FIRST])
-
-    def test_deciding_a_playbooks_change_previews_its_head_as_hq(self):
-        previewed = taking("revision", previews_head=True)
-        with self.machines, patch("hq.platform.application.automation_heads.source_head", return_value=SECOND):
-            self.adopt(self.proposed(catalog(previewed)))
-            newer = taking("revision", previews_head=True, timeout_seconds=90)
-            waiting = self.proposed(catalog(newer, revision=SECOND))
-            self.assertFalse(self.runs.exists())
-            self.assertTrue(self.reject(waiting)["rejected"])
-
-        preview = self.runs.get()
-        self.assertEqual((preview.requested_actor, preview.input["check"]), ("controller", True))
-        self.assertEqual(preview.input["parameters"], {"revision": SECOND})
 
     health = procedure("health", readings=["host.health"])
     other = procedure("other", readings=["host.health"])

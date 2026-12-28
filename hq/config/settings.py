@@ -96,8 +96,8 @@ if _APP_ENV_FILE.is_file():
 # ----- Core security -----------------------------------------------------------
 
 # What production cannot run without. Below, the settings refuse to load
-# without the signing key, and with no allowed host every request is answered
-# 400, the healthcheck's included. The secret renderer refuses an application
+# without the signing key, and with no allowed host every request but HQ's own
+# is answered 400. The secret renderer refuses an application
 # environment that lacks one and names it: `manage.py bridge_contract` writes
 # this list into the registry it reads.
 REQUIRED_APP_VARIABLES = ("DJANGO_ALLOWED_HOSTS", "DJANGO_SECRET_KEY")
@@ -145,6 +145,12 @@ def site_host(origins, hosts) -> str:
 # taken from the request: a brief printed from a laptop names the same host as
 # one printed from the server.
 SEVERINO_SITE_HOST = env_str("SEVERINO_SITE_HOST") or site_host(CSRF_TRUSTED_ORIGINS, ALLOWED_HOSTS)
+
+# HQ asks its own health at this address (the image's HEALTHCHECK, hq-host's
+# readyURL), so no deployment names it. Added once the site host is chosen:
+# it is an address HQ answers, never a name it goes by.
+if "127.0.0.1" not in ALLOWED_HOSTS:
+    ALLOWED_HOSTS.append("127.0.0.1")
 
 # Tighter defaults in production. These can be overridden via env behind a
 # TLS-terminating reverse proxy on a Tailscale-only interface.

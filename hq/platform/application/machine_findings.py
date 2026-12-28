@@ -69,10 +69,7 @@ RULES: tuple[FindingRule, ...] = (
         (_SERVES_NOTHING, _SERVES),
         _offline,
         claim="Offline",
-        remedy=Yours(
-            Do("Bring it back at the machine: power, network, then Tailscale.", label="Restore machine"),
-            "HQ has no power or console access to machines.",
-        ),
+        remedy=Yours(Do("Bring it back at the machine: power, network, then Tailscale.", label="Restore machine")),
         clears="Tailscale sees the machine again",
         domain="hq.estate",
         gathered=True,

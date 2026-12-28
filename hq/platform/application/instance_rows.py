@@ -39,7 +39,7 @@ from .labels import Listed, as_opening, dotted, say
 from .projection import projected, projection_scope
 from .quoted import Quoted
 from .sequence_steps import PERSON, Flow, Sequence, Step
-from .sequences import SequenceSpec, named
+from .sequences import SequenceSpec, declared, named
 from .tone import Phrase, words_and_tone
 lazy from .agent_access import client_names
 lazy from .approval_review import change_said
@@ -80,6 +80,9 @@ class Said(_Stored):
     held: str = ""
     approval: str = ""
     instead: str = ""
+    within: str = ""
+    alone: bool = False
+    decided_by: str = ""
     parts: tuple[Said, ...] = ()
 
     @classmethod
@@ -101,6 +104,9 @@ class Said(_Stored):
             held=step.held,
             approval=step.approval,
             instead=step.instead,
+            within=step.within,
+            alone=step.alone,
+            decided_by=said.by,
             parts=tuple(map(cls.of, step.parts)),
         )
 
@@ -108,7 +114,15 @@ class Said(_Stored):
         word = declared_word(self.word, self.tone) if self.tone else self.word
         stated = Quoted(self.stated)
         standing = Standing(
-            self.state, self.note, self.since, word=word, url=self.url, run=self.run, stated=stated, ended=self.ended
+            self.state,
+            self.note,
+            self.since,
+            by=self.decided_by,
+            word=word,
+            url=self.url,
+            run=self.run,
+            stated=stated,
+            ended=self.ended,
         )
         return Step(
             self.title,
@@ -118,6 +132,8 @@ class Said(_Stored):
             held=self.held,
             approval=self.approval,
             instead=self.instead,
+            within=self.within,
+            alone=self.alone,
         )
 
 
@@ -132,6 +148,8 @@ class Move(_Stored):
     pin: str = ""
     url: str = ""
     settings: bool = False
+    # Whether it is a field of the thing the title names, which is then always said.
+    field: bool = False
 
     @property
     def said(self) -> str:
@@ -239,6 +257,8 @@ def handed(work: OperationRequest) -> Mapping[str, str | list[str]]:
 THEN = "then"
 REFUSED = "refused"
 WAITS = "waits"
+# Beside what it queued: why nothing it queued follows other work, by that work's id.
+LEFT = "left"
 # Set beside a refusal where its asker called off what was to follow.
 CALLED_OFF = "called_off"
 
@@ -253,6 +273,12 @@ def go_on(work: OperationRequest, said: Mapping[str, Any]) -> None:
 def _then(work: OperationRequest | None, key: str) -> Any:
     then = (work.result or {}).get(THEN) if work is not None else None
     return then.get(key) if isinstance(then, dict) else None
+
+
+def left(ended: OperationRequest, work: OperationRequest) -> str:
+    """Why HQ queued nothing to follow ``work`` as ``ended`` did; "" where it said nothing."""
+
+    return str((_then(ended, LEFT) or {}).get(str(work.pk), ""))
 
 
 def refusal(work: OperationRequest | None) -> Standing | None:
@@ -301,7 +327,7 @@ def steps_said(row: WorkflowInstance) -> tuple[Said, ...]:
 def rows() -> QuerySet[WorkflowInstance]:
     """Every instance with the work filed in it, in three queries however many."""
 
-    runs = Prefetch("operations", OperationRequest.objects.select_related("approval", "resource", "lease"))
+    runs = Prefetch("operations", OperationRequest.objects.select_related("approval", "resource"))
     return WorkflowInstance.objects.prefetch_related(runs, "approvals").order_by("opened_at", "pk")
 
 
@@ -566,14 +592,7 @@ def over(sequence: Sequence) -> bool:
     failed that no press of the person's takes on while no other is under
     way. One that may still move by itself (``Step.retried``) ends nothing."""
 
-    return sequence.at is None or (_stopped(sequence) and not sequence.at.retried)
-
-
-def _stopped(sequence: Sequence) -> bool:
-    """Whether it stands failed at a step no press of the person's takes on, while no other is under way."""
-
-    at = sequence.at
-    return at is not None and at.standing.state == FAILED and sequence.next is None and not sequence.live
+    return sequence.at is None or (sequence.stopped and not sequence.at.retried)
 
 
 def _ended_as(sequence: Sequence) -> WorkflowEnd:
@@ -608,7 +627,8 @@ def work_ended(row: WorkflowInstance, steps: tuple[Step, ...]) -> datetime | Non
 def close_ended(work: OperationRequest | ApprovalRequest | None = None) -> None:
     """End each open instance whose own steps ended, or whose failure is
     behind it (``_passed``), or only those of the workflow ``work`` is filed
-    in, keeping its title and its steps as they are said now: called where such a
+    in, or whose runs another's later steps are (``SequenceSpec.beside``),
+    keeping its title and its steps as they are said now: called where such a
     fact arrives, never by a read. What was done ends first, since another's
     failure may be behind it, and only a row still open is written."""
 
@@ -616,12 +636,13 @@ def close_ended(work: OperationRequest | ApprovalRequest | None = None) -> None:
     if work is not None:
         if work.instance is None:
             return
-        waiting = waiting.filter(workflow=work.instance.workflow)
+        ended = work.instance.workflow
+        waiting = waiting.filter(workflow__in=[ended, *(each.name for each in declared() if each.beside == ended)])
     with projection_scope(apart=True):
         stood = [
             (row, spec, spec.live(row)) for row in waiting if (spec := named(row.workflow)) and not _waited_on(row)
         ]
-        _close([(row, way) for row, _spec, way in stood if way.at is None])
+        _close([(row, _last_said(row, spec, way) or way) for row, spec, way in stood if way.at is None])
         passed = _passed([each for each in stood if (at := each[2].at) and at.standing.state == FAILED])
         ends = [(row, passed.get(row.pk) or _last_said(row, spec, way)) for row, spec, way in stood if way.at]
         _close([(row, way) for row, way in ends if way is not None])
@@ -685,7 +706,7 @@ def replacing(row: WorkflowInstance, url: str) -> Callable[[], None] | None:
         way = spec.live(row)
     if way.at is None:
         return None
-    if not _stopped(way):
+    if not way.stopped:
         if any(CHECK not in (run.input or {}) for run in row.runs):
             return None
         way = _superseded(way, timezone.now(), url)
@@ -722,7 +743,9 @@ def _last_said(row: WorkflowInstance, spec: SequenceSpec[Any], sequence: Sequenc
     was refused, or taken back, ends at the step that asked it, whatever is unread."""
 
     if not row.runs and row.requests and (held := row.requests[0]).state != ApprovalRequest.State.APPROVED:
-        at = next((step for step in sequence.steps if not step.done), None)
+        # One asked once its subject went all the way is the person's step again.
+        left = (step for step in sequence.steps if not step.done)
+        at = next(left, None) or next((step for step in sequence.steps if step.by == PERSON), sequence.steps[-1])
         steps = (Step(step.title, decided(held), held=str(held.pk)) if step is at else step for step in sequence.steps)
         return replace(sequence, steps=tuple(steps))
     if not over(sequence):

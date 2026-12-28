@@ -32,23 +32,36 @@ lazy from hq.domains.jobs.models import JobState
 lazy from hq.platform.core.attribution import own_operation
 
 from .automation_manifest import sorted_unique
-from .command_fields import PREVIEWS, Among, AmongNow, Checked, Describe, ForAgents, Names, NonEmpty, Previews
+from .command_fields import (
+    PREVIEWS,
+    Among,
+    AmongNow,
+    Checked,
+    Describe,
+    ForAgents,
+    Names,
+    NonEmpty,
+    Previews,
+    RequiredText,
+)
 from .command_target import Addressed
 from .contracts import Effect, pascal
 from .integration_specs import CapabilitySpec, command_adapter
-from .record_errors import HostRefusal
+from .record_errors import HostRefusal, Refused
 from .security import Capability, Principal
 lazy from . import automation_adoption, pages
 lazy from .action_links import Press
-lazy from .app_release_runs import applier_for, carries, release_of, releases_apps
+lazy from .app_release_runs import carries, release_of, releases_apps
 lazy from .approval_subjects import Change, every_call
-lazy from .automation_adoption import operation_registry
-lazy from .automation_heads import commits_applied, head_flow, previewing
+lazy from .approvals import turn_down
+lazy from .automation_adoption import Adoption, adopting, may_adopt, operation_registry
+lazy from .automation_heads import commits_applied, head_flow, previewing, rejection
 lazy from .automation_manifest import REVISION_INPUT as REVISION
 lazy from .automation_procedures import AdoptedProcedure
 lazy from .automation_sources import ADOPTING, PLAYBOOKS, waiting_changes
 lazy from .automation_verdict import (
     APPLICABLE,
+    REJECTABLE,
     adopted_record,
     asked_on,
     preview_of,
@@ -76,6 +89,7 @@ lazy from .resource_operations import (
     operation_asked,
 )
 lazy from .run_reads import RUNS
+lazy from .security import consenter, held_now
 lazy from .sequence_steps import Flow
 lazy from .tone import Phrase
 lazy from .ui import ended
@@ -313,13 +327,18 @@ def _bound(manifest: AdoptedProcedure, command: RunCommand, hosts: tuple[str, ..
     }
 
 
-def running(manifest: AdoptedProcedure, command: RunCommand | None, hosts: tuple[str, ...]) -> Change | None:
+def running(
+    manifest: AdoptedProcedure,
+    command: RunCommand | None,
+    hosts: tuple[str, ...],
+    adoption: Adoption | None = None,
+) -> Change | None:
     """What a run is about and measured against: the procedure as the catalog
     adopted now pins it, the parameters as validated and the hosts as they
     resolve now, refused where it could not run (``runnable``). Read
     from the catalog, so an approval of one revision never applies another
     and a new adoption stales it. A preview's approval never runs one that
-    acts, since ``check`` is measured too."""
+    acts, since ``check`` is measured too. ``adoption`` is what approving it adopts beside."""
 
     if hosts:
         runnable(manifest, hosts)
@@ -337,14 +356,20 @@ def running(manifest: AdoptedProcedure, command: RunCommand | None, hosts: tuple
         read["commits"] = carries(read["hosts"], read["parameters"][REVISION])
     elif manifest.previews_head and not command.check:
         read["commits"] = commits_applied(manifest, read["parameters"][REVISION], read["hosts"])
-        read["release"] = release_of(manifest, read["parameters"][REVISION])
+        read["release"] = release_of(manifest, read["parameters"][REVISION], adoption)
+        if adoption is not None:
+            read["adopts"] = adoption.bound
     flow = None if command.check else head_flow(manifest, read)
     return Change(kind=OPERATION_KIND, key=resource_key(manifest.id), read=read, again=True, flow=flow)
 
 
-def _applied(command: ApplyPreviewCommand | None, preview: OperationRequest) -> Change | None:
+def _applied(command: ApplyPreviewCommand | None, preview: OperationRequest) -> Change | Refused | None:
     """The run that applies ``preview``, as asked by its own command
-    (``running``), and the preview its card shows."""
+    (``running``), the preview its card shows, and what of HQ's own playbooks
+    its head changes, which approving it adopts; why not, once it was rejected."""
+
+    if (found := rejection(preview)) is not None:
+        return Refused(ended(f"This preview was rejected: {found.why}"))
 
     asked = preview.input or {}
     manifest, hosts = operation_registry()[str(asked["operation"])], tuple(asked["hosts"])
@@ -352,15 +377,18 @@ def _applied(command: ApplyPreviewCommand | None, preview: OperationRequest) -> 
         return running(manifest, None, hosts)
     parameters = manifest.input_type.model_validate(asked["parameters"])
     run = command_type(manifest)(hosts=hosts, parameters=parameters, correlation=asked.get("correlation", ""))
-    change = running(manifest, run, hosts)
+    change = running(manifest, run, hosts, adopting(str(asked["parameters"].get(REVISION, ""))))
     return change and replace(change, read={**change.read, PREVIEWED: str(preview.pk)})
 
 
 def run_ends(held: ApprovalRequest) -> str:
     """What ends a held run before a person decides it: adopting the scan
     that waits, where it changes its playbook or the one that releases apps
-    after it, which stales the run (``running``)."""
+    after it, which stales the run (``running``). One that adopts that scan
+    itself ends nothing it does not do."""
 
+    if held.baseline.get("adopts"):
+        return ""
     runs = (held.baseline.get("operation"), (held.baseline.get("release") or {}).get("operation"))
     return ADOPTING if any(each in waiting_changes() for each in runs) else ""
 
@@ -388,12 +416,16 @@ def queue_run(
     as a preview where ``check`` says so, a step of ``flow`` and
     once for ``once`` where that is: the one place a run's input is made
     one, so a run asked any way previews only through this. A ``flow`` that
-    hands a release on is asked only by one who may run that too."""
+    hands a release or an adoption on is asked only by one who may do that too."""
 
     asked = {**bound, CHECK: True} if check else bound
     given, filed = consent(consented), one_flow(flow, consent(consented).filed)
-    if filed is not None and filed.hands:
-        applier_for(consented)
+    hands = filed.hands if filed is not None else {}
+    # One the adoption beside it brings is first adopted there, and asks then (``still_approved``).
+    if (releases := operation_registry().get(str(hands.get("operation")))) is not None:
+        may_run(releases, given.principal)
+    if "digest" in hands:
+        may_adopt(given.principal)
     operation, queued = _enqueue_run(manifest, asked, given.principal, reason=reason, once=once, flow=filed)
     return operation_asked(operation, queued=queued)
 
@@ -453,11 +485,16 @@ def reads(manifest: AdoptedProcedure, kind: str) -> bool:
 
 @transaction.atomic
 def queue_follow_up(
-    manifest: AdoptedProcedure, bound: dict[str, Any], *, asked: OperationRequest, once: str
+    manifest: AdoptedProcedure,
+    bound: dict[str, Any],
+    *,
+    asked: OperationRequest,
+    once: str,
+    flow: Flow | None = None,
 ) -> OperationRequest:
     """Queue the run another operation carries as its own next step, as that
     operation's requester and its approver, once for ``once``, a step of the
-    workflow that operation is (``flow_of``).
+    workflow that operation is (``flow_of``), or of ``flow``, where it goes on in another's.
 
     A record that no longer pins ``manifest`` refuses it, as an adoption
     since the step was approved does.
@@ -466,7 +503,9 @@ def queue_follow_up(
     acting = acting_for(asked)
     # Its rows are its requester's, under the operation that carried it.
     with own_operation(asked, operation=capability_name(manifest.id), principal=acting):
-        operation, _ = _enqueue_run(manifest, bound, acting, reason=asked.reason, once=once, flow=flow_of(asked))
+        operation, _ = _enqueue_run(
+            manifest, bound, acting, reason=asked.reason, once=once, flow=flow or flow_of(asked)
+        )
     return operation
 
 
@@ -558,6 +597,23 @@ def apply_preview(_command: ApplyPreviewCommand, *, consented: Consented, change
     return queue_run(manifest, bound, reason=preview.reason, consented=consented, flow=change.flow, once=once)
 
 
+def may_follow(manifest: AdoptedProcedure, asked: OperationRequest) -> None:
+    """Refuse a run of ``manifest`` as the step after ``asked`` where whoever
+    pressed or approved that may no longer run the playbook."""
+
+    may_run(manifest, held_now(consenter(acting_for(asked))))
+
+
+def apply_for(preview: OperationRequest, asked: OperationRequest) -> OperationRequest:
+    """Queue the apply of ``preview``, which waits for no one, as the
+    step after ``asked``, where the preview was filed and once for it (``may_follow``)."""
+
+    manifest = operation_registry()[str((preview.input or {})["operation"])]
+    may_follow(manifest, asked)
+    bound = {name: value for name, value in (preview.input or {}).items() if name in _BOUND}
+    return queue_follow_up(manifest, bound, asked=asked, once=applying(preview), flow=flow_of(preview))
+
+
 # The runs that ended while they waited: cancelled, or refused as their turn came.
 NEVER_STARTED = Q(completed_at__isnull=False, claimed_at=None)
 
@@ -568,16 +624,48 @@ def applying(preview: OperationRequest) -> str:
     return f"apply:{preview.pk}"
 
 
-def apply_action(run: Mapping[str, Any], work: OperationRequest) -> PageAction | None:
-    """The press on the page of the run ``work``, read as ``run``, that
-    applies it: a passed preview of a playbook that changes, unless it found
-    nothing to change; None for any other run."""
+REJECT = "automation.run.reject"
+
+
+@dataclass(frozen=True, slots=True)
+class RejectPreviewCommand:
+    """The preview to turn down, by its run's id, and why."""
+
+    operation_id: Annotated[
+        str, Describe(api="The preview to reject. Its `operation.id`; only one that waits to be applied is rejected.")
+    ]
+    reason: Annotated[RequiredText, Field(max_length=300), Describe(api="Why it is not applied.")]
+
+
+def reject_preview(command: RejectPreviewCommand, *, principal: Principal, current: OperationRequest) -> RunAsked:
+    """Turn a waiting preview down, as the request to apply it
+    (``approvals.turn_down``), so nothing applies what it showed."""
+
+    asked = {name: (current.input or {}).get(name, "") for name in _BOUND}
+    subject = Change(
+        kind=OPERATION_KIND, key=resource_key(str(asked["operation"])), read={**asked, PREVIEWED: str(current.pk)}
+    )
+    turn_down(current, APPLY, subject, command.reason, principal=principal)
+    return operation_asked(current, queued=False, message="Rejected.")
+
+
+def rejecting(preview: str) -> Press:
+    """The press that turns the preview ``preview`` down, which asks why."""
+
+    return Press(REJECT, given={"operation_id": preview}, form=True)
+
+
+def preview_actions(run: Mapping[str, Any], work: OperationRequest) -> tuple[PageAction | None, ...]:
+    """The presses on the page of the run ``work``, read as ``run``, that
+    apply it and turn it down: a passed preview of a playbook that changes,
+    unless it found nothing to change or was rejected; none for any other run."""
 
     if not (run["check"] and run["state"] == JobState.SUCCEEDED and Effect(run["effect"]).changes):
-        return None
-    if isinstance(told(work), InSync):
-        return None
-    return pages.PageAction.of(Press(APPLY, sends={"operation_id": str(run["id"])}), primary=True)
+        return ()
+    if isinstance(told(work), InSync) or rejection(work) is not None:
+        return ()
+    applies = pages.PageAction.of(Press(APPLY, sends={"operation_id": str(run["id"])}), primary=True)
+    return applies, pages.PageAction.of(rejecting(str(run["id"])))
 
 
 def _apply_spec() -> CapabilitySpec:
@@ -599,11 +687,36 @@ def _apply_spec() -> CapabilitySpec:
         execution_notes=(
             "Refuse one whose playbook you may not run.",
             "Queue one run of it as you, once for the preview, a step of whatever the preview was a step of.",
-            "Once that succeeds, queue the release of the apps its commit changes, as you.",
+            "Refuse one that changes HQ's own playbooks where you may not adopt them.",
+            "Once it succeeds, adopt what its commit changes of HQ's own playbooks, as you.",
+            "Then queue the release of the apps its commit changes, as you.",
         ),
         label="Apply preview",
         verb="Apply",
         wants="apply a playbook's preview",
+        reached_from="jobs:list",
+        home=PLAYBOOKS,
+    )
+
+
+def _reject_spec() -> CapabilitySpec:
+    return CapabilitySpec(
+        REJECT,
+        "Turn down a preview that waits to be applied, so nothing applies it. Any one that waits, whoever asked for it.",
+        Effect.REMOTE_WRITE,
+        Capability.MANAGE_INFRASTRUCTURE,
+        RejectPreviewCommand,
+        reject_preview,
+        addressed=Addressed(find=preview_of, missing="No preview has that id.", by=("operation_id",)),
+        needs=REJECTABLE,
+        execution_notes=(
+            "Record who rejected it and why, and apply nothing.",
+            "Reject every held request to apply the same commit.",
+            "Refuse to apply that commit's preview from then on, until a newer commit's is taken.",
+        ),
+        label="Reject preview",
+        verb="Reject",
+        wants="turn down a playbook's preview",
         reached_from="jobs:list",
         home=PLAYBOOKS,
     )
@@ -751,12 +864,13 @@ def _capability(manifest: AdoptedProcedure, titles: Mapping[str, str]) -> Capabi
 
 
 def capability_specs(generation: str | None = None) -> tuple[CapabilitySpec, ...]:
-    """Applying a preview, and the command each procedure of the adopted catalog is run through."""
+    """Applying a preview, turning one down, and the command each procedure of the adopted catalog is run through."""
 
     digest = automation_adoption.generation() if generation is None else generation
     titles = automation_adoption.playbook_titles(digest)
     return (
         _apply_spec(),
+        _reject_spec(),
         *(_capability(manifest, titles) for manifest in operation_registry(digest).values()),
     )
 

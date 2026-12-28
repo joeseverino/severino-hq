@@ -7,13 +7,14 @@ head commit a person approved (controller/providers/github_merge.go).
 """
 
 from collections.abc import Iterable, Mapping
-from typing import Annotated, Any, Literal, get_args
+from typing import Annotated, Any, Literal, TypedDict, get_args
 
 from django.utils.text import get_text_list
 from pydantic import Field
 
 from hq.platform.application.deploy_outcomes import ENDED_STATES, PRODUCTION
 from hq.platform.application.describe import Describe
+from hq.platform.application.json_schemas import MESSAGE
 from hq.platform.application.labels import capfirst, prose, short_commit
 from hq.platform.application.records.fields import RecordId
 from hq.platform.application.ui import ended
@@ -23,11 +24,13 @@ lazy from hq.platform.application.deploy_flow import deploys_from
 from ..connection_shapes import GITHUB_APP
 from ..credential_spec import Granted, Grants
 from ..inbound_spec import EventFact, InboundSpec, SignatureScheme, Text
-from ..observations import github as readings
+from ..observations import firewall, github as readings
+from ..observations.firewall import FirewallEntry
 from ..observations.github import PROVIDER
 from ..observations.github_pulls import FAILING_CONCLUSIONS
 from ..permissions import GitHub, Permission
 from ..provider_spec import ConnectionKind, ProviderModel, ProviderSpec, ReadoutRow, SharedValue, applies, locked
+from .contracts import GitMerge
 
 KIND = "github.delivery"
 # Shared values (``SHARED``): the controller reports a sweep's record with the
@@ -255,6 +258,56 @@ PROPOSAL = ProviderSpec(
     declaration_only=True,
     ends_with=PROPOSE,
 )
+
+
+FIREWALL_PATH_KIND = "github.firewall_path"
+# The action that changes one, ``OperationRequest.Action.SAVE``.
+SAVE = "save"
+
+
+class GitHubFirewallPathSpec(ProviderModel):
+    """One path of one server's firewall, in the list its repository keeps."""
+
+    repository: Repository
+    server: Annotated[str, Describe(api="The machine whose list holds it, by its name in HQ.")] = Field(
+        pattern=r"^[a-z0-9-]+$", max_length=100, title="Machine"
+    )
+    name: Annotated[str, Describe(api="What the list calls the path, for good.")] = Field(
+        pattern=firewall.NAME, max_length=firewall.NAME_KEPT, title="Path"
+    )
+
+
+@MESSAGE
+class SaveInput(TypedDict):
+    """What a claimed save of a server's firewall path changes in git, as it was asked for."""
+
+    was: FirewallEntry | None
+    """The path as whoever asked saw it, each port it opened said; git holding another refuses it. Null for a new one."""
+    now: FirewallEntry | None
+    """The path as git is to hold it; null takes it out."""
+
+
+class GitHubFirewallPathStatus(ProviderModel):
+    """What a save reports: the merge that made the change, null where git held it so already, and the commit that then held it."""
+
+    merged: GitMerge | None = None
+    commit: str = ""
+
+
+FIREWALL_PATH = ProviderSpec(
+    FIREWALL_PATH_KIND,
+    "A path of a server's firewall HQ changes in the list its repository keeps.",
+    GitHubFirewallPathSpec,
+    actions={"reconcile": locked("Nothing to apply. Change it from its machine."), SAVE: applies()},
+    reports={SAVE: GitHubFirewallPathStatus},
+    label="Firewall path",
+    name=lambda spec: f"{spec.get('name', '')} on {spec.get('server', '')}",
+    connection_providers=(PROVIDER,),
+    identity=lambda spec: (str(spec["repository"]), str(spec["server"]), str(spec["name"])),
+    key_hint=lambda spec: f"{spec.get('server', '')}-{spec.get('name', '')}",
+    declaration_only=True,
+    ends_with=SAVE,
+)
 DEPLOYMENT_KIND = "github.deployment"
 # What HQ asks a deployment to say of its apply: under way while the run
 # runs, then how it ended, in GitHub's words for a deployment's state.
@@ -304,10 +357,20 @@ DEPLOYMENT = ProviderSpec(
     console_label="Open deployments on GitHub",
     declaration_only=True,
 )
-DEFINITIONS = (DEFINITION, PULL_REQUEST, PROPOSAL, DEPLOYMENT)
+DEFINITIONS = (DEFINITION, PULL_REQUEST, PROPOSAL, DEPLOYMENT, FIREWALL_PATH)
 OBSERVATIONS = readings.OBSERVATIONS
 
 SHARED = (
+    SharedValue(
+        "FirewallNameShape",
+        Annotated[str, Field(pattern=firewall.NAME, max_length=firewall.NAME_KEPT)],
+        "What a server's firewall list calls a path or an end of one.",
+    ),
+    SharedValue(
+        "FirewallReason",
+        Annotated[str, Field(pattern=firewall.REASON, max_length=firewall.REASON_KEPT)],
+        "Why a path is open, in one sentence a person reads.",
+    ),
     SharedValue(
         "GitHubDeliveryProduction",
         (CURRENT,),

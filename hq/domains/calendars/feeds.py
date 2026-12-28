@@ -374,7 +374,6 @@ def sources() -> tuple[CalendarSource, ...]:
                 id=source_id(resource.key),
                 label=str(resource.spec.get("name", "")) or resource.key,
                 events=_events_of(resource.pk),
-                description="Subscribed calendar",
                 url=reverse("calendar:feed", args=[resource.key]),
             )
             for resource in subscriptions()

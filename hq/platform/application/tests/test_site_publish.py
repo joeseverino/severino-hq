@@ -397,6 +397,13 @@ class SitePublishTests(TestCase):
                 OperationHost.objects.create(operation=run, host=EDGE)
                 self.assertEqual(self.swept(), [_LOAD])
 
+    def test_each_server_that_never_loaded_is_asked_to(self):
+        with self.sites.holding("site-done"):
+            OperationRequest.objects.filter(action=OperationRequest.Action.PUBLISH).delete()
+            for server in (EDGE, MACHINE):
+                site_steps.holds(server, _MOVED)
+            self.assertEqual(self.swept(), [_LOAD, _LOAD])
+
     def test_a_load_someone_canceled_is_asked_again_after_its_wait(self):
         with self.sites.holding("site-done"):
             self.assertEqual(self.swept(files=_MOVED), [_LOAD])

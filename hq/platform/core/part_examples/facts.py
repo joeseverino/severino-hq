@@ -291,7 +291,7 @@ _EVEN_AND_WHOLE = """(bands) => [...document.querySelectorAll(bands)].flatMap((b
   const name = band.closest('section, .section')?.querySelector('h2, h3')?.textContent.trim() ?? 'a band';
   const width = Math.round(band.getBoundingClientRect().width), found = [];
   const rows = new Map(), facts = [...band.children].filter((child) => child.matches('.fact'));
-  const led = band.matches('.is-lead') && [3, 4].includes(facts.length), apart = led && (facts.length === 3 || !!facts[0].querySelector('.figure-trend, .allocation'));
+  const led = band.matches('.is-led'), apart = led && (facts.length === 3 || !!facts[0].querySelector('.figure-trend, .allocation'));
   const whole = band.getBoundingClientRect().width - 1;
   for (const cell of [...band.children].filter((c) => !(apart && c === facts[0]) && c.getBoundingClientRect().width < whole)) {
     const box = cell.getBoundingClientRect(), top = Math.round(box.top);
@@ -493,6 +493,13 @@ FACTS_STATES = {
         '{% section "Example standing" %}{% facts layout="band" size="large" items=items %}{% endsection %}',
         _standing,
         premise=(_WHOLE_AND_EVEN, ".fact"),
+    ),
+    # A lead that counts nothing, one size with the figures after it.
+    "figure-lead-zero": Example(
+        '{% section "Example estate" %}{% facts layout="band" size="lead" items=items %}{% endsection %}',
+        lambda: {
+            "items": [Fact("Example machines", 0), Fact("Example service", 1), Fact("Example links", 3, "3 built in")]
+        },
     ),
     # A lead of three near the width it shares its line at, the figures after
     # it wordy: they wrap in their shares rather than one taking a row alone.

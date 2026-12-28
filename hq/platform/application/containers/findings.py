@@ -6,6 +6,7 @@ tag, and one per container for the hardening standard it fails
 """
 
 import shlex
+from collections import Counter
 from collections.abc import Callable, Iterator
 from dataclasses import replace
 from functools import partial
@@ -37,6 +38,7 @@ from ..findings.steps import Advice, ByHand, Do, Why, Yours
 from ..images import fixed_in
 from ..labels import capfirst, dotted, prose, short_commit
 from ..projection import projected
+from ..quoted import Quoted
 from ..references import Kind
 from ..tone import Tone
 from ..ui import agreed, ended
@@ -245,7 +247,17 @@ def needs_you(running: list[Container]) -> bool:
 
 
 def _names(running: list[Container]) -> str:
-    return ", ".join(item.running.name for item in running)
+    return ", ".join(_called(running))
+
+
+def _called(running: list[Container]) -> list[str]:
+    """Each by its name, with its machine where two share one."""
+
+    names = Counter(item.running.name for item in running)
+    return [
+        str(dotted(item.machine.name, item.running.name)) if names[item.running.name] > 1 else item.running.name
+        for item in running
+    ]
 
 
 def _lead(running: list[Container]) -> Container:
@@ -255,7 +267,7 @@ def _lead(running: list[Container]) -> Container:
 
 
 def _found(running: list[Container], subject: str, **said: Any) -> Finding:
-    """A finding about one image on one machine: each container that runs it,
+    """A finding about one image or one change: each container it is of and each machine,
     what the card leads with and the steps it gives, and the containers page,
     which helps whatever the card leads with. It is about the container whose
     page plans the image's upgrade."""
@@ -271,8 +283,14 @@ def _found(running: list[Container], subject: str, **said: Any) -> Finding:
         part=_lead(running).running.name,
         part_label=_names(running),
         evidence=(
-            *(("Container", item.link) for item in running),
-            ("Machine", entity_link("machine", running[0].machine.name)),
+            *(
+                ("Container", replace(item.link, label=Quoted(name)))
+                for item, name in zip(running, _called(running), strict=True)
+            ),
+            *(
+                ("Machine", entity_link("machine", name))
+                for name in dict.fromkeys(item.machine.name for item in running)
+            ),
             *said.pop("evidence", ()),
         ),
         **_read(running),
@@ -322,24 +340,18 @@ def _upgrade(running: list[Container], plan: Plan | None, state: UpdateState | N
     primary = state.opens if state.workflow else state.step
     if state.flow.at_work and state.lines:
         # Its own work's line says where it stands; the row opens the whole update.
-        return {"primary": primary, **_said_once(UNLESS_STALLED, evidence)}
+        return {"primary": primary, "remedy": Yours(UNLESS_STALLED), "evidence": evidence}
     if (held := state.approval.held) and (press := state.yours) is not None:
         # Its press, drawn unusable, says what holds it back.
         return {"primary": primary, "steps": (press.remedy,), "evidence": evidence}
     if held:
         # What holds it back is what to clear, so it is the one step, said once.
-        return {"primary": primary, **_said_once(Do(held.said, label=state.approval.clears), evidence)}
+        return {"primary": primary, "remedy": Yours(Do(held.said, label=state.approval.clears)), "evidence": evidence}
     if (offered := state.offered) is None:
         # No press of the person's moves it now: where its way stands is the one step.
         said = Do(_way_said(state), label=state.lines.claim if state.lines else "")
-        return {"primary": primary, **_said_once(said, evidence)}
+        return {"primary": primary, "remedy": Yours(said), "evidence": evidence}
     return {"primary": primary, "evidence": evidence, "steps": (offered.remedy,)}
-
-
-def _said_once(step: Do, evidence: tuple[Fact, ...]) -> dict[str, Any]:
-    """``step`` as its one step and its reason, so the row says it once."""
-
-    return {"remedy": Yours(step, step.text), "evidence": evidence}
 
 
 def _way(state: UpdateState) -> tuple[Fact, ...]:
@@ -537,10 +549,7 @@ HARDENING_STANDARD = Standard(
     checks=tuple(check for check in STANDARD if check.raised_by == HARDENING),
     subjects=_on_machines,
     raises=Per.SUBJECT,
-    remedy=Yours(
-        Do("Make the compose change on the container's page.", label="Edit compose file"),
-        "HQ has no change it can propose for the check here.",
-    ),
+    remedy=Yours(Do("Make the compose change on the container's page.", label="Edit compose file")),
     primary=_containers,
     helps=_posture_help,
 )
@@ -557,7 +566,7 @@ RULES: tuple[FindingRule, ...] = (
         ),
         _images(ADVISORY),
         gathered=True,
-        remedy=Yours(Do("Move it to a release that fixes it.", label="Upgrade release"), BY_HAND),
+        remedy=Yours(Do("Move it to a release that fixes it.", label="Upgrade release")),
         card=CONTAINERS_CARD,
         tools=("portainer",),
     ),
@@ -567,7 +576,7 @@ RULES: tuple[FindingRule, ...] = (
         _UPDATE_LEVELS,
         _images(UPDATE),
         gathered=True,
-        remedy=Yours(Do("Move it to the newer release.", label="Upgrade release"), BY_HAND),
+        remedy=Yours(Do("Move it to the newer release.", label="Upgrade release")),
         card=CONTAINERS_CARD,
         tools=("portainer",),
     ),
@@ -577,10 +586,7 @@ RULES: tuple[FindingRule, ...] = (
         (Level(Tone.ATTENTION, "a container runs a registry image by its tag, with no digest"),),
         _images(UNPINNED),
         gathered=True,
-        remedy=Yours(
-            Do("Pin it by digest in its compose file, then recreate it.", label="Pin digest"),
-            "HQ has no command that pins an image.",
-        ),
+        remedy=Yours(Do("Pin it by digest in its compose file, then recreate it.", label="Pin digest")),
         card=CONTAINERS_CARD,
         tools=("portainer",),
     ),

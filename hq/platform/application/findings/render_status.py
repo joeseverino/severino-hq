@@ -30,7 +30,6 @@ from ..tone import Phrase, Tone
 from ..topology_model import TopologyNode
 from ..ui import ended
 from .model import (
-    RUNS_DECLARED_UNITS,
     Finding,
     FindingEstate,
     FindingRule,
@@ -396,10 +395,7 @@ RULES: tuple[FindingRule, ...] = (
         (_OUTLASTED, _ONE_BAD_RUN),
         _failing,
         gathered=True,
-        remedy=Yours(
-            Do("Read the refresh job's log, fix the cause, then run it again.", label="Read job log"),
-            "HQ reads that the refresh failed, not why.",
-        ),
+        remedy=Yours(Do("Read the refresh job's log, fix the cause, then run it again.", label="Read job log")),
         clears="a refresh of credentials succeeds",
     ),
     FindingRule(
@@ -414,10 +410,7 @@ RULES: tuple[FindingRule, ...] = (
         ),
         _stale,
         gathered=True,
-        remedy=Yours(
-            Do("Check the refresh job's timer is on, then run the job.", label="Check job timer"),
-            RUNS_DECLARED_UNITS,
-        ),
+        remedy=Yours(Do("Check the refresh job's timer is on, then run the job.", label="Check job timer")),
         clears=f"a refresh confirms credentials current within {Span(CONFIRMED_WITHIN)}",
         tools=("onepassword",),
     ),
@@ -427,10 +420,7 @@ RULES: tuple[FindingRule, ...] = (
         (Level(Tone.ATTENTION, "1Password Connect no longer reports its sync as active"),),
         _sync_stalled,
         gathered=True,
-        remedy=Yours(
-            Do("Restart 1Password Connect, then run the refresh job.", label="Restart 1Password Connect"),
-            "HQ reads that 1Password Connect stopped syncing, not why.",
-        ),
+        remedy=Yours(Do("Restart 1Password Connect, then run the refresh job.", label="Restart 1Password Connect")),
         tools=("onepassword",),
     ),
     FindingRule(
@@ -440,9 +430,6 @@ RULES: tuple[FindingRule, ...] = (
         _unread,
         gathered=True,
         claim="HQ cannot tell whether its credentials are fresh",
-        remedy=Yours(
-            Do("Run the refresh job. If HQ still cannot read it, deploy HQ.", label="Run refresh job"),
-            RUNS_DECLARED_UNITS,
-        ),
+        remedy=Yours(Do("Run the refresh job. If HQ still cannot read it, deploy HQ.", label="Run refresh job")),
     ),
 )

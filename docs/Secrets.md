@@ -17,7 +17,7 @@ The steps for a new host are in [Install](Install.md); this section is the
 rules they keep.
 
 The host's own values live in `/etc/severino-hq/host.json`, field by field in
-[Install](Install.md#6-install-the-runner-and-write-hostjson).
+[Install](Install.md#5-install-the-runner-and-write-hostjson).
 The host's setup ([Host setup](Deployment.md#host-setup)) renders them into
 drop-ins for `severino-hq-secrets.service` (`10-estate.conf`,
 `20-connect.conf`). `hq-host` refuses a value systemd would read as something

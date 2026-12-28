@@ -81,8 +81,7 @@ class RequiredAppVariablesTests(SimpleTestCase):
                 if loaded.returncode:
                     self.assertIn(missing or "nothing is missing", loaded.stderr)
                     continue
-                # A setting left empty serves nothing: no allowed host answers every request 400.
-                empty = [
-                    name for name, value in json.loads(loaded.stdout.strip().splitlines()[-1]).items() if not value
-                ]
+                # A setting left empty serves nobody: with no host named, only HQ's own health check is answered.
+                held = json.loads(loaded.stdout.strip().splitlines()[-1]).items()
+                empty = [name for name, value in held if value in ("", ["127.0.0.1"])]
                 self.assertEqual(empty, [missing] if missing else [])

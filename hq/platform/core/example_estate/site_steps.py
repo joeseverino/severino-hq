@@ -36,9 +36,9 @@ GOING, WAITS, PUT_BACK, DONE = "going", "waits", "put-back", "done"
 # Served, but its name led elsewhere, was moved again since, is not HQ's to
 # write, or shows a certificate its server does not trust.
 MOVES, LEFT, UNWRITTEN, UNTRUSTED = "moves", "left", "unwritten", "untrusted"
-# The edge machine's own folder: its load waits or is refused, it never loaded, or its file cannot be read.
-LOAD_WAITS, LOAD_REFUSED, NEVER_LOADED, UNREADABLE = "load-waits", "load-refused", "never-loaded", "unreadable"
-STANDS = (LOAD_WAITS, LOAD_REFUSED, NEVER_LOADED, UNREADABLE)
+# The edge machine's own folder: its load waits or is refused, or its file cannot be read.
+LOAD_WAITS, LOAD_REFUSED, UNREADABLE = "load-waits", "load-refused", "unreadable"
+STANDS = (LOAD_WAITS, LOAD_REFUSED, UNREADABLE)
 SITE, ELSEWHERE = f"monitor.{ZONE}", "monitor.example.org"
 # Where the site's name was moved to, an address of no machine of the estate's.
 MOVED_TO = "198.51.100.77"
@@ -128,13 +128,6 @@ def _loads(folder: dict[str, Any], said: dict[str, Any], passes: Passes) -> None
 def stands(owner, at: str, *, passes: Passes = lambda _by: None) -> None:
     """The edge machine left as ``at`` says, its folder in git moved on since it was loaded."""
 
-    from hq.domains.control_plane.models import OperationRequest, WorkflowInstance
-
-    if at == NEVER_LOADED:
-        WorkflowInstance.objects.filter(key=EDGE).delete()
-        OperationRequest.objects.filter(input__server=EDGE).delete()
-        holds(EDGE, {**STOOD, "sites": ""})
-        return
     moved = {**STOOD, "caddyfile": CADDYFILE}
     _edge(lambda folder: {**folder, "files": moved, "fault": _UNREAD if at == UNREADABLE else None})
     said: dict[str, Any] = {}

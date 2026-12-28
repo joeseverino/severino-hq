@@ -3,6 +3,7 @@ reviewed, and then applies the merge's commit through the adopted playbook
 that applies app updates, as that person, once. Each step that ends badly says so on the
 update, and stops what comes after it."""
 
+from datetime import timedelta
 from itertools import pairwise
 from types import SimpleNamespace
 
@@ -77,8 +78,8 @@ def publishes(name, *ports):
     held.save(update_fields=["records"])
 
 
-def last_pull(*names):
-    """The machine's last pull, which released each app of ``names`` at ``APPLIED``."""
+def last_pull(*names, revision=APPLIED, ago=timedelta(0)):
+    """The machine's last pull, which released each app of ``names`` at ``revision``."""
 
     from ..automation_runs import resource_key
 
@@ -86,11 +87,11 @@ def last_pull(*names):
         resource=ManagedResource.objects.get(key=resource_key(APPLY)),
         action=OperationRequest.Action.RUN,
         state=OperationRequest.State.SUCCEEDED,
-        completed_at=timezone.now(),
+        completed_at=timezone.now() - ago,
         requested_actor=PERSON.actor,
         requested_interface=PERSON.interface,
         idempotency_key="example-last-pull",
-        input={"parameters": {"revision": APPLIED}},
+        input={"operation": APPLY, "hosts": [APP], "parameters": {"revision": revision}, "generation": 1},
         result={"stated": receipt(apps=[{"project": name, "result": "ok", "changed": False} for name in names])},
     )
 

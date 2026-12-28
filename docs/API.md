@@ -277,7 +277,7 @@ the old name through `hq_sdk.migrations` ([Extensions](Plugins.md#renaming-a-cap
 
 ### The reference
 
-`/api/docs/` (System > Agents > API) renders the document for the signed-in operator in
+`/api/docs/` (System > API) renders the document for the signed-in operator in
 a vendored viewer (`static/vendor/scalar`, pinned in `UPSTREAM`). It is a
 reference, not a client:
 
@@ -287,7 +287,7 @@ reference, not a client:
   declares it, else the domain whose nav item is its page, else, for a command,
   the domain of the resource it acts on. Only the API's own routes, which serve
   every domain (the root, the catalogs, this document and the generic `{name}`
-  forms), are the API domain's (`hq.api`, System > Agents > API). It is where a client
+  forms), are the API domain's (`hq.api`, System > API). It is where a client
   starts, so its group leads and it leads its group. The rest stand in the
   order of HQ's navigation, each domain in the group the bar draws its page in,
   which an extension may set for a host page. A group (`kind: nav`) stands
@@ -632,9 +632,9 @@ It carries its help in two lists. `presses` are the registered capabilities the
 reader may run, each a canonical `ActionLink`, `held` where the call waits for
 an approval. `steps` are what a person does elsewhere, told apart by `kind`:
 `run`, a command the operator runs on their own machine; `do`, what to do in
-words. `no_help_reason` says why HQ offers no command, derived from how the
-finding is settled. A step is guidance, not a second executor; every mutation
-still names and enters a registered capability.
+words. `no_help_reason` says why HQ would refuse every press it offers now.
+A step is guidance, not a second executor; every mutation still names and
+enters a registered capability.
 
 MCP's `get_findings` leaves out what is reached by a web path, which an agent
 cannot follow, and tells the same actions as `calls` (its `schema_version` is

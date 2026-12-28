@@ -28,13 +28,13 @@ and [Secrets](Secrets.md). This page is only the order and the commands.
   own repository's Compose workflow signed, so you cannot run someone else's.
 - **1Password**, with Secrets Automation, for one vault that holds every
   credential HQ reads and a Connect server that reads it.
-- **Extensions, if you want any.** HQ runs without them; an empty list
-  composes the host alone (see [step 2](#2-set-up-the-repository)).
+- **Extensions, if you want any.** HQ runs without them: a repository that
+  names none composes the host alone (see [step 2](#2-set-up-the-repository)).
 - **Cloudflare**, with a zone of your own: the inbound-events Worker answers
   on a name in it ([step 12](#12-hear-providers-events)).
 - **A provider HQ can read**, such as Tailscale, Cloudflare, Portainer or
   your proxy, when you want HQ to read one. HQ starts without any
-  ([step 8](#8-add-the-first-connection)).
+  ([step 7](#7-add-the-first-connection)).
 
 Run every host command below in a root shell (`sudo -i`).
 
@@ -42,9 +42,12 @@ Run every host command below in a root shell (`sudo -i`).
 
 **For:** the images your host runs are built and signed by your repository.
 
-Fork or copy this repository to your account. Then change what names this
-instance: [Blueprint Setup](Blueprint-Setup.md) lists every value, and
-section 3 there the text that has to be edited by hand.
+Fork or copy this repository to your account; on a fork, enable Actions on its
+Actions tab. Keep it public: the host reads GitHub's record of your approval of
+a deploy, and holds no credential to read a private one.
+
+Then change what names this instance: [Blueprint Setup](Blueprint-Setup.md)
+lists every value, and section 3 there the text that has to be edited by hand.
 
 **Check:** CI runs on your copy's pull requests.
 
@@ -68,10 +71,9 @@ ruleset before they can publish anything.
    mise run wire-github-app --vault 'Example Vault' --item 'example github app' --client-id EXAMPLE_CLIENT_ID --extensions example-owner/example-extensions
    ```
 
-4. Pin the extensions' commit with `mise run extensions:pin <checkout>`, or make
-   `commit` in [`composition/extensions.json`](../composition/extensions.json)
-   empty, which composes the host alone, and commit it. How they are composed is
-   in [Extensions](Plugins.md#composition).
+4. With extensions, pin their commit with `mise run extensions:pin <checkout>`
+   and commit it ([Extensions](Plugins.md#composition)). Without them, leave the
+   pin as it is: nothing reads it.
 5. Add a `main` ruleset requiring the **Ready** check, with GitHub Actions
    as its expected source.
 
@@ -79,31 +81,7 @@ ruleset before they can publish anything.
 `HQ_APP_CLIENT_ID`, and with extensions the repository's secrets list
 `EXTENSIONS_REPOSITORY` and `EXTENSIONS_DEPLOY_KEY`.
 
-## 3. Publish a composition
-
-**For:** the host runs the composed image your repository publishes, pinned by
-digest: `ghcr.io/OWNER/REPO/composition`, with your repository's owner and
-name in lowercase, as GHCR names them. The commands below keep `OWNER/REPO`
-for you to fill in.
-
-Merge to `main`. CI's **Release** starts **Compose**, which publishes and signs
-the composition. To run it by hand: Actions, **Compose**, Run workflow, on
-`main`.
-
-Compose then starts **Deploy**, which waits for your approval. The host is not
-ready for it yet: reject it.
-
-Find the digest of what Compose published. Either read it on the package's
-page on GitHub, or, from any machine with Docker Buildx:
-
-```sh
-docker buildx imagetools inspect ghcr.io/OWNER/REPO/composition:COMMIT_SHA
-```
-
-**Check:** you have a reference of the form
-`ghcr.io/OWNER/REPO/composition@sha256:<64 hex>`.
-
-## 4. Run 1Password Connect
+## 3. Run 1Password Connect
 
 **For:** the renderer reads every secret through a Connect server on the
 host's loopback, and nothing else.
@@ -121,7 +99,7 @@ HQ needs three things of it that the vendor's example does not do:
   Publish the API on `127.0.0.1` at a privileged port, for example
   `127.0.0.1:880`. Why is in [Secrets](Secrets.md#network-and-execution-boundaries).
 - **A systemd service unit** that starts Connect. The renderer `Requires=` it
-  by name (`connect.unit` in step 6). HQ ships no unit for it.
+  by name (`connect.unit` in step 5). HQ ships no unit for it.
 - Nothing else in front of it: no proxy, no Tailscale Serve, no LAN or
   tailnet listener.
 
@@ -136,7 +114,7 @@ curl -fsS http://127.0.0.1:880/health
 sysctl net.ipv4.ip_unprivileged_port_start
 ```
 
-## 5. Store the reader token as an encrypted credential
+## 4. Store the reader token as an encrypted credential
 
 **For:** only the root renderer holds the token, and it never appears in an
 argument, an environment variable or a file in plain text.
@@ -168,7 +146,7 @@ token:
 systemd-creds decrypt --name=op_connect_example /etc/credstore.encrypted/op_connect_example - | wc -c
 ```
 
-## 6. Install the runner and write host.json
+## 5. Install the runner and write host.json
 
 **For:** Deploy runs on a self-hosted runner on this host, and `host.json` is
 everything about this host the repository does not hold.
@@ -184,10 +162,10 @@ everything about this host the repository does not hold.
    | Field | Set it to |
    | :--- | :--- |
    | `vault` | the 1Password vault HQ reads |
-   | `env_item` | the title of the application-environment item ([step 7](#7-create-the-application-environment)) |
-   | `connect.unit` | Connect's service unit, from step 4 |
+   | `env_item` | the title of the application-environment item ([step 6](#6-create-the-application-environment)) |
+   | `connect.unit` | Connect's service unit, from step 3 |
    | `connect.url` | `http://127.0.0.1:PORT`, the port below 1024 |
-   | `connect.credential` | the credential name from step 5 |
+   | `connect.credential` | the credential name from step 4 |
    | `runner.unit` | the runner's service unit |
    | `runner.user` | the runner's account; never `root` |
 
@@ -205,7 +183,7 @@ and the file parses:
 python3 -m json.tool /etc/severino-hq/host.json
 ```
 
-## 7. Create the application environment
+## 6. Create the application environment
 
 **For:** this one vault item becomes the web container's environment.
 
@@ -222,19 +200,17 @@ default.
   1Password) and `DJANGO_ALLOWED_HOSTS`. The renderer refuses an item that
   lacks one, or holds it empty, and names each one missing
   (`REQUIRED_APP_VARIABLES` in `hq/config/settings.py`).
-- **Behind a TLS proxy:** `DJANGO_CSRF_TRUSTED_ORIGINS` and
-  `DJANGO_BEHIND_TLS_PROXY`, and the proxy's address in
-  `SEVERINO_TRUSTED_PROXIES`, the one peer whose forwarded address and scheme
-  HQ believes. The renderer does not require them, but sign-in through a
-  proxy does not work without them.
-- **On a first install:** `DJANGO_DEBUG=0`, the two cookie switches,
-  `DJANGO_TIME_ZONE` and `SEVERINO_SITE_NAME`, with `SEVERINO_OIDC_ENABLED=0` until sign-in is set up below.
-- **The rest** when you use the feature it names.
+- **For the TLS proxy:** `DJANGO_CSRF_TRUSTED_ORIGINS`, such as
+  `https://hq.example.com`, and `DJANGO_BEHIND_TLS_PROXY=1`. The renderer does
+  not require them, but sign-in through a proxy does not work without them.
+- **To taste:** `DJANGO_TIME_ZONE` and `SEVERINO_SITE_NAME`.
+- **The rest** when you use the feature it names. Left out, each holds the
+  default a first install wants.
 
 **Check:** the item has `DJANGO_SECRET_KEY` and `DJANGO_ALLOWED_HOSTS` with
 values, and no name appears twice.
 
-## 8. Add the first connection
+## 7. Add the first connection
 
 **For:** what HQ reads. This step is optional: HQ starts without a
 connection, and you can add one now or later. For each provider not yet
@@ -271,12 +247,33 @@ severino-hq-secrets.service`) and probed at the controller's next pass.
 **Check:** the item is in the vault `host.json` names, not another one.
 If you skip this step, step 11 has nothing to show until you add one.
 
+## 8. Publish a composition
+
+**For:** the host runs the composed image your repository publishes, pinned by
+digest: `ghcr.io/OWNER/REPO/composition`, with your repository's owner and
+name in lowercase, as GHCR names them. The commands below keep `OWNER/REPO`
+for you to fill in.
+
+Merge what you changed to `main`, or run again all the jobs of CI's latest run
+there. Once CI's gates pass, its **Release** job publishes and signs the
+composition, and **Start Deploy** starts a **Deploy** run.
+
+That run rehearses the release on this host first. The rehearsal fails, since
+the host has no HQ yet, and the run then waits for your approval. Leave it
+waiting: you approve it at the end of
+[step 9](#9-install-hq-on-the-host). Its summary names the image, under
+**Image and CI run**.
+
+**Check:** you have a reference of the form
+`ghcr.io/OWNER/REPO/composition@sha256:<64 hex>`.
+
 ## 9. Install HQ on the host
 
 **For:** puts the root-owned tree, the renderer and the web unit in place and
-starts them. Every later release arrives through Deploy.
+starts them. Every later release arrives through Deploy, which this step ends
+by approving.
 
-Name the image once for this shell, with the reference from step 3:
+Name the image once for this shell, with the reference from step 8:
 
 ```sh
 export IMAGE='ghcr.io/OWNER/REPO/composition@sha256:DIGEST'
@@ -350,7 +347,7 @@ cat /run/severino-hq-secrets/status.json
 ```
 
 `last_attempt.outcome` is `rendered` or `current`, and `counts.connections` is
-at least 1 if you added a connection in step 8. The document holds no secret.
+at least 1 if you added a connection in step 7. The document holds no secret.
 
 ```sh
 curl -fsS http://127.0.0.1:8000/health/ready/
@@ -361,6 +358,11 @@ curl -fsS http://127.0.0.1:8000/health/ready/
 ```
 
 `verify` prints that the host is its release.
+
+Now approve the Deploy run that waits. It deploys the same image, and from then
+on GitHub records which release is live, which later steps read.
+
+**Check:** the run's Deploy job is green.
 
 ## 10. Sign in
 
@@ -449,7 +451,7 @@ systemctl start severino-hq-controller.service
 ```
 
 **Check:** the journal shows the pass, and HQ shows the connection, if you
-added one in step 8:
+added one in step 7:
 
 ```sh
 journalctl -u severino-hq-controller.service -n 50
@@ -493,7 +495,7 @@ and item names for you to fill in.
 
 3. Create the `inbound-worker` environment, deploying from `main` alone, and
    give it the token, the account and the hostname. Deploy Worker runs there
-   once each release is live:
+   once each release is live, and deploys nothing until they are set:
 
    ```sh
    gh api -X PUT repos/OWNER/REPO/environments/inbound-worker -F 'deployment_branch_policy[protected_branches]=false' -F 'deployment_branch_policy[custom_branch_policies]=true'
@@ -516,7 +518,8 @@ and item names for you to fill in.
    ```
 
 4. Deploy the Worker the first time, with its secrets, from a checkout of the
-   commit production runs, the only one `worker:deploy` deploys. A later
+   commit production runs, the only one `worker:deploy` deploys: the one the
+   Deploy run approved in [step 9](#9-install-hq-on-the-host) made live. A later
    deploy keeps them; run this again after rotating one:
 
    ```sh
@@ -557,7 +560,7 @@ and item names for you to fill in.
    [Connections](Connections.md#cloudflare-inbound-events) says, its
    `credential` the `SOCKET_TOKEN` from step 1 and its `website` the Worker's
    socket, `wss://events.example.com/socket`. The listener starts as the
-   renderer installs it ([step 8](#8-add-the-first-connection)).
+   renderer installs it ([step 7](#7-add-the-first-connection)).
 
 **Check:**
 
@@ -657,13 +660,13 @@ journalctl -u severino-hq-secrets.service -n 50
 | :--- | :--- | :--- |
 | `class=config` or `class=host` naming the Connect port or `ip_unprivileged_port_start` | Connect is on a port 1024 or above, or any account can bind its port | publish Connect on `127.0.0.1` below 1024, set `connect.url` to match, `hq-host install --config` it |
 | the renderer does not start: a dependency failed | the unit in `connect.unit` failed to start, or does not exist | fix Connect's unit; check its name in `host.json` |
-| `class=connect_denied` | Connect refused the token | encrypt the right token again (step 5); check it can read the vault |
+| `class=connect_denied` | Connect refused the token | encrypt the right token again (step 4); check it can read the vault |
 | `class=connect_unavailable` | Connect did not answer in 75 seconds, or the vault kept changing | check `curl -fsS http://127.0.0.1:880/health`; wait for edits to finish |
-| `class=content`, "Refusing an application environment without" | the item lacks a required variable, or holds it empty; the line names each one | add it ([step 7](#7-create-the-application-environment)) |
+| `class=content`, "Refusing an application environment without" | the item lacks a required variable, or holds it empty; the line names each one | add it ([step 6](#6-create-the-application-environment)) |
 | `class=content`, "a vault that resolved none" | connections were installed, and the vault now holds no item with `connection_ref`; they are kept, and HQ's environment is still rendered | put the items back in the vault `host.json` names, or check `vault` names the right one |
 | `class=content`, "must resolve to exactly one item" | `env_item` matches no item, or two | make the item's title unique and equal to `env_item` |
 | HQ answers 400 | the host name is not in `DJANGO_ALLOWED_HOSTS` | add it to the item; start `severino-hq-secrets.service` |
-| `hq-host deploy` refuses the image | not a digest-pinned reference to your repository's composition, or not signed by its Compose on `main` | use the digest from step 3 |
+| `hq-host deploy` refuses the image | not a digest-pinned reference to your repository's composition, or not signed by its Compose on `main` | use the digest from step 8 |
 | `hq-host deploy` refuses the run that asks | the runner brought no token GitHub signed for this image from `deploy.yml` on `main`, no person approved this attempt of the run for `production`, or GitHub did not answer; the line says which | run Deploy on `main`, and approve it |
 
 The rest of the failure classes are in [Secrets](Secrets.md#renderer-behavior).

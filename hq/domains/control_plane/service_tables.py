@@ -30,7 +30,6 @@ def services_table(
     *,
     projects: bool,
     empty: str,
-    start_url: str,
 ) -> DataTable:
     """Every service, a group each (its heading only where there are two),
     sharing one set of columns: its name, who it is open to, each facet the
@@ -59,7 +58,7 @@ def services_table(
             )
             for label, rows in groups
         ),
-        region={"empty": empty, "action_url": start_url, "action_label": "Publish a site"},
+        region={"empty": empty},
     )
 
 

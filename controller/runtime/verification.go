@@ -27,25 +27,14 @@ func WithInput(ctx context.Context, input *Pending_Input) context.Context {
 	return context.WithValue(ctx, inputKey{}, input)
 }
 
-// RoutesFrom is the routes the operation was asked to approve: none where it
-// names none, which the action refuses.
-func RoutesFrom(ctx context.Context) ([]string, error) {
+// AskedFrom is what the operation was asked for, read by the input's own As
+// method, nil where it names nothing, which the action refuses.
+func AskedFrom[T any](ctx context.Context, as func(Pending_Input) (T, error)) (*T, error) {
 	input, _ := ctx.Value(inputKey{}).(*Pending_Input)
 	if input == nil {
 		return nil, nil
 	}
-	asked, err := input.AsRoutesInput()
-	return asked.Routes, err
-}
-
-// PublishFrom is what the operation was asked to publish, nil where it names
-// nothing, which the action refuses.
-func PublishFrom(ctx context.Context) (*PublishInput, error) {
-	input, _ := ctx.Value(inputKey{}).(*Pending_Input)
-	if input == nil {
-		return nil, nil
-	}
-	asked, err := input.AsPublishInput()
+	asked, err := as(*input)
 	return &asked, err
 }
 

@@ -51,8 +51,8 @@ what a reader sees when it does.
 
 ## Rules
 
-**The owner's words, not HQ's.** One person reads this interface. He knows his
-machines and does not know how HQ is built, so a page never says the names HQ
+**The owner's words, not HQ's.** The people who read this interface
+know their machines and not how HQ is built, so a page never says the names HQ
 has for its own parts. A thing is called by its own noun ("DNS record",
 "certificate", "service", "record"), never kind, resource, provider,
 capability, consumer, claim, finding, generation, revision, standing, facet,
@@ -562,12 +562,11 @@ element at load outside `hqFragment.each`);
 `FragmentPrimitiveTests` (every named part is defined); `FragmentBrowserTests`
 (browser).
 
-**Moving between pages is not a flash.** A same-origin navigation fades the
-new page in under a header that does not move (`@view-transition`, with the
-header as its own unanimated layer). It does so in browsers that have it and
-for readers who have not asked for less motion. For a reader who has, one rule
-in `base.css` stops every transition and animation, so no part writes its own
-(`lint:css`).
+**Moving between pages is not a flash.** The browser holds the page left
+until the next one draws, so no fade is laid over it: Chromium drops every
+press while a view transition plays. For a reader who has asked for less
+motion, one rule in `base.css` stops every transition and animation, so no
+part writes its own (`lint:css`).
 
 Every page names one set of speculation rules by header: a link to a page of
 HQ's is prefetched when the pointer or finger goes down on it, so the document

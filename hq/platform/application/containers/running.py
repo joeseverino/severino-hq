@@ -8,7 +8,7 @@ those readings, and a page says when they were taken.
 """
 
 import re
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime
 from functools import partial
@@ -178,6 +178,10 @@ def container_watchers() -> dict[tuple[str, str], str]:
     }
 
 
+def _shells(packages: Iterable[str]) -> frozenset[str]:
+    return SHELLS & {purl.partition("?")[0].partition("@")[0].rpartition("/")[2] for purl in packages}
+
+
 class ImageStanding(ImageStandingWords):
     """What is known about one image at one version, wherever it runs."""
 
@@ -220,6 +224,13 @@ class ImageStanding(ImageStandingWords):
         return attestations.built_on(self.provenance.materials if self.provenance else ())
 
     @property
+    def shelled(self) -> bool:
+        """Whether the package list read for its image names a shell: neither
+        this nor ``shell_free`` holds where HQ cannot tell."""
+
+        return not self.shell_free and bool(self.listed and _shells(self.listed.packages))
+
+    @property
     def shell_free(self) -> bool:
         """Whether its image holds no shell, so nothing can run a command
         inside it: its provenance names a distroless base, or its package list
@@ -228,8 +239,7 @@ class ImageStanding(ImageStandingWords):
         if any("distroless" in base for base in self.built_on):
             return True
         packages = self.attested.packages if self.attested else ()
-        named = {purl.partition("?")[0].partition("@")[0].rpartition("/")[2] for purl in packages}
-        return bool(packages) and not named & SHELLS
+        return bool(packages) and not _shells(packages)
 
     @property
     def state(self) -> str:
