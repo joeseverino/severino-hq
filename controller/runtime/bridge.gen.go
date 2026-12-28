@@ -2354,7 +2354,8 @@ type CaddyFilesChange struct {
 
 // CaddyFolder A folder “reverse-proxy/<server>/“ of the default branch: the Caddy of the machine it is named for.
 type CaddyFolder struct {
-	Fault *CaddyFault `json:"fault"`
+	Certificates map[string]string `json:"certificates"`
+	Fault        *CaddyFault       `json:"fault"`
 
 	// Files One thing of each of a server's two Caddy files, the name git gives its content or its text; empty for a file that is not there.
 	Files    CaddyFiles  `json:"files"`

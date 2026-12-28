@@ -1921,6 +1921,12 @@
             },
             "type": "array"
           },
+          "certificates": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
           "sites": {
             "items": {
               "$ref": "#/components/schemas/CaddySite"
@@ -1943,6 +1949,7 @@
           "server",
           "files",
           "snippets",
+          "certificates",
           "sites",
           "fault"
         ],

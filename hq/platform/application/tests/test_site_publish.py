@@ -196,6 +196,9 @@ class SitePublishTests(TestCase):
             for name, says in ((HOME_NAME, 0), ("new.example.com", 0), ("attic", 1), ("attic.example.org", 1)):
                 with self.subTest(name=name):
                     self.assertEqual(len(planned(PublishCommand(name, "9000", MACHINE)).warnings), says)
+            # Its own `home` asks for no certificate file.
+            self.swept(snippets=["home"])
+            self.assertEqual(planned(PublishCommand("attic", "9000", EDGE)).warnings, ())
 
     def test_hqs_own_name_and_its_sign_ins_are_never_given_up(self):
         with self.sites.holding("site-done"):

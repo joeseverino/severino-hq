@@ -236,12 +236,13 @@ class SiteChange:
 
         found = []
         if self.now and (self.was is None or self.renames) and not certified(self.name, self.server):
-            if self.now["snippet"] == HOME:
+            file = self.server.certificates.get(self.now["snippet"], "")
+            if "{args[0]}" in file:
                 found.append(
                     f"No certificate found on {self.server.name} for {self.name}, so "
                     "Caddy rejects the site until the file exists."
                 )
-            elif not managed(self.name):
+            elif file and not managed(self.name):
                 found.append(f"No managed certificate covers {self.name}, so browsers will reject it.")
         if self.left.now and self.left.now == resolves(self.renames, self.server).now:
             found.append(ended(f"An unmanaged DNS record still points {self.renames} to {self.server.name}"))

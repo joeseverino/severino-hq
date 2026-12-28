@@ -83,10 +83,42 @@ func (f serverFolders) servers() []runtime.CaddyFolder {
 		folder := runtime.CaddyFolder{Server: server.Name, Files: files.blobs(), Snippets: edge.Snippets(text), Sites: mapped(sites, func(site edge.Site) runtime.CaddySite {
 			return runtime.CaddySite{Name: site.Name, Snippet: site.Snippet, Upstream: site.Upstream, Note: site.Note}
 		})}
+		folder.Certificates = certificateFiles(text, folder.Snippets)
 		if err = cmp.Or(err, unread); err != nil {
 			folder.Fault = faultOf(err)
 		}
 		found = append(found, folder)
+	}
+	return found
+}
+
+// certificateFiles is the certificate file each of a Caddyfile's snippets
+// names in its tls line, or in that of a snippet it imports, as written there.
+// One that names none, as with tls internal, is left out.
+func certificateFiles(caddyfile string, snippets []string) map[string]string {
+	lines, within := map[string][][]string{}, ""
+	for line := range strings.Lines(caddyfile) {
+		if name, begins := strings.CutPrefix(line, "("); begins {
+			within, _, _ = strings.Cut(name, ")")
+		} else if strings.HasPrefix(line, "}") {
+			within = ""
+		} else if words := strings.Fields(line); within != "" && len(words) > 1 {
+			lines[within] = append(lines[within], words)
+		}
+	}
+	found := map[string]string{}
+	for _, name := range snippets {
+		read := []string{name}
+		for at := 0; at < len(read); at++ {
+			for _, words := range lines[read[at]] {
+				switch {
+				case words[0] == "import" && !slices.Contains(read, words[1]):
+					read = append(read, words[1])
+				case words[0] == "tls" && len(words) > 2 && words[2] != "{" && words[2][0] != '#':
+					found[name] = words[1]
+				}
+			}
+		}
 	}
 	return found
 }

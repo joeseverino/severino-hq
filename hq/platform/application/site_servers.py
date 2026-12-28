@@ -5,7 +5,7 @@ the name git gives its content. HQ compares the two (``Behind``) and keeps no
 copy of a site; a change to one is its line in that folder (``site_publish``)."""
 
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import KW_ONLY, dataclass
 from datetime import datetime, timedelta
 from enum import Enum
@@ -218,6 +218,8 @@ class SiteServer:
     sites: tuple[CaddySite, ...]
     # Why its files could not be read; None where they were.
     fault: CaddyFault | None
+    # The certificate file each snippet that asks for one names (``CaddyFolder``).
+    certificates: Mapping[str, str] = frozendict()
     # What its receiver last said, when, and whether it answers now; None before it ever did.
     caddy: CaddyServerRecord | None = None
     caddy_at: datetime | None = None
@@ -280,6 +282,7 @@ def site_servers() -> dict[str, SiteServer]:
                 tuple(folder["snippets"]),
                 tuple(folder["sites"]),
                 folder["fault"],
+                folder.get("certificates", {}),
                 caddy,
                 caddy_at,
                 answers=all(snapshot.answered(ref) for snapshot in snapshots_of(SERVER_KIND)),

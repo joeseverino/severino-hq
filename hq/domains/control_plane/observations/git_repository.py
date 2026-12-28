@@ -1,6 +1,6 @@
 """What HQ's site pages read of a repository, whichever git host keeps it."""
 
-from typing import TypedDict
+from typing import NotRequired, TypedDict
 
 from .caddy import CaddyFault, CaddyFiles, CaddySite
 from .contract import Instant, ObservationRecord, Stamp
@@ -22,6 +22,9 @@ class CaddyFolder(TypedDict):
     """The git blob of each of its two files."""
     snippets: list[str]
     """Each snippet of its Caddyfile a site's line can import."""
+    certificates: NotRequired[dict[str, str]]
+    """The certificate file each of them serves a site with, as its Caddyfile names it: none for one that names no
+    file (``tls internal``), and ``{args[0]}`` in it where each site has its own."""
     sites: list[CaddySite]
     fault: CaddyFault | None
     """Why its files could not be read; null where they were."""

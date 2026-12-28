@@ -566,3 +566,43 @@ func TestAServerWhoseSitesCannotBeReadSaysWhy(t *testing.T) {
 		}
 	}
 }
+
+// HQ warns of a certificate that is missing only where the server's own snippet asks for a file.
+func TestASnippetIsReadForTheCertificateFileItAsksFor(t *testing.T) {
+	found := certificateFiles(`(site) {
+	tls /certs/fullchain.pem /certs/privkey.pem
+	import answers
+}
+(answers) {
+	import site
+}
+(app) {
+	{args[0]} {
+		import site
+	}
+}
+(home) {
+	{args[0]} {
+		tls /certs/{args[0]}.pem {args[1]}.pem
+	}
+}
+(internal) {
+	{args[0]} {
+		tls internal { # none
+			protocols tls1.3
+		}
+	}
+}
+(issued) {
+	{args[0]} {
+		tls ops@example.com # its account
+	}
+}
+elsewhere.example.com {
+	tls /certs/other.pem /certs/other.pem
+}
+`, []string{"app", "home", "internal", "issued"})
+	if want := map[string]string{"app": "/certs/fullchain.pem", "home": "/certs/{args[0]}.pem"}; !maps.Equal(found, want) {
+		t.Errorf("reads %v, not %v", found, want)
+	}
+}
