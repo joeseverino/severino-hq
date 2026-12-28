@@ -289,9 +289,9 @@ def _cards(estate: Estate, total: ConnectionTotal) -> tuple[dict[str, Any], ...]
                     "detail": _expiry_line(first, missed=missed),
                 }
             )
-    if total.total:
-        found.append(_connections_card(estate, total))
-    return tuple(found)
+    found.append(_connections_card(estate, total))
+    # What there is none of yet has no figure.
+    return tuple(each for each in found if not isinstance(each["label"], Counted) or each["label"].count)
 
 
 def _expiry_line(first: Expiry, *, missed: bool) -> Listed[str]:
