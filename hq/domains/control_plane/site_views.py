@@ -139,12 +139,8 @@ class SitePublishView(CapabilityCommandMixin, PageMixin, FormView):
 
     @override
     def dispatch(self, request, *args, **kwargs):
-        """Where no server takes its sites from git, a service starts at its
-        name. The address of a site's change says which it is of, whatever
-        name is typed over it since."""
+        """The address of a site's change says which it is of, whatever name is typed over it since."""
 
-        if not site_servers():
-            return redirect("control_plane:service_start")
         if request.method == "GET" and "renames" not in request.GET and self.changes:
             return redirect(with_query(request.get_full_path(), {"renames": self.named}))
         return super().dispatch(request, *args, **kwargs)

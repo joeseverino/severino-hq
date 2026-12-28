@@ -137,7 +137,6 @@ urlpatterns = [
         ),
         name="caddyfile_approve",
     ),
-    path("services/new/", service_views.ServiceStartView.as_view(), name="service_start"),
     path("new/", resource_form_views.ResourceFormView.as_view(submits=CREATE_CAPABILITY), name="create"),
     path("services/<str:hostname>/", service_views.ServiceDetailView.as_view(), name="service"),
     path("adopt/<str:hostname>/", resource_form_views.AdoptView.as_view(), name="adopt"),

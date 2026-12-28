@@ -14,27 +14,9 @@ repository must change. Three kinds exist:
 
 | Value | Set in | Used by |
 | :--- | :--- | :--- |
-| The repository `hq-host deploy` accepts: its composition `ghcr.io/<owner>/<repo>/composition`, signed by its Compose workflow on `main` | nowhere by hand: CI builds `hq-host` with `HQ_SOURCE` from `github.repository` (`BuildSource` in [`controller/host/deploy.go`](../controller/host/deploy.go)) | `hq-host deploy`, which refuses any other image; a build without a source deploys nothing |
-| The Go module path, `github.com/<owner>/<repo>` | [`go.mod`](../go.mod) and every import under `controller/` | the Go build |
-| The failure-log recipient (an age public key) | `FAILURE_LOG_RECIPIENT` in [`tools/pipeline/toolchain.env`](../tools/pipeline/toolchain.env) | `tools/pipeline/seal-failure-logs.sh` ([Deployment](Deployment.md#when-a-run-fails)) |
-| The controller's failure-log recipient (an age public key), optional | the repository variable `FAILURE_LOG_CONTROLLER_RECIPIENT`, its identity the GitHub App connection's `failure_log_identity` | `tools/pipeline/seal-failure-logs.sh`, and the controller's read of why a job failed |
-| The runner label, `severino-hq` | `runs-on` of the Rehearse and Deploy jobs in `.github/workflows/deploy.yml` | Deploy |
-| The required check, **Ready** | the `ready` job's name in `.github/workflows/ci.yml` | the ruleset's required check |
-| The extension check, **Severino HQ · Production** | the controller (`controller/providers/github_delivery.go`) | the extensions' pinned commit |
-| The site name | `SEVERINO_SITE_NAME` (default in `hq/config/settings.py`) | page titles and the header |
+| The failure-log recipient (an age public key), with extensions | `FAILURE_LOG_RECIPIENT` in [`tools/pipeline/toolchain.env`](../tools/pipeline/toolchain.env) | `tools/pipeline/seal-failure-logs.sh` ([Deployment](Deployment.md#when-a-run-fails)) |
+| The controller's failure-log recipient (an age public key), optional, with extensions | the repository variable `FAILURE_LOG_CONTROLLER_RECIPIENT`, its identity the GitHub App connection's `failure_log_identity` | `tools/pipeline/seal-failure-logs.sh`, and the controller's read of why a job failed |
 | The repository and the public demo addresses | `REPOSITORY` and `DEMO` in [`hq/platform/core/source.py`](../hq/platform/core/source.py) | the outbound `User-Agent` (`USER_AGENT` in `hq/platform/application/http_read.py`), the demo's About panel, the inbound Worker's pages and the links to the source |
-
-### Host paths
-
-These are constants of the host programs and units. A host provides them; a
-fork changes them in every place listed.
-
-| Path | Declared in |
-| :--- | :--- |
-| `/usr/local/lib/severino-hq`, `/var/lib/severino-hq`, `/run/severino-hq-secrets`, `/run/severino-hq`, `/var/log/severino-hq` | [`controller/host/layout.go`](../controller/host/layout.go) and, for the two under `/run`, [`controller/internal/hostcore/hostcore.go`](../controller/internal/hostcore/hostcore.go); `controller/cmd/hq-host/main.go`, `deploy/systemd/` |
-| `/opt/apps/severino-hq/secrets` (certificate state, sealing seed) | `ACMEDir` and `SealDir` in `layout.go`, `severino-hq-controller.service`, `deploy/tmpfiles/severino-hq.conf` |
-| `/srv/severino-hq/backups` (backup archives) | `BackupDir` in `controller/host/backup.go`, `severino-hq-backup.service`, `deploy/tmpfiles/severino-hq.conf` |
-| The web account, UID/GID `10001` | `WebUID` in `controller/internal/hostcore/hostcore.go`, the `Dockerfile`, `deploy/tmpfiles/severino-hq.conf` |
 
 ## 2. Outside the repository
 
@@ -44,19 +26,19 @@ fork changes them in every place listed.
 | :--- | :--- | :--- |
 | The `hq-app` environment, `main` only, holding `HQ_APP_KEY` and `HQ_APP_CLIENT_ID` | set by `mise run wire-github-app` | CI starting Deploy, Deploy recording where a release stands, Renovate |
 | `EXTENSIONS_REPOSITORY`, `EXTENSIONS_DEPLOY_KEY` | repository secrets, set by `mise run wire-github-app --extensions` | Compose, and Renovate's workflow for the commit to pin next: the repository of the extensions, and a deploy key that only reads it |
-| The extensions' commit, or `""` for the host alone | [`composition/extensions.json`](../composition/extensions.json), moved by Renovate, or by `mise run extensions:pin` | Compose |
+| The extensions' commit, read only where `EXTENSIONS_REPOSITORY` is set | [`composition/extensions.json`](../composition/extensions.json), moved by Renovate, or by `mise run extensions:pin` | Compose |
 | The `production` environment, `main` only, with required reviewers, holding the same two | repository environments; the secrets set by `mise run wire-github-app` | Deploy's approval |
 | HQ's GitHub App: the permissions in [`deploy/github-apps.json`](../deploy/github-apps.json), installed on the host and every extension, its webhook the inbound-events Worker's github route | the account's app settings; the webhook set by `mise run wire-github-app --webhook-secret` ([Install](Install.md#12-hear-providers-events)) | everything above, and the controller |
 | The `inbound-worker` environment, deploying from `main` alone, holding `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` and `HQ_INBOUND_HOSTNAME` | the repository's settings ([Install](Install.md#12-hear-providers-events)) | Deploy Worker |
 | A `main` ruleset requiring **Ready** from GitHub Actions, with code scanning holding a merge on a CodeQL alert | repository rules | merges |
-| A self-hosted runner with the `severino-hq` label | the host ([Install](Install.md#6-install-the-runner-and-write-hostjson)) | Deploy |
+| A self-hosted runner with the `severino-hq` label | the host ([Install](Install.md#5-install-the-runner-and-write-hostjson)) | Deploy |
 
 ### `host.json`
 
 `/etc/severino-hq/host.json` on the host, in the shape of
 [`deploy/host.example.json`](../deploy/host.example.json), holds the vault,
 Connect, the runner and any grants.
-[Install](Install.md#6-install-the-runner-and-write-hostjson) says what each
+[Install](Install.md#5-install-the-runner-and-write-hostjson) says what each
 field is set to, and the host's setup renders the host's drop-ins from it
 ([Secrets](Secrets.md#bootstrap-and-ownership)).
 
@@ -64,7 +46,7 @@ field is set to, and the host's setup renders the host's drop-ins from it
 
 | Item | Holds |
 | :--- | :--- |
-| The application-environment item (`env_item`) | the variables in [Install](Install.md#7-create-the-application-environment); the renderer refuses an item without a required one and names it |
+| The application-environment item (`env_item`) | the variables in [Install](Install.md#6-create-the-application-environment); the renderer refuses an item without a required one and names it |
 | One item per connection, none to start | `connection_ref`, `projection`, `env_prefix`, and `manages` where HQ may act ([Secrets](Secrets.md#connections)) |
 | SSH Key items | the controller's deployment identities and the GitHub App's signing key |
 
@@ -87,4 +69,15 @@ the connections can see.
 - `Documentation=` in `deploy/systemd/*`: the repository URL.
 - The controller's outbound `User-Agent`, `nwsUserAgent` in
   `controller/providers/glance.go`, which `github_profile.go` reuses.
-- [`LICENSE`](../LICENSE): the copyright holder.
+
+## 4. Taking later changes
+
+In a clone of your copy, on a branch, merge this repository's `main`:
+
+```sh
+git pull --no-rebase https://github.com/joeseverino/severino-hq.git main
+```
+
+Only what your copy changed can conflict. Land the pull request with
+a merge commit, since a squash makes the next merge meet the same changes again.
+It deploys as any release does.

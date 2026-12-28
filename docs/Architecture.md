@@ -1141,9 +1141,15 @@ management commands are break-glass recovery, not a second transport.
    which mypy holds to what HQ wrote (`tools/lint/mypy_sentence.py`), never a
    request's or a dependency's text. Any other exception's text stays inside
    HQ.
-3. Register it. The web form, API, MCP and CLI derive from the registry; add an
-   adapter only where one needs translating.
-4. Prove rollback and the relevant idempotency, permission and conflict cases.
+3. Register it: its module's `capabilities` function returns its
+   `CapabilitySpec`, and its domain's entry in `HOST_DOMAINS`
+   (`hq/platform/application/host_sections.py`) names that function. The web
+   form, API, MCP and CLI derive from the registry; add an adapter only where
+   one needs translating.
+4. Where it declares what its record must meet, show it at work in
+   `hq/platform/application/tests/command_examples.py`, which
+   `test_command_needs` walks. Prove what is its own beyond that
+   ([Tests](../AGENTS.md#tests)).
 5. Regenerate the API document (`manage.py api_openapi`).
 
 Business logic in a view, an MCP registration function or a management command

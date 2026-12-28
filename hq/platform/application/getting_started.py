@@ -51,7 +51,7 @@ def steps(principal: Principal) -> tuple[SetupStep, ...]:
         SetupStep(
             "connection",
             "Add a connection",
-            "",
+            "It brings your domains, containers and repositories into HQ.",
             reverse("control_plane:connections"),
             connection_added(principal=principal),
         ),

@@ -23,6 +23,8 @@ jobs:
   # Named for the task it runs, as every gate job is.
   browser:
     name: Browser (demo)
+    # Compared as text, so only GitHub saying there are none skips it.
+    if: format('{0}', github.event.repository.has_pages) != 'false'
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     # In Playwright's image, with its browsers, as CI's browser job runs.
@@ -39,6 +41,16 @@ jobs:
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: var/demo
+
+  no-pages:
+    name: No Pages
+    if: format('{0}', github.event.repository.has_pages) == 'false'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Say what publishes the demo
+        run: echo "::notice title=Demo skipped::GitHub Pages is not set up here. In the repository's Pages settings, choose GitHub Actions as the source."
 
   publish:
     name: Publish

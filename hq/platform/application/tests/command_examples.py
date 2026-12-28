@@ -692,7 +692,7 @@ EXAMPLES = (
         command=PUBLISH,
         kept=site_server,
         payload={"hostname": site_steps.SITE, "upstream": "3001"},
-        breaks={},
+        breaks={"site-server": gone(Project)},
     ),
     CommandExample(command=REMOVE, kept=site_served, breaks={}),
     CommandExample(command=SET_PATH, kept=firewall_listed, payload={"ports": [2284]}, breaks={}),

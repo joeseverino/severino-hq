@@ -15,13 +15,14 @@ from django.test import SimpleTestCase
 from tools.pipeline import pinned_extensions
 
 REPOSITORY = "owner/example-extensions"
+ROOT = Path(__file__).resolve().parents[3]
 
 
 class PinnedExtensionsTests(SimpleTestCase):
     def setUp(self):
         self.work = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         self.source, self.job = self.work / "source", self.work / "job"
-        self.output = self.work / "output"
+        self.output, self.job_env = self.work / "output", self.work / "env"
         (self.job / "composition").mkdir(parents=True)
         (self.work / "gh").write_text("#!/bin/sh\n")
         (self.work / "gh").chmod(0o755)
@@ -53,7 +54,7 @@ class PinnedExtensionsTests(SimpleTestCase):
             f' django_apps=("example_{name}",), source_repository="{repository}")\n'
         )
 
-    def fetch(self, commit: str, command: str = "fetch") -> tuple[int, str]:
+    def fetch(self, commit: str, command: str = "fetch", repository: str = REPOSITORY) -> tuple[int, str]:
         """A job's ``command`` where the tree pins ``commit``, git sent to ``source`` for GitHub, and what it printed."""
 
         (self.job / "composition" / "extensions.json").write_text(json.dumps({"commit": commit}))
@@ -62,8 +63,8 @@ class PinnedExtensionsTests(SimpleTestCase):
             "GIT_CONFIG_KEY_0": f"url.{self.source.as_uri()}.insteadOf",
             "GIT_CONFIG_VALUE_0": f"git@github.com:{REPOSITORY}.git",
         }
-        given = {"EXTENSIONS_REPOSITORY": REPOSITORY, "EXTENSIONS_DEPLOY_KEY": "key", "WITHHELD_DIR": str(self.work)}
-        given["GITHUB_OUTPUT"] = str(self.output)
+        given = {"EXTENSIONS_REPOSITORY": repository, "EXTENSIONS_DEPLOY_KEY": "key", "WITHHELD_DIR": str(self.work)}
+        given["GITHUB_OUTPUT"], given["GITHUB_ENV"] = str(self.output), str(self.job_env)
         given["PATH"] = f"{self.work}{os.pathsep}{os.environ['PATH']}"
         previous = Path.cwd()
         os.chdir(self.job)
@@ -106,11 +107,35 @@ class PinnedExtensionsTests(SimpleTestCase):
             subprocess.run(["rm", "-rf", self.job / "extensions"], check=True)
 
     def test_a_tree_pins_a_full_commit_or_none(self):
-        self.assertEqual(self.fetch(""), (0, "This tree pins no extensions.\n"))
+        self.assertEqual(self.fetch(""), (0, "This tree pins no extensions, or this repository names none.\n"))
         self.assertEqual(pinned_extensions.packages(), [])
         for short in (self.first[:12], "main"):
             with self.subTest(short), self.assertRaisesRegex(SystemExit, "full 40-character commit"):
                 self.fetch(short)
+
+    def logged(self) -> str:
+        """What a failed job's last step prints, once its fetch has run, of a log the job withheld."""
+
+        (self.work / "withheld").mkdir(exist_ok=True)
+        (self.work / "withheld" / "suite.log").write_text("why it failed\n")
+        (self.work / "age").write_text("#!/bin/sh\n")
+        (self.work / "age").chmod(0o755)
+        told = self.job_env.read_text().splitlines() if self.job_env.exists() else []
+        seal = ["bash", "tools/pipeline/seal-failure-logs.sh", self.work / "withheld", self.work / "sealed"]
+        given = {"PATH": f"{self.work}{os.pathsep}{os.environ['PATH']}"} | dict(line.split("=") for line in told)
+        return subprocess.run(seal, cwd=ROOT, env=given, capture_output=True, text=True, check=True).stdout
+
+    def test_a_copy_that_names_no_repository_composes_the_host_alone_and_can_read_why_it_failed(self):
+        self.assertEqual(self.fetch(self.first, repository="")[0], 0)
+        self.assertEqual(pinned_extensions.packages(), [])
+        self.assertIn("why it failed", self.logged())
+
+    def test_a_job_that_names_the_repository_prints_nothing_it_withheld_fetched_or_not(self):
+        for commit in (self.first, "0" * 40, ""):
+            with self.subTest(commit):
+                self.fetch(commit)
+                self.assertNotIn("why it failed", self.logged())
+            subprocess.run(["rm", "-rf", self.job / "extensions"], check=True)
 
     def told(self, commit: str, code: int = 0) -> str:
         """What a run of Renovate is told where the tree pins ``commit``, by a step that names nothing."""

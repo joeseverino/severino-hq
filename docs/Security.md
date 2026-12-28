@@ -156,7 +156,11 @@ is refused the audit log (`read_audit_log`) and the calendar
 
 - `DEBUG=False` enforced when `DJANGO_SECRET_KEY` is set; missing key in
   production raises a startup error.
-- `ALLOWED_HOSTS`, `CSRF_TRUSTED_ORIGINS` come from environment variables.
+- `ALLOWED_HOSTS`, `CSRF_TRUSTED_ORIGINS` come from environment variables, and
+  any other host name is answered 400. HQ admits `127.0.0.1` itself, where it
+  asks its own health. That opens nothing: a page under another name sends
+  that name, so DNS rebinding is still refused, and a request that names
+  `127.0.0.1` still passes the network and sign-in checks.
 - `SESSION_COOKIE_SECURE` and `CSRF_COOKIE_SECURE` default ON in production,
   and where they are on the cookies are named `__Host-sessionid` and
   `__Host-csrftoken`. The browser enforces the prefix: no other host or path
@@ -1410,7 +1414,7 @@ nothing leaked.
 
 - [ ] Generated a strong `DJANGO_SECRET_KEY` (50 random bytes or more).
 - [ ] `DJANGO_DEBUG=0`.
-- [ ] `DJANGO_ALLOWED_HOSTS` contains only your Tailnet hostname and `127.0.0.1`.
+- [ ] `DJANGO_ALLOWED_HOSTS` contains only your Tailnet hostname.
 - [ ] `DJANGO_CSRF_TRUSTED_ORIGINS` matches the full origin you actually serve.
 - [ ] systemd holds `127.0.0.1:8000` (`severino-hq-web.socket`), so port 8000
       answers only loopback, every caller, browser or MCP client, comes through

@@ -18,9 +18,6 @@ partly parsed page, and a table's later rows, or a toolbar's later parts,
 would then widen what is already drawn. The target follows `</main>`, since
 Chromium lets go once the element it names is inserted; a page with no such
 target is drawn once its parsing ends.
-
-The page transition is answered before the first frame too, so its listener
-loads here, without waiting (static/js/transitions.js says why).
 {% endcomment %}
 {% if THEME == "light" %}
 <meta name="color-scheme" content="light">
@@ -35,4 +32,3 @@ loads here, without waiting (static/js/transitions.js says why).
 {% endif %}
 <link rel="expect" href="#parsed" blocking="render">
 {% stylesheets %}
-<script src="{% static 'js/transitions.js' %}" {% csp_nonce_attr %}></script>

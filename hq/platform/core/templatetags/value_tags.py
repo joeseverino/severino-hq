@@ -569,12 +569,15 @@ def web_url(value: object) -> str:
 def demo_facts() -> tuple[Fact, ...]:
     """What a visitor to a saved copy may try, each leading to the page it names."""
 
+    site = "photos.example.com"
+    edit = with_query(reverse("control_plane:site_publish"), {"hostname": site, "renames": site})
     held = with_query(reverse("core:audit_list"), {"awaiting": 1})
     search = Cell("Find anything", reverse("search"), data={"modal-open": "command-center"})
     return (
-        Fact("Playbooks", "Read a run", url=reverse("control_plane:playbooks"), icon="deploy"),
+        Fact("Sites", "Edit one", url=edit, icon="globe"),
+        Fact("Firewall", "Add a path", url=reverse("control_plane:firewall_add", args=["docker-host-01"]), icon="lock"),
         Fact("Approval", "Agent DNS change", url=held, icon="shield"),
-        Fact("Containers", "Trace to host", url=reverse("control_plane:containers"), icon="container"),
+        Fact("Playbooks", "Read a run", url=reverse("control_plane:playbooks"), icon="deploy"),
         Fact("Needs you", "Triage the queue", url=reverse("action_items"), icon="check-circle"),
         Fact("Search", search, icon="search"),
     )

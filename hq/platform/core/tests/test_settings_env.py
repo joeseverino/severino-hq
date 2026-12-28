@@ -82,6 +82,7 @@ DECIDED_HERE = (
     "DJANGO_DEBUG",
     "DJANGO_SECRET_KEY",
     "DJANGO_ALLOWED_HOSTS",
+    "DJANGO_CSRF_TRUSTED_ORIGINS",
     "DJANGO_SESSION_COOKIE_SECURE",
     "DJANGO_CSRF_COOKIE_SECURE",
     "DJANGO_TEMPLATE_CACHE",
@@ -96,6 +97,7 @@ DECIDED_HERE = (
     "SEVERINO_FINDINGS_AUTO_REMEDY",
     "SEVERINO_OIDC_ISSUER",
     "SEVERINO_SANDBOX",
+    "SEVERINO_SITE_HOST",
     # This run's own directory: a process inside it is part of the run.
     "SEVERINO_TEST_RUN",
 )
@@ -130,7 +132,8 @@ class StartedSettingsTests(SimpleTestCase):
             "CSRF_COOKIE_NAME": ("__Host-csrftoken", "csrftoken"),
             "TEMPLATE_CACHE": (True, False),
             "STATIC_LIVE": (False, True),
-            "ALLOWED_HOSTS": ([], ["localhost", "127.0.0.1"]),
+            "ALLOWED_HOSTS": (["127.0.0.1"], ["localhost", "127.0.0.1"]),
+            "SEVERINO_SITE_HOST": ("localhost", "localhost"),
             "PASSWORD_HASHERS": (["hq.platform.core.hashers.Argon2PasswordHasher"],) * 2,
             "SEVERINO_CLIENT_KEY": ("", "file"),
             "SEVERINO_FINDINGS_AUTO_REMEDY": (False, True),
@@ -199,7 +202,7 @@ class StartedSettingsTests(SimpleTestCase):
         )
 
         self.assertEqual(read["SECRET_KEY"], "file-secret-key-0123456789abcdef")
-        self.assertEqual(read["ALLOWED_HOSTS"], ["real.example.com"])
+        self.assertEqual(read["ALLOWED_HOSTS"], ["real.example.com", "127.0.0.1"])
 
     def test_static_files_served_live_outside_development_fail_the_deployment_check(self):
         for live, debug, problems in ((True, False, ["hq.E110"]), (True, True, []), (False, False, [])):

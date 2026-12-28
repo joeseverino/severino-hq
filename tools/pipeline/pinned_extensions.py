@@ -5,7 +5,9 @@ that holds them: its full hash, which names every byte of what is built.
 ``fetch`` puts that commit at ``extensions/`` with its history, from the
 repository and by the read-only deploy key its environment names, and masks in
 this public log every name an extension goes by. ``list`` prints each
-package's id and directory. A tree that pins no commit has no extensions.
+package's id and directory. A tree that pins no commit has no extensions, nor
+has a repository that names none, whatever its tree pins: a copy of this one
+carries the pin and composes the host alone.
 ``newer`` tells the Renovate run the commit the pin may move to.
 
 Stdlib only: the job that runs it sets up no toolchain.
@@ -30,6 +32,9 @@ CHECKOUT = Path("extensions")
 # deploy refuses an image that drops one it runs unless it is named here
 # (controller/host/extensions.go).
 RETIRED = "retired.json"
+# Says to seal-failure-logs.sh that this job read no extension.
+HOST_ALONE = "COMPOSES_HOST_ALONE=true"
+NONE = "This tree pins no extensions, or this repository names none."
 # GitHub's host keys, which its API publishes over HTTPS (GET /meta).
 GITHUB = ("gh", "api", "meta", "--jq", '.ssh_keys[] | "github.com " + .')
 
@@ -124,7 +129,7 @@ def newer(commit: str, repository: str, key: str) -> str:
 def tell_newer(commit: str) -> int:
     """Give the job's later steps the pinned commit and the one it may move to, or neither."""
     if not commit or not (repository := os.environ.get("EXTENSIONS_REPOSITORY", "")):
-        print("This tree pins no extensions, or this repository names none.")
+        print(NONE)
         return 0
     try:
         head = newer(commit, repository, os.environ["EXTENSIONS_DEPLOY_KEY"])
@@ -152,10 +157,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     if command == "newer":
         return tell_newer(commit)
     CHECKOUT.mkdir()
-    if not commit:
-        print("This tree pins no extensions.")
+    repository, withheld = os.environ.get("EXTENSIONS_REPOSITORY", ""), Path(os.environ["WITHHELD_DIR"])
+    if not repository:
+        with Path(os.environ["GITHUB_ENV"]).open("a") as job:
+            job.write(f"{HOST_ALONE}\n")
+    if not commit or not repository:
+        print(NONE)
         return 0
-    repository, withheld = os.environ["EXTENSIONS_REPOSITORY"], Path(os.environ["WITHHELD_DIR"])
     masked(repository, repository.split("/")[-1])
     withheld.mkdir(parents=True, exist_ok=True)
     try:

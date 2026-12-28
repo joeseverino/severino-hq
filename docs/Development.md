@@ -35,16 +35,9 @@ production's configuration is in [Deployment](Deployment.md#configuration).
 ## Tasks
 
 Every gate and server is a mise task, and
-[AGENTS.md](../AGENTS.md#start-here) says which to start from. mise prints
-the rest live, so no doc copies it:
-
-| To see | Run |
-| --- | --- |
-| the tasks to start from, each with when to reach for it | `mise tasks` |
-| every step they run as well | `mise tasks --hidden` |
-| what one task takes: its flags, arguments and environment | `mise tasks info <task>` |
-| a task's examples, where it carries some | `mise run <task> --help` |
-| whether this checkout can compose its extensions, with the fix for each gap | `mise doctor project` |
+[AGENTS.md](../AGENTS.md#start-here) says which to start from and how to list
+the rest. `mise doctor project` says whether this checkout can compose its
+extensions, with the fix for each gap.
 
 ### Proving a test fails without the fix
 

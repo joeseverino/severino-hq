@@ -51,8 +51,9 @@ read(r, runtime.ResourceKindCloudflareWorker, r.cloudflareWorkers)
 
 `r.cloudflareWorkers` returns `[]runtime.CloudflareWorkerRecord`, the Go type
 generated from `WorkerRecord` (`mise run fix:derived`), so a new reading is its
-record, its `ObservationSpec` and its reader, and a member is added in the
-record alone. `read` refuses, as the controller starts, a reader that returns
+record, its `ObservationSpec`, its reader and an example of it in the example
+estate (`hq/platform/core/example_estate/`), which `test_example_estate` asks of
+every kind. A member is added in the record alone. `read` refuses, as the controller starts, a reader that returns
 any other type. A resource kind HQ also reads names its record the same way
 (`ProviderSpec(record=…)`), and the registry refuses a kind that a sweep reads
 and no record describes.

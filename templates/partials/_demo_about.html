@@ -4,16 +4,15 @@ base.html draws on a saved copy (SEVERINO_RENDERED_COPY) and nowhere else.
 `saved_copy` is the moment the copy was rendered, which is when it was saved.
 Each thing to try is a fact band's cell that leads to the page it names.
 {% endcomment %}
-<p class="modal-lede">HQ is the app one person runs a homelab from, shown here with sample data. Nothing you do here is saved beyond this browser.</p>
+<p class="modal-lede">HQ runs a homelab from one place: its machines, sites, firewalls and updates, for the people who keep it and the agents that act for them. This one holds sample data, and what you do here stays in this browser.</p>
 {% section "Things to try" %}
   {% demo_facts as things %}{% facts layout="band" items=things %}
 {% endsection %}
-{% section "Built with" %}
+{% section "Run your own" %}
   {% list kind="chips" %}
-    <li>{% entity HQ_REPOSITORY|outside label="Repository" %}</li>
-    <li>{% entity HQ_REPOSITORY|add:"/blob/main/demo/README.md"|outside label="Demo build" %}</li>
-    <li>{% entity HQ_REPOSITORY|add:"/blob/main/.github/workflows/demo.yml"|outside label="Workflow" %}</li>
-    <li>{% entity HQ_REPOSITORY|add:"/blob/main/docs/Development.md"|outside label="Developing HQ" %}</li>
+    <li>{% entity HQ_REPOSITORY|add:"/blob/main/docs/Development.md#setup"|outside label="Try HQ" %}</li>
+    <li>{% entity HQ_REPOSITORY|add:"/blob/main/docs/Install.md"|outside label="Install HQ" %}</li>
+    <li>{% entity HQ_REPOSITORY|outside label="Source" %}</li>
     <li>{% entity HQ_REPOSITORY|add:"/blob/main/docs/AI.md"|outside label="AI and HQ" %}</li>
   {% endlist %}
 {% foot %}Made by {% entity "https://jseverino.com"|outside label="Joe Severino" %}{% dot %}saved {{ saved_copy|when:"day" }}

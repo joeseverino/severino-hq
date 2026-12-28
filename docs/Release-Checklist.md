@@ -46,5 +46,5 @@ only by a merged pull request.
 
 - [ ] The failed job's log names the error; its fix is in
       [Deployment](Deployment.md#verifying).
-- [ ] To roll back, run **Deploy** with the last good commit. To rebuild the
-      current set, run **Compose**.
+- [ ] To roll back, run **Deploy** with the last good commit. To rebuild
+      a commit, run again all the jobs of its CI run on `main`.

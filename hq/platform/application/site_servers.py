@@ -32,6 +32,7 @@ lazy from hq.domains.control_plane.connection_kinds import LOGS_IN
 
 from .action_links import ActionLink, Press
 from .answer_clock import reached
+from .checks import Need, Reading
 from .findings.model import opens
 from .findings.steps import ByHand, Why
 from .labels import capfirst
@@ -65,6 +66,14 @@ LETS_IN = {PLAIN: _ANYONE, HOME: _ANYONE, "signed_in": "Only people who sign in"
 START = ACTION_CAPABILITY[OperationRequest.Action.START]
 # The container a receiver manages (``caddyContainer`` in ``controller/edge``).
 CADDY = "caddy"
+
+
+def _served(_record: object) -> Reading:
+    return Reading.met() if site_servers() else Reading.unmet(fix_url=docs_url("Deployment.md", "sites-from-git"))
+
+
+# What any site is published through.
+SERVED = Need("site-server", _served, "HQ needs a git repository that holds your server's sites")
 
 
 def folder_of(server: str) -> str:

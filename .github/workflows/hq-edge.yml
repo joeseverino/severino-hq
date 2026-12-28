@@ -57,6 +57,7 @@ jobs:
         id: build
         env:
           GH_TOKEN: ${{ github.token }}
+          APP_SET_UP: ${{ secrets.HQ_APP_CLIENT_ID != '' }}
         run: |
           set -euo pipefail
           mise run edge:build
@@ -64,6 +65,10 @@ jobs:
           tag="hq-edge-v${version:?}"
           released=$(gh release list --limit 1000 --json tagName --jq "any(.[]; .tagName == \"$tag\")")
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if [ "$released" = false ] && [ "$APP_SET_UP" != true ]; then
+            echo "::notice title=Not released::HQ's GitHub App is not set up here: docs/Install.md, Set up the repository."
+            exit 0
+          fi
           echo "released=$released" >> "$GITHUB_OUTPUT"
           echo "$tag: $([ "$released" = true ] && echo "released already" || echo "to be released")" >> "$GITHUB_STEP_SUMMARY"
       - name: Attest each file

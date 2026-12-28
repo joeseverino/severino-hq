@@ -60,8 +60,9 @@ def facts(
     """Facts as their declarations say them, one that says nothing left out."""
 
     held = [drawn for fact in items if (drawn := drawn_facts.drawn_fact(fact, context))]
-    # A lead of three or four stands ahead of the rest, and of four one with nothing drawn beside it shares its row.
-    led = size == "lead" and len(held) in (3, 4)
+    # A lead of three or four that counts something stands ahead of the rest, and of four one with nothing
+    # drawn beside it shares its row.
+    led = size == "lead" and len(held) in (3, 4) and not held[0]["fact"].is_zero
     return {
         "facts": held,
         "layout": layout,
@@ -96,7 +97,8 @@ FACTS = Part(
     `size` sets the values: `small`, an even grid of small centered figures read across, as a
     forecast's hours are, a note under one marked; `regular`, status facts; `large`, the headline
     figures a page is read for; `lead`, headline figures led by the first, which stands larger and on
-    a row of its own where the band has no room for it beside them; `glance`, the readings beside a
+    a row of its own where the band has no room for it beside them, and is one size with the others
+    where it counts nothing; `glance`, the readings beside a
     page's title. Under 24rem a band reads as a list, each fact a row of its own, its
     value beside its label; a value holding an identifier stays there only while it fits whole, and
     takes a line of its own under the label where it does not. Small figures keep their grid, and a band beside a page's title its counted rows, two to a
@@ -124,8 +126,7 @@ FACTS = Part(
     Every `large` value is one size, and a figure alone on
     a row narrower than it wraps at its words.
 
-    **A band's values are one size.** A domain's overview is a band of facts at `size="large"`, every
-    figure the same size, in its contributor's order. Overview cards fit their available width, placing three domains side by side
+    A domain's overview is a band of facts at `size="lead"`, in its contributor's order. Overview cards fit their available width, placing three domains side by side
     when space permits; empty contributors take no space.
 
     A band of facts beside a page's title (`glance`, the dashboard's) stands on the page's ground: beside

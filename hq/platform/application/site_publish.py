@@ -59,6 +59,7 @@ from .site_servers import (
     NOWHERE,
     PLAIN,
     ROUTE_KIND,
+    SERVED,
     Behind,
     Resolves,
     SiteServer,
@@ -286,7 +287,7 @@ class SiteChange:
 def _server(command: PublishCommand | RemoveSiteCommand, name: str) -> SiteServer:
     servers = site_servers()
     may = {"servers": [*servers]}
-    if not servers or (command.server and command.server not in servers):
+    if command.server and command.server not in servers:
         raise RecordNotFound("No repository holds a folder of that server. Name one of those listed.", details=may)
     if command.server:
         return servers[command.server]
@@ -740,6 +741,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             Capability.MANAGE_INFRASTRUCTURE,
             PublishCommand,
             publish_site,
+            needs=(SERVED,),
             change=partial(_change, partial(PublishCommand, upstream="")),
             waits=every_call,
             subject_resource="services",
