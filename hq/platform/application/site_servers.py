@@ -5,7 +5,7 @@ the name git gives its content. HQ compares the two (``Behind``) and keeps no
 copy of a site; a change to one is its line in that folder (``site_publish``)."""
 
 from collections import Counter
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import KW_ONLY, dataclass
 from datetime import datetime, timedelta
 from enum import Enum
@@ -253,18 +253,31 @@ class SiteServer:
 
 
 @projected
+def _reached() -> dict[str, str]:
+    """The machine each connection HQ logs in through opens onto, by the
+    connection: any two that open onto one machine are of one server."""
+
+    index = machines_index()
+    return {
+        row.connection_ref: index.resolve(row.endpoint) or host_of(row.endpoint)
+        for row in connection_rows()
+        if row.provider in LOGS_IN
+    }
+
+
+def _routes_of(server: SiteServer) -> Iterator[CaddyRouteRecord]:
+    return (each for each in records_of(CaddyRouteRecord) if _reached().get(each.connection_ref) == server.name)
+
+
+@projected
 def site_servers() -> dict[str, SiteServer]:
     """Each server whose Caddy takes its sites from a repository HQ may change
     (``_kept``), by its machine's name: none where no such repository holds
     a folder of a machine HQ logs in to, so an install without one is offered nothing."""
 
-    index = machines_index()
-    through = {
-        index.resolve(row.endpoint) or host_of(row.endpoint): row.connection_ref
-        for row in connection_rows()
-        if row.provider in LOGS_IN
-    }
     said = {record.connection_ref: (record, at) for at, record in last_held(CaddyServerRecord)}
+    # Where several open onto a machine, the one its receiver answers.
+    through = {machine: ref for ref, machine in sorted(_reached().items(), key=lambda each: each[0] in said)}
     found: dict[str, SiteServer] = {}
     for repository, (_host, held) in sorted(_kept().items()):
         for folder in held.caddy_folders or ():
@@ -324,16 +337,16 @@ def machine_behind(server: SiteServer, name: str) -> str:
     """The machine ``server`` hands ``name`` to: itself, or another by its
     name or its address."""
 
-    routes = (each for each in records_of(CaddyRouteRecord) if each.connection_ref == server.connection_ref)
-    at = next((host_of(each.forwards_to) for each in routes if normalized_hostname(each.domain) == name), "")
+    at = next(
+        (host_of(each.forwards_to) for each in _routes_of(server) if normalized_hostname(each.domain) == name), ""
+    )
     return server.name if not at or is_loopback(at) else machines_index().resolve(at) or at
 
 
 def certified(name: str, server: SiteServer) -> bool:
     """Whether ``server`` was read holding a certificate that covers ``name``."""
 
-    routes = (each for each in records_of(CaddyRouteRecord) if each.connection_ref == server.connection_ref)
-    return any(each.certificate and certificate_covers(name, each.certificate.domains) for each in routes)
+    return any(each.certificate and certificate_covers(name, each.certificate.domains) for each in _routes_of(server))
 
 
 def managed(name: str) -> bool:
@@ -350,9 +363,8 @@ def served_by(name: str, *, but: SiteServer) -> tuple[str, str] | None:
     other = server_of(name)
     if other is not None and other.name != but.name:
         return other.name, f"{other.repository} · {other.file}"
-    by_ref = {each.connection_ref: each for each in site_servers().values()}
     for record in records_of(CaddyRouteRecord):
-        its = by_ref.get(record.connection_ref)
+        its = site_servers().get(_reached().get(record.connection_ref, ""))
         if normalized_hostname(record.domain) != name or (its is not None and its.site(name) is not None):
             continue
         return (its.name, f"{its.repository} · {folder_of(its.name)}/Caddyfile") if its else (record.connection_ref, "")
