@@ -413,8 +413,8 @@ type Asked = tuple[OperationRequest | None, OperationRequest | None, OperationRe
 def _previews() -> dict[str, tuple[OperationRequest, OperationRequest | None, OperationRequest | None]]:
     """The newest preview of each playbook at the head it last went to, the
     newest run of it that acted at that head since and the release of apps
-    that run went on to, by its record's key: none of the heads before, and
-    no apply that ended before it started, which changed nothing."""
+    that run went on to, by its record's key: none of the heads before, none on
+    other machines alone, and no apply that ended before it started, which changed nothing."""
 
     at_heads = OperationRequest.objects.filter(instance__workflow=HEAD.name, **{f"input__{CHECK}": True})
     # In that order the last of each playbook's is its newest.
@@ -427,7 +427,9 @@ def _previews() -> dict[str, tuple[OperationRequest, OperationRequest | None, Op
     applies = {
         each.instance.key: each
         for each in own.exclude(NEVER_STARTED)
-        if each.instance and each.created_at > found[each.instance.key].created_at
+        if each.instance
+        and (preview := found[each.instance.key]).created_at < each.created_at
+        and _on(each.input, preview.input["hosts"])
     }
     # What follows an apply in its instance is the release: of another playbook, whether or not it started.
     after = acted.filter(instance__key__in=applies, action=OperationRequest.Action.RUN) if applies else ()
@@ -442,12 +444,13 @@ def _previews() -> dict[str, tuple[OperationRequest, OperationRequest | None, Op
 
 
 def _began(preview: OperationRequest) -> bool:
-    """Whether a run that acts at the head of ``preview`` began after it and did not fail."""
+    """Whether a run that acts at the head of ``preview``, on its machines, began after it and did not fail."""
 
     states = (OperationRequest.State.CLAIMED, OperationRequest.State.SUCCEEDED)
     at = {"instance__workflow": HEAD.name, "instance__key": preview.instance.key} if preview.instance else {}
     since = OperationRequest.objects.filter(**at, resource=preview.resource_id, created_at__gt=preview.created_at)
-    return since.filter(state__in=states).exclude(input__has_key=CHECK).exists()
+    began = since.filter(state__in=states).exclude(input__has_key=CHECK).values_list("input", flat=True)
+    return any(_on(asked, preview.input["hosts"]) for asked in began)
 
 
 def _way_of(preview: OperationRequest) -> Asked | None:
@@ -557,11 +560,7 @@ def commits_applied(
     key = resource_key(manifest.id)
     if in_sync:
         return commits_between((settled_at(manifest, hosts),), revision)
-    settled = (
-        asked
-        for at, asked in _applied().get(key, ())
-        if (before is None or at < before) and set(hosts) <= set(asked["hosts"])
-    )
+    settled = (asked for at, asked in _applied().get(key, ()) if (before is None or at < before) and _on(asked, hosts))
     since = next((str(asked["parameters"].get(REVISION, "")) for asked in settled), "")
     return commits_between((since,), revision)
 
@@ -576,7 +575,7 @@ def settled_at(manifest: AdoptedProcedure, hosts: Collection[str]) -> str:
     settled = (
         str(run.input["parameters"].get(REVISION, ""))
         for run in ran.order_by("-created_at")[:HISTORY_KEPT].iterator(chunk_size=10)
-        if set(hosts) <= set(run.input["hosts"]) and (CHECK not in run.input or isinstance(told(run), InSync))
+        if _on(run.input, hosts) and (CHECK not in run.input or isinstance(told(run), InSync))
     )
     return next(settled, "")
 
@@ -585,6 +584,18 @@ def _set_up_on(manifest: AdoptedProcedure, host: str) -> Collection[str]:
     """The machines ``manifest`` sets ``host`` up by: itself, or, where it does not run there, each it runs on."""
 
     return (host,) if manifest.admits(MACHINE_KIND, host) else manifest.hosts
+
+
+def _on(asked: Mapping[str, Any], hosts: Collection[str]) -> bool:
+    """Whether the run ``asked`` for ran on each of ``hosts``."""
+
+    return set(hosts) <= set(asked["hosts"])
+
+
+def ran_for(run: OperationRequest, host: str) -> bool:
+    """Whether ``run`` was asked for where its playbook sets ``host`` up, and not on other machines alone."""
+
+    return (manifest := manifest_of(run.input)) is not None and _on(run.input, _set_up_on(manifest, host))
 
 
 def set_up_for(setup: str, hosts: Iterable[str], commit: str) -> bool:

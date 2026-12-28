@@ -742,8 +742,8 @@ def release_merged(merge: OperationRequest) -> dict[str, str]:
 RUNS_ITS_PLAYBOOK = "Refuse unless you may run the one adopted playbook that applies app updates."
 # What each that merges first does where the merge changes a setup (``setups_of``).
 WAITS_FOR_SETUP = (
-    "Where the pull request changes a playbook that sets up the apps, that run waits for that setup: applying the "
-    "setup, which is approved on its own, releases the app, and a preview of it with nothing to change queues the run."
+    "Where the pull request changes a file that the apps' setup playbook reads, that run waits for that setup: applying "
+    "it, which is approved on its own, releases the app, and a preview of it with nothing to change queues the run."
 )
 
 

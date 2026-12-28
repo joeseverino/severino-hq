@@ -16,7 +16,7 @@ from unittest.mock import call, patch
 from django.test import TestCase, tag
 from django.utils import timezone
 
-from hq.domains.control_plane.models import ManagedResource, OperationRequest
+from hq.domains.control_plane.models import ManagedResource, OperationLease, OperationRequest
 from hq.domains.control_plane.observations.github import REPOSITORY_KIND
 from hq.domains.control_plane.tests import bridge_client
 from hq.platform.application.inventory_testing import asked_kinds, nothing_asked
@@ -142,6 +142,20 @@ class ScanDueTests(ScanTestCase):
         claimed = self.claim()
         self.report(claimed["operation"]["id"], claimed["resource"]["generation"], success=False, message="Unread.")
         self.assertEqual(len(scans()), 3)
+
+    def test_a_scan_that_ends_while_hq_merges_asks_for_no_other(self):
+        self.scanned(CATALOG)
+        self.read("1" * 40)
+        claimed = self.claim()
+        at = timezone.now().isoformat()
+        later = {"about": "2" * 40, "received_at": at, "said_at": at}
+        bridged("events", {"source": "worker", "events": [PUSH | later]})
+        lease = OperationLease.objects.create(expires_at=timezone.now() + timedelta(minutes=5))
+        merging = {"action": OperationRequest.Action.MERGE, "state": OperationRequest.State.CLAIMED}
+        OperationRequest.objects.create(lease=lease, claimed_by="controller", **merging)
+        read = {"success": True, "message": "Found.", "catalog": CATALOG | {"revision": "1" * 40}}
+        self.report(claimed["operation"]["id"], claimed["resource"]["generation"], **read)
+        self.assertEqual([scan.state for scan in scans()], [OperationRequest.State.SUCCEEDED] * 2)
 
     def test_a_head_is_asked_for_once_while_its_scan_waits_and_once_a_day_after_it_failed(self):
         self.scanned(CATALOG)

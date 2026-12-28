@@ -13,9 +13,11 @@ from django.utils.text import Truncator
 from hq.domains.control_plane.models import OPERATION_LAPSE, OperationRequest
 from hq.platform.core.attribution import own_operation
 
+from .labels import prose
 from .resource_operations import RELEASED, call_off, drop_leases, end, switched_off
 from .run_evidence import RUN_EVENTS, STOPPED_REPORTING, run_events
 from .run_outcome import OUTCOME, Ending, ended_as
+from .ui import ended
 lazy from .automation_runs import other_profiles
 lazy from .cadence import AUTOMATION_WORK, ask
 lazy from .controller import release_anchor
@@ -67,11 +69,14 @@ def stopped(operation: OperationRequest, result: dict[str, Any], message: str = 
 
 def _unheard(operation: OperationRequest, message: str = "", reason: str = "", *, lapsed: bool = False) -> None:
     """End work whose report HQ does not have, saying ``message``: a run, which
-    may have changed its machines, ``stopped``, and anything else failed, with ``reason``."""
+    may have changed its machines, ``stopped``, and anything else failed, with
+    ``reason``; a merge or a save may have changed git."""
 
     if operation.action == OperationRequest.Action.RUN:
         stopped(operation, {RUN_EVENTS: list(run_events(operation))}, message, lapsed=lapsed)
         return
+    if operation.action in (OperationRequest.Action.MERGE, OperationRequest.Action.SAVE):
+        message = prose(ended(message), "The change may be in git.")
     failed = {"ok": False, "message": message, "reason": reason}
     end(operation, OperationRequest.State.FAILED, failed, lapsed=lapsed)
     release_anchor(operation)

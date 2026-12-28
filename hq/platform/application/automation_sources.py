@@ -178,9 +178,9 @@ def scan_ended(ended: OperationRequest) -> None:
     while it was claimed: the scan under way answered that push's ask, and
     may have read the commit before it. One called off is not asked again."""
 
-    if ended.action == OperationRequest.Action.SCAN and ended.state != OperationRequest.State.CANCELLED:
-        with hqs_own(SCAN):
-            scan_when_due(principal=internal_principal("controller"))
+    newest = automation_adoption.scan_result() if ended.action == OperationRequest.Action.SCAN else None
+    if newest is not None and ended.state != OperationRequest.State.CANCELLED:
+        scan_pushed(newest.repository, _head(newest) or newest.revision)
 
 
 def queue_scan(*, principal: Principal, once: str) -> OperationRequest | None:

@@ -334,17 +334,17 @@ def after_setup(run: OperationRequest) -> dict[str, Any]:
 def _releases_merged(revision: str, said: Mapping[str, Any]) -> None:
     """Keep the release ``said`` at ``revision`` on each merge that left its app to it (``SETUPS``)."""
 
-    for _row, merge, _made in _left_to_setups(revision):
+    for _row, merge in _left_to_setups(revision):
         go_on(merge, said)
 
 
-def _left_to_setups(revision: str) -> Iterator[tuple[WorkflowInstance, OperationRequest, str]]:
-    """Each merge ``revision`` holds that left its release to a setup, in its update's way, and the commit it made."""
+def _left_to_setups(revision: str) -> Iterator[tuple[WorkflowInstance, OperationRequest]]:
+    """Each merge ``revision`` holds that left its release to a setup, in its update's way."""
 
     for row in MOVES.open().values():
         merge = next((each for each in row.runs if made_by(each) and handed(each).get(SETUPS)), None)
         if merge is not None and holds(revision, made_by(merge)):
-            yield row, merge, made_by(merge)
+            yield row, merge
 
 
 def _release_unchanged(preview: OperationRequest) -> None:
@@ -356,8 +356,8 @@ def _release_unchanged(preview: OperationRequest) -> None:
     asked = preview.input or {}
     if not ended or outdated(asked) or replaced(preview) or not isinstance(told(preview), InSync):
         return
-    for row, merge, made in _left_to_setups(str((asked.get("parameters") or {}).get(REVISION, ""))):
-        fixed = handed(merge)
+    for row, merge in _left_to_setups(str((asked.get("parameters") or {}).get(REVISION, ""))):
+        fixed, made = handed(merge), made_by(merge)
         waits = merge == row.runs[0] and not released_by(merge)
         # One released by a later run already has nothing left to apply.
         if (

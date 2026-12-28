@@ -1,6 +1,7 @@
 """Lease and report protocol for the privileged homelab controller."""
 
 import hashlib
+import logging
 from collections.abc import Mapping
 from dataclasses import field
 from datetime import datetime, timedelta
@@ -55,7 +56,9 @@ from .infrastructure import controller_contract, resolved_spec, serialize_resour
 from .inventory import keep_stated, read_as, reads_since, strike_removed, tried_since
 from .plugin_admission import admitted_sources
 from .projection import iso, serialized_reads
+from .record_errors import HostRefusal
 from .resource_operations import (
+    BROKE,
     FOLLOWED,
     REPLACES,
     Prepared,
@@ -102,6 +105,8 @@ lazy from .run_evidence import RUN_EVENTS, RunEvent, run_events
 lazy from .section_declarations import load
 lazy from .security import CONTROLLER_INTERFACE, Principal, cli_principal
 lazy from .sweep_verdict import rechecked
+
+logger = logging.getLogger("severino.operations")
 
 
 @pydantic_dataclass(frozen=True, slots=True, config=ConfigDict(extra="forbid", use_attribute_docstrings=True))
@@ -603,9 +608,13 @@ def _next_resolvable(operations):
             continue
         try:
             return operation, _contract(operation)
-        except (AttributeError, LookupError, TypeError, ValueError) as exc:
-            with own_operation(operation):
-                end(operation, OperationRequest.State.FAILED, _unstarted(operation, str(exc), "Unresolvable"))
+        except (HostRefusal, ValueError) as refused:
+            why = str(refused)
+        except Exception:
+            logger.exception("Work could not be described to its worker.", extra={"event": "work.claim.failed"})
+            why = BROKE
+        with own_operation(operation):
+            end(operation, OperationRequest.State.FAILED, _unstarted(operation, why, "Unresolvable"))
     return None, {}
 
 

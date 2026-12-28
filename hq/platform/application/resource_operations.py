@@ -360,7 +360,7 @@ _SWITCHED_OFF = "Disabled"
 CALLED_OFF = {
     "ok": False,
     "message": _SWITCHED_OFF,
-    "reason": _SWITCHED_OFF,
+    "reason": "SwitchedOff",
     OUTCOME: ended_as(Ending.CANCELLED, message=_SWITCHED_OFF),
 }
 

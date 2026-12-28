@@ -15,7 +15,7 @@ from hq.domains.control_plane.observations.host import PROVIDER as HOST
 
 from .action_links import Press
 from .asks import DONE, FAILED, IDLE, Standing
-from .automation_heads import HEAD, Rejection, acted, replaced
+from .automation_heads import HEAD, Rejection, replaced
 from .change_flow import Landed, approval, merged_by, never_started, undone
 from .firewall_change import WORKFLOW, undoing
 from .firewall_setup import Saved, applied_alone
@@ -33,7 +33,6 @@ lazy from .work_runs import run_url, standing
 
 # What a save goes on to, said before its preview has begun.
 _REPLACED = "A newer head took its place"
-_LEFT_OUT = "The setup ran without it"
 
 
 @dataclass(frozen=True)
@@ -93,14 +92,12 @@ class Changing(Landed):
     @property
     def lapsed(self) -> str:
         """Why nobody can apply what its preview showed, "" while they can:
-        its playbook was adopted anew since, a newer head took its place, or its head was applied without it."""
+        its playbook was adopted anew since, or a newer head took its place."""
 
         preview, apply, turned_down = self.runs
         if preview is None or apply is not None or turned_down is not None or preview.completed_at is None:
             return ""
-        if outdated(preview.input or {}):
-            return OUTDATED
-        return _REPLACED if replaced(preview) else _LEFT_OUT if acted(preview) else ""
+        return OUTDATED if outdated(preview.input or {}) else _REPLACED if replaced(preview) else ""
 
 
 def _unsaid(stands: Standing) -> Standing:

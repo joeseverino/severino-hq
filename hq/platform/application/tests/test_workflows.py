@@ -53,7 +53,7 @@ from .. import app_update_approval, automation_adoption, automation_heads, resou
 from ..approvals import lapse_expired
 from ..automation_runs import APPLY as APPLY_PREVIEW, capability_name
 from ..capabilities import run_capability
-from ..claims import release_lapsed
+from ..claims import refuse_report, release_lapsed
 from ..controller import ControllerReport, claim_next_operation, renew_operation, report_operation
 from ..dashboard import readable_notifications
 from ..derivation_testing import frozen
@@ -100,7 +100,6 @@ from .workflow_orders import (
     disk_reading,
     restart_reading,
     said,
-    without_firewall,
 )
 from .workflow_promises import WORKER, Promises, instance_named, pressable, refused_after
 
@@ -173,8 +172,6 @@ if HYPOTHESIS:
             self.pressed: set[int] = set()
             # Whether it serves the site as HQ was last told, None where HQ stopped before it said what follows.
             self.serving: bool | None = False
-            # Each commit the machine's firewall was applied at, and each run of the setup that left it out, by how.
-            self.ran, self.left_out = {ROOT}, {}
 
         def teardown(self):
             self._head.stop()
@@ -396,21 +393,30 @@ if HYPOTHESIS:
 
             self._report(self._held_runs()[0], ending)
 
+        @precondition(lambda self: self._held_runs())
+        @rule()
+        def worker_reports_what_hq_refuses(self):
+            """The run did all it was asked, and HQ cannot read its report."""
+
+            run = self._held_runs()[0]
+            if run in self._setups_here():
+                self.machine = run.input["parameters"]["revision"]
+            self._acting(lambda: refuse_report(str(run.pk), "Unread.", controller_id=WORKER))
+
         def _report(self, run, ending):
             """The report of ``run``, which it then reads as, whatever HQ took it for."""
 
             given_up = run.completed_at is not None
             told, at = said(run, ending, self.clock.at), run.input.get("parameters", {}).get("revision")
-            sets_up = run.input["operation"] == HOST_APPLY.id
-            if sets_up and "stated" in told and at not in HEADS:
-                told = {"stated": self.git.recap(self.machine, at, ending)}
+            if run.input["operation"] == HOST_APPLY.id and "stated" in told:
+                stated = told["stated"] if at in HEADS else self.git.recap(self.machine, at, ending)
+                records = stated["readings"][MACHINE]["host.recap"]
+                ran = [each for each in records if each["host"] in run.input["hosts"]]
+                told = {"stated": {"readings": {run.input["hosts"][-1]: {"host.recap": ran}}}}
             beside = {each.pk for each in self._setups()}
-            if how := self.left_out.get(run.pk):
-                told = {"stated": without_firewall(told["stated"], how)}
             self._acting(lambda: run_ended(str(run.pk), WORKER, **told))
-            if sets_up and "check" not in run.input and ending != "task_failed" and not how:
+            if ending != "task_failed" and run in self._setups_here():
                 self.machine = at
-                self.ran.add(at)
             for alone in self._setups().exclude(pk__in=beside):
                 self._applied_alone_as_pressed(alone, at)
             run.refresh_from_db()
@@ -626,8 +632,8 @@ if HYPOTHESIS:
                 assert isinstance(refused, Refused), f"{asker.actor} applies what {who.actor} rejected: {refused}"
                 assert reason in refused.said, f"{asker.actor} is not told why: {refused.said}"
 
-        def _at_the_head(self) -> dict:
-            return {"hosts": list(HOST_APPLY.hosts), "parameters": self._previews()[-1].input["parameters"]}
+        def _at_the_head(self, hosts=HOST_APPLY.hosts) -> dict:
+            return {"hosts": list(hosts), "parameters": self._previews()[-1].input["parameters"]}
 
         @precondition(lambda self: self._previews())
         @rule()
@@ -637,9 +643,9 @@ if HYPOTHESIS:
             self._ask(capability_name(HOST_APPLY.id), self._at_the_head())
 
         @precondition(lambda self: self._previews())
-        @rule()
-        def person_runs_the_head(self):
-            self._ask(capability_name(HOST_APPLY.id), self._at_the_head(), self.test.person)
+        @rule(hosts=sampled_from((HOST_APPLY.hosts, (MACHINE,), (ELSEWHERE,))))
+        def person_runs_the_head(self, hosts=HOST_APPLY.hosts):
+            self._ask(capability_name(HOST_APPLY.id), self._at_the_head(hosts), self.test.person)
 
         def person_runs_the_playbook_at(self, head):
             """At a commit HQ previewed nothing at, since it changes none of the playbook's files."""
@@ -679,18 +685,6 @@ if HYPOTHESIS:
             named = {"server": MACHINE, "name": PATH}
             self._ask(SET if sends else REMOVE, named | (sends or {}), getattr(self.test, by))
 
-        @precondition(lambda self: self._held_setups())
-        @rule(how=sampled_from(("another machine", "other parts")))
-        def worker_reports_a_setup_without_the_firewall(self, how):
-            """The setup, or its preview, passed on another machine alone, or played other parts of this one alone."""
-
-            run = self._held_setups()[0]
-            self.left_out[run.pk] = how
-            self._report(run, "succeeded")
-
-        def _held_setups(self) -> list[OperationRequest]:
-            return [run for run in self._held_runs() if run.input["operation"] == HOST_APPLY.id]
-
         @precondition(lambda self: self._work(OperationRequest.Action.SAVE, OperationRequest.State.QUEUED))
         @rule(success=sampled_from((True, True, False)), hq=sampled_from(("hears", "hears", "refuses", "breaks")))
         def controller_saves_the_path(self, success, hq="hears"):
@@ -699,14 +693,18 @@ if HYPOTHESIS:
 
             claims = (("github.firewall_path", "save"),)
             says = "hq.platform.application.firewall_change.landing"
-            breaks = mock.patch(says, side_effect=AttributeError("example")) if hq == "breaks" else nullcontext()
+            fails = AttributeError("'NoneType' object has no attribute 'spec'")
+            breaks = mock.patch(says, side_effect=fails) if hq == "breaks" else nullcontext()
+            logs = self.test.assertLogs("severino.operations", "ERROR") if hq == "breaks" else nullcontext()
             waits = self._work(OperationRequest.Action.SAVE, OperationRequest.State.QUEUED)
-            with breaks:
+            with breaks, logs:
                 claim = self._acting(lambda: claim_next_operation(CONTROLLER, capabilities=claims, attempt=self._key()))
             if hq == "breaks":
                 left = self._work(OperationRequest.Action.SAVE, OperationRequest.State.QUEUED)
                 assert claim["operation"] is None, f"HQ cannot say {waits}, and hands it out: {claim}"
                 assert not left, f"{left} is offered first at every claim, and HQ cannot say it"
+                ends = [OperationRequest.objects.get(pk=each.pk).result["message"] for each in waits]
+                assert set(ends) == {resource_operations.BROKE}, f"an error of HQ's own is told as {ends}"
                 return
             self._says_itself(claim["input"]["body"])
             save, tip = self._held_runs(OperationRequest.Action.SAVE)[0], self.git.tip
@@ -725,7 +723,8 @@ if HYPOTHESIS:
                 with suppress(ValueError):
                     self._acting(lambda: report.serve(named, {"success": "unread"}))
                 save.refresh_from_db()
-                assert "may be in git" in save.result["message"], f"{save} may be in git, and says {save.result}"
+                last = "The change may be in git."
+                assert save.result["message"].endswith(last), f"{save} may be in git, and says {save.result}"
             else:
                 report = ControllerReport(
                     success=bool(status), observed_generation=save.input["generation"], status=status
@@ -989,6 +988,11 @@ if HYPOTHESIS:
             """Each run that acts of the playbook HQ previews at each head."""
 
             return OperationRequest.objects.filter(input__operation=HOST_APPLY.id).exclude(input__has_key="check")
+
+        def _setups_here(self):
+            """Each of those on the machine whose firewall it is, and not on another alone."""
+
+            return self._setups().filter(hosts__host=MACHINE)
 
         def _supplied(self) -> bool:
             """Whether the playbook HQ previews at each head is in its repository."""

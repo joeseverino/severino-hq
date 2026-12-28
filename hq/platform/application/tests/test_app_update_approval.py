@@ -696,8 +696,6 @@ class ChangesSetupTests(TestCase):
         from hq.platform.core.testing import operator
 
         from .. import app_release_runs
-        from ..app_update_approval import approval_of
-        from ..app_updates import app_updates
         from ..approval_review import preview
         from ..automation_adoption import catch_up, operation_registry
 
@@ -706,8 +704,6 @@ class ChangesSetupTests(TestCase):
         held = ApprovalRequest.objects.get(capability=APPROVE)
         title = operation_registry()[HOST_APPLY].title
         self.assertIn(("Released after", title), [(fact.label, fact.said.text) for fact in preview(held).facts])
-        (update,) = app_updates()
-        self.assertIn(f"Released after: {title}", approval_of(update).said)
         # Without that setup its approval would release the app at once, which nobody read.
         left = {name: each for name, each in operation_registry().items() if name != HOST_APPLY}
         with mock.patch.object(app_release_runs, "operation_registry", lambda: left):

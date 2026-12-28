@@ -51,22 +51,11 @@ def _boot(now, long_ago: bool) -> dict:
 
 
 def recap(changed: int) -> dict:
-    """What a play states it changed on the machine, or would in check mode."""
+    """What a play states it changed on the machine, or would in check mode, and nothing on the other."""
 
-    return {
-        "readings": {
-            MACHINE: {"host.recap": [{"host": MACHINE, "ok": 9, "changed": changed, "unreachable": 0, "failed": 0}]}
-        }
-    }
-
-
-def without_firewall(stated: dict, how: str) -> dict:
-    """What a setup ``stated``, had it run on ``another machine`` alone or played ``other parts`` of this one."""
-
-    (record,) = stated["readings"][MACHINE]["host.recap"]
-    record = {name: said for name, said in record.items() if name not in ("only", "changes")}
-    record |= {"host": ELSEWHERE} if how == "another machine" else {"plays": ["Apps"]}
-    return {"readings": {MACHINE: {"host.recap": [record]}}}
+    ran = {"ok": 9, "unreachable": 0, "failed": 0}
+    here, there = {"host": MACHINE, "changed": changed}, {"host": ELSEWHERE, "changed": 0, "changes": []}
+    return {"readings": {MACHINE: {"host.recap": [here | ran, there | ran]}}}
 
 
 class Git:
@@ -151,9 +140,12 @@ class Git:
         named = [
             {"name": each, "change": does[each], "said": "A path."} for each in does if was.get(each) != now.get(each)
         ]
-        stated = recap(len(moved))["readings"][MACHINE]["host.recap"][0] | {"revision": had, "changes": named}
+        here, there = recap(len(moved))["readings"][MACHINE]["host.recap"]
+        here |= {"revision": had, "changes": named}
         only = {"only": "Firewall", "plays": ["Firewall"]} if moved == {_LIST} else {}
-        return {"readings": {MACHINE: {"host.recap": [stated | only]}}}
+        # It leaves out what the machine has.
+        only |= {} if _LIST in moved else {"plays": ["Apps"]}
+        return {"readings": {MACHINE: {"host.recap": [here | only, there]}}}
 
     @property
     def record(self) -> dict:
@@ -275,23 +267,6 @@ _NOT_ALONE = (
 )
 
 
-# A path whose head was run by hand first, which left its machine's firewall ``out``, then previewed again
-# and applied by HQ.
-def _left_out(how: str) -> tuple:
-    return (
-        *_SAVED,
-        ("worker_scans_the_head",),
-        ("person_runs_the_head",),
-        ("worker_arrives",),
-        ("worker_reports_a_run", "succeeded"),
-        ("worker_arrives",),
-        ("worker_reports_a_setup_without_the_firewall", how),
-        ("person_previews_the_head",),
-        *_PREVIEWED[1:],
-        *_PREVIEWED[1:],
-    )
-
-
 # A site published while its server's Caddyfile changed too, which waits for approval.
 _PUBLISHED = (
     ("a_caddyfile_lands",),
@@ -389,8 +364,26 @@ OPENINGS = {
         ("person_previews_the_head",),
         *_PREVIEWED[1:],
     ),
-    "a path whose head was run on another machine alone": _left_out("another machine"),
-    "a path whose head was run for other parts alone": _left_out("other parts"),
+    "a path whose head was run on another machine alone": (
+        *_SAVED,
+        ("worker_scans_the_head",),
+        ("person_runs_the_head", (ELSEWHERE,)),
+        ("worker_arrives",),
+        ("worker_reports_a_run", "succeeded"),
+        ("worker_arrives",),
+        ("worker_reports_a_run", "succeeded"),
+        ("time_passes", 6 * 60),
+    ),
+    "a path applied, whose report HQ refuses, then its next head applied, which leaves out what the machine has": (
+        *_SAVED,
+        *_PREVIEWED,
+        ("worker_arrives",),
+        ("worker_reports_what_hq_refuses",),
+        ("a_commit_lands", "more"),
+        *_PREVIEWED,
+        ("person_applies_the_preview",),
+        *_PREVIEWED[1:],
+    ),
     "a path saved, whose report HQ refuses": (
         *_IN_SYNC,
         ("path_is_changed", "person", "port"),

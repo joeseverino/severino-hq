@@ -22,7 +22,7 @@ from .security import INTERACTIVE_INTERFACES
 lazy from .app_release_runs import release_of
 lazy from .app_releases import UNKNOWN
 lazy from .automation_adoption import adopting, operation_registry, scanned_files
-lazy from .automation_heads import Rejection, rejection, replaced
+lazy from .automation_heads import Rejection, ran_for, rejection, replaced
 lazy from .automation_manifest import REVISION_INPUT as REVISION, selects
 lazy from .automation_procedures import AdoptedProcedure
 lazy from .automation_runs import apply_for, manifest_of, resource_key
@@ -87,7 +87,7 @@ class Saved:
     def runs(self) -> tuple[OperationRequest | None, OperationRequest | None, Rejection | None]:
         """The run that applied it on its machine, one that succeeded first, the
         preview that run followed, else the newest, and who turned one down while none applied it.
-        A run that did not play its machine's firewall (``_played``) is none of them."""
+        A run on other machines alone is none of them."""
 
         found = [
             run
@@ -98,7 +98,7 @@ class Saved:
             )
             .select_related("instance", "approval", "resource")
             .order_by("-created_at")
-            if holds(_revision(run), self.commit) and _played(run, self.names["machine"])
+            if holds(_revision(run), self.commit) and ran_for(run, self.names["machine"])
         ]
         acted = [run for run in found if CHECK not in (run.input or {})]
         applied = next((run for run in acted if run.state == OperationRequest.State.SUCCEEDED), next(iter(acted), None))
@@ -118,22 +118,6 @@ def _setups(file: str) -> Iterator[AdoptedProcedure]:
     return (each for each in operation_registry().values() if each.previews_head and selects(each.paths, file))
 
 
-def _said(run: OperationRequest) -> dict[str, HostSaid]:
-    """What ``run`` said of each machine its recap tells of, by the name HQ calls it."""
-
-    called = machines_index().named
-    return {called(host) or host: each for host, each in hosts_said(run).items()}
-
-
-def _played(run: OperationRequest, machine: str) -> bool:
-    """Whether ``run`` played the firewall of ``machine``, as far as its recap
-    tells: one that states no machine, or no parts of this one, may have."""
-
-    if (said := _said(run).get(machine)) is None:
-        return not states_all(run)
-    return said.plays is None or FIREWALL in said.plays
-
-
 def waits_because(preview: OperationRequest, saved: Saved) -> str:
     """Why the apply of ``preview``, which passed with something to change, is
     a person's to ask for; "" where everything it would do is ``saved``.
@@ -150,11 +134,12 @@ def waits_because(preview: OperationRequest, saved: Saved) -> str:
 
     if saved.work.approval_id is None and saved.work.requested_interface not in INTERACTIVE_INTERFACES:
         return "Not approved in HQ"
-    said, its, name = _said(preview), saved.names["machine"], saved.names["name"]
+    called = machines_index().named
+    said = {called(host) or host: each for host, each in hosts_said(preview).items()}
+    its, name = saved.names["machine"], saved.names["name"]
     if not states_all(preview):
         return "Part of what its preview said is missing"
-    missed = () if _played(preview, its) else (its,)
-    if untold := sorted({*missed, *(host for host, each in said.items() if not _tells(each))}):
+    if untold := sorted(host for host in {its, *said} if not _tells(said.get(host))):
         return say(t"Can't tell what changes on {Quoted(untold[0])}")
     if others := sorted(host for host, each in said.items() if each.changed and host != its):
         return say(t"Also changes {Quoted(others[0])}")
@@ -185,8 +170,8 @@ def waits_because(preview: OperationRequest, saved: Saved) -> str:
     return "Another run is in progress" if asked.exists() else ""
 
 
-def _tells(said: HostSaid) -> bool:
-    return said.changed is not None and said.named is not None
+def _tells(said: HostSaid | None) -> bool:
+    return said is not None and said.changed is not None and said.named is not None
 
 
 def applied_alone(preview: OperationRequest) -> dict[str, Any]:

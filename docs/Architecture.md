@@ -2060,9 +2060,8 @@ its apply is claimed, and a site while its server's Caddyfile waits for
 approval, or was approved and is not yet loaded; the server's own load is then
 what waits for that approval. Any other change of the same thing waits until
 the one under way is over (`sequences.one_at_a_time`). A change whose preview
-nobody can apply, since its playbook was adopted anew, a newer head took its
-place, or a run applied its head without that machine's firewall
-(`firewall_setup.Saved.runs`), waits on the next preview, and stalls where none comes, as a site does
+nobody can apply, since its playbook was adopted anew or a newer head took its
+place, waits on the next preview, and stalls where none comes, as a site does
 whose DNS work HQ never queued. Either frees the path or the name.
 
 The apply is the save's next step, so an agent's change
@@ -2947,7 +2946,9 @@ head's row is titled by it (`host_recap.only_moves`).
 
 And it may carry `plays`, the parts of the setup the run plays whatever they
 change (`["Firewall"]`), left out where it plays every one and empty where it
-plays none. The run is titled by them once it ended (`automation_runs.playing`),
+plays none. A part left out is one that has not moved since the commit the
+machine last took, so the machine has it, and a run without it counts as having
+applied it. The run is titled by the parts once it ended (`automation_runs.playing`),
 and its head where no one part alone changes (`automation_heads.brings`).
 
 A journal names each claim before it is sent and records a run once it starts,

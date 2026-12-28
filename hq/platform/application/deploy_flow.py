@@ -236,11 +236,14 @@ def _signature(deploy: Deploy) -> Read | None:
     return Read(Standing(DONE, word="Verified") if verified else Standing(FAILED, word="Refused"))
 
 
-def _failed_check(rehearsal: HostRehearsalRecord) -> str:
-    """The first check that failed ``rehearsal`` and what it found; "" where its record names none."""
+def _failed_check(rehearsal: HostRehearsalRecord) -> tuple[str, str]:
+    """The first check that failed ``rehearsal`` and what it found, then what sets that ``APART``."""
 
-    failed = next((each for each in rehearsal.checks if not each.held), None)
-    return f"{CHECKS[failed.name].title}: {lower_first(found(failed.outcome))}" if failed else ""
+    for each in rehearsal.checks:
+        if not each.held:
+            said = f"{CHECKS[each.name].title}: {lower_first(found(each.outcome))}"
+            return said, APART.get((each.name, each.outcome), "")
+    return "", ""
 
 
 def _rehearse(deploy: Deploy) -> Read | None:
@@ -265,7 +268,7 @@ def _rehearse(deploy: Deploy) -> Read | None:
     if result == REHEARSAL_RUNNING:
         return Read(Standing(RUNNING, since=release.began or release.created_at), parts)
     if result == REHEARSAL_FAILED:
-        refused = _failed_check(rehearsal)
+        refused, _apart = _failed_check(rehearsal)
         if not rehearsal.whole:
             return Read(Standing(DONE, refused), parts)
         return Read(Standing(FAILED, refused, word="Failed", url=release.url), parts)
@@ -382,8 +385,8 @@ def refusal_expected(run: Mapping[str, Any]) -> str:
         if release is None or rehearsal is None or (deploy.held or {}).get("id") != run.get("id"):
             continue
         if release.sha == run.get("sha") and rehearsal.result == REHEARSAL_FAILED:
-            apart = next((APART.get((each.name, each.outcome), "") for each in rehearsal.checks if not each.held), "")
-            return prose("Its rehearsal failed.", ended(_failed_check(rehearsal)), apart, REFUSAL)
+            refused, apart = _failed_check(rehearsal)
+            return prose("Its rehearsal failed.", ended(refused), apart, REFUSAL)
     return ""
 
 
