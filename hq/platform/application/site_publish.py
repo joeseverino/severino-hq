@@ -708,7 +708,24 @@ def _settled(server: SiteServer) -> None:
             go_on(work, {REFUSED: "It changed in git."})
 
 
+def load_approved(server: SiteServer, caddyfile: str, *, asked: OperationRequest) -> OperationRequest:
+    """Have ``server`` load its folder with the ``caddyfile`` approved in ``asked``, as who asked and approved that, once for it."""
+
+    load, acting = SiteChange(server.name, server), acting_for(asked)
+    with own_operation(asked, operation=LOAD, principal=acting):
+        route = _route(load.names, acting)
+    given, once = _input(load.names, approved=caddyfile), f"load:{asked.pk}:{server.name}"
+    return queue_carried(
+        route, OperationRequest.Action.PUBLISH, asked=asked, once=once, carries={**given}, flow=load.flow
+    )
+
+
 def _bring(behind: Behind, principal: Principal) -> None:
+    last = behind.last
+    if last and last.state == OperationRequest.State.FAILED and (let := (last.input or {}).get("approved")):
+        # What was read stays read: the receiver loads that Caddyfile alone.
+        carry_on(last, lambda work: {"again": str(load_approved(behind.server, let, asked=work).pk)})
+        return
     load = SiteChange(behind.server.name, behind.server)
     with hqs_own(LOAD):
         route = _route(load.names, principal)
