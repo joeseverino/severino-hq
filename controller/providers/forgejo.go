@@ -1,8 +1,8 @@
 package providers
 
 import (
-	"cmp"
 	"context"
+	"fmt"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -19,9 +19,9 @@ import (
 //   - HQ asks only for the one repository the connection names, at an https
 //     address, and writes there only where the connection manages.
 //   - The write token is sent to Forgejo and nowhere else. The read token is
-//     what a server fetches with (reading), so one that may write is refused
-//     (forgejoProbe).
-//   - A token is sent in a header alone, so no address, error or log has one.
+//     what a server fetches with (reading), so the two are never one token.
+//   - A token is sent in a header alone, and Forgejo's words for refusing one,
+//     which repeat it, are left out, so no address, error or log has one.
 
 func (r *Registry) admitForgejo() {
 	read(r, runtime.ResourceKindForgejoRepository, r.forgejoRepositories)
@@ -70,7 +70,11 @@ func (f forgejoRepository) writing() *forgejoRepository {
 func forgejoAsked[T any](ctx context.Context, f *forgejoRepository, method, path string, payload any) (T, error) {
 	answer, err := f.r.HTTP.Request(ctx, f.kept.URL+"/api/v1/repos/"+f.kept.Repository+path, method, map[string]string{"Authorization": "token " + f.token.Reveal()}, payload)
 	if refused := refusedBy(err); refused != nil {
-		err = refused.Of("Forgejo", "the request", "", messageSaid(refused.Body))
+		said := messageSaid(refused.Body)
+		if refused.Failure == runtime.FailureClassCredential {
+			said = ""
+		}
+		err = refused.Of("Forgejo", "the request", "", said)
 	}
 	if err != nil {
 		var none T
@@ -95,43 +99,36 @@ func (r *Registry) forgejoRepositories(ctx context.Context) ([]runtime.ForgejoRe
 }
 
 // forgejoProbe is whether HQ can publish through the connection: each token
-// reaches the repository and may do what it is for, and its default branch
-// changes only by a merge, which HQ's account may make.
+// does what it is for, and the default branch changes only by a merge, which
+// HQ's account may make.
 func (r *Registry) forgejoProbe(ctx context.Context, ref string) (ProbeResult, error) {
 	f, err := r.forgejo(ref)
 	if err != nil {
 		return ProbeResult{}, err
 	}
-	for name, each := range map[string]struct {
-		of     *forgejoRepository
-		status int
-		wrong  string
-	}{
-		"read token":  {f, http.StatusForbidden, "can write, and every server is handed it: give HQ one that only reads"},
-		"write token": {f.writing(), http.StatusUnprocessableEntity, "cannot write to " + f.kept.Repository},
-	} {
-		// It names no branch, so a token that may make one makes none.
-		_, err := forgejoAsked[struct{}](ctx, each.of, "POST", "/branches", struct{}{})
-		switch httpStatus(err) {
-		case each.status:
-			continue
-		case http.StatusForbidden, http.StatusUnprocessableEntity:
-			return ProbeResult{}, &ProviderError{Message: "the " + name + " " + each.wrong, Failure: runtime.FailureClassPermission}
-		case http.StatusUnauthorized:
-			return ProbeResult{}, &ProviderError{Message: "Forgejo refused the " + name, Failure: runtime.FailureClassCredential}
-		case http.StatusNotFound:
-			return ProbeResult{}, &ProviderError{Message: "the " + name + " reaches no repository " + f.kept.Repository, Failure: runtime.FailureClassPermission}
-		}
-		return ProbeResult{}, cmp.Or(err, error(&ProviderError{Message: "the address does not answer as Forgejo does", Failure: runtime.FailureClassAddress}))
+	if f.kept.ReadToken == f.kept.WriteToken {
+		return ProbeResult{}, &ProviderError{Message: "the two tokens are the same one: a server is handed the read token, so it must only read", Failure: runtime.FailureClassPermission}
 	}
-	branch, err := f.writing().defaultBranch(ctx)
+	if _, err := f.defaultBranch(ctx); err != nil {
+		return ProbeResult{}, fmt.Errorf("the read token: %w", err)
+	}
+	writing := f.writing()
+	// It names no branch, so a token that may make one is told that, and makes none.
+	_, err = forgejoAsked[struct{}](ctx, writing, "POST", "/branches", struct{}{})
+	if err == nil {
+		return ProbeResult{}, &ProviderError{Message: "the address does not answer as Forgejo does", Failure: runtime.FailureClassAddress}
+	}
+	if httpStatus(err) != http.StatusUnprocessableEntity {
+		return ProbeResult{}, fmt.Errorf("the write token cannot write to %s: %w", f.kept.Repository, err)
+	}
+	branch, err := writing.defaultBranch(ctx)
 	switch {
 	case err != nil:
-		return ProbeResult{}, err
+		return ProbeResult{}, fmt.Errorf("the write token: %w", err)
 	case !branch.Protected || branch.UserCanPush:
-		err = &ProviderError{Message: branch.Name + " is not protected: it has to change by a pull request alone", Failure: runtime.FailureClassPermission}
+		return ProbeResult{}, &ProviderError{Message: branch.Name + " is not protected: HQ needs it to change by a pull request alone", Failure: runtime.FailureClassPermission}
 	case !branch.UserCanMerge:
-		err = &ProviderError{Message: "HQ's account may not merge into " + branch.Name + ": add it to the branch's merge list", Failure: runtime.FailureClassPermission}
+		return ProbeResult{}, &ProviderError{Message: "HQ's account may not merge into " + branch.Name + ": add it to the accounts that may", Failure: runtime.FailureClassPermission}
 	}
-	return ProbeResult{Detail: f.kept.Repository, Reaches: []string{}}, err
+	return ProbeResult{Detail: f.kept.Repository, Reaches: []string{}}, nil
 }

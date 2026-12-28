@@ -276,6 +276,8 @@ func (e *estate) connections() runtime.Connections {
 		serviceAccountConnection("vault", "synthetic"),
 		sshConnection("edge", connections.SSHTransport{Host: "192.0.2.9", User: "hq", Port: "7722", HostKey: "ssh-ed25519 AAAA", Role: caddyRole}),
 		sshConnection("hq", connections.SSHTransport{Host: "192.0.2.8", User: "hq", Port: "7722", HostKey: "ssh-ed25519 AAAA"}),
+		connections.Connection{Ref: "git", Provider: string(runtime.ConnectionProviderForgejo), GitRepository: &connections.GitRepository{
+			URL: "https://git.example.com", Repository: "operator/servers", ReadToken: secret.New("synthetic-read"), WriteToken: secret.New("synthetic-write")}},
 		connections.Connection{Ref: "r2", Provider: string(runtime.ConnectionProviderR2),
 			S3Bucket: &connections.S3Bucket{URL: r2Server().URL, Bucket: r2Name, AccessKeyID: e.r2KeyID(), SecretAccessKey: secret.New(r2SecretKey)}},
 	)

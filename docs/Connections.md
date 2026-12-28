@@ -406,7 +406,7 @@ In the 1Password vault, as an API Credential item:
 
 Your servers' sites, kept in a git repository on your own server.
 
-A private repository, HQ's own account and its two tokens, which the setup script HQ carries makes. [Setup page]()
+A private repository, HQ's own account and its two tokens, which the setup script HQ carries makes. [Setup page](https://forgejo.org/docs/v15.0/user/authentication/token-scope/)
 
 Each token reaches the one repository alone.
 

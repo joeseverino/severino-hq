@@ -9,6 +9,14 @@
   "GET adguard.example.com/control/querylog": {"oldest": "2030-03-17T16:00:00Z", "data": [{"time": "2030-03-17T16:00:00Z", "question": {"name": "app.example.com"}, "client": "192.0.2.7", "reason": "FilteredBlackList", "client_info": {"name": "laptop"}}]},
 
 
+  "GET git.example.com/api/v1/repos/operator/servers": {"full_name": "operator/servers", "private": true, "default_branch": "main", "permissions": {"admin": false, "push": true, "pull": true}},
+  "GET git.example.com/api/v1/repos/operator/servers/branches/main": {"name": "main", "commit": {"id": "5f839cdbb7596419f82a3c60a30306d785b46235"}, "protected": true, "user_can_push": false, "user_can_merge": true},
+  "GET git.example.com/api/v1/repos/operator/servers/contents/front-door?ref=5f839cdbb7596419f82a3c60a30306d785b46235": [{"name": "README.md", "type": "file", "sha": "6fee5c1e605bc284c7250d0803621f798f24b5b1"}, {"name": "box", "type": "dir", "sha": "t2"}],
+  "GET git.example.com/api/v1/repos/operator/servers/contents/front-door/box?ref=5f839cdbb7596419f82a3c60a30306d785b46235": [{"name": "Caddyfile", "type": "file", "sha": "8a8477a1d92c9c05ca60aa5d2ac1376f59cd8b29"}, {"name": "sites.caddy", "type": "file", "sha": "6fee5c1e605bc284c7250d0803621f798f24b5b1"}],
+  "GET git.example.com/api/v1/repos/operator/servers/git/blobs/8a8477a1d92c9c05ca60aa5d2ac1376f59cd8b29": {"content": "KGhvbWUpIHsKCXthcmdzWzBdfSB7CgkJdGxzIGludGVybmFsCgkJcmV2ZXJzZV9wcm94eSAxMjcuMC4wLjE6e2FyZ3NbMV19Cgl9Cn0KCmltcG9ydCBzaXRlcy5jYWRkeQo=", "encoding": "base64", "sha": "8a8477a1d92c9c05ca60aa5d2ac1376f59cd8b29", "size": 98},
+  "GET git.example.com/api/v1/repos/operator/servers/git/blobs/6fee5c1e605bc284c7250d0803621f798f24b5b1": {"content": "aW1wb3J0IGhvbWUgcGhvdG9zLmV4YW1wbGUuY29tIDMwMDAK", "encoding": "base64", "sha": "6fee5c1e605bc284c7250d0803621f798f24b5b1", "size": 36},
+  "POST git.example.com/api/v1/repos/operator/servers/branches": {"$status": 422, "$body": {"message": "[BranchName]: Required"}},
+
   "GET portainer.example.com/api/endpoints": [{"Id": 1, "Name": "edge", "URL": "tcp://192.0.2.9:9001", "Type": 2, "Status": 1, "Agent": {"Version": "2.19.4"}, "Snapshots": [{"DockerVersion": "27.1", "Time": 1767355200}]}],
   "GET portainer.example.com/api/stacks": [{"Id": 10, "Name": "web", "EndpointId": 1, "Status": 1, "EntryPoint": "compose.yml", "ProjectPath": "/data/compose/10"}],
   "GET portainer.example.com/api/endpoints/1/docker/containers/json": [{"Id": "abcdef0123456789", "Names": ["/web-app-1"], "Image": "web:1", "ImageID": "sha256:img1", "State": "running", "Labels": {"com.docker.compose.project": "web", "com.docker.compose.service": "app"}, "Ports": [{"IP": "0.0.0.0", "PublicPort": 8080, "PrivatePort": 80, "Type": "tcp"}], "NetworkSettings": {"Networks": {"web_default": {}}}, "Mounts": [{"Type": "volume", "Name": "web_data", "Destination": "/data", "RW": true}]}],

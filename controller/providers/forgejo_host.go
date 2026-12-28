@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	pathlib "path"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -49,6 +50,9 @@ func (f *forgejoRepository) defaultBranch(ctx context.Context) (forgejoBranch, e
 	repository, err := forgejoAsked[struct {
 		DefaultBranch string `json:"default_branch"`
 	}](ctx, f, "GET", "", nil)
+	if httpStatus(err) == http.StatusNotFound {
+		err = &ProviderError{Message: "Forgejo shows HQ no repository " + f.kept.Repository, Failure: runtime.FailureClassPermission}
+	}
 	if err != nil {
 		return forgejoBranch{}, err
 	}
@@ -89,51 +93,64 @@ func (f *forgejoRepository) head(ctx context.Context, folder, path string) (gitH
 
 // files is every file of folder and of each folder in it, at commit.
 func (f *forgejoRepository) files(ctx context.Context, commit, folder string) (serverFolders, error) {
+	type entry struct{ Name, Type, Sha string }
+	list := func(folder string) ([]entry, error) {
+		held, err := forgejoAsked[[]entry](ctx, f, "GET", "/contents/"+escaped(folder)+"?ref="+commit, nil)
+		if httpStatus(err) == http.StatusNotFound {
+			return nil, nil // The commit holds no such folder.
+		}
+		if err == nil && slices.ContainsFunc(held, func(each entry) bool { return each.Name == "" || each.Sha == "" }) {
+			err = &ProviderError{Message: "Forgejo named no file or no content of one in " + folder}
+		}
+		return held, err
+	}
+	known := map[string]gitBlob{}
+	file := func(blob string) (gitBlob, error) {
+		if held, read := known[blob]; read {
+			return held, nil
+		}
+		held, err := f.texts(ctx, blob)
+		found := gitBlob{Oid: blob}
+		if text, whole := held[blob]; whole {
+			found.Text = &text
+		}
+		known[blob] = found
+		return found, err
+	}
 	var found serverFolders
-	servers := &found.Object.Entries
-	for seen, page := 0, 1; ; page++ {
-		tree, err := forgejoAsked[struct {
-			Tree []struct{ Path, Type, Sha string } `json:"tree"`
-			All  int                                `json:"total_count"`
-		}](ctx, f, "GET", fmt.Sprintf("/git/trees/%s?recursive=true&page=%d", commit, page), nil)
+	servers, err := list(folder)
+	if err != nil {
+		return found, err
+	}
+	for _, server := range servers {
+		held := gitEntry[gitFolder]{Name: server.Name}
+		var files []entry
+		switch server.Type {
+		case "file":
+			held.Object.gitBlob, err = file(server.Sha)
+		case "dir":
+			files, err = list(folder + "/" + server.Name)
+		}
+		for _, each := range files {
+			if each.Type == "file" && err == nil {
+				var blob gitBlob
+				blob, err = file(each.Sha)
+				held.Object.Entries = append(held.Object.Entries, gitEntry[gitBlob]{Name: each.Name, Object: blob})
+			}
+		}
 		if err != nil {
 			return found, err
 		}
-		for _, each := range tree.Tree {
-			at, under := strings.CutPrefix(each.Path, folder+"/")
-			server, name, nested := strings.Cut(at, "/")
-			if !under || each.Type != "blob" || strings.Contains(name, "/") {
-				continue
-			}
-			file := gitBlob{Oid: each.Sha}
-			texts, err := f.texts(ctx, each.Sha)
-			if err != nil {
-				return found, err
-			}
-			if text, whole := texts[each.Sha]; whole {
-				file.Text = &text
-			}
-			if last := len(*servers) - 1; last < 0 || (*servers)[last].Name != server {
-				*servers = append(*servers, gitEntry[gitFolder]{Name: server})
-			}
-			held := &(*servers)[len(*servers)-1].Object
-			if nested {
-				held.Entries = append(held.Entries, gitEntry[gitBlob]{Name: name, Object: file})
-			} else {
-				held.gitBlob = file
-			}
-		}
-		if seen += len(tree.Tree); seen >= tree.All || len(tree.Tree) == 0 {
-			return found, nil
-		}
+		found.Object.Entries = append(found.Object.Entries, held)
 	}
+	return found, nil
 }
 
-// forgejoAll is every page of a list. asks is its query so far, "?" for none.
-func forgejoAll[T any](ctx context.Context, f *forgejoRepository, list, asks string) ([]T, error) {
+// forgejoAll is every page of a list, whose address ends where its page is asked for.
+func forgejoAll[T any](ctx context.Context, f *forgejoRepository, list string) ([]T, error) {
 	var found []T
 	for page := 1; ; page++ {
-		more, err := forgejoAsked[[]T](ctx, f, "GET", fmt.Sprintf("%s%s&limit=50&page=%d", list, asks, page), nil)
+		more, err := forgejoAsked[[]T](ctx, f, "GET", fmt.Sprintf("%slimit=50&page=%d", list, page), nil)
 		if err != nil || len(more) == 0 {
 			return found, err
 		}
@@ -146,7 +163,7 @@ func (p forgejoPull) proposal() *gitProposal {
 }
 
 func (f *forgejoRepository) open(ctx context.Context, branch string) (*gitProposal, error) {
-	pulls, err := forgejoAll[forgejoPull](ctx, f, "/pulls", "?state=open")
+	pulls, err := forgejoAll[forgejoPull](ctx, f, "/pulls?state=open&")
 	for _, each := range pulls {
 		// A fork's branch may have the same name.
 		if each.Head.Name == branch && each.Head.Repository == each.Base.Repository {
@@ -161,7 +178,7 @@ func (f *forgejoRepository) open(ctx context.Context, branch string) (*gitPropos
 // name used again could close the new one. What an earlier try left is
 // dropped first.
 func (f *forgejoRepository) propose(ctx context.Context, change gitChange) (gitProposal, error) {
-	branches, err := forgejoAll[forgejoBranch](ctx, f, "/branches", "?")
+	branches, err := forgejoAll[forgejoBranch](ctx, f, "/branches?")
 	if err != nil {
 		return gitProposal{}, err
 	}
