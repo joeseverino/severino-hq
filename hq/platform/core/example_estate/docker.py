@@ -28,6 +28,7 @@ from .names import (
     PORTAINER,
     SOCKET_PROXY,
     SOURCES,
+    UNCHECKABLE,
     container_id,
     digest,
     hexed,
@@ -463,9 +464,16 @@ def _registries(newer=NEWER, advisories=None, between=None, packages=frozendict(
                 "read_at": stamp(timedelta(hours=3)),
             }
         )
+        repository = source.removeprefix("https://github.com/")
+        if name == UNCHECKABLE:
+            refused = f"GitHub has no public repository {repository}."
+            upstreams.append({"repository": repository, "unread": refused, "read_at": stamp(timedelta(hours=3))})
+            pin, age = releases[ref.tag]
+            attested.append({**_attested(f"{ref.name}@{pin}", ref.name, source, age), "packages": [], "sbom": ""})
+            continue
         upstreams.append(
             {
-                "repository": source.removeprefix("https://github.com/"),
+                "repository": repository,
                 "url": source,
                 "releases": [
                     {"tag": tag, "url": f"{source}/releases/tag/{tag}", "published_at": stamp(age)}

@@ -553,7 +553,8 @@ def _standing(reference: str, host: str, container: str) -> ImageStanding:
         base_attested=_digests().get(listed) if base else None,
         unread=published.unread if published else "",
         read_at=published.read_at if published else None,
-        upstream_read_at=upstream.read_at if upstream else None,
+        upstream_read_at=upstream.read_at if upstream and not upstream.unread else None,
+        upstream_unread=upstream.unread if upstream else "",
         repository=repository_for(image.github),
     )
 

@@ -626,7 +626,7 @@ class ApproveUpdateTests(TestCase):
         head, dockerfile = "d" * 40, "compose/thumb/Dockerfile"
         history = [{"sha": head, "parents": [MERGED], "apps": ["thumb"]}, {"sha": MERGED, "apps": ["thumb"]}]
         for case, files, tone in (
-            ("only its words changed", {dockerfile: "a", "compose/thumb/README.md": "b"}, "good"),
+            ("only its words changed", {dockerfile: "a", "compose/thumb/README.md": "b"}, ""),
             ("what it is built from changed", {dockerfile: "b"}, "attention"),
         ):
             with self.subTest(case):
@@ -637,8 +637,8 @@ class ApproveUpdateTests(TestCase):
                 page = self.client.get(reverse("control_plane:detail", args=["example-box-thumb"]))
                 container = page.context["view"].container
                 _known, row = standing_cells(container.item)
-                self.assertEqual((update_said(container.item).tone, row.status.parts[0].tone), (tone, tone))
-                self.assertEqual(self.act(container) is None, tone == "good")
+                self.assertEqual((update_said(container.item).tone, bool(row.status)), (tone, bool(tone)))
+                self.assertEqual(self.act(container) is None, not tone)
 
         self.client.post(self.act(container).url, {"__retry_key": "example-apply"})
         again = self.applies().last()

@@ -106,6 +106,9 @@ class ImageFacts:
     unread: str = ""
     read_at: datetime | None = None
     upstream_read_at: datetime | None = None
+    # Why its source's advisories could not be read, when they could not:
+    # ``upstream_read_at`` is then None.
+    upstream_unread: str = ""
     # A repository HQ's GitHub App reads that builds this image: its own
     # word on the release production runs stands in for the registry's.
     repository: Any = None

@@ -304,7 +304,7 @@ SOURCES = {
     SOCKET_PROXY: "https://github.com/Tecnativa/docker-socket-proxy",
     "portainer-agent": "https://github.com/portainer/agent",
     "pocket-id": "https://github.com/pocket-id/pocket-id",
-    EDGE_CONTAINER: "https://github.com/louislam/uptime-kuma",
+    EDGE_CONTAINER: "https://github.com/example/uptime",
     EDGE_PROXY: "https://github.com/caddyserver/caddy",
 }
 
@@ -313,6 +313,9 @@ SOURCES = {
 NEWER = {"jellyfin": "10.10.1"}
 # The same in the sets with an update open (``work.update_opened``): home-automation's too.
 OPENED = {**NEWER, "home-automation": "2024.12.1"}
+# The container whose publisher keeps its source private and attaches no
+# package list to its image, so nothing can be checked against it.
+UNCHECKABLE = EDGE_CONTAINER
 # A release out of an app whose repository's Renovate rules cap it below, as
 # an agent is held to its server's version: Renovate offers it nothing, so it
 # is no update.
