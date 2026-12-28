@@ -63,6 +63,9 @@ type Controller struct {
 	// Grants is every token a pass may hand root, and where each goes
 	// (Grants of the host configuration on a host).
 	Grants []Grant
+	// WorkerBell is what starts the automation worker (AutomationDoorbell on
+	// a host).
+	WorkerBell string
 	// DependencyRun is the outcome of the last dependency run
 	// (DependencyRunFile), given to the next pass.
 	DependencyRun string

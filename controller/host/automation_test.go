@@ -226,8 +226,8 @@ func TestAWorkerPastItsBoundIsRemoved(t *testing.T) {
 
 // Nothing runs where there is nothing to run, or nothing to run it safely
 // with: no automation entry, a tree with no worker image or one no deploy
-// verified, a grant whose token is not placed yet, a journal a program could
-// run from.
+// verified, a journal a program could run from. A grant whose token is not
+// placed yet is a wait, which the pass that places it ends, never a failure.
 func TestNoWorkerStartsWithoutWhatItNeeds(t *testing.T) {
 	pinned := func(image string) func(w *worker) {
 		return func(w *worker) {
@@ -252,7 +252,7 @@ func TestNoWorkerStartsWithoutWhatItNeeds(t *testing.T) {
 
 			err := w.a.Run(context.Background())
 
-			if (err == nil) != (name == "no automation entry") || len(w.f.ran) != 0 {
+			if (err == nil) != (name == "no automation entry" || name == "no token yet") || len(w.f.ran) != 0 {
 				t.Errorf("Run returned %v, and %d workers ran", err, len(w.f.ran))
 			}
 		})

@@ -133,6 +133,7 @@ func newLaunch(t *testing.T) *launch {
 		LocalEvents:    at("local", "listener.sock"),
 		LocalKeys:      at("keys"),
 		Grants:         []Grant{relocated(DependencyUpdates, f.root)},
+		WorkerBell:     at("automation-doorbell"),
 		DependencyRun:  at("state", "renovate", "dependency-run.json"),
 		MountTable:     at("absent-mounts"),
 		Statfs:         func(string) (free, total uint64, err error) { return 59 << 20, 29 << 30, nil },

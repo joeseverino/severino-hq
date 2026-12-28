@@ -487,6 +487,7 @@ func controller(stdout, stderr io.Writer, log *slog.Logger) *host.Controller {
 		LocalKeys:      host.LocalEventsKeys,
 		ClientKey:      key,
 		Grants:         host.Grants(config),
+		WorkerBell:     host.AutomationDoorbell,
 		DependencyRun:  host.DependencyRunFile,
 		MountTable:     hostcore.MountTable,
 		Statfs:         hostcore.Statfs,

@@ -2371,6 +2371,9 @@ a file named `automation-doorbell` beside the controller's, which starts the
 worker on the host. It says only that a run waits; the worker claims it over
 the bridge, so a forged or replayed ring starts a worker that finds nothing.
 A refused run, or an ask answered with a run already queued, rings nothing.
+A machine that has just started holds no token for the worker's grant, so a
+worker started then ends with nothing failed, and the controller pass that
+places the token rings the same doorbell (`Controller.deliver`).
 
 A server's publish (`caddy.route:publish`) is in the same queue
 (`models.TAKES_ITS_TURN`), since a release of the server's apps locks the

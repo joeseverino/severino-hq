@@ -229,7 +229,8 @@ func (c *Controller) grantFor(name string) (Grant, bool) {
 }
 
 // deliver reads grant's hand-off from out and, when it is one the grant
-// admits, puts it where the grant says.
+// admits, puts it where the grant says. A token placed where none was rings
+// the automation worker, which waits for its own; one with no run to do ends.
 func (c *Controller) deliver(out *os.Root, grant Grant) error {
 	data, err := readUntrusted(out, grant.HandoffName(), handoffLimit)
 	if err != nil {
@@ -248,7 +249,11 @@ func (c *Controller) deliver(out *os.Root, grant Grant) error {
 	if grant.Planned {
 		return spool(grant.Path, handoff)
 	}
-	return place(grant.Path, handoff.Runs[0].Token)
+	_, absent := os.Lstat(grant.Path)
+	if err := place(grant.Path, handoff.Runs[0].Token); err != nil || absent == nil {
+		return err
+	}
+	return atomicfile.WriteFile(c.WorkerBell, nil, 0o600)
 }
 
 // place writes token alone to path, root's to read and nobody's to write, all
