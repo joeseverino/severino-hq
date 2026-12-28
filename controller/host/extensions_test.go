@@ -93,7 +93,7 @@ func TestADeployKnowsWhatItWouldDrop(t *testing.T) {
 		"a lock it cannot read": {func(f *fakeHost) {
 			f.files[next] = map[string]string{ExtensionLock: `{"extensions": "not a list"}`, PluginLock: lockNaming("plugins", "plugin", []string{"example.alpha"})}
 		}, false},
-		"a running image not held": {func(f *fakeHost) { f.fail = []string{opensCall(running)} }, false},
+		"a running image not held": {func(f *fakeHost) { f.fail = []string{"docker create "} }, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := released(t)

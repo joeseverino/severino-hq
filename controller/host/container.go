@@ -2,6 +2,7 @@ package host
 
 import (
 	"context"
+	"crypto/rand"
 	"fmt"
 	"io"
 	"path/filepath"
@@ -17,6 +18,9 @@ import (
 // gone when it ends. Each field names one thing its launcher adds to that,
 // so what a container may do is what its declaration says.
 type container struct {
+	// name is what Docker's events and lists show it as, and has no default,
+	// so none goes by a name Docker made up: fresh's, or a fixed one where
+	// its launcher finds the last by it.
 	name, image string
 	// program replaces the image's entrypoint, and args follow the image.
 	program string
@@ -123,8 +127,15 @@ func (c *container) lendSocket(name, source, socket string) {
 	c.tell(name, socket)
 }
 
+// fresh is a name for one container made for purpose, which no other has: one
+// still running, or left by a launcher that was killed, never refuses it.
+func fresh(purpose string) string { return "severino-hq-" + purpose + "-" + rand.Text() }
+
 // arguments are docker's, after "docker".
 func (c container) arguments() []string {
+	if c.name == "" {
+		panic("no name is declared for the container of " + c.image)
+	}
 	if c.limits.memory == "" || c.limits.processes <= 0 {
 		panic("no limits are declared for the container of " + c.image)
 	}
@@ -140,7 +151,7 @@ func (c container) arguments() []string {
 	}
 	add(!c.kept, "--rm")
 	add(c.detached, "-d")
-	add(c.name != "", "--name", c.name)
+	add(true, "--name", c.name)
 	add(c.role != "", "--label", "severino-hq.role="+c.role)
 	add(c.label != "", c.label)
 	add(c.background, backgroundContainer...)

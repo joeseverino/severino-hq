@@ -83,8 +83,3 @@ func TestATreeRootCouldNotTrustIsRefused(t *testing.T) {
 		})
 	}
 }
-
-// opensCall is the call that opens image, as fakeHost records it.
-func opensCall(image string) string {
-	return "docker " + strings.Join(opened(image).arguments(), " ")
-}

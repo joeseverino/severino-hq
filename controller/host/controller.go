@@ -214,7 +214,7 @@ func (c *Controller) Run(ctx context.Context, pass Pass) (err error) {
 	if role == "" {
 		role = "controller"
 	}
-	box := passContainer(image, run)
+	box := passContainer(fresh(role), image, run)
 	box.role, box.label = role, own.label()
 	// What the pass leaves out of what it finds (RunsDir).
 	box.lend(readOnly(c.Runs, RunsDir))
@@ -315,8 +315,8 @@ var listenerLimits = limits{memory: "128m", processes: 64}
 // passContainer is what every container of image's controller is, a
 // rehearsal's probe among them: its connections and their identities, from
 // the directory lent. It reads this host and the tailnet as the host does.
-func passContainer(image, lent string) container {
-	box := container{image: image, program: ControllerProgram, hostNetwork: true, limits: passLimits, scratch: "64m"}
+func passContainer(name, image, lent string) container {
+	box := container{name: name, image: image, program: ControllerProgram, hostNetwork: true, limits: passLimits, scratch: "64m"}
 	box.lend(readOnly(filepath.Join(lent, "connections.json"), controllerConnections),
 		readOnly(filepath.Join(lent, "ssh"), controllerSSH))
 	box.tell("HQ_CONTROLLER_CONNECTIONS", controllerConnections)

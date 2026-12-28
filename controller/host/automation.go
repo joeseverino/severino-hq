@@ -3,7 +3,6 @@ package host
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
@@ -428,7 +427,7 @@ var workerLimits = limits{memory: "512m", processes: 512}
 // check requires the web account.
 func (a *Automation) worker(image, run, profile string, own ownRun) container {
 	box := container{
-		name: "severino-hq-automation-" + rand.Text(), image: image, program: "python", args: []string{"-m", "hq_runner"},
+		name: fresh("automation"), image: image, program: "python", args: []string{"-m", "hq_runner"},
 		role: "automation", label: own.label(), network: AutomationNetwork,
 		limits: workerLimits, scratch: "256m",
 		mounts: []mount{

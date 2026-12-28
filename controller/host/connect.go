@@ -451,7 +451,7 @@ func (c *Controller) try(ctx context.Context, label string, rendered project.Out
 	}
 	own := c.beginRun()
 	defer own.end()
-	box := passContainer(image, run)
+	box := passContainer(fresh("connect"), image, run)
 	box.role, box.label = "controller", own.label()
 	box.args = []string{"try"}
 	box.lendOp(c.LookPath)

@@ -851,8 +851,8 @@ func (r *rehearsing) probe(ctx context.Context) string {
 	}
 	// The pass's own container, on copies, yielding to the live app and with
 	// no --apply: a probe reads providers and writes to none.
-	box := passContainer(r.image, lent)
-	box.name, box.label, box.background = rehearsalProbe, r.own.label(), true
+	box := passContainer(rehearsalProbe, r.image, lent)
+	box.label, box.background = r.own.label(), true
 	box.lendState(filepath.Join(lent, "acme"), r.Rehearsal.LookPath)
 	box.lendSocket("SEVERINO_BRIDGE_SOCKET", rehearsalBridge, BridgeSocket)
 	_, err := r.exec(ctx, "docker", box.arguments()...)

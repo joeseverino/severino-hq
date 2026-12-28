@@ -56,7 +56,7 @@ func (m *Machine) Sync(ctx context.Context, image string) error {
 
 // opened is a container of image to copy files out of, which runs nothing.
 func opened(image string) container {
-	return container{image: image, args: []string{"true"}, limits: stepLimits, inert: true, kept: true}
+	return container{name: fresh("files"), image: image, args: []string{"true"}, limits: stepLimits, inert: true, kept: true}
 }
 
 // open makes a container of image that never starts, without pulling it
