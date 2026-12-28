@@ -18,11 +18,12 @@ import (
 // githubContentsRead is what the token handed to a server holds.
 var githubContentsRead = githubapi.AppPermissions{Contents: githubapi.AppPermissionsContentsRead}
 
-// githubFiles asks a commit for every file of folder, a string or a variable
-// as GraphQL writes one, and of each folder in it.
+// githubFiles asks a repository for every file of a folder and of each folder
+// in it, by the variable that names it as COMMIT:FOLDER. A folder the commit
+// does not hold is null, where a commit's own file(path:) is an error.
 func githubFiles(folder string) string {
 	const text = `... on Blob { oid text isTruncated }`
-	return `file(path: ` + folder + `) { object { ... on Tree { entries { name object { ` + text + ` ... on Tree { entries { name object { ` + text + ` } } } } } } } }`
+	return `object(expression: ` + folder + `) { ... on Tree { entries { name object { ` + text + ` ... on Tree { entries { name object { ` + text + ` } } } } } } }`
 }
 
 func (g *githubRepository) head(ctx context.Context, folder, path string) (gitHead, error) {
@@ -31,22 +32,27 @@ func (g *githubRepository) head(ctx context.Context, folder, path string) (gitHe
 			Name   string `json:"name"`
 			Target struct {
 				Oid     string        `json:"oid"`
-				File    serverFolders `json:"file"`
 				History githubHistory `json:"history"`
 			} `json:"target"`
 		} `json:"defaultBranchRef"`
-	}](ctx, g, githubMergeWrite, `query($owner: String!, $name: String!, $folder: String!, $path: String!) {
+	}](ctx, g, githubMergeWrite, `query($owner: String!, $name: String!, $path: String!) {
   repository(owner: $owner, name: $name) { defaultBranchRef { name target { ... on Commit {
     oid
     history(first: 1, path: $path) { nodes { oid associatedPullRequests(first: 1) { nodes { number url title mergedAt mergeCommit { oid } } } } }
-    `+githubFiles("$folder")+`
   } } } }
-}`, map[string]any{"folder": folder, "path": path}, "default branch")
+}`, map[string]any{"path": path}, "default branch")
 	base := now.DefaultBranchRef
 	if err == nil && (base.Name == "" || base.Target.Oid == "") {
 		err = &ProviderError{Message: "GitHub named no default branch of " + g.name}
 	}
-	found := gitHead{Branch: base.Name, Commit: base.Target.Oid, Files: base.Target.File}
+	if err != nil {
+		return gitHead{}, err
+	}
+	held, err := queried[struct {
+		Files gitEntries[gitFolder] `json:"files"`
+	}](ctx, g, githubMergeWrite, `query($owner: String!, $name: String!, $folder: String!) { repository(owner: $owner, name: $name) { files: `+githubFiles("$folder")+` } }`,
+		map[string]any{"folder": base.Target.Oid + ":" + folder}, folder)
+	found := gitHead{Branch: base.Name, Commit: base.Target.Oid, Files: serverFolders{held.Files}}
 	for _, last := range base.Target.History.Nodes {
 		found.Changed = last.Oid
 		for _, pull := range last.AssociatedPullRequests.Nodes {

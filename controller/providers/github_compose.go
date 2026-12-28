@@ -12,7 +12,6 @@ import (
 	"path"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/compose-spec/compose-go/v2/cli"
@@ -137,21 +136,20 @@ type githubHistory struct {
 // each app's directory, which costs one point of GraphQL's hour for up to 99 apps.
 func (g *githubRepository) history(ctx context.Context, head string, apps []string) ([]runtime.MainCommit, []runtime.CaddyFolder, []runtime.FirewallList, error) {
 	var declares, asks strings.Builder
-	variables := map[string]any{"head": head, "kept": githubHistoryKept}
+	variables := map[string]any{"head": head, "kept": githubHistoryKept, "front": head + ":" + edge.FrontDoor, "firewall": head + ":" + firewallFolder}
 	for i, app := range apps {
 		fmt.Fprintf(&declares, ", $p%d: String!", i)
 		fmt.Fprintf(&asks, " a%d: history(first: $kept, path: $p%d) { nodes { oid } }", i, i)
 		variables[fmt.Sprintf("p%d", i)] = githubApps + "/" + app
 	}
-	query := `query($owner: String!, $name: String!, $head: String!, $kept: Int!` + declares.String() + `) {
+	query := `query($owner: String!, $name: String!, $head: String!, $kept: Int!, $front: String!, $firewall: String!` + declares.String() + `) {
   repository(owner: $owner, name: $name) { object(expression: $head) { ... on Commit {
-    all: history(first: $kept) { nodes { oid messageHeadline parents(first: 10) { nodes { oid } } } }` + asks.String() + ` front: ` + githubFiles(strconv.Quote(edge.FrontDoor)) + ` firewall: ` + githubFiles(strconv.Quote(firewallFolder)) + ` } } }
+    all: history(first: $kept) { nodes { oid messageHeadline parents(first: 10) { nodes { oid } } } }` + asks.String() + ` } } front: ` + githubFiles("$front") + ` firewall: ` + githubFiles("$firewall") + ` }
 }`
 	answer, err := queried[struct {
-		Object map[string]struct {
-			githubHistory
-			serverFolders
-		} `json:"object"`
+		Object   map[string]githubHistory `json:"object"`
+		Front    gitEntries[gitFolder]    `json:"front"`
+		Firewall gitEntries[gitFolder]    `json:"firewall"`
 	}](ctx, g, githubRead, query, variables, "commit history")
 	found, at := []runtime.MainCommit{}, map[string]int{}
 	for i, node := range answer.Object["all"].Nodes {
@@ -168,7 +166,7 @@ func (g *githubRepository) history(ctx context.Context, head string, apps []stri
 			}
 		}
 	}
-	return found, answer.Object["front"].servers(), answer.Object["firewall"].firewalls(), err
+	return found, serverFolders{answer.Front}.servers(), serverFolders{answer.Firewall}.firewalls(), err
 }
 
 // composeApp is the app a path's Compose file belongs to: a file directly in

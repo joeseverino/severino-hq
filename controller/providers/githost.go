@@ -135,7 +135,7 @@ func squashAnswer(err error) squashing {
 // serverFolders is a folder's files and those of each server's folder in it:
 // a file has text, a folder entries.
 type serverFolders struct {
-	Object gitEntries[gitFolder] `json:"object"`
+	Object gitEntries[gitFolder]
 }
 
 type gitFolder struct {

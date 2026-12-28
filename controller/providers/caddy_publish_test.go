@@ -160,21 +160,24 @@ func (g *repository) reads(at string, asks url.Values) *answered {
 			}
 		}
 		return says(200, o{"data": o{"repository": o{"defaultBranchRef": o{"name": "main", "target": o{"oid": g.main}}, "pullRequest": pull}}})
-	case asks.Has("path"):
-		servers, merged := []o{}, []o{}
-		for server, text := range g.commits[g.main] {
+	case asks.Has("folder"):
+		servers := []o{}
+		for server, text := range g.commits[strings.TrimSuffix(asks.Get("folder"), ":"+edge.FrontDoor)] {
 			servers = append(servers, o{"name": server, "object": o{"entries": []o{
 				{"name": edge.SitesName, "object": o{"oid": blobOf(text), "text": text}},
 				{"name": edge.CaddyfileName, "object": o{"oid": caddyfileBlob, "text": "import sites.caddy"}},
 			}}})
 		}
+		return says(200, o{"data": o{"repository": o{"files": o{"entries": servers}}}})
+	case asks.Has("path"):
+		merged := []o{}
 		for _, p := range g.pulls {
 			if p.merged != "" && p.merged == g.changed[g.main] {
 				merged = []o{{"number": p.number, "title": p.title, "mergedAt": "2030-01-01T00:00:01Z", "mergeCommit": o{"oid": p.merged}}}
 			}
 		}
 		return says(200, o{"data": o{"repository": o{"defaultBranchRef": o{"name": "main", "target": o{
-			"oid": g.main, "history": o{"nodes": []o{{"oid": g.changed[g.main], "associatedPullRequests": o{"nodes": merged}}}}, "file": o{"object": o{"entries": servers}}}}}}})
+			"oid": g.main, "history": o{"nodes": []o{{"oid": g.changed[g.main], "associatedPullRequests": o{"nodes": merged}}}}}}}}})
 	}
 	return nil
 }
