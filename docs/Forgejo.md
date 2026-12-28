@@ -84,6 +84,17 @@ HQ then asks for the new `Caddyfile` to be approved. A pull request you merge in
 Forgejo waits for HQ's next reading: press **Refresh** beside Forgejo, under
 **Connections**, to have it read now.
 
+## 4. Publish a site
+
+Have the network's DNS answer the site's name with the server's address. Then,
+under Infrastructure, open **Services** and press **Publish a site**: its name,
+**Another app**, and the port the app listens on, on the server. HQ merges the
+line in Forgejo, the server loads it, and each site is asked whether it still
+answers.
+
+The site's own page changes it with **Edit**, and takes it away with **Remove**
+in its menu.
+
 ## Update it
 
 Each release of HQ carries the Forgejo it was tried with. After you update HQ:
