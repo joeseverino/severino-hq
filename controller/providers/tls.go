@@ -169,7 +169,7 @@ func (r *Registry) askCaddy(ctx context.Context, at *placement) {
 		// A receiver too old to answer prints nothing, which names no version.
 		var caddy edge.Caddy
 		_ = json.Unmarshal(raw, &caddy)
-		if update := outdated(caddy.Version); update != "" {
+		if update := outdated(caddy.Version, edge.Needed); update != "" {
 			at.unasked(&ProviderError{Message: "the receiver is older than HQ needs: " + update})
 			return
 		}

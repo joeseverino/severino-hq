@@ -189,6 +189,9 @@ var commands = []command{
 	{usage.Form{Words: "check", Does: "say whether HQ here is well: it answers, its secrets were rendered, and the host is its release"}, true, func(ctx context.Context, c call, _ []string) int {
 		return hostChecker(c.stdout, c.euid).Check(ctx)
 	}},
+	{usage.Form{Words: "receiver FOLDER", Does: "put the receiver a server's Caddy is managed through in FOLDER, once each file is proven to be a release's"}, false, func(ctx context.Context, c call, values []string) int {
+		return c.ended(deployer(c.stdout).Receiver(ctx, host.ReceiverVersion, values[0]))
+	}},
 	{usage.Form{Words: "events", Does: "tell HQ of each change to a container and each failed job here, until stopped"}, false, func(ctx context.Context, c call, _ []string) int {
 		hostevents.New(hostevents.TellHQ, c.log, hostevents.Docker(hostevents.DockerSocket, c.log), hostevents.Systemd()).Run(ctx)
 		return 0

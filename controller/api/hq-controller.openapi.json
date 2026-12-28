@@ -2162,12 +2162,17 @@
           "outdated": {
             "default": "",
             "type": "string"
+          },
+          "outdated_elsewhere": {
+            "default": "",
+            "type": "string"
           }
         },
         "required": [
           "connection_ref",
           "running",
-          "outdated"
+          "outdated",
+          "outdated_elsewhere"
         ],
         "type": "object"
       },

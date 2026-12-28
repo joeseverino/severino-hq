@@ -494,7 +494,8 @@ no argument, it prints them. A test holds the first column here to it.
 | `backup --key` | sets the nightly backup up: makes the key that opens its archives, prints it once, names its recipient to the unit and makes the first archive ([Backup](Backup.md#enabling-it)) |
 | `restore ARCHIVE` | puts HQ back as a decrypted archive, or the directory it was extracted to, holds it, or changes nothing and says why ([Backup](Backup.md#restore)) |
 | `unit --serve` | answers one request on the unit socket: stops, starts or restarts the systemd unit a container names in its `severino-hq.unit` label, once that unit's own start commands are found to run the container ([Architecture](Architecture.md#a-container-its-unit-runs)); or starts, restarts, clears or enables a unit the installed release ships, unless a deploy holds the deploy lock ([Architecture](Architecture.md#hqs-own-units)) |
-| `check` | says whether HQ here is well, as any account and read-only: it answers its health check, the renderer's last run did not fail, and the host is its release. It is also the host's half of `mise run check --release`. It runs `verify`, and with it the runner's sudo rules (or, where sudo asks for a password, the drift unit's run since the release was installed). It checks free disk, and that the program a sudo rule names is root's alone. Where sudo lets it read nftables, it checks that a loaded Renovate egress table is the one `hq-host` renders (an absent one waits for the next run, which loads it). `mise run check:host`, which `check --release` runs, builds it from HEAD for the host's platform and runs it from a temporary directory over SSH on `SEVERINO_HQ_DEPLOY_HOST`, so the release being checked is the one checking. Exits 0 ready, 1 a fault, 3 unverified |
+| `check` | says whether HQ here is well, as any account and read-only: it answers its health check, the renderer's last run did not fail, HQ reaches Pocket ID where it signs people in, and the host is its release. It is also the host's half of `mise run check --release`. It runs `verify`, and with it the runner's sudo rules (or, where sudo asks for a password, the drift unit's run since the release was installed). It checks free disk, and that the program a sudo rule names is root's alone. Where sudo lets it read nftables, it checks that a loaded Renovate egress table is the one `hq-host` renders (an absent one waits for the next run, which loads it). `mise run check:host`, which `check --release` runs, builds it from HEAD for the host's platform and runs it from a temporary directory over SSH on `SEVERINO_HQ_DEPLOY_HOST`, so the release being checked is the one checking. Exits 0 ready, 1 a fault, 3 unverified |
+| `receiver FOLDER` | downloads the receiver this release was built with into a new FOLDER, once cosign finds this repository's main built each file ([Installing the receiver](#installing-the-receiver)) |
 | `events` | tells HQ of each container change and each start job systemd ends on the host (`severino-hq-events.service`, [Security](Security.md#the-worker-on-hqs-host)) |
 | `sign --provision CLIENT`, `sign --renew CLIENT`, `sign --serve CLIENT`, `sign --probe CLIENT` | makes (`--provision`), replaces (`--renew`) and serves (`--serve`) a client's key in the host's TPM, and proves the TPM still signs (`--probe`) ([TPM](Security.md#tpm)) |
 | `mint-keys DIR LIST` | mints once each secret the events Worker on the host shares with its senders and the listener (`severino-hq-workerd-keys.service`) |
@@ -1175,42 +1176,65 @@ bytes.
 A server needs these, in this order, whether a person or an Ansible role does
 them:
 
-1. The release's files, in a folder of their own on a machine with `gh`:
+1. The three files, in a folder made on HQ's server once cosign finds that this
+   repository's main built each. It is the release this HQ was built with, and
+   takes no GitHub account:
 
    ```sh
-   gh release download hq-edge-v<n> --repo OWNER/REPO --dir hq-edge
+   sudo hq-host receiver hq-edge
    ```
 
-2. Proof of each file the server is given, before it is copied there. Any that
-   fails ends the install:
+2. A key for HQ alone, made beside the folder:
 
    ```sh
-   gh attestation verify hq-edge/hq-edge-linux-amd64 --repo OWNER/REPO \
-     --signer-workflow OWNER/REPO/.github/workflows/hq-edge.yml \
-     --source-ref refs/heads/main
+   ssh-keygen -q -t ed25519 -N '' -C hq-controller -f hq-controller
    ```
 
-   The same for `hq-edge/hq-edge-dispatch` and `hq-edge/hq-edge-sudoers`.
-3. The three files installed as the table says, the sudo rule last.
-4. The receiver's own answer, which is `<n>`:
+   Where the Caddy is on another server, copy `hq-edge` and `hq-controller.pub`
+   there. The key itself stays on HQ's server.
+3. On the Caddy's server, the account HQ signs in as:
 
    ```sh
-   sudo /usr/local/sbin/severino-hq-edge-controller version
+   sudo useradd --system --no-create-home --home-dir / --shell /bin/sh hq-controller
+   ```
+
+4. The three files installed, the sudo rule last:
+
+   ```sh
+   sudo install -o root -g root -m 0755 hq-edge/hq-edge-linux-amd64 /usr/local/sbin/severino-hq-edge-controller &&
+   sudo install -o root -g root -m 0755 hq-edge/hq-edge-dispatch /usr/local/sbin/severino-hq-edge-dispatch &&
+   sudo install -o root -g root -m 0440 hq-edge/hq-edge-sudoers /etc/sudoers.d/severino-hq-edge-controller
+   ```
+
+5. The key, held to the forced command, in a file only root writes, so the
+   account cannot loosen it:
+
+   ```sh
+   sudo install -d -o root -g root -m 0755 /etc/ssh/authorized_keys &&
+   echo "restrict,command=\"/usr/local/sbin/severino-hq-edge-dispatch\" $(cat hq-controller.pub)" |
+     sudo install -o root -g root -m 0644 /dev/stdin /etc/ssh/authorized_keys/hq-controller
+   ```
+
+6. That file as the account's only way in. `TrustedUserCAKeys none` keeps a
+   certificate made for a person from opening it:
+
+   ```sh
+   printf '%s\n' 'Match User hq-controller' '  AuthorizedKeysFile /etc/ssh/authorized_keys/%u' '  TrustedUserCAKeys none' |
+     sudo install -o root -g root -m 0644 /dev/stdin /etc/ssh/sshd_config.d/severino-hq-edge.conf &&
+   sudo sshd -t && sudo systemctl reload ssh
+   ```
+
+7. **Check**, from HQ's server with the Caddy server's address for `HOST`: it
+   prints the receiver's version, `<n>`.
+
+   ```sh
+   ssh -i hq-controller hq-controller@HOST version
    ```
 
 HQ reads that version with the server's sites, and says on the machine's page
-when it is older than HQ needs. Until then it offers no change of the server's
-sites.
-
-The login the controller uses, the account `hq-controller`, is the server's own
-to set. It must hold:
-
-- **A key file only root writes** (`AuthorizedKeysFile /etc/ssh/authorized_keys/%u`
-  in its `Match User` block), so the account cannot loosen its own key.
-- **No user CA** (`TrustedUserCAKeys none` in that block), so a certificate made
-  for a person never opens it.
-- **The forced command**, on the key's own line:
-  `restrict,command="/usr/local/sbin/severino-hq-edge-dispatch" ssh-ed25519 …`.
+when it is older than HQ needs, which is version 9 where the sites are in
+Forgejo. Until it is updated HQ offers no change of the server's sites. To
+update one, do steps 1 and 4 again.
 
 What the server trusts is its administrator and this repository's main, as
 GitHub attests it. The controller's key reaches only the receiver's operations,
@@ -1222,9 +1246,17 @@ so no deploy can replace the receiver.
    server mounted: `/opt/apps/caddy/front-door` at `/etc/caddy`, and
    `/opt/apps/caddy/certs` where its `Caddyfile` loads `fullchain.pem` and
    `privkey.pem`, if HQ gives it a certificate. It need not have started yet.
-2. [Install the receiver](#installing-the-receiver) and set up its login.
-3. Store the connection as [Connections](Connections.md#ssh) says. A Caddy whose
-   sites have certificates of their own, `tls internal` among them, is done.
+2. [Install the receiver](#installing-the-receiver), its login with it.
+3. Connect it, on HQ's server beside the key. `HOST` is the Caddy server's
+   address, and `HOST_KEY` what `cut -d' ' -f1,2 /etc/ssh/ssh_host_ed25519_key.pub`
+   prints on it. [Connections](Connections.md#ssh) says what each setting is.
+
+   ```sh
+   sudo hq-host connect ssh host='HOST' host_key='HOST_KEY' port='22' user='hq-controller' role='caddy' manages=yes < hq-controller
+   ```
+
+   HQ keeps the key, so delete the file: `rm hq-controller`. A Caddy whose sites
+   have certificates of their own, `tls internal` among them, is done.
 4. Under Infrastructure, add a **Certificate target** of the type Caddy that
    names the connection, the server and the certificate.
 5. Edit the certificate and add the target to **Install it on**. A server is

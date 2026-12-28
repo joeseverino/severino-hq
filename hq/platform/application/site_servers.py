@@ -244,8 +244,9 @@ class SiteServer:
             return Reason.UNREADABLE, self.fault["said"]
         if self.caddy is None:
             return None
-        if self.caddy.outdated:
-            return Reason.OUTDATED, self.caddy.outdated
+        elsewhere = git_host(self.repository) is not GITHUB
+        if older := self.caddy.outdated or (self.caddy.outdated_elsewhere if elsewhere else ""):
+            return Reason.OUTDATED, older
         return None if self.caddy.running else (Reason.NOT_RUNNING, "")
 
 

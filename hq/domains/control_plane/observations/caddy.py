@@ -57,6 +57,8 @@ class CaddyServerRecord(ObservationRecord):
     installed: CaddyFiles | None = None
     # What to do about a receiver older than the controller needs; "" for one that is not.
     outdated: str = ""
+    # The same, where its files are on a git host other than GitHub, which needs a newer one.
+    outdated_elsewhere: str = ""
 
 
 class CaddyRouteRecord(ObservationRecord):

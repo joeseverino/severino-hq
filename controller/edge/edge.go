@@ -97,9 +97,15 @@ const Version = "9"
 // a server is updated only where it has to be.
 const Needed = "8"
 
-// Redeploy is what to do about a receiver older than Needed, worded once for
+// NeededElsewhere is the oldest that takes a server's files from a git host
+// other than GitHub, by a key the server keeps (SSHKeys).
+const NeededElsewhere = "9"
+
+// Redeploy is what to do about a receiver older than needed, worded once for
 // every finding that names one.
-const Redeploy = "install the receiver of release hq-edge-v" + Needed + " or later"
+func Redeploy(needed string) string {
+	return "install the receiver of release hq-edge-v" + needed + " or later"
+}
 
 // The operations a receiver answers.
 const (

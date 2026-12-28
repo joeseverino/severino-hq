@@ -2403,10 +2403,11 @@ type CaddyRouteStatus struct {
 
 // CaddyServerRecord A server whose Caddy HQ manages, as its receiver says it.
 type CaddyServerRecord struct {
-	ConnectionRef string      `json:"connection_ref"`
-	Installed     *CaddyFiles `json:"installed,omitempty"`
-	Outdated      string      `json:"outdated"`
-	Running       bool        `json:"running"`
+	ConnectionRef     string      `json:"connection_ref"`
+	Installed         *CaddyFiles `json:"installed,omitempty"`
+	Outdated          string      `json:"outdated"`
+	OutdatedElsewhere string      `json:"outdated_elsewhere"`
+	Running           bool        `json:"running"`
 }
 
 // CaddySite One site of a server's Caddy as its line in git holds it.
