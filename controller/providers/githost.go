@@ -37,17 +37,21 @@ type gitHost interface {
 	reading(ctx context.Context) (secret.Value, error)
 }
 
+// notPlanned is the name of a repository HQ's update plan does not name.
+type notPlanned string
+
+func (n notPlanned) Error() string { return "HQ's update plan does not name " + string(n) + "." }
+
 // gitHostOf is the repository on its host, to be read and written: the one way
 // there, and only to one HQ's update plan names.
 func (r *Registry) gitHostOf(ctx context.Context, repository string) (gitHost, error) {
 	if !(&githubRepository{r: r, name: repository}).optedIn() {
-		return nil, refusedChange("HQ's update plan does not name %s.", repository)
+		return nil, notPlanned(repository)
 	}
 	g, err := r.githubInstalledOn(ctx, repository)
-	if err != nil {
-		return nil, err
+	if err == nil {
+		err = g.writesAs(ctx, githubMergeWrite)
 	}
-	err = g.writesAs(ctx, githubMergeWrite)
 	return g, err
 }
 
@@ -130,6 +134,15 @@ type gitEntry[T any] struct {
 
 // serverFolder is one server's files, by their names.
 type serverFolder map[string]gitBlob
+
+// files is the folder's own.
+func (f serverFolders) files() serverFolder {
+	files := serverFolder{}
+	for _, each := range f.Object.Entries {
+		files[each.Name] = each.Object.gitBlob
+	}
+	return files
+}
 
 func (f serverFolders) folder(server string) serverFolder {
 	files := serverFolder{}

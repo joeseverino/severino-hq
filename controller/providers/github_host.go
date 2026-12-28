@@ -2,6 +2,7 @@ package providers
 
 import (
 	"context"
+	"encoding/base64"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -17,10 +18,11 @@ import (
 // githubContentsRead is what the token handed to a server holds.
 var githubContentsRead = githubapi.AppPermissions{Contents: githubapi.AppPermissionsContentsRead}
 
-// githubFiles asks a commit for every file of folder and of each folder in it.
+// githubFiles asks a commit for every file of folder, a string or a variable
+// as GraphQL writes one, and of each folder in it.
 func githubFiles(folder string) string {
 	const text = `... on Blob { oid text isTruncated }`
-	return `file(path: "` + folder + `") { object { ... on Tree { entries { name object { ` + text + ` ... on Tree { entries { name object { ` + text + ` } } } } } } } }`
+	return `file(path: ` + folder + `) { object { ... on Tree { entries { name object { ` + text + ` ... on Tree { entries { name object { ` + text + ` } } } } } } } }`
 }
 
 func (g *githubRepository) head(ctx context.Context, folder, path string) (gitHead, error) {
@@ -33,13 +35,13 @@ func (g *githubRepository) head(ctx context.Context, folder, path string) (gitHe
 				History githubHistory `json:"history"`
 			} `json:"target"`
 		} `json:"defaultBranchRef"`
-	}](ctx, g, githubMergeWrite, `query($owner: String!, $name: String!, $path: String!) {
+	}](ctx, g, githubMergeWrite, `query($owner: String!, $name: String!, $folder: String!, $path: String!) {
   repository(owner: $owner, name: $name) { defaultBranchRef { name target { ... on Commit {
     oid
     history(first: 1, path: $path) { nodes { oid associatedPullRequests(first: 1) { nodes { number url title mergedAt mergeCommit { oid } } } } }
-    `+githubFiles(folder)+`
+    `+githubFiles("$folder")+`
   } } } }
-}`, map[string]any{"path": path}, "default branch")
+}`, map[string]any{"folder": folder, "path": path}, "default branch")
 	base := now.DefaultBranchRef
 	if err == nil && (base.Name == "" || base.Target.Oid == "") {
 		err = &ProviderError{Message: "GitHub named no default branch of " + g.name}
@@ -64,15 +66,39 @@ func (g *githubRepository) open(ctx context.Context, branch string) (*gitProposa
 	return &gitProposal{Number: open[0].Number, URL: open[0].HTMLURL, Branch: branch, Head: open[0].Head.Sha}, nil
 }
 
+// githubCommitMutation is a commit GitHub signs, refused where the branch is
+// not at expectedHeadOid, so a push under it is never built on.
+const githubCommitMutation = `mutation($input: CreateCommitOnBranchInput!) {
+  createCommitOnBranch(input: $input) { commit { oid } }
+}`
+
 func (g *githubRepository) propose(ctx context.Context, change gitChange) (gitProposal, error) {
-	if err := g.branched(ctx, change.Branch, change.On.Commit); err != nil {
-		return gitProposal{}, err
+	_, err := json201(g.api.GitCreateRefWithResponse(ctx, g.owner, g.repo, githubapi.GitCreateRefJSONRequestBody{Ref: "refs/heads/" + change.Branch, Sha: change.On.Commit}))
+	if httpStatus(err) == http.StatusUnprocessableEntity {
+		// Moved there where an earlier change left it, so it holds one change alone.
+		_, err = json200(g.api.GitUpdateRefWithResponse(ctx, g.owner, g.repo, "heads/"+change.Branch, githubapi.GitUpdateRefJSONRequestBody{Sha: change.On.Commit, Force: true}))
 	}
-	commit, err := g.committed(ctx, change.Branch, change.On.Commit, change.Path, change.Content, change.Title, change.Body)
 	if err != nil {
 		return gitProposal{}, err
 	}
-	opened, err := json201(g.create(ctx, change.Branch, change.On.Branch, change.Title, change.Body))
+	written, unanswered, err := githubQuery[struct {
+		CreateCommitOnBranch struct {
+			Commit githubOid `json:"commit"`
+		} `json:"createCommitOnBranch"`
+	}](ctx, g.r, g.token, githubCommitMutation, map[string]any{"input": map[string]any{
+		"branch":          map[string]string{"repositoryNameWithOwner": g.name, "branchName": change.Branch},
+		"expectedHeadOid": change.On.Commit,
+		"message":         map[string]string{"headline": change.Title, "body": change.Body},
+		"fileChanges":     map[string]any{"additions": []map[string]string{{"path": change.Path, "contents": base64.StdEncoding.EncodeToString(change.Content)}}},
+	}}, "commit")
+	commit := written.CreateCommitOnBranch.Commit.Oid
+	if err == nil && (len(unanswered) > 0 || commit == "") {
+		err = githubUnread("commit on "+change.Branch, unanswered)
+	}
+	if err != nil {
+		return gitProposal{}, err
+	}
+	opened, err := json201(g.api.PullsCreateWithResponse(ctx, g.owner, g.repo, githubapi.PullsCreateJSONRequestBody{Title: change.Title, Head: change.Branch, Base: change.On.Branch, Body: change.Body}))
 	made := gitProposal{Number: opened.Number, URL: opened.HTMLURL, Branch: change.Branch, Head: opened.Head.Sha}
 	if err != nil {
 		// One is open from the branch already, and now holds this commit: an
@@ -103,11 +129,10 @@ func (g *githubRepository) squash(ctx context.Context, proposal gitProposal, tit
 	if err == nil {
 		err = &ProviderError{Message: "GitHub did not merge " + g.name + "#" + strconv.Itoa(proposal.Number) + "."}
 	}
-	answer := map[int]squashing{0: squashUnanswered, http.StatusConflict: squashMoved, http.StatusMethodNotAllowed: squashNotYet}[httpStatus(err)]
-	if httpStatus(err) >= http.StatusInternalServerError {
-		answer = squashUnanswered
-	}
-	return "", answer, err
+	// A failure of GitHub's own, 500 or over, may have merged it, as no answer may.
+	return "", map[int]squashing{
+		0: squashUnanswered, http.StatusInternalServerError: squashUnanswered, http.StatusConflict: squashMoved, http.StatusMethodNotAllowed: squashNotYet,
+	}[min(httpStatus(err), http.StatusInternalServerError)], err
 }
 
 func (g *githubRepository) drop(ctx context.Context, proposal gitProposal) error {

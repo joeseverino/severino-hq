@@ -127,11 +127,7 @@ type firewallFiles struct {
 }
 
 func (f serverFolders) firewallList(server string) firewallFiles {
-	shared := serverFolder{}
-	for _, entry := range f.Object.Entries {
-		shared[entry.Name] = entry.Object.gitBlob
-	}
-	files, own := f.folder(server), firewallFolder+"/"+server+"/"
+	shared, files, own := f.files(), f.folder(server), firewallFolder+"/"+server+"/"
 	return firewallFiles{
 		names: []firewallFile{
 			{firewallFolder + "/" + firewallNamesFile, shared[firewallNamesFile]},

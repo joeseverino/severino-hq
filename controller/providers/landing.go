@@ -64,11 +64,11 @@ func (l landing) land(ctx context.Context) (merged *runtime.GitMerge, at string,
 		if err != nil {
 			return nil, "", err
 		}
-		if text == nil && held.Title == l.title {
-			return held.Merge, held.Commit, nil
-		}
 		if text == nil {
-			return nil, held.Commit, nil
+			if held.Title != l.title {
+				held.Merge = nil
+			}
+			return held.Merge, held.Commit, nil
 		}
 		proposal, err := l.git.propose(ctx, gitChange{On: held, Branch: l.under + runtime.OperationFrom(ctx), Path: l.path, Title: l.title, Body: l.body, Content: []byte(*text)})
 		if err != nil {
@@ -98,11 +98,8 @@ func (l landing) merged(ctx context.Context, proposal gitProposal, base string) 
 	for ends := time.Now().Add(mergeWait); ; {
 		// Titled as a host titles one, and said whole, so it lists no co-author.
 		made, answer, err := l.git.squash(ctx, proposal, fmt.Sprintf("%s (#%d)", l.title, number), l.body)
-		switch answer {
-		case squashed, squashRefused:
-			return made, false, err
-		case squashMoved:
-			return "", true, err
+		if answer != squashNotYet && answer != squashUnanswered {
+			return made, answer == squashMoved, err
 		}
 		now, unread := l.git.state(ctx, proposal)
 		if unread == nil {

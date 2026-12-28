@@ -33,12 +33,8 @@ import (
 // The server reads the repository for itself (edge's sites:apply), so nothing
 // this action tells it can put another text there.
 
-// sitesBranch begins every branch a site's change is merged from, and
-// putBackBranch one that undoes it.
-const (
-	sitesBranch   = "hq/sites/"
-	putBackBranch = sitesBranch + "back/"
-)
+// sitesBranch begins every branch a site's change is merged from.
+const sitesBranch = "hq/sites/"
 
 // sitesFile is a server's file of sites.
 func sitesFile(server string) string { return edge.FrontDoor + "/" + server + "/" + edge.SitesName }
@@ -230,10 +226,6 @@ func (p *publishing) landing(under, title, body string, was, now *edge.Site) lan
 	}}
 }
 
-func (p *publishing) front(ctx context.Context) (gitHead, error) {
-	return p.git.head(ctx, edge.FrontDoor, sitesFile(p.server))
-}
-
 // edited is the server's file with the site as now in place of was, or nil
 // where it holds that already. A site git holds another way, or one that has
 // the name was is to take, is someone's change whoever asked has not seen.
@@ -294,7 +286,7 @@ func (p *publishing) serve(ctx context.Context, asked runtime.PublishInput, at s
 		return answer, err
 	}
 	for tries := 1; ; tries++ {
-		now, err := p.front(ctx)
+		now, err := p.git.head(ctx, edge.FrontDoor, sitesFile(p.server))
 		if err != nil {
 			return answer, err
 		}
@@ -373,12 +365,12 @@ func (p *publishing) changes(ctx context.Context, files serverFolder, stood edge
 func (p *publishing) putBack(ctx context.Context, commit, title, body string, now, was *edge.Site, refusal error) error {
 	runtime.Reached(ctx, p.status)
 	var merged *runtime.GitMerge
-	held, err := p.front(ctx)
+	held, err := p.git.head(ctx, edge.FrontDoor, sitesFile(p.server))
 	if err == nil {
 		if held.Changed != commit {
 			err = &ProviderError{Message: sitesFile(p.server) + " changed again since"}
 		} else {
-			merged, _, err = p.landing(putBackBranch, "Put back: "+title, body, now, was).land(ctx)
+			merged, _, err = p.landing(sitesBranch+"back/", "Put back: "+title, body, now, was).land(ctx)
 		}
 	}
 	if err != nil {

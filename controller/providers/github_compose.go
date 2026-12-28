@@ -12,6 +12,7 @@ import (
 	"path"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/compose-spec/compose-go/v2/cli"
@@ -144,7 +145,7 @@ func (g *githubRepository) history(ctx context.Context, head string, apps []stri
 	}
 	query := `query($owner: String!, $name: String!, $head: String!, $kept: Int!` + declares.String() + `) {
   repository(owner: $owner, name: $name) { object(expression: $head) { ... on Commit {
-    all: history(first: $kept) { nodes { oid messageHeadline parents(first: 10) { nodes { oid } } } }` + asks.String() + ` front: ` + githubFiles(edge.FrontDoor) + ` firewall: ` + githubFiles(firewallFolder) + ` } } }
+    all: history(first: $kept) { nodes { oid messageHeadline parents(first: 10) { nodes { oid } } } }` + asks.String() + ` front: ` + githubFiles(strconv.Quote(edge.FrontDoor)) + ` firewall: ` + githubFiles(strconv.Quote(firewallFolder)) + ` } } }
 }`
 	answer, err := queried[struct {
 		Object map[string]struct {

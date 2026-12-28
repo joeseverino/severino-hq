@@ -23,12 +23,7 @@ func VerificationFrom(ctx context.Context) (Verification, bool) {
 }
 
 // OperationFrom is the operation's id, the same each time it is claimed.
-func OperationFrom(ctx context.Context) string {
-	if operation := pendingFrom(ctx).Operation; operation != nil {
-		return operation.ID
-	}
-	return ""
-}
+func OperationFrom(ctx context.Context) string { return pendingFrom(ctx).Operation.ID }
 
 // AskedFrom is what the operation was asked for, read by the input's own As
 // method, nil where it names nothing, which the action refuses.
