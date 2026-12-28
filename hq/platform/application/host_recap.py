@@ -43,6 +43,8 @@ _VERBS: Mapping[Verb, tuple[str, str]] = {
 _NAMED: Mapping[str, Verb] = {"added": "adds", "changed": "changes", "removed": "removes"}
 # The most things a verb names before it counts the rest, as it does the files of one folder.
 _ON_A_PAGE = 8
+# The most parts of a playbook a title names before it counts them.
+_IN_A_TITLE = 2
 
 # A line of what changes: what leads it, then what follows in the playbook's words or Ansible's.
 type Line = tuple[Phrase, str]
@@ -279,12 +281,19 @@ def plays(run: OperationRequest) -> tuple[str, ...] | None:
     return tuple(dict.fromkeys(part for each in said if each for part in each.get("plays", ())))
 
 
+def few_parts(run: OperationRequest) -> str:
+    """The parts alone ``run`` plays, by name; "" where a title cannot hold them, it plays every one or does not say."""
+
+    found = plays(run) or ()
+    return get_text_list([*found], "and") if len(found) <= _IN_A_TITLE else ""
+
+
 def parts(run: OperationRequest) -> str:
     """What alone ``run`` plays, in words; "" where it plays every part or does not say."""
 
     if (found := plays(run)) is None:
         return ""
-    return get_text_list([*found], "and") or "No part"
+    return few_parts(run) or (counted(len(found), "part", "parts") if found else "No part")
 
 
 def states_all(run: OperationRequest) -> bool:

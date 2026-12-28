@@ -41,7 +41,7 @@ from .automation_sources import commits_between, entry_url, holds, source_head, 
 from .derivations import derivation
 from .derived_inputs import SETUP_READS
 from .findings.steps import Do, Yours
-from .host_recap import Changes, InSync, NotTold, hosts_said, only_moves, parts
+from .host_recap import Changes, InSync, NotTold, few_parts, hosts_said, only_moves
 from .instance_rows import did_again
 from .labels import dotted, say
 from .projection import projected, read_once
@@ -347,7 +347,7 @@ def brings(
     by: OperationRequest | None = None,
 ) -> str:
     """What a run of ``manifest`` ``bound`` as its input applies at a head:
-    its playbook, so two of one commit read apart, or the parts of it the run
+    its playbook, so two of one commit read apart, or the few parts of it the run
     ``by`` says it plays, then that commit by its
     subject, and how many more came with it by what had succeeded
     ``before``; "" for a playbook that previews none."""
@@ -357,7 +357,7 @@ def brings(
         return ""
     commits = commits_applied(manifest, revision, bound.get("hosts") or (), before=before)
     rest = len(commits.get(APPLIES, {})) - 1
-    played = parts(by) if by is not None else ""
+    played = few_parts(by) if by is not None else ""
     named = Quoted(played) or run_title(manifest.id, automation_adoption.playbook_titles())
     return _applies(named, subject_of(revision), rest)
 

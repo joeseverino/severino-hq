@@ -140,7 +140,13 @@ class OrderTests(WorkRunsTestCase):
         """A setup that played one machine's firewall alone read as one of everything."""
 
         recap = {"host": APP, "ok": 1, "changed": 0, "unreachable": 0, "failed": 0}
-        said = {None: "", ("Firewall",): ": Firewall", ("Firewall", "Alarm"): ": Firewall and Alarm", (): ": No part"}
+        said = {
+            None: "",
+            ("Firewall",): ": Firewall",
+            ("Firewall", "Alarm"): ": Firewall and Alarm",
+            ("Firewall", "Alarm", "Logs"): ": 3 parts",
+            (): ": No part",
+        }
         for plays, words in said.items():
             with self.subTest(plays=plays):
                 run = self.run_of(APP)
