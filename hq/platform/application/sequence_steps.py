@@ -380,7 +380,7 @@ class Lines:
 # What opens a workflow instance's page, wherever a row or a press does (``SequenceSpec.opens``).
 OPEN: Final = "Open workflow"
 # What a person does about work HQ or a provider carries on its own.
-UNLESS_STALLED: Do = Do("Nothing, unless it stalls: then open it and read why.", label=OPEN)
+UNLESS_STALLED: Do = Do("Open it if it stalls.", label=OPEN)
 
 
 @dataclass(frozen=True, slots=True)

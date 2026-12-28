@@ -30,7 +30,7 @@ from .security import Capability, Principal, internal_principal
 from .titled import Titled
 lazy from . import asks, automation_adoption, held_answer, pages
 lazy from .action_links import Press, offer
-lazy from .app_releases import APPLIES, UNDOES, UNKNOWN, commits_since
+lazy from .app_releases import APPLIES, CARRIED, UNDOES, UNKNOWN, commits_since
 lazy from .approval_review import asked, change_cell, grouped, marked
 lazy from .automation_adoption import operation_registry
 lazy from .automation_procedures import AdoptedProcedure
@@ -565,7 +565,11 @@ def _newest(review: Reviewed, key: str) -> tuple[Cell, ...]:
     named = map(Cell.of, found[:NAMED_COMMITS])
     rest = len(found) - NAMED_COMMITS
     more = (Cell(counted(rest, "more commit", "more commits"), entry_url(review.plan.proposal)),) if rest > 0 else ()
-    return (*named, *more, *(Cell(str(dotted(UNKNOWN, why)), muted=True) for why in carried.get(UNKNOWN, {}).values()))
+    return (
+        *named,
+        *more,
+        *(Cell(str(dotted(CARRIED[UNKNOWN], why)), muted=True) for why in carried.get(UNKNOWN, {}).values()),
+    )
 
 
 def subject_of(revision: str) -> str:

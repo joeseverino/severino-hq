@@ -257,9 +257,9 @@ def held_branch(image: str, tag: str = "v1.2.1", digest: str = TARGET) -> dict:
     return {"repository": "example/alpha", "branch": f"renovate/app-{tag}", "result": "pending", "upgrades": [upgrade]}
 
 
-CONFLICTS = "It conflicts with its base branch, so GitHub would refuse the merge."
+CONFLICTS = "It has merge conflicts."
 # What holds it back where the playbook that applies it does not release it on its machine.
-NOT_RELEASED = "The playbook that applies it does not release it on the machine it runs on."
+NOT_RELEASED = "Another playbook releases it."
 
 
 def held_by(why: str, press: str = APPROVE) -> Raised:
@@ -430,7 +430,7 @@ def unpassed(*evidence: tuple[str, str]) -> Raised:
         evidence=(*facts(REPINNED), *evidence) if evidence else None,
         presses=(APPROVE,),
         steps=(),
-        reason="Its checks are not passing. Approve it once they pass.",
+        reason="Its checks are not passing.",
         primary=("Open workflow", "/jobs/workflows/app_update:example/alpha%237/"),
     )
 
@@ -535,12 +535,12 @@ STATES = (
             ({"mergeable_state": "dirty"}, CONFLICTS),
             # GitHub runs no check of one it cannot merge.
             ({"mergeable_state": "dirty", "check_runs": []}, CONFLICTS),
-            ({"mergeable_state": "blocked"}, "A rule of its repository blocks its merge on GitHub."),
+            ({"mergeable_state": "blocked"}, "A repository rule blocks its merge."),
             (
                 {"mergeable_state": "blocked", "review_state": "review_required"},
-                "GitHub merges it only with an approving review.",
+                "It needs an approving review.",
             ),
-            ({"mergeable_state": "blocked", "draft": True}, "It is a draft, which GitHub does not merge."),
+            ({"mergeable_state": "blocked", "draft": True}, "It is a draft."),
         )
     ),
     *(
@@ -553,7 +553,7 @@ STATES = (
     update(
         pull(moves=[moved()]),
         on=(EDGE,),
-        raises=(held_by("The playbook that applies it does not run on every machine the app runs on."),),
+        raises=(held_by("Its playbook does not run on every machine the app runs on."),),
     ),
     on_both(
         update(
@@ -611,7 +611,7 @@ STATES = (
         raises=(
             Raised(
                 APP,
-                gist="Settings changed\xa0· applies 1 commit\xa0· Merged in example/alpha, not applied.",
+                gist="Settings changed\xa0· adds 1 commit\xa0· Merged in example/alpha, not applied.",
                 presses=(APPLY,),
                 look_into=LookInto(revision="abc"),
             ),

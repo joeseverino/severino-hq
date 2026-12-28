@@ -161,7 +161,7 @@ def unmanaged_table(unmanaged: Sequence[tuple[Any, tuple[PageAction, ...]]]) -> 
                 (
                     Cell(
                         service.hostname,
-                        lines=() if actions else (Cell("Read only", muted=True),),
+                        lines=() if actions else (Cell("Read-only", muted=True),),
                     ),
                     *(Cell(value, readout=True) for _id, _label, value in service.facets),
                 ),

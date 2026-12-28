@@ -44,7 +44,11 @@ app_name = "control_plane"
 
 urlpatterns = [
     # Django's redirect answers a POST too, and a page here takes one only for a command it names.
-    path("", RedirectView.as_view(pattern_name="control_plane:list", http_method_names=["get", "head"]), name="index"),
+    path(
+        "",
+        RedirectView.as_view(pattern_name="control_plane:list", query_string=True, http_method_names=["get", "head"]),
+        name="index",
+    ),
     # Before <slug:key>, which would otherwise swallow "records" as a resource key.
     path("records/", views.InfrastructureListView.as_view(), name="list"),
     path("findings/", finding_views.FindingsView.as_view(), name="findings"),

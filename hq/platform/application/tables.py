@@ -894,7 +894,7 @@ class DataTable:
     # table of a few short values (a change's fields), each read beside its name.
     packed: bool = False
     # Each column of states whose every row says the same, as the words for
-    # every row ("Both", "All 8: TTL") and that one value: said once above the
+    # every row ("All 8: TTL"; none for two) and that one value: said once above the
     # rows, its column gone. Found by the table itself (``_share``), and kept
     # by a copy (``replace``).
     shared: tuple[tuple[str, Cell], ...] = ()
@@ -976,10 +976,12 @@ class DataTable:
         }
         if not alike:
             return
-        every = "Both" if len(things) == 2 else f"All {len(things):,}"
+        # Two rows are seen whole, so the value is said with no count.
+        every = f"All {len(things):,}" if len(things) > 2 else ""
         found = tuple(
-            (every if cell.status or not (label := self.columns[at].label) else f"{every}: {label}", cell)
+            (every if cell.status or not label else f"{every}: {label}" if every else label, cell)
             for at, cell in alike.items()
+            for label in [self.columns[at].label]
         )
         object.__setattr__(self, "shared", (*self.shared, *found))
         self._leave_out(alike)

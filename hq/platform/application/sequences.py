@@ -187,9 +187,6 @@ class StepSpec[Subject]:
     # None where the subject's way does not pass through the step.
     reads: Callable[[Subject], Read | None]
     by: str
-    # What it waits for while it stands at it idle with no word, where its
-    # place in the order does not say it (``Once it is due``); "" for none.
-    waiting: str = ""
     # What leads the moment it waits for (``Read.until``).
     until_said: str = "Until"
     # The press that takes it, so it is the person's only while the subject
@@ -242,8 +239,6 @@ class StepSpec[Subject]:
         ):
             stood = f"{standing.label} for more than {Span(self.stalls_after)}"
             standing = replace(standing, state=FAILED, word=STALLED, note=str(dotted(stood, standing.note)))
-        if standing.state == IDLE and not standing.word and self.waiting:
-            standing = replace(standing, word=self.waiting)
         yours = read.yours and self.takes == press
         mover = PERSON if yours else read.by or self.by
         retried = self.retried or standing.word == STALLED

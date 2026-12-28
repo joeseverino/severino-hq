@@ -135,7 +135,7 @@ class ProposedFixTests(TestCase):
             asked = enveloped(run_capability(FIX, payload, principal=AGENT, idempotency_key=key))
             self.assertEqual(asked["status"], "awaiting_approval", asked)
             shown = preview(ApprovalRequest.objects.get())
-            self.assertIn(("Applies", "1 commit"), [(fact.label, fact.said.text) for fact in shown.facts])
+            self.assertIn(("Adds", "1 commit"), [(fact.label, fact.said.text) for fact in shown.facts])
             self.assertTrue(shown.rows)
             transaction.set_rollback(True)
 
@@ -215,7 +215,7 @@ class ProposedFixTests(TestCase):
             (failing, "Checks", "scan"),
             (restored_from_a_backup, "Change approval", restore.RESTORED),
             (may_no_longer_run_its_playbook, "Change approval", ""),
-            (another_commit, "Change approval", "Its branch has a commit HQ did not make"),
+            (another_commit, "Change approval", "Its branch has a newer commit"),
             (another_file, "Change approval", ""),
         ):
             with self.subTest(ended.__name__), transaction.atomic():

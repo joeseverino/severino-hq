@@ -237,7 +237,7 @@ def _preview(way: HeadWay) -> Read | None:
         case None:
             return Read(standing)
         case InSync():
-            return Read(replace(standing, note="", word="In sync"))
+            return Read(replace(standing, note="", word="No changes"))
         case Changes() | NotTold():
             return Read(replace(standing, note=way.playbook, word="Passed"))
 
@@ -249,7 +249,7 @@ def _approve(way: HeadWay) -> Read | None:
     if preview is None or way.told is None:
         return Read(Standing(IDLE))
     if isinstance(way.told, InSync):
-        return Read(Standing(DONE, word="Nothing to approve", ended=preview.completed_at))
+        return Read(Standing(DONE, word="Not needed", ended=preview.completed_at))
     if (found := way.rejected) is not None:
         return found.read
     if apply is not None:
@@ -266,7 +266,7 @@ def _apply(way: HeadWay) -> Read | None:
         return Read(replace(apply, note=apply.note or way.playbook), yours=way.failed)
     if way.stands[0] is None or not isinstance(way.told, InSync):
         return Read(Standing(IDLE))
-    return Read(Standing(DONE, word="Nothing to apply", ended=way.stands[0].ended))
+    return Read(Standing(DONE, word="Not needed", ended=way.stands[0].ended))
 
 
 def _release(way: HeadWay) -> Read | None:
@@ -291,7 +291,7 @@ def _adopt(way: HeadWay) -> Read | None:
         at = read_once(f"automation_heads.adopted:{way.head}", adopted.last)
         return Read(Standing(DONE, word="Adopted", ended=at)) if at is not None else None
     if (alone := way.adopts_alone) is None:
-        return Read(Standing(IDLE, word="" if way.rejected else "Once it is applied"), by=HOST)
+        return Read(Standing(IDLE), by=HOST)
     return Read(Standing(IDLE, url=entry_url(alone.proposal)), yours=True)
 
 
@@ -717,8 +717,8 @@ def preview_heads() -> None:
             )
 
 
-_READ = Yours(Do("Read on its preview's page what would change, and apply it there.", label="Open preview"))
-_FAILED = Yours(Do("Read on its run's page why it failed.", label="Open run"))
+_READ = Yours(Do("Review the preview, then apply it.", label="Open preview"))
+_FAILED = Yours(Do("Open the run to see why it failed.", label="Open run"))
 
 WAITS = Finds(
     "head-change-waits",
@@ -733,15 +733,15 @@ WAITS = Finds(
 ADOPTION_WAITS = Finds(
     "head-adoption-waits",
     "Playbook changes waiting to be adopted",
-    remedy=Yours(Do("Read what the commit changes of HQ's playbooks, and adopt it.", label="Open changes")),
+    remedy=Yours(Do("Review the changes, then adopt them.", label="Open changes")),
     clears="the change is adopted or rejected, or a newer head takes its place",
     under_way="a merge changes HQ's playbooks and leaves nothing to apply on the machines",
     failed="",
 )
 
 # HQ's sweep asks for it as it reads a new head (``preview_heads``), and a preview runs well inside this.
-PREVIEW = StepSpec("Preview", _preview, HOST, waiting="Once HQ reads the new head", stalls_after=timedelta(hours=2))
-APPROVE = StepSpec("Approve", _approve, PERSON, takes=APPLY_PRESS, finds=WAITS)
+PREVIEW = StepSpec("Preview", _preview, HOST, stalls_after=timedelta(hours=2))
+APPROVE = StepSpec("Apply approval", _approve, PERSON, takes=APPLY_PRESS, finds=WAITS)
 # Each of these two, once failed, is settled by a later run of its playbook, however asked, so its way stays open for one.
 APPLY = StepSpec(
     "Apply", _apply, HOST, takes=APPLY_PRESS, then=Then(OperationRequest.Action.RUN, after_setup), retried=True
@@ -772,6 +772,8 @@ HEAD = SequenceSpec(
         "superseded": Example("head-superseded", "automation-homelab-host_apply"),
         # A head that changes the machines and HQ's own playbooks: one approval applies it and adopts them.
         "waits": Example("head-change-waits", "automation-homelab-host_apply", APPROVE, IDLE, APPROVE, row="approve"),
+        # One that changes a variables file every playbook reads: named by it, and by one count of them.
+        "varies": Example("head-varies", "automation-homelab-host_apply", APPROVE, IDLE, APPROVE, row="approve"),
         # One that changes HQ's playbooks alone, which waits for that decision.
         "adopts": Example("head-adoption-waits", "automation-homelab-host_apply", ADOPT, IDLE, ADOPT, row="approve"),
         # HQ's passed preview of a head, its playbook adopted anew since, and HQ's preview at the playbook

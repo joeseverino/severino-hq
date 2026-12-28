@@ -57,7 +57,7 @@ def _schedule(way: UnitWay) -> Read | None:
     if timer.active != "active":
         return Read(Standing(FAILED, word=timer.absent or "Not active"))
     if timer.sub == "elapsed":
-        return Read(Standing(FAILED, "It has run out and nothing more is scheduled", word="Run out"))
+        return Read(Standing(FAILED, "Nothing more is scheduled", word="Ended"))
     due = moment(timer.next_elapse_at)
     if timer.sub == "waiting" and due is not None:
         return Read(Standing(QUEUED, since=due, word="Due"), until=due, as_of=moment(timer.read_at))
@@ -89,21 +89,19 @@ def _run(way: UnitWay) -> Read | None:
     if _skipped(unit) and unit.unit == BACKUP_UNIT:
         return Read(Standing(IDLE, word="Not set up"))
     if _skipped(unit):
-        return Read(
-            Standing(FAILED, f"{unit.named} was skipped because a condition it needs was not met", word="Skipped")
-        )
+        return Read(Standing(FAILED, "A condition it needs was not met", word="Skipped"))
     if unit.active == "activating":
         return Read(Standing(RUNNING, since=moment(unit.started_at), word="Starting"), as_of=moment(unit.read_at))
     if unit.active == "active":
         since = moment(unit.active_at or unit.started_at)
         return Read(Standing(DONE, since=since, word="Active", ended=since))
     if at := moment(unit.ended_at):
-        return Read(Standing(DONE, since=at, word="Ran", ended=at))
-    return Read(Standing(IDLE, word="Not run"))
+        return Read(Standing(DONE, since=at, word="Finished", ended=at))
+    return Read(Standing(IDLE, word="Not started"))
 
 
-SCHEDULE = StepSpec("Schedule", _schedule, HOST, stalls_after=OVERDUE_AFTER)
-RUN = StepSpec("Run", _run, HOST, stalls_after=STARTING_TOO_LONG, until_said="Next run")
+SCHEDULE = StepSpec("Schedule", _schedule, HOST, stalls_after=OVERDUE_AFTER, until_said="Next run")
+RUN = StepSpec("Run", _run, HOST, stalls_after=STARTING_TOO_LONG)
 
 
 def _held(snapshots: Iterable[Any]) -> dict[str, UnitState]:

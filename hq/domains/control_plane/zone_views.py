@@ -172,7 +172,7 @@ class ZoneIndexView(PageMixin, TemplateView):
             Fact(
                 zone.zone,
                 Linked(counted(len(zone.records), "record"), zone.url),
-                "Read only" if zone.observed_only and not zone.adopt else (),
+                "Read-only" if zone.observed_only and not zone.adopt else (),
                 press=zone.adopt,
             )
             for zone in self.zones

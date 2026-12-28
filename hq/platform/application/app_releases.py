@@ -334,11 +334,11 @@ def brought_by(
     return Brought(next(changed, found[0]["sha"]), files)
 
 
-# What a release does to the apps' directories, by the label a fact says it under.
+# What a release does to the apps' directories: the keys an approval binds it under, each with its shown words.
 APPLIES: Final = "Applies"
 UNDOES: Final = "Takes back"
 UNKNOWN: Final = "Commits unknown"
-CARRIED: tuple[str, ...] = (APPLIES, UNDOES, UNKNOWN)
+CARRIED: Mapping[str, str] = {APPLIES: "Adds", UNDOES: "Rolls back", UNKNOWN: "Commits unknown"}
 
 
 def carried_by(

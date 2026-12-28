@@ -165,6 +165,13 @@ Then, on the host, which runs a release at least as new as the archive's:
 sudo hq-host restore restore.tar.gz
 ```
 
+An archive older than release 482426e2 needs one step first, since later
+releases hold HQ's tables as one migration each and refuse a database that
+ran only some of the ones they replace. Extract the archive to a directory, run
+`python manage.py migrate` from that release's image on the database in it, and
+restore the directory, holding only the files it came with. Until then the
+restore refuses it and changes nothing.
+
 It takes the directory an archive was extracted to as well. It either puts
 back exactly what the archive holds, or changes nothing and says why
 ([`controller/host/restore.go`](../controller/host/restore.go)). While HQ still

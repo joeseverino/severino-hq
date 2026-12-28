@@ -613,6 +613,8 @@ _STALE = uuid5(NAMESPACE_URL, "https://example.com/stale-preview")
 RELEASED = "compose/photos/compose.yaml"
 # What the setup renders into the folder of another, so it sets up what the apps stand on.
 RENDERED = "compose/forgejo/app.ini.j2"
+# The variables file every playbook of the repository reads.
+APPS_VARIABLES = "playbooks/group_vars/all.yml"
 HOST_ROLE = "roles/host/tasks/main.yml"
 SETUP_ROLE = "roles/journal/tasks/main.yml"
 APPS_ROLE = "roles/apps/tasks/main.yml"
@@ -657,7 +659,7 @@ def _host_catalog(revision: str, *also: dict[str, Any], **changed: str) -> dict[
         _host_apply((MACHINE,)),
         *also,
     )
-    moved = {RELEASED: "", RENDERED: "", **changed}
+    moved = {RELEASED: "", RENDERED: "", APPS_VARIABLES: "", **changed}
     named = {path: hexed("playbooks", path, name, length=40) for path, name in moved.items()}
     return catalog(
         procedures, revision, moved={**{each["path"]: each["object"] for each in FIREWALL["files"]}, **named}
@@ -729,13 +731,15 @@ def _heads_previewed(
     composed: bool = False,
     settings: bool = False,
     adopts: bool = False,
+    varies: bool = False,
 ) -> None:
     """The procedure HQ previews at each head adopted by ``person`` on the
     server, and HQ's own preview ended as ``ended`` at the head before the
     newest and again at the newest, which changed what its unit sets up and
     asked for no adoption; given ``releases``, apps of both machines too (``CHANGED_APPS``), beside those ``unread``,
     and given ``composed``, by their Compose files; given ``settings``, the two change an app's setting and then its words instead (``SETTING``); given
-    ``adopts``, the newest changes HQ's playbooks too: its own role, and what the cache flush escalates to."""
+    ``adopts``, the newest changes HQ's playbooks too: its own role, and what the cache flush escalates to; given
+    ``varies``, a variables file every playbook reads."""
 
     also = (_apply((MACHINE, EDGE)),) if releases else ()
     found = _host_catalog(HOST_REVISION, *also)
@@ -761,14 +765,17 @@ def _heads_previewed(
     for head, subject, ago, changed, brought in heads:
         _head_read(head, subject, *brought)
         widens = adopts and head == NEWEST_HEAD
-        found = _host_catalog(head, *also, **changed, **({HOST_ROLE: "changed"} if widens else {}))
+        moved = (
+            {HOST_ROLE: "changed"} if widens else {APPS_VARIABLES: "changed"} if varies and head == NEWEST_HEAD else {}
+        )
+        found = _host_catalog(head, *also, **changed, **moved)
         if widens:
             flush = {CACHE_FLUSH: {"privilege": "cache_admin"}}
             found["procedures"] = [
                 _moved(each, declared=flush.get(each["declaration"]["id"])) for each in found["procedures"]
             ]
         scan = _scanned(f"example-scan-{head}", found, "Read the playbooks.", ago)
-        if bool(judged(scan.result["proposal"]).changes) != widens:
+        if bool(judged(scan.result["proposal"]).changes) != bool(moved):
             raise RuntimeError("A commit waits to be adopted only where it changes what HQ's worker reads.")
         for run in previews.order_by("created_at"):
             OperationRequest.objects.filter(pk=run.pk).update(created_at=scan.created_at, updated_at=scan.created_at)
@@ -1017,6 +1024,14 @@ def head_change_waits(person: Principal) -> None:
 
     with numbered(_STALE):
         _heads_previewed(person, HOST_CHANGES, releases=True, adopts=True)
+
+
+def head_varies(person: Principal) -> None:
+    """The newest head changes the machines, their apps and a variables file
+    every playbook reads, and HQ's preview of it passed."""
+
+    with numbered(_STALE):
+        _heads_previewed(person, HOST_CHANGES, releases=True, varies=True)
 
 
 def head_rejected(person: Principal) -> None:

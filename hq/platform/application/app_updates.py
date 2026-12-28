@@ -35,7 +35,7 @@ from .images import ImageRef, later_in_line
 from .instance_rows import Move
 from .projection import projected, projection_scope, read_once
 from .record_errors import Refused
-from .tone import Phrase, Tone
+from .tone import Phrase, Tone, Toned
 from .ui import counted, ended
 from .upgrades import Plan, fixes_said, plan_to, weigh
 lazy from .action_links import Press
@@ -472,6 +472,24 @@ class UpdateAction:
         return PageAction.of(Press(self.capability, self.target, {"next": back, **named}), primary=True)
 
 
+class Hold(Toned):
+    """What holds a press back, as its step and its workflow's badge say it."""
+
+    PLAYBOOK = "Needs a playbook", Tone.ATTENTION
+    LOGIN = "Login refused", Tone.SERIOUS
+    REVIEW = "Review required", Tone.ATTENTION
+    CONFLICTS = "Merge conflict", Tone.ATTENTION
+    DRAFT = "Draft", Tone.ATTENTION
+    BLOCKED = "Merge blocked", Tone.ATTENTION
+    ELSEWHERE = "Released elsewhere", Tone.ATTENTION
+    CANNOT_RUN = "Cannot run", Tone.ATTENTION
+    # Nobody's here yet: its machine's setup is asked for on its own row, a scan
+    # runs, or the fix is another's. No finding raises these.
+    SETUP = "Setup pending", Tone.NEUTRAL
+    SCAN = "Scan pending", Tone.NEUTRAL
+    FIX = "Fix pending", Tone.NEUTRAL
+
+
 @dataclass(frozen=True, slots=True)
 class Approval:
     """Whether a state's press is held back, as its page, its finding and its
@@ -482,16 +500,14 @@ class Approval:
     said: str = ""
     # What clears what holds it, in the few words of its step's control (``Do.label``).
     clears: str = ""
-    # Held because no one adopted playbook applies it: the Playbooks page's step.
-    adopt: bool = False
-    # Held because a machine it runs on refuses the login its run plays as:
-    # that machine's finding's step.
-    login: bool = False
+    # How it stands while held; None where another step says it.
+    stands: Hold | None = None
     # The run that shows why, where one holds it back (its checks).
     run: ActionLink | None = None
-    # Held by what waits on someone outside (a fixed image) or by a setup, which
-    # is asked for on its own row: nothing here is anyone's yet, so no finding raises it.
-    waits: bool = False
+
+    @property
+    def waits(self) -> bool:
+        return self.stands in (Hold.SETUP, Hold.SCAN, Hold.FIX)
 
 
 @dataclass(frozen=True)

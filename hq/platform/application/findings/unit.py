@@ -466,7 +466,7 @@ SETUP = {
         "Installing HQ's release sets {it} up.", "Install HQ's release", lambda _unit: f"{HQ_HOST} install", ()
     ),
     "Disabled": Setup(
-        "Turning {it} on sets {it} up.",
+        "Enabling {it} sets {it} up.",
         "Enable",
         lambda unit: f"systemctl enable --now {shlex.quote(unit.unit)}",
         ("infrastructure.resource.enable", "infrastructure.resource.start"),

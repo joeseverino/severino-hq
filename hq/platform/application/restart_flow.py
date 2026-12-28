@@ -30,7 +30,7 @@ from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing
 from .findings.model import Finding, FindingEstate, opens
 from .findings.steps import ByHand, Do, Plays, Why, Yours
 from .integration_specs import Offer
-from .labels import dotted, lower_first, prose, say
+from .labels import dotted, prose, say
 from .moments import moment, since_when, when_at
 from .projection import projected
 from .quoted import Quoted
@@ -149,7 +149,7 @@ def _steps(node: TopologyNode, row: RebootState) -> tuple[ByHand, ...]:
 
 
 # A scheduled restart happens on its own, so nothing offers to schedule another.
-_ON_ITS_OWN = Yours(Do("Nothing, unless the restart is not wanted: then cancel it.", label="Cancel restart"))
+_ON_ITS_OWN = Yours(Do("Cancel it to keep the machine running.", label="Cancel restart"))
 
 
 # A machine that waits on a restart, or has one scheduled, when it was read.
@@ -405,7 +405,7 @@ def _back(restart: Restart) -> Read | None:
             replace(
                 restart.checked,
                 state=FAILED,
-                note="Restart no longer required, but the machine never restarted",
+                note="Restart no longer needed",
                 word="Not restarted",
             )
         )
@@ -542,7 +542,7 @@ def _host_change(host: str) -> ActionLink | None:
         if way.manifest is None or not way.manifest.admits("machine", host):
             continue
         if (yours := HEAD.of(way, key).yours) is not None and yours.standing.url:
-            return opens(f"Open {lower_first(yours.title)}", yours.standing.url)
+            return opens("Review change", yours.standing.url)
     return None
 
 

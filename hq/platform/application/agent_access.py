@@ -457,7 +457,7 @@ class Permission(NamedTuple):
     group: str
 
 
-READ_ONLY = "Read only"
+READ_ONLY = "Read-only"
 
 
 def machine_permissions() -> tuple[Permission, ...]:

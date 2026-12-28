@@ -37,7 +37,7 @@ from .sequence_steps import PERSON, Sequence, Step
 from .sequences import SequenceSpec, declared, named
 from .tone import Toned
 from .ui import ended, unended
-from .work_runs import ACTION_NEEDED
+from .work_runs import ACTION_NEEDED, NOT_STARTED
 lazy from .capabilities import command_spec
 lazy from .dashboard import readable_notifications
 
@@ -197,8 +197,11 @@ def state_word(spec: SequenceSpec[Any], way: Sequence, row: WorkflowInstance | N
     if (mark := at.standing.mark) is not None:
         return mark
     step = spec.declared(yours) if yours is not None else None
-    approves = step is not None and step.takes and command_spec(step.takes).approves
-    return ApprovalState.PENDING if yours is not None and (yours.held or approves) else JobState.QUEUED
+    # A person's step no press takes is an approval given on another page.
+    approves = step is not None and (command_spec(step.takes).approves if step.takes else step.by == PERSON)
+    if yours is None:
+        return JobState.QUEUED
+    return ApprovalState.PENDING if yours.held or approves else NOT_STARTED
 
 
 def _line(way: Sequence, word: Toned, asker: str) -> str:

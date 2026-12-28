@@ -84,6 +84,15 @@ class ChangeGroup:
         return changes.pop() if len(changes) == 1 and changes <= {"added", "removed"} else ""
 
 
+def _listed(rows: list[ChangeRow]) -> ChangeGroup:
+    """The record of a list ``rows`` are the fields of, at a glance by the first that says more than its name."""
+
+    fields = tuple(replace(row, label=row.listed.label) for row in rows if row.listed is not None)
+    name = next(row.listed.name for row in rows if row.listed is not None)
+    glance = next((row for row in fields if name not in (row.before, row.after)), None)
+    return ChangeGroup(name, fields, glance and replace(glance, after=glance.after or glance.before))
+
+
 @dataclass(frozen=True, slots=True)
 class ChangePreview:
     """The comparison a decision is taken on.
@@ -127,6 +136,21 @@ class ChangePreview:
         """Every value that moves, a grouped one named by its record too."""
 
         return (*self.rows, *(row for group in self.groups for row in group.named))
+
+    @property
+    def folded(self) -> tuple[tuple[ChangeRow, ...], tuple[ChangeGroup, ...]]:
+        """``rows`` and ``groups`` as a table draws them: where several records
+        of a list come or go whole, each a group of its own."""
+
+        listed: dict[str, list[ChangeRow]] = {}
+        for row in self.rows:
+            if row.listed is not None:
+                listed.setdefault(row.listed.record, []).append(row)
+        found = {record: group for record, rows in listed.items() if (group := _listed(rows)).whole and len(rows) > 1}
+        if len(found) < 2:
+            return self.rows, self.groups
+        rest = tuple(row for row in self.rows if row.listed is None or row.listed.record not in found)
+        return rest, (*found.values(), *self.groups)
 
     @property
     def moves(self) -> tuple[Any, ...] | None:
@@ -312,7 +336,7 @@ def asked_with(held: ApprovalRequest, reader: Principal | None = None) -> Change
     spec = capabilities.capability_spec(held.capability)
     if spec is None:
         # Its command left the catalog, and its fields' words with it.
-        return grouped({}, {}, label="Would change")
+        return grouped({}, {}, label="Will change")
     # What a call does to a declaration beside its settings is its own act, never a value of the record.
     holds = {} if spec.subject_resource == DECLARATIONS else held.baseline
     return _record_preview(spec, held, holds, reader)
@@ -395,14 +419,14 @@ def _record_preview(spec, held: ApprovalRequest, holds: Mapping[str, Any], reade
     schema = {**capability_schema(spec), "properties": fields}
     if spec.effect is Effect.DESTRUCTIVE:
         rows = _rows_for(reader, holds, {}, schema)
-        return ChangePreview(label="Would be deleted", rows=rows, lines=(), nothing=NOT_READ)
+        return ChangePreview(label="Will be deleted", rows=rows, lines=(), nothing=NOT_READ)
     order = [*(name for name in fields if name in held.payload), *(name for name in held.payload if name not in fields)]
     sent = {name: held.payload[name] for name in order if name not in {*_CONTROL_FIELDS, _SETTINGS}}
     amends = bool(held.target)
     before = {name: holds.get(name, UNREAD) for name in sent} if amends else {}
     return ChangePreview(
         # With no target the sentence says what it wants; these are the values it sends.
-        label="Would change" if amends else "Inputs",
+        label="Will change" if amends else "Inputs",
         rows=_rows_for(reader, before, sent, schema),
         lines=(),
         amends=amends,
@@ -800,7 +824,6 @@ def approval_facts(entry: Mapping[str, Any]) -> tuple[Fact, ...]:
         # Said already where a row of what it changes holds it.
         Fact("Reason", Quoted("" if any(row.after == held.reason for row in entry["preview"].rows) else held.reason)),
         Fact("Note", Quoted(held.decision_note)),
-        Fact("Decision", entry["offer"].withheld),
         Fact("Cancelled if", entry["ends"]),
         Fact("Target", entry["resource_label"] if entry["resource_url"] else "", url=entry["resource_url"]),
         Fact("Run", ran and dotted(Cell.toned(ran.label, ran.tone, ran.url), ran.note, ran.stated)),
@@ -881,9 +904,9 @@ class ChangeKind(NamedTuple):
 # what moves asks attention, what goes is serious. A record that comes or goes
 # whole with no summary of its own says the same on its row.
 CHANGE_KINDS = {
-    "added": ChangeKind("New", "Would add", Tone.GOOD),
+    "added": ChangeKind("New", "Will add", Tone.GOOD),
     "changed": ChangeKind("Changed", "Pending", Tone.ATTENTION),
-    "removed": ChangeKind("Removed", "Would remove", Tone.SERIOUS),
+    "removed": ChangeKind("Removed", "Will remove", Tone.SERIOUS),
     "cleared": ChangeKind("Cleared", "Would clear", Tone.SERIOUS),
     "sent": ChangeKind("Set", "Would set", Tone.ATTENTION),
 }

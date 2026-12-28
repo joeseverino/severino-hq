@@ -584,7 +584,9 @@ class SeverinoTestRunner(DiscoverRunner):
         self.parallel = 0
         try:
             config = super().setup_databases(**kwargs)
-            every_section_on()
+            # A run whose tests ask for no database makes none.
+            if config:
+                every_section_on()
         finally:
             self.parallel = requested
         if requested > 1:

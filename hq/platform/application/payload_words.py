@@ -194,6 +194,15 @@ def field_words(name: str, schema: Mapping[str, Any] | None = None) -> str:
     return field_label(name, (schema or {}).get("title"))
 
 
+class Listing(NamedTuple):
+    """A field of a record in a list: the record by where it is ("Docs ›
+    rb-example"), by its name alone, and the field's own label ("Title")."""
+
+    record: str
+    name: str
+    label: str
+
+
 @display
 class ChangeRow:
     """One value that moves, named and valued in words.
@@ -216,6 +225,8 @@ class ChangeRow:
     url: str = ""
     # What the row leaves out for its reader, said under its label.
     note: str = ""
+    # The record of a list it is a field of, and what it is called there; None for a value of no such record.
+    listed: Listing | None = None
 
     @property
     def named(self) -> str:
@@ -317,11 +328,22 @@ def _inside(schema: Mapping[str, Any] | None, step: str | Entry, root: Mapping[s
     return None
 
 
-def path_words(path: Path, schema: Mapping[str, Any] | None = None) -> str:
+def _listed(path: Path, schema: Mapping[str, Any] | None) -> Listing | None:
+    """The record of a list ``path`` is a field of, and the field's own label there."""
+
+    at = next((at for at, step in enumerate(path, 1) if isinstance(step, Entry)), len(path))
+    if at == len(path):
+        return None
+    record, entry = path_words(path[:at], schema), path[at - 1]
+    name = as_written(entry.name) if isinstance(entry, Entry) and entry.name else record
+    return Listing(record, name, path_words(path, schema, after=at))
+
+
+def path_words(path: Path, schema: Mapping[str, Any] | None = None, *, after: int = 0) -> str:
     """Where a value is in a document, as a person names it: each key as a
     field label, the title ``schema`` gives it first, each entry of a list by
     its name, else its position ("Grants › group:admins › Dst", "Grants ›
-    Entry 1 › Src").
+    Entry 1 › Src"), its first ``after`` steps left out.
 
     A key that is not a name (a hostname, a tag) is said as it is written.
     """
@@ -332,7 +354,7 @@ def path_words(path: Path, schema: Mapping[str, Any] | None = None) -> str:
         schema = _inside(schema, step, root)
         named = isinstance(step, Entry) or not step.isidentifier()
         said.append(as_written(str(step)) if named else field_words(str(step), schema))
-    return _strung(STEP, said)
+    return _strung(STEP, said[after:])
 
 
 def changed_words(before: Any, after: Any, *, schema: Mapping[str, Any] | None = None) -> tuple[ChangeRow, ...]:
@@ -442,6 +464,7 @@ def _worded(move: Move, schema: Mapping[str, Any] | None) -> ChangeRow | None:
         after="" if hidden else now_words,
         change=_kind(was, now, now_words),
         redacted=hidden,
+        listed=_listed(path, schema),
     )
 
 

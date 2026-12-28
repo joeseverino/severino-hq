@@ -746,6 +746,8 @@ SEEDS: dict[str, Seed] = {
     "head-asked": _on_estate(lambda owner: example_estate.automation.head_asked(web_principal(owner))),
     # A previewed head that changes the machines and HQ's own playbooks: one approval for both.
     "head-change-waits": _on_estate(lambda owner: example_estate.automation.head_change_waits(web_principal(owner))),
+    # A previewed head that changes the machines and a variables file every playbook reads.
+    "head-varies": _on_estate(lambda owner: example_estate.automation.head_varies(web_principal(owner))),
     # That head's preview turned down, and why.
     "head-rejected": _on_estate(lambda owner: example_estate.automation.head_rejected(web_principal(owner))),
     # A previewed head that changes HQ's own playbooks alone, which a person adopts.

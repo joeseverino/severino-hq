@@ -242,18 +242,14 @@ class ApproveUpdateTests(TestCase):
 
         self.assertEqual(shown.more_url, "https://github.com/example/alpha/pull/7/files")
         self.assertEqual([(row.label, row.after) for row in shown.rows], [("app", "v1.2.1")])
-        self.assertEqual(
-            {fact.label: fact.said.text for fact in shown.facts},
-            {
-                "Commits unknown": "All apps on example-box",
-                "Interrupts resolving": "hq.example.com",
-                "Interrupts serving": "wiki.example.com",
-            },
-        )
+        unknown, downtime = shown.facts
+        self.assertEqual((unknown.label, unknown.said.text), ("Commits unknown", "All apps on example-box"))
+        named = [name.text for _join, name in downtime.said.parts.joined()]
+        self.assertEqual((downtime.label, named), ("Downtime", ["hq.example.com", "wiki.example.com"]))
         # The press says so before it is made.
         operator(self.client)
         page = self.client.get(reverse("control_plane:detail", args=["example-box-app"]))
-        self.assertIn("Interrupts resolving hq.example.com", page.context["view"].container.state.approval.said)
+        self.assertIn("Downtime: 2 names", page.context["view"].container.state.approval.said)
 
     def test_a_card_names_every_other_app_its_pull_releases_and_a_merge_of_one_more_stales_it(self):
         from hq.platform.core.testing import connection, declare, operator
@@ -305,7 +301,7 @@ class ApproveUpdateTests(TestCase):
         self.press(principal=AGENT, key="example-approve-again")
         reached = {
             "Also releases": "web 1.1.0",
-            "Interrupts serving": "web.example.com",
+            "Downtime": "web.example.com",
         }
         self.assertEqual(facts(), reached)
         self.assertIn("also releases web", change_said(held()))
@@ -319,15 +315,15 @@ class ApproveUpdateTests(TestCase):
         on_main("web", "kuma", pulls=opened, **others)
         self.assertEqual(decided(held()), ApprovalRequest.State.STALE)
         self.press(principal=AGENT, key="example-approve-commit")
-        self.assertEqual(facts(), {**reached, "Applies": "1 commit"})
-        (commit,) = (each for fact in preview(held()).facts if fact.label == "Applies" for each in fact.detail)
+        self.assertEqual(facts(), {**reached, "Adds": "1 commit"})
+        (commit,) = (each for fact in preview(held()).facts if fact.label == "Adds" for each in fact.detail)
         self.assertIsInstance(commit.label, Quoted)
         self.assertEqual((commit.label, commit.detail), ("Change web", "web"))
         # So does a run of the playbook at that commit, asked for by itself.
         asked = {"parameters": {"revision": f"{0:040x}"}, "hosts": [APP]}
         ran = enveloped(run_capability(APPLY_RUN, asked, principal=AGENT, idempotency_key="example-run"))
         self.assertEqual(ran["status"], "awaiting_approval", ran)
-        self.assertEqual(facts(), {"Applies": "1 commit"})
+        self.assertEqual(facts(), {"Adds": "1 commit"})
         # Last released before the history HQ holds, it says it cannot tell.
         on_main(pulls=opened, since="9" * 40, **others)
         self.press(principal=AGENT, key="example-approve-unknown")

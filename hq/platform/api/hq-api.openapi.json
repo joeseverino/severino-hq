@@ -9822,7 +9822,7 @@
             "type": "array"
           },
           "label": {
-            "description": "What its rows are, such as `Would change` or `Inputs`.",
+            "description": "What its rows are, such as `Will change` or `Inputs`.",
             "type": "string"
           },
           "nothing": {
@@ -10754,7 +10754,7 @@
         "type": "object"
       },
       "Confirm": {
-        "description": "Its identifier again. The one of the record to delete, sent twice to confirm.",
+        "description": "The identifier of the record to delete. Sent twice to confirm.",
         "type": "string"
       },
       "ConfirmPrune": {
@@ -18045,7 +18045,7 @@
           "state": {
             "$ref": "#/components/schemas/GitHubDeploymentState",
             "description": "The state its newest status is to say.",
-            "title": "State"
+            "title": "Status"
           }
         },
         "required": [
@@ -22713,7 +22713,7 @@
           "cloudflare.zone": "Domain",
           "cloudflare.zone_tls": "Domain TLS settings",
           "github.delivery": "HQ deploys",
-          "github.deployment": "Deployment",
+          "github.deployment": "GitHub deployment",
           "github.firewall_path": "Firewall path",
           "github.proposal": "Proposed change",
           "github.pull_request": "Pull request",
@@ -36154,7 +36154,7 @@
           "github.allowance": "GitHub hourly allowance",
           "github.delivery": "HQ deploys",
           "github.dependency_run": "Dependency update run",
-          "github.deployment": "Deployment",
+          "github.deployment": "GitHub deployment",
           "github.firewall_path": "Firewall path",
           "github.installation": "GitHub App installation",
           "github.open_pull_request": "Open pull request",

@@ -251,7 +251,7 @@ def _name(publishing: Publishing) -> Read | None:
     at, work = next((part.standing.state for part in parts if not part.done), DONE), publishing.work
     then = ((work.result or {}).get(THEN) or {}) if work is not None else {}
     if left := then.get("left"):
-        return Read(Standing(at, f"Moved to {left} since, and left there", own=True), parts)
+        return Read(Standing(at, f"Since moved to {left}", own=True), parts)
     if works and needs and at == DONE:
         return Read(Standing(DONE, needs, word=ACTION_NEEDED, own=True), parts)
     if len(works) == 1:
@@ -442,10 +442,10 @@ BEHIND = "server-behind-git"
 RULES: tuple[FindingRule, ...] = (
     FindingRule(
         BEHIND,
-        "Servers behind git",
-        (Level(Tone.ATTENTION, "a server does not serve the sites its folder in git holds"),),
+        "Server out of date with git",
+        (Level(Tone.ATTENTION, "a server's sites differ from its folder in git"),),
         _behind,
-        remedy=Yours(Do("Settle what stops it. HQ has the server load its folder again by itself.", label="Read why")),
+        remedy=Yours(Do("Fix what blocks it. HQ retries automatically.", label="View error")),
         clears="the server serves what its folder in git holds",
     ),
 )

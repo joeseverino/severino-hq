@@ -49,7 +49,7 @@ OBSERVATIONS = (
         "Machine figures",
         MachineReading,
         title=lambda record: record.key,
-        relation="Load and memory of",
+        relation="Load and memory",
         every=GLANCE_EVERY,
         on_open="when the dashboard opens",
     ),

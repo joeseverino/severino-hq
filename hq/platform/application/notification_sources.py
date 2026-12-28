@@ -294,7 +294,7 @@ def _offering[Item: Mapping[str, Any]](item: Item, row: ApprovalRequest, offer: 
     that is a held request (``held``) says that itself."""
 
     presses = [*map(as_written, offer.actions)]
-    withheld = (written_fact("Decision", offer.withheld),) if offer.withheld else ()
+    withheld = (written_fact("Blocked", offer.withheld),) if offer.withheld else ()
     evidence = [*item["evidence"], *withheld]
     if item.get("held"):
         return cast(Item, {**item, "presses": presses, "evidence": evidence})

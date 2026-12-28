@@ -858,8 +858,8 @@ closes in place.
 What holds for every row (how a figure was reckoned, what a test corrected for) is the table's
 `note`, said once beneath its rows and never repeated in each row's open line. A state every row
 of two or more says alike (a column of states, or of pills, past the one naming the row, each
-cell the same one word or pill) is said once above the rows, as true of every row ("Both" or
-"All 6" before the value, and its column's heading where the value is words with no mark, as in
+cell the same one word or pill) is said once above the rows, for more than two as true of
+every row ("All 6" before the value, and its column's heading where the value is words with no mark, as in
 "All 13: TTL 1 hour"), its column gone (`DataTable.shared`), so no column repeats one word down
 the table and the line never reads as a state of the table itself.
 

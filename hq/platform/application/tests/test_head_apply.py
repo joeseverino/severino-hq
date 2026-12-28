@@ -93,7 +93,7 @@ class HeadApplyTests(TestCase):
         )
         self.worked(stated=recap(2))
         way = self.way()
-        self.assertEqual((way.at.title, way.next.title), ("Approve", "Approve"))
+        self.assertEqual((way.at.title, way.next.title), ("Apply approval", "Apply approval"))
         self.assertIn(str(preview.pk), way.next.standing.url)
 
     def test_a_preview_asked_again_at_the_head_replaces_the_one_that_failed(self):
@@ -107,7 +107,7 @@ class HeadApplyTests(TestCase):
         again = self.worked(stated=recap(1))
 
         way = self.way()
-        self.assertEqual((way.at.title, way.next.title), ("Approve", "Approve"))
+        self.assertEqual((way.at.title, way.next.title), ("Apply approval", "Apply approval"))
         self.assertIn(str(again.pk), way.next.standing.url)
 
     def test_applying_a_passed_preview_runs_it_acting_at_the_same_revision_once_unless_that_run_ended_badly(self):
@@ -125,7 +125,7 @@ class HeadApplyTests(TestCase):
 
         # Cancelled while it waited, it changed nothing, so the preview waits on a person again.
         cancel_run(None, principal=web_principal(self.person), current=applied)
-        self.assertEqual(self.way().at.title, "Approve")
+        self.assertEqual(self.way().at.title, "Apply approval")
         again = self.apply(preview, key="example-apply-anew")
         self.assertTrue(again["queued"], again)
         self.assertNotEqual(again["operation"]["id"], str(applied.pk))

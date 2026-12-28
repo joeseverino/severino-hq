@@ -99,7 +99,7 @@ class Change:
     # schema words them.
     before: Mapping[str, Any] | None = None
     after: Mapping[str, Any] | None = None
-    label: str = "Would change"
+    label: str = "Will change"
     worded_by: str = ""
     # What it reaches that a person should weigh, a sentence each.
     warnings: tuple[str, ...] = ()

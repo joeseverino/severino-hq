@@ -12,11 +12,15 @@ from hq.platform.application.approval_subjects import fingerprint
 from hq.platform.application.capability_renames import CAPABILITY_ROWS
 
 # The part of a finding's key that names a section: the one it is about, and the one a
-# machine's finding stood under before it joined the others of the infrastructure.
+# machine's or a repository's stood under before it joined the others of the infrastructure.
 SECTIONS = (
     (":section:hq.infrastructure", ":section:hq.records"),
     (":section:hq.estate", ":section:hq.infrastructure"),
     ("hq.estate:finding:machine-offline", "hq.infrastructure:finding:machine-offline"),
+    *(
+        (f"hq.projects:finding:{rule}", f"hq.infrastructure:finding:{rule}")
+        for rule in ("github-waiting", "github-failing", "github-unverified", "github-alerts", "github-posture")
+    ),
 )
 RESOURCES = (("infrastructure", "records"), ("estate", "infrastructure"))
 SOURCES = tuple((f"estate.{name}", f"infrastructure.{name}") for name in ("certificates", "registrations"))

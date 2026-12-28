@@ -357,7 +357,7 @@ class GitHubDeploymentSpec(ProviderModel):
         pattern=r"^[0-9a-f-]{36}$", title="Run"
     )
     state: Annotated[GitHubDeploymentState, Describe(api="The state its newest status is to say.")] = Field(
-        title="State"
+        title="Status"
     )
     log_url: Annotated[str, Describe(api="The run's page, which its status links as the log.")] = Field(
         pattern=r"^https://", max_length=2000, title="Run page"
@@ -371,7 +371,7 @@ DEPLOYMENT = ProviderSpec(
     # Automatic, so a state written while its last ask was under way is asked again.
     actions={"reconcile": applies(automatic=True)},
     reports={"reconcile": None},
-    label="Deployment",
+    label="GitHub deployment",
     name=lambda spec: f"{spec.get('repository', '')} to {spec.get('environment', '')}",
     connection_providers=(PROVIDER,),
     identity=lambda spec: (str(spec["repository"]), str(spec["environment"])),

@@ -43,7 +43,7 @@ class AutomationLoginRecord(ObservationRecord):
     read_at: Stamp = None
 
 
-_WORDS = {REACHED: "Lets it in", REFUSED: "Refuses its key", UNANSWERED: "Did not answer"}
+_WORDS = {REACHED: "Working", REFUSED: "Refused", UNANSWERED: "No answer"}
 
 
 def _title(record: AutomationLoginRecord) -> str:
@@ -60,7 +60,7 @@ OBSERVATIONS = (
         AutomationLoginRecord,
         title=_title,
         describe=lambda record: _WORDS.get(record.outcome, ""),
-        relation="Logged in to by",
+        relation="Logins",
         read_by="runner",
         # While every machine lets its login in: until then, and once what
         # they rest on changes, they are tried sooner (``automation_logins.next_try``).

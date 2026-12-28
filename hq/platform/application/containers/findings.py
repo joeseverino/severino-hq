@@ -346,7 +346,11 @@ def _upgrade(running: list[Container], plan: Plan | None, state: UpdateState | N
         return {"primary": primary, "steps": (press.remedy,), "evidence": evidence}
     if held:
         # What holds it back is what to clear, so it is the one step, said once.
-        return {"primary": primary, "remedy": Yours(Do(held.said, label=state.approval.clears)), "evidence": evidence}
+        return {
+            "primary": primary,
+            "remedy": Yours(Do(held.said, label=state.approval.clears or state.approval.stands or held.said)),
+            "evidence": evidence,
+        }
     if (offered := state.offered) is None:
         # No press of the person's moves it now: where its way stands is the one step.
         said = Do(_way_said(state), label=state.lines.claim if state.lines else "")

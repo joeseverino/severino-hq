@@ -232,7 +232,7 @@ def run_preview(held: ApprovalRequest) -> ChangePreview:
     facts = tuple(reach_fact(*said) for said in weighed)
     if (previewed := preview_of({"operation_id": held.baseline.get(PREVIEWED)})) is not None:
         facts = (_previewed(previewed), *facts)
-    beside = str(dotted(*(answer.beside(label) for label, answer in weighed if label not in CARRIED)))
+    beside = str(dotted(*(answer.beside(label) for label, answer in weighed if label not in CARRIED.values())))
     return ChangePreview(label="Inputs", rows=rows, lines=(), leads=leads, facts=facts, beside=beside)
 
 

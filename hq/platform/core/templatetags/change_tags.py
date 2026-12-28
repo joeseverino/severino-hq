@@ -63,8 +63,9 @@ def change_table(preview: ChangePreview) -> dict[str, Any]:
     own row alone. A record the change lets do more is marked for attention.
     The rows keep the change's own order."""
 
-    bodies = [Group("", tuple(Row(_cells(row, preview, whole=False)) for row in preview.rows))] if preview.rows else []
-    for group in preview.groups:
+    rows, groups = preview.folded
+    bodies = [Group("", tuple(Row(_cells(row, preview, whole=False)) for row in rows))] if rows else []
+    for group in groups:
         if group.changed:
             folds = f"change-{slugify(preview.label)}-{slugify(group.label)}"
             head = _head(group, preview)

@@ -412,7 +412,7 @@ FACTS_STATES = {
         "{% facts items=none heading=two %}{% endsection %}",
         lambda: {
             **_items(Fact("Example settings", "Applied and checked")),
-            "apart": (Fact("Example changes", "Read only", "An example reason"),),
+            "apart": (Fact("Example changes", "Read-only", "An example reason"),),
             "one": Listed(
                 Linked("example-record-one", "/example/records/one/"),
                 Cell("Example device", muted=True),

@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any
 
 from django.utils import timezone
 
-from hq.domains.control_plane.models import ManagedResource
+from hq.domains.control_plane.models import ApprovalState, ManagedResource
 from hq.domains.control_plane.observations.github import PROVIDER as GITHUB, Deployment
 from hq.domains.control_plane.observations.host import (
     PROVIDER as HOST,
@@ -31,7 +31,7 @@ from hq.domains.control_plane.provider_adapters.github import KIND
 from . import deploy_outcomes
 from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing
 from .conditions import DEGRADED, REPORTED, held_since
-from .deploy_outcomes import NOT_APPROVED, REVIEWED
+from .deploy_outcomes import NOT_APPROVED
 from .findings.steps import Do, Yours
 from .freshness import record_age
 from .github_estate import WAITING_RULE, WAITING_SERIOUS_AFTER, Repository, repository_for
@@ -209,7 +209,7 @@ def _approval(deploy: Deploy) -> Read | None:
             0,
         )
         note = f"To {', '.join(environments)}" if environments else ""
-        standing = Standing(QUEUED, note, since=since, word=REVIEWED, url=str(run.get("url") or ""))
+        standing = Standing(QUEUED, note, since=since, word=ApprovalState.PENDING, url=str(run.get("url") or ""))
         return Read(standing, until=since + timedelta(minutes=wait) if since and wait else None)
     stage = deploy.stage or {}
     url = str(stage.get("run_url") or "")
@@ -218,7 +218,9 @@ def _approval(deploy: Deploy) -> Read | None:
         return Read(Standing(IDLE, word="Not approved" if deploy.turned_down else "Not deployed", url=url))
     # The repository unread, only the controller's stage of the delivery says it waits.
     if stage.get("stage_state") == _WAITING:
-        return Read(Standing(QUEUED, str(stage.get("stage", "")), since=deploy.started, word=REVIEWED, url=url))
+        return Read(
+            Standing(QUEUED, str(stage.get("stage", "")), since=deploy.started, word=ApprovalState.PENDING, url=url)
+        )
     return WAITING if deploy.reviewed else None
 
 

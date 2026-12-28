@@ -25,6 +25,7 @@ from .app_update_open import OPEN as OPEN_PRESS, fix_in, proposed
 from .app_updates import (
     BRINGS,
     AppUpdate,
+    Hold,
     Managed,
     UpdateKind,
     UpdateState,
@@ -74,7 +75,7 @@ if TYPE_CHECKING:
     from .upgrades import Plan
     from .work_runs import WorkRun
 
-# A step waiting on the steps before it, said in the words its declaration gives.
+# A step waiting on the steps before it.
 WAITING = Read(Standing(IDLE))
 
 
@@ -185,8 +186,8 @@ def _proposed(state: UpdateState, proposal: OperationRequest, stands: Standing) 
     repository = repository_for(state.managed.repository) if state.managed else None
     read_at = repository.observed_at if repository is not None else None
     if (ended := proposal.completed_at) and (read_at is None or read_at < ended):
-        return Read(Standing(RUNNING, since=ended, word="Waiting on a reading", url=stands.url, run=stands.run))
-    return Read(Standing(FAILED, "GitHub lists it as open no more", word="Closed", url=stands.url, run=stands.run))
+        return Read(Standing(RUNNING, since=ended, word="Checking…", url=stands.url, run=stands.run))
+    return Read(Standing(FAILED, word="Closed", url=stands.url, run=stands.run))
 
 
 def _checks(state: UpdateState) -> Read:
@@ -243,7 +244,7 @@ def _fixed(state: UpdateState) -> Read | None:
 
 
 # Why a fix's press merges nothing more, once its branch moved.
-MOVED = "Its branch has a commit HQ did not make"
+MOVED = "Its branch has a newer commit"
 
 
 def _held(state: UpdateState) -> Read:
@@ -254,13 +255,13 @@ def _held(state: UpdateState) -> Read:
     request's checks have not passed, which its Checks step says."""
 
     approval, update = state.approval, state.update
-    if approval.adopt:
+    if approval.stands is Hold.PLAYBOOK:
         playbooks = reverse("control_plane:playbooks")
-        return Read(Standing(IDLE, state.unoffered, word="Needs a playbook", url=playbooks), yours=True)
-    if approval.login:
-        return Read(Standing(FAILED, state.unoffered, word="Login refused"), yours=True)
+        return Read(Standing(IDLE, state.unoffered, word=approval.stands, url=playbooks), yours=True)
+    if approval.stands is Hold.LOGIN:
+        return Read(Standing(FAILED, state.unoffered, word=approval.stands), yours=True)
     checking = update is not None and update.checks.state != "success"
-    word = "" if not approval.held or checking else approval.clears
+    word = "" if checking else approval.stands or ""
     url = approval.run.url if approval.held and approval.run else ""
     return Read(Standing(IDLE, approval.said, word=word, url=url), yours=True)
 
@@ -292,7 +293,7 @@ def _apply(state: UpdateState) -> Read | None:
             return _held(state)
         merged = asked.merge if asked.merge is not None and handed(asked.merge).get(SETUPS) else None
         ended = merged.completed_at if merged is not None else None
-        return Read(Standing(QUEUED, since=ended, word="Released after the setup")) if ended else WAITING
+        return Read(Standing(QUEUED, since=ended, word=Hold.SETUP)) if ended else WAITING
     apply = asked.apply
     run = asked.run(apply)
     # Each machine's deployment on GitHub, as GitHub says it stands.
@@ -375,16 +376,16 @@ def _health(state: UpdateState) -> Read | None:
     if (apply := asked.apply) is None:
         # Its merge is applied by a press, offered once a read holds the merge.
         unread = asked.merge if state.update is not None and refusal(asked.merge) is not None else None
-        return Read(Standing(QUEUED, since=unread.completed_at, word="Once HQ reads the merge")) if unread else WAITING
+        return Read(Standing(QUEUED, since=unread.completed_at, word="Checking…")) if unread else WAITING
     if apply.state in UNENDED:
         return WAITING
     items = _scope(state).items
     if not items and _listed_since(apply):
-        return Read(Standing(FAILED, "HQ reads no container of it", word="Not found"))
+        return Read(Standing(FAILED, word="Container not found"))
     read = _read_since(items, apply)
     if not read or len(read) < len(items):
         # Waiting its turn on HQ's next read: work under way, which its row follows, never yet the person's.
-        return Read(Standing(QUEUED, since=apply.completed_at, word="Once HQ reads it after the apply"))
+        return Read(Standing(QUEUED, since=apply.completed_at, word="Checking…"))
     released = [item for item in read if not state.behind(item)]
     if not released:
         return WAITING
@@ -410,7 +411,7 @@ def _health(state: UpdateState) -> Read | None:
 
 
 # How the step stands where no container the update moves declares a health check.
-NO_CHECK = Standing(DONE, "No check declared")
+NO_CHECK = Standing(DONE, "No health check")
 
 
 def _judged(word: HealthCheck | ContainerState) -> str:
@@ -440,7 +441,7 @@ def again(state: UpdateState) -> OperationAsked | None:
         return None
     step = lines.step
     said = str(dotted(step.said, step.detail))
-    message = ended(f"Already asked. {said}" if step.live else said)
+    message = ended(f"Already requested. {said}" if step.live else said)
     return operation_asked(operation, queued=False, standing=step.standing, message=message, run=asked.run(operation))
 
 
@@ -539,7 +540,7 @@ def _weighed(state: UpdateState) -> tuple[Weighed, ...]:
         (BRINGS, {each.app: each.brings_said for each in scope.pulls}),
         ("Upgrade", {app: Answer(plan.change_label, (plan.risk_said,)) for app, plan in plans.items()}),
         ("Data", {app: plan.data_said for app, plan in plans.items()}),
-        ("Checks after", {app: plan.verified_said for app, plan in plans.items()}),
+        ("Health check", {app: plan.verified_said for app, plan in plans.items()}),
     )
     # A pull request that moves no version is said by the files it edits.
     edits = {path for each in scope.pulls if each.settings for path in each.files or ()}

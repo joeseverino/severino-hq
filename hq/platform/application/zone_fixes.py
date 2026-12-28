@@ -111,7 +111,7 @@ def _left_over(zone: ManagedResource) -> Change:
         key=zone.key,
         before={"Challenge records": [f"{record.name} {record.content}" for record in found.left_over]},
         after={"Challenge records": []},
-        label="Would be removed",
+        label="Will be removed",
         declares=tuple(gone(record) for record in found.left_over),
     )
 
