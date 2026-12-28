@@ -18,6 +18,11 @@ certificate:
 sudo install -m 0644 ca.crt /usr/local/share/ca-certificates/example-ca.crt && sudo update-ca-certificates
 ```
 
+<a id="client"></a>In Pocket ID, make a group `admins` with yourself in it, then
+a client for HQ: type Confidential, callback URL
+`https://hq.example.com/oidc/callback/`, and under Access, Allowed groups, `admins`.
+Its client ID is the one the settings below name.
+
 HQ's client proves itself at the identity provider's token endpoint with a key
 of its own (`private_key_jwt`, [Security](Security.md#sign-in-key)), so it has
 no client secret. On a host with a TPM, the TPM holds it: add `signer` to
@@ -59,7 +64,8 @@ docker exec severino-hq python manage.py sign_in_key
 
 It prints the Issuer, HQ's own address (`https://hq.example.com`); the
 Subject, HQ's client ID; the Audience, the provider's issuer URL; and the
-public key. Each assertion names those three and carries a one-use `jti`. In
+public key. The Subject and the Audience print blank until the settings below
+name them. Each assertion names those three and carries a one-use `jti`. In
 Pocket ID: enable Federated client credentials (Administration,
 Configuration, Features), which shows the section of a client's Credentials
 tab that holds them; there, under Advanced, add a credential with that Issuer,
@@ -77,8 +83,17 @@ it. Then add the settings to a copy of `host.json` and
 }
 ```
 
+This closes the password form, so it is refused, and nothing changes, where HQ
+cannot reach Pocket ID or does not trust its certificate. It says which.
+
 **Check:** you sign in through the identity provider. A key it refuses lands
-on the sign-in page saying so.
+on the sign-in page saying so. `sudo hq-host check` says whether HQ still
+reaches Pocket ID. To sign in with a password while it does not, add
+`"SEVERINO_PASSWORD_LOGIN_ENABLED": "1"` to those settings and install them again.
+
+The account you installed HQ with holds no email address, so your first sign-in
+makes a new one beside it. An account made by `createsuperuser` with your address
+is the one you sign in to, where Pocket ID has verified that address.
 
 ## Your GitHub account
 

@@ -1582,8 +1582,8 @@ nothing leaked.
       encrypted, and off-host replication is monitored.
 - [ ] Restore drill done once, and documented locally.
 - [ ] Superuser created via `manage.py createsuperuser`; no shared accounts.
-- [ ] If SSO is enabled, Pocket ID has an `admins` group and the HQ OIDC
-      client callback is `https://hq.example.com/oidc/callback/`.
+- [ ] If SSO is enabled, Pocket ID has the group and the client
+      [Single Sign-On](Single-Sign-On.md#client) makes.
 - [ ] If SSO is enabled, the HQ OIDC client's back-channel logout URL is
       `https://hq.example.com/oidc/backchannel-logout/`, and its Allowed User
       Groups are the groups `SEVERINO_OIDC_ROLE_GROUPS` names, so a person who

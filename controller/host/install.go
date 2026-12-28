@@ -45,6 +45,15 @@ func (d *Deployer) install(ctx context.Context, config []byte) error {
 	if absent != nil && !errors.Is(absent, fs.ErrNotExist) {
 		return absent
 	}
+	written := found
+	if config != nil {
+		written = config
+	}
+	if next, err := ReadConfig(written); err == nil {
+		if err := d.signsIn(ctx, next); err != nil {
+			return err
+		}
+	}
 	if config != nil {
 		if err := d.configured(config); err != nil {
 			return err
