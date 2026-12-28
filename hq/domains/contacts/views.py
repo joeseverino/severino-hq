@@ -23,6 +23,7 @@ from hq.platform.application.action_links import Press
 from hq.platform.application.asks import WAITING
 from hq.platform.application.capabilities import command_spec
 from hq.platform.application.command_forms import command_form_class
+from hq.platform.application.countries import country_name
 from hq.platform.application.entity_links import page_url
 from hq.platform.application.freshness import never_read
 from hq.platform.application.labels import SAVE_CHANGES, Listed, dotted
@@ -124,7 +125,7 @@ def _status(submission: Mapping[str, Any]) -> Cell:
     )
 
 
-COUNTRY = Field("Country", lambda each: Quoted(each.get("country") or ""), drop=2, quiet=True)
+COUNTRY = Field("Country", lambda each: Quoted(country_name(each.get("country") or "")), drop=2, quiet=True)
 _MESSAGE_COLUMNS = (
     Field("From", value=_sender),
     Field(

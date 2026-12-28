@@ -576,12 +576,13 @@ def site_totals(*, days: int = DEFAULT_WINDOW_DAYS) -> dict[str, Any]:
 # Windows an operator can ask for, with what to call each. A fixed set rather
 # than a free number because the question is always "now, or this quarter",
 # an arbitrary day count is a filter nobody tunes and every surface has to
-# validate. A day is spelled "24 hours" because that is what it answers.
+# validate. Each ends with the last whole day (``_window``), so one day is
+# that day, never the last 24 hours.
 #
 # 90 is the widest offered: the account refuses a single query wider than
 # 13w2d, so a 184-day window is a request Cloudflare rejects rather than a
 # reading anyone can get.
-WINDOWS = ((1, "Last 24 hours"), (7, "7 days"), (28, "28 days"), (90, "90 days"))
+WINDOWS = ((1, "Last full day"), (7, "7 days"), (28, "28 days"), (90, "90 days"))
 
 WINDOW_DAYS = tuple(days for days, _ in WINDOWS)
 

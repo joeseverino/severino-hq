@@ -10,7 +10,10 @@ from typing import Any, override
 
 from django.views.generic import TemplateView
 
+from hq.domains.analytics.models import RumDaily
 from hq.domains.analytics.services import DEFAULT_WINDOW_DAYS, WINDOWS, overview
+from hq.platform.application.countries import country_name
+from hq.platform.application.labels import plural
 from hq.platform.application.moments import Span, when_range
 from hq.platform.application.page_body import Band, Choice, Empty, Section, Switch
 from hq.platform.application.pages import PageMixin
@@ -74,9 +77,17 @@ class AnalyticsOverviewView(PageMixin, TemplateView):
             *(
                 Section(
                     each["label"],
-                    shares(each["label"], ((row["value"], row["pageviews"]) for row in each["rows"]))
+                    shares(
+                        each["label"],
+                        ((_name(each["dimension"], row["value"]), row["pageviews"]) for row in each["rows"]),
+                    )
                     if each["rows"]
-                    else Empty("No visits in this window."),
+                    # A visit may name none of it, as a direct one names no referrer.
+                    else Empty(
+                        f"No {plural(each['label'].lower())}."
+                        if found["totals"]["pageviews"]
+                        else "No visits in this window."
+                    ),
                     counted=False,
                 )
                 for each in found["breakdowns"]
@@ -88,6 +99,12 @@ class AnalyticsOverviewView(PageMixin, TemplateView):
                 else Empty("Not enough visits to measure."),
             ),
         )
+
+
+def _name(dimension: str, value: str) -> str:
+    """A breakdown's value as its reader knows it: a country by its name."""
+
+    return country_name(value) if dimension == RumDaily.Dimension.COUNTRY else value
 
 
 def _speed(name: str, metric: dict[str, Any]) -> Fact:
