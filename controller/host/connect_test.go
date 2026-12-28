@@ -182,7 +182,7 @@ func TestAnOperatorConnectsAProviderWithOneCommand(t *testing.T) {
 	// is lent nothing of HQ's.
 	for i, arg := range k.box().args {
 		if i > 0 && k.box().args[i-1] == "--mount" && !strings.Contains(arg, controllerConnections) && !strings.Contains(arg, controllerSSH) &&
-			!strings.Contains(arg, controllerCA) && !strings.Contains(arg, "/usr/bin/op") {
+			!strings.Contains(arg, lentRoots) && !strings.Contains(arg, "/usr/bin/op") {
 			t.Errorf("the container a credential is tried in is lent %s", arg)
 		}
 	}
@@ -282,10 +282,10 @@ func TestTheControllerTriesAConnectionOnWhatItIsLent(t *testing.T) {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	k := newKeeping(t)
-	root := filepath.Join(k.controller.CertStore, "example.crt")
-	if err := os.Remove(root); err != nil {
+	if err := os.Remove(k.controller.Roots); err != nil {
 		t.Fatal(err)
 	}
+	given := true
 	k.f.Over(func(c hosttest.Call) (bool, error) {
 		if !c.Is("docker run ") {
 			return false, nil
@@ -293,7 +293,9 @@ func TestTheControllerTriesAConnectionOnWhatItIsLent(t *testing.T) {
 		k.f.keep(c.Args[1:])
 		box, inside := k.box(), t.TempDir()
 		for path, body := range box.files {
-			put(t, filepath.Join(inside, path), body)
+			if given {
+				put(t, filepath.Join(inside, path), body)
+			}
 		}
 		run := exec.CommandContext(c.Ctx, program, box.args[slices.Index(box.args, running)+1:]...)
 		for name, value := range box.told() {
@@ -321,8 +323,8 @@ func TestTheControllerTriesAConnectionOnWhatItIsLent(t *testing.T) {
 	if said := connect("cloudflare_events", "connection_ref=second", "url=https://events.example.com"); said != "Cloudflare inbound events did not take it: The url is not the Worker's socket, wss://NAME/socket. Nothing was changed" {
 		t.Errorf("an address the listener does not dial: %s", said)
 	}
-	put(t, root, "no certificate")
-	if said := connect("portainer", "url=https://127.0.0.1:9"); said != "Portainer could not be asked: HQ's CA bundle could not be loaded. Nothing was changed" {
+	given = false
+	if said := connect("portainer", "url=https://127.0.0.1:9"); !strings.HasPrefix(said, "Portainer could not be asked: invalid connections document") || !strings.HasSuffix(said, "Nothing was changed") {
 		t.Errorf("a controller that cannot ask: %s", said)
 	}
 }

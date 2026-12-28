@@ -28,6 +28,7 @@ from .names import (
     PORTAINER,
     SOCKET_PROXY,
     SOURCES,
+    UNCHECKABLE,
     container_id,
     digest,
     hexed,
@@ -66,7 +67,7 @@ SHELL_FREE = SOCKET_PROXY
 HOST_NETWORK = "adguard"
 HOST_NETWORK_PORT = next(port for name, port, _image in CONTAINERS if name == HOST_NETWORK)
 DNS_PORT = 53
-# The front door's ports, which the proxy publishes and AdGuard's image
+# The reverse proxy's ports, which the proxy publishes and AdGuard's image
 # exposes too, though only one process can hold each.
 FRONT_DOOR, FRONT_DOOR_PORTS = "caddy", (80, 443)
 
@@ -213,7 +214,7 @@ def _runtime(name, port):
         **KEPT | ({"network_mode": "host", "user": "", "cap_add": ["NET_BIND_SERVICE", "CHOWN"]} if on_host else {}),
         privileged=False,
         mounts=mounts,
-        # The front door is published on every address, as "80:80" publishes it.
+        # The reverse proxy is published on every address, as "80:80" publishes it.
         port_bindings=[
             {
                 "container_port": f"{each}/tcp",
@@ -405,7 +406,7 @@ def shell_free():
     """``SHELL_FREE``'s image built on a distroless base, as its provenance
     says, and run with no health check, which Docker could not run in it; as
     are the image its host builds, which no package list tells of, and the
-    front door's, whose list names a shell."""
+    reverse proxy's, whose list names a shell."""
 
     _name, _port, image = next(each for each in CONTAINERS if each[0] == SHELL_FREE)
     pinned = f"{image_ref(image).name}@{running_digest(image)}"
@@ -463,9 +464,16 @@ def _registries(newer=NEWER, advisories=None, between=None, packages=frozendict(
                 "read_at": stamp(timedelta(hours=3)),
             }
         )
+        repository = source.removeprefix("https://github.com/")
+        if name == UNCHECKABLE:
+            refused = f"GitHub has no public repository {repository}."
+            upstreams.append({"repository": repository, "unread": refused, "read_at": stamp(timedelta(hours=3))})
+            pin, age = releases[ref.tag]
+            attested.append({**_attested(f"{ref.name}@{pin}", ref.name, source, age), "packages": [], "sbom": ""})
+            continue
         upstreams.append(
             {
-                "repository": source.removeprefix("https://github.com/"),
+                "repository": repository,
                 "url": source,
                 "releases": [
                     {"tag": tag, "url": f"{source}/releases/tag/{tag}", "published_at": stamp(age)}

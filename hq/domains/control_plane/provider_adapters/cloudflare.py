@@ -474,6 +474,7 @@ DNS_RECORD = ProviderSpec(
     # How a reconcile finds the record again after its name or value changes.
     provider_id="record_id",
     fronts="proxied",
+    edge="Cloudflare",
     slot=lambda spec: str(spec.get("record_type", "")).upper(),
     record=readings.DnsRecordRecord,
     choices="hq.platform.application.provider_choices:dns_record",
@@ -588,6 +589,7 @@ CONTACT_INBOX = ProviderSpec(
     actions={"reconcile": applies(automatic=True)},
     reports={"reconcile": ContactInboxStatus},
     label="Messages",
+    label_plural="Messages",
     home=lambda _resource: reverse_if_there("contacts:list"),
     connection_providers=("cloudflare_api",),
     hostnames=None,
@@ -668,6 +670,7 @@ WORKERS_DEV = ProviderSpec(
     actions={"reconcile": applies(automatic=True)},
     reports={"reconcile": CloudflareWorkersDevStatus},
     label="Worker off workers.dev",
+    label_plural="Workers off workers.dev",
     connection_providers=("cloudflare_api",),
     public_effect=True,
     # A second public address of the Worker, so each change waits for a person.

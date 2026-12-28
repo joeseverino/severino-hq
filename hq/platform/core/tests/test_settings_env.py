@@ -88,10 +88,12 @@ DECIDED_HERE = (
     "SEVERINO_CLIENT_KEY",
     "SEVERINO_DATABASE_PATH",
     "SEVERINO_FINDINGS_AUTO_REMEDY",
+    "SEVERINO_MCP_ALLOWED_NETWORKS",
     "SEVERINO_OIDC_ISSUER",
     "SEVERINO_SANDBOX",
     # This run's own directory: a process inside it is part of the run.
     "SEVERINO_TEST_RUN",
+    "SEVERINO_TRUSTED_NETWORKS",
 )
 # What every process is started with; the probe opens no database.
 REQUIRED = {
@@ -186,6 +188,18 @@ class StartedSettingsTests(SimpleTestCase):
                     "from hq.config import settings", drop=DECIDED_HERE, **REQUIRED, SEVERINO_ADDRESS=refused
                 )
                 self.assertIn("SEVERINO_ADDRESS is a scheme and a name", result.stderr)
+
+    def test_mcp_answers_the_networks_let_in_unless_it_is_given_its_own(self):
+        let_in = {"SEVERINO_TRUSTED_NETWORKS": "192.0.2.0/24"}
+        its_own = {"SEVERINO_MCP_ALLOWED_NETWORKS": "198.51.100.0/24"}
+        for named, answered_on in (
+            ({}, ["100.64.0.0/10", "fd7a:115c:a1e0::/48"]),
+            (let_in, ["192.0.2.0/24"]),
+            (let_in | its_own, ["198.51.100.0/24"]),
+        ):
+            with self.subTest(named=named):
+                read = settings_of("SEVERINO_MCP_ALLOWED_NETWORKS", **REQUIRED, **named)
+                self.assertEqual(read["SEVERINO_MCP_ALLOWED_NETWORKS"], answered_on)
 
     def test_no_server_starts_without_its_signing_key_or_database(self):
         for debug in ("0", "1"):

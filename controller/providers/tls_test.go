@@ -124,7 +124,7 @@ func TestACertificatesFactsAreRecordedOnce(t *testing.T) {
 	})
 	reconcile := func() runtime.PublishedFact {
 		t.Helper()
-		result, err := e.controller().runAction(runtime.WithVerification(t.Context(), &runtime.Verification{TimeoutSeconds: 30, IntervalSeconds: 5}), runtime.ResourceKindTLSCertificate, "reconcile", Object{
+		result, err := e.controller().runAction(runtime.WithPending(t.Context(), runtime.Pending{Verification: &runtime.Verification{TimeoutSeconds: 30, IntervalSeconds: 5}}), runtime.ResourceKindTLSCertificate, "reconcile", Object{
 			"certificate_name": "a", "domains": []any{"app.example.com", "b.example.com"}, "consumers": []any{Object{"kind": "caddy", "name": "edge", "connection_ref": "edge", "verify_domains": []any{"app.example.com"}}},
 			"publish_to": []any{Object{"name": "vault", "connection_ref": "vault", "item": "cert", "vault": "Example"}},
 		}, nil)
@@ -193,15 +193,16 @@ func TestTLSObserverVerifiesTheServedCertificate(t *testing.T) {
 	server := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 	defer server.Close()
 	address := server.Listener.Addr().String()
-	ca := filepath.Join(t.TempDir(), "ca.pem")
-	_ = os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw}), 0o600)
+	none, own := x509.NewCertPool(), x509.NewCertPool()
+	own.AddCert(server.Certificate())
 	for _, test := range []struct {
-		ca, name string
-		trusted  bool
-	}{{"", "example.com", false}, {ca, "other.example", false}, {ca, "example.com", true}} {
-		der, err := NetTLSDialer{Roots: must(runtime.Roots(test.ca))}.peerAt(t.Context(), test.name, address)
+		roots   *x509.CertPool
+		name    string
+		trusted bool
+	}{{none, "example.com", false}, {own, "other.example", false}, {own, "example.com", true}} {
+		der, err := NetTLSDialer{Roots: test.roots}.peerAt(t.Context(), test.name, address)
 		if test.trusted != (err == nil && len(der) > 0) || err != nil && err.Error() != "certificate not trusted for this name" {
-			t.Errorf("%s by %q: %v", test.name, test.ca, err)
+			t.Errorf("%s, trusted %v: %v", test.name, test.trusted, err)
 		}
 	}
 }

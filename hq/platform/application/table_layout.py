@@ -31,9 +31,10 @@ _CUT_KINDS = frozenset({"name", "prose", "identifier"})
 _HELD_KINDS = frozenset({"status", "numeric", "control"})
 # What a cell holds that its row shows only on its open line: at any width
 # (`row-more`, a list's rest), or once a narrow box lets it go (`narrow-more`).
-HELD = frozenset({"row-more", "line-rest", "narrow-more"})
-# What a row means, said on its line after its title.
+# What a row means, said on its line after its title. One longer than a line
+# of words (``LONG``) is held to two (cuts.css), whole once its row opens.
 GIST = "row-gist"
+HELD = frozenset({"row-more", "line-rest", "narrow-more", GIST})
 # How many widths of its region a table's columns leave at, one rule each in
 # tables.css, the narrowest wider than a narrow box (36rem), so a narrow box
 # holds only the columns a row keeps.
@@ -44,9 +45,6 @@ STATES_LEAVE = RANKS + 1
 # What a row's presses ask of a narrow box (`data-controls`, tables.css), least
 # first: glyphs alone (an order's arrows, a star), any that says words, three or more.
 CONTROLS = ("icons", "labeled", "crowded")
-# How many columns at most a table's share is counted over (`data-columns`),
-# one rule each in tables.css.
-COUNTED = 10
 # The width of its region, in rem, below which a table is in a narrow box
 # (tables.css).
 NARROW = 36
@@ -175,16 +173,9 @@ def lay_out(rows: list[RowFacts], *, sorts: bool = True, unheaded: Sequence[str]
     named = -1 if not heads and kinds.get(0) == "status" else _kept_naming_column(heads)
     empty = _empty_columns(heads, named, records)
     width = _width(heads, records)
-    # How many columns stand while every one does, each column's share
-    # (tables.css): its last row of headings, or with none its widest
-    # row, less the columns with nothing in any row.
-    counted = heads[-1] if heads else max((row.cells for row in records), key=len, default=[])
-    drawn = sum(index not in empty for index in range(len(counted)))
-    if (columns := min(COUNTED, drawn)) > 1:
-        table.marks.append(f' data-columns="{columns}"')
-    # Of those, the ones a narrow box does not draw (`wide-only`), and the
-    # columns of a row's choices, which it stands each on a line of its own
-    # beneath the row's name (tables.css): its share is counted over neither.
+    # The columns a narrow box does not draw (`wide-only`), and those of a
+    # row's choices, which it stands each on a line of its own beneath the
+    # row's name (tables.css).
     wide = {at for at, cell in enumerate(heads[-1] if heads else []) if "wide-only" in cell.classes}
     fielded = _fielded(heads[-1] if heads else [], kinds, named, records)
     if fielded and (asks := FIELD_ROOM * (len(set(fielded) - empty) + 2)) > NARROW:
@@ -258,10 +249,6 @@ def lay_out(rows: list[RowFacts], *, sorts: bool = True, unheaded: Sequence[str]
     )
     if fielded or lined:
         table.marks.append(" data-apart")
-    # What stands of every column, taken off the count above, which stops at `COUNTED`.
-    stand = max(1, drawn - len((wide | set(fielded) | set(lined)) - empty))
-    if (narrow := columns - stand) > 0:
-        table.marks.append(f' data-wide-columns="{narrow}"')
     # A table whose rows can hold anything back (a column that leaves, a
     # value a narrow box clamps, a part only the open line shows, a fold)
     # keeps the gutter in the column that names each row, so every such
@@ -399,9 +386,11 @@ def _detail(row: RowFacts, width: int, levels: dict[int, int]) -> tuple[bool, bo
                 )
             held = True
         always = always or bool(moved) or shown
-        opens = opens or shown or bool(moved) or at in levels or "narrow-more" in cell.holds
+        opens = opens or shown or bool(moved) or at in levels or bool(cell.holds & {"narrow-more", GIST})
     if always:
         row.marks.append(" data-below")
+    if any(GIST in cell.holds for cell in row.cells):
+        row.marks.append(" data-clamped")
     if blocks or entries:
         row.detail = (width, blocks, entries)
     if any(_moved(cell, "editor") for cell in row.cells):

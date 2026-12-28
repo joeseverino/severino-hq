@@ -3,6 +3,7 @@ from typing import Any
 
 from hq.domains.control_plane.models import OperationHost, OperationRequest, WorkflowInstance
 from hq.domains.control_plane.observations.caddy import SERVER_KIND
+from hq.domains.control_plane.observations.forgejo import REPOSITORY_KIND as FORGEJO_KIND
 from hq.domains.control_plane.observations.github import REPOSITORY_KIND
 from hq.domains.projects.models import Project
 from hq.platform.core.example_estate.names import EDGE
@@ -17,10 +18,15 @@ _HELD, _BEFORE = {"caddyfile": "a" * 40, "sites": "a" * 40}, {"caddyfile": "b" *
 _UNREAD = {"file": "sites.caddy", "line": 3, "said": "line 3 of sites.caddy is not a site, a comment or empty"}
 _REFUSED = {"file": "Caddyfile", "line": 12, "said": "caddy adapt failed at line 12 of Caddyfile"}
 _OLDER = "install the receiver of release hq-edge-v8 or later"
+_OLDER_ELSEWHERE = "install the receiver of release hq-edge-v9 or later"
 
 
 def site_server(
-    *, holds: dict[str, str] | None = _HELD, says: dict[str, Any] = frozendict(), **folder: Any
+    *,
+    kind: str = REPOSITORY_KIND,
+    holds: dict[str, str] | None = _HELD,
+    says: dict[str, Any] = frozendict(),
+    **folder: Any,
 ) -> dict[str, str]:
     """A server whose Caddy takes its sites from a repository a project has HQ
     update, its ``folder`` as given and what its receiver ``holds`` and ``says``."""
@@ -30,8 +36,9 @@ def site_server(
     Project.objects.create(name="Example", slug="example", repository_url=url, dependency_updates=True)
     managing_everything()
     connection("ssh", EDGE, manages=True, endpoint=EDGE)
-    held = {"server": EDGE, "files": _HELD, "snippets": ["app", "signed_in"], "sites": [], "fault": None, **folder}
-    store(REPOSITORY_KIND, {"connection_ref": "github", "repository": repository, "url": url, "caddy_folders": [held]})
+    held = {"server": EDGE, "files": _HELD, "snippets": ["app", "sso"], "sites": [], "fault": None, **folder}
+    record = {"connection_ref": "github", "repository": repository, "url": url, "default_branch": "main"}
+    store(kind, {**record, "caddy_folders": [held]})
     store(SERVER_KIND, {"connection_ref": EDGE, "running": True, "installed": holds, "outdated": "", **says})
     return {"server": EDGE}
 
@@ -107,10 +114,18 @@ EXAMPLES = (
                 claim="Line 3 of sites.caddy is not a site, a comment or empty.",
             ),
             _stood(says={"outdated": _OLDER}, holds=None, title="Receiver out of date", claim=f"I{_OLDER[1:]}."),
+            _stood(
+                kind=FORGEJO_KIND,
+                says={"outdated_elsewhere": _OLDER_ELSEWHERE},
+                title="Receiver out of date",
+                claim=f"I{_OLDER_ELSEWHERE[1:]}.",
+            ),
         ),
         quiet=(
             # Whoever put them there: HQ need not have loaded it.
             _stood(),
+            # New enough for the files GitHub keeps.
+            _stood(says={"outdated_elsewhere": _OLDER_ELSEWHERE}),
             # Its folder moved since it was last asked, so HQ is to have it load that.
             _stood(_LOADED, holds=_BEFORE),
             # It never loaded, so HQ is to have it load that too.

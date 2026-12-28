@@ -2618,6 +2618,7 @@ type CheckRun struct {
 		ID int `json:"id"`
 	} `json:"check_suite"`
 	Conclusion CheckRunConclusion `json:"conclusion"`
+	HTMLURL    string             `json:"html_url"`
 
 	// ID The id of the check.
 	ID int `json:"id"`
@@ -2908,6 +2909,7 @@ type FullRepository struct {
 	Archived      bool   `json:"archived"`
 	DefaultBranch string `json:"default_branch"`
 	HTMLURL       string `json:"html_url"`
+	ID            int    `json:"id"`
 	Private       bool   `json:"private"`
 	PushedAt      string `json:"pushed_at"`
 

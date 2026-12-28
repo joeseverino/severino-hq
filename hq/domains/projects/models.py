@@ -49,6 +49,9 @@ class Project(TimestampedModel):
     description = models.TextField(blank=True)
     technologies_used = models.CharField(max_length=300, blank=True)
     repository_url = models.URLField("repository URL", blank=True)
+    # GitHub's own number for that repository, by which a rename is followed
+    # (`services.sync_repositories`); None until HQ reads it at that address.
+    github_id = models.BigIntegerField(null=True, editable=False)
     # Whether HQ's dependency update run covers the repository. Set only by the
     # `project.dependency_updates.set` capability, which holds its precondition.
     dependency_updates = models.BooleanField(default=False)
@@ -74,6 +77,9 @@ class Project(TimestampedModel):
     def save(self, *args, **kwargs):
         if not self.slug:
             self.slug = free_slug(Project.objects, "slug", self.name, "project")
+        # An address someone changed may name another repository.
+        if self.github_id and not Project.objects.filter(pk=self.pk, repository_url=self.repository_url).exists():
+            self.github_id = None
         super().save(*args, **kwargs)
 
     def get_absolute_url(self) -> str:

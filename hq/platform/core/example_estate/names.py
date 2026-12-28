@@ -53,6 +53,7 @@ SSH = MACHINE
 CONTROLLER = MACHINE
 GITHUB = "github"
 BACKUPS = "r2"
+FORGEJO = "forgejo"
 
 
 def hexed(*parts, length=64):
@@ -183,23 +184,29 @@ EDGE_PROXY = "edge-caddy"
 EDGE_NAME = f"uptime.{ZONE}"
 # The one name of the home's own, and the port of the app behind it.
 HOME_NAME, HOME_PORT = "homelab", 9443
-# The folder of each machine whose Caddy takes its sites from the apps'
-# repository. HQ's own site has a snippet made for it, and a name of the home's own its own certificate.
+# The repository on a git host of its own that keeps the edge machine's sites.
+SERVERS, SERVERS_URL = "example/servers", f"https://git.{ZONE}/example/servers"
+# The folder of each machine whose Caddy takes its sites from git: the edge
+# machine's in that repository, the other's in the apps'. HQ's own site has a snippet made for it, and a name of the home's own its own certificate.
 CADDY_FOLDERS: tuple[dict[str, Any], ...] = tuple(
     {
         "server": server,
         "files": {name: hexed(name, server, length=40) for name in ("caddyfile", "sites")},
-        "snippets": ["app", "signed_in", *own],
+        "snippets": ["app", "sso", *own],
+        "certificates": {
+            each: "/etc/caddy/certs/{args[0]}.pem" if each == "private_ca" else "/etc/caddy/certs/fullchain.pem"
+            for each in ("app", "sso", *own)
+        },
         "sites": [{"name": name, "snippet": by, "upstream": str(port), "note": ""} for by, name, port in served],
         "fault": None,
     }
     for server, own, served in (
         (
             MACHINE,
-            ("home", "hq"),
+            ("private_ca", "hq"),
             [
                 *(("hq" if name == HQ else "app", name, port) for name, _container, port, _image in SERVICES),
-                ("home", HOME_NAME, HOME_PORT),
+                ("private_ca", HOME_NAME, HOME_PORT),
             ],
         ),
         (EDGE, (), [("app", EDGE_NAME, EDGE_PORT)]),
@@ -301,7 +308,7 @@ SOURCES = {
     SOCKET_PROXY: "https://github.com/Tecnativa/docker-socket-proxy",
     "portainer-agent": "https://github.com/portainer/agent",
     "pocket-id": "https://github.com/pocket-id/pocket-id",
-    EDGE_CONTAINER: "https://github.com/louislam/uptime-kuma",
+    EDGE_CONTAINER: "https://github.com/example/uptime",
     EDGE_PROXY: "https://github.com/caddyserver/caddy",
 }
 
@@ -310,6 +317,9 @@ SOURCES = {
 NEWER = {"jellyfin": "10.10.1"}
 # The same in the sets with an update open (``work.update_opened``): home-automation's too.
 OPENED = {**NEWER, "home-automation": "2024.12.1"}
+# The container whose publisher keeps its source private and attaches no
+# package list to its image, so nothing can be checked against it.
+UNCHECKABLE = EDGE_CONTAINER
 # A release out of an app whose repository's Renovate rules cap it below, as
 # an agent is held to its server's version: Renovate offers it nothing, so it
 # is no update.

@@ -9,6 +9,7 @@ from django.utils import timezone
 from hq.domains.control_plane.credential_reads import credential_permissions
 from hq.domains.control_plane.models import ManagedResource
 from hq.domains.control_plane.observations.cloudflare import WORKER_KIND
+from hq.domains.control_plane.observations.forgejo import REPOSITORY_KIND as SERVERS_KIND
 from hq.domains.control_plane.observations.github import (
     ALLOWANCE_KIND,
     CODE_SCANNING,
@@ -18,6 +19,7 @@ from hq.domains.control_plane.observations.github import (
     REPOSITORY_KIND,
     WORKFLOW_RUN_KIND,
 )
+from hq.domains.control_plane.observations.github_pulls import FAILURES_KEPT
 from hq.domains.control_plane.observations.host import (
     CONTROLLER_UNIT,
     DRIFT_UNIT,
@@ -84,13 +86,17 @@ from .names import (
     BUILT,
     CADDY_FOLDERS,
     CONTAINERS,
+    EDGE,
     FIREWALL,
+    FORGEJO,
     GITHUB,
     GITHUB_LOGIN,
     MACHINE,
     NEWER,
     OPENED,
     OWNER_NAME,
+    SERVERS,
+    SERVERS_URL,
     SOURCES,
     UPDATER,
     back,
@@ -107,6 +113,8 @@ from .testing import as_production
 
 # The repositories HQ's GitHub App reads, each kept the way the repo checks ask.
 REPOSITORIES = ("hq", "homelab", "photo-library", "media-server", "git-server", "backups", "dotfiles")
+# The one archived on GitHub after its project was made (``history.archived``).
+ARCHIVED = "dotfiles"
 # The repository the owner is working in.
 UPDATED = "photo-library"
 # The repository each app's Compose files live in, under ``compose/<app>/``,
@@ -246,6 +254,7 @@ def repositories():
             "check_runs": check_runs(Lint="success", Test="success", Build="success", Compose="success"),
             "alerts": {"dependabot": {}},
             "private": True,
+            "archived": name == ARCHIVED,
             # Each repository's deploy key last used when its machine last pulled it.
             "access": {
                 **access,
@@ -312,7 +321,7 @@ def repositories():
             record["compose"] = [f"compose/{app}/compose.yaml" for app in sorted(HELD_APPS)]
             record["compose_images"] = [_service(BUILT, build=True), DNS_SERVER]
             record["updater"] = UPDATER
-            record["caddy_folders"] = [*CADDY_FOLDERS]
+            record["caddy_folders"] = [each for each in CADDY_FOLDERS if each["server"] != EDGE]
             record["firewalls"] = [FIREWALL]
             # Two commits since its machine last applied it, one to an app whose pin it leaves alone.
             relayed = hexed("relayed", name, length=40)
@@ -324,6 +333,18 @@ def repositories():
         return record
 
     _store_repositories([repository(name) for name in REPOSITORIES])
+    store(
+        SERVERS_KIND,
+        {
+            "connection_ref": FORGEJO,
+            "repository": SERVERS,
+            "url": SERVERS_URL,
+            "default_branch": "main",
+            "head": {"sha": hexed("head", SERVERS, length=40)},
+            "caddy_folders": [each for each in CADDY_FOLDERS if each["server"] == EDGE],
+            "read_at": iso(timedelta(minutes=4)),
+        },
+    )
     # The App's hourly allowance as this sweep began, and what the sweep spent.
     store(
         ALLOWANCE_KIND,
@@ -914,6 +935,10 @@ def units(*more: dict):
     # start is this pass's, its end and result the pass's before.
     controller = next(unit for unit in found if unit["unit"] == CONTROLLER_UNIT)
     controller.update(active="activating", sub="start", started_at=stamp(timedelta(seconds=12)))
+    # Its timer has not come round since the machine last started, which
+    # systemd says as no instant, a condition of "no" and a result of success.
+    unrun = next(unit for unit in found if unit["unit"] == "severino-hq-workerd-tls.service")
+    unrun.update(main_code=0, started_at="", ended_at="", condition="no", condition_at="")
     found.extend({"title": titles.get(unit["unit"], ""), **unit} for unit in more)
     store(UNIT_KIND, *found)
     _take_on_units()
@@ -1083,6 +1108,29 @@ def _composed(record, state: str) -> dict:
         "check_runs": check_runs(Lint="success", Test="success", Build="success", Composition="failure"),
         "failures": {"Composition": failure},
     }
+
+
+def checks_failing() -> None:
+    """Two repositories failing on main: one in five jobs, each saying why
+    in a line of its own, as many as a reading keeps, and one in a single job whose cause is a long line."""
+
+    said = "the example service answered 503 on /example/health/ and /example/ready/ in 12 of 12 tries"
+    failures = {
+        job: {"step": step, "error": error, "log": [error]}
+        for job, step, error in (
+            ("Browser", "Walk every page", f"TimeoutError: {said}"),
+            ("Build", "Build the image", "error: failed to solve: process did not complete successfully"),
+            ("Composition", "Run the composed suite", f"AssertionError: {said}, so no page of it was checked"),
+            ("Lint", "Type-check", "error: Incompatible return value type in example/views.py"),
+            ("Scan", "Scan the image", "FATAL: the vulnerability database could not be downloaded"),
+        )
+    }
+    for repository, jobs in (("example/media-server", tuple(failures)), ("example/backups", ("Composition",))):
+        change = {
+            "check_runs": check_runs(**dict.fromkeys(jobs, "failure")),
+            "failures": {job: failures[job] for job in jobs[:FAILURES_KEPT]},
+        }
+        amend(REPOSITORY_KIND, change=change, repository=repository)
 
 
 def rehearsal_refused() -> None:

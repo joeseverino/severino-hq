@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"os"
 	"reflect"
@@ -103,8 +104,8 @@ func (c actionCase) holds(t *testing.T, key actionKey) {
 	// The bubble's clock passes whatever an action waits for.
 	run := func(controller *Controller, seen Object) (result Result, err error) {
 		synctest.Test(t, func(t *testing.T) {
-			ctx := runtime.WithVerification(t.Context(), &runtime.Verification{TimeoutSeconds: 30, IntervalSeconds: 5})
-			result, err = controller.runAction(runtime.WithInput(ctx, c.Input), key.kind, key.action, c.Spec, seen)
+			ctx := runtime.WithPending(t.Context(), runtime.Pending{Operation: &runtime.Operation{ID: "asked"}, Input: c.Input, Verification: &runtime.Verification{TimeoutSeconds: 30, IntervalSeconds: 5}})
+			result, err = controller.runAction(ctx, key.kind, key.action, c.Spec, seen)
 		})
 		return result, err
 	}
@@ -133,6 +134,9 @@ func (c actionCase) holds(t *testing.T, key actionKey) {
 	applied, err := run(controller, c.Seen)
 	if (err == nil) != (c.Error == "") || err != nil && !strings.Contains(err.Error(), c.Error) {
 		t.Fatalf("applied: %v, want %q", err, c.Error)
+	}
+	if strings.Contains(fmt.Sprint(err), neverSaid) {
+		t.Errorf("it says a secret: %v", err)
 	}
 	wrote := e.wrote(0)
 	for i := range max(len(wrote), len(c.Sends)) {

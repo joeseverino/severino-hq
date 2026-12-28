@@ -8,7 +8,7 @@ from ..card_items import Answer
 from ..display_words import display
 from ..tone import Phrase, Tone
 from ..ui import counted, measured
-from .running import Container, containers
+from .running import BUILT_HERE, Container, containers
 from .state import ContainerCount
 from .words import NO_FIX, UPDATE_HELD, UPDATE_UNKNOWN
 lazy from ..app_updates import has_update, update_said
@@ -37,8 +37,13 @@ class Tally:
     update_unknown: int
     pinned: int
     pulled: int
-    # Checked against its source's advisories or its packages against OSV.
+    # All but an image built on its host with no update waiting, which no registry says a newer version of.
+    compared: int
+    # Checked against its source's advisories or its packages against OSV
+    # (``ImageStandingWords.checkable``, as its row says it), and those
+    # holding a vulnerability nobody rates yet.
     checkable: int
+    unrated: int
 
     @property
     def unchecked(self) -> int:
@@ -55,7 +60,7 @@ class Tally:
             return Phrase(self.unfixed_said, Tone.NEUTRAL)
         if not self.checkable:
             return Phrase("Not checked")
-        return Phrase("None serious", "" if self.unchecked else Tone.GOOD)
+        return Phrase("None serious", "" if self.unchecked or self.unrated else Tone.GOOD)
 
     @property
     def unfixed_said(self) -> str:
@@ -67,11 +72,11 @@ class Tally:
 
         if self.update_available:
             return Phrase(counted(self.update_available, "has an update", "have an update"), Tone.ATTENTION)
-        if self.up_to_date == self.count.total:
+        if not self.compared:
+            return Phrase(BUILT_HERE)
+        if self.up_to_date == self.compared:
             return Phrase("All up to date", Tone.GOOD)
-        return Phrase(
-            f"{self.up_to_date} of {measured(self.count.total, 'up to date')}" if self.up_to_date else "Unknown"
-        )
+        return Phrase(f"{self.up_to_date} of {measured(self.compared, 'up to date')}" if self.up_to_date else "Unknown")
 
     @property
     def pinned_said(self) -> Phrase:
@@ -81,7 +86,7 @@ class Tally:
     def said(self) -> Answer:
         """All of it as a machine's band says it, led by what asks something of a reader."""
 
-        if self.update_available or self.up_to_date == self.count.total:
+        if self.update_available or self.up_to_date == self.compared:
             updates: str | Phrase = self.updates_said
         else:
             updates = measured(self.up_to_date, "up to date") if self.up_to_date else "Updates not checked yet"
@@ -99,6 +104,7 @@ def tally(found: list[Container]) -> Tally:
 
     vulnerable = [item.standing for item in found if item.standing.actionable]
     known = tone.Tally(item.standing.vulnerability_tone for item in found if item.standing.known_vulnerabilities)
+    updates = [update_said(item) for item in found]
     pulled = [item.standing.update_state for item in found if not item.standing.built_here]
     return Tally(
         count=ContainerCount.of(item.running.state for item in found),
@@ -108,11 +114,13 @@ def tally(found: list[Container]) -> Tally:
         unfixed=known.toned(Tone.NEUTRAL),
         update_available=sum(has_update(item) for item in found),
         update_held=pulled.count(UPDATE_HELD),
-        up_to_date=sum(update_said(item).tone == Tone.GOOD for item in found),
+        up_to_date=sum(said.tone == Tone.GOOD for said in updates),
         update_unknown=pulled.count(UPDATE_UNKNOWN),
         pinned=sum(1 for item in found if item.standing.pinned),
         pulled=len(pulled),
-        checkable=sum(1 for item in found if item.standing.checkable and not item.standing.unrated),
+        checkable=sum(1 for item in found if item.standing.checkable),
+        unrated=sum(1 for item in found if item.standing.unrated),
+        compared=sum(said != BUILT_HERE for said in updates),
     )
 
 

@@ -746,7 +746,7 @@ CHECK_LADDER_STATES = {
         '{% section "Example path 5" %}{% check_ladder route=True %}'
         '{% check_rung state="met" kind="Device" %}example-laptop{% more %}Details'
         "{% body %}<p>Read from example readings, just now</p>{% endcheck_rung %}"
-        '{% check_rung icon="network" kind="Home network" %}{{ address }}{% more %}Details{% endcheck_rung %}'
+        '{% check_rung icon="network" kind="Private network" %}{{ address }}{% more %}Details{% endcheck_rung %}'
         '{% check_rung icon="proxy" kind="Proxy" %}{{ proxy }}{% detail %}{{ address }}'
         "{% more %}Details{% body %}<p>An example proxy no check reads.</p>{% endcheck_rung %}"
         '{% check_rung icon="container" kind="Container" %}example-app{% detail %}Up 3 days{% more %}Details'

@@ -2,8 +2,10 @@ package host
 
 import (
 	"context"
+	"crypto/rand"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"strconv"
 	"time"
@@ -17,6 +19,9 @@ import (
 // gone when it ends. Each field names one thing its launcher adds to that,
 // so what a container may do is what its declaration says.
 type container struct {
+	// name is what Docker's events and lists show it as, and has no default,
+	// so none goes by a name Docker made up: fresh's, or a fixed one where
+	// its launcher finds the last by it.
 	name, image string
 	// program replaces the image's entrypoint, and args follow the image.
 	program string
@@ -114,6 +119,26 @@ func (c *container) tell(name, value string) {
 	c.env = append(c.env, name+"="+value)
 }
 
+// HostRoots is every root this host trusts, the public ones and each its
+// administrator added, as update-ca-certificates writes it.
+const HostRoots = "/etc/ssl/certs/ca-certificates.crt"
+
+// lentRoots is where a container finds them.
+const lentRoots = "/run/secrets/roots.pem"
+
+// trust gives a container that speaks TLS out the roots at path (HostRoots on
+// a host) to verify by, in the variables its clients read: OpenSSL's, which
+// Go and httpx2 read too, and requests', which else trusts a list of its own. A
+// host with no such file leaves it the image's own.
+func (c *container) trust(path string) {
+	if _, err := os.Stat(path); err != nil {
+		return
+	}
+	c.lend(readOnly(path, lentRoots))
+	c.tell("SSL_CERT_FILE", lentRoots)
+	c.tell("REQUESTS_CA_BUNDLE", lentRoots)
+}
+
 // lendSocket gives it the socket in the volume named source, mounted where
 // the web mounts it, and tells it where under name. Connecting to a socket
 // needs no write to its mount.
@@ -123,8 +148,15 @@ func (c *container) lendSocket(name, source, socket string) {
 	c.tell(name, socket)
 }
 
+// fresh is a name for one container made for purpose, which no other has: one
+// still running, or left by a launcher that was killed, never refuses it.
+func fresh(purpose string) string { return "severino-hq-" + purpose + "-" + rand.Text() }
+
 // arguments are docker's, after "docker".
 func (c container) arguments() []string {
+	if c.name == "" {
+		panic("no name is declared for the container of " + c.image)
+	}
 	if c.limits.memory == "" || c.limits.processes <= 0 {
 		panic("no limits are declared for the container of " + c.image)
 	}
@@ -140,7 +172,7 @@ func (c container) arguments() []string {
 	}
 	add(!c.kept, "--rm")
 	add(c.detached, "-d")
-	add(c.name != "", "--name", c.name)
+	add(true, "--name", c.name)
 	add(c.role != "", "--label", "severino-hq.role="+c.role)
 	add(c.label != "", c.label)
 	add(c.background, backgroundContainer...)

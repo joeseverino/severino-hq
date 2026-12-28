@@ -27,18 +27,21 @@ class Declared(Protocol):
     def describe(self) -> Callable[[Any], str]:
         """What each record says."""
 
+    @property
+    def verdict(self) -> Callable[[Any], Phrase] | None:
+        """What a record a check stated comes to: that its machine is well, or what is wrong there."""
+
 
 class Stated(NamedTuple):
     """One record a playbook stated, in its kind's words: its name, what it
     says and the tone of that, and what it says as a clause of its run's
-    one-line result ("Released example-app 1.2, healthy"), "" for one only
-    the run's detail shows; then each line under it, what leads it
-    and what follows in its author's words."""
+    one-line result, "" for one only the run's detail shows; then each line
+    under it, what leads it and what follows in its author's words."""
 
     title: str
     said: str
     tone: Tone
-    clause: str
+    clause: str = ""
     lines: tuple[tuple[Phrase, str], ...] = ()
 
 
@@ -51,6 +54,9 @@ class StatedKind:
     says: Callable[[Mapping[str, Any]], Stated]
     # ``says`` for a preview's record, where what it tells is not yet done.
     previews: Callable[[Mapping[str, Any]], Stated] | None = None
+    # What one machine's records come to together, as one clause of the run's
+    # result and its tone, for a kind with a record of each thing it did.
+    sums: Callable[[Sequence[Mapping[str, Any]]], tuple[str, Tone]] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -83,13 +89,19 @@ def worded(
     if declared is None:
         return Reading(kind, "", host, (), len(records))
     if not isinstance(declared, StatedKind):
-        typed, _refused = declared.record.admit(records)
+        # A run states its machine's records under that machine's name, never in them (``inventory.keep_stated``).
+        named = {"machine": host} if "machine" in declared.record.model_fields else {}
+        typed, _refused = declared.record.admit({**record, **named} for record in records)
         described = tuple((declared.title(record), declared.describe(record), "", ()) for record in typed)
-        return Reading(kind, declared.label, host, described, len(records))
+        verdicts = tuple(map(declared.verdict, typed)) if declared.verdict else ()
+        told = tuple((said if said.tone == Tone.GOOD else f"{said} on {host}", said.tone) for said in verdicts)
+        return Reading(kind, declared.label, host, described, len(records), told)
     says = declared.previews if preview and declared.previews else declared.says
     stated = [says(record) for record in records]
     worded = tuple((each.title, each.said, each.tone, each.lines) for each in stated)
     told = tuple((each.clause, each.tone) for each in stated if each.clause)
+    if declared.sums and (summed := declared.sums(records))[0]:
+        told = (f"{summed[0]} on {host}", summed[1]), *told
     return Reading(kind, declared.label, host, worded, len(records), told)
 
 

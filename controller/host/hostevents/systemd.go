@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -15,8 +16,13 @@ import (
 	"github.com/joeseverino/severino-hq/controller/runtime"
 )
 
-// jobRemoved is the manager's signal of a job's end.
-const jobRemoved = "JobRemoved"
+// jobRemoved is the manager's signal of a job's end, and startupFinished its
+// one signal, for each start of the machine, that no job of it is left
+// (org.freedesktop.systemd1(5)).
+const (
+	jobRemoved      = "JobRemoved"
+	startupFinished = "StartupFinished"
+)
 
 // PropertiesChanged is a unit's own object's signal that its state moved.
 const (
@@ -28,7 +34,9 @@ const (
 
 // Systemd is the source of each job systemd ends as the contract's
 // HostJobResult names, for any unit on the machine, a unit's own told only
-// where it went wrong or has recovered (jobs.news). systemd sends its signals
+// where it went wrong or has recovered (jobs.news), and of the machine's
+// start, which a watcher that began after it tells by reconnecting
+// (Watcher). systemd sends its signals
 // only to a client that asked with Subscribe, and stops when that
 // client's connection closes.
 func Systemd() Source {
@@ -41,6 +49,7 @@ func Systemd() Source {
 		// client of the bus can speak for it.
 		for _, match := range [][]dbus.MatchOption{
 			{dbus.WithMatchObjectPath(systemd.Path), dbus.WithMatchInterface(systemd.Manager), dbus.WithMatchMember(jobRemoved)},
+			{dbus.WithMatchObjectPath(systemd.Path), dbus.WithMatchInterface(systemd.Manager), dbus.WithMatchMember(startupFinished)},
 			{dbus.WithMatchPathNamespace(unitPath), dbus.WithMatchInterface(properties), dbus.WithMatchMember(propertiesChanged), dbus.WithMatchArg(0, unitInterface)},
 		} {
 			if err := conn.AddMatchSignalContext(ctx, append(match, dbus.WithMatchSender(systemd.Name))...); err != nil {
@@ -89,7 +98,8 @@ func listening(signals <-chan *dbus.Signal, conn interface{ Close() error }, fai
 const unitJob = string(runtime.HostEventUnitJob) + "."
 
 // news is whether event says of its unit what HQ was not told: that it went
-// wrong, once for each way it did, or that one gone wrong has ended done. A
+// wrong, once for each way it did, or that one gone wrong has ended done, or
+// that one which works only while active was started or stopped. A
 // run of the dependency updates or of HQ's own and a key's probe are each
 // news whatever the one before said.
 func (j jobs) news(event runtime.InboundArrival) bool {
@@ -99,7 +109,7 @@ func (j jobs) news(event runtime.InboundArrival) bool {
 	last, amiss := j.amiss[event.Subject]
 	if event.Event == unitJob+string(runtime.HostJobResultDone) {
 		delete(j.amiss, event.Subject)
-		return amiss
+		return amiss || runtime.HostKeptActive(filepath.Ext(event.Subject)).Valid()
 	}
 	j.amiss[event.Subject] = event.Event
 	return last != event.Event
@@ -127,7 +137,7 @@ func (j jobs) moved(signal *dbus.Signal) {
 
 func (j jobs) Close() error { return j.conn.Close() }
 
-// Read hands each job end HQ is told of to heard, in order.
+// Read hands each event HQ is told of to heard, in order.
 func (j jobs) Read(ctx context.Context, heard chan<- runtime.InboundArrival) error {
 	for {
 		var signal *dbus.Signal
@@ -141,12 +151,26 @@ func (j jobs) Read(ctx context.Context, heard chan<- runtime.InboundArrival) err
 			signal = received
 		}
 		j.moved(signal)
-		if event, told := jobArrival(signal, time.Now()); told && j.news(event) {
+		if event, told := arrival(signal, time.Now()); told && j.news(event) {
 			if err := hand(ctx, heard, event); err != nil {
 				return err
 			}
 		}
 	}
+}
+
+// arrival is signal as HQ is told it, or false for one it is not told.
+func arrival(signal *dbus.Signal, heard time.Time) (runtime.InboundArrival, bool) {
+	heard = heard.UTC().Truncate(time.Microsecond)
+	if signal.Path == systemd.Path && signal.Name == systemd.Manager+"."+startupFinished {
+		return runtime.InboundArrival{
+			Provider:   runtime.InboundProviderHost,
+			Event:      string(runtime.HostEventMachineStarted),
+			DeliveryID: fmt.Sprintf("started-%d", heard.UnixNano()),
+			ReceivedAt: heard,
+		}, true
+	}
+	return jobArrival(signal, heard)
 }
 
 // jobArrival is a JobRemoved(id, job, unit, result) as HQ is told it, the
@@ -191,7 +215,6 @@ func jobArrival(signal *dbus.Signal, heard time.Time) (runtime.InboundArrival, b
 	case host.SignProbeOf(host.SignController):
 		event = runtime.HostEventManagerKey
 	}
-	heard = heard.UTC().Truncate(time.Microsecond)
 	return runtime.InboundArrival{
 		Provider:   runtime.InboundProviderHost,
 		Event:      string(event) + "." + result,

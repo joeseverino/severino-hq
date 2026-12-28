@@ -15,18 +15,20 @@ from hq.domains.calendars.models import Entry
 from hq.domains.content.models import ContentItem
 from hq.domains.control_plane.models import DashboardConfiguration, DashboardMachine, ManagedResource
 from hq.domains.docs_index.models import DocumentationRecord
-from hq.domains.docs_index.services import SYNC as DOCUMENTATION_SYNC
+from hq.domains.docs_index.services import AUDIT_TYPE as DOCS, SYNC as DOCUMENTATION_SYNC
 from hq.domains.expenses.models import Expense
 from hq.domains.projects.models import Project
+from hq.domains.projects.services import sync_repositories
 from hq.domains.receipts.models import Receipt
-from hq.platform.application.security import JOB_INTERFACE, MCP_INTERFACE
-from hq.platform.core.audit import audited_labels, stamped
+from hq.platform.application.security import JOB_INTERFACE, MCP_INTERFACE, internal_principal
+from hq.platform.core.audit import audited_labels, record_event, stamped
 from hq.platform.core.models import AgentDevice, AgentIdentity, AuditLog, LinkedAccount, ReleaseSnapshot
 
 from . import doors, rehearsals
 from .agents import AGENT
 from .names import CONTAINERS, MACHINE, days_back, hexed, on
 from .records import RUNBOOKS
+from .work import ARCHIVED
 
 # Each project: how many days ago it was started, and last edited.
 PROJECTS = {
@@ -36,6 +38,7 @@ PROJECTS = {
     "self-hosted-git": (300, 12),
     "tailnet-hardening": (150, 8),
     "offsite-backups": (130, 2),
+    ARCHIVED: (260, 5),
 }
 # The service each container serves, by the project that brought it.
 BROUGHT = {"hq": "hq", "immich": "photo-library", "jellyfin": "media-server", "forgejo": "self-hosted-git"}
@@ -45,6 +48,8 @@ AGENT_DAYS = 300
 # The runbooks the agent mirrors: how many days ago each was first mirrored.
 MIRRORED = {doc_id: written for doc_id, *_rest, written, _changed in RUNBOOKS}
 SYNC = {"interface": MCP_INTERFACE, "actor": AGENT, "operation": DOCUMENTATION_SYNC}
+# How many days ago the agent last sent the vault's whole list, past the age HQ takes it for current.
+EXPORTED_DAYS = 19
 # HQ's own scheduled work, which nobody asked for in the moment.
 OWN = {"interface": JOB_INTERFACE, "actor": "system"}
 
@@ -172,6 +177,22 @@ def settle():
 
     for model, _door, made in KINDS:
         _date(model, model.objects.all(), made)
+
+
+def exported():
+    """The vault's list of docs as the agent last sent it."""
+
+    at = days_back(EXPORTED_DAYS, "docs export")
+    with stamped(lambda *_: {"created_at": at, **_mirrored(None, None)}):
+        record_event(action=AuditLog.Action.IMPORTED, type_label=DOCS, message="Updated the list of docs.")
+
+
+def archived():
+    """The project whose repository was archived since it was made, as the sweep that found it so left it."""
+
+    at = days_back(PROJECTS[ARCHIVED][1], ARCHIVED)
+    with doors.controller("sweep"), stamped(lambda *_: {"created_at": at}):
+        sync_repositories(principal=internal_principal(doors.CONTROLLER))
 
 
 def _by(door, owner, record, action):

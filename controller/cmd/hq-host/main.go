@@ -189,6 +189,9 @@ var commands = []command{
 	{usage.Form{Words: "check", Does: "say whether HQ here is well: it answers, its secrets were rendered, and the host is its release"}, true, func(ctx context.Context, c call, _ []string) int {
 		return hostChecker(c.stdout, c.euid).Check(ctx)
 	}},
+	{usage.Form{Words: "receiver FOLDER", Does: "put the receiver a server's Caddy is managed through in FOLDER, once each file is proven to be a release's"}, false, func(ctx context.Context, c call, values []string) int {
+		return c.ended(deployer(c.stdout).Receiver(ctx, host.ReceiverVersion, values[0]))
+	}},
 	{usage.Form{Words: "events", Does: "tell HQ of each change to a container and each failed job here, until stopped"}, false, func(ctx context.Context, c call, _ []string) int {
 		hostevents.New(hostevents.TellHQ, c.log, hostevents.Docker(hostevents.DockerSocket, c.log), hostevents.Systemd()).Run(ctx)
 		return 0
@@ -393,7 +396,7 @@ func runWeb(ctx context.Context, c call) error {
 		// HQ starts only on a configuration that reads, so what holds its
 		// sign-in key is the host's choice and never a default.
 		Config:  func() (host.Config, error) { return host.RequiredConfig(host.ConfigFile) },
-		SignDir: host.SignWebDir, SecretKey: host.SecretKeyFile,
+		SignDir: host.SignWebDir, SecretKey: host.SecretKeyFile, Roots: host.HostRoots,
 	}
 	return runner.Run(ctx)
 }
@@ -442,6 +445,7 @@ func machine(stdout io.Writer) *host.Machine {
 		SecretKey:  host.SecretKeyFile,
 		KeptDir:    project.KeptDir,
 		AppEnv:     filepath.Join(host.WebSecretDir, hostcore.AppEnvName),
+		Roots:      host.HostRoots,
 		Runtime:    runtimeDir(),
 		Backups:    host.BackupDir,
 		Runs:       host.RunsDir,
@@ -478,7 +482,6 @@ func controller(stdout, stderr io.Writer, log *slog.Logger) *host.Controller {
 		Machine:        machine(stdout),
 		SecretDir:      hostcore.SecretDir,
 		ACME:           host.ACMEDir,
-		CertStore:      "/usr/local/share/ca-certificates",
 		Tailscaled:     host.TailscaledSocket,
 		TailscaledUnit: host.TailscaledEnabledUnit,
 		NftablesUnit:   host.NftablesEnabledUnit,
@@ -487,6 +490,7 @@ func controller(stdout, stderr io.Writer, log *slog.Logger) *host.Controller {
 		LocalKeys:      host.LocalEventsKeys,
 		ClientKey:      key,
 		Grants:         host.Grants(config),
+		WorkerBell:     host.AutomationDoorbell,
 		DependencyRun:  host.DependencyRunFile,
 		MountTable:     hostcore.MountTable,
 		Statfs:         hostcore.Statfs,

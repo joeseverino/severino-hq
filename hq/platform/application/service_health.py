@@ -2,15 +2,16 @@
 
 A declared service is as healthy as its parts. HQ's own name is up while it
 answers the request asking, and stands as the ``hq`` record does when a
-problem about HQ needs acting on (``hq_context.hq_problems``). A name nothing declares reads as what
-the readings observing it say, and whether a DNS record names it.
+problem about HQ needs acting on (``hq_context.hq_problems``). A name nothing declares stands as what
+its path leads to does.
 """
 
 from dataclasses import dataclass
 from typing import Any
 
-from hq.platform.application.labels import Listed, capfirst, dotted, prose
+from hq.platform.application.labels import Listed, capfirst, prose
 
+from .absence import NOT_CHECKED
 from .containers.state import ContainerState
 from .freshness import NOT_READ, OUT_OF_DATE
 from .labels import say
@@ -19,9 +20,8 @@ from .tone import Phrase, Tone
 from .ui import counted, ended
 lazy from . import hq_context
 lazy from .moments import when
-lazy from .path_model import ANSWERS
+lazy from .paths import reads_every_route, unserved
 lazy from .security import INTERNAL_INTERFACE, Capability, Principal
-lazy from .service_facets import CERTIFICATE_FACET
 lazy from .whereabouts import nothing_on
 
 
@@ -62,7 +62,7 @@ def service_health(service: Any, *, own_findings: bool = True) -> Health:
     elif service.is_hq:
         found = Health(Tone.GOOD, "Up")
     else:
-        return _undeclared(service)
+        return _as_routed(service)
     return _with_own_findings(found) if service.is_hq and own_findings else found
 
 
@@ -91,29 +91,29 @@ def _declared(service: Any) -> Health:
         # Which parts, so the word comes with the thing to go and look at.
         waiting = [facet.label for facet in service.facets if facet.state == Tone.ATTENTION]
         return Health(Tone.ATTENTION, "Not checked yet", ", ".join(waiting))
-    return _in_place(service)
+    return _as_routed(service)
 
 
-def _in_place(service: Any) -> Health:
-    """That every part HQ set up is in place, or what answers behind the proxy
-    where HQ reads that.
+def _as_routed(service: Any) -> Health:
+    """What the name's path leads to, as HQ last read it.
 
-    HQ checks records, never a request. So the word is what was checked, and
-    green only for something read running: records in place are configured, not
-    healthy. A proxy forwarding to a port nothing publishes says that instead.
+    HQ reads records, never a request, so green is only for something read
+    running, and what HQ reads nothing of is not checked.
     """
 
     route = service.path.primary
-    hops = route.hops if route is not None else ()
-    end = route.forwards[-1] if route is not None and route.forwards else None
+    if route is None:
+        if reads_every_route("dns", name=service.hostname):
+            return Health(None, "No DNS record")
+        return Health(None, NOT_READ, " ".join(map(ended, service.path.gaps[-1:])))
+    if machine := unserved(service.hostname, route):
+        return Health(Tone.ATTENTION, "No proxy host", f"On {machine}")
+    end = route.forwards[-1] if route.forwards else None
     if end is not None and end.container:
         return _running(service.container)
     if end is not None and end.machine and nothing_on(end.machine, end.address):
-        return Health(Tone.ATTENTION, "Nothing on that port", f"{end.address} on {end.machine}")
-    # A certificate that covers the name serves nothing by itself.
-    set_up = any(facet.state and facet.id not in ("dns", CERTIFICATE_FACET) for facet in service.facets)
-    answered = set_up or any(hop.step in ANSWERS or (hop.step == "ingress" and hop.source) for hop in hops)
-    return Health(None, "In place") if answered else Health(None, "DNS record only")
+        return Health(Tone.ATTENTION, "No container", f"{end.address} on {end.machine}")
+    return Health(None, NOT_CHECKED.head)
 
 
 def _running(running: Any) -> Health:
@@ -125,7 +125,11 @@ def _running(running: Any) -> Health:
     check = running.check if running is not None else None
     if check is not None:
         return Health(check.tone, capfirst(check.said))
-    return Health(Tone.GOOD, "Running") if running is not None and running.state.running else Health(None, "In place")
+    return (
+        Health(Tone.GOOD, "Running")
+        if running is not None and running.state.running
+        else Health(None, NOT_CHECKED.head)
+    )
 
 
 def _as_last_read(found: Health, service: Any) -> Health:
@@ -142,22 +146,6 @@ def _as_last_read(found: Health, service: Any) -> Health:
         OUT_OF_DATE,
         prose(said, found.detail),
     )
-
-
-def _undeclared(service: Any) -> Health:
-    """What the readings observing the name say, and whether DNS names it."""
-
-    path = service.path
-    if not path.observed_line:
-        return _in_place(service) if path.primary else Health(None, "Nothing set up in HQ")
-    said: list[str | Listed[str]] = [path.observed_line]
-    if not path.routes and path.gaps:
-        said.append(_dns_state(path.gaps[0]))
-    return Health(None, "Read-only", dotted(*said))
-
-
-def _dns_state(gap: str) -> str:
-    return "DNS not read" if " not read: " in gap else "No DNS record"
 
 
 def _with_own_findings(found: Health) -> Health:

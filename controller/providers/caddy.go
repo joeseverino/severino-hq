@@ -28,14 +28,12 @@ const (
 	caddyManagesCertificate = "Caddy manages this name's certificate itself, and the server reports only the certificate it loads from a file"
 )
 
-// receiverNeeded is edge.Needed as a number to compare one with.
-var receiverNeeded, _ = strconv.Atoi(edge.Needed)
-
-// outdated is what to do about a receiver of version, "" where it is new
-// enough. One that says none is older than those that do.
-func outdated(version string) string {
-	if runs, _ := strconv.Atoi(version); runs < receiverNeeded {
-		return edge.Redeploy
+// outdated is what to do about a receiver of version, "" where it is as new as
+// needed. One that says none is older than those that do.
+func outdated(version, needed string) string {
+	runs, _ := strconv.Atoi(version)
+	if oldest, _ := strconv.Atoi(needed); runs < oldest {
+		return edge.Redeploy(needed)
 	}
 	return ""
 }
@@ -122,7 +120,7 @@ func (r *Registry) caddyConfig(ctx context.Context, ref string) (caddyConfig, er
 func (r *Registry) caddyServers(ctx context.Context) ([]runtime.CaddyServerRecord, error) {
 	return eachConnection(ctx, r.Supplied.RoleRefs(caddyRole), oneRecord(ctx, func(ctx context.Context, ref string) (runtime.CaddyServerRecord, error) {
 		config, err := r.caddyConfig(ctx, ref)
-		record := runtime.CaddyServerRecord{ConnectionRef: ref, Running: config.Running == nil || *config.Running, Installed: config.Installed, Outdated: outdated(config.Version)}
+		record := runtime.CaddyServerRecord{ConnectionRef: ref, Running: config.Running == nil || *config.Running, Installed: config.Installed, Outdated: outdated(config.Version, edge.Needed), OutdatedElsewhere: outdated(config.Version, edge.NeededElsewhere)}
 		return record, err
 	}))
 }

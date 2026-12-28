@@ -203,19 +203,30 @@ class EventTests(PassTestCase):
             ],
         )
 
-    def test_a_task_that_polls_stands_started_until_it_ends_and_the_output_of_no_pass_leaves_the_worker(self):
-        started, ended = copy.deepcopy(fakes.RETRY), copy.deepcopy(fakes.RETRY)
-        started["event"], ended["event"] = "runner_on_start", "runner_on_ok"
-        del started["event_data"]["res"]
-        bridge = fakes.Bridge(fakes.pending())
+    def test_a_task_that_polls_a_unit_says_the_unit_s_line_and_no_other_output_of_a_poll(self):
+        def told(*events) -> list[tuple[str, str]]:
+            bridge = fakes.Bridge(fakes.pending())
+            self.work(bridge, fakes.Runner(events))
+            self.assertNotIn(fakes.RETRY["event_data"]["res"]["stdout"], json.dumps([bridge.reports, bridge.progress]))
+            return [(e["outcome"], e["message"]) for sent in bridge.progress for e in sent.get("events", ())]
 
-        self.work(bridge, fakes.Runner([started, fakes.RETRY, fakes.RETRY, ended]))
+        start, first, second, end = fakes.UNIT_POLLED
+        dropped = copy.deepcopy(second)
+        dropped["event_data"]["res"]["status"]["StatusText"] = ""
+        lines = [each["event_data"]["res"]["status"]["StatusText"] for each in (first, second)]
+        self.assertEqual(
+            # The same line read twice, and none once systemd dropped the unit, are nothing to tell.
+            told(start, first, first, second, dropped, end),
+            [("started", ""), *(("started", line) for line in lines), ("ok", "")],
+        )
 
-        held = [[(e["outcome"], e["message"]) for e in sent["events"]] for sent in bridge.progress if "events" in sent]
-        self.assertEqual((held[0], held[-1]), ([("started", "")], [("ok", "")]))
-        self.assertTrue(all(each in (held[0], held[-1]) for each in held))
-        line = fakes.RETRY["event_data"]["res"]["stdout"]
-        self.assertNotIn(line, json.dumps([bridge.reports, bridge.progress]))
+        for each in (elsewhere := copy.deepcopy([first, end])):
+            each["event_data"]["res"]["_ansible_delegated_vars"] = {"ansible_delegated_host": fakes.APP}
+        self.assertEqual(told(start, *elsewhere)[-1], ("ok", ""))
+
+        begun, ended = ({**fakes.RETRY, "event": event} for event in ("runner_on_start", "runner_on_ok"))
+        begun["event_data"] = {key: said for key, said in begun["event_data"].items() if key != "res"}
+        self.assertEqual(told(begun, fakes.RETRY, ended), [("started", ""), ("ok", "")])
 
     def test_what_a_task_said_is_kept_apart_from_its_warnings_its_data_and_what_it_hid(self):
         _, (warned,) = self.played(fakes.WARNED)

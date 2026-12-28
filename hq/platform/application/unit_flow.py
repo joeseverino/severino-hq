@@ -12,15 +12,15 @@ from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
 from hq.domains.control_plane.models import InboundEvent, ManagedResource
-from hq.domains.control_plane.observations.host import PROVIDER as HOST, UNIT_KIND
+from hq.domains.control_plane.observations.host import PROVIDER as HOST, UNIT_KIND, WENT_WRONG
 
 from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing
 from .moments import moment
+from .projection import projected, read_once
 from .sequences import Example, Read, SequenceSpec, StepSpec
 lazy from .facts import stored_snapshots
 lazy from .findings import unit as units
 lazy from .findings.backup import BACKUP_UNIT
-lazy from .projection import read_once
 
 if TYPE_CHECKING:
     from .findings.unit import UnitState
@@ -65,19 +65,12 @@ def _schedule(way: UnitWay) -> Read | None:
     return Read(Standing(DONE, since=last, word="On schedule", ended=last))
 
 
-def _skipped(unit: UnitState) -> bool:
-    """Whether systemd last skipped the unit's start for a condition it needs.
-    It answers "no" for a unit it has not started since boot too, with no time."""
-
-    return unit.condition == "no" and bool(unit.condition_at)
-
-
 def backup_waits() -> bool:
     """Whether HQ's backup is skipped until someone sets it up, which is its
     one condition (docs/Backup.md)."""
 
     unit = _rows().get(BACKUP_UNIT)
-    return unit is not None and _skipped(unit)
+    return unit is not None and unit.skipped
 
 
 def _run(way: UnitWay) -> Read | None:
@@ -86,9 +79,9 @@ def _run(way: UnitWay) -> Read | None:
         return None
     if unit.failed:
         return Read(Standing(FAILED, word="Failed"))
-    if _skipped(unit) and unit.unit == BACKUP_UNIT:
+    if unit.skipped and unit.unit == BACKUP_UNIT:
         return Read(Standing(IDLE, word="Not set up"))
-    if _skipped(unit):
+    if unit.skipped:
         return Read(Standing(FAILED, "A condition it needs was not met", word="Skipped"))
     if unit.active == "activating":
         return Read(Standing(RUNNING, since=moment(unit.started_at), word="Starting"), as_of=moment(unit.read_at))
@@ -113,16 +106,27 @@ def _rows() -> dict[str, UnitState]:
     return _held(stored_snapshots().get(UNIT_KIND, ()))
 
 
-def held_failed(unit: str) -> bool:
-    """Whether HQ holds ``unit`` failed: the one state a job of it that ended
-    done changes, since a read then clears it. The stored ``host.unit`` reading
-    says so, or the last event told of it does, whose read may be under way."""
+@projected
+def went_wrong(unit: str) -> bool:
+    """Whether the last run of ``unit`` to end went wrong, as the event last
+    told of it says: one is told only where a run went wrong or the next recovered."""
+
+    told = InboundEvent.objects.filter(provider=HOST, subject=unit).values_list("event", flat=True).first()
+    return told is not None and told.endswith(tuple(f".{result}" for result in WENT_WRONG))
+
+
+def changed_by_done(unit: str) -> bool:
+    """Whether a job of ``unit`` that ended done changes what HQ holds of it: it
+    is held failed, which a read then clears, or it works only while active,
+    which the job started or stopped. The stored ``host.unit`` reading says so,
+    whatever state it holds a unit kept active in, which may be from before
+    the machine restarted; or the last event told of it does, whose read may
+    be under way."""
 
     row = _rows().get(unit)
-    if row is not None and row.failed:
+    if row is not None and (row.failed or row.kept_active):
         return True
-    told = InboundEvent.objects.filter(provider=HOST, subject=unit).values_list("event", flat=True).first()
-    return told is not None and not told.endswith(".done")
+    return went_wrong(unit)
 
 
 def _way(record: ManagedResource) -> UnitWay:

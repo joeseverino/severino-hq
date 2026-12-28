@@ -461,8 +461,8 @@ under its detail:
 
 - `Dots`, a part of a whole, one dot each. `Dots.of(filled, whole)` when the parts are only a
   count; `Dots((Dot(...), ...))` when each is something with a page of its own, which then names
-  itself when pointed at and links there, beside the figure's own link on its value. A `Dot`
-  whose `filled` is None is one nothing read. Beside a value the dots fill two rows at most,
+  itself when pointed at and links there, beside the figure's own link on its value, and is
+  drawn in its own `tone`. Beside a value the dots fill two rows at most,
   keeping those that need a reader, as the `dots` part's rules say. Where the column has no room for even one beside the
   value they take the line under it, so a figure's dots never reach the figure beside it (the
   survey's `into a neighbor`). A history is `Dots(..., ordered=True)`, as the HQ page draws a
@@ -633,21 +633,16 @@ An approval card and an audit event draw it.
 **A table fits its box, at every width.** No screen width is asked anywhere in the table
 primitive, and nothing is measured: a table is a grid of its columns' tracks, each row a subgrid
 of them, the same with script and without, so every cell stands under its column's heading and a
-column is one width down the table. No width is computed in Python. Its columns are sized as
-Primer's DataTable sizes its own (`auto` beside `grow`): each column starts at its widest value
-whole, up to its share (`--share`: its region's width over one more than the count of columns it
-shows, `data-columns`), every column grows alike toward its values whole, and the room left past every
-column's values goes to the column that names the rows, which is `auto` where every other is
+column is one width down the table. No width is computed in Python. Its columns are sized by the
+grid itself: every column grows alike from nothing toward its values whole, so short ones stand
+whole and long ones share the rest, and the room left past every column's values goes to the column that names the rows, which is `auto` where every other is
 `fit-content(100%)` (tables.css). A table of a few short values read beside their names (a
 change's fields) is `DataTable(packed=True)`: its naming column is as wide as its values too, and
 that room goes to a last track no cell stands in, which each row's rule still crosses. The grid has a track for each of `table_layout.TRACKS` columns
 after a row's tick-box, a row's controls among them, and a table that declares more is refused,
-so no column is drawn over another. A figure, a date and a row's controls keep their line, so their
-columns start whole past any share. A column of chips a row cuts (below) starts at half the spare
-share more where no row's controls need it, since a cut value loses what a wrapped one keeps. The columns counted are a table's
-headings, or with none its widest row, less one with nothing in any row, one ranked to leave at
-the region's width and a `wide-only` one in a narrow box, so together they never start wider than
-the region, and a value wraps, or a chip is cut, only where the table has no room for it.
+so no column is drawn over another. A heading, a figure, a date and a row's controls keep their line, so a
+column starts at those whole. A value wraps, or a chip is cut, only where the table has no room for it, and
+no word is long enough to make a table wider than its region.
 
 A run of short parts in a cell (a project's technologies, what a connection reads) is
 `Cell(fit=True, parts=...)`, a dotted run. No count decides how many show: its first three size
@@ -953,7 +948,8 @@ as every table does. It reads, in order:
   reader. Under the title, it leads the line the phrase is on;
 - what HQ read of this one (`row-gist`, `Finding.gist`), quiet: a short sentence of the one or two
   facts that answer its title (a version, a count, an error, when), never why its rule matters,
-  and nothing where the title says it all. It wraps whole. A held request's says what is asked,
+  and nothing where the title says it all. At rest it takes two lines at most, at every width, and one
+  longer than a line of words reads whole once its row's toggle opens it. A held request's says what is asked,
   the whole change its buttons decide one press away. A row of work (a workflow's instance, or
   one whose step stands somewhere) whose title links to the work's page has its phrase cut to
   the room left there, whole on that page; where not even a few words fit, the presses take the
@@ -972,7 +968,7 @@ as every table does. It reads, in order:
   own, one press in that command's words and how many it runs ("Approve 4"), which runs each
   at the address drawn, as its own call (`writes.PressEach`); else none. A press its command
   would refuse now stays a dimmed button and says why in the panel its Blocked word opens, and is
-  not counted in its family's. A playbook's press is offered only on a machine HQ runs
+  not counted in its family's; presses refused for one reason say it once, after the last of them. A playbook's press is offered only on a machine HQ runs
   playbooks on (`playbook_reach.logged_in`). At most one is primary. Where the reader sorts their own
   notifications, Dismiss or Restore is the last of them (`row_actions put_away=`).
 
@@ -1020,7 +1016,8 @@ filter being by rule.
 The dashboard reads, under the greeting, as notification rows (`glance`) under no heading of
 their own (`notifications.at_a_glance`): the held requests, everything else that is yours to
 approve and the work you set going, at any length, a row of work staying from the press until its
-outcome was shown, then what is urgent while the whole is three or fewer. Everything else is the count and a link to its page. There a row is its title, what it
+outcome was shown, then what is urgent while the whole is three or fewer. How many more the head
+counts stands under the rows, a link to their page. There a row is its title, what it
 means and its buttons, holding nothing beneath; its title opens the row on the page that shows the
 rest, steps included, or a held request's own page.
 
@@ -1242,10 +1239,13 @@ own box.
 dots wrap in a row with a gap, a target apart where they lead somewhere. The run is a size
 container, and the step table in `surfaces.css` (one `@container figure-dots` rule for each
 count a row holds, from that count's dots and gaps) draws the dots two such rows hold; a dot
-past them is not drawn (`display: none`), so no hidden link is reached. Which are kept is
-`Dots.drawn`: the hollow, then those nothing read (`filled=None`, a solid dot in the hollow
-ring's gray), then the filled, and of a history (`ordered=True`, in its given order, oldest first)
-the latest. Drawn, the filled lead. Beside a value a run asks for one dot's room, so it takes
+past them is not drawn (`display: none`), so no hidden link is reached.
+
+A filled dot is drawn in its thing's own `tone`: green healthy, amber needs attention, red has
+a serious problem, gray where nothing checks it. An empty ring (`filled=False`) is a machine
+that is away or not monitored, or a run that failed. Which are kept is `Dots.drawn`: those that
+need a reader, then the empty, the healthy and the gray, and of a history (`ordered=True`, in
+its given order, oldest first) the latest. Drawn, the healthy lead. Beside a value a run asks for one dot's room, so it takes
 the line under the value only where not one fits beside it. In a table's cell a run is drawn
 whole. The figure beside the dots says the whole.
 `partials/_dots.html` draws either, wherever it stands: beside a fact's value or in a table's
@@ -1412,7 +1412,8 @@ under the button's label, so a reader with no title to hover still reads why.
 
 **A refusal is said once, in its press's panel.** A refused one's note never changes, so wherever
 it stands (a head, its menu, a step's line, a cell) its word ("Blocked") follows the button on the
-button's line, a press of which opens the sentence as a panel hanging from it, as a menu's does. No
+button's line, a press of which opens the sentence as a panel hanging from it, as a menu's does. Presses
+of one row refused for one reason (`pages.refused_once`) stand together, that one word after the last. No
 page draws the reason again as a line, a paragraph or a control of its own. *Gate:* the survey's
 `refused presses saying why`, on every page and catalog entry it reads.
 
@@ -1570,6 +1571,11 @@ stands among a page's other sections, so until its first edit marks it (`data-ch
 verb is drawn as any other button. A form that is the page keeps its verb primary from the
 first draw: saving is what that page is for. *Catalog:* `part/form-actions-bar` and
 `part/form-actions-bar-changed`.
+
+#### partials/_form_errors.html
+
+**No refusal is silent.** An error on a field the form hides is said here, under the field's
+label. *Catalog:* `part/form-errors-hidden`.
 
 #### select
 

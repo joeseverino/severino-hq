@@ -81,7 +81,7 @@ def _facet(service: Any, facet: Any) -> Cell:
     by its issuer, by its own name only where no declaration names it), where
     a route HQ only reads forwards to, or a line per kind of reading."""
 
-    lines = [replace(Cell.of(claim.within_service), readout=True) for claim in facet.claims]
+    lines = [replace(Cell.of(claim.within_service), readout=not claim.in_front) for claim in facet.claims]
     if facet.id == "proxy" and not lines and service.forwards_to:
         lines.append(Cell(service.forwards_to, readout=True))
     if facet.id == CERTIFICATE_FACET:

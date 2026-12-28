@@ -2,7 +2,7 @@
   "nothing swept yet": {
     "ok": true,
     "due": true,
-    "reason": "53 reads are due.",
+    "reason": "54 reads are due.",
     "read": {
       "kinds": [
         "adguard.client",
@@ -24,6 +24,7 @@
         "cloudflare.tunnel",
         "cloudflare.worker",
         "cloudflare.zone",
+        "forgejo.repository",
         "github.allowance",
         "github.delivery",
         "github.dependency_run",
@@ -147,7 +148,7 @@
   "one kind due brings each nearly due, beside a repository asked for": {
     "ok": true,
     "due": true,
-    "reason": "50 reads are due. A refresh was asked for github.repository example/app.",
+    "reason": "51 reads are due. A refresh was asked for github.repository example/app.",
     "read": {
       "kinds": [
         "adguard.client",
@@ -168,6 +169,7 @@
         "cloudflare.tunnel",
         "cloudflare.worker",
         "cloudflare.zone",
+        "forgejo.repository",
         "github.allowance",
         "github.delivery",
         "github.installation",

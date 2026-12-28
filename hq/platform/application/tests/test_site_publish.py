@@ -10,22 +10,30 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from hq.domains.control_plane.models import ManagedResource, OperationHost, OperationRequest, WorkflowInstance
+from hq.domains.control_plane.models import (
+    ManagedResource,
+    OperationHost,
+    OperationRequest,
+    ProviderConnection,
+    WorkflowInstance,
+)
 from hq.domains.control_plane.observations.caddy import SERVER_KIND
-from hq.domains.control_plane.observations.github import REPOSITORY_KIND
+from hq.domains.control_plane.observations.forgejo import REPOSITORY_KIND
 from hq.domains.control_plane.provider_inventory import ProviderInventory
+from hq.domains.control_plane.site_views import OTHER, SiteForm
 from hq.platform.core import seeds
 from hq.platform.core.example_estate import doors, site_steps
-from hq.platform.core.example_estate.names import EDGE, EDGE_NAME, HOME_NAME, HQ, LAN, MACHINE, SIGN_IN
-from hq.platform.core.example_estate.sweep import amend
+from hq.platform.core.example_estate.names import EDGE, EDGE_NAME, HOME_NAME, HQ, LAN, MACHINE, SERVERS, SIGN_IN
+from hq.platform.core.example_estate.sweep import amend, read_again
 from hq.platform.core.example_estate.testing import sign_in
-from hq.platform.core.example_estate.work import APPS
 from hq.platform.core.models import Pin
-from hq.platform.core.testing import declare
+from hq.platform.core.testing import connection, declare
 
 from ..action_links import Press
+from ..checks import require
 from ..plugin_testing import form_keyed
-from ..record_errors import HostRefusal
+from ..reading_due import next_due
+from ..record_errors import HostRefusal, PolicyError
 from ..report_testing import refused_part
 from ..resource_operations import end
 from ..run_outcome import OUTCOME, Ending, ended_as
@@ -41,7 +49,8 @@ from ..site_publish import (
     planned,
     waits_on,
 )
-from ..site_servers import Behind, Reason, leads_to, resolves, site_servers
+from ..site_servers import PRIVATE_CA, SERVED, Behind, Reason, SiteServer, leads_to, resolves, site_servers
+from ..whereabouts import holder
 from ..work_runs import call_work
 from ..workflow_pages import workflow_page
 
@@ -102,7 +111,7 @@ class SitePublishTests(TestCase):
             folders = [{**each, **moved} if each["server"] == EDGE else each for each in record["caddy_folders"]]
             return {**record, "read_at": timezone.now().isoformat(), "caddy_folders": folders}
 
-        amend(REPOSITORY_KIND, change=change, repository=f"example/{APPS}")
+        amend(REPOSITORY_KIND, change=change, repository=SERVERS)
         if holds is not None:
             site_steps.holds(EDGE, holds)
         folders_moved((REPOSITORY_KIND,), principal=internal_principal("controller"))
@@ -182,11 +191,11 @@ class SitePublishTests(TestCase):
 
         with self.sites.holding("site-done"):
             self.assertEqual(snippet("new.example.com"), "app")
-            self.assertEqual(snippet("new.example.com", snippet="home"), "app")
-            self.assertEqual(snippet("attic"), "home")
-            self.assertEqual(snippet("attic", renames=HOME_NAME), "home")
+            self.assertEqual(snippet("new.example.com", snippet="private_ca"), "app")
+            self.assertEqual(snippet("attic"), "private_ca")
+            self.assertEqual(snippet("attic", renames=HOME_NAME), "private_ca")
             self.assertEqual(snippet("attic.example.com", renames=HOME_NAME), "app")
-            self.assertEqual(snippet("attic", snippet="signed_in"), "signed_in")
+            self.assertEqual(snippet("attic", snippet="sso"), "sso")
             self.assertEqual(snippet(HQ), "hq")
             with self.assertRaises(HostRefusal):
                 snippet("new.example.com", snippet="hq")
@@ -196,6 +205,9 @@ class SitePublishTests(TestCase):
             for name, says in ((HOME_NAME, 0), ("new.example.com", 0), ("attic", 1), ("attic.example.org", 1)):
                 with self.subTest(name=name):
                     self.assertEqual(len(planned(PublishCommand(name, "9000", MACHINE)).warnings), says)
+            # Its own `private_ca` asks for no certificate file.
+            self.swept(snippets=["private_ca"])
+            self.assertEqual(planned(PublishCommand("attic", "9000", EDGE)).warnings, ())
 
     def test_hqs_own_name_and_its_sign_ins_are_never_given_up(self):
         with self.sites.holding("site-done"):
@@ -240,6 +252,27 @@ class SitePublishTests(TestCase):
                 page = self.client.get(form, {**there, "note": note}, secure=True)
                 self.assertContains(page, "without braces", count=count)
 
+    def test_a_server_whose_sites_all_have_certificates_of_their_own_is_published_to(self):
+        """What the form holds and does not ask is an answer it takes."""
+
+        with self.sites.holding("site-done"), mock.patch.object(SiteServer, "offered", (PRIVATE_CA,)):
+            held = SiteForm.holding("new.example.com", {"server": MACHINE, "app": OTHER, "upstream": "9000"})
+            self.assertEqual(SiteForm(held, initial=held).errors, {})
+
+    def test_a_new_site_said_nothing_of_is_noted_as_its_app(self):
+        with self.sites.holding("site-done"):
+            app = next(each for each, _words in SiteForm().fields["app"].choices if each not in ("", OTHER))
+            for held, note in (({}, holder(*app.split(" "))), ({"note": "Kept"}, "Kept"), ({"renames": HOME_NAME}, "")):
+                form = SiteForm(SiteForm.holding("new.example.com", {"app": app, **held}))
+                self.assertEqual((form.errors, form.sends["note"]), ({}, note))
+
+    def test_a_refusal_of_a_field_the_form_hides_is_said(self):
+        with self.sites.holding("site-done") as owner:
+            sign_in(self.client, owner)
+            sends = {"hostname": "new.example.com", "app": OTHER, "server": EDGE, "upstream": "9000", "renames": "a b"}
+            page = self.client.post(reverse("control_plane:site_publish"), form_keyed(sends), secure=True)
+            self.assertContains(page, "<strong>Current name</strong>", status_code=400)
+
     def test_a_second_change_of_a_name_is_refused_while_the_first_is_not_over(self):
         with self.sites.holding("site-going"):
             for second in (PublishCommand(site_steps.SITE, "9000", EDGE), RemoveSiteCommand(site_steps.SITE, EDGE)):
@@ -250,7 +283,7 @@ class SitePublishTests(TestCase):
     def test_a_change_keeps_what_it_leaves_out(self):
         with self.sites.holding("site-done"):
             left = planned(PublishCommand(site_steps.SITE, "9000")).now
-            self.assertEqual((left["snippet"], bool(left["note"]), left["upstream"]), ("signed_in", True, "9000"))
+            self.assertEqual((left["snippet"], bool(left["note"]), left["upstream"]), ("sso", True, "9000"))
             self.assertEqual(planned(PublishCommand(site_steps.SITE, "9000", note="")).now["note"], "")
 
     def test_a_change_of_nothing_is_not_sent(self):
@@ -262,10 +295,23 @@ class SitePublishTests(TestCase):
                 self.assertContains(page, 'data-fragment-asks="nothing"', count=nothing)
 
     def test_what_hq_cannot_do_for_a_site_is_said_once_it_ended(self):
-        with self.sites.holding("site-unwritten") as owner:
-            row = WorkflowInstance.objects.get(workflow=SITE.name, key=site_steps.ELSEWHERE)
-            page = workflow_page(f"{SITE.name}:{row.key}", SITE.url(row), user=owner)
-            self.assertEqual(page.state.label, "Done, action needed")
+        """Unless another DNS provider HQ reads leads its name there already."""
+
+        name = site_steps.ELSEWHERE
+        zone = name.partition(".")[2]
+        for record, there, says in (
+            (name, False, "Done, action needed"),
+            (name, True, "Done"),
+            (f"*.{zone}", True, "Done"),
+        ):
+            with self.subTest(record=record, there=there), self.sites.holding("site-done") as owner:
+                leads = resolves(site_steps.SITE, site_servers()[EDGE]).now if there else "192.0.2.99"
+                amend("cloudflare.dns_record", {"zone": zone, "name": record, "record_type": "A", "content": leads})
+                self.change(owner, name)
+                doors.settled(_LOAD, _applied(name))
+                row = self.site(name)
+                page = workflow_page(f"{SITE.name}:{row.key}", SITE.url(row), user=owner)
+                self.assertEqual(page.state.label, says)
 
     def test_a_name_kept_at_another_family_of_answer_is_never_given_an_address_beside_it(self):
         """AdGuard follows a CNAME, or an IPv6 answer, whatever address stands beside it."""
@@ -405,8 +451,12 @@ class SitePublishTests(TestCase):
         with self.sites.holding("site-done"):
             self.assertEqual(self.swept(files=_MOVED), [_LOAD])
             end(self.queued(), OperationRequest.State.CANCELLED, {OUTCOME: ended_as(Ending.CANCELLED)})
+            read_again(kind=SERVER_KIND)
             self.assertEqual(self.swept(), [])
-            self.assertEqual(Behind.of(site_servers()[EDGE]).reason, Reason.FAILED)
+            behind = Behind.of(site_servers()[EDGE])
+            self.assertEqual(behind.reason, Reason.FAILED)
+            # The controller is woken at that moment, not by the next pass on its clock.
+            self.assertEqual(next_due((SERVER_KIND,)), behind.again)
             with mock.patch("django.utils.timezone.now", return_value=timezone.now() + timedelta(minutes=6)):
                 self.assertEqual(self.swept(), [_LOAD])
 
@@ -441,6 +491,27 @@ class SitePublishTests(TestCase):
                     site_steps.holds(EDGE, _MOVED, **said)
                     self.assertEqual(self.swept(), [])
                     planned(PublishCommand("new.example.com", "9000", EDGE))
+
+    def test_two_connections_to_one_machine_are_one_server(self):
+        with self.sites.holding("site-done"):
+            connection("ssh", "another-login", endpoint=ProviderConnection.objects.get(connection_ref=EDGE).endpoint)
+            amend("caddy.route", {"connection_ref": "another-login", "domain": site_steps.SITE})
+            self.assertEqual(site_servers()[EDGE].connection_ref, EDGE)
+            self.assertEqual(planned(PublishCommand(site_steps.SITE, "9000", EDGE)).was["name"], site_steps.SITE)
+
+    def test_a_folder_named_for_no_server_is_refused_naming_the_folder_looked_for(self):
+        with self.sites.holding("site-done") as owner:
+            ProviderConnection.objects.filter(provider="ssh").delete()
+            connection("ssh", "example-box", endpoint="192.0.2.77:22")
+            with self.assertRaises(PolicyError) as refused:
+                require((SERVED,), None)
+            details = refused.exception.refused.details
+            self.assertEqual(details["looked_for"], ["reverse-proxy/example-box"])
+            self.assertIn(f"reverse-proxy/{EDGE}", details["found"])
+            sign_in(self.client, owner)
+            self.assertContains(
+                self.client.get(reverse("control_plane:services"), secure=True), "No folder in reverse-proxy"
+            )
 
     def test_a_name_another_text_serves_is_refused_naming_where_it_is_changed(self):
         with self.sites.holding("site-done"):

@@ -463,7 +463,6 @@ def _glance():
                     "cores": 8,
                     "memory_used": 13_900_000_000,
                     "memory_total": 17_179_869_184,
-                    "storage": 64_000_000_000,
                 },
             },
             at=now,

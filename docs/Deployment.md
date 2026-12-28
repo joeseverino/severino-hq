@@ -445,7 +445,7 @@ The security properties:
 | `/etc/credstore.encrypted/` | the Connect token, as an encrypted systemd credential | the operator ([Secrets](Secrets.md)) |
 | `/var/lib/severino-hq/release` | the digest-pinned image the web unit runs | a deploy |
 | `/run/severino-hq-secrets/` | rendered credentials, on a root-only `noswap` tmpfs (`run-severino\x2dhq\x2dsecrets.mount`) | `hq-secrets` |
-| `/run/severino-hq/` | the doorbells HQ rings: `controller-doorbell` when it queues controller work, `glance-doorbell` when someone asks for a dashboard reading, `automation-doorbell` when it queues a procedure's run | `deploy/tmpfiles/severino-hq.conf` |
+| `/run/severino-hq/` | the doorbells HQ rings: `controller-doorbell` when it queues controller work, `glance-doorbell` when someone asks for a dashboard reading, `automation-doorbell` when it queues a procedure's run, which a controller pass rings too as it places a grant's first token | `deploy/tmpfiles/severino-hq.conf` |
 | `/run/severino-hq-unit/` | the unit socket, in a directory only the controller's account and root may enter, mounted into the controller's container alone | `deploy/tmpfiles/severino-hq.conf`, `severino-hq-unit.socket` |
 | `/run/severino-hq-sign/web/`, `/run/severino-hq-sign/controller/` | each client's signer socket, root's, mode 0750, entered only by that client's group (`severino-hq-sign-web`, `severino-hq-sign-controller`), which only that client's container is given, mounted into it alone, read-only | `deploy/tmpfiles/severino-hq.conf`, `deploy/sysusers/severino-hq.conf`, the sockets |
 | `/var/lib/severino-hq/sign/web/`, `/var/lib/severino-hq/sign/controller/` | each client's key as the TPM wrapped it, its signer account's alone, mode 0700 | `deploy/tmpfiles/severino-hq.conf`, `hq-host sign --provision` and `--renew` |
@@ -494,7 +494,8 @@ no argument, it prints them. A test holds the first column here to it.
 | `backup --key` | sets the nightly backup up: makes the key that opens its archives, prints it once, names its recipient to the unit and makes the first archive ([Backup](Backup.md#enabling-it)) |
 | `restore ARCHIVE` | puts HQ back as a decrypted archive, or the directory it was extracted to, holds it, or changes nothing and says why ([Backup](Backup.md#restore)) |
 | `unit --serve` | answers one request on the unit socket: stops, starts or restarts the systemd unit a container names in its `severino-hq.unit` label, once that unit's own start commands are found to run the container ([Architecture](Architecture.md#a-container-its-unit-runs)); or starts, restarts, clears or enables a unit the installed release ships, unless a deploy holds the deploy lock ([Architecture](Architecture.md#hqs-own-units)) |
-| `check` | says whether HQ here is well, as any account and read-only: it answers its health check, the renderer's last run did not fail, and the host is its release. It is also the host's half of `mise run check --release`. It runs `verify`, and with it the runner's sudo rules (or, where sudo asks for a password, the drift unit's run since the release was installed). It checks free disk, and that the program a sudo rule names is root's alone. Where sudo lets it read nftables, it checks that a loaded Renovate egress table is the one `hq-host` renders (an absent one waits for the next run, which loads it). `mise run check:host`, which `check --release` runs, builds it from HEAD for the host's platform and runs it from a temporary directory over SSH on `SEVERINO_HQ_DEPLOY_HOST`, so the release being checked is the one checking. Exits 0 ready, 1 a fault, 3 unverified |
+| `check` | says whether HQ here is well, as any account and read-only: it answers its health check, the renderer's last run did not fail, HQ reaches Pocket ID where it signs people in, and the host is its release. It is also the host's half of `mise run check --release`. It runs `verify`, and with it the runner's sudo rules (or, where sudo asks for a password, the drift unit's run since the release was installed). It checks free disk, and that the program a sudo rule names is root's alone. Where sudo lets it read nftables, it checks that a loaded Renovate egress table is the one `hq-host` renders (an absent one waits for the next run, which loads it). `mise run check:host`, which `check --release` runs, builds it from HEAD for the host's platform and runs it from a temporary directory over SSH on `SEVERINO_HQ_DEPLOY_HOST`, so the release being checked is the one checking. Exits 0 ready, 1 a fault, 3 unverified |
+| `receiver FOLDER` | downloads the receiver this release was built with into a new FOLDER, once cosign finds this repository's main built each file ([Installing the receiver](#installing-the-receiver)) |
 | `events` | tells HQ of each container change and each start job systemd ends on the host (`severino-hq-events.service`, [Security](Security.md#the-worker-on-hqs-host)) |
 | `sign --provision CLIENT`, `sign --renew CLIENT`, `sign --serve CLIENT`, `sign --probe CLIENT` | makes (`--provision`), replaces (`--renew`) and serves (`--serve`) a client's key in the host's TPM, and proves the TPM still signs (`--probe`) ([TPM](Security.md#tpm)) |
 | `mint-keys DIR LIST` | mints once each secret the events Worker on the host shares with its senders and the listener (`severino-hq-workerd-keys.service`) |
@@ -591,11 +592,11 @@ that reads a file of the tree at its start names it as its trigger.
 | `severino-hq-controller.service` / `.timer` | `hq-host controller --apply`, when HQ rings the doorbell (work queued or a pass due), else 15 minutes after each run ends. It starts the pass's container only when a grant's token is due or `hq-controller pass-due` in the web container says a pass is (`cadence.pass_due`), or when HQ cannot say; that ask counts as the controller arriving. A pass under way hears a ring through the doorbell's directory, lent read-only, and claims the work at once beside its sweep; the ring still stands when it ends, so the path unit starts the next pass, which finds nothing due when the work was claimed |
 | `severino-hq-glance.service` | `hq-host controller --glance`, the only pass that reads a dashboard panel, beside any controller pass, when HQ creates the glance doorbell (a Refresh press, or a page opening on a due reading). The pass removes the doorbell before it reads; one created while it reads still stands when it ends, and the path unit starts it again. It reads while HQ is still waiting on a panel, up to three times, and never counts as the controller arriving |
 | `severino-hq-listener.service` | `hq-host controller --events`, which runs `hq-controller listen`, resident: it holds the inbound-events Worker's socket open, outbound, and posts what it hears to the events bridge. It stops and starts with the web unit (`PartOf=`) and restarts where that goes over to another release, so it runs the image HQ runs, and is started again five seconds after it fails. With no events connection it idles until stopped, holding nothing. The secrets render restarts it when it puts a changed connections document in place ([Secrets](Secrets.md)) |
-| `severino-hq-events.service` | `hq-host events`, resident: it reads Docker's event stream for a container on this machine that dies, starts, changes health, runs out of memory or is removed, and systemd's `JobRemoved` for a job of any unit that ended (done, failed, timed out or canceled), and hands each burst to `hq-controller events` in the web container, which makes the container or unit readings due. A unit's job is told only where it went wrong, once however often it repeats, or where one that went wrong ends done, which counts a unit that had failed as the reading began (`ListUnitsByPatterns`) or failed or was cleared with no job of its own (its `PropertiesChanged`); a dependency run and a key's probe are told each time. A job of HQ's own pass or run (the controller, the glance and the automation worker) is told only when it did not end done, as its own event, which HQ stores and asks no read for: the read would ring the controller, and a pass that failed would ask the next. Each time it begins reading it tells HQ it reconnected, so HQ reads the containers and units again for whatever it missed. It restarts with the web unit (`PartOf=`) and where that goes over to another release, so it runs the release's `hq-host` |
+| `severino-hq-events.service` | `hq-host events`, resident: it reads Docker's event stream for a container on this machine that dies, starts, changes health, runs out of memory or is removed, and systemd's `JobRemoved` for a job of any unit that ended (done, failed, timed out or canceled) and its `StartupFinished` once the machine has started, and hands each burst to `hq-controller events` in the web container, which makes the container or unit readings due, and after a start whether a restart still waits. A unit's job is told only where it went wrong, once however often it repeats, or where one that went wrong ends done, which counts a unit that had failed as the reading began (`ListUnitsByPatterns`) or failed or was cleared with no job of its own (its `PropertiesChanged`), and each done job of a timer, path, socket or mount, which works only while active; a dependency run and a key's probe are told each time. A job of HQ's own pass or run (the controller, the glance and the automation worker) is told only when it did not end done, as its own event, which HQ stores and asks no read for: the read would ring the controller, and a pass that failed would ask the next. Each time it begins reading it tells HQ it reconnected, so HQ reads again all its events make due, a start of the machine it began after included. It restarts with the web unit (`PartOf=`) and where that goes over to another release, so it runs the release's `hq-host` |
 | `severino-hq-renovate.service` / `.path` | `hq-host renovate`, when a handoff reaches the spool |
 | `severino-hq-ring@.path` | starts `severino-hq-<name>.service` when HQ creates `/run/severino-hq/<name>-doorbell`, one instance for each service HQ rings (the controller, the glance and the automation worker), which `paths.target.d/severino-hq-ring.conf` wants, so systemd starts each at boot and an install starts each |
 | `severino-hq-automation.service` / `.timer` | `hq-host automation`, when HQ creates the automation doorbell (a run or a scan queued), at each setup on a host with an `automation` entry, else 15 minutes after each worker ends. The worker removes the doorbell before it claims; one created while it works still stands when it ends, and the path unit starts it again. It first asks `hq-controller waiting` in the web container which profiles HQ holds a queued run or scan for, and starts only those profiles' containers, none when nothing is queued, or every one when HQ cannot say |
-| `var-lib-severino\x2dhq-automation.mount` | the worker's journal over itself, `noexec`, `nosuid`, `nodev`, when the worker's unit starts (`RequiresMountsFor`) |
+| `var-lib-severino\x2dhq-automation.mount` | the worker's journal over itself, `noexec`, `nosuid`, `nodev`, from the machine's start with its other local filesystems, before any pass reads the units; the worker's unit requires it (`RequiresMountsFor`) |
 | `severino-hq-backup.service` / `.timer` | `hq-host backup`, nightly once it is set up ([Backup](Backup.md)) |
 | `severino-hq-script-drift.service` / `.timer` | `hq-host verify`, daily |
 | `severino-hq-workerd.socket` / `.service` | the inbound-events Worker in workerd for the senders on this host, on the sockets systemd binds: the listener's, and the senders' HTTPS ([The Worker on HQ's host](Security.md#the-worker-on-hqs-host)) |
@@ -1019,7 +1020,7 @@ that variable names. `test_settings_env.py` holds this table to the code.
 | `SEVERINO_CLIENT_KEY` | platform | what holds the key HQ's client signs in to the identity provider with ([Security](Security.md#sign-in-key)), which `hq-host run-web` sets from `signer` in `host.json` on every start: `file`, a key in HQ's own state, or `tpm:` and the host signer's socket; unset is `file` on a development server or in a sandboxed run, and anywhere else HQ does not start (`hq.E114`) |
 | `SEVERINO_PASSWORD_LOGIN_ENABLED` | installer | break-glass: `1` reopens the password form beside SSO; follows `SEVERINO_OIDC_ENABLED` when unset |
 | `SEVERINO_API_RESOURCE` | installer | the identity provider's API audience; empty disables the machine API and MCP |
-| `SEVERINO_MCP_ALLOWED_NETWORKS` | installer | the networks MCP answers; Tailscale's ranges by default |
+| `SEVERINO_MCP_ALLOWED_NETWORKS` | installer | the networks MCP answers, to keep agents to fewer than people; those of `SEVERINO_TRUSTED_NETWORKS` by default |
 | `SEVERINO_MCP_ALLOWED_ORIGINS` | installer | browser origins MCP accepts; none by default |
 | `SEVERINO_FINDINGS_AUTO_REMEDY` | installer | `1` lets HQ queue a repair for a finding with nobody asking; the controller still claims and runs it |
 | `SEVERINO_INFRASTRUCTURE_ENABLE_PUBLIC_DNS` | installer | `1` lets public DNS declarations reconcile |
@@ -1175,42 +1176,65 @@ bytes.
 A server needs these, in this order, whether a person or an Ansible role does
 them:
 
-1. The release's files, in a folder of their own on a machine with `gh`:
+1. The three files, in a folder made on HQ's server once cosign finds that this
+   repository's main built each. It is the release this HQ was built with, and
+   takes no GitHub account:
 
    ```sh
-   gh release download hq-edge-v<n> --repo OWNER/REPO --dir hq-edge
+   sudo hq-host receiver hq-edge
    ```
 
-2. Proof of each file the server is given, before it is copied there. Any that
-   fails ends the install:
+2. A key for HQ alone, made beside the folder:
 
    ```sh
-   gh attestation verify hq-edge/hq-edge-linux-amd64 --repo OWNER/REPO \
-     --signer-workflow OWNER/REPO/.github/workflows/hq-edge.yml \
-     --source-ref refs/heads/main
+   ssh-keygen -q -t ed25519 -N '' -C hq-controller -f hq-controller
    ```
 
-   The same for `hq-edge/hq-edge-dispatch` and `hq-edge/hq-edge-sudoers`.
-3. The three files installed as the table says, the sudo rule last.
-4. The receiver's own answer, which is `<n>`:
+   Where the Caddy is on another server, copy `hq-edge` and `hq-controller.pub`
+   there. The key itself stays on HQ's server.
+3. On the Caddy's server, the account HQ signs in as:
 
    ```sh
-   sudo /usr/local/sbin/severino-hq-edge-controller version
+   sudo useradd --system --no-create-home --home-dir / --shell /bin/sh hq-controller
+   ```
+
+4. The three files installed, the sudo rule last:
+
+   ```sh
+   sudo install -o root -g root -m 0755 hq-edge/hq-edge-linux-amd64 /usr/local/sbin/severino-hq-edge-controller &&
+   sudo install -o root -g root -m 0755 hq-edge/hq-edge-dispatch /usr/local/sbin/severino-hq-edge-dispatch &&
+   sudo install -o root -g root -m 0440 hq-edge/hq-edge-sudoers /etc/sudoers.d/severino-hq-edge-controller
+   ```
+
+5. The key, held to the forced command, in a file only root writes, so the
+   account cannot loosen it:
+
+   ```sh
+   sudo install -d -o root -g root -m 0755 /etc/ssh/authorized_keys &&
+   echo "restrict,command=\"/usr/local/sbin/severino-hq-edge-dispatch\" $(cat hq-controller.pub)" |
+     sudo tee /etc/ssh/authorized_keys/hq-controller >/dev/null
+   ```
+
+6. That file as the account's only way in. `TrustedUserCAKeys none` keeps a
+   certificate made for a person from opening it:
+
+   ```sh
+   printf '%s\n' 'Match User hq-controller' '  AuthorizedKeysFile /etc/ssh/authorized_keys/%u' '  TrustedUserCAKeys none' |
+     sudo tee /etc/ssh/sshd_config.d/severino-hq-edge.conf >/dev/null &&
+   sudo sshd -t && sudo systemctl reload ssh
+   ```
+
+7. **Check**, from HQ's server with the Caddy server's address for `HOST`: it
+   prints the receiver's version, `<n>`.
+
+   ```sh
+   ssh -i hq-controller hq-controller@HOST version
    ```
 
 HQ reads that version with the server's sites, and says on the machine's page
-when it is older than HQ needs. Until then it offers no change of the server's
-sites.
-
-The login the controller uses, the account `hq-controller`, is the server's own
-to set. It must hold:
-
-- **A key file only root writes** (`AuthorizedKeysFile /etc/ssh/authorized_keys/%u`
-  in its `Match User` block), so the account cannot loosen its own key.
-- **No user CA** (`TrustedUserCAKeys none` in that block), so a certificate made
-  for a person never opens it.
-- **The forced command**, on the key's own line:
-  `restrict,command="/usr/local/sbin/severino-hq-edge-dispatch" ssh-ed25519 …`.
+when it is older than HQ needs, which is version 9 where the sites are in
+Forgejo. Until it is updated HQ offers no change of the server's sites. To
+update one, do steps 1 and 4 again.
 
 What the server trusts is its administrator and this repository's main, as
 GitHub attests it. The controller's key reaches only the receiver's operations,
@@ -1219,11 +1243,37 @@ so no deploy can replace the receiver.
 ### Connecting a Caddy server
 
 1. Give its Caddy a Docker container named `caddy`, with two folders of the
-   server mounted: `/opt/apps/caddy/front-door` at `/etc/caddy`, and
+   server mounted: `/opt/apps/caddy/conf` at `/etc/caddy`, and
    `/opt/apps/caddy/certs` where its `Caddyfile` loads `fullchain.pem` and
-   `privkey.pem`. It need not have started yet.
-2. [Install the receiver](#installing-the-receiver) and set up its login.
-3. Store the connection as [Connections](Connections.md#ssh) says.
+   `privkey.pem`, if HQ gives it a certificate. It need not have started yet.
+   A server that has none starts one so, here with HQ's own site. Caddy's
+   authority, which `tls internal` signs with, is kept in the volume `caddy`:
+
+   ```sh
+   sudo install -d /opt/apps/caddy/conf /opt/apps/caddy/certs
+   sudo tee /opt/apps/caddy/conf/Caddyfile >/dev/null <<'EOF'
+   hq.example.com {
+     tls internal
+     reverse_proxy 127.0.0.1:8000
+   }
+   EOF
+   sudo docker run --detach --name caddy --restart unless-stopped --network host \
+     --volume /opt/apps/caddy/conf:/etc/caddy --volume /opt/apps/caddy/certs:/certs:ro \
+     --volume caddy:/data caddy:2
+   ```
+
+2. [Install the receiver](#installing-the-receiver), its login with it.
+3. Connect it, on HQ's server beside the key. `SERVER` is the server's name in
+   HQ, which its [folder in git](#sites-from-git) has too, `HOST` its address,
+   and `HOST_KEY` what `cut -d' ' -f1,2 /etc/ssh/ssh_host_ed25519_key.pub`
+   prints on it. [Connections](Connections.md#ssh) says what each setting is.
+
+   ```sh
+   sudo hq-host connect ssh connection_ref='SERVER' host='HOST' host_key='HOST_KEY' port='22' user='hq-controller' role='caddy' manages=yes < hq-controller
+   ```
+
+   HQ keeps the key, so delete the file: `rm hq-controller`. A Caddy whose sites
+   have certificates of their own, `tls internal` among them, is done.
 4. Under Infrastructure, add a **Certificate target** of the type Caddy that
    names the connection, the server and the certificate.
 5. Edit the certificate and add the target to **Install it on**. A server is
@@ -1237,7 +1287,7 @@ started, **Apply HQ's config** on that page checks it at once.
 ### Sites from git
 
 A server can take its Caddy files from a repository. The repository keeps a
-folder for each server, `front-door/<machine>/`, by the machine's name in HQ,
+folder for each server, `reverse-proxy/<machine>/`, by the machine's name in HQ,
 with two files:
 
 - `Caddyfile`, the reviewed text: the snippets, any site that needs more than
@@ -1249,18 +1299,18 @@ with two files:
   port. A comment directly above a
   line is that site's note, and moves and goes with it. Nothing else is
   accepted (`edge.ReadSites`), and the repository's lint asks the same of a
-  folder before it merges: `hq-edge sites:check front-door/<machine>`.
+  folder before it merges: `hq-edge sites:check reverse-proxy/<machine>`.
 
 HQ knows three snippets by name, those any site may use:
 
 | Snippet | Who can open it | Its certificate |
 | --- | --- | --- |
 | `app` | anyone who can reach it | the pair HQ installs |
-| `home` | anyone who can reach it | one of the name's own, which the server keeps |
-| `signed_in` | only people who sign in | the pair HQ installs |
+| `private_ca` | anyone who can reach it | one from a private authority, which the server keeps |
+| `sso` | only people who sign in | the pair HQ installs |
 
 For a new name HQ picks `app` where a certificate it manages covers the name,
-else `home` where the server has it. Any other snippet is made for the sites
+else `private_ca` where the server has it. Any other snippet is made for the sites
 whose lines have it, by hand first: it takes the same two arguments, its site
 keeps it through every change, and no other site is offered it.
 
@@ -1268,21 +1318,43 @@ It is the only way HQ writes a server's Caddy. A server's first load, in order:
 
 1. Commit the server's two files to its folder. Its `Caddyfile` is the one it
    runs, less each site that is a line of `sites.caddy` now.
-2. Name the repository on a project with dependency updates on, which puts it
-   in HQ's update plan, and let the GitHub App merge there (below).
-3. Install the receiver on the server (above), and name its folder in a file
-   only root may write:
+2. Let HQ change the repository. On GitHub, name it on a project with
+   dependency updates on, which puts it in HQ's update plan, and let the GitHub
+   App merge there (below). On Forgejo, [connect it](Forgejo.md#3-connect-it-in-hq).
+3. Install the receiver on the server (above) with `git`, and give it what it
+   checks a commit by, in files only root may write. It loads a commit only
+   when one of these keys signed it, so each is the git host's own key, which
+   signs what it merges, and never a person's:
+
+   | Commits signed with | The key's file | It holds | Also installed |
+   | --- | --- | --- | --- |
+   | OpenPGP, as GitHub signs | `/etc/severino-hq-edge.asc` | the armored public key, GitHub's being <https://github.com/web-flow.gpg> | `gnupg` |
+   | SSH, as Forgejo can | `/etc/severino-hq-edge.allowed_signers` | a line `* namespaces="git" ssh-ed25519 …` | `openssh-client` |
 
    ```sh
-   echo '{"repository":"example/apps","folder":"front-door/example-edge"}' | sudo install -o root -g root -m 0644 /dev/stdin /etc/severino-hq-edge.json
+   curl -fsS https://github.com/web-flow.gpg | sudo tee /etc/severino-hq-edge.asc >/dev/null
    ```
+
+   Then name the repository's https address and the server's folder in it:
+
+   ```sh
+   echo '{"repository":"https://github.com/example/apps","folder":"reverse-proxy/example-edge"}' | sudo tee /etc/severino-hq-edge.json >/dev/null
+   ```
+
+   The server fetches from that address alone and follows no redirect: GitHub
+   itself still answers git at the old address of a repository renamed there,
+   and one that moves anywhere else is named again. It takes no commit that
+   packs to over 64 MiB, and no Caddy file over 1 MiB. A repository whose
+   certificate a private authority signed needs that authority among those the
+   server trusts
+   (`update-ca-certificates`).
 
 4. HQ has the server load its folder by itself. Where the server's `Caddyfile`
    differs from git's it waits, and the dashboard asks for it: press
    **Review**, which shows what changes in both files, or both whole where no
    commit ever held what the server has, then **Approve Caddyfile**. The server
    loads both files and asks each site.
-5. Delete any file of `/opt/apps/caddy/front-door` the new `Caddyfile` no
+5. Delete any file of `/opt/apps/caddy/conf` the new `Caddyfile` no
    longer imports.
 
 From then on, HQ brings the server to each change of its folder by itself.
@@ -1299,7 +1371,7 @@ line and is given its DNS name, the old DNS record goes once the server serves
 the new name, and pins of it follow. The names HQ and its sign-in are reached at
 are never given up, by a removal or another name.
 
-The server installs both files in `/opt/apps/caddy/front-door`,
+The server installs both files in `/opt/apps/caddy/conf`,
 reloads Caddy and asks every name through it,
 those of the `Caddyfile` as well. A name that stops answering, or the site the
 change is of where it never does, puts the old files back, and HQ then takes the
@@ -1335,11 +1407,12 @@ alone, and what it missed is asked again once it answers. A publish asked while
 a playbook changes the machine starts as that run ends; a preview or a read
 holds it up for nothing ([turns](Architecture.md#previewing-a-run)).
 
-Such a merge needs a repository HQ's update plan names, and a ruleset that lets
-the GitHub App merge a pull request of its own. Require a check that judges the
-files (`hq-edge sites:check`) and runs on HQ's own site branches
-(`hq/sites/<machine>/…`) too, since GitHub counts a skipped check as passed. HQ
-waits up to 60 seconds for it. A check that fails ends the publish by that
+On GitHub such a merge needs a repository HQ's update plan names, and a ruleset
+that lets the GitHub App merge a pull request of its own. Require a check that
+judges the files (`hq-edge sites:check`) and runs on HQ's own site branches
+(`hq/sites/<id>`) too, since GitHub counts a skipped check as passed. On Forgejo it
+needs a branch HQ's account may merge into and not push to, as `setup.sh` makes. HQ
+waits up to 60 seconds for a check. One that fails ends the publish by that
 check's name, and a pull request HQ gives up on, for any reason, is closed.
 
 A changed `Caddyfile` waits until its content is approved, and every change to

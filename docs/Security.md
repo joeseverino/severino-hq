@@ -39,10 +39,12 @@ on it, a guest's among them, is one that may try to sign in.
 - **What it opens is the sign-in.** Before it signs in, an admitted device
   reaches only `PUBLIC_SURFACE` ([Who can reach it](#who-can-reach-it)) and `/static/`: the sign-in
   form, or the way to the identity provider, whether HQ is healthy, and files the
-  public image holds. It reads no record. The machine API still asks for a token,
-  and MCP answers its own networks alone (`SEVERINO_MCP_ALLOWED_NETWORKS`,
-  Tailscale's by default), which letting a network in does not widen. Once signed
-  in, a person holds their role, on that network as on any.
+  public image holds. It reads no record. Once signed in, a person holds their
+  role, on that network as on any.
+- **An agent there needs a token.** The machine API and MCP both answer the
+  networks let in, and take the same tokens. With none, a device learns from MCP
+  where agents sign in and what they may ask for, and reaches no tool. To keep
+  MCP to fewer networks, name them in `SEVERINO_MCP_ALLOWED_NETWORKS`.
 - **What limits guessing there is the account and the address.** Five failed
   sign-ins within 15 minutes, for one name or from one address, bar that name
   from everywhere and that address for every name, until 15 minutes after the
@@ -244,7 +246,7 @@ is refused the audit log (`read_audit_log`) and the calendar
   log and `request.is_secure()` all read that result; from any other peer the
   headers change nothing. The server itself reads none (`proxy_headers=False` in `hq/config/serve.py`).
 - An `https` address also turns on the redirect that keeps the plain port
-  HQ binds from being a second front door: a request a trusted proxy did not
+  HQ binds from being a second way in: a request a trusted proxy did not
   forward as HTTPS is sent to the canonical name. Only the healthcheck path is
   exempt, because it deliberately probes that port from inside the
   container's own network namespace.
@@ -417,6 +419,16 @@ is refused the audit log (`read_audit_log`) and the calendar
   ([Roles](#roles)), and binds the identity to a Django user by the token's
   issuer and `sub`. One subject is one user, and one account elsewhere one
   person's (a unique `LinkedAccount` login per provider).
+- <a id="roots"></a>The web and every controller pass verify a server's
+  certificate by the roots HQ's host trusts, the file `update-ca-certificates`
+  writes (`/etc/ssl/certs/ca-certificates.crt`), lent read-only as each starts.
+  - Only root adds to that file, so nobody else on the host, and nobody in HQ,
+    widens what HQ trusts. It holds certificates alone, never a private key.
+  - An authority of your own vouches to HQ for every name it can sign, as it
+    does to every program on that host. One made for your names alone
+    (`nameConstraints`) is held to them.
+  - No setting turns verification off, and a certificate no root there signed is
+    refused.
 - A session renews with the provider every 15 minutes, in whichever request
   finds it due (`oidc.HQSessionRenewal`), with the refresh token its sign-in
   was granted.
@@ -673,9 +685,10 @@ is refused the audit log (`read_audit_log`) and the calendar
   reached through the TLS proxy like every page. Uvicorn binds loopback only,
   and the caller is the address the proxy saw, as the forwarded-header
   middleware above resolves it for every route.
-  The door admits only a caller in Tailscale's IPv4/IPv6 ranges, checks an
-  explicit Host allowlist, and rejects browser Origins unless allowlisted
-  (`TailnetGate` in `hq/platform/mcp/security.py`). The gate is HQ's because
+  The door admits only a caller on a network HQ lets in, or on those
+  `SEVERINO_MCP_ALLOWED_NETWORKS` names in their place, checks an explicit
+  Host allowlist, and rejects browser Origins unless allowlisted
+  (`NetworkGate` in `hq/platform/mcp/security.py`). The gate is HQ's because
   the MCP SDK's transport security never judges the caller's address and runs
   only after authentication.
 - Agents authenticate to `/api/mcp/` with identity-provider access tokens, verified
@@ -1433,8 +1446,8 @@ which states its security properties). It holds Docker's socket, which the
 controller's units hold already, and the system bus, under the shared
 sandbox alone: no network, no address family but `AF_UNIX`, no capability
 and no credential. It reads only Docker's event stream, the names of the units
-systemd holds failed, and systemd's `JobRemoved` and units' `PropertiesChanged`
-signals, matched to the bus name systemd owns so no other client of the bus
+systemd holds failed, and systemd's `JobRemoved`, `StartupFinished` and units'
+`PropertiesChanged` signals, matched to the bus name systemd owns so no other client of the bus
 speaks for it, and tells HQ only names (the container's,
 Docker's action, id and time; the unit's, the job's result and id) through
 `hq-controller events`, so a forged event costs one read of the containers
@@ -1572,8 +1585,8 @@ nothing leaked.
       encrypted, and off-host replication is monitored.
 - [ ] Restore drill done once, and documented locally.
 - [ ] Superuser created via `manage.py createsuperuser`; no shared accounts.
-- [ ] If SSO is enabled, Pocket ID has an `admins` group and the HQ OIDC
-      client callback is `https://hq.example.com/oidc/callback/`.
+- [ ] If SSO is enabled, Pocket ID has the group and the client
+      [Single Sign-On](Single-Sign-On.md#client) makes.
 - [ ] If SSO is enabled, the HQ OIDC client's back-channel logout URL is
       `https://hq.example.com/oidc/backchannel-logout/`, and its Allowed User
       Groups are the groups `SEVERINO_OIDC_ROLE_GROUPS` names, so a person who
@@ -1641,8 +1654,7 @@ nothing leaked.
       HQ when web secrets change. Existing bind mounts use in-place writes;
       rotation is not a multi-file transaction ([Secrets](Secrets.md)).
 - [ ] The MCP client connects to `https://<hq-host>/api/mcp/`, and the proxy
-      forwards `/api/mcp/` and `/.well-known/oauth-protected-resource/api` to HQ behind
-      the tailnet access list.
+      forwards `/api/mcp/` and `/.well-known/oauth-protected-resource/api` to HQ.
 - [ ] `SEVERINO_API_RESOURCE` is `https://<hq-host>/api`, the Pocket ID API
       resource's identifier. Both machine doors sit under its path, so one
       audience covers them, and the metadata names what a token is asked for.

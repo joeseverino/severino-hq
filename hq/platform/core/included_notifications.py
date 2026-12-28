@@ -33,7 +33,8 @@ NOTIFICATIONS = _part(
       reader. Under the title, it leads the line the phrase is on;
     - what HQ read of this one (`row-gist`, `Finding.gist`), quiet: a short sentence of the one or two
       facts that answer its title (a version, a count, an error, when), never why its rule matters,
-      and nothing where the title says it all. It wraps whole. A held request's says what is asked,
+      and nothing where the title says it all. At rest it takes two lines at most, at every width, and one
+      longer than a line of words reads whole once its row's toggle opens it. A held request's says what is asked,
       the whole change its buttons decide one press away. A row of work (a workflow's instance, or
       one whose step stands somewhere) whose title links to the work's page has its phrase cut to
       the room left there, whole on that page; where not even a few words fit, the presses take the
@@ -52,7 +53,7 @@ NOTIFICATIONS = _part(
       own, one press in that command's words and how many it runs ("Approve 4"), which runs each
       at the address drawn, as its own call (`writes.PressEach`); else none. A press its command
       would refuse now stays a dimmed button and says why in the panel its Blocked word opens, and is
-      not counted in its family's. A playbook's press is offered only on a machine HQ runs
+      not counted in its family's; presses refused for one reason say it once, after the last of them. A playbook's press is offered only on a machine HQ runs
       playbooks on (`playbook_reach.logged_in`). At most one is primary. Where the reader sorts their own
       notifications, Dismiss or Restore is the last of them (`row_actions put_away=`).
 
@@ -100,7 +101,8 @@ NOTIFICATIONS = _part(
     The dashboard reads, under the greeting, as notification rows (`glance`) under no heading of
     their own (`notifications.at_a_glance`): the held requests, everything else that is yours to
     approve and the work you set going, at any length, a row of work staying from the press until its
-    outcome was shown, then what is urgent while the whole is three or fewer. Everything else is the count and a link to its page. There a row is its title, what it
+    outcome was shown, then what is urgent while the whole is three or fewer. How many more the head
+    counts stands under the rows, a link to their page. There a row is its title, what it
     means and its buttons, holding nothing beneath; its title opens the row on the page that shows the
     rest, steps included, or a held request's own page.
 

@@ -15,7 +15,7 @@ from django.utils.text import get_text_list
 
 from hq.domains.control_plane.names import is_hostname, normalized_hostname
 from hq.domains.control_plane.provider_adapters.tailscale import TAILNET_KIND
-from hq.domains.control_plane.providers import operator_label
+from hq.domains.control_plane.providers import edge_operator
 from hq.platform.application.labels import Listed, capfirst, dotted
 from hq.platform.core.network import IGNORED, JUDGED, PROXY, split_host_port
 
@@ -405,7 +405,7 @@ def _ingress(hop: Hop, context: _Context):
 
 
 def _proxy_name(hop: Hop) -> str:
-    return operator_label(hop.source.kind if hop.source is not None else "") or hop.label
+    return edge_operator(hop.source.kind if hop.source is not None else "") or hop.label
 
 
 def _edge(_hop: Hop, context: _Context):

@@ -118,6 +118,8 @@ def _seed(owner):
         failures.raised(owner)
         # A second machine HQ manages, an exit node whose Caddy serves a name.
         infra.edge()
+    history.exported()
+    history.archived()
     history.settle()
     agents.lately(owner)
     site_steps.loaded(owner)

@@ -137,7 +137,8 @@ func handed(t *testing.T, leave func(out string)) (l *launch, placed, spooled, s
 // Each grant's hand-off goes where root's declaration says and nowhere else:
 // a planned one spooled as it came, a placed one its token alone, replacing
 // what was there whole, each in a file root alone reads. A pass is told what
-// to mint and never where it goes.
+// to mint and never where it goes. The first token placed rings the automation
+// worker, which may be waiting for it, and one that replaces it does not.
 func TestEachHandoffGoesWhereItsGrantSays(t *testing.T) {
 	l, placed, spooled, said := handed(t, func(string) {})
 	if placed != "" || spooled != "" || said != "" {
@@ -169,6 +170,16 @@ func TestEachHandoffGoesWhereItsGrantSays(t *testing.T) {
 		if entries, _ := os.ReadDir(of); file.Mode() != mode || dir.Mode() != os.ModeDir|0o700 || len(entries) != 1 {
 			t.Errorf("%s is %v in %v, which holds %v", path, file.Mode(), dir.Mode(), entries)
 		}
+	}
+	if !exists(l.controller.WorkerBell) {
+		t.Error("the first token placed did not ring the automation worker")
+	}
+	if err := os.Remove(l.controller.WorkerBell); err != nil {
+		t.Fatal(err)
+	}
+	l.run(t, Apply)
+	if exists(l.controller.WorkerBell) {
+		t.Error("a token that replaced another rang the automation worker")
 	}
 	// A token is minted again halfway through its life, and never by the
 	// host for a grant HQ's plan times.

@@ -2,13 +2,11 @@ package providers
 
 import (
 	"context"
-	"encoding/base64"
 	"errors"
-	"net/http"
+	"path"
 	"strconv"
 	"strings"
 
-	"github.com/joeseverino/severino-hq/controller/providers/githubapi"
 	"github.com/joeseverino/severino-hq/controller/runtime"
 )
 
@@ -42,48 +40,35 @@ func (r *Registry) githubPropose(ctx context.Context, spec runtime.GitHubProposa
 	if _, ok := composeApp(spec.Path); !ok {
 		return Result{}, &ProviderError{Message: spec.Path + " is not an app's Compose file"}
 	}
-	if !(&githubRepository{r: r, name: spec.Repository}).optedIn() {
-		return Result{}, proposalRefused(runtime.GitHubProposalRefusalNotPlanned, "HQ's update plan does not name "+spec.Repository+".")
+	git, err := r.gitHostOf(ctx, spec.Repository)
+	if _, unnamed := errors.AsType[notPlanned](err); unnamed {
+		return Result{}, proposalRefused(runtime.GitHubProposalRefusalNotPlanned, err.Error())
 	}
-	g, err := r.githubInstalledOn(ctx, spec.Repository)
 	if _, absent := errors.AsType[notInstalled](err); absent {
 		return Result{}, proposalRefused(runtime.GitHubProposalRefusalNotInstalled, err.Error())
 	}
 	if err != nil {
 		return Result{}, err
 	}
-	if err := g.writesAs(ctx, githubMergeWrite); err != nil {
-		return Result{}, err
-	}
-	open, err := g.openFrom(ctx, spec.Branch)
+	open, err := git.open(ctx, spec.Branch)
 	if err != nil {
 		return Result{}, err
 	}
-	if len(open) > 0 {
-		status := runtime.GitHubProposalStatus{Number: open[0].Number, HeadSha: open[0].Head.Sha, URL: open[0].HTMLURL}
-		return Result{Status: status, Message: "Already proposed as " + spec.Repository + "#" + strconv.Itoa(status.Number) + "."}, nil
+	if open != nil {
+		return Result{Status: runtime.GitHubProposalStatus{Number: open.Number, HeadSha: open.Head, URL: open.URL}, Message: "Already proposed as " + spec.Repository + "#" + strconv.Itoa(open.Number) + "."}, nil
 	}
-	described, err := json200(g.api.ReposGetWithResponse(ctx, g.owner, g.repo))
+	held, err := git.head(ctx, path.Dir(spec.Path), spec.Path)
 	if err != nil {
 		return Result{}, err
 	}
-	base := described.DefaultBranch
-	if base == "" || base == spec.Branch {
+	if held.Branch == spec.Branch {
 		return Result{}, &ProviderError{Message: "a proposed change is never written to " + spec.Repository + "'s default branch"}
 	}
-	head, err := json200(g.api.ReposGetCommitWithResponse(ctx, g.owner, g.repo, base))
+	content, err := held.Files.files()[path.Base(spec.Path)].whole(spec.Path)
 	if err != nil {
 		return Result{}, err
 	}
-	file, err := json200(g.api.ReposGetContentWithResponse(ctx, g.owner, g.repo, spec.Path, &githubapi.ReposGetContentParams{Ref: &head.Sha}))
-	if err != nil {
-		return Result{}, err
-	}
-	content, err := base64.StdEncoding.DecodeString(strings.ReplaceAll(file.Content, "\n", ""))
-	if err != nil || file.Encoding != "base64" || file.Sha == "" {
-		return Result{}, &ProviderError{Message: spec.Path + " is not a file GitHub sent whole"}
-	}
-	edited, err := composeEdit(content, spec.Service, spec.Set, spec.Remove)
+	edited, err := composeEdit([]byte(content), spec.Service, spec.Set, spec.Remove)
 	switch {
 	case errors.Is(err, errNoService):
 		return Result{}, proposalRefused(runtime.GitHubProposalRefusalNoService, spec.Path+" declares no service "+spec.Service+" HQ can edit.")
@@ -92,74 +77,17 @@ func (r *Registry) githubPropose(ctx context.Context, spec runtime.GitHubProposa
 	case err != nil:
 		return Result{}, &ProviderError{Message: "HQ could not edit " + spec.Path + ": " + err.Error()}
 	}
-	if err := g.branched(ctx, spec.Branch, head.Sha); err != nil {
-		return Result{}, err
-	}
-	commit, err := g.committed(ctx, spec.Branch, head.Sha, spec.Path, edited, spec.Title, asked.Body)
+	made, err := git.propose(ctx, gitChange{On: held, Branch: spec.Branch, Path: spec.Path, Title: spec.Title, Body: asked.Body, Content: edited})
 	if err != nil {
 		return Result{}, err
 	}
-	opened, err := json201(g.create(ctx, spec.Branch, base, spec.Title, asked.Body))
-	if err != nil {
-		return Result{}, err
-	}
-	// The commit as GitHub made it, which HQ merges only while it heads the
+	// The commit as it was made, which HQ merges only while it heads the
 	// pull request: a push to the branch after it is never merged unseen.
-	status := runtime.GitHubProposalStatus{Number: opened.Number, HeadSha: opened.Head.Sha, Committed: commit, URL: opened.HTMLURL}
+	status := runtime.GitHubProposalStatus{Number: made.Number, HeadSha: made.Head, Committed: made.Commit, URL: made.URL}
 	return Result{Changed: true, Status: status, Message: "Proposed as " + spec.Repository + "#" + strconv.Itoa(status.Number) + "."}, nil
 }
 
 // proposalRefused is a refusal whose status names why.
 func proposalRefused(why runtime.GitHubProposalRefusal, message string) error {
 	return &ProviderError{Message: message, Status: runtime.GitHubProposalStatus{Refused: &why}}
-}
-
-// openFrom is the pull request open from branch, if one is.
-func (g *githubRepository) openFrom(ctx context.Context, branch string) ([]githubapi.PullRequestSimple, error) {
-	return json200(g.api.PullsListWithResponse(ctx, g.owner, g.repo, &githubapi.PullsListParams{State: new(githubapi.PullsListParamsStateOpen), Head: new(g.owner + ":" + branch), PerPage: new(1)}))
-}
-
-// branched starts branch at the commit onto, moved there where an earlier
-// change left it, so it holds one change alone.
-func (g *githubRepository) branched(ctx context.Context, branch, onto string) error {
-	_, err := json201(g.api.GitCreateRefWithResponse(ctx, g.owner, g.repo, githubapi.GitCreateRefJSONRequestBody{Ref: "refs/heads/" + branch, Sha: onto}))
-	if httpStatus(err) == http.StatusUnprocessableEntity {
-		_, err = json200(g.api.GitUpdateRefWithResponse(ctx, g.owner, g.repo, "heads/"+branch, githubapi.GitUpdateRefJSONRequestBody{Sha: onto, Force: true}))
-	}
-	return err
-}
-
-// githubCommitMutation is a commit GitHub signs, refused where the branch is
-// not at expectedHeadOid, so a push under it is never built on.
-const githubCommitMutation = `mutation($input: CreateCommitOnBranchInput!) {
-  createCommitOnBranch(input: $input) { commit { oid } }
-}`
-
-// committed writes one file on branch as one commit onto the commit onto.
-func (g *githubRepository) committed(ctx context.Context, branch, onto, path string, content []byte, headline, body string) (string, error) {
-	token, err := g.tokenFor(ctx, githubMergeWrite)
-	if err != nil {
-		return "", err
-	}
-	made, unanswered, err := githubQuery[struct {
-		CreateCommitOnBranch struct {
-			Commit struct {
-				Oid string `json:"oid"`
-			} `json:"commit"`
-		} `json:"createCommitOnBranch"`
-	}](ctx, g.r, token, githubCommitMutation, map[string]any{"input": map[string]any{
-		"branch":          map[string]string{"repositoryNameWithOwner": g.name, "branchName": branch},
-		"expectedHeadOid": onto,
-		"message":         map[string]string{"headline": headline, "body": body},
-		"fileChanges":     map[string]any{"additions": []map[string]string{{"path": path, "contents": base64.StdEncoding.EncodeToString(content)}}},
-	}}, "commit")
-	commit := made.CreateCommitOnBranch.Commit.Oid
-	if err == nil && (len(unanswered) > 0 || commit == "") {
-		err = githubUnread("commit on "+branch, unanswered)
-	}
-	return commit, err
-}
-
-func (g *githubRepository) create(ctx context.Context, branch, base, title, body string) (*githubapi.PullsCreateReply, error) {
-	return g.api.PullsCreateWithResponse(ctx, g.owner, g.repo, githubapi.PullsCreateJSONRequestBody{Title: title, Head: branch, Base: base, Body: body})
 }

@@ -191,6 +191,7 @@ const (
 	ConnectionProviderAdGuard          ConnectionProvider = "adguard"
 	ConnectionProviderCloudflareAPI    ConnectionProvider = "cloudflare_api"
 	ConnectionProviderCloudflareEvents ConnectionProvider = "cloudflare_events"
+	ConnectionProviderForgejo          ConnectionProvider = "forgejo"
 	ConnectionProviderGitHubApp        ConnectionProvider = "github_app"
 	ConnectionProviderOnePassword      ConnectionProvider = "onepassword"
 	ConnectionProviderPortainer        ConnectionProvider = "portainer"
@@ -209,6 +210,8 @@ func (e ConnectionProvider) Valid() bool {
 	case ConnectionProviderCloudflareAPI:
 		return true
 	case ConnectionProviderCloudflareEvents:
+		return true
+	case ConnectionProviderForgejo:
 		return true
 	case ConnectionProviderGitHubApp:
 		return true
@@ -492,6 +495,7 @@ func (e GlancePanelID) Valid() bool {
 const (
 	HostEventDependencyRun   HostEvent = "dependency_run"
 	HostEventDockerContainer HostEvent = "docker.container"
+	HostEventMachineStarted  HostEvent = "machine.started"
 	HostEventManagerKey      HostEvent = "manager_key"
 	HostEventOwnRun          HostEvent = "own_run"
 	HostEventSignInKey       HostEvent = "sign_in_key"
@@ -504,6 +508,8 @@ func (e HostEvent) Valid() bool {
 	case HostEventDependencyRun:
 		return true
 	case HostEventDockerContainer:
+		return true
+	case HostEventMachineStarted:
 		return true
 	case HostEventManagerKey:
 		return true
@@ -536,6 +542,30 @@ func (e HostJobResult) Valid() bool {
 	case HostJobResultFailed:
 		return true
 	case HostJobResultTimeout:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for HostKeptActive.
+const (
+	KeptMount  HostKeptActive = ".mount"
+	KeptPath   HostKeptActive = ".path"
+	KeptSocket HostKeptActive = ".socket"
+	KeptTimer  HostKeptActive = ".timer"
+)
+
+// Valid indicates whether the value is a known member of the HostKeptActive enum.
+func (e HostKeptActive) Valid() bool {
+	switch e {
+	case KeptMount:
+		return true
+	case KeptPath:
+		return true
+	case KeptSocket:
+		return true
+	case KeptTimer:
 		return true
 	default:
 		return false
@@ -1223,6 +1253,7 @@ const (
 	ResourceKindCloudflareZone               ResourceKind = "cloudflare.zone"
 	ResourceKindCloudflareZoneTLS            ResourceKind = "cloudflare.zone_tls"
 	ResourceKindDNSReverse                   ResourceKind = "dns.reverse"
+	ResourceKindForgejoRepository            ResourceKind = "forgejo.repository"
 	ResourceKindGitHubAllowance              ResourceKind = "github.allowance"
 	ResourceKindGitHubDelivery               ResourceKind = "github.delivery"
 	ResourceKindGitHubDependencyRun          ResourceKind = "github.dependency_run"
@@ -1335,6 +1366,8 @@ func (e ResourceKind) Valid() bool {
 	case ResourceKindCloudflareZoneTLS:
 		return true
 	case ResourceKindDNSReverse:
+		return true
+	case ResourceKindForgejoRepository:
 		return true
 	case ResourceKindGitHubAllowance:
 		return true
@@ -1772,6 +1805,7 @@ const (
 	SweptCloudflareTunnel             SweptKind = "cloudflare.tunnel"
 	SweptCloudflareWorker             SweptKind = "cloudflare.worker"
 	SweptCloudflareZone               SweptKind = "cloudflare.zone"
+	SweptForgejoRepository            SweptKind = "forgejo.repository"
 	SweptGitHubAllowance              SweptKind = "github.allowance"
 	SweptGitHubDelivery               SweptKind = "github.delivery"
 	SweptGitHubDependencyRun          SweptKind = "github.dependency_run"
@@ -1846,6 +1880,8 @@ func (e SweptKind) Valid() bool {
 	case SweptCloudflareWorker:
 		return true
 	case SweptCloudflareZone:
+		return true
+	case SweptForgejoRepository:
 		return true
 	case SweptGitHubAllowance:
 		return true
@@ -2316,9 +2352,10 @@ type CaddyFilesChange struct {
 	Was *CaddyFiles `json:"was"`
 }
 
-// CaddyFolder A folder “front-door/<server>/“ of the default branch: the Caddy of the machine it is named for.
+// CaddyFolder A folder “reverse-proxy/<server>/“ of the default branch: the Caddy of the machine it is named for.
 type CaddyFolder struct {
-	Fault *CaddyFault `json:"fault"`
+	Certificates map[string]string `json:"certificates"`
+	Fault        *CaddyFault       `json:"fault"`
 
 	// Files One thing of each of a server's two Caddy files, the name git gives its content or its text; empty for a file that is not there.
 	Files    CaddyFiles  `json:"files"`
@@ -2367,10 +2404,11 @@ type CaddyRouteStatus struct {
 
 // CaddyServerRecord A server whose Caddy HQ manages, as its receiver says it.
 type CaddyServerRecord struct {
-	ConnectionRef string      `json:"connection_ref"`
-	Installed     *CaddyFiles `json:"installed,omitempty"`
-	Outdated      string      `json:"outdated"`
-	Running       bool        `json:"running"`
+	ConnectionRef     string      `json:"connection_ref"`
+	Installed         *CaddyFiles `json:"installed,omitempty"`
+	Outdated          string      `json:"outdated"`
+	OutdatedElsewhere string      `json:"outdated_elsewhere"`
+	Running           bool        `json:"running"`
 }
 
 // CaddySite One site of a server's Caddy as its line in git holds it.
@@ -3074,6 +3112,17 @@ type FirewallPathLeads string
 // FirewallReason Why a path is open, in one sentence a person reads.
 type FirewallReason = string
 
+// ForgejoRepositoryRecord The repository at its default branch's head.
+type ForgejoRepositoryRecord struct {
+	CaddyFolders  *[]CaddyFolder `json:"caddy_folders,omitempty"`
+	ConnectionRef string         `json:"connection_ref"`
+	DefaultBranch string         `json:"default_branch"`
+	Head          HeadCommit     `json:"head"`
+	ReadAt        string         `json:"read_at"`
+	Repository    string         `json:"repository"`
+	URL           string         `json:"url"`
+}
+
 // GitFile A file of a repository, by the name git gives its content.
 type GitFile struct {
 	Object string `json:"object"`
@@ -3374,6 +3423,7 @@ type GitHubRepositoryRecord struct {
 	Firewalls         *[]FirewallList           `json:"firewalls,omitempty"`
 	Head              HeadCommit                `json:"head"`
 	History           []MainCommit              `json:"history"`
+	ID                int                       `json:"id"`
 	Pins              *[]WorkflowPin            `json:"pins,omitempty"`
 	Private           bool                      `json:"private"`
 	PullRequestChecks []string                  `json:"pull_request_checks"`
@@ -3467,7 +3517,6 @@ type GlanceObservationDocker struct {
 	CPUPercent  float64 `json:"cpu_percent"`
 	MemoryTotal int     `json:"memory_total"`
 	MemoryUsed  int     `json:"memory_used"`
-	Storage     int     `json:"storage"`
 }
 
 // GlanceObservationHour One hour of the Weather Service's hourly forecast.
@@ -3594,6 +3643,9 @@ type HostFirewallRecord struct {
 
 // HostJobResult How a job HQ's host tells it of ended, as systemd says it.
 type HostJobResult string
+
+// HostKeptActive The suffix of a unit that does its work only while active, so each job of it that ended is told.
+type HostKeptActive string
 
 // HostPerimeterRecord One host.perimeter record: Open-port test.
 type HostPerimeterRecord struct {

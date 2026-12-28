@@ -41,7 +41,7 @@ from .automation_sources import commits_between, entry_url, holds, source_head, 
 from .derivations import derivation
 from .derived_inputs import SETUP_READS
 from .findings.steps import Do, Yours
-from .host_recap import Changes, InSync, NotTold, hosts_said, only_moves, parts
+from .host_recap import Changes, InSync, NotTold, few_parts, hosts_said, only_moves
 from .instance_rows import did_again
 from .labels import dotted, say
 from .projection import projected, read_once
@@ -207,12 +207,12 @@ class HeadWay:
     @property
     def press(self) -> Press | None:
         """The press that applies its head: of its newest preview; or the one
-        that adopts what it changes, where that alone is left."""
+        that adopts what it changes, where that alone is left; none for a preview that failed, which nothing applies."""
 
         if (alone := self.adopts_alone) is not None:
             scan = {"proposal": str(alone.proposal.pk)}
             return Press(automation_adoption.ADOPT, scan, sends=scan)
-        if (preview := self.asked[0]) is None:
+        if (preview := self.asked[0]) is None or spent(preview):
             return None
         named = {"operation_id": str(preview.pk)}
         return Press(APPLY_PRESS, named, sends=named)
@@ -247,7 +247,8 @@ def _approve(way: HeadWay) -> Read | None:
         return None
     preview, apply, _release = way.asked
     if preview is None or way.told is None:
-        return Read(Standing(IDLE))
+        # A preview that failed leaves a person nothing to approve.
+        return Read(Standing(IDLE), by=HOST if preview is not None and spent(preview) else "")
     if isinstance(way.told, InSync):
         return Read(Standing(DONE, word="Not needed", ended=preview.completed_at))
     if (found := way.rejected) is not None:
@@ -347,7 +348,7 @@ def brings(
     by: OperationRequest | None = None,
 ) -> str:
     """What a run of ``manifest`` ``bound`` as its input applies at a head:
-    its playbook, so two of one commit read apart, or the parts of it the run
+    its playbook, so two of one commit read apart, or the few parts of it the run
     ``by`` says it plays, then that commit by its
     subject, and how many more came with it by what had succeeded
     ``before``; "" for a playbook that previews none."""
@@ -357,7 +358,7 @@ def brings(
         return ""
     commits = commits_applied(manifest, revision, bound.get("hosts") or (), before=before)
     rest = len(commits.get(APPLIES, {})) - 1
-    played = parts(by) if by is not None else ""
+    played = few_parts(by) if by is not None else ""
     named = Quoted(played) or run_title(manifest.id, automation_adoption.playbook_titles())
     return _applies(named, subject_of(revision), rest)
 
@@ -786,7 +787,11 @@ HEAD = SequenceSpec(
     stands_on=None,
     filed_as=lambda way: way.filed,
     press=lambda way: way.press,
-    rejects=lambda way: rejecting(str(way.asked[0].pk)) if way.asked[0] and way.adopts_alone is None else None,
+    rejects=lambda way: (
+        rejecting(str(preview.pk))
+        if (preview := way.asked[0]) and not spent(preview) and way.adopts_alone is None
+        else None
+    ),
     called=_called,
     carries=_carries,
     # A head is applied once, by whichever command asked, and its preview never once turned down.
@@ -796,6 +801,12 @@ HEAD = SequenceSpec(
     examples={
         # HQ's preview of the newest head failed, and a person's preview of it passed since, with nothing to change.
         "superseded": Example("head-superseded", "automation-homelab-host_apply"),
+        # HQ's preview of the newest head runs: its apply and its reject are refused for that one reason.
+        "previewing": Example(
+            "head-previewing", "automation-homelab-host_apply", PREVIEW, RUNNING, APPROVE, row="waiting"
+        ),
+        # That preview failed: nothing of it to apply or reject.
+        "preview-failed": Example("head-preview-failed", "automation-homelab-host_apply", PREVIEW, FAILED, row="yours"),
         # A head that changes the machines and HQ's own playbooks: one approval applies it and adopts them.
         "waits": Example("head-change-waits", "automation-homelab-host_apply", APPROVE, IDLE, APPROVE, row="approve"),
         # One that changes a variables file every playbook reads: named by it, and by one count of them.

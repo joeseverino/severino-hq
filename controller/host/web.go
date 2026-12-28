@@ -51,6 +51,9 @@ type Web struct {
 	// (SealPublicKey), when a controller pass has written it. Without it HQ
 	// holds no sealed secret.
 	SealPublic string
+	// Roots is what HQ trusts a server's certificate by (HostRoots): its
+	// identity provider's, whose authority may be the operator's own.
+	Roots string
 	// TailscaleRun is tailscaled's runtime directory on the host
 	// (TailscaleRunDir), on a host that has a tailnet. HQ asks the daemon's
 	// socket in it which tailnet device sent each agent call; without it HQ
@@ -203,7 +206,7 @@ var copyKey = ClientKeyOf(Config{}, "")
 // address, and its signing key where the host holds one, which signs for the
 // copy of the database it runs on.
 func (m *Machine) copied(image string, as Copy) Web {
-	web := Web{Image: image, Copy: &as}
+	web := Web{Image: image, Copy: &as, Roots: m.Roots}
 	as.AppEnv = m.AppEnv
 	// One that does not read was refused before a copy is run.
 	config, _ := LoadConfig(m.HostConfig)
@@ -229,6 +232,7 @@ func (w Web) Args() []string {
 	box := w.container()
 	box.healthStart = cmp.Or(w.StartPeriod, HealthStartPeriod)
 	box.detached, box.kept = true, true
+	box.trust(w.Roots)
 	if w.Copy == nil {
 		// The real socket peer reaches HQ, not a bridge gateway address.
 		box.hostNetwork = true
@@ -320,8 +324,6 @@ func (w Web) container() container {
 		box.tell("SEVERINO_TAILSCALED_SOCKET", TailscaledSocket)
 	}
 	w.key().lend(&box)
-	// No certificate authority: HQ reads none. Provider HTTPS on the private
-	// network is the controller's, which builds its bundle from the host's store.
 	return box
 }
 

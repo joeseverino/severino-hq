@@ -8968,7 +8968,7 @@
             "type": "string"
           },
           "carried_over": {
-            "description": "How the tailnet carries the device's link: direct on the home network, direct over the internet, or relayed; empty when nothing read says.",
+            "description": "How the tailnet carries the device's link: direct on the private network, direct over the internet, or relayed; empty when nothing read says.",
             "type": "string"
           },
           "channel": {
@@ -18260,7 +18260,7 @@
         "description": "Its health as last read, and the condition behind it.",
         "properties": {
           "label": {
-            "description": "Its health in the words a page shows, such as `Working`.",
+            "description": "Its health in the words a page shows, such as `In sync`.",
             "type": "string"
           },
           "message": {
@@ -25462,7 +25462,7 @@
             "type": "boolean"
           },
           "parked": {
-            "description": "Whether the name points at an address where nothing answers: a documentation one, or 0.0.0.0.",
+            "description": "Whether the name points at an address where nothing answers (``answers_nothing``).",
             "readOnly": true,
             "type": "boolean"
           },
@@ -34705,7 +34705,7 @@
                   }
                 ],
                 "default": null,
-                "description": "The snippet of the server's Caddyfile that serves it: `app` allows anyone on the network, and `signed_in`, where the server has it, requires sign-in. `home` is `app` for a name no managed certificate covers, and HQ picks between the two. Null keeps the current access, or allows anyone for a new name. Any other snippet belongs to the site that has it.",
+                "description": "The snippet of the server's Caddyfile that serves it: `app` allows anyone on the network, and `sso`, where the server has it, requires sign-in. `private_ca` is `app` for a name no managed certificate covers, and HQ picks between the two. Null keeps the current access, or allows anyone for a new name. Any other snippet belongs to the site that has it.",
                 "title": "Access"
               },
               "undoes": {
@@ -34980,7 +34980,7 @@
             "type": "string"
           },
           "status_label": {
-            "description": "The service's health in the words its row shows, such as `Working`.",
+            "description": "The service's health in the words its row shows, such as `Running`.",
             "type": "string"
           }
         },
@@ -35548,7 +35548,7 @@
             "description": "When it came to stand so, an ISO 8601 date-time; null when unsaid."
           },
           "state": {
-            "description": "Its state in one word: `off`, `drifted`, `under_way`, `degraded`, `pending`, `unseen`, `stale`, `working`, `recorded`, `unread` or `stopped`.",
+            "description": "Its state in one word: `off`, `drifted`, `under_way`, `degraded`, `pending`, `unseen`, `stale`, `working`, `recorded`, `unread`, `away` or `stopped`.",
             "type": "string"
           },
           "tone": {
@@ -36073,6 +36073,7 @@
           "cloudflare.zone",
           "cloudflare.zone_tls",
           "dns.reverse",
+          "forgejo.repository",
           "github.allowance",
           "github.delivery",
           "github.dependency_run",
@@ -36156,6 +36157,7 @@
           "cloudflare.zone": "Domain",
           "cloudflare.zone_tls": "Domain TLS settings",
           "dns.reverse": "Reverse DNS",
+          "forgejo.repository": "Forgejo repository",
           "github.allowance": "GitHub hourly allowance",
           "github.delivery": "HQ deploys",
           "github.dependency_run": "Dependency update run",
@@ -37876,7 +37878,7 @@
                 "type": "null"
               }
             ],
-            "description": "When that last started, an ISO 8601 date-time; null when not known."
+            "description": "When that last ran, an ISO 8601 date-time; null when not known."
           },
           "next_run": {
             "anyOf": [
@@ -50957,6 +50959,7 @@
                 "github.allowance",
                 "github.webhook",
                 "github.installation",
+                "forgejo.repository",
                 "portainer.environment",
                 "portainer.network",
                 "portainer.volume",
@@ -51185,6 +51188,7 @@
                   "others_spent",
                   "outcome",
                   "outdated",
+                  "outdated_elsewhere",
                   "override_local_dns",
                   "owner",
                   "packages",
@@ -51392,6 +51396,7 @@
               "enum": [
                 "adguard",
                 "cloudflare_api",
+                "forgejo",
                 "github",
                 "github_app",
                 "host",

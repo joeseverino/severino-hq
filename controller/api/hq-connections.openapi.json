@@ -92,6 +92,12 @@
             "x-go-name": "APIToken",
             "x-go-type-skip-optional-pointer": false
           },
+          "git_repository": {
+            "$ref": "#/components/schemas/GitRepository",
+            "default": null,
+            "x-go-name": "GitRepository",
+            "x-go-type-skip-optional-pointer": false
+          },
           "github_app": {
             "$ref": "#/components/schemas/GitHubApp",
             "default": null,
@@ -194,6 +200,58 @@
         "required": [
           "app_id",
           "signing_key"
+        ],
+        "type": "object"
+      },
+      "GitRepository": {
+        "additionalProperties": false,
+        "description": "The settings a connection of the git_repository shape arrives with.",
+        "properties": {
+          "read_token": {
+            "description": "HQ's token that only reads, which a server is handed to fetch its files with.",
+            "type": "string",
+            "x-go-name": "ReadToken",
+            "x-go-type": "secret.Value",
+            "x-go-type-import": {
+              "path": "github.com/joeseverino/severino-hq/controller/internal/secret"
+            },
+            "x-oapi-codegen-extra-tags": {
+              "setting": "READ_TOKEN"
+            }
+          },
+          "repository": {
+            "description": "The one repository, as OWNER/NAME.",
+            "type": "string",
+            "x-go-name": "Repository",
+            "x-oapi-codegen-extra-tags": {
+              "setting": "REPOSITORY"
+            }
+          },
+          "url": {
+            "type": "string",
+            "x-go-name": "URL",
+            "x-oapi-codegen-extra-tags": {
+              "setting": "URL"
+            }
+          },
+          "write_token": {
+            "description": "HQ's token that also writes, which no server is given.",
+            "type": "string",
+            "x-go-name": "WriteToken",
+            "x-go-type": "secret.Value",
+            "x-go-type-import": {
+              "path": "github.com/joeseverino/severino-hq/controller/internal/secret"
+            },
+            "x-oapi-codegen-extra-tags": {
+              "setting": "WRITE_TOKEN"
+            }
+          }
+        },
+        "required": [
+          "read_token",
+          "repository",
+          "url",
+          "write_token"
         ],
         "type": "object"
       },

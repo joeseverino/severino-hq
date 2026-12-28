@@ -83,6 +83,13 @@ class _ExampleWhole(forms.Form):
         raise forms.ValidationError("An example of what was wrong with the form as a whole.")
 
 
+class _ExampleHidden(forms.Form):
+    """A form refused for a field it does not show."""
+
+    name = forms.CharField(label="Example name", required=False)
+    kept = forms.CharField(label="Example kept", widget=forms.HiddenInput())
+
+
 # A set of toggles, some on and some off, enough of them to wrap in a narrow bar.
 TOGGLES = [
     {"value": f"example-{number}", "label": f"Example kind {number}", "checked": number % 3 != 0}
@@ -128,4 +135,7 @@ FILTER_BAR = Example(
     context={"kinds": (("host", "Example host"),), "every_url": "#"},
 )
 FORM_ERRORS = Example(context=lambda: {"form": _ExampleWhole(data={})})
+FORM_ERRORS_STATES = {
+    "hidden": Example('{% include "partials/_form_errors.html" %}', lambda: {"form": _ExampleHidden(data={})})
+}
 TOGGLE_SET = Example(context={"legend": "Example kinds", "set": "kind", "name": "kind", "toggles": TOGGLES})

@@ -241,7 +241,6 @@ func (c *Controller) Connections(ctx context.Context, carry []string) ([]runtime
 		case viaSSH && carried[ref]:
 			connection.Carried, connection.Probed, connection.Detail = true, false, "Not asked again this sweep."
 		case probe == nil:
-			connection.Detail = "No probe for this kind of connection."
 			if provider == runtime.ConnectionProviderCloudflareEvents && supplied.APIToken != nil {
 				if err := runtime.EventsAddress(supplied.APIToken.URL); err != nil {
 					failed(err)

@@ -248,9 +248,9 @@ def read_here() -> dict[str, timedelta]:
 
 
 def _read_by_run() -> tuple[str, ...]:
-    """The readings only a playbook's run states, each from the playbooks HQ runs for it (``read_by``)."""
+    """The readings only a playbook's run states on a clock, each from the playbooks HQ runs for it (``read_by``)."""
 
-    return tuple(kind for kind, spec in OBSERVATIONS.items() if spec.read_by == "run")
+    return tuple(kind for kind, spec in OBSERVATIONS.items() if spec.read_by == "run" and not spec.on_open)
 
 
 def outbound() -> tuple[OutboundWork, ...]:

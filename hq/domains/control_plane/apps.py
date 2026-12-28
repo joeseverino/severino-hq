@@ -54,6 +54,7 @@ class ControlPlaneConfig(AppConfig):
             redact_for=_withheld_fields,
             subject=lambda resource: Reference(Kind.RESOURCE, resource.key),
             named=lambda resource: record_name(resource.kind, resource.spec or {}, resource.key),
+            unrecorded=_made_for_work,
         )
         register_audit(
             OperationRequest,
@@ -116,6 +117,15 @@ def _withheld_fields(resource) -> tuple[str, ...]:
     from .providers import spec_withheld
 
     return ("spec",) if spec_withheld(resource.kind) else ()
+
+
+def _made_for_work(resource) -> bool:
+    """Whether a record is declared only for a piece of work to act on, and goes as that ends: the work is the event."""
+
+    from .providers import PROVIDERS
+
+    provider = PROVIDERS.get(resource.kind)
+    return provider is not None and bool(provider.ends_with)
 
 
 def _resource_connection(resource) -> str:

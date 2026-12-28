@@ -74,7 +74,7 @@ def container(name="web", **spec):
     )
 
 
-def estate(*, advisories=(), app_tags=("v1.2.0", "v1.3.0")):
+def estate(*, advisories=(), app_tags=("v1.2.0", "v1.3.0"), upstream_unread=""):
     now = timezone.now().isoformat()
     store(
         "portainer.container",
@@ -121,6 +121,7 @@ def estate(*, advisories=(), app_tags=("v1.2.0", "v1.3.0")):
                     {"tag": "v1.3.0", "url": "https://github.com/example/app/releases/v1.3.0", "published_at": now}
                 ],
                 "advisories": list(advisories),
+                "unread": upstream_unread,
             },
         ],
     )
@@ -197,6 +198,8 @@ class BuiltHereTests(TestCase):
                     # Counted neither unknown nor run by tag, and never held to what only a registry's image can meet.
                     counted = tally([found])
                     self.assertEqual((counted.update_unknown, counted.pinned_said.tone), (0, "good"))
+                    # No registry says what is newer, so it is neither up to date nor behind.
+                    self.assertEqual((counted.up_to_date, counted.compared), (0, 0))
                     checked = {result.check.id for result in found.supply_chain.results}
                     self.assertFalse(checked & {"source-known", "tag-current"})
                     self.assertIn("no-urgent", checked)
@@ -311,7 +314,9 @@ class ToneTests(TestCase):
             update_unknown=0,
             pinned=2,
             pulled=2,
+            compared=2,
             checkable=2,
+            unrated=0,
         )
 
         self.assertEqual((clean.vulnerable_said.tone, clean.updates_said.tone, clean.pinned_said.tone), ("good",) * 3)
@@ -505,6 +510,14 @@ class VulnerabilityWordsTests(TestCase):
         read = self.standing(source=source, upstream_read_at=timezone.now())
         self.assertEqual(read.vulnerabilities, "none known")
         self.assertTrue(read.checkable)
+
+    def test_an_image_whose_source_nobody_may_read_says_what_its_count_does(self):
+        estate(upstream_unread="GitHub has no public repository example/app-src.")
+        app = next(item for item in containers() if item.running.name == "app")
+
+        self.assertEqual(app.standing.vulnerabilities, "cannot check")
+        self.assertIn("example/app-src", app.standing.vulnerabilities_note)
+        self.assertEqual(tally([app]).unchecked, 1)
 
 
 class LeadActionTests(SignedInTestCase):

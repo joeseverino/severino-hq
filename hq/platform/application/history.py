@@ -958,7 +958,6 @@ def _starts(since: datetime | None, until: datetime | None) -> list[Moment]:
                     at,
                     "Container",
                     f"{record.container} started on {record.host}",
-                    detail="created, recreated or restarted",
                     # Its row on its machine's page: a start is dated for every
                     # container, tracked or not.
                     url=container_link(record.host, record.container).url,

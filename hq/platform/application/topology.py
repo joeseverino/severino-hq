@@ -8,7 +8,7 @@ mutation that could drift from the thing it claims to represent.
 """
 
 from collections import Counter
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Annotated, Any, Literal
@@ -43,6 +43,7 @@ from .infrastructure import ResourceState, declared_resources, resource_health
 from .integration_validation import required_capability_names
 from .integrations import IntegrationGraph, held_graph
 from .json_schemas import as_written
+from .labels import dotted
 from .process_caches import kept
 from .projection import QUERY, iso, projection_scope
 from .record_errors import RecordNotFound
@@ -80,8 +81,10 @@ lazy from . import derived_reads
 lazy from .adoption import manages_through
 lazy from .domains import host_traffic
 lazy from .facts import kinds_read
+lazy from .findings.derived import raised_findings
 lazy from .integration_specs import DetailRead, ResourceSpec
 lazy from .topology_estate import add_estate
+lazy from .ui import urgencies
 
 
 def _focus_url(node_id: str) -> str:
@@ -425,6 +428,30 @@ def derive_topology(*, principal: Principal) -> Topology:
         return _derive(shared_reader(principal))
 
 
+def topology_as_told(*, principal: Principal) -> Topology:
+    """The topology as a page or an answer tells it: a thing an open problem
+    is about stands no better than that problem. Findings are derived from
+    ``derive_topology``, which never says one."""
+
+    with projection_scope():
+        drawn = derive_topology(principal=principal)
+        open_on: dict[str, list[Tone]] = {}
+        for finding in raised_findings(principal=principal):
+            if finding.asks and finding.subject:
+                open_on.setdefault(drawn.holding(finding.subject), []).append(finding.tone)
+        return replace(drawn, nodes=tuple(_as_told(node, open_on.get(node.id, ())) for node in drawn.nodes))
+
+
+def _as_told(node: TopologyNode, tones: Iterable[Tone]) -> TopologyNode:
+    """``node`` in the tone of the worst open problem about it, its words
+    giving way to the count: "Online" in the attention tone contradicts itself."""
+
+    worst = Tone.worst((node.status, *tones))
+    if worst == node.status:
+        return node
+    return replace(node, status=worst, status_label=str(dotted(*urgencies(tones))))
+
+
 def _resource_node(resource: ManagedResource) -> TopologyNode:
     """A declaration as a node: its name, its kind's label, its page.
 
@@ -633,7 +660,7 @@ def topology(*, principal: Principal, **narrowing: object) -> TopologyAnswer:
 
     query = TopologyQuery.model_validate(narrowing).model_dump()
     selected: TopologyLens | None = lens_for(query["lens"]) if query["lens"] else None
-    projection = derive_topology(principal=principal)
+    projection = topology_as_told(principal=principal)
     focus: str = projection.holding(query["focus"])
     if not selected and not focus:
         return {

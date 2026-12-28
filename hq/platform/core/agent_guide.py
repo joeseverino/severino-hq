@@ -11,6 +11,7 @@ from hq.platform.application.agent_devices import placement_socket
 from hq.platform.application.connections.setup import docs_url
 from hq.platform.application.findings.steps import ByHand
 from hq.platform.application.page_body import Empty, Section
+from hq.platform.application.page_reads import Remedy
 from hq.platform.application.pages import PageDialog, PageMixin
 from hq.platform.application.pieces import Partial
 from hq.platform.application.security import web_principal
@@ -20,7 +21,17 @@ lazy from hq.platform.application.findings.derived import offered
 lazy from hq.platform.mcp import address as mcp_address
 
 TITLE = "Add an agent"
-OFF = "Agent access is off. Set the token address in HQ's settings."
+# Where the steps that enable agent access are written down.
+ENABLING = ("AI.md", "let-an-agent-in")
+
+
+def off() -> Empty:
+    """What stands in place of agent access while it is off: the setting it waits for, and the guide."""
+
+    return Empty(
+        "Agent access is off. Set SEVERINO_API_RESOURCE to enable it.",
+        remedy=Remedy("Let an agent in", docs_url(*ENABLING)),
+    )
 
 
 def lede() -> str:
@@ -62,7 +73,7 @@ def guide(user: Any) -> tuple[Section | Empty, ...]:
 
     address = mcp_address()
     if not address:
-        return (Empty(OFF),)
+        return (off(),)
     alone = "Service agent"
     itself = offered(pocket_id_manager.agent_steps(), web_principal(user))
     steps = _steps(alone, itself) if itself else Cell("Register HQ's manager client", pocket_id_manager.manager_url())

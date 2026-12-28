@@ -3,7 +3,6 @@ package host
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
@@ -149,6 +148,16 @@ func (a *Automation) Run(ctx context.Context) error {
 		fmt.Fprintln(a.Stdout, "HQ holds no queued run or scan, so no worker starts.")
 		return nil
 	}
+	token, err := a.grantToken()
+	if err != nil {
+		return err
+	}
+	if token != "" {
+		if _, err := os.Lstat(token); errors.Is(err, fs.ErrNotExist) {
+			fmt.Fprintf(a.Stdout, "The grant %s has no token on this host yet, so no worker starts: the controller pass that places one rings for it.\n", a.Project.Grant)
+			return nil
+		}
+	}
 	run, err := os.MkdirTemp(a.SecretDir, "automation.")
 	if err != nil {
 		return err
@@ -164,10 +173,6 @@ func (a *Automation) Run(ctx context.Context) error {
 	}
 	// A render may have dropped one since HQ was asked.
 	profiles := slices.DeleteFunc(profilesOf(lent), func(profile string) bool { return !slices.Contains(waiting, profile) })
-	token, err := a.grantToken()
-	if err != nil {
-		return err
-	}
 	if token != "" {
 		if err := os.Mkdir(filepath.Join(run, "token"), 0o700); err != nil {
 			return err
@@ -326,8 +331,8 @@ func reach(lent []connections.Connection) []netip.AddrPort {
 }
 
 // grantToken is the path of the token that fetches the worker's procedures,
-// blank for a public repository. A grant whose token root has not placed yet
-// is an error: the applying pass that hears of it mints one.
+// blank for a public repository. A machine that has just started has none
+// there until a controller pass places it (Controller.deliver).
 func (a *Automation) grantToken() (string, error) {
 	if a.Project.Grant == "" {
 		return "", nil
@@ -335,9 +340,6 @@ func (a *Automation) grantToken() (string, error) {
 	for _, grant := range a.Grants {
 		if grant.Name != a.Project.Grant {
 			continue
-		}
-		if info, err := os.Lstat(grant.Path); err != nil || !info.Mode().IsRegular() {
-			return "", fmt.Errorf("the grant %s has no token on this host yet; an applying controller pass mints it", grant.Name)
 		}
 		return grant.Path, nil
 	}
@@ -425,7 +427,7 @@ var workerLimits = limits{memory: "512m", processes: 512}
 // check requires the web account.
 func (a *Automation) worker(image, run, profile string, own ownRun) container {
 	box := container{
-		name: "severino-hq-automation-" + rand.Text(), image: image, program: "python", args: []string{"-m", "hq_runner"},
+		name: fresh("automation"), image: image, program: "python", args: []string{"-m", "hq_runner"},
 		role: "automation", label: own.label(), network: AutomationNetwork,
 		limits: workerLimits, scratch: "256m",
 		mounts: []mount{

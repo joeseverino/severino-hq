@@ -10,6 +10,7 @@ from typing import Any, override
 from hq.platform.core.template_parts import Example
 lazy from hq.platform.application.drawings import Dot, Dots
 lazy from hq.platform.application.tables import Cell, DataTable, Fact, Field, Row
+lazy from hq.platform.application.tone import Tone
 
 # A section's body of facts, which an example that is about its frame fills it
 # with: a narrow one's two, one naming a thing of its own, and a long one's.
@@ -44,12 +45,17 @@ def runs() -> Dots:
 
 
 def hosts() -> Dots:
-    """Ten hosts, three of them offline and one nothing reads, each leading to its page."""
+    """Ten hosts, one in each way a dot is drawn beside the healthy, each leading to its page."""
+
+    stands = {3: Tone.ATTENTION, 6: Tone.SERIOUS, 7: Tone.NEUTRAL}
 
     return Dots(
         tuple(
             Dot(
-                filled=None if index == 7 else index % 3 != 0, tip=f"example-{index:02}", url=f"/example/hosts/{index}/"
+                filled=index != 9,
+                tip=f"example-{index:02}",
+                url=f"/example/hosts/{index}/",
+                tone=stands.get(index, Tone.GOOD),
             )
             for index in range(1, 11)
         )

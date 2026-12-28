@@ -22,8 +22,6 @@ import (
 
 const firewallFolder = "firewall"
 
-const firewallTree = `file(path: "` + firewallFolder + `") ` + serverFiles
-
 const (
 	firewallPathsFile = "paths.yml"
 	firewallAppsFile  = "apps.yml"
@@ -125,15 +123,11 @@ func (f firewallFacts) opens(name string) bool {
 type firewallFiles struct {
 	names  []firewallFile
 	paths  firewallFile
-	schema githubBlob
+	schema gitBlob
 }
 
 func (f serverFolders) firewallList(server string) firewallFiles {
-	shared := serverFolder{}
-	for _, entry := range f.Object.Entries {
-		shared[entry.Name] = entry.Object.githubBlob
-	}
-	files, own := f.folder(server), firewallFolder+"/"+server+"/"
+	shared, files, own := f.files(), f.folder(server), firewallFolder+"/"+server+"/"
 	return firewallFiles{
 		names: []firewallFile{
 			{firewallFolder + "/" + firewallNamesFile, shared[firewallNamesFile]},
@@ -190,7 +184,7 @@ func (f firewallFacts) own() []int { return each(slices.Concat(f.Port, f.Publish
 // firewallFile is one file of the list, by its path in the repository.
 type firewallFile struct {
 	path string
-	blob githubBlob
+	blob gitBlob
 }
 
 // said is what each name of the list stands for.

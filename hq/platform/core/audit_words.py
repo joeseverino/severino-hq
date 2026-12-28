@@ -30,11 +30,11 @@ lazy from hq.platform.application.approvals import (
 )
 lazy from hq.platform.application.automation_heads import PREVIEW_HEAD
 lazy from hq.platform.application.automation_sources import SCAN
-lazy from hq.platform.application.doors import Attribution
+lazy from hq.platform.application.doors import Attribution, by_name
 lazy from hq.platform.application.outbound_work import job_names
 lazy from hq.platform.application.references import Kind, Reference
 lazy from hq.platform.application.release_snapshots import TAKE
-lazy from hq.platform.application.security import MCP_OPERATION
+lazy from hq.platform.application.security import MCP_OPERATION, is_agent
 lazy from hq.platform.core.demo_mode import showing_demo
 
 lazy from .audit import audited_labels, audited_subjects, derived_fields, private_fields, subject_of
@@ -119,6 +119,8 @@ def _titled() -> dict[str, str]:
 BRIDGE = "bridge."
 REFUSED = ".refused"
 REFUSED_TITLE = "HQ turned away a controller's call"
+# An agent's call that was refused, which bound no operation but its door's.
+CALL_REFUSED = "HQ refused an agent's call"
 
 
 def title_of(operation: str) -> str | None:
@@ -154,6 +156,8 @@ def operation_title(row: AuditLog) -> str:
 
     metadata = row.metadata if isinstance(row.metadata, dict) else {}
     operation = metadata.get("operation")
+    if operation == MCP_OPERATION and row.action == AuditLog.Action.DENIED:
+        return CALL_REFUSED
     return title_of(operation if isinstance(operation, str) else "") or ""
 
 
@@ -182,7 +186,7 @@ def called(row: AuditLog) -> str:
 
     if withheld(row):
         return NAME_WITHHELD
-    return row.type_label if masked(row) else row.object_repr
+    return row.type_label if masked(row) else by_name(row.object_repr)
 
 
 def changed_in(row: AuditLog) -> tuple[ChangeRow, ...]:
@@ -218,16 +222,20 @@ def _first_line(row: AuditLog) -> str:
 def message_of(row: AuditLog) -> str:
     """What a stored row says happened, whenever it was written: the message it
     stored, else what its changes moved, said again without HQ's own fields
-    where the stored message is a list of changes that holds some."""
+    where the stored message is a list of changes that holds some; an agent
+    in it by its name (``by_name``)."""
 
     if withheld(row):
         return ""
     if masked(row):
         return _said(changed_in(row))
-    changes = row.metadata.get("changes") if isinstance(row.metadata, dict) else None
+    metadata = row.metadata if isinstance(row.metadata, dict) else {}
+    # The agent that acted, whose id may be any word: told by its door, so no row reads who its person is.
+    agent = str(metadata.get("actor") or "") if is_agent(str(metadata.get("interface") or "")) else ""
+    said = by_name(row.message, agent)
+    changes = metadata.get("changes")
     if not isinstance(changes, dict):
-        return row.message
-    said = row.message
+        return said
     if said and derived_fields(row.object_type) & changes.keys():
         # A list of changes opens with the first one's name.
         said = "" if any(said.startswith(each.named) for each in _rows(changes)[:1]) else said

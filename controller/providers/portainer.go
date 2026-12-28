@@ -561,5 +561,5 @@ func (r *Registry) portainerProbe(ctx context.Context, ref string) (ProbeResult,
 		}
 	}
 	slices.Sort(reaches)
-	return ProbeResult{Detail: fmt.Sprintf("%d of %d environments reachable.", len(reaches), len(environments)), Reaches: reaches}, nil
+	return ProbeResult{Detail: fmt.Sprintf("%d of %s reachable.", len(reaches), counted(len(environments), "environment", "environments")), Reaches: reaches}, nil
 }

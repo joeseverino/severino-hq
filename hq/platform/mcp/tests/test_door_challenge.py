@@ -27,13 +27,13 @@ from hq.platform.application import agent_admission
 from hq.platform.application.security import agent_grant, operator_capabilities
 from hq.platform.core.models import AgentIdentity, AuditLog
 
-from ..security import MCPBoundary, ResourceMetadata, TailnetGate, metadata_paths, token_scopes
+from ..security import MCPBoundary, NetworkGate, ResourceMetadata, metadata_paths, token_scopes
 
 HOST = "a-docker-host"
 IPV6_HOST = "fd7a:115c:a1e0::20"
 AGENT_ORIGIN = "https://agent.example.com"
 SIGN_IN = str(build_resource_metadata_url(AnyHttpUrl(RESOURCE)))
-GATE = TailnetGate(
+GATE = NetworkGate(
     allowed_hosts=(HOST, IPV6_HOST),
     allowed_networks=("100.64.0.0/10", "fd7a:115c:a1e0::/48"),
     allowed_origins=(AGENT_ORIGIN,),
@@ -102,7 +102,7 @@ class ChallengeTests(TestCase):
 
         good = _token(scope="read")
         self.assertEqual(_asked(_door(), bearer=good).status_code, 204)
-        for off in (_door(admit=None), _door(gate=TailnetGate(allowed_hosts=(), allowed_networks=("100.64.0.0/10",)))):
+        for off in (_door(admit=None), _door(gate=NetworkGate(allowed_hosts=(), allowed_networks=("100.64.0.0/10",)))):
             self.assertEqual(_asked(off, bearer=good).status_code, 404)
         with (
             mock.patch.object(agent_admission, "admit", side_effect=RuntimeError("database locked")),

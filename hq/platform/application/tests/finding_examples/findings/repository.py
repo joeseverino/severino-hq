@@ -212,12 +212,17 @@ DENIED = {"error": "1 dependency has a denied license", "log": ["example-lib 1.2
 def failed(conclusion: str = "failure", **failures: dict) -> dict[str, Any]:
     """The record of a workflow run whose jobs failed as ``failures`` say, and what it came to."""
 
-    jobs = check_runs(**dict.fromkeys(failures, "failure"))
+    url = "https://github.com/example/alpha/actions/runs/1"
+    jobs = [
+        {**job, "url": f"{url}/job/{at}"} for at, job in enumerate(check_runs(**dict.fromkeys(failures, "failure")))
+    ]
     run = {
+        "id": 1,
         "name": "CI",
         "branch": "main",
+        "sha": "abc",
         "conclusion": conclusion,
-        "url": "https://github.com/example/alpha/actions/runs/1",
+        "url": url,
         "jobs": jobs,
     }
     return {"check_runs": jobs, "failures": failures, "runs": (run,)}
@@ -270,7 +275,11 @@ EXAMPLES = (
                 check_runs=check_runs(lint="failure", test="failure"),
                 failures={"test": {"step": "Run tests"}},
                 raises=(
-                    Raised("alpha: Failing on main", gist="Failing jobs: lint, test (at Run tests). Cause unknown"),
+                    Raised(
+                        "alpha: Failing on main",
+                        gist="2 failing jobs: lint and test.",
+                        evidence=(("lint", "Cause unknown"), ("test (at Run tests)", "Cause unknown")),
+                    ),
                 ),
             ),
             # A check no workflow owns says why in its own output.
@@ -340,8 +349,11 @@ EXAMPLES = (
                 raises=(
                     Raised(
                         "alpha: Failing on main",
-                        gist="Failing jobs: lint (at Lint), scan (at Scan). lint: main.go:3:1: undefined:"
-                        " example. scan: Vulnerability #1: GO-2026-6859",
+                        gist="2 failing jobs: lint and scan.",
+                        evidence=(
+                            ("lint (at Lint)", "main.go:3:1: undefined: example"),
+                            ("scan (at Scan)", "Vulnerability #1: GO-2026-6859"),
+                        ),
                         steps=(
                             Do(
                                 "Move Go to go1.27.4, the release that fixes GO-2026-6859 in net/http.",
@@ -369,6 +381,8 @@ EXAMPLES = (
             QUIET,
             told_since_read(alpha(check_runs=check_runs(lint="failure")), ("push", "def", {"ref": "refs/heads/main"})),
             told_since_read(QUIET, ("check_suite.completed", "old", {"conclusion": "failure"})),
+            # A job its workflow lets fail, in a run that passed.
+            alpha(**failed("success", rehearse=UNSAID)),
             # A run dispatched at main's head may check another commit: the next read says.
             told_since_read(
                 QUIET,

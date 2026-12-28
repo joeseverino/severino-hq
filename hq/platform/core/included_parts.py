@@ -182,16 +182,19 @@ DOTS = Part(
     purpose=Purpose.FIGURES,
     name="",
     partial=Partial.DOTS,
-    about="A count as a row of dots, those it reached filled.",
+    about="The things a figure counts as a row of dots, each in the tone it stands in.",
     rules="""
     **Beside a value a run of dots fills two rows at most, each as full as its room allows.** The
     dots wrap in a row with a gap, a target apart where they lead somewhere. The run is a size
     container, and the step table in `surfaces.css` (one `@container figure-dots` rule for each
     count a row holds, from that count's dots and gaps) draws the dots two such rows hold; a dot
-    past them is not drawn (`display: none`), so no hidden link is reached. Which are kept is
-    `Dots.drawn`: the hollow, then those nothing read (`filled=None`, a solid dot in the hollow
-    ring's gray), then the filled, and of a history (`ordered=True`, in its given order, oldest first)
-    the latest. Drawn, the filled lead. Beside a value a run asks for one dot's room, so it takes
+    past them is not drawn (`display: none`), so no hidden link is reached.
+
+    A filled dot is drawn in its thing's own `tone`: green healthy, amber needs attention, red has
+    a serious problem, gray where nothing checks it. An empty ring (`filled=False`) is a machine
+    that is away or not monitored, or a run that failed. Which are kept is `Dots.drawn`: those that
+    need a reader, then the empty, the healthy and the gray, and of a history (`ordered=True`, in
+    its given order, oldest first) the latest. Drawn, the healthy lead. Beside a value a run asks for one dot's room, so it takes
     the line under the value only where not one fits beside it. In a table's cell a run is drawn
     whole. The figure beside the dots says the whole.
     `partials/_dots.html` draws either, wherever it stands: beside a fact's value or in a table's
@@ -607,9 +610,14 @@ PARTS = (
     ),
     _part(
         "form_errors",
-        "What was wrong with a submitted form as a whole, above its fields.",
+        "What was wrong with a submitted form that no field in sight says, above its fields.",
         purpose=Purpose.FORMS,
+        rules="""
+        **No refusal is silent.** An error on a field the form hides is said here, under the field's
+        label. *Catalog:* `part/form-errors-hidden`.
+        """,
         example=forms.FORM_ERRORS,
+        states=forms.FORM_ERRORS_STATES,
     ),
     _part(
         "icon",

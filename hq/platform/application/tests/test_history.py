@@ -106,8 +106,8 @@ class MomentTests(TestCase):
         sweep(dns(content="192.0.2.99"), dns(name="new.example.com"))
 
         (reading,) = readings()
-        self.assertIn("2 added or changed", reading)
-        self.assertIn("1 removed", reading)
+        self.assertIn("app.example.com at 192.0.2.10 removed", reading)
+        self.assertIn("new.example.com", reading)
 
     def test_a_deploy_links_only_a_web_address_its_reading_gave(self):
         now = timezone.now()

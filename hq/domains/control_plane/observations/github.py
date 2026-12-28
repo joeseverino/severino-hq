@@ -25,9 +25,9 @@ lazy from hq.platform.application.ui import counted
 
 from .. import github_permissions
 from ..permissions import GitHub
-from .caddy import CaddyFault, CaddyFiles, CaddySite
 from .contract import Instant, ObservationRecord, ObservationSpec, ReadingPart, Stamp
 from .firewall import FirewallList
+from .git_repository import GitRepositoryRecord
 from .github_access import RepositoryAccess
 from .github_pulls import (
     FAILURES_KEPT,
@@ -222,14 +222,6 @@ class Deployment(ObservationRecord):
 # The parts of a repository its readers take by key.
 
 
-class HeadCommit(TypedDict, total=False):
-    sha: str
-    message: str
-    author: str
-    date: Instant
-    url: str
-
-
 class WaitingRun(TypedDict, total=False):
     """A run held for an operator's approval, and the environments it waits on."""
 
@@ -316,29 +308,13 @@ class MainCommit(TypedDict, total=False):
     apps: list[str]
 
 
-class CaddyFolder(TypedDict):
-    """A folder ``front-door/<server>/`` of the default branch: the Caddy of the machine it is named for."""
-
-    server: str
-    files: CaddyFiles
-    """The git blob of each of its two files."""
-    snippets: list[str]
-    """Each snippet of its Caddyfile a site's line can import."""
-    sites: list[CaddySite]
-    fault: CaddyFault | None
-    """Why its files could not be read; null where they were."""
-
-
-class RepositoryRecord(ObservationRecord):
-    connection_ref: str
-    repository: str
+class RepositoryRecord(GitRepositoryRecord):
+    # GitHub's own number for it, the same under every name it has; 0 where none was read.
+    id: int = 0
     private: bool = False
     # Read-only on GitHub: nothing more can land in it to protect.
     archived: bool = False
-    url: str = ""
-    default_branch: str = ""
     pushed_at: Stamp = None
-    head: HeadCommit = {}
     # Every check on the head commit, as its last run stands, and why the failing ones failed, by name.
     check_runs: list[CheckRun] = []
     failures: dict[str, JobFailure] = Field(default={}, max_length=FAILURES_KEPT)
@@ -373,16 +349,14 @@ class RepositoryRecord(ObservationRecord):
     # Each service of those files as compose-go loads them at the default
     # branch's head (``head``): what a merge pins.
     compose_images: list[ComposeImage] = []
-    # Each server whose Caddy takes its sites from it, read with the Compose part; None before that.
-    caddy_folders: list[CaddyFolder] | None = None
-    # Each server whose firewall is a list in it, read with the Compose part; None before that.
+    # Each server whose firewall is a list in it, read with the Compose part, as
+    # ``caddy_folders`` is; None before that.
     firewalls: list[FirewallList] | None = None
     # Its newest commits, newest first, read with the Compose part.
     history: list[MainCommit] = Field(default=[], max_length=HISTORY_KEPT)
-    # What GitHub's change query answered when this record was read, hashed,
-    # and when it was read in full: the plan HQ sends the controller.
+    # What GitHub's change query answered when this record was read, hashed:
+    # with when it was read in full (``read_at``), the plan HQ sends the controller.
     fingerprint: str = ""
-    read_at: Stamp = None
     # Sent in place of a record the change query found unchanged: the record
     # HQ holds stands (``carry_held``), and none is stored without one.
     carried: bool = False

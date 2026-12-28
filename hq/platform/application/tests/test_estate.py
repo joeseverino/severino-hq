@@ -177,6 +177,15 @@ class EstateCardTests(TestCase):
         with host_only():
             return next(card for card in cards(principal=cli_principal()) if card["id"] == "hq.infrastructure.machines")
 
+    def test_what_there_is_none_of_has_no_figure(self):
+        from ..estate import cards
+
+        devices(device("example-01", tags=["tag:server"]))
+        with host_only():
+            shown = {card["id"] for card in cards(principal=cli_principal())}
+        self.assertIn("hq.infrastructure.machines", shown)
+        self.assertNotIn("hq.infrastructure.domains", shown)
+
     def test_the_machines_line_names_only_the_machines_that_need_a_reader(self):
         server = {"tags": ["tag:server"]}
         devices(device("example-01", **server), device("example-laptop", online=False))

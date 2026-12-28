@@ -17,7 +17,7 @@ from .findings.steps import Do, Runs, Yours
 from .references import Kind
 from .tone import Tone
 from .ui import ended
-lazy from . import exposure, workers
+lazy from . import workers
 lazy from .facts import records_of
 
 ON_WORKERS_DEV = "worker-on-workers-dev"
@@ -60,7 +60,7 @@ def _hosted(worker: WorkerRecord) -> tuple[str, ...]:
 def _behind_access(address: str) -> bool:
     """Whether an Access application's scope covers all of ``address``."""
 
-    return any(exposure.gated_paths(record, address) == () for record in records_of(AccessAppRecord))
+    return any(record.paths_on(address) == () for record in records_of(AccessAppRecord))
 
 
 def _on_workers_dev(estate: FindingEstate) -> tuple[Finding, ...]:

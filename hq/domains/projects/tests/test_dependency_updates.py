@@ -8,6 +8,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from hq.domains.control_plane.provider_inventory import ProviderInventory
+from hq.domains.projects.dashboard import updates_reading
 from hq.domains.projects.models import Project
 from hq.domains.projects.services import PROJECTS
 from hq.domains.projects.views import run_now_ask
@@ -143,6 +144,12 @@ class UpdatesSurfaceTests(SignedInTestCase):
                 PROJECTS.detail.reader("alpha")["updates"],
                 {"updated_by": "hq", "open_pulls": 1, "oldest_pull_days": 7, "unmatched_alerts": 1, "last_run": None},
             )
+
+    def test_the_dashboard_counts_the_updates_whatever_opens_them(self):
+        Project.objects.filter(pk=self.project.pk).update(dependency_updates=False)
+        store(pull_requests=[github.UPDATE])
+
+        self.assertEqual((updates_reading()["open"], PROJECTS.detail.reader("alpha")["updates"]["open_pulls"]), (1, 1))
 
     def test_the_last_run_shows_how_it_ended(self):
         store()

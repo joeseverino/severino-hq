@@ -13,7 +13,7 @@ from operator import itemgetter
 
 from hq.domains.control_plane.models import ManagedResource
 from hq.domains.control_plane.names import in_zone, normalized_hostname
-from hq.domains.control_plane.providers import PROVIDERS, operator_label, registry_label, resource_home, service_facets
+from hq.domains.control_plane.providers import PROVIDERS, edge_operator, registry_label, resource_home, service_facets
 from hq.platform.core.network import host_of
 
 from .containers.running import Running
@@ -126,7 +126,7 @@ class Service:
         dns = next((facet for facet in self.facets if facet.id == DNS_FACET), None)
         if dns is None or not _served_by_the_provider(dns):
             return ""
-        return next((label for claim in dns.claims if (label := operator_label(claim.kind))), "")
+        return next((label for claim in dns.claims if (label := edge_operator(claim.kind))), "")
 
     @property
     def project_link(self) -> EntityLink | None:

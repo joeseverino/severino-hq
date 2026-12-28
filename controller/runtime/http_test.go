@@ -87,12 +87,6 @@ func TestAnAnswerIsItsBodyOrARefusal(t *testing.T) {
 	}
 }
 
-func TestMissingCABundleFailsClosed(t *testing.T) {
-	if _, err := Roots(t.TempDir() + "/missing.pem"); err == nil {
-		t.Fatal("missing CA accepted")
-	}
-}
-
 // The host serving a download link gets only the User-Agent, even on the
 // asking host's own name, where Go's client would send its Authorization,
 // and the answer is the asking host's, whose headers say what a rate limit

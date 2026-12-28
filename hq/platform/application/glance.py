@@ -26,6 +26,7 @@ from hq.domains.control_plane.observations.glance import (
     MachineReading,
     WeatherReading,
 )
+from hq.domains.control_plane.observations.host import FILESYSTEM_KIND, HostFilesystemRecord
 from hq.platform.application.url_query import with_query
 from hq.platform.core.demo_mode import stored_values
 lazy from hq.platform.application.routes import reverse
@@ -56,9 +57,9 @@ lazy from .answer_clock import reached
 lazy from .answers.machine import MetricPart
 lazy from .connections.rows import connection_rows
 lazy from .entity_links import record_name
-lazy from .facts import kept_by
+lazy from .facts import kept_by, loaded, snapshots_of, stands
 lazy from .glance_refresh import refresh_ask
-lazy from .machines import machine as machine_named
+lazy from .machines import machine as machine_named, machine_index
 lazy from .reading_due import Row
 
 # The National Weather Service API. The connection shows it and the glance plan
@@ -183,9 +184,9 @@ def panel_specs(
             configuration.infrastructure_label,
             "Choose “Show on dashboard” in a machine's settings.",
             icon="server",
-            short_labels=(("Containers", "containers"), ("Docker storage", "Storage")),
+            short_labels=(("Containers", "containers"),),
             lead=("Containers", "CPU"),
-            caption=("CPU", "Memory", "Docker storage"),
+            caption=("CPU", "Memory", "Disk"),
             link=("Containers", reverse("control_plane:containers")),
         )
     ]
@@ -430,8 +431,22 @@ def _metric(label: str, value: str, detail: str = "") -> MetricPart:
     return {"label": label, "value": value, "detail": detail}
 
 
-def _used(part: int, whole: int) -> str:
-    return measured(part * 100 / whole if whole else 0, "%", 0)
+def _used(label: str, used: int, whole: int) -> MetricPart:
+    share = measured(used * 100 / whole if whole else 0, "%", 0)
+    return _metric(label, share, f"{human_bytes(used)} of {human_bytes(whole)}")
+
+
+@projected
+def _root_filesystems() -> dict[str, HostFilesystemRecord]:
+    """The root filesystem of each machine a controller runs on, by the machine's name."""
+
+    return {
+        found.name: record
+        for snapshot in snapshots_of(FILESYSTEM_KIND)
+        if stands(snapshot) and (found := machine_index().of(snapshot.controller_id))
+        for record in loaded(snapshot, HostFilesystemRecord)
+        if record.mount == "/"
+    }
 
 
 def _failed(failure: str) -> dict[str, Any]:
@@ -444,10 +459,11 @@ def _failed(failure: str) -> dict[str, Any]:
     }
 
 
-def machine_words(machine: Machine, containers: ContainerCount | None = None) -> dict[str, Any]:
+def machine_words(machine: Machine, name: str, containers: ContainerCount | None = None) -> dict[str, Any]:
     """A machine's reading as its panel and its page say it: a summary
     and its metrics, each a label, a value and a detail, led by ``containers``
-    where the panel says them."""
+    where the panel says them and ended by the disk of the machine of this
+    ``name``, where HQ reads it."""
 
     failed = {"refresh_failed": machine.refresh_failed} if machine.refresh_failed else {}
     # A machine whose containers are known only as last read has no count to lead with.
@@ -456,18 +472,16 @@ def machine_words(machine: Machine, containers: ContainerCount | None = None) ->
         if containers is not None and not containers.unread
         else []
     )
+    root = _root_filesystems().get(name)
+    disk = [_used("Disk", root.total_bytes - root.free_bytes, root.total_bytes)] if root else []
     if (docker := machine.docker) is not MISSING:
         return {
             "summary": str(dotted(counted(docker.cores, "core"), f"{human_bytes(docker.memory_total)} memory")),
             "metrics": [
                 *counted_here,
                 _metric("CPU", measured(docker.cpu_percent, "%", 0), f"of {counted(docker.cores, 'core')}"),
-                _metric(
-                    "Memory",
-                    _used(docker.memory_used, docker.memory_total),
-                    f"{human_bytes(docker.memory_used)} of {human_bytes(docker.memory_total)}",
-                ),
-                _metric("Docker storage", human_bytes(docker.storage)),
+                _used("Memory", docker.memory_used, docker.memory_total),
+                *disk,
             ],
             **failed,
         }
@@ -475,7 +489,7 @@ def machine_words(machine: Machine, containers: ContainerCount | None = None) ->
         return _failed(machine.refresh_failed)
     return {
         "summary": "No connection reads its load.",
-        "metrics": [],
+        "metrics": disk,
     }
 
 
@@ -549,12 +563,6 @@ def weather_words(weather: Weather) -> dict[str, Any]:
     return words
 
 
-def machine_metrics(telemetry: MachineReading | None) -> list[MetricPart]:
-    """A machine's stored telemetry as the metrics its page lists."""
-
-    return machine_words(telemetry)["metrics"] if telemetry else []
-
-
 def _head(shown: tuple[dict[str, Any], ...], spec: DashboardPanelSpec) -> dict[str, Any]:
     """The reading a panel leads with, the line under it, and its alert."""
 
@@ -599,14 +607,17 @@ def dashboard_panels(
             label=name or specs["infrastructure"].label,
             empty="Not read yet." if resource.pk in routes else "No way to read this machine yet.",
         )
-        machine = reading
-        found = machine_named(str(resource.spec.get("name") or resource.key))
+        found = machine_named(named)
         panels.append(
             _panel(
                 spec,
                 MACHINE_KIND,
-                payload=machine_words(machine, found.container_count if found and found.containers else None)
-                if machine
+                payload=machine_words(
+                    reading,
+                    found.name if found else named,
+                    found.container_count if found and found.containers else None,
+                )
+                if reading
                 else {},
                 observed_at=reading.read_at if reading else None,
                 subject=resource.key,

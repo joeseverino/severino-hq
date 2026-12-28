@@ -17,31 +17,31 @@
 //     has not expired.
 //   - sites:apply takes no Caddy text from its caller. The repository and this
 //     machine's folder in it are named by SourceFile, which only root may
-//     write, and the text is what that repository's default branch holds when
-//     GitHub is asked, at one commit whose signature GitHub verifies. Its body
-//     is a SitesRequest: a token, which reaches GitHub in a request header and
-//     no answer, error or process, the git blob of the Caddyfile that was
-//     approved, and the one name that must answer. Every line of sites.caddy passes ReadSites, so what merges
-//     there unreviewed can only forward a name to a port. A site forwarded to
-//     Caddy's own admin endpoint is answered 403: on a loopback address it
-//     takes only a request for that address (checkHost in Caddy's admin.go),
-//     and reverse_proxy passes the site's name on. On a Unix socket no line
-//     can name it. A snippet that rewrites Host or forwards to a Unix
-//     address, or an admin endpoint on every interface, would undo that. A
-//     changed Caddyfile, which can do anything Caddy can, loads only when its
-//     own bytes are the approved blob's, whatever commit holds them. That
-//     approval is HQ's word: a controller that lies about it still loads
-//     nothing but what the branch holds.
-//   - It asks GitHub over TLS, follows no redirect and reads no proxy from its
-//     environment. It asks each name Caddy's configuration serves of this
+//     write, and the text is what its default branch holds, at one commit
+//     signed by a key root put in SSHKeys or PGPKeys: a git host's own word
+//     holds for any person's key. Its body is a SitesRequest: a token, which
+//     reaches git in its environment and no answer, error or argument, the git
+//     blob of the approved Caddyfile, and the one name that must answer. Every
+//     line of sites.caddy passes ReadSites, so what merges there unreviewed can
+//     only forward a name to a port. A site forwarded to Caddy's own admin
+//     endpoint is answered 403: on a loopback address it takes only a request
+//     for that address (checkHost in Caddy's admin.go), and reverse_proxy
+//     passes the site's name on. On a Unix socket no line can name it. A
+//     snippet that rewrites Host or forwards to a Unix address, or an admin
+//     endpoint on every interface, would undo that. A changed Caddyfile, which
+//     can do anything Caddy can, loads only when its own bytes are the approved
+//     blob's, whatever commit holds them. That approval is HQ's word: a
+//     controller that lies about it still loads only what the branch holds.
+//   - It fetches over HTTPS alone, follows no redirect and reads no proxy from
+//     its environment. It asks each name Caddy's configuration serves of this
 //     machine's own loopback, whatever address the name has, and verifies the
 //     certificate it is shown.
-//   - It writes only the two certificate files and the server's Caddyfile and
-//     sites.caddy, each put in place whole through atomicfile with its owner
-//     and mode set before the rename. One operation writes at a time
+//   - Outside Checkout it writes only the two certificate files, the Caddyfile
+//     and sites.caddy, each put in place whole through atomicfile with its
+//     owner and mode set before the rename. One operation writes at a time
 //     (LockFile). A failed reload, or a site that stops answering, restores
-//     what stood, an absent file as absent. What the two Caddy files replaced is
-//     kept beside them (mark) until the new ones are judged, so the next
+//     what stood, an absent file as absent. What the two Caddy files replaced
+//     is kept beside them (mark) until the new ones are judged, so the next
 //     operation that writes undoes one cut off in between. Root owns each; the
 //     private key is also readable by the group a host gives its directory
 //     (keyAccess), and by no other account.
@@ -53,7 +53,7 @@
 //   - Whether Caddy runs is Docker's word, and a Docker that does not answer
 //     fails the operation. Where Caddy does not run, deploy checks the pair the
 //     same way and leaves out only the reload.
-//   - It starts docker, systemctl and busctl only through Command, with root's
+//   - It starts docker, systemctl, busctl, git and gpg only through Command, with root's
 //     own environment and standard input closed.
 package edge
 
@@ -71,7 +71,6 @@ import (
 	"io"
 	"io/fs"
 	"net"
-	"net/http"
 	"os"
 	"os/exec"
 	"os/user"
@@ -91,16 +90,22 @@ import (
 // Version moves whenever the receiver's code does (lint:edge-version), and one
 // that moves on main is released (.github/workflows/hq-edge.yml). Every JSON
 // answer carries it, so a receiver older than HQ needs reads as one.
-const Version = "8"
+const Version = "9"
 
 // Needed is the oldest version that answers what the controller asks: it moves
 // to Version with a change either side has to understand, and with no other, so
 // a server is updated only where it has to be.
 const Needed = "8"
 
-// Redeploy is what to do about a receiver older than Needed, worded once for
+// NeededElsewhere is the oldest that takes a server's files from a git host
+// other than GitHub, by a key the server keeps (SSHKeys).
+const NeededElsewhere = "9"
+
+// Redeploy is what to do about a receiver older than needed, worded once for
 // every finding that names one.
-const Redeploy = "install the receiver of release hq-edge-v" + Needed + " or later"
+func Redeploy(needed string) string {
+	return "install the receiver of release hq-edge-v" + needed + " or later"
+}
 
 // The operations a receiver answers.
 const (
@@ -141,14 +146,14 @@ type Receiver struct {
 	// Caddyfile and SitesFile are what sites:apply installs, in the directory
 	// Caddy's container reads its config from.
 	Caddyfile, SitesFile string
-	// SourceFile names the repository and folder those two come from, and
-	// LockFile keeps one operation writing at a time.
-	SourceFile, LockFile string
-	// GitHub carries the requests to GitHub. Roots are the authorities a
-	// site's certificate is verified by, the machine's own where nil, Port is
-	// where Caddy serves, and SiteWait how long a site that must answer is
-	// asked again.
-	GitHub   http.RoundTripper
+	// SourceFile names the repository and folder those two come from, SSHKeys
+	// the allowed signers and PGPKeys the OpenPGP keys whose commits are taken,
+	// Checkout where one is fetched, gone when the run ends, and LockFile keeps
+	// one operation writing at a time.
+	SourceFile, SSHKeys, PGPKeys, Checkout, LockFile string
+	// Roots are the authorities a site's certificate is verified by, the
+	// machine's own where nil, Port is where Caddy serves, and SiteWait how
+	// long a site that must answer is asked again.
 	Roots    *x509.CertPool
 	Port     string
 	SiteWait time.Duration
@@ -176,11 +181,13 @@ type Receiver struct {
 func Defaults() Receiver {
 	return Receiver{
 		CertDir:    "/opt/apps/caddy/certs",
-		Caddyfile:  "/opt/apps/caddy/front-door/" + CaddyfileName,
-		SitesFile:  "/opt/apps/caddy/front-door/" + SitesName,
+		Caddyfile:  "/opt/apps/caddy/conf/" + CaddyfileName,
+		SitesFile:  "/opt/apps/caddy/conf/" + SitesName,
 		SourceFile: "/etc/severino-hq-edge.json",
 		LockFile:   "/run/severino-hq-edge.lock",
-		GitHub:     &http.Transport{TLSHandshakeTimeout: githubLimit},
+		SSHKeys:    "/etc/severino-hq-edge.allowed_signers",
+		PGPKeys:    "/etc/severino-hq-edge.asc",
+		Checkout:   "/var/lib/severino-hq-edge",
 		Port:       "443",
 		SiteWait:   20 * time.Second,
 		UID:        0,
@@ -332,17 +339,21 @@ func (r Receiver) state(ctx context.Context) (Caddy, error) {
 }
 
 // preflight is whether this server can be given its certificate and its sites.
-// A Caddy that runs without the pair it should serve is refused.
+// One with no pair is a server HQ gives no certificate, whose Caddy serves its
+// own, until a deploy installs the first. Half a pair, or an empty file, is refused.
 func (r Receiver) preflight(ctx context.Context, stdout io.Writer) error {
 	state, err := r.state(ctx)
 	if err != nil {
 		return err
 	}
 	if state.Running {
-		for _, name := range []string{Fullchain, PrivateKey} {
-			if info, err := os.Stat(filepath.Join(r.CertDir, name)); err != nil || info.Size() == 0 {
-				return refuse("%s is missing or empty.", filepath.Join(r.CertDir, name))
-			}
+		fullchain, chainErr := standing(filepath.Join(r.CertDir, Fullchain))
+		privateKey, keyErr := standing(filepath.Join(r.CertDir, PrivateKey))
+		if err := errors.Join(chainErr, keyErr); err != nil {
+			return err
+		}
+		if (fullchain != nil || privateKey != nil) && (len(fullchain) == 0 || len(privateKey) == 0) {
+			return refuse("%s and %s must both be there with something in them, or neither.", filepath.Join(r.CertDir, Fullchain), PrivateKey)
 		}
 	}
 	return json.NewEncoder(stdout).Encode(state)

@@ -22,7 +22,7 @@ from hq.platform.application.doors import NOBODY
 from hq.platform.application.entity_links import EntityLink, entity_link, kind_label, page_url, record_name
 from hq.platform.application.freshness import reading_age
 from hq.platform.application.history import asked_by
-from hq.platform.application.infrastructure import RecordState, serialize_resource
+from hq.platform.application.infrastructure import serialize_resource
 from hq.platform.application.instances import of_record, record_way, taken_by
 from hq.platform.application.inventory import changed_outside, service_hostnames
 from hq.platform.application.labels import Listed, capfirst, field_label, say
@@ -350,7 +350,7 @@ def _record_cells(row: dict) -> tuple[Cell, ...]:
     return (
         replace(Cell.of(entity_link("resource", row["key"], label=row["name"])), lines=lines),
         replace(
-            Cell.state(RecordState(standing["state"]), title=standing.get("detail", "")),
+            Cell.toned(standing["label"], standing["tone"], title=standing.get("detail", "")),
             lines=(Cell(moment=since, muted=True),) if since else (),
         ),
         Cell(piece=reading_age(at=moment(row["last_observed_at"])), muted=True),

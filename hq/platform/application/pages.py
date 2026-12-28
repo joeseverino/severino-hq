@@ -278,6 +278,23 @@ class PageAction:
         return button_classes(self.look)
 
 
+def refused_once(actions: Iterable[PageAction]) -> tuple[PageAction | Ask, ...]:
+    """``actions`` as a row of them draws them: those refused for one reason
+    as one control, where the first of them stands, its buttons and then the
+    one word that says why."""
+
+    drawn: dict[object, PageAction | Ask] = {}
+    for at, action in enumerate(actions):
+        ask = action.asked
+        if ask is None or not ask.refusal:
+            drawn[at] = action
+            continue
+        first = drawn.setdefault(why := (ask.refusal, ask.fix_url), ask)
+        if isinstance(first, Ask) and first is not ask:
+            drawn[why] = replace(first, beside=(*first.beside, ask))
+    return tuple(drawn.values())
+
+
 def _reached_by(name: str, target: str, mode: str, says: str) -> str:
     """The address a row's control for the command ``name`` posts to, which
     ``says`` what it does beside its glyph, or "" when the person the page is

@@ -30,6 +30,9 @@ type Connection struct {
 	// APIToken The settings a connection of the api_token shape arrives with.
 	APIToken *APIToken `json:"api_token,omitempty"`
 
+	// GitRepository The settings a connection of the git_repository shape arrives with.
+	GitRepository *GitRepository `json:"git_repository,omitempty"`
+
 	// GitHubApp The settings a connection of the github_app shape arrives with.
 	GitHubApp *GitHubApp `json:"github_app,omitempty"`
 
@@ -71,6 +74,19 @@ type GitHubApp struct {
 
 	// SigningKey The ID or title of the SSH key item holding the app's private key, never the key itself.
 	SigningKey string `json:"signing_key" setting:"SIGNING_KEY"`
+}
+
+// GitRepository The settings a connection of the git_repository shape arrives with.
+type GitRepository struct {
+	// ReadToken HQ's token that only reads, which a server is handed to fetch its files with.
+	ReadToken secret.Value `json:"read_token" setting:"READ_TOKEN"`
+
+	// Repository The one repository, as OWNER/NAME.
+	Repository string `json:"repository" setting:"REPOSITORY"`
+	URL        string `json:"url" setting:"URL"`
+
+	// WriteToken HQ's token that also writes, which no server is given.
+	WriteToken secret.Value `json:"write_token" setting:"WRITE_TOKEN"`
 }
 
 // Login The settings a connection of the login shape arrives with.

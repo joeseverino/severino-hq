@@ -20,7 +20,6 @@ lazy from hq.platform.application.short_lists import short_list
 lazy from hq.platform.application.tables import Cell, Row
 
 from .models import Project
-lazy from .specs import UPDATES_ON
 
 
 def active_projects():
@@ -29,29 +28,30 @@ def active_projects():
 
 @projected
 def updates_reading() -> dict[str, int]:
-    """The update pull requests open across the projects HQ updates, and the
-    alerts none of them answers."""
+    """The update pull requests open across the projects' repositories, whatever
+    opens them, as Projects says each one's, and the alerts none of them answers."""
 
-    opted = list(Project.objects.filter(UPDATES_ON.keeps).exclude(repository_url="").only("repository_url"))
-    read = [repo for project in opted if (repo := repository_for(project.repository_url)) is not None]
+    addresses = Project.objects.exclude(repository_url="").values_list("repository_url", flat=True)
+    # Two projects may share a repository, whose updates are counted once.
+    read = {repo.name: repo for address in addresses if (repo := repository_for(address)) is not None}.values()
     return {
-        "projects": len(opted),
+        "repositories": len(read),
         "open": sum(len(repo.update_pulls) for repo in read),
         "unmatched": sum(len(repo.unmatched_alerts) for repo in read),
     }
 
 
 def projects() -> tuple[Card, ...]:
-    """The updates waiting across the projects HQ updates. How many projects
+    """The updates waiting across the projects. How many projects
     are active is said once, over the dashboard's list of them."""
 
     reading = updates_reading()
-    if not reading["projects"]:
+    if not reading["repositories"]:
         return ()
     return card(
         id="hq.projects.updates",
         label=Counted(reading["open"], "Open update", "Open updates"),
-        url=f"{reverse('projects:list')}?updates_on=1",
+        url=reverse("projects:list"),
         detail=counted(
             reading["unmatched"], "security alert with no update open", "security alerts with no update open"
         )

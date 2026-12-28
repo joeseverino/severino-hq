@@ -62,6 +62,10 @@ sudo systemctl reload caddy
   [have Caddy use it](#7-use-a-certificate-of-your-own), and go on to step 5.
 - **With a name in public DNS**, Caddy's [DNS challenge](https://caddyserver.com/docs/automatic-https#dns-challenge)
   gets a certificate every device trusts, and opens no port.
+- **With Caddy in a container** on the host's network, add that site to the
+  `Caddyfile` it reads and run `sudo docker exec caddy caddy reload --config /etc/caddy/Caddyfile`.
+  HQ publishes sites only through such a Caddy. If you want that, start
+  [one set up for HQ](Deployment.md#connecting-a-caddy-server) here instead of the package.
 - **With another proxy**, set `X-Forwarded-For` to the device's address, or every
   device counts as the server, and `X-Forwarded-Proto` to `https`.
 
@@ -73,6 +77,8 @@ told to trust. Put its certificate in your home on the server:
 ```sh
 sudo install -m 0644 /var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt ~/hq-root.crt
 ```
+
+From a Caddy in a container: `sudo docker exec caddy cat /data/caddy/pki/authorities/local/root.crt > ~/hq-root.crt`.
 
 Copy it to your laptop and trust it there, with one of:
 
@@ -96,6 +102,7 @@ what a new HQ can do next, a [provider](Install.md#4-connect-a-provider) first.
   `sudo docker exec -it severino-hq python manage.py createsuperuser`. For a team, or
   someone who should only look, set up [Single Sign-On](Single-Sign-On.md), which
   runs on Pocket ID.
+- **An AI agent** signs in through Pocket ID too: [Let an agent in](AI.md#let-an-agent-in).
 - **Another network** is let in beside the first:
 
 ```sh

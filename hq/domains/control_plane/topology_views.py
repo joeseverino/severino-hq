@@ -25,7 +25,7 @@ from hq.platform.application.security import web_principal
 from hq.platform.application.status_pill import tone_class
 from hq.platform.application.tables import Cell, Fact, Field, Piece, Said, codes, facts
 from hq.platform.application.tone import Tally, Tone
-from hq.platform.application.topology import derive_topology
+from hq.platform.application.topology import topology_as_told
 from hq.platform.application.topology_lenses import (
     apply_lens,
     apply_trace,
@@ -176,7 +176,7 @@ class TopologyView(PageMixin, TemplateView):
         asked = self.request.GET
         view = asked.get("lens", "").strip()
         active_lens = lens_for(view)
-        topology = derive_topology(principal=web_principal(self.request.user))
+        topology = topology_as_told(principal=web_principal(self.request.user))
         if active_lens is not None:
             topology = apply_lens(topology, active_lens)
         topology, trace = apply_trace(
@@ -409,7 +409,7 @@ class TopologyNodeView(TemplateView):
     @override
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        topology = derive_topology(principal=web_principal(self.request.user))
+        topology = topology_as_told(principal=web_principal(self.request.user))
         active_lens = lens_for(self.request.GET.get("lens", "").strip())
         if active_lens is not None:
             topology = apply_lens(topology, active_lens)

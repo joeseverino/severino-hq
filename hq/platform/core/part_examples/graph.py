@@ -41,7 +41,7 @@ def _graph() -> Topology:
                     "Example machine",
                     kind_key="adguard.rewrite",
                     status="good",
-                    status_label="Working",
+                    status_label="In sync",
                     applied=Applied.CHECKED,
                 ),
                 TopologyRecord(
@@ -51,7 +51,7 @@ def _graph() -> Topology:
                     "Example device",
                     kind_key="tailscale.device",
                     status="good",
-                    status_label="Working",
+                    status_label="Online",
                     managed=False,
                     applied=Applied.CHECKED,
                     unconfirmed_fields=("hostname",),

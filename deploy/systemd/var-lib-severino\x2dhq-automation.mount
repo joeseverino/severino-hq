@@ -15,3 +15,8 @@ What=/var/lib/severino-hq/automation
 Where=/var/lib/severino-hq/automation
 Type=none
 Options=bind,noexec,nosuid,nodev
+
+[Install]
+# Mounted as the machine starts rather than by the worker's first run, so no
+# reading of the units finds it down in between.
+WantedBy=local-fs.target

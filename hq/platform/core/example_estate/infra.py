@@ -56,6 +56,7 @@ from .names import (
     EDGE_CONTAINERS,
     EDGE_NAME,
     EDGE_PORT,
+    FORGEJO,
     GITHUB,
     HQ,
     LAN,
@@ -65,6 +66,8 @@ from .names import (
     PORTAINER,
     PROXY,
     PUBLIC,
+    SERVERS,
+    SERVERS_URL,
     SERVICES,
     SOCKET_PROXY,
     SSH,
@@ -243,10 +246,11 @@ def connections(*more):
                 ["example"],
             ),
             answering("onepassword", "onepassword", "https://my.1password.com", "1 vault."),
+            answering(FORGEJO, "forgejo", SERVERS_URL.removesuffix(f"/{SERVERS}"), SERVERS),
             answering(BACKUPS, "r2", "https://backups.example.com", "Bucket example-backups."),
             # Two the controller holds and has no probe for, as it reports them.
             *(
-                {**answering(ref, provider, endpoint, "No probe for this kind of connection."), "probed": False}
+                {**answering(ref, provider, endpoint, ""), "probed": False}
                 for ref, provider, endpoint in (
                     ("acme", "acme", "https://acme.example.com/directory"),
                     ("events", "cloudflare_events", "wss://events.example.com/socket"),
@@ -372,24 +376,26 @@ def edge():
     stated_health(EDGE)
 
 
+# A machine as the host health playbook states it: up two weeks, nothing failed and its clock kept.
+HEALTHY = {
+    "journal_errors": 0,
+    "journal_errors_by_unit": {},
+    "units_failed": [],
+    "upgrades_waiting": 0,
+    "security_upgrades": 0,
+    "sources_disabled": [],
+    "clock_synchronized": True,
+    "ntp_enabled": True,
+    "uptime_seconds": 14 * 86400,
+}
+
+
 def stated_health(machine):
     """What the daily runs of the host health playbook stated of ``machine``
-    a day and two hours ago, and two hours ago: up two weeks, nothing failed
-    and its clock kept."""
+    a day and two hours ago, and two hours ago (``HEALTHY``)."""
 
-    record = {
-        "journal_errors": 0,
-        "journal_errors_by_unit": {},
-        "units_failed": [],
-        "upgrades_waiting": 0,
-        "security_upgrades": 0,
-        "sources_disabled": [],
-        "clock_synchronized": True,
-        "ntp_enabled": True,
-        "uptime_seconds": 14 * 86400,
-    }
     for ago in (timedelta(days=1, hours=2), timedelta(hours=2)):
-        keep_stated({machine: {"host.health": [record]}}, read_at=timezone.now() - ago)
+        keep_stated({machine: {"host.health": [HEALTHY]}}, read_at=timezone.now() - ago)
 
 
 # Two containers of the machine that do not run, each proxied by name: the one stopped is
@@ -617,7 +623,6 @@ def _telemetry(read_at):
                 "cores": 4,
                 "memory_used": 4_123_000_000,
                 "memory_total": 8_589_934_592,
-                "storage": 41_000_000_000,
             },
         },
         read_at=read_at,

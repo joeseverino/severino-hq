@@ -81,6 +81,7 @@ from hq.platform.core.models import UpstreamReading
 
 from . import docker, doors
 from .agents import CLAIMS, assistant_claims, placed, ruled, signed_in
+from .infra import HEALTHY
 from .names import (
     APPLY_REVISION,
     CONTAINERS,
@@ -839,7 +840,7 @@ def head_applying(person: Principal, stand: str) -> None:
 
     failed = _reported(released("jellyfin", NEWEST_HEAD, failed=CHANGED_APPS[0]))
     releases = {
-        "releasing": _working(((PULL_TASK, "started", ""),)),
+        "releasing": _working(((PULL_TASK, "started", f"{CHANGED_APPS[0]}: pull (1 of 2)"),)),
         "released": _reported(released(CHANGED_APPS[0], NEWEST_HEAD)),
         "release-failed": failed,
         "release-settled": failed,
@@ -1011,6 +1012,26 @@ def head_superseded(person: Principal) -> None:
         scan = _scanned("example-scan-pinned", pinned, "Read the playbooks.", timedelta(minutes=30))
     if _previews().filter(state=OperationRequest.State.QUEUED).exists() or judged(scan.result["proposal"]).changes:
         raise RuntimeError("A head that moves only a released app's pin was previewed, or waits to be adopted.")
+
+
+def head_preview_failed(person: Principal) -> None:
+    """HQ's own preview failed at the newest head (``_heads_previewed``), and nobody ran another."""
+
+    with numbered(_HEADS):
+        _heads_previewed(person, HOST_PREVIEW_FAILED)
+
+
+def head_previewing(person: Principal) -> None:
+    """HQ's preview of a head that landed two minutes ago is running, the one before it with nothing left to apply."""
+
+    with numbered(_HEADS):
+        _heads_previewed(person, HOST_IN_SYNC)
+        _head_read(PINNED_HEAD, "Keep the journal for 90 days (#43)")
+        found = _host_catalog(PINNED_HEAD, **{SETUP_ROLE: "changed again"})
+        scan = _scanned("example-scan-previewing", found, "Read the playbooks.", timedelta(minutes=2))
+        run = _previews().get(state=OperationRequest.State.QUEUED)
+        OperationRequest.objects.filter(pk=run.pk).update(created_at=scan.created_at, updated_at=scan.created_at)
+        _carry_out(run, scan.created_at, _working(((HOST_TASK, "started", ""),)))
 
 
 def _previews() -> QuerySet[OperationRequest]:
@@ -1379,6 +1400,13 @@ REPORTED = Ended(
     },
 )
 
+# How it ended where it stated its machine's health, and no result of its own.
+FOUND_HEALTHY = Ended(
+    Ending.SUCCEEDED,
+    events=(("Read the mount's use", "ok", ""), ("Read the failed units", "ok", "")),
+    readings={HEALTH_KIND: [HEALTHY]},
+)
+
 
 # What the applier stated of each service it released (its ``compose_project_outcomes``),
 # one the commit did not change left as it ran, and of the pull, which applied it.
@@ -1494,7 +1522,13 @@ HOST_IN_SYNC = Ended(
         (HOST_TASK, "ok", ""),
         ("State what host.yml said for HQ", "ok", ""),
     ),
-    readings={"host.recap": [{"host": MACHINE, "ok": 40, "changed": 0, "unreachable": 0, "failed": 0}]},
+    # Run on the server, it sets up the edge machine too.
+    readings={
+        "host.recap": [
+            {"host": host, "ok": 40, "changed": 0, "unreachable": 0, "failed": 0}
+            for host in (MACHINE, EDGE, "localhost")
+        ]
+    },
 )
 # What the host playbook names as what changes on the machine (``host_recap.NamedChange``).
 HOST_NAMED = [
@@ -1574,7 +1608,7 @@ _WEEKS = (
     (CACHE_FLUSH, MACHINE, 29, DONE, True),
     (PACKAGE_UPGRADE, MACHINE, 26, UPGRADED, False),
     (PACKAGE_UPGRADE, EDGE, 25, UPGRADED, False),
-    (DISK_REPORT, EDGE, 22, REPORTED, True),
+    (DISK_REPORT, EDGE, 22, FOUND_HEALTHY, True),
     (PACKAGE_UPGRADE, MACHINE, 19, UPGRADE_FAILED, False),
     (PACKAGE_UPGRADE, MACHINE, 18, UPGRADED, False),
     (PACKAGE_UPGRADE, EDGE, 17, UPGRADED, False),

@@ -401,3 +401,40 @@ In the 1Password vault, as an API Credential item:
 | `credential` | the secret |  |
 | `website` | yours | The Worker's socket, wss://NAME/socket, by the name on your zone it answers on. |
 | `manages` | `1` | Optional. Lets HQ make changes. |
+
+## Forgejo
+
+Your servers' sites, kept in a git repository on your own server.
+
+A private repository, HQ's own account and its two tokens, which the setup script HQ carries makes. [Setup page](https://forgejo.org/docs/v15.0/user/authentication/token-scope/)
+
+Each token reaches the one repository alone.
+
+[A git host of your own](Forgejo.md#3-connect-it-in-hq)
+
+Kept by the host:
+
+```sh
+sudo hq-host connect forgejo repository='REPOSITORY' url='URL'
+```
+
+| Setting | What it is |
+| --- | --- |
+| `read_token` | HQ's token that only reads, which a server is handed to fetch its files with. Asked for, and not shown. |
+| `repository` | The one repository, as OWNER/NAME. |
+| `url` | Forgejo's own address, such as https://git.example.com. |
+| `write_token` | HQ's token that also writes, which no server is given. Asked for, and not shown. |
+| `connection_ref` | Optional. Its name in HQ, forgejo when not given. A second connection needs a name of its own. |
+| `manages=yes` | Needed to publish sites. Lets HQ make changes. |
+
+In the 1Password vault, as an item of any type:
+
+| Field | Value | What it is |
+| --- | --- | --- |
+| `connection_ref` | `forgejo` | Unique among connections. |
+| `provider` | `forgejo` |  |
+| `read_token` | the secret | HQ's token that only reads, which a server is handed to fetch its files with. |
+| `repository` | yours | The one repository, as OWNER/NAME. |
+| `website` | yours | Forgejo's own address, such as https://git.example.com. |
+| `write_token` | the secret | HQ's token that also writes, which no server is given. |
+| `manages` | `1` | Needed to publish sites. Lets HQ make changes. |

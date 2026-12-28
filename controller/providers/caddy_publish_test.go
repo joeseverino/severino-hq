@@ -24,7 +24,7 @@ const (
 	notesLine = "import app notes.example.com 8080\n"
 	wikiLine  = "import app wiki.example.com 8090\n"
 	// signedInLine is albumLine once somebody asked for sign-in there.
-	signedInLine = "import signed_in photos.example.com 2342\n"
+	signedInLine = "import sso photos.example.com 2342\n"
 	// caddyfileBlob is what a server says an approval must name.
 	caddyfileBlob = "3b18e512dba79e4c8300dd08aeb37f8e728b8dad"
 )
@@ -43,8 +43,12 @@ type repository struct {
 	serving  string
 	// refuses is why the server refuses a file, "" where it takes it.
 	refuses func(sites string) (outcome, reason string)
-	// lost is which write's answer is lost, counted down to it.
-	lost int
+	// lost is which write's answer is lost, counted down to it, and dies that
+	// its worker stopped there: nothing it asks after is done.
+	lost       int
+	dies, dead bool
+	// operation is the one a publish is asked by.
+	operation string
 	// silent is how many reads are not answered.
 	silent int
 	// merging runs once, as the first merge is asked for.
@@ -71,13 +75,13 @@ type repository struct {
 const landedWords = "- Site: `photos.example.com`"
 
 type pull struct {
-	branch, head, merged string
-	number               int
+	branch, title, head, merged string
+	number                      int
 }
 
 func newRepository(t *testing.T, sites string) *repository {
 	g := &repository{estate: newEstate(t), commits: map[string]map[string]string{}, parents: map[string]string{}, changed: map[string]string{},
-		branches: map[string]string{}, serving: sites, lost: -1, stood: map[string]any{"text": "as it was"}, refuses: func(string) (string, string) { return edge.SitesApplied, "" }}
+		branches: map[string]string{}, serving: sites, lost: -1, operation: "asked", stood: map[string]any{"text": "as it was"}, refuses: func(string) (string, string) { return edge.SitesApplied, "" }}
 	g.main = g.commit("", map[string]string{"edge": sites, "other": wikiLine})
 	g.live = g.does
 	return g
@@ -103,6 +107,9 @@ func (g *repository) does(ask asked) (answered, bool, error) {
 	at, query, _ := strings.Cut(ask.request, "?")
 	asks, _ := url.ParseQuery(query)
 	at = strings.Replace(at, "api.github.com/repos/example/app/", "", 1)
+	if g.dead {
+		return answered{}, true, errors.New("its worker stopped")
+	}
 	given := g.reads(at, asks)
 	if given != nil && g.silent > 0 {
 		g.silent--
@@ -114,6 +121,7 @@ func (g *repository) does(ask asked) (answered, bool, error) {
 		}
 		g.lost--
 		if g.lost == -1 {
+			g.dead = g.dies
 			return answered{}, true, errors.New("the answer was lost")
 		}
 	}
@@ -139,8 +147,8 @@ func (g *repository) reads(at string, asks url.Values) *answered {
 			}
 		}
 		return says(200, open)
-	case asks.Has("caddyfile"):
-		return says(max(g.unread, 200), o{"data": o{"repository": o{"caddyfile": g.stood, "sites": o{"text": notesLine}}}})
+	case asks.Has("b0"):
+		return says(max(g.unread, 200), o{"data": o{"repository": o{"b0": g.stood, "b1": o{"text": notesLine}}}})
 	case asks.Has("number"):
 		checks, pull := []o{}, o{}
 		if g.failing != "" {
@@ -152,21 +160,24 @@ func (g *repository) reads(at string, asks url.Values) *answered {
 			}
 		}
 		return says(200, o{"data": o{"repository": o{"defaultBranchRef": o{"name": "main", "target": o{"oid": g.main}}, "pullRequest": pull}}})
-	case asks.Has("branch"):
-		servers, merged := []o{}, []o{}
-		for server, text := range g.commits[g.main] {
+	case asks.Has("folder"):
+		servers := []o{}
+		for server, text := range g.commits[strings.TrimSuffix(asks.Get("folder"), ":"+edge.ReverseProxy)] {
 			servers = append(servers, o{"name": server, "object": o{"entries": []o{
 				{"name": edge.SitesName, "object": o{"oid": blobOf(text), "text": text}},
 				{"name": edge.CaddyfileName, "object": o{"oid": caddyfileBlob, "text": "import sites.caddy"}},
 			}}})
 		}
+		return says(200, o{"data": o{"repository": o{"files": o{"entries": servers}}}})
+	case asks.Has("path"):
+		merged := []o{}
 		for _, p := range g.pulls {
-			if p.merged != "" && p.branch == asks.Get("branch") {
-				merged = []o{{"number": p.number, "mergedAt": "2030-01-01T00:00:01Z", "mergeCommit": o{"oid": p.merged}}}
+			if p.merged != "" && p.merged == g.changed[g.main] {
+				merged = []o{{"number": p.number, "title": p.title, "mergedAt": "2030-01-01T00:00:01Z", "mergeCommit": o{"oid": p.merged}}}
 			}
 		}
-		return says(200, o{"data": o{"repository": o{"pullRequests": o{"nodes": merged}, "defaultBranchRef": o{"name": "main", "target": o{
-			"oid": g.main, "history": o{"nodes": []o{{"oid": g.changed[g.main]}}}, "file": o{"object": o{"entries": servers}}}}}}})
+		return says(200, o{"data": o{"repository": o{"defaultBranchRef": o{"name": "main", "target": o{
+			"oid": g.main, "history": o{"nodes": []o{{"oid": g.changed[g.main], "associatedPullRequests": o{"nodes": merged}}}}}}}}})
 	}
 	return nil
 }
@@ -178,7 +189,7 @@ func (g *repository) writes(at, sent string) *answered {
 		ExpectedHeadOid string
 		FileChanges     struct{ Additions []struct{ Contents []byte } }
 		Approved, Must  string
-		Body            string
+		Body, Title     string
 		Message         string `json:"commit_message"`
 	}
 	_ = json.Unmarshal([]byte(sent), &body)
@@ -214,7 +225,7 @@ func (g *repository) writes(at, sent string) *answered {
 				return refused
 			}
 		}
-		g.pulls = append(g.pulls, &pull{branch: body.Head, head: g.branches[body.Head], number: len(g.pulls) + 1})
+		g.pulls = append(g.pulls, &pull{branch: body.Head, title: body.Title, head: g.branches[body.Head], number: len(g.pulls) + 1})
 		return says(201, map[string]any{"number": len(g.pulls)})
 	case strings.HasSuffix(at, "/merge") && body.Message == landedWords:
 		if g.merging != nil {
@@ -287,9 +298,10 @@ func (g *repository) publishes(was, now *runtime.CaddySite) (status runtime.Cadd
 	if err := input.FromPublishInput(runtime.PublishInput{Repository: "example/app", Server: "edge", Was: was, Now: now, Approved: g.approved, Body: landedWords}); err != nil {
 		g.t.Fatal(err)
 	}
+	pending := runtime.Pending{Operation: &runtime.Operation{ID: g.operation}, Input: &input}
 	var result Result
 	synctest.Test(g.t, func(t *testing.T) {
-		result, err = g.controller().caddyPublish(runtime.WithInput(t.Context(), &input), spec, nil)
+		result, err = g.controller().caddyPublish(runtime.WithPending(t.Context(), pending), spec, nil)
 	})
 	if refusal, ok := errors.AsType[*ProviderError](err); ok {
 		result.Status = refusal.Status
@@ -297,34 +309,28 @@ func (g *repository) publishes(was, now *runtime.CaddySite) (status runtime.Cadd
 	return result.Status.(runtime.CaddyRouteStatus), err
 }
 
-func (g *repository) mergedFrom(branch string) (merged int) {
-	for _, p := range g.pulls {
-		if p.merged != "" && strings.HasPrefix(p.branch, branch) {
-			merged++
-		}
-	}
-	return merged
-}
-
 // Whichever answer of the action's is lost, asked again it ends where it
 // would have, the change merged once and each step told; and one the server
-// refuses is out of git again, by a merge that says why.
+// refuses is out of git again, by a merge that says why. The same operation is
+// asked again once its worker stopped, and goes on with the pull request it
+// left; another asks for the change where that one ended.
 func TestAPublishAskedAgainGoesOnFromWhatItDid(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {
 		was, now      *runtime.CaddySite
 		before, after string
 	}{
-		"put":    {nil, album("2342"), notesLine, notesLine + albumLine},
-		"remove": {album("2342"), nil, notesLine + albumLine, notesLine},
-		"rename": {album("2342"), pictures, notesLine + albumLine, notesLine + "import app pictures.example.com 2342\n"},
+		"put":    {nil, album("2342"), notesLine, notesLine + "\n" + albumLine},
+		"remove": {album("2342"), nil, notesLine + "\n" + albumLine, notesLine},
+		"rename": {album("2342"), pictures, notesLine + "\n" + albumLine, notesLine + "\nimport app pictures.example.com 2342\n"},
 	} {
-		for _, refused := range []bool{false, true} {
-			t.Run(fmt.Sprintf("%s, refused %t", name, refused), func(t *testing.T) {
+		for i := range 4 {
+			refused, stopped := i%2 == 1, i > 1
+			t.Run(fmt.Sprintf("%s, refused %t, stopped %t", name, refused, stopped), func(t *testing.T) {
 				t.Parallel()
 				for lost := -1; ; lost++ {
 					g := newRepository(t, c.before)
-					g.lost = lost
+					g.lost, g.dies = lost, stopped
 					ends := c.after
 					if refused {
 						ends = c.before
@@ -337,6 +343,10 @@ func TestAPublishAskedAgainGoesOnFromWhatItDid(t *testing.T) {
 					}
 					status, err := g.publishes(c.was, c.now)
 					if err != nil && status.PutBack == nil {
+						if !g.dead {
+							g.operation = "another"
+						}
+						g.dead = false
 						status, err = g.publishes(c.was, c.now)
 					}
 					if g.lost >= 0 {
@@ -350,12 +360,25 @@ func TestAPublishAskedAgainGoesOnFromWhatItDid(t *testing.T) {
 						refused != (err != nil) || refused != (status.PutBack != nil) || refused && (status.Refused.Said != "no answer" || !strings.Contains(err.Error(), "no answer")) {
 						t.Fatalf("answer %d lost: %v, told %+v", lost, err, status)
 					}
-					if merged := g.mergedFrom(sitesBranch + "edge/" + strings.Replace(name, "rename", "put", 1)); !refused && merged != 1 {
-						t.Fatalf("answer %d lost, and it merged %d times", lost, merged)
+					if left := slices.ContainsFunc(g.pulls, func(p *pull) bool { return p.merged == "" }); left || !refused && len(g.pulls) != 1 {
+						t.Fatalf("answer %d lost, and it opened %d, one left %t", lost, len(g.pulls), left)
 					}
 				}
 			})
 		}
+	}
+}
+
+// A site another's pull request put there is not HQ's to take out, though the
+// server refuses it.
+func TestAPublishUndoesNoOthersChange(t *testing.T) {
+	t.Parallel()
+	g := newRepository(t, notesLine)
+	g.pushes("edge", notesLine+"\n"+albumLine)
+	g.pulls = []*pull{{title: "Add the album", merged: g.main, number: 1}}
+	g.refuses = func(string) (string, string) { return edge.SitesRefused, "no answer" }
+	if status, err := g.publishes(nil, album("2342")); err == nil || status.Merged != nil || status.PutBack != nil || g.commits[g.main]["edge"] != notesLine+"\n"+albumLine {
+		t.Errorf("told %+v, git holds %q: %v", status, g.commits[g.main]["edge"], err)
 	}
 }
 
@@ -365,7 +388,7 @@ func TestAPublishKeepsWhatMovedUnderIt(t *testing.T) {
 	g := newRepository(t, notesLine)
 	added := "import app board.example.com 8070\n"
 	g.merging = func() { g.pushes("edge", notesLine+added) }
-	if _, err := g.publishes(nil, album("2342")); err != nil || g.commits[g.main]["edge"] != notesLine+added+albumLine {
+	if _, err := g.publishes(nil, album("2342")); err != nil || g.commits[g.main]["edge"] != notesLine+added+"\n"+albumLine {
 		t.Errorf("git holds %q: %v", g.commits[g.main]["edge"], err)
 	}
 }
@@ -376,7 +399,7 @@ func TestAMergeNobodyAnsweredForIsAskedAbout(t *testing.T) {
 	t.Parallel()
 	g := newRepository(t, notesLine)
 	g.merging = func() { g.lost, g.silent = 0, 1 }
-	if status, err := g.publishes(nil, album("2342")); err != nil || status.Merged == nil || g.commits[g.main]["edge"] != notesLine+albumLine {
+	if status, err := g.publishes(nil, album("2342")); err != nil || status.Merged == nil || g.commits[g.main]["edge"] != notesLine+"\n"+albumLine {
 		t.Errorf("told %+v, git holds %q: %v", status, g.commits[g.main]["edge"], err)
 	}
 }
@@ -413,7 +436,7 @@ func TestAPublishThatWaitsHasNotFailed(t *testing.T) {
 	g := newRepository(t, notesLine)
 	g.refuses = func(string) (string, string) { return edge.SitesWait, "" }
 	status, err := g.publishes(nil, album("2342"))
-	if err != nil || status.WaitsFor != caddyfileBlob || status.Applied != nil || status.PutBack != nil || g.commits[g.main]["edge"] != notesLine+albumLine ||
+	if err != nil || status.WaitsFor != caddyfileBlob || status.Applied != nil || status.PutBack != nil || g.commits[g.main]["edge"] != notesLine+"\n"+albumLine ||
 		*status.Changes.Was != (runtime.CaddyFiles{Caddyfile: "as it was", Sites: notesLine}) || status.Changes.Now.Caddyfile != "import sites.caddy" {
 		t.Errorf("waiting: %v, told %+v, git holds %q", err, status, g.commits[g.main]["edge"])
 	}
@@ -429,7 +452,7 @@ func TestAPublishThatWaitsHasNotFailed(t *testing.T) {
 	// Approved by what it said it waits for, it serves that, though another commit came between.
 	g.pushes("other", notesLine)
 	g.approved = caddyfileBlob
-	if status, err = g.publishes(nil, nil); err != nil || status.Applied == nil || status.WaitsFor != "" || g.serving != notesLine+albumLine {
+	if status, err = g.publishes(nil, nil); err != nil || status.Applied == nil || status.WaitsFor != "" || g.serving != notesLine+"\n"+albumLine {
 		t.Errorf("approved: %v, told %+v, serves %q", err, status, g.serving)
 	}
 }
@@ -446,7 +469,7 @@ func TestAChangeNobodyRuledOnStaysInGit(t *testing.T) {
 		g.folder = c.folder
 		g.refuses = func(string) (string, string) { return c.outcome, "Caddy is not running" }
 		status, err := g.publishes(nil, album("2342"))
-		if err == nil || !strings.Contains(err.Error(), c.says) || status.Merged == nil || status.Applied != nil || status.PutBack != nil || g.commits[g.main]["edge"] != notesLine+albumLine {
+		if err == nil || !strings.Contains(err.Error(), c.says) || status.Merged == nil || status.Applied != nil || status.PutBack != nil || g.commits[g.main]["edge"] != notesLine+"\n"+albumLine {
 			t.Errorf("%s: %v, told %+v, git holds %q", name, err, status, g.commits[g.main]["edge"])
 		}
 	}
@@ -502,6 +525,10 @@ func TestOnlyTheSiteAskedForChanges(t *testing.T) {
 		"moved, its note with it":    {notesLine + "# Old\nimport app photos.example.com 1111\n" + wikiLine, &noted, notesLine + "# Album\n" + albumLine + wikiLine},
 		"gone, its note with it":     {"# Apart\n# Album\n" + albumLine + notesLine, nil, "# Apart\n\n" + notesLine},
 		"gone, the last one":         {albumLine, nil, ""},
+		"new, in its place by name":  {"# About\n\n" + notesLine + "\n# Wiki\n" + wikiLine, &noted, "# About\n\n" + notesLine + "\n# Album\n" + albumLine + "\n# Wiki\n" + wikiLine},
+		"new, before the first":      {"# About\n\n# Wiki\n" + wikiLine, &noted, "# About\n\n# Album\n" + albumLine + "\n# Wiki\n" + wikiLine},
+		"gone, its empty line too":   {notesLine + "\n# Album\n" + albumLine + "\n" + wikiLine, nil, notesLine + "\n" + wikiLine},
+		"gone, from the end":         {notesLine + "\n# Album\n" + albumLine, nil, notesLine},
 	} {
 		sites, err := edge.ReadSites([]byte(c.text))
 		if got := withSite(c.text, siteNamed(sites, noted.Name), c.put); err != nil || got != c.want {
@@ -537,5 +564,45 @@ func TestAServerWhoseSitesCannotBeReadSaysWhy(t *testing.T) {
 		if len(servers) != 1 || !reflect.DeepEqual(servers[0].Fault, c.fault) || !slices.Equal(servers[0].Snippets, []string{"app"}) || servers[0].Files.Caddyfile == "" {
 			t.Errorf("%s: %+v", name, servers)
 		}
+	}
+}
+
+// HQ warns of a certificate that is missing only where the server's own snippet asks for a file.
+func TestASnippetIsReadForTheCertificateFileItAsksFor(t *testing.T) {
+	found := certificateFiles(`(site) {
+	tls /certs/fullchain.pem /certs/privkey.pem
+	import answers
+}
+(answers) {
+	import site
+}
+(app) {
+	{args[0]} {
+		import site
+	}
+}
+(private_ca) {
+	{args[0]} {
+		tls /certs/{args[0]}.pem {args[1]}.pem
+	}
+}
+(internal) {
+	{args[0]} {
+		tls internal { # none
+			protocols tls1.3
+		}
+	}
+}
+(issued) {
+	{args[0]} {
+		tls ops@example.com # its account
+	}
+}
+elsewhere.example.com {
+	tls /certs/other.pem /certs/other.pem
+}
+`, []string{"app", "private_ca", "internal", "issued"})
+	if want := map[string]string{"app": "/certs/fullchain.pem", "private_ca": "/certs/{args[0]}.pem"}; !maps.Equal(found, want) {
+		t.Errorf("reads %v, not %v", found, want)
 	}
 }

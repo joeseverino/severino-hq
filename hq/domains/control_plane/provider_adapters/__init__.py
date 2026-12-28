@@ -21,6 +21,7 @@ from . import (
     calendar,
     cloudflare,
     declarations,
+    forgejo,
     github,
     host,
     pocket_id,
@@ -37,6 +38,7 @@ from . import (
 ADMITTED = (
     tls,
     github,
+    forgejo,
     portainer,
     tailscale,
     declarations,

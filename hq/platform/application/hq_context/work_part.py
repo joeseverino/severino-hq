@@ -42,6 +42,7 @@ lazy from ..findings.unit import unit_state
 lazy from ..freshness import Freshness, freshness
 lazy from ..history import chain_url
 lazy from ..records import saves as record_saves
+lazy from ..unit_flow import went_wrong
 lazy from ..work_runs import job_run
 
 if TYPE_CHECKING:
@@ -291,13 +292,19 @@ def _unit_runs(unit: SystemdName, title: str = "", shown: str = "") -> tuple[str
 def _scheduled(starter: Any, target: Any) -> WorkUnit:
     """A timer, path or socket, as the work it starts: last run when it or
     anything else last started that work. The controller's own run takes the
-    reading, so it always sees itself under way: its starter is drawn waiting
-    for its next run instead."""
+    reading, so it always sees itself under way: its starter says the last run
+    that ended, where one has since the machine started."""
+
+    ended_at = None
 
     if target is None or starter.absent:
         result, tone = _result(starter)
     elif target.unit == CONTROLLER_UNIT and target.active in ("activating", "active"):
-        result, tone = JobRow.State.QUEUED.label, JobRow.State.QUEUED.tone
+        ended_at = moment(target.ended_at)
+        state = JobRow.State.RUNNING
+        if ended_at is not None:
+            state = JobRow.State.FAILED if went_wrong(target.unit) else JobRow.State.SUCCEEDED
+        result, tone = state.label, state.tone
     else:
         result, tone = _result(target)
     runs, runs_unit = (
@@ -312,7 +319,7 @@ def _scheduled(starter: Any, target: Any) -> WorkUnit:
         title=starter.title,
         runs=runs,
         runs_unit=runs_unit,
-        last_run=max(filter(None, started), default=None),
+        last_run=ended_at or max(filter(None, started), default=None),
         result=result,
         tone=tone,
         next_run=moment(starter.next_elapse_at),
@@ -348,14 +355,14 @@ def _result(unit: Any) -> tuple[str, Tone]:
         return capfirst(unit.sub), Tone.GOOD
     if unit.active in ("activating", "reloading") or (unit.active == "active" and unit.sub == "running"):
         state = JobRow.State.RUNNING
-    elif unit.condition == "no":
+    elif unit.skipped:
         return "Skipped", Tone.NEUTRAL
+    elif unit.unrun:
+        return "Not run since restart", Tone.NEUTRAL
     elif unit.result:
         state = JobRow.State.SUCCEEDED if unit.result == "success" else JobRow.State.LOST
-    elif unit.starter:
-        state = JobRow.State.QUEUED
     else:
-        return "Not run since the machine started", Tone.NEUTRAL
+        state = JobRow.State.QUEUED
     return state.label, state.tone
 
 
@@ -454,7 +461,7 @@ class UnitPart(TypedDict):
     runs: Annotated[
         str, Describe("What it starts: the work's name, or the unit it starts; empty for a unit that is the work.")
     ]
-    last_run: Annotated[str | None, Describe("When that last started, an ISO 8601 date-time; null when not known.")]
+    last_run: Annotated[str | None, Describe("When that last ran, an ISO 8601 date-time; null when not known.")]
     result: Annotated[str, Describe("How its last run went, in words, such as `Done` or `Failed: exit-code`.")]
     tone: Annotated[str, Describe(ended(f"How serious `result` is: {listed(Tone)}"))]
     next_run: Annotated[

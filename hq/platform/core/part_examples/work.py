@@ -73,7 +73,11 @@ def _example_runs() -> tuple[tuple[str, JobState, str, RunEvidence], ...]:
                             ),
                         ),
                     ),
-                    _event("Restart every example service the cache feeds", "started"),
+                    _event(
+                        "Restart every example service the cache feeds",
+                        "started",
+                        message="example-edge: restart (18 of 22)",
+                    ),
                 ),
             ),
         ),

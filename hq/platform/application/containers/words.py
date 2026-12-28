@@ -58,7 +58,7 @@ class ImageStandingWords(ImageFindings):
     def awaiting_read(self) -> bool:
         """Whether its source is known and its advisories are only not read yet."""
 
-        return bool(self.source) and not self.checkable
+        return bool(self.source) and not self.checkable and not self.upstream_unread
 
     @property
     def vulnerabilities(self) -> str:
@@ -93,7 +93,9 @@ class ImageStandingWords(ImageFindings):
         if self.awaiting_read:
             return self.unread or "Advisories not read yet."
         if not self.checkable and self.built_here:
-            return "Built on its host, with no package list to check."
+            return "It has no package list to check."
+        if not self.checkable and self.upstream_unread:
+            return self.upstream_unread
         if not self.checkable and self.checked is not None:
             return "The vulnerability database covers none of its packages."
         if not self.checkable:

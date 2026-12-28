@@ -173,7 +173,7 @@ class _Service:
 def _estate() -> dict[str, tuple[dict[str, Any], ...]]:
     def estate(machines: int, services: int, *, lapsed: bool) -> tuple[Fact, ...]:
         # Every machine but each fifth online, that one away (no reader needed); every service healthy but
-        # each fifth, down, and each seventh, a DNS record only, whose health nothing reads.
+        # each fifth, down, each sixth, which needs attention, and each seventh, which nothing checks.
         now = timezone.now()
         ran_out = Expiry("example.org", "Edge", now + timedelta(days=-3 if lapsed else 20))
         return figures(
@@ -190,7 +190,9 @@ def _estate() -> dict[str, tuple[dict[str, Any], ...]]:
                         f"app{index}.example.com",
                         service_health.Health(Tone.SERIOUS, "Down")
                         if index % 5 == 0
-                        else service_health.Health(None, "DNS record only")
+                        else service_health.Health(Tone.ATTENTION, "No proxy host")
+                        if index % 6 == 0
+                        else service_health.Health(None, "Not checked")
                         if index % 7 == 0
                         else service_health.Health(Tone.GOOD, "Healthy"),
                     )

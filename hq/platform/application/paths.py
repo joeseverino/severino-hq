@@ -18,14 +18,14 @@ from hq.domains.control_plane.names import in_zone, is_hostname, normalized_host
 from hq.domains.control_plane.observations import OBSERVATIONS, ObservationRecord
 from hq.domains.control_plane.provider_adapters.tailscale import TAILNET_KIND
 from hq.domains.control_plane.provider_spec import expiry_phrase
-from hq.domains.control_plane.providers import PROVIDERS, operator_label, read_spec, record_spec
+from hq.domains.control_plane.providers import PROVIDERS, edge_operator, read_spec, record_spec
 from hq.domains.control_plane.reading_parts import WHOLE, RefusedPart
 from hq.platform.core.network import host_of, join_endpoint, split_endpoint
 lazy from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
 lazy from hq.platform.core.network import split_host_port
 
 from .checks import Reading
-from .entity_links import EntityLink, entity_link, kind_label, record_name
+from .entity_links import EntityLink, entity_link, record_name
 from .facts import Joined, Subject, part_refusals, readings, refusals_about, snapshots_of, stands
 from .infrastructure import enabled_resources
 from .labels import Listed, capfirst, dotted, lower_first, short_commit
@@ -40,6 +40,7 @@ lazy from .certificate_expiry import served_by_proxies, serving_of
 lazy from .certificates import certificate_expires, served
 lazy from .containers.running import container_on, container_watchers
 lazy from .expiry import days_until
+lazy from .exposure import public_name
 lazy from .hq_self import hq_service, listens_at
 lazy from .inventory import record_identity
 lazy from .known_hosts import operator
@@ -212,6 +213,30 @@ def _edge_served(kind: str) -> tuple[str, ...]:
     return readings().hostnames(fronted_as=kind)
 
 
+def unserved(name: str, route: Route) -> str:
+    """The machine the internal name ``name`` leads to and stops at, where HQ
+    read that machine's proxy whole and it has no site for the name; "" for any
+    other route, and for the machine's own name."""
+
+    last = route.hops[-1]
+    if last.step != "machine" or route.serves_site or public_name(route):
+        return ""
+    own = machines.machine(name) or machines.machine(name.partition(".")[0])
+    if own is not None and own.name == last.name:
+        return ""
+    return last.name if last.name in _proxies_read() and reads_whole(_kinds("proxy"), name=name) else ""
+
+
+@projected
+def _proxies_read() -> frozenset[str]:
+    """The machines whose proxy a connection read."""
+
+    kinds = (kind for kind in _kinds("proxy") if not why_unread(kind))
+    return frozenset(
+        opened_by(row.source.connection) for kind in kinds for rows in _swept(kind).values() for row in rows
+    )
+
+
 def reads_every_route(*facets: str, name: str = "") -> bool:
     """Whether the routes this install has of ``facets`` were read whole
     (``reads_routes``), and one kind at least of each, so ``name``, or a
@@ -323,7 +348,7 @@ def _unled(name: str) -> tuple[Route, ...]:
 @projected
 def crossed() -> dict[tuple[str, str], frozenset[str]]:
     """``{(machine, container): names}``: each container a request for a name
-    meets, a machine's front door on the way among them.
+    meets, a machine's reverse proxy on the way among them.
 
     From the paths themselves, so a route HQ only reads (a line of a
     server's own files) counts as much as one it declares.
@@ -369,8 +394,8 @@ def observers(name: str) -> tuple[Hop, ...]:
             Hop(
                 "observed",
                 joined.relation,
-                joined.title,
-                entity_link(joined.kind, "", record=joined.record),
+                joined.part_of(name) or joined.title,
+                entity_link(joined.kind, "", record=joined.record, label=joined.part_of(name)),
                 detail=target,
                 source=_reading_source(joined),
             )
@@ -407,16 +432,25 @@ def _answer(row: _Row) -> str:
     return "" if origin is None else str(read_spec(row.kind, row.spec, origin) or "")
 
 
+def answer_said(kind: str, answer: str, *, fronted: bool) -> str:
+    """What a record leads to, as a page says it: whoever answers in front of
+    the name, where the address only holds the record's place."""
+
+    return edge_operator(kind) if fronted and locate(host_of(answer), on="").parked else answer
+
+
 def _from_dns(name: str, row: _Row, depth: int) -> list[Hop]:
     answer = _answer(row)
     fronted = PROVIDERS[row.kind].in_front(row.spec)
+    said = answer_said(row.kind, answer, fronted=fronted)
     record_type = str(row.spec.get("record_type", "") or "")
     hops = [
         Hop(
             "dns",
             dns_label(row.kind),
-            answer,
-            pointing_at(row.link, answer),
+            said,
+            pointing_at(row.link, said),
+            answer=answer,
             detail=dotted(record_type, "Proxied" if fronted else ""),
             source=row.source,
         )
@@ -426,7 +460,7 @@ def _from_dns(name: str, row: _Row, depth: int) -> list[Hop]:
         hops.extend(edge)
         if done:
             return hops
-    operator = _edge_operator(row.kind) if fronted else ""
+    operator = edge_operator(row.kind) if fronted else ""
     hops.extend(_from_answer(name, answer, fronted=fronted, depth=depth, edge=operator))
     return hops
 
@@ -436,7 +470,7 @@ def _edge(name: str, kind: str, source: HopSource) -> tuple[list[Hop], bool]:
     it ends the path."""
 
     overlays = tuple(
-        (joined.relation, entity_link(joined.kind, "", record=joined.record))
+        (joined.relation, entity_link(joined.kind, "", record=joined.record, label=joined.part_of(name)))
         for joined in _about(name)
         if not joined.facet and not joined.spec.redirects and joined.spec.names_services
     )
@@ -444,7 +478,7 @@ def _edge(name: str, kind: str, source: HopSource) -> tuple[list[Hop], bool]:
     hop = Hop(
         "edge",
         "Edge",
-        _edge_operator(kind),
+        edge_operator(kind),
         overlays=overlays,
         source=source,
         certificate=_edge_certificate(name, kind),
@@ -466,12 +500,6 @@ def _refused_gap(kinds: tuple[str, ...], name: str) -> str:
 
 def _redirect_kinds() -> tuple[str, ...]:
     return _reading_kinds(lambda spec: spec.redirects)
-
-
-def _edge_operator(kind: str) -> str:
-    """Who answers in front of the name: the fronting kind's connection provider."""
-
-    return operator_label(kind) or kind_label(kind)
 
 
 def _edge_certificate(name: str, fronting_kind: str) -> Certificate:

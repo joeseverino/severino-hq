@@ -13,7 +13,7 @@ from typing import Annotated, Any, Literal
 from pydantic import Field
 
 from hq.platform.application.describe import Describe
-lazy from hq.platform.application.unit_flow import held_failed
+lazy from hq.platform.application.unit_flow import changed_by_done
 
 from ..inbound_spec import InboundSpec
 from ..observations import host as readings
@@ -129,6 +129,7 @@ INBOUND = {
                 for result in readings.WENT_WRONG
             },
             **{f"{readings.MANAGER_KEY}.{result}": (API_KIND, readings.UNIT_KIND) for result in readings.WENT_WRONG},
+            readings.MACHINE_STARTED: (readings.REBOOT_KIND, readings.UNIT_KIND),
             **dict.fromkeys((readings.DOCKER_CONTAINER, *_CONTAINER_EVENTS), readings.CONTAINER_CHANGED),
         },
         named={
@@ -146,6 +147,7 @@ INBOUND = {
                 f"{readings.MANAGER_KEY}.{result}": readings.ended("Manager key probe", result)
                 for result in readings.JOB_ENDS
             },
+            readings.MACHINE_STARTED: "Machine started",
             # Its health is said with Docker's own word after it.
             readings.DOCKER_CONTAINER: "Container",
             **_CONTAINER_EVENTS,
@@ -154,7 +156,7 @@ INBOUND = {
         # no escape, so it reads the same.
         worded=lambda subject: SystemdName(subject).said,
         settled={
-            f"{readings.UNIT_JOB}.done": lambda unit: not held_failed(unit),
+            f"{readings.UNIT_JOB}.done": lambda unit: not changed_by_done(unit),
             **{f"{readings.OWN_RUN}.{result}": lambda _unit: True for result in readings.WENT_WRONG},
         },
     )

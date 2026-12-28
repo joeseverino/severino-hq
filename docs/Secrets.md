@@ -498,9 +498,9 @@ zones a Cloudflare token may edit. HQ stores the report, not the credential, and
 `/infrastructure/connections/` shows it. OAuth probes exchange the client
 credential for a short-lived token and discard it at once.
 
-The controller trusts internal provider TLS through the host trust store
-(`/usr/local/share/ca-certificates`) or a deployment-provided
-`HQ_CONTROLLER_CA_FILE`. Never disable TLS verification.
+The controller and the web verify every server's certificate by the roots their
+host trusts ([Security](Security.md#roots)), an authority of your own among them.
+Never disable TLS verification.
 
 ### SSH identities
 

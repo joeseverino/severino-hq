@@ -1,0 +1,87 @@
+[
+  {
+    "event": "runner_on_start",
+    "event_data": {
+      "host": "localhost",
+      "task": "Wait for the backup to end",
+      "task_action": "ansible.builtin.systemd_service",
+      "resolved_action": "ansible.builtin.systemd_service"
+    }
+  },
+  {
+    "event": "runner_retry",
+    "event_data": {
+      "host": "localhost",
+      "task": "Wait for the backup to end",
+      "task_action": "ansible.builtin.systemd_service",
+      "resolved_action": "ansible.builtin.systemd_service",
+      "res": {
+        "changed": false,
+        "attempts": 2,
+        "retries": 6,
+        "name": "example-backup.service",
+        "status": {
+          "Type": "notify",
+          "Result": "success",
+          "StatusText": "example-edge: archive (17 of 22)",
+          "Id": "example-backup.service",
+          "Description": "Back up the example machines",
+          "LoadState": "loaded",
+          "ActiveState": "activating",
+          "SubState": "start",
+          "Environment": "EXAMPLE_REPOSITORY=/srv/example/backups"
+        }
+      }
+    }
+  },
+  {
+    "event": "runner_retry",
+    "event_data": {
+      "host": "localhost",
+      "task": "Wait for the backup to end",
+      "task_action": "ansible.builtin.systemd_service",
+      "resolved_action": "ansible.builtin.systemd_service",
+      "res": {
+        "changed": false,
+        "attempts": 3,
+        "retries": 6,
+        "name": "example-backup.service",
+        "status": {
+          "Type": "notify",
+          "Result": "success",
+          "StatusText": "example-edge: archive (18 of 22)",
+          "Id": "example-backup.service",
+          "Description": "Back up the example machines",
+          "LoadState": "loaded",
+          "ActiveState": "activating",
+          "SubState": "start",
+          "Environment": "EXAMPLE_REPOSITORY=/srv/example/backups"
+        }
+      }
+    }
+  },
+  {
+    "event": "runner_on_ok",
+    "event_data": {
+      "host": "localhost",
+      "task": "Wait for the backup to end",
+      "task_action": "ansible.builtin.systemd_service",
+      "resolved_action": "ansible.builtin.systemd_service",
+      "res": {
+        "changed": false,
+        "attempts": 3,
+        "name": "example-backup.service",
+        "status": {
+          "Type": "notify",
+          "Result": "success",
+          "Id": "example-backup.service",
+          "Description": "Back up the example machines",
+          "LoadState": "loaded",
+          "ActiveState": "inactive",
+          "SubState": "dead",
+          "Environment": "EXAMPLE_REPOSITORY=/srv/example/backups"
+        }
+      }
+    }
+  }
+]

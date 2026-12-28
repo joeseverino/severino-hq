@@ -81,7 +81,9 @@ type WebRunner struct {
 	SignDir string
 	// SecretKey is HQ's signing key (SecretKeyFile on a host), which a setup
 	// made before it started the unit.
-	SecretKey      string
+	SecretKey string
+	// Roots is what HQ trusts a server's certificate by (HostRoots on a host).
+	Roots          string
 	Stdout, Stderr io.Writer
 	Log            *slog.Logger
 }
@@ -204,7 +206,7 @@ func (r *WebRunner) web(ctx context.Context) (Web, error) {
 	if err := r.awaitRendered(ctx); err != nil {
 		return Web{}, err
 	}
-	web := Web{Image: image, StartPeriod: r.StartPeriod}
+	web := Web{Image: image, StartPeriod: r.StartPeriod, Roots: r.Roots}
 	if r.sealPublic() {
 		web.SealPublic = r.SealPublic
 	}

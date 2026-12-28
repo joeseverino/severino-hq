@@ -16,9 +16,11 @@ from django.utils.text import get_text_list
 
 from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.domains.control_plane.observations.host import (
+    KEPT_ACTIVE,
     PROVIDER as HOST,
     RENDER_STATUS_KIND,
     SECRETS_UNIT,
+    STARTERS,
     UNIT_KIND,
     HostUnitRecord,
     SystemdName,
@@ -56,13 +58,6 @@ from .steps import Advice, ByHand, Do, Fix, Why, Yours, on_unit, unit_key
 # ``UnitFileState`` when the file is there and nothing starts it at boot.
 LOADED = "loaded"
 NOT_ENABLED = frozenset({"disabled", "masked", "masked-runtime", "invalid", "bad"})
-# The unit types that start another unit on their own. A socket is active
-# while it listens ("listening") or while its service holds the connection
-# ("running"); inactive, nothing answers it.
-STARTERS = (".timer", ".path", ".socket")
-# The unit types that do their work only while active: each starter, and a
-# mount, whose files are not there while it is inactive.
-KEPT_ACTIVE = (*STARTERS, ".mount")
 # How often systemd must have restarted a service on its own for HQ to call it
 # a loop. HQ's own services have no start limit
 # (``severino-hq-.service.d/10-start-limit.conf``), so systemd never ends a
@@ -158,6 +153,20 @@ class UnitState(ReadingRow):
         """Whether it was read between runs, so its start and end are one run's."""
 
         return self.active in ("inactive", "failed")
+
+    @property
+    def skipped(self) -> bool:
+        """Whether systemd last skipped its start for a condition it needs. It
+        answers "no" for a unit it has not started since boot too, with no time."""
+
+        return self.condition == "no" and bool(self.condition_at)
+
+    @property
+    def unrun(self) -> bool:
+        """Whether it has not run since its machine started, whose systemd
+        calls the result of no run a success."""
+
+        return self.active == "inactive" and not (self.skipped or self.started_at or self.ended_at)
 
     @property
     def installed(self) -> bool:

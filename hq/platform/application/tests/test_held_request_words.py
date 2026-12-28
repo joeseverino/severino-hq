@@ -202,6 +202,8 @@ class HeldChangeTests(TestCase):
             ({"notes": ""}, "Notes: cleared, was Keep the spare"),
             # How many first, so a line cut short never reads as one change.
             ({"notes": "", "item_name": "NAS 2"}, "2 changes: item name, notes"),
+            # More than a line holds are their count alone.
+            ({"notes": "", "item_name": "NAS 2", "vendor": "Example", "serial_number": "7"}, "4 changes"),
             ({"vendor": "Example"}, "Vendor: Example"),
             ({"notes": "Keep the spare", "vendor": ""}, unchanged),
             # What it was before is not known, so it is told however blank.

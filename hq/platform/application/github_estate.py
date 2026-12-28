@@ -19,6 +19,7 @@ from django.utils import timezone
 from django.utils.text import get_text_list
 
 from hq.domains.control_plane.observations.contract import ObservationRecord, ReadingPart
+from hq.domains.control_plane.observations.git_repository import HeadCommit
 from hq.domains.control_plane.observations.github import (
     ACTIONS,
     CODE_SCANNING,
@@ -29,7 +30,6 @@ from hq.domains.control_plane.observations.github import (
     ActionsRunner,
     DependabotAlert,
     Deployment,
-    HeadCommit,
     RepositoryRecord,
     WaitingRun,
     WorkflowRunRecord,
@@ -131,6 +131,10 @@ class CommitChecks:
     failures: Mapping[str, JobFailure] = field(default_factory=dict)
     # What fails its branch from another commit: a job of a workflow whose newest run was there.
     beside: frozenset[str] = frozenset()
+    # A branch's jobs, which fail it as their workflow's run does: a workflow may let one fail.
+    judged: frozenset[str] = frozenset()
+    # Whether one of them failed in a run HQ has not read, so nothing says whether the branch fails.
+    unread: bool = False
 
     @classmethod
     def of(cls, record: PullRequestRecord | RepositoryRecord) -> Self:
@@ -140,7 +144,8 @@ class CommitChecks:
     def failing(self) -> list[str]:
         """The failing checks by name."""
 
-        return sorted({run.name for run in self.runs if run.conclusion in FAILING_CONCLUSIONS} | self.beside)
+        failed = {run.name for run in self.runs if run.conclusion in FAILING_CONCLUSIONS}
+        return sorted(failed - self.judged | self.beside)
 
     @property
     def running(self) -> int:
@@ -150,11 +155,11 @@ class CommitChecks:
 
     @property
     def state(self) -> str:
-        """Failing once any fails, pending while any runs, "" where none is said."""
+        """Failing once any fails, pending while any runs, "" where none is said or a failed job's run is unread."""
 
         if self.failing:
             return "failure"
-        return "pending" if self.running else "success" if self.runs else ""
+        return "pending" if self.running else "success" if self.runs and not self.unread else ""
 
 
 def laid[R: (PullRequestRecord, RepositoryRecord, WorkflowRunRecord)](
@@ -320,9 +325,10 @@ class Repository:
     @property
     def checks(self) -> CommitChecks:
         """Its head's checks as read and told since (``laid``), those told
-        alone for a head pushed since, with what fails the branch from
-        another commit: a workflow fails it until a run of it passes, by its
-        failing jobs, or by its own name where none of them says so."""
+        alone for a head pushed since, with what fails the branch: a workflow
+        fails it from a run that failed until one passes, by its failing jobs,
+        or by its own name where none of them says so. A failed job of a run
+        HQ has not read says neither."""
 
         sha, read = self.head.get("sha", ""), self.record
         if sha != read.head.get("sha", ""):
@@ -333,7 +339,14 @@ class Repository:
             jobs = {job.name for job in run.jobs if job.conclusion in FAILING_CONCLUSIONS}
             beside |= jobs or {run.name}
             failures = {name: why for name, why in run.failures.items() if name in jobs} | failures
-        return replace(head, failures=failures, beside=frozenset(beside))
+        ours, held = [check for check in head.runs if check.run_id], {run.id for run in self.runs}
+        return replace(
+            head,
+            failures=failures,
+            beside=frozenset(beside),
+            judged=frozenset(job.name for job in ours),
+            unread=any(job.conclusion in FAILING_CONCLUSIONS and job.run_id not in held for job in ours),
+        )
 
     @property
     def _failing_runs(self) -> tuple[WorkflowRunRecord, ...]:
@@ -868,9 +881,10 @@ def _told_runs(
 
 
 def _jobs_of(run: WorkflowRunRecord, told: _Said) -> Iterator[Told]:
-    """What was told of each of ``run``'s own jobs."""
+    """What was told of each of ``run``'s own jobs: a check of another app's has no run."""
 
-    return (each for each in told.get(run.sha, ()) if isinstance(each.fact, CheckRun) and each.fact.run_id == run.id)
+    ours = told.get(run.sha, ()) if run.id else ()
+    return (each for each in ours if isinstance(each.fact, CheckRun) and each.fact.run_id == run.id)
 
 
 def _told_pulls(

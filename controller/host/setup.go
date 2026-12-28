@@ -309,7 +309,7 @@ func (m *Machine) setupRun(ctx context.Context, image, tree string, box containe
 	defer own.end()
 	ctx, cancel := context.WithTimeout(ctx, setupBound)
 	defer cancel()
-	box.name, box.image, box.label, box.background = "severino-hq-setup-"+strings.ToLower(own.nonce), image, own.label(), true
+	box.name, box.image, box.label, box.background = fresh("setup"), image, own.label(), true
 	box.user, box.limits = "0", setupLimits
 	box.lend(readOnly(filepath.Dir(vars), filepath.Dir(vars)))
 	box.tell("ANSIBLE_CONFIG", filepath.Join(tree, filepath.Dir(SetupPlaybook), "ansible.cfg"))

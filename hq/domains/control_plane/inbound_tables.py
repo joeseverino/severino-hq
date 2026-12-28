@@ -14,29 +14,35 @@ from hq.platform.application.inbound_reads import event_words, subject_words
 from hq.platform.application.labels import Listed
 from hq.platform.application.moments import moment
 from hq.platform.application.quoted import Quoted
-from hq.platform.application.tables import Cell, DataTable, Field, Group, Row
+from hq.platform.application.tables import Below, Cell, DataTable, Field, Group, Row
 from hq.platform.application.tone import words_and_tone
+from hq.platform.application.ui import counted
 
 
 def _event(item: dict[str, Any]) -> Cell:
     """The event in its declaration's words, in the tone of what it reports,
-    and beneath them who sent it."""
+    and beneath them what it is about, where it names something, and who sent it."""
 
     words, tone = words_and_tone(event_words(item["provider"], item["event"]))
-    sender = (Cell(item["provider_label"], muted=True),)
-    return replace(Cell.toned(words, tone), lines=sender) if tone else Cell(words, lines=sender)
+    beneath = Cell(item["provider_label"], muted=True)
+    if item["subject"]:
+        # Text HQ did not write: shown as the provider wrote it, and never a link.
+        subject = Quoted(subject_words(item["provider"], item["subject"]))
+        beneath = Cell(subject, cut=True, parts=Listed(beneath))
+    return replace(Cell.toned(words, tone) if tone else Cell(words), lines=(beneath,))
 
 
 def _made_due(item: dict[str, Any]) -> Cell:
-    """What it made due, each kind leading to its reading on the Controller
-    page, and whether that was read since, as its way's last step says it
+    """What it made due, a reading by its name and several by how many, each
+    named on the row's open line and leading to its row on the Controller
+    page; and whether that was read since, as its way's last step says it
     (``inbound_flow``), leading to the audit chain it arrived in."""
 
     landed = LANDED.of(Arrived.of(item))
     if landed is None:
         return Cell()
     said = landed.standing
-    first, *rest = (
+    due = tuple(
         Cell(part.title, readings_url(kind), muted=True) for kind, part in zip(item["reads"], landed.parts, strict=True)
     )
     # A read that landed is said plainly: only one still due asks anything.
@@ -45,7 +51,9 @@ def _made_due(item: dict[str, Any]) -> Cell:
         if said.state == DONE
         else Cell.toned(said.label, said.tone, url=said.url)
     )
-    return replace(first, role="prose", parts=Listed(*rest, mark))
+    if len(due) == 1:
+        return replace(due[0], parts=Listed(mark))
+    return Cell(counted(len(due), "reading"), muted=True, parts=Listed(mark), below=(Below("Readings", due),))
 
 
 def _outcome(item: dict[str, Any]) -> Cell:
@@ -55,14 +63,7 @@ def _outcome(item: dict[str, Any]) -> Cell:
 
 EVENT_COLUMNS = (
     Field("Event", kind="identifier", value=_event),
-    # Text HQ did not write: shown as the provider wrote it, and never a link.
-    Field(
-        "Subject",
-        kind="identifier",
-        drop=2,
-        value=lambda item: Cell(Quoted(subject_words(item["provider"], item["subject"])), cut=True),
-    ),
-    Field("Triggered", drop=3, value=_made_due),
+    Field("Triggered", value=_made_due),
     # Only an event HQ does not take is worth a word; taking one is what HQ does.
     Field("Outcome", kind="status", css="key-col", value=_outcome),
     Field("Received", sort="applied_at", value=lambda item: Cell(moment=moment(item["applied_at"]))),

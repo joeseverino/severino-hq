@@ -191,12 +191,8 @@ func (g *githubRepository) landed(ctx context.Context, main string, pulls []runt
 		return found
 	}
 	query := `query($owner: String!, $name: String!` + declares.String() + `) { repository(owner: $owner, name: $name) {` + asks.String() + ` } }`
-	blobs, ok := part(ctx, g, runtime.PartPullStates, func() (map[string]struct {
-		Oid string `json:"oid"`
-	}, error) {
-		return queried[map[string]struct {
-			Oid string `json:"oid"`
-		}](ctx, g, githubPullStatesRead, query, variables, "changed files")
+	blobs, ok := part(ctx, g, runtime.PartPullStates, func() (map[string]githubOid, error) {
+		return queried[map[string]githubOid](ctx, g, githubPullStatesRead, query, variables, "changed files")
 	})
 	for i := range found {
 		for j, file := range heads[i].files {

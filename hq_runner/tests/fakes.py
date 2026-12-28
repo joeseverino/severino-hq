@@ -131,6 +131,11 @@ READINGS: dict[str, Any] = json.loads(Path(__file__).with_name("recorded_reading
 # ``until:`` that went again, its stdout the line it printed of how far it had
 # got; the run's directory is rewritten to ``PROCEDURES``' project directory.
 RETRY: dict[str, Any] = json.loads(Path(__file__).with_name("recorded_retry_event.json").read_text("utf-8"))
+# A systemd_service task ansible-runner 2.4.3 and ansible-core 2.22 recorded
+# polling a unit with ``until:``: its start, two passes that went again and its
+# end, by when systemd had dropped the unit's line. ``systemctl`` was a script
+# that answered as a unit at work does.
+UNIT_POLLED: list[dict[str, Any]] = json.loads(Path(__file__).with_name("recorded_unit_events.json").read_text("utf-8"))
 # A find ansible-runner 2.4.3 and ansible-core 2.22 recorded that could not
 # examine one of its paths, which it ended well and warned of; its paths are
 # rewritten under /srv/example.

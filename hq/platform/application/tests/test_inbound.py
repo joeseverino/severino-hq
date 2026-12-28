@@ -88,6 +88,7 @@ class ApplyEventsTests(TestCase):
             ("worker", alert, ["cloudflare.alert", "cloudflare.tunnel"]),
             *(("host", {**DIED, "event": f"docker.container.{action}"}, moved) for action in died),
             *(("host", {**DIED, "event": f"own_run.{ending}"}, []) for ending in ("failed", "timeout", "canceled")),
+            ("host", {**DIED, "event": "machine.started", "subject": ""}, ["host.reboot", "host.unit"]),
             ("worker", {**PUSH, "event": "star.created"}, None),
             *(
                 ("host", {**DIED, "event": undeclared}, None)
@@ -130,7 +131,9 @@ class ApplyEventsTests(TestCase):
         when it was heard as the delivery. A job that failed, timed out or was
         canceled reads the units; one that ended done reads them only where HQ
         holds its unit failed, or was last told it went wrong, which the read
-        clears, and is otherwise stored with nothing asked, so no pass starts."""
+        clears, or where the unit works only while active, though HQ read it
+        active before the machine restarted, and is otherwise stored with
+        nothing asked, so no pass starts."""
 
         from ..inventory_testing import store
 
@@ -139,11 +142,13 @@ class ApplyEventsTests(TestCase):
             "host.unit",
             {**unit, "unit": "example-pull@7ad6909.service", "active": "failed", "result": "exit-code"},
             {**unit, "unit": "example-reconcile.service", "active": "inactive", "result": "success"},
+            {**unit, "unit": "run-example.mount", "active": "active"},
         )
         held = {
             "example-pull@7ad6909.service": "failed",
             "example-reconcile.service": "working",
             "example-new.service": "unread",
+            "run-example.mount": "kept active",
         }
         for subject, state in held.items():
             for turn, result in enumerate(("done", "failed", "timeout", "canceled", "done")):
@@ -155,7 +160,7 @@ class ApplyEventsTests(TestCase):
                         "delivery_id": f"job-{turn}-{subject}-{result}", "received_at": "2026-11-26T12:00:00Z",
                     }]})  # fmt: skip
 
-                    reads = [] if not turn and state != "failed" else ["host.unit"]
+                    reads = [] if not turn and state not in ("failed", "kept active") else ["host.unit"]
                     self.assertEqual((asked_kinds(), answer["asked"], answer["applied"]), (reads, reads, 1))
                     self.assertEqual(
                         InboundEvent.objects.get(delivery_id=f"job-{turn}-{subject}-{result}").reads, reads
@@ -294,7 +299,8 @@ class ApplyEventsTests(TestCase):
     def test_a_reconnect_asks_every_reading_its_own_worker_carries(self):
         """A gap in one channel is repaired by reading again what that
         channel carries: Cloudflare's Worker GitHub's, the host's own Pocket
-        ID's, and neither the other's."""
+        ID's, and neither the other's. The host's watcher starts with the
+        machine, so whether a restart still waits is among its own."""
 
         answer = self.apply({**worker(), "reconnected": True})
 
@@ -306,6 +312,10 @@ class ApplyEventsTests(TestCase):
         self.assertEqual(
             (answer["asked"], asked_kinds()), (["pocket_id.api"], []), "a reconcile reads it, and no sweep"
         )
+        nothing_asked()
+
+        self.apply({"source": "host", "events": [], "reconnected": True})
+        self.assertIn("host.reboot", asked_kinds())
         nothing_asked()
 
         self.apply({**worker(), "reconnected": False})

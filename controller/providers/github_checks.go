@@ -75,7 +75,7 @@ func (g *githubRepository) headChecks(ctx context.Context, head string, newest [
 // checksSaid is each check run as HQ is told of it.
 func checksSaid(runs []githubapi.CheckRun) []runtime.CheckRun {
 	return mapped(runs, func(run githubapi.CheckRun) runtime.CheckRun {
-		return runtime.CheckRun{Name: run.Name, Status: string(run.Status), Conclusion: string(run.Conclusion)}
+		return runtime.CheckRun{Name: run.Name, Status: string(run.Status), Conclusion: string(run.Conclusion), URL: run.HTMLURL}
 	})
 }
 

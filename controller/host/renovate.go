@@ -2,7 +2,6 @@ package host
 
 import (
 	"context"
-	"crypto/rand"
 	"encoding/json"
 	jsonv2 "encoding/json/v2"
 	"errors"
@@ -362,7 +361,7 @@ var renovateLimits = limits{memory: "4g", processes: 512}
 // reaches the next.
 func (r *Renovator) renovate(image, envFile, reports, owner string, own ownRun) container {
 	return container{
-		name: "severino-hq-renovate-" + rand.Text(), image: image, label: own.label(),
+		name: fresh("renovate"), image: image, label: own.label(),
 		user: renovateUser, network: RenovateNetwork, limits: renovateLimits,
 		scratch: "4g", scratchRuns: true,
 		mounts: []mount{

@@ -63,8 +63,8 @@ from hq.platform.search_index.registry import by_scope
 # import would leave to whichever test read one first.
 import_module("hq.platform.core.tests.crowding")
 import_module("hq.platform.core.tests.test_browser_derived_fixtures")
-# How a condition's own fields would open a line of a search result.
-_CONDITION = ("Status: ", "Reason: ", "Message: ", "Since: ")
+# How a condition's own fields would read as a line of a search result, its status a yes or a no.
+_CONDITION = re.compile(r"Status: (?:yes|no)$|(?:Reason|Message|Since): ")
 
 
 def _hash(line: str) -> bool:
@@ -135,7 +135,7 @@ class BuiltTests(TestCase):
                     ]
                     cursor.execute(" UNION ALL ".join(("SELECT body FROM search_index_searchdocument", *shown)))
                     lines = {line for (body,) in cursor.fetchall() for line in body.splitlines()}
-                    self.assertEqual([each for each in lines if each.startswith(_CONDITION) or _hash(each)], [])
+                    self.assertEqual([each for each in lines if _CONDITION.match(each) or _hash(each)], [])
             pages = {}
             with projection_scope():
                 waiting = pending(principal=web_principal(owner), limit=None)

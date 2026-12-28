@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, PlainSerializer, ValidationError, Wi
 from hq.platform.application.describe import Describe
 from hq.platform.application.moments import moment
 from hq.platform.application.reasons import Checked, declared_only
+from hq.platform.application.tone import Phrase
 
 from ..permissions import Permission
 from .join_keys import JoinKey, is_container, joins_by
@@ -198,6 +199,9 @@ class ObservationSpec[R: ObservationRecord = Any]:
     # words beside that name ("bridge · 172.21.0.0/16").
     title: Callable[[R], str] = lambda _record: ""
     describe: Callable[[R], str] = _blank
+    # What a record a check stated comes to, as the check's result says it:
+    # that its machine is well, or what is wrong there. None for a reading that judges nothing.
+    verdict: Callable[[R], Phrase] | None = None
     # Whether that title is a sentence counting something about a name ("220
     # lookups in 1 day") rather than a name: it is led by the name it counts
     # where it is read beside others, and several stand one to a line.
@@ -250,6 +254,9 @@ class ObservationSpec[R: ObservationRecord = Any]:
     # Whether a record's hostnames are names something answers at, so each
     # is a service even where nothing declares it.
     names_services: bool = False
+    # The paths a record covers of a hostname it names, where it can cover
+    # some and leave the rest: () for all of it, None where it does not say.
+    paths_on: Callable[[R, str], tuple[str, ...] | None] | None = None
     # The hostname a record sends its names to, or "": a redirect.
     redirects_to: Callable[[R], str] = _blank
     # The status a redirect answers with; None where the record states none.

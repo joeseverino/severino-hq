@@ -278,6 +278,8 @@ class Ask:
     refusal: str = ""
     # Where what it needs is set up, linked after why it is refused.
     fix_url: str = ""
+    # The asks beside it refused for the same reason, their buttons drawn before its one note (``refused_once``).
+    beside: tuple[Ask, ...] = ()
     # The ``refresh`` part draws how the work ended, failure included.
     outcome: bool = False
     # Its work ended well and the reading that shows what it changed is not

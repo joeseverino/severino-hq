@@ -271,7 +271,6 @@ export default {
       degrades: {
         "css.properties.baseline-source": "the last line's baseline, and a row-columns pair set by its top (tables.css)",
         "css.properties.break-after.avoid": "a printed heading that may end a page",
-        "css.types.calc-size": "a table's column that starts at its longest word, so a short value may wrap beside room",
       },
     },
     // Any other sheet draws none.

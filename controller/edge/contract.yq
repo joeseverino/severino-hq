@@ -3,7 +3,7 @@
 # does not link controller/api, which embeds the whole contract, so these move
 # its version and nothing else of the contract does.
 .components.schemas as $schemas |
-{"siteName": "CaddySiteName", "siteSnippet": "CaddySnippet", "siteUpstream": "CaddySiteUpstream", "siteNote": "CaddySiteNote", "repositoryShape": "Repository"} as $patterns |
+{"siteName": "CaddySiteName", "siteSnippet": "CaddySnippet", "siteUpstream": "CaddySiteUpstream", "siteNote": "CaddySiteNote"} as $patterns |
 ($patterns | to_entries | map(
   .key as $name |
   .value as $schema |

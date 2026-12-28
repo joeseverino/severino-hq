@@ -1,0 +1,59 @@
+# A private git host for HQ (docs/Forgejo.md). setup.sh gives it its name, in .env.
+name: forgejo
+
+services:
+  forgejo:
+    image: code.forgejo.org/forgejo/forgejo:15.0.15-rootless@sha256:976f532ed1953db0464b45f7efacaf5a28da77b57cd2ce56fb5c00a4bc2d8507
+    container_name: forgejo
+    restart: unless-stopped
+    # The first start makes the key it signs commits with and the secret it
+    # encrypts with, which would otherwise be one everybody knows.
+    entrypoint: [/usr/bin/dumb-init, --, /bin/sh, -ec]
+    command:
+      - |
+        umask 077
+        chmod 700 /var/lib/gitea
+        mkdir -p /var/lib/gitea/keys
+        cd /var/lib/gitea/keys
+        [ -s signing.pub ] || ssh-keygen -q -t ed25519 -N '' -C forgejo -f signing
+        [ -s secret_key ] || forgejo generate secret SECRET_KEY >secret_key
+        cd /var/lib/gitea
+        exec /usr/local/bin/docker-entrypoint.sh
+    environment:
+      FORGEJO__server__ROOT_URL: https://${GIT_HOST:-localhost}/
+      FORGEJO__server__DISABLE_SSH: "true"
+      FORGEJO__database__DB_TYPE: sqlite3
+      FORGEJO__security__INSTALL_LOCK: "true"
+      FORGEJO__security__SECRET_KEY_URI: file:/var/lib/gitea/keys/secret_key
+      FORGEJO__service__DISABLE_REGISTRATION: "true"
+      FORGEJO__service__REQUIRE_SIGNIN_VIEW: "true"
+      FORGEJO__actions__ENABLED: "false"
+      FORGEJO__packages__ENABLED: "false"
+      # _0X2E_ is the dot of [repository.signing].
+      FORGEJO__repository_0X2E_signing__FORMAT: ssh
+      FORGEJO__repository_0X2E_signing__SIGNING_KEY: /var/lib/gitea/keys/signing.pub
+      FORGEJO__repository_0X2E_signing__SIGNING_NAME: Forgejo
+      FORGEJO__repository_0X2E_signing__SIGNING_EMAIL: forgejo@${GIT_HOST:-localhost}
+      FORGEJO__repository_0X2E_signing__INITIAL_COMMIT: always
+      FORGEJO__repository_0X2E_signing__CRUD_ACTIONS: always
+      FORGEJO__repository_0X2E_signing__MERGES: always
+    ports:
+      - 127.0.0.1:3000:3000
+    volumes:
+      - data:/var/lib/gitea
+    tmpfs:
+      - /tmp
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    pids_limit: 256
+    healthcheck:
+      test: [CMD, curl, -fsS, -o, /dev/null, "http://127.0.0.1:3000/api/healthz"]
+      interval: 30s
+      start_period: 60s
+      start_interval: 1s
+
+volumes:
+  data:
+    name: forgejo

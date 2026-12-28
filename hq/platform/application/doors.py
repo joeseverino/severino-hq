@@ -1,6 +1,7 @@
 """How each interface a principal comes through is named: alone, and in a sentence beside who came through it,
 and who did something said whole (``Attribution``)."""
 
+import re
 from dataclasses import dataclass
 from functools import cache
 
@@ -102,6 +103,17 @@ def approved_words(approver: str) -> str:
     """Who agreed to something, as every page says it: "approved by joe"; nothing for nobody."""
 
     return f"approved by {approver}" if approver else ""
+
+
+def by_name(text: str, *clients: str) -> str:
+    """``text`` with each of ``clients``, and each client whose id is a web
+    address, read by the name Pocket ID lists it by."""
+
+    names = client_names() if any(clients) or "://" in text else {}
+    for client, name in names.items():
+        if client in text and (client in clients or "://" in client):
+            text = name.join(re.split(rf"(?<![\w/]){re.escape(client)}(?![\w/])", text))
+    return text
 
 
 @dataclass(frozen=True, slots=True)

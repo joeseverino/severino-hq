@@ -144,21 +144,6 @@ func getAnswer[T any](ctx context.Context, r *Registry, address string, headers 
 	})
 }
 
-// dockerStorage is what Docker holds on disk: layers, volumes and build cache.
-// A size Docker did not compute (-1) counts as nothing.
-func dockerStorage(disk dockerDiskUsage) int64 {
-	total := max(disk.LayersSize, 0)
-	for _, volume := range disk.Volumes {
-		if volume.UsageData != nil {
-			total += max(volume.UsageData.Size, 0)
-		}
-	}
-	for _, cache := range disk.BuildCache {
-		total += max(cache.Size, 0)
-	}
-	return total
-}
-
 // portainerGlance measures the containers of each reachable Portainer
 // environment that is one of the wanted machines, the environments at once.
 func (r *Registry) portainerGlance(ctx context.Context, wanted map[string]bool) ([]runtime.GlanceObservationMachine, error) {
@@ -217,10 +202,6 @@ func (r *Registry) portainerGlance(ctx context.Context, wanted map[string]bool) 
 	return machines, nil
 }
 
-// glanceDiskUsage asks Docker for the sizes the storage reading adds up and no
-// others: without a type, Docker also measures each container's writable layer.
-const glanceDiskUsage = "/system/df?type=image&type=volume&type=build-cache"
-
 // glanceCPUWindow is the shortest time between a container's two samples, the
 // window its CPU share is taken over.
 const glanceCPUWindow = 200 * time.Millisecond
@@ -241,19 +222,14 @@ func (r *Registry) sampleContainers(ctx context.Context, docker string, headers 
 }
 
 // environmentGlance measures one Docker environment's running containers: the
-// machine, its storage and the container list at once, then two samples of
-// each container, glanceCPUWindow apart, for its CPU over that window.
+// machine and the container list at once, then two samples of each container,
+// glanceCPUWindow apart, for its CPU over that window.
 func (r *Registry) environmentGlance(ctx context.Context, docker string, headers map[string]string) (runtime.GlanceObservationMachine, error) {
 	var info dockerInfo
-	var disk dockerDiskUsage
 	var containers []dockerContainer
 	group, groupCtx := errgroup.WithContext(ctx)
 	group.Go(func() (err error) {
 		info, err = getAnswer[dockerInfo](groupCtx, r, docker+"/info", headers, "docker info")
-		return err
-	})
-	group.Go(func() (err error) {
-		disk, err = getAnswer[dockerDiskUsage](groupCtx, r, docker+glanceDiskUsage, headers, "docker disk usage")
 		return err
 	})
 	containers, err := getAnswer[[]dockerContainer](groupCtx, r, docker+"/containers/json?all=false", headers, "running containers")
@@ -297,7 +273,7 @@ func (r *Registry) environmentGlance(ctx context.Context, docker string, headers
 	}
 	return runtime.GlanceObservationMachine{Docker: &runtime.GlanceObservationDocker{
 		CPUPercent: cpu, Cores: int(info.NCPU),
-		MemoryUsed: int(memoryUsed), MemoryTotal: int(info.MemTotal), Storage: int(dockerStorage(disk)),
+		MemoryUsed: int(memoryUsed), MemoryTotal: int(info.MemTotal),
 	}}, nil
 }
 

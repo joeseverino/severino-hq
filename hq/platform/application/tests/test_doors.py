@@ -5,7 +5,7 @@ from django.test import SimpleTestCase
 from hq.domains.control_plane.bridge_actions import CONTROLLER
 from hq.domains.jobs.runner import SCHEDULER
 
-from ..doors import Attribution
+from ..doors import Attribution, by_name
 from ..security import (
     CONTROLLER_INTERFACE,
     INTERNAL_INTERFACE,
@@ -48,9 +48,14 @@ class AgentNameTests(SimpleTestCase):
                     Attribution("example-person", MCP_INTERFACE, through=client).asker,
                     "example-person, through Example Agent",
                 )
+                # A sentence stored with the verified id reads by the name too.
+                self.assertEqual(by_name(f"through {client}, wants it", client), "through Example Agent, wants it")
                 # A person named like a client reads by their own name, and what is stored keeps the verified id.
                 self.assertEqual(Attribution(client, WEB_INTERFACE).asker, f"{client}, on the web")
                 self.assertEqual(Attribution(client, MCP_INTERFACE, stored=True).asker, f"{client}, over MCP")
+        # So does one a person's own act names by the address it was verified as.
+        with _named({self.DOCUMENT: "Example Agent"}):
+            self.assertEqual(by_name(f"Rule for {self.DOCUMENT}"), "Rule for Example Agent")
         # An agent that names itself for its person, or for HQ's machinery, is read as neither.
         with _named({self.DOCUMENT: "example-person"}):
             self.assertEqual(

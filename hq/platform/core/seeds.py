@@ -719,6 +719,11 @@ SEEDS: dict[str, Seed] = {
     "app-updates": _on_estate(seeded_updates.updates),
     # HQ's preview of each head failed, then a person's preview of the newest passed.
     "head-superseded": _on_estate(lambda owner: example_estate.automation.head_superseded(web_principal(owner))),
+    # HQ's preview of the newest head runs, or failed.
+    "head-previewing": _on_estate(lambda owner: example_estate.automation.head_previewing(web_principal(owner))),
+    "head-preview-failed": _on_estate(
+        lambda owner: example_estate.automation.head_preview_failed(web_principal(owner))
+    ),
     # HQ's preview of the newest head passed, what it stated left out of its report.
     "head-untold": _on_estate(lambda owner: example_estate.automation.head_untold(web_principal(owner))),
     # HQ's preview of the newest head ended, and the apply a person pressed from it runs, failed, or is
@@ -768,6 +773,8 @@ SEEDS: dict[str, Seed] = {
     "deploy-rehearsal-failed": _on_estate(seeded_updates.rehearsal_refused),
     # HQ's newest deploy refused by root's hq-host: its image not signed by the compose workflow.
     "deploy-unsigned": _on_estate(seeded_updates.unsigned),
+    # Two repositories failing on main: one in five jobs, one in a single job whose cause is a long line.
+    "checks-failing": _on_estate(lambda _owner: example_estate.work.checks_failing()),
     # HQ's next release deploying a minute after the running one went live.
     "deploy-next": _on_estate(seeded_updates.deploying_next),
     # HQ's next release approved after waiting on its reviewer longer than a deploy may run, its deploy just begun.

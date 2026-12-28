@@ -13,7 +13,7 @@
   {% remedies entry.offer.actions|default:entry.run as shown %}
   {% if shown %}
     {% button_row %}
-      {% for action in shown %}{% include "partials/_page_action.html" with action=action only %}{% endfor %}
+      {% for action in shown|drawn_once %}{% include "partials/_page_action.html" with action=action only %}{% endfor %}
     {% endbutton_row %}
   {% endif %}
 {% endsection %}

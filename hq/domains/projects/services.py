@@ -37,7 +37,9 @@ from hq.platform.application.records.saves import held, linked_saver, row
 from hq.platform.application.security import Principal
 from hq.platform.application.sensitivity import safe_doc_ids
 lazy from hq.domains.control_plane.observations.github import DEPENDENCY_RUN_KIND, REPOSITORY_KIND
+lazy from hq.platform.application.automation_sources import source_renamed
 lazy from hq.platform.application.cadence import ask
+lazy from hq.platform.application.doors import is_hq
 lazy from hq.platform.application.entity_links import EntityLink, entity_link
 lazy from hq.platform.application.github_estate import Repository, last_push, repositories, repository_for
 lazy from hq.platform.application.plugins import installed_plugins
@@ -45,6 +47,8 @@ lazy from hq.platform.application.record_errors import Refused
 lazy from hq.platform.application.references import Kind
 lazy from hq.platform.application.repo_rules import STANDARD, rules_of
 lazy from hq.platform.application.routes import reverse
+lazy from hq.platform.core.audit import last_set
+lazy from hq.platform.core.models import AuditLog
 
 # A project's fields as its command writes them and its row reads them back, each said once.
 type ProjectName = Annotated[str, Describe(api="Project name.")]
@@ -254,24 +258,41 @@ def swept(kinds: Collection[str], *, principal: Principal) -> None:
 def sync_repositories(*, principal: Principal) -> dict[str, Any]:
     """Make every repository the GitHub App reads a project.
 
-    A repository joins the project whose URL names it; else a project with no
+    A repository is the project that holds its GitHub id, which follows it to
+    a new name (``_follow``); else it joins the project whose URL names it,
+    unless that one's own repository has another name now; else a project with no
     repository whose slug is the repository's name, which takes its URL; else
-    a new project, archived when the repository is. Nothing else on a project
-    is changed and nothing is deleted, so a second pass over the same reading
+    a new project. Each is archived while its repository is (``_settle``).
+    Nothing else on a project is changed and nothing is deleted, so a second pass over the same reading
     writes nothing.
     """
 
-    known = set(by_repository())
+    read = sorted(repositories().items())
+    names = {repository.record.id: repository_key(name) for name, repository in read if repository.record.id}
+    known = {names.get(project.github_id, key): project for key, project in by_repository().items()}
     unattached = {project.slug.lower(): project for project in Project.objects.filter(repository_url="")}
     attached: list[str] = []
     created: list[str] = []
-    for name, repository in sorted(repositories().items()):
+    settled: list[str] = []
+    moved: list[str] = []
+    for name, repository in read:
         key = repository_key(name)
-        if not key or key in known:
+        if not key:
             continue
-        named = unattached.pop(repository.short.lower(), None)
         try:
-            result = _take_on(repository, named, principal=principal)
+            if (project := known.get(key)) is None:
+                named = unattached.pop(repository.short.lower(), None)
+                slug = _take_on(repository, named, principal=principal)["project"]["slug"]
+                (attached if named else created).append(slug)
+            elif repository_key(project.repository_url) != key:
+                _follow(project, repository, principal=principal)
+                moved.append(slug := project.slug)
+            else:
+                if _settle(project, repository, principal=principal):
+                    settled.append(project.slug)
+                if repository.record.id in (0, project.github_id):
+                    continue
+                slug = project.slug
         except (ValidationError, RecordConflict, RecordNotFound) as error:
             # One repository that cannot be a project must not stop the rest,
             # and the next sweep tries it again. One that never can is said
@@ -283,15 +304,57 @@ def sync_repositories(*, principal: Principal) -> dict[str, Any]:
                 extra={"event": "projects.repository.refused"},
             )
             continue
-        known.add(key)
-        (attached if named else created).append(result["project"]["slug"])
-    return {"attached": attached, "created": created}
+        Project.objects.filter(slug=slug).update(github_id=repository.record.id or None)
+    return {"attached": attached, "created": created, "settled": settled, "moved": moved}
+
+
+def _follow(project: Project, repository: Repository, *, principal: Principal) -> None:
+    """Move ``project`` to the name its repository has now, and the playbook
+    source with it. One opted in to updates is read again, since what is read
+    only of those was not read under the new name."""
+
+    was = repository_key(project.repository_url)
+    command = ProjectCommand(name=project.name, repository_url=_address(repository))
+    save_project(command, principal=principal, current=project, sent=frozenset({"repository_url"}))
+    source_renamed(was, repository.name)
+    if project.dependency_updates:
+        ask(reads=(REPOSITORY_KIND,), subject=repository.name)
+
+
+def _address(repository: Repository) -> str:
+    return f"https://github.com/{repository.name}"
+
+
+def _settle(project: Project, repository: Repository, *, principal: Principal) -> bool:
+    """Archive ``project`` as its repository is archived, or make it active
+    again as that one is, and whether it did. A status someone chose stays."""
+
+    was, now = Project.Status.ACTIVE, Project.Status.ARCHIVED
+    if not repository.archived:
+        was, now = now, was
+    if project.status != was or _status_chosen(project):
+        return False
+    command = ProjectCommand(name=project.name, status=now)
+    save_project(command, principal=principal, current=project, sent=frozenset({"status"}))
+    return True
+
+
+def _status_chosen(project: Project) -> bool:
+    """Whether someone chose the status ``project`` holds, by the event that
+    last set it: a change HQ did not make, or a project made in any but the
+    status a new one takes unasked."""
+
+    event = last_set(project, "status")
+    if event is not None and is_hq(event.actor, event.interface):
+        return False
+    changed = event is not None and event.action == AuditLog.Action.UPDATED
+    return changed or project.status != Project.Status.ACTIVE
 
 
 def _take_on(repository: Repository, named: Project | None, *, principal: Principal) -> dict[str, Any]:
     """Attach ``repository`` to ``named``, or make it a project of its own."""
 
-    url = f"https://github.com/{repository.name}"
+    url = _address(repository)
     if named is not None:
         kept = {field.name: getattr(named, field.name) for field in fields(ProjectCommand)}
         command = replace(ProjectCommand(**kept), repository_url=url)

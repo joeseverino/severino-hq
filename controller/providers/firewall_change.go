@@ -39,20 +39,13 @@ func (r *Registry) firewallSave(ctx context.Context, spec runtime.GitHubFirewall
 	if asked == nil || (asked.Was == nil && asked.Now == nil) || !names(asked.Was) || !names(asked.Now) {
 		return Result{}, refusedChange("No change of %s was asked.", spec.Name)
 	}
-	if !(&githubRepository{r: r, name: spec.Repository}).optedIn() {
-		return Result{}, refusedChange("HQ's update plan does not name %s.", spec.Repository)
-	}
-	g, err := r.githubInstalledOn(ctx, spec.Repository)
+	git, err := r.gitHostOf(ctx, spec.Repository)
 	if err != nil {
 		return Result{}, err
 	}
-	if err := g.writesAs(ctx, githubMergeWrite); err != nil {
-		return Result{}, err
-	}
 	merged, at, err := landing{
-		g, firewallTree, firewallFolder + "/" + spec.Server + "/" + firewallPathsFile,
-		firewallBranch + spec.Server + "/change/" + spec.Name,
-		saveTitle(asked) + " " + spec.Server + "'s firewall", asked.Body,
+		r, git, firewallFolder, firewallFolder + "/" + spec.Server + "/" + firewallPathsFile,
+		firewallBranch, saveTitle(asked) + " " + spec.Server + "'s firewall", asked.Body,
 		func(files serverFolders) (*string, error) {
 			return files.firewallList(spec.Server).changed(asked.Was, asked.Now)
 		},

@@ -21,6 +21,7 @@ from .projection import projected
 from .resource_context import HealthPart
 from .whereabouts import Origin
 lazy from .facts import routes_read
+lazy from .paths import answer_said
 lazy from .resource_capabilities import offered_changes
 
 if TYPE_CHECKING:
@@ -53,6 +54,15 @@ class Claim:
         return entity_link(self.kind, self.resource_key)
 
     @property
+    def in_front(self) -> str:
+        """Who answers for the name, where the record's address only holds its
+        place; "" where the address is one a request goes to."""
+
+        leads_to = self.link.label.partition(LEADS_TO)[2]
+        said = answer_said(self.kind, leads_to, fronted=self.fronted)
+        return said if said != leads_to else ""
+
+    @property
     def within_service(self) -> EntityLink:
         """The link on a row about its own service: where the record leads,
         since the row is already the name it answers for."""
@@ -60,7 +70,7 @@ class Claim:
         link = self.link
         _name, arrow, leads_to = link.label.partition(LEADS_TO)
         if arrow:
-            return replace(link, label=leads_to)
+            return replace(link, label=self.in_front or leads_to)
         # Named by the name it answers for and leading nowhere it says: the
         # row already says that name, so the record is said by its kind.
         provider = PROVIDERS.get(self.kind)

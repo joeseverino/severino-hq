@@ -141,6 +141,7 @@ class RenewTests(LeasedRunTestCase):
         gist, ran = said("Second")
 
         self.assertIn("Second", gist)
+        self.assertNotIn(event()["task"], gist)
         self.assertLessEqual(ran, {"runs.leased"})
 
     def test_a_worker_told_to_stop_keeps_time_to_report(self):
@@ -229,13 +230,13 @@ class EndedRunTests(LeasedRunTestCase):
         now, minutes = timezone.now(), timedelta(minutes=5)
         found("reached")
         self.assertEqual(due(), timedelta(0), "never tried")
-        ago = now - timedelta(hours=2)
+        ago = now - timedelta(minutes=30)
         Job.objects.create(kind=TRY, label="Check logins", state=JobState.SUCCEEDED, finished_at=ago)
         Job.objects.update(created_at=ago)
-        self.assertEqual(due(), timedelta(hours=22))
+        self.assertEqual(due(), timedelta(hours=23, minutes=30))
         for how in ("refused", "unanswered"):
             found(how)
-            self.assertLessEqual(due(), -timedelta(hours=1), how)
+            self.assertEqual(due(), timedelta(minutes=30), how)
         found("reached")
         rendered = {"at": now.isoformat(), "rendered_at": (now - minutes).isoformat()}
         attempt = {"at": now.isoformat(), "outcome": "rendered"}

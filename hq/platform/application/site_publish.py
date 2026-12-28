@@ -24,7 +24,6 @@ from pydantic import Field, StringConstraints
 from hq.domains.control_plane.models import OperationRequest
 from hq.domains.control_plane.names import HOSTNAME_LENGTH, SITE_NAME_PATTERN, normalized_hostname
 from hq.domains.control_plane.observations.caddy import SERVER_KIND, CaddySite
-from hq.domains.control_plane.observations.github import REPOSITORY_KIND
 from hq.domains.control_plane.provider_adapters.caddy import NOTE, SITE_UPSTREAM, SNIPPET, PublishAsked
 lazy from hq.domains.control_plane.models import ManagedResource
 lazy from hq.platform.core.attribution import hqs_own, own_operation
@@ -35,6 +34,7 @@ from .command_fields import Checked, Describe
 from .command_target import Addressed
 from .effects import Effect
 from .integration_specs import CapabilitySpec
+from .reading_due import owe, own
 from .reasons import Reason
 from .record_errors import PolicyError, RecordNotFound
 from .records.commands import EDIT
@@ -54,11 +54,12 @@ from .resource_operations import (
 from .security import Capability, Principal
 from .sequences import HeldBack, one_at_a_time
 from .site_servers import (
-    HOME,
+    GIT_HOSTS,
     LETS_IN,
     NAME_KIND,
     NOWHERE,
     PLAIN,
+    PRIVATE_CA,
     ROUTE_KIND,
     SERVED,
     Behind,
@@ -66,6 +67,7 @@ from .site_servers import (
     SiteServer,
     certified,
     folder_of,
+    git_host,
     leads_to,
     leaving,
     line_of,
@@ -91,6 +93,7 @@ lazy from .instance_rows import REFUSED, WAITS, Carried, Move, Place, Weighed, c
 lazy from .landings import Landing
 lazy from .pins import follow
 lazy from .sequence_steps import Flow
+lazy from .sweep_verdict import subject_clocks
 
 # The workflow each is a step of (``site_flow``), by its name.
 WORKFLOW: Final = "site"
@@ -174,7 +177,7 @@ class PublishCommand:
         Field(max_length=40, pattern=SNIPPET, title="Access"),
         Describe(
             api="The snippet of the server's Caddyfile that serves it: `app` allows anyone on the network, and "
-            "`signed_in`, where the server has it, requires sign-in. `home` is `app` for a name no managed "
+            "`sso`, where the server has it, requires sign-in. `private_ca` is `app` for a name no managed "
             "certificate covers, and HQ picks between the two. Null keeps the current access, or allows anyone "
             "for a new name. Any other snippet belongs to the site that has it.",
         ),
@@ -234,12 +237,13 @@ class SiteChange:
 
         found = []
         if self.now and (self.was is None or self.renames) and not certified(self.name, self.server):
-            if self.now["snippet"] == HOME:
+            file = self.server.certificates.get(self.now["snippet"], "")
+            if "{args[0]}" in file:
                 found.append(
                     f"No certificate found on {self.server.name} for {self.name}, so "
                     "Caddy rejects the site until the file exists."
                 )
-            elif not managed(self.name):
+            elif file and not managed(self.name):
                 found.append(f"No managed certificate covers {self.name}, so browsers will reject it.")
         if self.left.now and self.left.now == resolves(self.renames, self.server).now:
             found.append(ended(f"An unmanaged DNS record still points {self.renames} to {self.server.name}"))
@@ -404,7 +408,7 @@ def _snippet(asked: str, name: str, server: SiteServer, was: CaddySite | None, b
         )
     if was is not None and was["name"] == name and was["snippet"] in lets_in:
         return was["snippet"]
-    fits = PLAIN if managed(name) else HOME
+    fits = PLAIN if managed(name) else PRIVATE_CA
     return fits if fits in lets_in else lets_in[0]
 
 
@@ -543,7 +547,8 @@ def site_answers(operation: OperationRequest) -> dict[str, Any]:
         return {}
     names = named_by(operation)
     ask(reads=(ROUTE_KIND, SERVER_KIND))
-    ask(reads=(REPOSITORY_KIND,), subject=names["repository"])
+    kept = git_host(names["repository"]).reading
+    ask(reads=(kept,), subject=names["repository"] if kept in subject_clocks() else "")
     server, said, undoes = site_servers().get(names["server"]), status_of(operation), takes_back(operation)
     if not said.applied:
         if said.put_back or undoes or operation.state == OperationRequest.State.CANCELLED:
@@ -678,9 +683,9 @@ def folders_moved(kinds: Iterable[str], *, principal: Principal) -> None:
     """Compare what each server holds with git once a sweep read either, and
     have it load what git holds where that is due (``Behind.again``): each
     change that is unfinished again, else its folder, as HQ, once for each
-    time it was asked before."""
+    time it was asked before. One due later has the server read again then."""
 
-    if not {REPOSITORY_KIND, SERVER_KIND}.intersection(kinds):
+    if not {SERVER_KIND, *(host.reading for host in GIT_HOSTS)}.intersection(kinds):
         return
     for server in site_servers().values():
         _settled(server)
@@ -689,6 +694,8 @@ def folders_moved(kinds: Iterable[str], *, principal: Principal) -> None:
             _bring(behind, principal)
         elif server.answers and server.caddy is not None and server.caddy.installed == server.files:
             _go_on(server, loaded=True)
+        elif behind.again is not None and not behind.due:
+            owe(own((SERVER_KIND,)), behind.again)
 
 
 def _settled(server: SiteServer) -> None:
@@ -714,7 +721,7 @@ def _bring(behind: Behind, principal: Principal) -> None:
 def approving(command: ApproveCaddyfileCommand | None, current: OperationRequest) -> Change:
     names, changes = named_by(current), status_of(current).changes
     before: Mapping[str, Any] = (changes.was if changes else None) or {}
-    unknown = () if before else ("The running files aren't in git, so they're shown in full.",)
+    unknown = () if before else ("The running files aren't in git, so the new ones are shown in full.",)
     after: Mapping[str, Any] = changes.now if changes else {}
     return Change(
         kind=Kind.MACHINE,
@@ -787,7 +794,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
                 "The change names the new and previous address.",
                 "Undo sends the lines as they were.",
             ),
-            tools=("github_app", "ssh", "adguard"),
+            tools=("github_app", "forgejo", "ssh", "adguard"),
         ),
         CapabilitySpec(
             REMOVE,
@@ -807,7 +814,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
                 "Take its line out of the server's file, merge that at once and have the server load it.",
                 "Take its name out of AdGuard Home last, where HQ wrote it and it leads to that server.",
             ),
-            tools=("github_app", "ssh", "adguard"),
+            tools=("github_app", "forgejo", "ssh", "adguard"),
         ),
         CapabilitySpec(
             APPROVE,
@@ -827,7 +834,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             execution_notes=(
                 "The server loads that Caddyfile alone, while its folder still holds it, and every site that waits on it.",
             ),
-            tools=("github_app", "ssh"),
+            tools=("github_app", "forgejo", "ssh"),
         ),
         CapabilitySpec(
             LOAD,
@@ -847,6 +854,6 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
                 "The server reads its folder for itself and asks each of its sites once Caddy has it.",
                 "A Caddyfile it has not served waits for an operator to approve it.",
             ),
-            tools=("github_app", "ssh"),
+            tools=("github_app", "forgejo", "ssh"),
         ),
     )

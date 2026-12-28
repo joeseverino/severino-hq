@@ -45,11 +45,11 @@ lazy from .cadence import ask, automation_standing
 lazy from .command_routes import command_url
 lazy from .entity_links import declared_link
 lazy from .github_estate import repository_for
+lazy from .github_public import repository_key
 lazy from .infrastructure import ManagedResourceCommand, save_sourced
 lazy from .moments import today
 lazy from .pages import told_now
-lazy from .playbook_about import terms
-lazy from .playbook_reach import reachable
+lazy from .playbook_about import machines_set_up, terms
 lazy from .record_errors import RecordNotFound
 lazy from .resource_operations import Prepared, asked_fields, enqueue
 lazy from .routes import reverse
@@ -171,6 +171,16 @@ def scan_pushed(repository: str, commit: str) -> None:
     if not merging.exists():
         with hqs_own(SCAN):
             queue_scan(principal=internal_principal("controller"), once=_once(commit))
+
+
+def source_renamed(was: str, now: str) -> None:
+    """Follow the source to the name ``now`` where it is the repository named
+    ``was``, so a move of its branch is still known as this source's."""
+
+    newest = automation_adoption.scan_result()
+    if newest is not None and repository_key(newest.repository) == repository_key(was):
+        newest.repository = now
+        newest.save()
 
 
 def scan_ended(ended: OperationRequest) -> None:
@@ -498,7 +508,7 @@ def playbook_table(
     columns = (
         Column("Playbook"),
         Column("Effect", drop=3),
-        Column("Runs on", drop=1),
+        Column("Machines", drop=1),
         Column("Access", drop=2),
         *((Column("Status", kind="status"),) if deciding else ()),
     )
@@ -553,7 +563,7 @@ def _row(
         (
             Cell(procedure.title, url, lines=(*refused, *waits)),
             Cell(said["effect"]),
-            machines_cell(reachable(procedure)),
+            machines_cell(machines_set_up(procedure)),
             Cell(said["access"]),
             state,
         ),

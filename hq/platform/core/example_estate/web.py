@@ -57,6 +57,10 @@ SPLITS = {
 }
 
 
+# What no visit of the last day named, as every one came direct.
+NO_REFERRER = ("referrer",)
+
+
 def pages():
     today = timezone.localdate()
     for slug, title, path, days in PAGES:
@@ -93,13 +97,15 @@ def _views(path, day, base):
     return round(HOME_VIEWS * base * weekend * noise)
 
 
-def _day(day, day_age):
+def _day(day, day_age, unnamed=()):
     rows = []
     for path, base in _draws(day_age).items():
         if views := _views(path, day, base):
             rows.append(_row(day, "path", path, views))
     total = sum(row["pageviews"] for row in rows)
     for dimension, shares in SPLITS.items():
+        if dimension in unnamed:
+            continue
         split = zip(shares, _split(total, shares), strict=True)
         rows.extend(_row(day, dimension, value, views) for (value, _share), views in split)
     return [row for row in rows if row["pageviews"]]
@@ -167,7 +173,9 @@ def analytics():
                     "connection_ref": CLOUDFLARE,
                     "start": start.isoformat(),
                     "end": end.isoformat(),
-                    "rows": [row for day in days for row in _day(day, (today - day).days)],
+                    "rows": [
+                        row for day in days for row in _day(day, (today - day).days, NO_REFERRER if day == end else ())
+                    ],
                     "vitals": [_vitals(day) for day in days],
                 }
             ]

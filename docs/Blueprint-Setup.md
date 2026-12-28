@@ -102,7 +102,7 @@ the connections can see.
 | `/etc/severino-hq/backup.env`: `SEVERINO_BACKUP_AGE_RECIPIENTS` | the host, by `hq-host backup --key` ([Backup](Backup.md#enabling-it)) |
 | The extension set, the deploy host the release check reads, the identity that opens sealed logs | `mise.local.toml` ([Development](Development.md#the-extension-set)) |
 | `GITHUB_WEBHOOK_SECRET`, `TAILSCALE_WEBHOOK_SECRET`, `CLOUDFLARE_WEBHOOK_SECRET`, `SOCKET_TOKEN` | a 1Password item of the operator's, for `mise run worker:deploy --with-secrets` and `mise run wire-github-app` ([Provider Events](Provider-Events.md)) |
-| Internal CA roots | `/usr/local/share/ca-certificates` on the host |
+| Internal CA roots | `/usr/local/share/ca-certificates` on the host, then `update-ca-certificates` |
 
 ## 4. Residue
 

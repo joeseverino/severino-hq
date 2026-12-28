@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/http"
 	"reflect"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -122,6 +123,14 @@ func actRefusing[S, O any](r *Registry, action runtime.ResourceAction, handler f
 type Reader func(context.Context) ([]any, error)
 type Probe func(context.Context, string) (ProbeResult, error)
 
+// counted is n and the word that agrees with it.
+func counted(n int, one, many string) string {
+	if n == 1 {
+		return "1 " + one
+	}
+	return strconv.Itoa(n) + " " + many
+}
+
 type ProbeResult struct {
 	Detail    string   `json:"detail"`
 	Reaches   []string `json:"reaches"`
@@ -138,8 +147,8 @@ type Registry struct {
 	// Supplied is every connection this run was given, each a typed value.
 	Supplied runtime.Connections
 	HTTP     Transport
-	// Roots is what a server's certificate is trusted by (runtime.Roots);
-	// nil is the system's alone.
+	// Roots is what a server's certificate is trusted by;
+	// nil is the system's, as the host lent them (SSL_CERT_FILE).
 	Roots    *x509.CertPool
 	Now      func() time.Time
 	Commands *Commands
@@ -225,6 +234,7 @@ func New(env runtime.Environment, held runtime.Connections, transport Transport,
 	r.admitGitHub()
 	r.admitGitHubProfile()
 	r.admitGitHubDependencyRun()
+	r.admitForgejo()
 	r.admitR2()
 	r.admitCalendarFeeds()
 	r.admitPocketID()

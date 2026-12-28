@@ -1,11 +1,11 @@
 """The servers whose Caddy takes its sites from a repository, and how each
-stands to it. A folder named for the machine (``front-door/<machine>/``) says
+stands to it. A folder named for the machine (``reverse-proxy/<machine>/``) says
 what a server is to serve, and its receiver says what it holds, each file by
 the name git gives its content. HQ compares the two (``Behind``) and keeps no
 copy of a site; a change to one is its line in that folder (``site_publish``)."""
 
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import KW_ONLY, dataclass
 from datetime import datetime, timedelta
 from enum import Enum
@@ -24,6 +24,9 @@ from hq.domains.control_plane.observations.caddy import (
     CaddyServerRecord,
     CaddySite,
 )
+from hq.domains.control_plane.observations.forgejo import REPOSITORY_KIND as FORGEJO_KIND, ForgejoRepositoryRecord
+from hq.domains.control_plane.observations.git_repository import GitRepositoryRecord
+from hq.domains.control_plane.observations.github import PROVIDER as GITHUB_APP, REPOSITORY_KIND as GITHUB_KIND
 from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
 from hq.domains.control_plane.provider_adapters.adguard import DEFINITION as REWRITE, family
 from hq.domains.control_plane.provider_adapters.caddy import CADDY_ROUTE_KIND, CaddyPublishStatus
@@ -40,6 +43,7 @@ from .projection import projected
 from .record_errors import Sentence, worded
 from .resource_operations import ACTION_CAPABILITY
 from .ui import ended
+from .web_addresses import web_url
 lazy from .automation_verdict import changes_its_machines
 lazy from .change_flow import takes_back
 lazy from .connections.rows import connection_rows
@@ -50,7 +54,7 @@ lazy from .github_estate import repositories
 lazy from .github_public import repository_key
 lazy from .infrastructure import enabled_resources
 lazy from .instance_rows import waiting
-lazy from .locate import machines_index
+lazy from .locate import machines_index, observed_answers
 lazy from .reading_due import RETRY_SOONEST, waited
 lazy from .service_declarations import declared_names
 
@@ -58,19 +62,29 @@ lazy from .service_declarations import declared_names
 ROUTE_KIND = CADDY_ROUTE_KIND
 NAME_KIND = REWRITE.kind
 # The snippets that forward a site as it is: with the certificate HQ installs, and
-# with one of the home's own for that name alone.
-PLAIN, HOME = "app", "home"
+# with one from a private authority, which the server keeps.
+PLAIN, PRIVATE_CA = "app", "private_ca"
 _ANYONE = "Anyone on the network"
 # Who each snippet any site may use lets in, the first the one to prefer. Any
 # other is made for the sites whose lines have it, and is offered to no more.
-LETS_IN = {PLAIN: _ANYONE, HOME: _ANYONE, "signed_in": "Signed-in users"}
+LETS_IN = {PLAIN: _ANYONE, PRIVATE_CA: _ANYONE, "sso": "Signed-in users"}
 START = ACTION_CAPABILITY[OperationRequest.Action.START]
 # The container a receiver manages (``caddyContainer`` in ``controller/edge``).
 CADDY = "caddy"
 
 
 def _served(_record: object) -> Reading:
-    return Reading.met() if site_servers() else Reading.unmet(fix_url=docs_url("Deployment.md", "sites-from-git"))
+    if site_servers():
+        return Reading.met()
+    steps = docs_url("Deployment.md", "sites-from-git")
+    held = [folder_of(each["server"]) for _host, kept in _kept().values() for each in kept.caddy_folders or ()]
+    if not held:
+        return Reading.unmet(fix_url=steps)
+    return Reading.unmet(
+        detail=worded("No folder in reverse-proxy is named for a server HQ connects to"),
+        details={"looked_for": sorted(map(folder_of, _reached().values())), "found": sorted(held)},
+        fix_url=steps,
+    )
 
 
 # What any site is published through.
@@ -80,7 +94,7 @@ SERVED = Need("site-server", _served, "Needs a git repository with your server's
 def folder_of(server: str) -> str:
     """Its folder in the repository, as ``controller/providers/caddy_publish.go`` names it."""
 
-    return f"front-door/{server}"
+    return f"reverse-proxy/{server}"
 
 
 def line_of(site: CaddySite | None) -> str:
@@ -93,6 +107,40 @@ def text_of(site: CaddySite | None) -> str:
     return f"# {site['note']}\n{line_of(site)}" if site and site["note"] else line_of(site)
 
 
+@dataclass(frozen=True, slots=True)
+class GitHost:
+    """A git host servers' folders are read from: the provider a step there is
+    by, the reading they come in, and what its page of a branch's file has
+    between the repository's address and the branch."""
+
+    provider: str
+    reading: str
+    shows: str
+
+
+GITHUB = GitHost(GITHUB_APP, GITHUB_KIND, "blob")
+FORGEJO = GitHost("forgejo", FORGEJO_KIND, "src/branch")
+GIT_HOSTS = (GITHUB, FORGEJO)
+
+
+@projected
+def _kept() -> dict[str, tuple[GitHost, GitRepositoryRecord]]:
+    """Each repository HQ may change sites in, by its name: one a project has
+    HQ update on GitHub, and the one each Forgejo connection names."""
+
+    planned = {name for names in owners().values() for name in names}
+    found: dict[str, tuple[GitHost, GitRepositoryRecord]] = {
+        name: (GITHUB, held.record) for name, held in repositories().items() if repository_key(name) in planned
+    }
+    return found | {record.repository: (FORGEJO, record) for record in records_of(ForgejoRepositoryRecord)}
+
+
+def git_host(repository: str) -> GitHost:
+    """The host that keeps ``repository``, GitHub for one HQ reads no more."""
+
+    return _kept()[repository][0] if repository in _kept() else GITHUB
+
+
 def _line(server: SiteServer, fault: CaddyFault | None) -> ActionLink | None:
     """The line of the server's file in git that is why."""
 
@@ -102,10 +150,14 @@ def _line(server: SiteServer, fault: CaddyFault | None) -> ActionLink | None:
 
 
 def line_url(repository: str, server: str, fault: CaddyFault) -> str:
-    """Where git shows the line of a server's file that is why; "" for a fault of none."""
+    """Where its host shows the line of a server's file that is why; "" for a
+    fault of none, or a repository HQ reads no more."""
 
+    if not fault["file"] or repository not in _kept():
+        return ""
+    host, held = _kept()[repository]
     at = f"#L{fault['line']}" if fault["line"] else ""
-    return f"https://github.com/{repository}/blob/HEAD/{folder_of(server)}/{fault['file']}{at}" if fault["file"] else ""
+    return web_url(f"{held.url}/{host.shows}/{held.default_branch}/{folder_of(server)}/{fault['file']}{at}")
 
 
 def _receiver(_server: SiteServer, _fault: CaddyFault | None) -> ActionLink | None:
@@ -176,6 +228,8 @@ class SiteServer:
     sites: tuple[CaddySite, ...]
     # Why its files could not be read; None where they were.
     fault: CaddyFault | None
+    # The certificate file each snippet that asks for one names (``CaddyFolder``).
+    certificates: Mapping[str, str] = frozendict()
     # What its receiver last said, when, and whether it answers now; None before it ever did.
     caddy: CaddyServerRecord | None = None
     caddy_at: datetime | None = None
@@ -202,30 +256,41 @@ class SiteServer:
             return Reason.UNREADABLE, self.fault["said"]
         if self.caddy is None:
             return None
-        if self.caddy.outdated:
-            return Reason.OUTDATED, self.caddy.outdated
+        elsewhere = git_host(self.repository) is not GITHUB
+        if older := self.caddy.outdated or (self.caddy.outdated_elsewhere if elsewhere else ""):
+            return Reason.OUTDATED, older
         return None if self.caddy.running else (Reason.NOT_RUNNING, "")
 
 
 @projected
-def site_servers() -> dict[str, SiteServer]:
-    """Each server whose Caddy takes its sites from a repository a project
-    has HQ update, by its machine's name: none where no such repository holds
-    a folder of a machine HQ logs in to, so an install without one is offered nothing."""
+def _reached() -> dict[str, str]:
+    """The machine each connection HQ logs in through opens onto, by the
+    connection: any two that open onto one machine are of one server."""
 
-    planned = {name for names in owners().values() for name in names}
     index = machines_index()
-    through = {
-        index.resolve(row.endpoint) or host_of(row.endpoint): row.connection_ref
+    return {
+        row.connection_ref: index.resolve(row.endpoint) or host_of(row.endpoint)
         for row in connection_rows()
         if row.provider in LOGS_IN
     }
+
+
+def _routes_of(server: SiteServer) -> Iterator[CaddyRouteRecord]:
+    return (each for each in records_of(CaddyRouteRecord) if _reached().get(each.connection_ref) == server.name)
+
+
+@projected
+def site_servers() -> dict[str, SiteServer]:
+    """Each server whose Caddy takes its sites from a repository HQ may change
+    (``_kept``), by its machine's name: none where no such repository holds
+    a folder of a machine HQ logs in to, so an install without one is offered nothing."""
+
     said = {record.connection_ref: (record, at) for at, record in last_held(CaddyServerRecord)}
+    # Where several open onto a machine, the one its receiver answers.
+    through = {machine: ref for ref, machine in sorted(_reached().items(), key=lambda each: each[0] in said)}
     found: dict[str, SiteServer] = {}
-    for repository, held in sorted(repositories().items()):
-        if repository_key(repository) not in planned:
-            continue
-        for folder in held.record.caddy_folders or ():
+    for repository, (_host, held) in sorted(_kept().items()):
+        for folder in held.caddy_folders or ():
             name = folder["server"]
             if name not in through or name in found:
                 continue
@@ -236,10 +301,11 @@ def site_servers() -> dict[str, SiteServer]:
                 ref,
                 repository,
                 folder["files"],
-                held.record.read_at,
+                held.read_at,
                 tuple(folder["snippets"]),
                 tuple(folder["sites"]),
                 folder["fault"],
+                folder.get("certificates", {}),
                 caddy,
                 caddy_at,
                 answers=all(snapshot.answered(ref) for snapshot in snapshots_of(SERVER_KIND)),
@@ -281,16 +347,16 @@ def machine_behind(server: SiteServer, name: str) -> str:
     """The machine ``server`` hands ``name`` to: itself, or another by its
     name or its address."""
 
-    routes = (each for each in records_of(CaddyRouteRecord) if each.connection_ref == server.connection_ref)
-    at = next((host_of(each.forwards_to) for each in routes if normalized_hostname(each.domain) == name), "")
+    at = next(
+        (host_of(each.forwards_to) for each in _routes_of(server) if normalized_hostname(each.domain) == name), ""
+    )
     return server.name if not at or is_loopback(at) else machines_index().resolve(at) or at
 
 
 def certified(name: str, server: SiteServer) -> bool:
     """Whether ``server`` was read holding a certificate that covers ``name``."""
 
-    routes = (each for each in records_of(CaddyRouteRecord) if each.connection_ref == server.connection_ref)
-    return any(each.certificate and certificate_covers(name, each.certificate.domains) for each in routes)
+    return any(each.certificate and certificate_covers(name, each.certificate.domains) for each in _routes_of(server))
 
 
 def managed(name: str) -> bool:
@@ -307,9 +373,8 @@ def served_by(name: str, *, but: SiteServer) -> tuple[str, str] | None:
     other = server_of(name)
     if other is not None and other.name != but.name:
         return other.name, f"{other.repository} · {other.file}"
-    by_ref = {each.connection_ref: each for each in site_servers().values()}
     for record in records_of(CaddyRouteRecord):
-        its = by_ref.get(record.connection_ref)
+        its = site_servers().get(_reached().get(record.connection_ref, ""))
         if normalized_hostname(record.domain) != name or (its is not None and its.site(name) is not None):
             continue
         return (its.name, f"{its.repository} · {folder_of(its.name)}/Caddyfile") if its else (record.connection_ref, "")
@@ -373,6 +438,10 @@ def resolves(name: str, server: SiteServer) -> Resolves:
     if name in live and name not in declared:
         return Resolves(held, "", f"AdGuard Home has it at {held}, set by hand. Point it to {here} there")
     if not any(each.partition(".")[2] == domain for each in declared):
+        # Another DNS provider HQ reads may lead it there already, by its own record or its domain's wildcard.
+        seen = observed_answers().get(name) or observed_answers().get(f"*.{domain}", ())
+        if seen and not held and all(index.resolve(answer) == server.name for answer in seen):
+            return Resolves(seen[0], seen[0])
         return Resolves(held, "", f"HQ doesn't manage DNS for {domain}, so point it to {here} there")
     if apart := next((answer for answer in elsewhere if family(answer) != family(here)), ""):
         return Resolves(apart, "", f"Its record at {apart} is another type than {here}, so remove it first")

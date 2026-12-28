@@ -75,6 +75,9 @@ UV_LOCKED = "1"
 # Go builds with the release mise installs and never downloads one, here and
 # in the image.
 GOTOOLCHAIN = "local"
+# Worktrees share what Go built: without this a package's folder is part of its
+# build's key, so each worktree compiles and keeps every package again.
+GOFLAGS = "-trimpath"
 
 # What a gate's `sources` name beside the files it checks, each a brace pattern
 # mise's --affected matches as one: the pins and tasks every gate runs by,

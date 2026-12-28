@@ -27,7 +27,7 @@ from hq.platform.application.routes import reverse
 from hq.platform.application.security import Principal
 from hq.platform.application.tables import Below, Cell, DataTable, Fact, Field, Group, Piece, Row, Said, codes
 from hq.platform.application.tone import Tone
-from hq.platform.application.ui import ended
+from hq.platform.application.ui import ended, measured
 from hq.platform.application.url_query import with_query
 from hq.platform.core.included_notifications import ICON_LINKS, INSIGHT_FACTS, OPERATOR_STEPS
 from hq.platform.core.templatetags.action_tags import remedies, triage
@@ -48,7 +48,8 @@ def _shaped(where: Where) -> dict[str, Any]:
 class Where:
     """Where Notifications is drawn: under a domain's own heading (``grouped``),
     on the page of the thing it is about (``here``), where the reader sorts
-    their own notifications (``triage``), away from Notifications (``glance``), and, on
+    their own notifications (``triage``), away from Notifications (``glance``) with
+    how many more wait there (``rest``), and, on
     a page holding several, the id its families' rows keep apart (``prefix``)
     with the address that dismisses a family whole (``dismiss_url``), the words
     the heading over its rows says already (``heading``), and the keys of the
@@ -59,6 +60,7 @@ class Where:
     here: bool = False
     triage: bool = False
     glance: bool = False
+    rest: int = 0
     prefix: str = ""
     dismiss_url: str = ""
     heading: str = ""
@@ -69,7 +71,8 @@ def table(context: Any, items: Iterable[Told], where: Where, *, fold: bool = Fal
     """Notifications drawn whole: its entries, a family folded under its name when ``fold``."""
 
     found = notifications.families(list(items), fold=fold)
-    return DataTable("Notifications", _COLUMNS, tuple(_entries(context, found, where)), **_shaped(where))
+    more = (Row((Cell(measured(where.rest, "more"), reverse("notifications")),)),) if where.rest else ()
+    return DataTable("Notifications", _COLUMNS, (*_entries(context, found, where), *more), **_shaped(where))
 
 
 def in_groups(context: Any, groups: Iterable[Any], where: Where, *, titled: bool = True) -> DataTable:

@@ -21,7 +21,7 @@ from ..tables import Cell, Fact, Field, Said, codes
 from ..tone import Phrase, Tone
 from ..ui import counted, ended, measured
 from ..web_addresses import web_url
-from .running import BUILT_HERE, Container, ImageStanding
+from .running import Container, ImageStanding
 from .tally import Tally
 from .words import UP_TO_DATE
 lazy from ..app_updates import update_said
@@ -36,8 +36,10 @@ if TYPE_CHECKING:
     from .usage import Usage
 
 
-def _pinned(standing: ImageStanding) -> str:
-    return "Pinned by digest" if standing.pinned else BUILT_HERE if standing.built_here else "Tag only"
+def _pinned(standing: ImageStanding) -> str | None:
+    """How its version is held; None for one built on its host, whose update says that."""
+
+    return "Pinned by digest" if standing.pinned else None if standing.built_here else "Tag only"
 
 
 def _dated(word: str, at: Any) -> str | None:
@@ -47,10 +49,12 @@ def _dated(word: str, at: Any) -> str | None:
 
 
 def _image(standing: ImageStanding) -> Cell:
-    unpinned = "" if standing.built_here else "It runs whatever the tag pointed at when it was pulled."
-    held = Cell(
-        "Pinned" if standing.pinned else _pinned(standing),
-        tip="Pinned to its digest, so a moved tag does not change it." if standing.pinned else unpinned,
+    said = _pinned(standing)
+    held = said and Cell(
+        "Pinned" if standing.pinned else said,
+        tip="Pinned to its digest, so a moved tag does not change it."
+        if standing.pinned
+        else "It runs whatever the tag pointed at when it was pulled.",
     )
     under = Cell.saying(Listed(standing.tag or "No version tag", held, _dated("built", standing.built)))
     return Cell(Code(standing.image.short), readout=True, lines=(replace(under, muted=True),))
@@ -131,7 +135,7 @@ def _update(container: WatchedContainer, standing: ImageStanding) -> Fact:
 def containers_band(tally: Tally, machines: int, reading: Any) -> tuple[Fact, ...]:
     """Every container, counted: how many run, are known vulnerable, have an update and are pinned."""
 
-    unchecked = f"{tally.unchecked} of {tally.count.total} cannot be checked" if tally.unchecked else None
+    unchecked = f"{tally.unchecked} of {tally.count.total} not checked" if tally.unchecked else None
     images = f"in {counted(tally.vulnerable_images, 'image')}" if tally.vulnerable else None
     unfixed = tally.unfixed_said if tally.vulnerable and tally.unfixed else None
     current = measured(tally.up_to_date, "up to date") if tally.update_available and tally.up_to_date else ""

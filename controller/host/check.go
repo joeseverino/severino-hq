@@ -236,7 +236,12 @@ func (c *Checker) started(ctx context.Context) {
 		c.skip("the running web cannot be inspected here, so it is not compared with %s", c.HostConfig)
 		return
 	}
-	c.admits(web, config)
+	told, unread := web.settings.told(config, c.AppEnv)
+	if unread != nil {
+		c.skip("HQ's settings may be on the 1Password item %q too, which root alone reads here", config.EnvItem)
+	}
+	c.admits(told, unread != nil)
+	c.provider(ctx, told)
 	if web.configured(config) {
 		c.ok("the running web is at %s, on the settings %s names", web.address, c.HostConfig)
 	} else {
@@ -257,20 +262,13 @@ func (c *Checker) started(ctx context.Context) {
 
 // admits: the running HQ answers some network a device can be on, and which,
 // since a refused one is told only what its operator runs.
-func (c *Checker) admits(web startedWeb, config Config) {
+func (c *Checker) admits(told Settings, unread bool) {
 	const another = "'sudo hq-host install --network NETWORK' lets another in"
-	named := web.settings[networksEnv]
-	if named == "" && config.EnvItem != "" {
-		held, err := renderedEnv(c.AppEnv)
-		if err != nil {
-			c.skip("the networks HQ lets in may be on the 1Password item %q, which root alone reads here", config.EnvItem)
-			return
-		}
-		named = held[networksEnv]
-	}
-	switch {
+	switch named := told[networksEnv]; {
 	case named != "":
 		c.ok("HQ lets in devices on %s, and refuses every other; %s", named, another)
+	case unread:
+		// Said already.
 	case c.OnTailnet():
 		c.ok("HQ lets in devices on your tailnet, and refuses every other; %s", another)
 	default:

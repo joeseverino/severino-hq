@@ -1,7 +1,7 @@
 """Readings a controller takes of the machine it runs on and the servers it can see."""
 
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from datetime import timedelta
 from typing import Annotated, Any, Literal, get_args
 
@@ -10,7 +10,7 @@ from pydantic.json_schema import SkipJsonSchema
 
 from hq.platform.application.reasons import Checked
 from hq.platform.application.tone import Phrase, Tone
-lazy from hq.platform.application.labels import human_bytes, short_commit
+lazy from hq.platform.application.labels import capfirst, human_bytes, short_commit
 lazy from hq.platform.application.ui import counted
 
 from ..provider_spec import SharedValue
@@ -480,6 +480,34 @@ class HostBootRecord(ObservationRecord):
     read_at: Stamp = None
 
 
+def _wrong(well: str, *wrong: str) -> Phrase:
+    """``well`` in a good tone, or each thing ``wrong`` there is to act on."""
+
+    said = ", ".join(filter(None, wrong))
+    return Phrase(capfirst(said), Tone.ATTENTION) if said else Phrase(well, Tone.GOOD)
+
+
+def _failed(units: Sequence[str]) -> str:
+    if len(units) == 1:
+        return f"unit {SystemdName(units[0]).said} failed"
+    return f"{counted(len(units), 'unit')} failed" if units else ""
+
+
+def _health(record: HostHealthRecord) -> Phrase:
+    disabled = len(record.sources_disabled)
+    return _wrong(
+        "Healthy",
+        _failed(record.units_failed),
+        f"{counted(disabled, 'package source', 'package sources')} disabled" if disabled else "",
+        "" if record.clock_synchronized else "clock not synchronized",
+    )
+
+
+def _boot(record: HostBootRecord) -> Phrase:
+    said = "" if record.came_back else f"systemd says {record.system_state}"
+    return _wrong("Came back healthy", said, _failed(record.units_failed))
+
+
 def security_waiting_since(last: Iterable[Mapping[str, Any]], records: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Each health record with when its security upgrades were first stated
     waiting, from the same machine's record kept last."""
@@ -736,6 +764,7 @@ OBSERVATIONS = (
             f"{counted(record.upgrades_waiting, 'upgrade')} waiting" if record.upgrades_waiting else "Up to date"
         ),
         describe=lambda record: f"{record.security_upgrades:,} security" if record.security_upgrades else "",
+        verdict=_health,
         relation="Updates",
         read_by="run",
         # A playbook whose sidecar names it states it, and HQ runs that playbook each day (``automation_runs.READS``).
@@ -749,11 +778,21 @@ OBSERVATIONS = (
         "Restart check",
         HostBootRecord,
         title=lambda record: "Came back" if record.came_back else record.system_state,
+        verdict=_boot,
         relation="Restart check",
         read_by="run",
         every=timedelta(days=1),
+        on_open="after a restart",
     ),
 )
+
+# The unit types that start another unit on their own. A socket is active
+# while it listens ("listening") or while its service holds the connection
+# ("running"); inactive, nothing answers it.
+STARTERS = (".timer", ".path", ".socket")
+# The unit types that do their work only while active: each starter, and a
+# mount, whose files are not there while it is inactive.
+KEPT_ACTIVE = (*STARTERS, ".mount")
 
 # What severino-hq-events.service hears on HQ's host: a job systemd ended,
 # with its result after a dot, and a container that changed, with Docker's
@@ -779,13 +818,17 @@ OWN_RUN = "own_run"
 # as a boot and an install do.
 SIGN_IN_KEY = "sign_in_key"
 MANAGER_KEY = "manager_key"
+# The machine has started and no job of its start is left. A watcher that
+# began after systemd said so tells HQ it reconnected, which asks the same.
+MACHINE_STARTED = "machine.started"
 # The sign-in key as the web holds it (``core.sign_in_key``), which the web
 # reads again itself (``host_work``) when its probe ends.
 SIGN_IN_KEY_KIND = "sign_in.key"
 # Each end of a job HQ is told of, as said after what ended, in the tone
 # of what it reports. Each reads the units again, but one that ended done
-# only where HQ holds its unit failed, which the read clears; the next sweep
-# reads any other run's times.
+# only where HQ holds its unit failed, which the read clears, or the unit
+# works only while active (``KEPT_ACTIVE``), which the job started or stopped;
+# the next sweep reads any other run's times.
 _ENDED = {
     "done": Phrase("done"),
     "failed": Phrase("failed", Tone.SERIOUS),
@@ -805,10 +848,16 @@ def ended(what: str, result: str) -> Phrase:
 SHARED = (
     SharedValue(
         "HostEvent",
-        (UNIT_JOB, DEPENDENCY_RUN, OWN_RUN, SIGN_IN_KEY, MANAGER_KEY, DOCKER_CONTAINER),
+        (UNIT_JOB, DEPENDENCY_RUN, OWN_RUN, SIGN_IN_KEY, MANAGER_KEY, MACHINE_STARTED, DOCKER_CONTAINER),
         "An event HQ's own host tells it of from the controller.",
     ),
     SharedValue("HostJobResult", JOB_ENDS, "How a job HQ's host tells it of ended, as systemd says it."),
+    SharedValue(
+        "HostKeptActive",
+        KEPT_ACTIVE,
+        "The suffix of a unit that does its work only while active, so each job of it that ended is told.",
+        varnames=("KeptTimer", "KeptPath", "KeptSocket", "KeptMount"),
+    ),
     SharedValue(
         "StatusWord",
         Annotated[str, Field(pattern=STATUS_WORD)],

@@ -13,7 +13,7 @@ never draws its own (`notification_table.refresh`); a `refresh` given is drawn a
   {% aside %}{% include "partials/_notifications.html#refresh" with items=rows only %}
 {% endcomment %}
 {% if items %}
-{% notification_table items fold=fold|default:False grouped=grouped|default:False here=here|default:False triage=triage|default:False glance=glance|default:False prefix="problem" as queue %}{% data_table queue %}
+{% notification_table items fold=fold|default:False grouped=grouped|default:False here=here|default:False triage=triage|default:False glance=glance|default:False rest=rest|default:0 prefix="problem" as queue %}{% data_table queue %}
 {% else %}
 <p class="notifications-clear">{% include "partials/_empty_state.html" with message=empty|default:"No notifications." inline=True only %}</p>
 {% endif %}

@@ -24,7 +24,15 @@ from .app_releases import Brought, app_in, at_head, brought_by, first_step, same
 from .asks import IDLE, Standing
 from .card_items import Answer
 from .containers.image_findings import Aim, ranked
-from .containers.running import Container, ImageStanding, aim_of, published_digest, running_containers, standing_of
+from .containers.running import (
+    BUILT_HERE,
+    Container,
+    ImageStanding,
+    aim_of,
+    published_digest,
+    running_containers,
+    standing_of,
+)
 from .containers.words import UPDATE_AVAILABLE, named
 from .derivations import derivation
 from .derived_inputs import NOTIFICATION_READS
@@ -878,11 +886,12 @@ def update_said(item: Container) -> Phrase:
     exactly where ``has_update`` counts it: for a pulled image no repository
     moves, its standing's; for one Renovate moves, the tag it offers, since
     its row and page already say the tag it runs; for any other, its update
-    state's move (``Move.said``) or its words, and up to date where it has none."""
+    state's move (``Move.said``) or its words. One with none is up to date,
+    or built on its host, where no registry says what is newer."""
 
     state = update_state(item)
     if state is None:
-        return Phrase("Up to date", Tone.GOOD)
+        return Phrase(BUILT_HERE) if item.standing.built_here else Phrase("Up to date", Tone.GOOD)
     if not item.standing.built_here and state.kind in (UpdateKind.BY_HAND, UpdateKind.UNMATCHED):
         return item.standing.update_said
     if not item.standing.built_here and state.target:

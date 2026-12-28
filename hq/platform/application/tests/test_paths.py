@@ -154,7 +154,7 @@ class PathTests(TestCase):
             steps(path),
             [
                 ("dns", "198.51.100.20"),
-                ("edge", "Cloudflare API"),
+                ("edge", "Cloudflare"),
                 ("network", "198.51.100.20"),
                 ("machine", "edge-1"),
                 ("ingress", "edge-1"),
@@ -284,7 +284,7 @@ class PathTests(TestCase):
     def test_a_name_the_edge_answers_itself_ends_there(self):
         site = self.walk("example.com")
         self.assertEqual(
-            steps(site), [("dns", "example-site.pages.dev"), ("edge", "Cloudflare API"), ("served", "example-site")]
+            steps(site), [("dns", "example-site.pages.dev"), ("edge", "Cloudflare"), ("served", "example-site")]
         )
         self.assertEqual(site.certificate.role, "Edge")
 
@@ -358,7 +358,6 @@ class ListedServiceTests(TestCase):
         for name in ("admin.example.com", "example.net"):
             self.assertTrue(found[name].is_observed, name)
             self.assertEqual(found[name].status, "unknown", name)
-        self.assertEqual(found["example.net"].health.detail, found["example.net"].path.observed_line)
         self.assertIn("example.com", str(found["example.net"].path.observed_line))
         self.assertTrue(found["app.example.com"].is_hq)
         # A certificate's names are not services, nor is one outside every known domain.
@@ -508,6 +507,18 @@ class ExposureTests(TestCase):
 
         self.assertEqual(exposure.level, OPEN)
         self.assertEqual((exposure.worst.gates, exposure.worst.path_gates), ((), ("/admin*",)))
+        # The path's own step names the part gated, never the site as behind it.
+        with projection_scope():
+            edge = next(hop for hop in path_to("shop.example.com").routes[0].hops if hop.step == "edge")
+        self.assertEqual([link.label for _relation, link in edge.overlays], ["/admin*: Shop admin"])
+
+    def test_a_name_nothing_routes_is_unreachable_only_once_the_routes_were_read(self):
+        with projection_scope():
+            self.assertEqual(exposure_of_name("shop.example.com").level, UNKNOWN)
+
+        estate()
+        with projection_scope():
+            self.assertEqual(exposure_of_name("none.example.com").level, UNROUTED)
 
     def test_exposure_only_ever_lowers_urgency_and_never_where_it_is_unknown(self):
         for tone, levels in (

@@ -23,6 +23,7 @@ from .connections.lifecycle import UNREPORTED_NODE, Lifecycle
 from .entity_links import EntityLink, entity_link, firewall_rule_link
 from .facts import Joined, Subject, readings, snapshots_of, stands
 from .inventory import record_identity
+from .labels import capfirst
 from .machines import connections_inside, machine_catalog, machine_index, served_by
 from .paths import path_to
 from .projection import iso
@@ -138,8 +139,8 @@ def _machines(nodes, edges) -> _Estate:
             kind="machine",
             label=machine.name,
             subtitle=machine.role or "Machine",
-            status=Tone.GOOD if machine.reachable else Tone.NEUTRAL,
-            status_label="Reachable" if machine.reachable else "",
+            status=machine.state.tone,
+            status_label=capfirst(machine.state),
             url=machine.url,
             kind_key="machine",
             actions=open_link(machine.name, machine.url),
@@ -667,11 +668,11 @@ def _reading_edges(nodes, edges, estate: _Estate) -> None:
 def _named(joined: Joined, about: str) -> str:
     """A reading's title led by the name it is about, where that is not the
     thing whose page it is read on: a domain's page lists the lookups of many
-    names, and a title that is only a count says nothing there. "" for a
-    reading whose title is already a name."""
+    names, and a title that is only a count says nothing there; or by the paths
+    of a site it covers. "" for a reading whose title is already a name."""
 
     if not joined.spec.counts:
-        return ""
+        return joined.part_of(about)
     title = joined.title
     name = next((name for name in joined.on.hostnames if name != about), "")
     return f"{name}: {title}" if name and title else ""

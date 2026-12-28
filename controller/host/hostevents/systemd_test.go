@@ -41,7 +41,7 @@ func bus(t *testing.T, failed ...string) (source Source, opened chan chan *dbus.
 	}, opened
 }
 
-// Each job's end that is news is told at once, by its unit's name and
+// Each job's end that is news, a mount's always, is told at once, by its unit's name and
 // the job's result, the dependency run's, HQ's own passes' and runs' and each
 // key's probe's as their own events; a job that ended any other way, a
 // unit's or one of HQ's own passes' or runs' that ended done, or a unit no reading of the
@@ -60,6 +60,7 @@ func TestAJobsEndIsToldAsTheUnitsJob(t *testing.T) {
 	for id, ended := range []job{
 		{"", "done", host.ControllerUnit}, {"", "done", host.GlanceUnit}, {"", "done", host.AutomationUnit},
 		{"", "done", "example-pull@0123abc.service"},
+		{runtime.HostEventUnitJob, "done", "run-example.mount"}, {"", "done", "user-1000.slice"},
 		{runtime.HostEventUnitJob, "failed", "example-pull@4567def.service"},
 		{"", "skipped", "example-check.service"},
 		{runtime.HostEventDependencyRun, "done", host.RenovateUnit},
@@ -163,6 +164,12 @@ func TestAUnitsJobIsToldOnlyWhereItSaysSomethingNew(t *testing.T) {
 	ends(host.RenovateUnit, "done")
 	ends(host.RenovateUnit, "done")
 	hears("HQ's own runs", "own_run.failed", "own_run.failed", "dependency_run.done", "dependency_run.done")
+
+	signals <- &dbus.Signal{
+		Path: "/org/freedesktop/systemd1", Name: "org.freedesktop.systemd1.Manager.StartupFinished",
+		Body: []any{uint64(0), uint64(0), uint64(1), uint64(0), uint64(2), uint64(3)},
+	}
+	hears("the machine has started", "machine.started")
 
 	close(signals)
 	if err := <-ended; !errors.Is(err, errBusClosed) || len(stream.amiss) != 0 {

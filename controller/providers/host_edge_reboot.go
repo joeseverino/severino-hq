@@ -19,8 +19,8 @@ const hostRebootMaxBytes = 64 << 10
 
 // hostRebootUnanswered is why a server's restart state is missing when its
 // receiver did not answer: one older than the version that reads it refuses.
-const hostRebootUnanswered = "the server did not say whether it waits on a restart, which a receiver older than version " +
-	edge.Version + " cannot; if it is older, " + edge.Redeploy
+var hostRebootUnanswered = "the server did not say whether it waits on a restart, which a receiver older than version " +
+	edge.Version + " cannot; if it is older, " + edge.Redeploy(edge.Needed)
 
 // hostEdgeReboot is one record for each server but this one, named by its
 // connection. One that does not answer is a refused part of its own, so one

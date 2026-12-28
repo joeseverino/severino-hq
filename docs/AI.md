@@ -36,6 +36,25 @@ business rule" ([API](API.md)).
 
 <sup>Source: [`docs/images/ai/agent-call.fig`](images/ai/agent-call.fig), pre-rendered with [`brand`](https://github.com/joeseverino/branding-engine) by `mise run fix:figures`.</sup>
 
+### Let an agent in
+
+The steps are the same with Tailscale and without it:
+
+1. **Sign in through Pocket ID.** Agents sign in there too, so set up
+   [Single Sign-On](Single-Sign-On.md) first.
+2. **Enable agent access.** Set `SEVERINO_API_RESOURCE` to HQ's address with
+   `/api` after it, such as `https://hq.example.com/api`, where HQ's
+   [other settings](Deployment.md#configuration) are.
+3. **Let HQ manage agents in Pocket ID.** This takes
+   [two steps there](API.md#setting-up-a-client), once.
+4. **Add the agent.** In HQ, open **Agents** and press **Add an agent**. It lists
+   each step, with the command to copy. The agent's device has to be on a network
+   HQ lets in: your tailnet, or [one you named](Install-Without-Tailscale.md#6-let-others-in).
+   Where its very first call is refused with a 401, have it call again: HQ was
+   reading the key Pocket ID had just made to sign its token.
+5. **Choose what it may do.** On **Agents**, set each action to
+   [Allow, Ask or Block](#holds-approvals-and-the-pause-switch).
+
 ### Reads and one write
 
 HQ's MCP server offers one tool for each handler in `HANDLERS`
@@ -77,13 +96,13 @@ refusal under its name, beside the change it asked for next:
 
 The **Agents** page (`/agents/`) adds an agent, and lists each one, with its
 person, their role, what of its grant is in force and what is beyond that
-role. Beside each action, a column per agent sets it on, ask me first, or
-off, over the default. A rule only narrows the identity provider's grant. An
+role. Beside each action, a column per agent sets it to Allow, Ask or
+Block, over the default. A rule only narrows the identity provider's grant. An
 approval takes a person, never the agent that asked. The operator's switch
 pauses every agent and fails closed
 ([Security](Security.md#what-hq-enforces)).
 
-![The Agents page: agents allowed, a button to pause all agents, three agents each with its person or its own sign-in, its permissions and its last call, their latest entries, each agent's approved device, and the ops agent's three rules: managing a record on, editing a record asks first, and allowing a blocked Tailscale connection off](images/ai/agents.png)
+![The Agents page: agents allowed, a button to pause all agents, three agents each with its person or its own sign-in, its permissions and its last call, their latest entries, each agent's approved device, and the ops agent's three rules: Allow for managing a record, Ask for editing one, and Block for allowing a Tailscale connection](images/ai/agents.png)
 
 A held call waits in the audit log's approvals queue (`/audit/?awaiting=1`)
 and on the "Notifications" list, where a person approves or rejects it. In the

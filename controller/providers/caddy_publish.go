@@ -14,7 +14,6 @@ import (
 	"github.com/joeseverino/severino-hq/controller/edge"
 	"github.com/joeseverino/severino-hq/controller/internal/clock"
 	"github.com/joeseverino/severino-hq/controller/internal/secret"
-	"github.com/joeseverino/severino-hq/controller/providers/githubapi"
 	"github.com/joeseverino/severino-hq/controller/runtime"
 )
 
@@ -37,26 +36,8 @@ import (
 // sitesBranch begins every branch a site's change is merged from.
 const sitesBranch = "hq/sites/"
 
-// putBackVerb names the branch that undoes a change.
-const putBackVerb = "back"
-
 // sitesFile is a server's file of sites.
-func sitesFile(server string) string { return edge.FrontDoor + "/" + server + "/" + edge.SitesName }
-
-// githubContentsRead is what the token handed to a server holds.
-var githubContentsRead = githubapi.AppPermissions{Contents: githubapi.AppPermissionsContentsRead}
-
-// frontStoodQuery asks for two files by what git names them, null for one no
-// commit ever held.
-const frontStoodQuery = `query($owner: String!, $name: String!, $caddyfile: GitObjectID!, $sites: GitObjectID!) {
-  repository(owner: $owner, name: $name) {
-    caddyfile: object(oid: $caddyfile) { ... on Blob { text isTruncated } }
-    sites: object(oid: $sites) { ... on Blob { text isTruncated } }
-  }
-}`
-
-// frontTree is every file of each server's Caddy folder, as part of a commit.
-const frontTree = `file(path: "` + edge.FrontDoor + `") ` + serverFiles
+func sitesFile(server string) string { return edge.ReverseProxy + "/" + server + "/" + edge.SitesName }
 
 // blobs is what git names each of the two files.
 func (f serverFolder) blobs() runtime.CaddyFiles {
@@ -102,10 +83,42 @@ func (f serverFolders) servers() []runtime.CaddyFolder {
 		folder := runtime.CaddyFolder{Server: server.Name, Files: files.blobs(), Snippets: edge.Snippets(text), Sites: mapped(sites, func(site edge.Site) runtime.CaddySite {
 			return runtime.CaddySite{Name: site.Name, Snippet: site.Snippet, Upstream: site.Upstream, Note: site.Note}
 		})}
+		folder.Certificates = certificateFiles(text, folder.Snippets)
 		if err = cmp.Or(err, unread); err != nil {
 			folder.Fault = faultOf(err)
 		}
 		found = append(found, folder)
+	}
+	return found
+}
+
+// certificateFiles is the certificate file each of a Caddyfile's snippets
+// names in its tls line, or in that of a snippet it imports, as written there.
+// One that names none, as with tls internal, is left out.
+func certificateFiles(caddyfile string, snippets []string) map[string]string {
+	lines, within := map[string][][]string{}, ""
+	for line := range strings.Lines(caddyfile) {
+		if name, begins := strings.CutPrefix(line, "("); begins {
+			within, _, _ = strings.Cut(name, ")")
+		} else if strings.HasPrefix(line, "}") {
+			within = ""
+		} else if words := strings.Fields(line); within != "" && len(words) > 1 {
+			lines[within] = append(lines[within], words)
+		}
+	}
+	found := map[string]string{}
+	for _, name := range snippets {
+		read := []string{name}
+		for at := 0; at < len(read); at++ {
+			for _, words := range lines[read[at]] {
+				switch {
+				case words[0] == "import" && !slices.Contains(read, words[1]):
+					read = append(read, words[1])
+				case words[0] == "tls" && len(words) > 2 && words[2] != "{" && words[2][0] != '#':
+					found[name] = words[1]
+				}
+			}
+		}
 	}
 	return found
 }
@@ -134,36 +147,70 @@ func askedSite(said *runtime.CaddySite) *edge.Site {
 	return &edge.Site{Name: said.Name, Snippet: said.Snippet, Upstream: said.Upstream, Note: said.Note}
 }
 
-// withSite is text with now's lines in place of was's, last where it held
-// none and gone where now is nil, and every other line as it was. A comment
-// left directly above another site would become that site's note, so an empty
-// line keeps it apart.
+// withSite is text with now's lines in place of was's, and every other line as
+// it was. A new name goes before the first that sorts after it, an empty line
+// apart, and one that goes takes its empty line along. A comment left directly
+// above another site would become that site's note, so an empty line keeps it
+// apart.
 func withSite(text string, was, now *edge.Site) string {
-	var before, after []string
+	var lines []string
 	if text != "" {
-		before = strings.Split(strings.TrimSuffix(text, "\n"), "\n")
+		lines = strings.Split(strings.TrimSuffix(text, "\n"), "\n")
 	}
+	empty := func(at int) bool { return at < 0 || at >= len(lines) || lines[at] == "" }
+	at := -1
 	if was != nil {
-		before, after = before[:was.Line-len(was.Lines())], before[was.Line:]
+		at = was.Line - len(was.Lines())
+		lines = slices.Delete(lines, at, was.Line)
+		if now == nil || now.Name != was.Name {
+			if len(lines) > 0 && empty(at-1) && empty(at) {
+				lines = slices.Delete(lines, max(at-1, 0), max(at, 1))
+				at = max(at-1, 0)
+			}
+			lines = apart(lines, at)
+			at = -1
+		}
 	}
 	if now != nil {
-		after = slices.Concat(now.Lines(), after)
+		put := now.Lines()
+		if at < 0 {
+			at = len(lines)
+			// What is left reads as it did whole.
+			others, _ := edge.ReadSites([]byte(strings.Join(lines, "\n")))
+			if next := slices.IndexFunc(others, func(site edge.Site) bool { return site.Name > now.Name }); next >= 0 {
+				at = others[next].Line - len(others[next].Lines())
+			}
+			if !empty(at) {
+				put = append(put, "")
+			}
+			if !empty(at - 1) {
+				put = slices.Insert(put, 0, "")
+			}
+		}
+		lines = apart(slices.Insert(lines, at, put...), at)
 	}
-	if len(before) > 0 && len(after) > 0 && strings.HasPrefix(before[len(before)-1], "#") && strings.HasPrefix(after[0], "import ") {
-		after = slices.Insert(after, 0, "")
-	}
-	if len(before)+len(after) == 0 {
+	if len(lines) == 0 {
 		return ""
 	}
-	return strings.Join(slices.Concat(before, after), "\n") + "\n"
+	return strings.Join(lines, "\n") + "\n"
+}
+
+// apart is lines with an empty one before at, where a comment ends there and a
+// site begins.
+func apart(lines []string, at int) []string {
+	if at > 0 && at < len(lines) && strings.HasPrefix(lines[at-1], "#") && strings.HasPrefix(lines[at], "import ") {
+		return slices.Insert(lines, at, "")
+	}
+	return lines
 }
 
 // publishing is one publish as it goes.
 type publishing struct {
-	g *githubRepository
+	r   *Registry
+	git gitHost
 	// server names the machine's folder, and through is the connection to it.
-	server, through, name string
-	status                runtime.CaddyRouteStatus
+	server, through string
+	status          runtime.CaddyRouteStatus
 }
 
 // caddyPublish puts or removes one site's line and has its server serve the
@@ -177,8 +224,8 @@ func (r *Registry) caddyPublish(ctx context.Context, spec runtime.CaddyRouteSpec
 	if asked == nil {
 		return Result{}, &ProviderError{Message: "nothing was asked to be published"}
 	}
-	p := &publishing{server: asked.Server, through: spec.ConnectionRef}
-	changed, message, err := p.run(ctx, r, *asked)
+	p := &publishing{r: r, server: asked.Server, through: spec.ConnectionRef}
+	changed, message, err := p.run(ctx, *asked)
 	if err != nil {
 		// Whatever stopped it, the steps it reached are told.
 		failed := ProviderError{Err: err}
@@ -191,38 +238,29 @@ func (r *Registry) caddyPublish(ctx context.Context, spec runtime.CaddyRouteSpec
 	return Result{Changed: changed, Status: p.status, Message: message}, nil
 }
 
-func (p *publishing) run(ctx context.Context, r *Registry, asked runtime.PublishInput) (bool, string, error) {
-	if !(&githubRepository{r: r, name: asked.Repository}).optedIn() {
-		return false, "", refusedChange("HQ's update plan does not name %s.", asked.Repository)
-	}
-	g, err := r.githubInstalledOn(ctx, asked.Repository)
-	if err != nil {
-		return false, "", err
-	}
-	p.g = g
+func (p *publishing) run(ctx context.Context, asked runtime.PublishInput) (changed bool, message string, err error) {
 	was, now := askedSite(asked.Was), askedSite(asked.Now)
-	site := cmp.Or(now, was)
-	if site == nil {
-		answer, err := p.serve(ctx, asked, "")
-		return answer.Changed, p.stands(answer), err
-	}
-	p.name = site.Name
 	for _, each := range []*edge.Site{was, now} {
 		if each != nil && !each.Holds() {
 			return false, "", refusedChange("%q is not a valid site for %s.", strings.Join(each.Lines(), "\n"), sitesFile(p.server))
 		}
 	}
-	verb, title := "put", "Serve "+p.name+" on "+p.server
-	switch {
-	case now == nil:
-		verb, title = "remove", "Stop serving "+p.name+" on "+p.server
-	case was != nil && was.Name != now.Name:
-		title = "Serve " + now.Name + " on " + p.server + " in place of " + was.Name
-	}
-	if err := g.writesAs(ctx, githubMergeWrite); err != nil {
+	if p.git, err = p.r.gitHostOf(ctx, asked.Repository); err != nil {
 		return false, "", err
 	}
-	merged, at, err := p.landing(verb, title, asked.Body, was, now).land(ctx)
+	var title string
+	switch {
+	case cmp.Or(now, was) == nil:
+		answer, err := p.serve(ctx, asked, "")
+		return answer.Changed, p.stands(answer), err
+	case now == nil:
+		title = "Stop serving " + was.Name + " on " + p.server
+	case was != nil && was.Name != now.Name:
+		title = "Serve " + now.Name + " on " + p.server + " in place of " + was.Name
+	default:
+		title = "Serve " + now.Name + " on " + p.server
+	}
+	merged, at, err := p.landing(sitesBranch, title, asked.Body, was, now).land(ctx)
 	if err != nil {
 		return false, "", err
 	}
@@ -246,16 +284,11 @@ func (p *publishing) stands(answer edge.SitesAnswer) string {
 	return p.server + " serves " + short(answer.Commit, 7) + "."
 }
 
-// landing is the change of the site from was to now, on a branch named for it.
-func (p *publishing) landing(verb, title, body string, was, now *edge.Site) landing {
-	branch := sitesBranch + p.server + "/" + verb + "/" + p.name
-	return landing{p.g, frontTree, sitesFile(p.server), branch, title, body, func(files serverFolders) (*string, error) {
+// landing is the change of the site from was to now.
+func (p *publishing) landing(under, title, body string, was, now *edge.Site) landing {
+	return landing{p.r, p.git, edge.ReverseProxy, sitesFile(p.server), under, title, body, func(files serverFolders) (*string, error) {
 		return p.edited(files, was, now)
 	}}
-}
-
-func (p *publishing) front(ctx context.Context) (gitHead, error) {
-	return p.g.headOf(ctx, frontTree, sitesFile(p.server), sitesBranch)
 }
 
 // edited is the server's file with the site as now in place of was, or nil
@@ -300,16 +333,16 @@ func (p *publishing) edited(files serverFolders, was, now *edge.Site) (*string, 
 }
 
 // serve has the server bring itself to the default branch and is its answer.
-// at is the commit it must have read, "" for whichever it finds: GitHub may
+// at is the commit it must have read, "" for whichever it finds: the host may
 // answer it with one older, or the branch may have moved on since.
 func (p *publishing) serve(ctx context.Context, asked runtime.PublishInput, at string) (edge.SitesAnswer, error) {
 	var files serverFolder
 	var answer edge.SitesAnswer
-	token, err := p.g.tokenFor(ctx, githubContentsRead)
+	token, err := p.git.reading(ctx)
 	if err != nil {
 		return answer, err
 	}
-	wants := edge.SitesRequest{Token: secret.New(token), Approved: asked.Approved}
+	wants := edge.SitesRequest{Token: token, Approved: asked.Approved}
 	if asked.Now != nil {
 		wants.Must = asked.Now.Name
 	}
@@ -318,13 +351,13 @@ func (p *publishing) serve(ctx context.Context, asked runtime.PublishInput, at s
 		return answer, err
 	}
 	for tries := 1; ; tries++ {
-		now, err := p.front(ctx)
+		now, err := p.git.head(ctx, edge.ReverseProxy, sitesFile(p.server))
 		if err != nil {
 			return answer, err
 		}
-		files = now.DefaultBranchRef.Target.File.folder(p.server)
+		files = now.Files.folder(p.server)
 		p.status.Judged = new(files.blobs())
-		said, err := p.g.r.Commands.SSH(ctx, p.through, edge.OperationSitesApply, request)
+		said, err := p.r.Commands.SSH(ctx, p.through, edge.OperationSitesApply, request)
 		if err != nil {
 			return answer, err
 		}
@@ -338,7 +371,7 @@ func (p *publishing) serve(ctx context.Context, asked runtime.PublishInput, at s
 		if answer.Outcome == edge.SitesFailed {
 			return answer, refusedChange("%s did not load it: %s", p.server, answer.Fault.Said)
 		}
-		head := now.DefaultBranchRef.Target.Oid
+		head := now.Commit
 		if answer.Commit == head && (at == "" || at == head || tries > 1) {
 			break
 		}
@@ -382,12 +415,10 @@ func (p *publishing) changes(ctx context.Context, files serverFolder, stood edge
 	if err = cmp.Or(err, unread); err != nil || stood.Caddyfile == "" || stood.Sites == "" {
 		return found, err
 	}
-	was, err := queried[struct {
-		Caddyfile githubBlob `json:"caddyfile"`
-		Sites     githubBlob `json:"sites"`
-	}](ctx, p.g, githubContentsRead, frontStoodQuery, map[string]any{"caddyfile": stood.Caddyfile, "sites": stood.Sites}, "files the server holds")
-	if err == nil && was.Caddyfile.Text != nil && was.Sites.Text != nil {
-		found.Was = &runtime.CaddyFiles{Caddyfile: *was.Caddyfile.Text, Sites: *was.Sites.Text}
+	was, err := p.git.texts(ctx, stood.Caddyfile, stood.Sites)
+	caddyfile, held := was[stood.Caddyfile]
+	if sites, both := was[stood.Sites]; held && both {
+		found.Was = &runtime.CaddyFiles{Caddyfile: caddyfile, Sites: sites}
 	}
 	return found, err
 }
@@ -399,12 +430,12 @@ func (p *publishing) changes(ctx context.Context, files serverFolder, stood edge
 func (p *publishing) putBack(ctx context.Context, commit, title, body string, now, was *edge.Site, refusal error) error {
 	runtime.Reached(ctx, p.status)
 	var merged *runtime.GitMerge
-	held, err := p.front(ctx)
+	held, err := p.git.head(ctx, edge.ReverseProxy, sitesFile(p.server))
 	if err == nil {
-		if last := held.DefaultBranchRef.Target.History.Nodes; len(last) == 0 || last[0].Oid != commit {
+		if held.Changed != commit {
 			err = &ProviderError{Message: sitesFile(p.server) + " changed again since"}
 		} else {
-			merged, _, err = p.landing(putBackVerb, "Put back: "+title, body, now, was).land(ctx)
+			merged, _, err = p.landing(sitesBranch+"back/", "Put back: "+title, body, now, was).land(ctx)
 		}
 	}
 	if err != nil {

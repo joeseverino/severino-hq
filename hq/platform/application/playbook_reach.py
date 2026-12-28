@@ -8,7 +8,7 @@ action meets: a page offers a run, or names a machine one runs on, only where
 ``reached`` would let it through.
 """
 
-from collections.abc import Collection
+from collections.abc import Collection, Iterable
 from typing import TYPE_CHECKING
 
 from hq.domains.control_plane.names import normalized_hostname
@@ -63,6 +63,13 @@ def _known() -> dict[str, str]:
         for name in names:
             known.setdefault(name, canonical)
     return known
+
+
+def known_machines(names: Iterable[str]) -> tuple[str, ...]:
+    """Each of ``names`` that is a machine HQ knows, by its name in HQ, A to Z."""
+
+    known = _known()
+    return tuple(sorted({known[name] for name in map(normalized_hostname, names) if name in known}))
 
 
 def _unreached(terms: ProcedureTerms, hosts: tuple[str, ...]) -> list[str]:

@@ -22,11 +22,11 @@ from datetime import UTC, datetime
 from typing import Any, TypedDict
 
 from hq.domains.control_plane.observations.firewall import FirewallList
+from hq.domains.control_plane.observations.git_repository import CaddyFolder
 from hq.domains.control_plane.observations.github import (
     CODE_SCANNING_ALERT_EVENT,
     PROVIDER,
     REPOSITORY_KIND,
-    CaddyFolder,
     ComposeImage,
     MainCommit,
     ReleasePull,
@@ -109,9 +109,11 @@ def _apps(record: RepositoryRecord) -> dict[str, Any] | None:
     head = record.head.get("sha", "")
     if not head or not record.compose or record.caddy_folders is None or record.firewalls is None:
         return None
-    # One read before a service's health address or a firewall's names were kept is read again.
-    if any("health" not in each for each in record.compose_images) or any(
-        "names" not in each for each in record.firewalls
+    # One read before a service's health address, a firewall's names or a snippet's certificate were kept is read again.
+    if (
+        any("health" not in each for each in record.compose_images)
+        or any("names" not in each for each in record.firewalls)
+        or any("certificates" not in each for each in record.caddy_folders)
     ):
         return None
     return {

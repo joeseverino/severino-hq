@@ -9,11 +9,12 @@ from django.views.generic import (
     UpdateView,
 )
 
-from hq.domains.docs_index.services import SYNC
+from hq.domains.docs_index.services import SYNC, last_synced
 from hq.platform.application import related
 from hq.platform.application.action_links import Press
 from hq.platform.application.display_words import Code
 from hq.platform.application.entity_links import entity_link
+from hq.platform.application.freshness import DOCS_EXPORT, freshness
 from hq.platform.application.labels import Listed, dotted_html
 from hq.platform.application.list_pages import ListPageMixin
 from hq.platform.application.moments import stamp_day
@@ -64,6 +65,13 @@ class DocsListView(ListPageMixin, TemplateView):
             PageAction.of(Press(SYNC)),
             PageAction.of(Press("documentation.create"), primary=True),
         )
+
+    @override
+    def status(self):
+        """When the vault's list was last read, out of date past its age."""
+
+        at = last_synced()
+        return (Cell.reading(reading=freshness(DOCS_EXPORT, at), at=at),) if at else ()
 
     @override
     def row(self, item):

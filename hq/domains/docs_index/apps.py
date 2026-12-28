@@ -12,6 +12,6 @@ class DocsIndexConfig(AppConfig):
     def ready(self):
         from hq.platform.core.audit import register_audit
 
-        from .models import DocumentationRecord
+        from .models import AUDIT_TYPE, DocumentationRecord
 
-        register_audit(DocumentationRecord, "DocumentationRecord")
+        register_audit(DocumentationRecord, AUDIT_TYPE)

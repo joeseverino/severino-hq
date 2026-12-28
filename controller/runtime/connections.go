@@ -39,8 +39,6 @@ type Environment struct {
 	// Connections arrive in that document and never in the container's
 	// environment, where `docker inspect` would show them.
 	ConnectionsFile string `env:"HQ_CONTROLLER_CONNECTIONS"`
-	// CAFile is the roots this host added to its own trust store.
-	CAFile string `env:"HQ_CONTROLLER_CA_FILE"`
 	// SSHDir holds the identities, signing keys and known hosts connections name.
 	SSHDir string `env:"HQ_CONTROLLER_SSH_DIR"`
 	// ACMEDir is the certificate lineage directory, and the one directory of

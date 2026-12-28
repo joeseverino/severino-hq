@@ -130,6 +130,9 @@ const estateMachine = "hq-node"
 // stagedPath is the directory a command is handed files in, new for each.
 var stagedPath = regexp.MustCompile(`/[^\s=]*hq-tls-[^/\s]+`)
 
+// draftedBranch is a branch Forgejo is asked for, named anew each time.
+var draftedBranch = regexp.MustCompile(`(hq/sites/asked)-[a-z2-7]{8}\b`)
+
 // composedCommit is the commit of its one extension that the estate runs.
 const composedCommit = "1111111111111111111111111111111111111111"
 
@@ -210,9 +213,8 @@ func newEstate(t *testing.T, over ...replies) *estate {
 		}
 	}
 	maps.DeleteFunc(held, func(_, document string) bool { return document == "null" })
-	ca := directory(t, map[string]string{"ca.pem": string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: r2Server().Certificate().Raw}))})
 	out := t.TempDir()
-	e.env = runtime.Environment{SSHDir: directory(t, appKeys()), Held: directory(t, held), CAFile: filepath.Join(ca, "ca.pem"), Out: out,
+	e.env = runtime.Environment{SSHDir: directory(t, appKeys()), Held: directory(t, held), Out: out,
 		ACMEDir: filepath.Join(out, "acme"), ClientKey: "file", ID: estateMachine, SourceRepository: "example/app", Image: "ghcr.io/example/app:v1"}
 	e.held = e.connections()
 	e.declared = runtime.ControllerRegistry{
@@ -276,6 +278,8 @@ func (e *estate) connections() runtime.Connections {
 		serviceAccountConnection("vault", "synthetic"),
 		sshConnection("edge", connections.SSHTransport{Host: "192.0.2.9", User: "hq", Port: "7722", HostKey: "ssh-ed25519 AAAA", Role: caddyRole}),
 		sshConnection("hq", connections.SSHTransport{Host: "192.0.2.8", User: "hq", Port: "7722", HostKey: "ssh-ed25519 AAAA"}),
+		connections.Connection{Ref: "git", Provider: string(runtime.ConnectionProviderForgejo), Manages: true, GitRepository: &connections.GitRepository{
+			URL: "https://git.example.com", Repository: "operator/servers", ReadToken: secret.New(neverSaid + "-read"), WriteToken: secret.New(neverSaid + "-write")}},
 		connections.Connection{Ref: "r2", Provider: string(runtime.ConnectionProviderR2),
 			S3Bucket: &connections.S3Bucket{URL: r2Server().URL, Bucket: r2Name, AccessKeyID: e.r2KeyID(), SecretAccessKey: secret.New(r2SecretKey)}},
 	)
@@ -283,7 +287,9 @@ func (e *estate) connections() runtime.Connections {
 
 // controller is the estate's controller as a run starts it, with nothing read.
 func (e *estate) controller() *Controller {
-	r := New(e.env, e.held, &runtime.HTTPClient{Transport: e, Timeout: time.Minute}, must(runtime.Roots(e.env.CAFile)))
+	roots := x509.NewCertPool()
+	roots.AddCert(r2Server().Certificate())
+	r := New(e.env, e.held, &runtime.HTTPClient{Transport: e, Timeout: time.Minute}, roots)
 	r.Now = func() time.Time { return estateNow }
 	r.Resolve = func(context.Context, string) (string, error) { return "192.0.2.100", nil }
 	r.Commands = &Commands{Env: e.env, Supplied: e.held,
@@ -473,7 +479,8 @@ func (e *estate) RoundTrip(req *http.Request) (*http.Response, error) {
 		req = req.Clone(req.Context())
 		req.URL.Path, sent = graphQLCommit, commit
 	}
-	ask := asked{request: requestName(req, sent), sent: string(sent), credential: req.Header.Get("Authorization"), holds: req.Header.Get("If-Match")}
+	drafted := func(said string) string { return draftedBranch.ReplaceAllString(said, "$1-new") }
+	ask := asked{request: drafted(requestName(req, sent)), sent: drafted(string(sent)), credential: req.Header.Get("Authorization"), holds: req.Header.Get("If-Match")}
 	// A query says it only reads, so a failed one is asked again; a write
 	// never does, since it would be sent twice.
 	if _, marked := req.Header[runtime.OnlyReads]; marked != queries.MatchString(ask.request) {

@@ -107,14 +107,16 @@ class AddingAnAgentTests(SimpleTestCase):
     @tag("source")
     def test_the_docs_point_at_the_steps_and_their_link_lands_on_a_heading(self):
         from hq.platform.application.agent_activity import CLIENT_SETUP
+        from hq.platform.core.agent_guide import ENABLING
 
-        guide = (ROOT / "docs" / "API.md").read_text()
-        headings = {
-            re.sub(r"[^a-z0-9 -]", "", heading.lower()).replace(" ", "-")
-            for heading in re.findall(r"^#+ (.+)$", guide, re.MULTILINE)
-        }
-        self.assertIn(CLIENT_SETUP[1], headings)
-        self.assertIn(reverse("agent_add"), guide)
+        for page, anchor in (CLIENT_SETUP, ENABLING):
+            guide = (ROOT / "docs" / page).read_text()
+            headings = {
+                re.sub(r"[^a-z0-9 -]", "", heading.lower()).replace(" ", "-")
+                for heading in re.findall(r"^#+ (.+)$", guide, re.MULTILINE)
+            }
+            self.assertIn(anchor, headings)
+        self.assertIn(reverse("agent_add"), (ROOT / "docs" / CLIENT_SETUP[0]).read_text())
 
 
 class PolicyRefusalTests(TestCase):

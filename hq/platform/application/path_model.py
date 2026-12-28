@@ -200,6 +200,8 @@ class Hop:
     source: HopSource | None = None
     certificate: Certificate | None = None
     unread: str = ""
+    # What a DNS record answers with, whatever its name says it leads to.
+    answer: str = ""
     # ``(relation, link)`` for what sits over this hop: an Access application.
     overlays: tuple[tuple[str, EntityLink], ...] = ()
     # On a path walked for a request (``hq_path(request)``): what the request
@@ -427,7 +429,7 @@ class Route:
         """The address or name the last DNS record on the route answers with,
         "" where no record HQ reads names one."""
 
-        return next((hop.name for hop in reversed(self.hops) if hop.step == "dns" and hop.record), "")
+        return next((hop.answer for hop in reversed(self.hops) if hop.step == "dns" and hop.record), "")
 
     @property
     def answers(self) -> Forward:

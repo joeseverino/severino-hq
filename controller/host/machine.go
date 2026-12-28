@@ -32,6 +32,8 @@ type Machine struct {
 	// KeptDir holds the connections of a host that keeps them itself
 	// (project.KeptDir on a host).
 	KeptDir string
+	// Roots is what this host trusts a server's certificate by (HostRoots).
+	Roots string
 	// Runtime is /run, where the deploy stages what it must not leave behind.
 	Runtime string
 	// Backups holds the backup archives (BackupDir on a host); the newest is
