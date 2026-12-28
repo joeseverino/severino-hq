@@ -64,6 +64,7 @@ lazy from .automation_verdict import (
     REJECTABLE,
     adopted_record,
     asked_on,
+    changes_its_machines,
     preview_of,
     runnable,
     startable,
@@ -559,13 +560,11 @@ def read_moved(run: OperationRequest) -> None:
     playbook changes something and it was no preview. A read starts no such
     run, so an ask made here never leads to another."""
 
-    if run.action != OperationRequest.Action.RUN or CHECK in (run.input or {}):
-        return
-    if run.resource is None or not Effect(run.resource.spec["effect"]).changes:
-        return
-    refs, kinds = read_through(OperationHost.objects.filter(operation=run).values_list("host", flat=True))
-    if refs or kinds:
-        ask(reads=kinds, connections=refs)
+    changed = OperationRequest.objects.filter(changes_its_machines(), action=OperationRequest.Action.RUN, pk=run.pk)
+    if hosts := list(OperationHost.objects.filter(operation__in=changed).values_list("host", flat=True)):
+        refs, kinds = read_through(hosts)
+        if refs or kinds:
+            ask(reads=kinds, connections=refs)
 
 
 def run_authority(effect: str) -> Capability:

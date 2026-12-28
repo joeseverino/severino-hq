@@ -2434,8 +2434,10 @@ now (`security.held_now`).
 A run of a playbook whose `effect` changes something asks, as it ends, for all
 HQ reads through the machines it ran on (`automation_runs.read_moved`): each
 connection that opens one of them or whose endpoint is on one, probed with it,
-and on HQ's own host what its controller reads there
-(`connections.reach.read_through`). One that failed or was cancelled once begun
+and on HQ's own host what its controller reads there and the host's containers
+(`connections.reach.read_through`). So a container's event asks nothing while
+such a run is claimed there: it is stored, and reads as read once the run's own
+ask is answered. One that failed or was cancelled once begun
 asks too, since it may have moved something; a preview and a playbook that
 reads ask nothing. A read never starts a run that changes a machine, so no ask
 leads to another.

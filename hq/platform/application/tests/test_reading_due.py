@@ -6,21 +6,30 @@ from datetime import UTC, datetime, timedelta
 from itertools import pairwise
 from unittest import mock
 
+from django.db import transaction
 from django.test import TestCase
 from django.utils import timezone
 
+from hq.domains.control_plane.models import ManagedResource, OperationHost, OperationRequest
 from hq.domains.control_plane.observations.calendar import FEED_KIND
 from hq.domains.control_plane.observations.github import DEPENDENCY_RUN_KIND, PROFILE_KIND, REPOSITORY_KIND
-from hq.domains.control_plane.observations.host import CONTAINER_CHANGED
+from hq.domains.control_plane.observations.host import CONTAINER_CHANGED, UNIT_KIND
 from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.core import seeds
-from hq.platform.core.example_estate.names import GITHUB
-from hq.platform.core.example_estate.testing import throwaway_media
+from hq.platform.core.example_estate.automation import PACKAGE_UPGRADE
+from hq.platform.core.example_estate.names import EDGE, GITHUB, MACHINE
+from hq.platform.core.example_estate.testing import as_production
+from hq.platform.core.testing import claimed
 
 from .. import cadence, github_repositories, read_requests, reading_due, sweep, sweep_verdict
+from ..asks import DONE
+from ..automation_runs import resource_key
+from ..claims import release_lapsed
 from ..derivation_testing import frozen
 from ..host_work import declare_readings, read_here
+from ..inbound_flow import LANDED, Arrived
+from ..inbound_reads import events, item_of
 from ..reading_due import LEASE, RETRY_LATEST, RETRY_SOONEST, Clock, own
 from ..report_testing import bridged, connection_record
 from ..sweep_verdict import SweepStep
@@ -123,6 +132,9 @@ CRASHES, UNANSWERED, PRESSED = {"day": 5, "hours": 9}, 150 * MINUTE, 40 * MINUTE
 CRASHED = UNANSWERED + 10 * MINUTE
 # When it restarts once, and how long the connection is away.
 RESTARTS, AWAY = {"day": 5, "hours": 15}, MINUTE / 2
+# When a run begins that changes HQ's machine, whose worker stops
+# reporting, and how long it holds the machine as its containers change each minute.
+UPDATES, UPDATING = {"day": 6, "hours": 10}, 12 * MINUTE
 # How long each day begins with somebody using HQ, and how long the one day
 # does on which the channel is silent, past the hour a repository is read in.
 USED, USED_UNHEARD, UNHEARD = 15 * MINUTE, 90 * MINUTE, 3
@@ -135,8 +147,8 @@ class _Estate:
     """The example estate's controller: a pass at a time, as HQ says each is
     due, its GitHub reads held to the fuses, over a week in which a service
     is down, another names when to ask again, the events' channel falls
-    silent, a pass dies, a container dies and starts each minute, and people
-    and events ask."""
+    silent, a pass dies, a container dies and starts each minute, by itself
+    and under a run, and people and events ask."""
 
     def __init__(self, clock, began):
         self.clock, self.began = clock, began
@@ -297,8 +309,36 @@ class _Estate:
             ]
             bridged("events", {"source": "host", "events": told})
 
-        crashes, restarts = self.at(**CRASHES), self.at(**RESTARTS)
+        def fail():
+            arrived = timezone.now()
+            event = {"provider": "host", "event": "unit.job.failed", "subject": "example.service"}
+            told = {**event, "delivery_id": f"{arrived.timestamp()}-unit", "received_at": arrived.isoformat()}
+            bridged("events", {"source": "host", "events": [told]})
+
+        def update(host):
+            run = OperationRequest.objects.create(
+                resource=ManagedResource.objects.get(key=resource_key(PACKAGE_UPGRADE)),
+                action=OperationRequest.Action.RUN,
+                attempt_count=1,
+                idempotency_key=f"example-{host}",
+                **claimed(until=timezone.now() + UPDATING),
+            )
+            OperationHost.objects.create(operation=run, host=host)
+
+        @transaction.atomic
+        def lapse():
+            release_lapsed(timezone.now())
+
+        crashes, restarts, updates = self.at(**CRASHES), self.at(**RESTARTS), self.at(**UPDATES)
         happens = [
+            # What the estate's own workers held is let go.
+            (self.began, lapse),
+            # A run on another machine holds back nothing HQ's own tells.
+            (restarts - MINUTE, lambda: update(EDGE)),
+            (updates, lambda: update(MACHINE)),
+            *((updates + (minute + 0.5) * MINUTE, crash) for minute in range(UPDATING // MINUTE)),
+            (updates + UPDATING / 4, fail),
+            *((at + UPDATING, lapse) for at in (restarts, updates)),
             *((crashes + minute * MINUTE, crash) for minute in range(CRASHED // MINUTE)),
             (crashes + PRESSED + MINUTE / 2, lambda: cadence.ask(reads=CONTAINER_CHANGED)),
             # It answers again as its next event is told.
@@ -321,7 +361,7 @@ class PassWeekTests(TestCase):
 
     @classmethod
     def setUpTestData(cls):
-        cls.enterClassContext(throwaway_media())
+        cls.enterClassContext(as_production())
         cls.enterClassContext(seeds.built("showcase"))
 
     def week(self):
@@ -354,7 +394,8 @@ class PassWeekTests(TestCase):
     def test_everything_is_read_on_time_within_githubs_hour(self):
         """An event of what keeps failing is read once it has waited as long
         as the failing had lasted, a person's ask at once, and one that
-        answers again with the next event."""
+        answers again with the next event. What a run changes on HQ's machine
+        is read once it ends, though its worker was lost."""
 
         estate = self.week()
 
@@ -373,6 +414,14 @@ class PassWeekTests(TestCase):
         read = estate.read[CONTAINER_KIND, ""]
         self.assertLessEqual(min(at for at in read if at > first) - crashes, UNANSWERED + RETRY_LATEST + slack)
         self.assertLessEqual(min(at for at in read if at > restarted) - restarts, 2 * MINUTE + slack)
+
+        updates = estate.at(**UPDATES)
+        ended, failed = updates + UPDATING, updates + UPDATING / 4
+        self.assertFalse([at for at in read if updates <= at < ended], "containers were read while a run changed them")
+        self.assertLessEqual(min(at for at in read if at >= ended) - ended, slack)
+        self.assertLessEqual(min(at for at in estate.read[UNIT_KIND, ""] if at >= failed) - failed, slack)
+        last = events().filter(event="docker.container.start").latest("applied_at")
+        self.assertEqual(LANDED.of(Arrived.of(item_of(last))).standing.state, DONE)
 
         clocks, apart = sweep_verdict.clocks(), sweep_verdict.subject_clocks()
         repositories = {each["repository"] for each in estate.held[REPOSITORY_KIND]}

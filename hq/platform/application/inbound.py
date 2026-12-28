@@ -20,7 +20,8 @@ outside the signature and a captured body sent again under a new one is a new
 event, bounded by that same coalesced read; an event no declaration names is
 recorded as ignored and asks nothing; one whose subject, as HQ last read it,
 holds all it can change (``InboundSpec.settled``) is stored and asks
-nothing; one whose reads would each find nothing
+nothing, and so is a container's while a run changes HQ's machine, whose end
+asks (``automation_runs.read_moved``); one whose reads would each find nothing
 of its subject (``OutboundWork.reads_due``) is not stored at all; a
 reconnect asks every reading its source carries, bounded by the reconnect's
 own backoff and ``ask``'s one request per kind; a provider no declaration
@@ -41,6 +42,7 @@ from pydantic import ValidationError
 
 from hq.domains.control_plane.inbound_spec import LOGOUT_ARRIVAL
 from hq.domains.control_plane.models import InboundEvent, InboundFact, InboundOutcome, InboundSource
+from hq.domains.control_plane.observations.host import CONTAINER_CHANGED
 from hq.platform.core.database import delete_by_rows
 lazy from hq.domains.control_plane.provider_adapters import INBOUND
 
@@ -48,6 +50,7 @@ from . import readings
 from .inbound_events import InboundArrival, InboundBatch, arrives_by, channel, taken_through
 from .moments import moment
 lazy from . import outbound_work, sessions
+lazy from .automation_verdict import changes_hqs_machine
 lazy from .cadence import ask
 lazy from .security import Principal
 
@@ -97,6 +100,8 @@ def apply_events(batch: InboundBatch, *, principal: Principal) -> dict[str, Any]
     new: dict[tuple[str, str], InboundEvent] = {}
     facts: dict[tuple[str, str], dict[str, Any]] = {}
     unwanted = 0
+    # What a container's event asks while a run changes HQ's machine, that run's end asks.
+    held = CONTAINER_CHANGED if source == InboundSource.HOST and changes_hqs_machine() else None
     for arrived in arrivals:
         delivery = (arrived["provider"], arrived["delivery_id"])
         if delivery in stored or delivery in new:
@@ -132,7 +137,8 @@ def apply_events(batch: InboundBatch, *, principal: Principal) -> dict[str, Any]
             facts[delivery] = told
             if starts := spec.starts.get(spec.declared(arrived["event"])):
                 starts(subject, told["about"], told["fact"])
-        asked.setdefault(new[delivery].subject, {}).update(dict.fromkeys(kinds))
+        if spec.events.get(spec.declared(arrived["event"])) != held:
+            asked.setdefault(new[delivery].subject, {}).update(dict.fromkeys(kinds))
     # One statement for the batch; a delivery stored meanwhile by another
     # batch is the one event, as the constraint says.
     InboundEvent.objects.bulk_create(new.values(), ignore_conflicts=True)

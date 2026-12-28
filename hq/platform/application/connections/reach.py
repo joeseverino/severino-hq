@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 from hq.config.networks import is_loopback
 from hq.domains.control_plane.names import normalized_hostname
-lazy from hq.domains.control_plane.observations.host import PROVIDER as HOST
+lazy from hq.domains.control_plane.observations.host import CONTAINER_CHANGED, PROVIDER as HOST
 lazy from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE_KIND
 lazy from hq.domains.control_plane.providers import provider_reads
 lazy from hq.platform.core.network import host_of
@@ -131,22 +131,24 @@ def connection_reach(connections: Iterable[Any]) -> dict[str, ConnectionReach]:
 def read_through(hosts: Iterable[str]) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """What HQ reads through the machines ``hosts`` names: each connection
     that opens one or whose endpoint is on one, the kinds HQ's controller
-    reads on its own host, where that is one of them, and its certificates,
-    where one is placed through such a connection: each is placed again as it
-    is read (``rechecked``)."""
+    reads on its own host and that host's containers, where that is one of
+    them, and its certificates, where one is placed through such a connection:
+    each is placed again as it is read (``rechecked``)."""
 
     index, rows = machine_index(), offered_rows()
     machines = [machine for host in hosts if (machine := index.of(host))]
     links = [machine.link for machine in machines]
     refs = {ref for machine in machines for ref in machine.opened_by}
     refs |= {ref for ref, reach in connection_reach(rows).items() if reach.machine in links}
-    here = provider_reads()[HOST] if any(machine.runs_hq for machine in machines) else ()
+    here = any(machine.runs_hq for machine in machines)
     offered = dict.fromkeys(row.connection_ref for row in rows)
     placed = any(
         each.kind == CERTIFICATE_KIND and refs.intersection(each.spec.get("install_on") or ())
         for each in enabled_resources()
     )
-    kinds = (*(read.kind for read in here), *((CERTIFICATE_KIND,) if placed else ()))
+    # Its containers by name: a connection on another machine may be what reads them.
+    own = (*(read.kind for read in provider_reads()[HOST]), *CONTAINER_CHANGED) if here else ()
+    kinds = (*own, *((CERTIFICATE_KIND,) if placed else ()))
     return tuple(ref for ref in offered if ref in refs), kinds
 
 

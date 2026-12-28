@@ -46,6 +46,7 @@ lazy from .capability_policy import standing
 lazy from .claims import QUEUE_ORDER, before_it
 lazy from .display_words import Code
 lazy from .labels import say
+lazy from .machines import machine_index
 lazy from .playbook_reach import reached, resolved_hosts
 lazy from .quoted import Quoted
 lazy from .resource_operations import acting_for
@@ -155,6 +156,17 @@ def changes_its_machines() -> Q:
 
     changing = Q(resource__spec__effect__in=[each.value for each in Effect if each.changes])
     return Q(action=OperationRequest.Action.PUBLISH) | (changing & ~Q(input__has_key=CHECK))
+
+
+def changes_hqs_machine() -> bool:
+    """Whether a run that changes the machine HQ runs on is under way: as it
+    ends it asks for all HQ reads there (``automation_runs.read_moved``)."""
+
+    changing = OperationRequest.objects.filter(
+        changes_its_machines(), action=OperationRequest.Action.RUN, state=OperationState.CLAIMED
+    )
+    hosts = OperationHost.objects.filter(operation__in=changing).values_list("host", flat=True)
+    return any((machine := machine_index().of(host)) and machine.runs_hq for host in hosts)
 
 
 def _ahead(stopped: Q) -> QuerySet[OperationRequest]:
