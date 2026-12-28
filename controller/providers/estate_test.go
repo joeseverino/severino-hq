@@ -213,9 +213,8 @@ func newEstate(t *testing.T, over ...replies) *estate {
 		}
 	}
 	maps.DeleteFunc(held, func(_, document string) bool { return document == "null" })
-	ca := directory(t, map[string]string{"ca.pem": string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: r2Server().Certificate().Raw}))})
 	out := t.TempDir()
-	e.env = runtime.Environment{SSHDir: directory(t, appKeys()), Held: directory(t, held), CAFile: filepath.Join(ca, "ca.pem"), Out: out,
+	e.env = runtime.Environment{SSHDir: directory(t, appKeys()), Held: directory(t, held), Out: out,
 		ACMEDir: filepath.Join(out, "acme"), ClientKey: "file", ID: estateMachine, SourceRepository: "example/app", Image: "ghcr.io/example/app:v1"}
 	e.held = e.connections()
 	e.declared = runtime.ControllerRegistry{
@@ -288,7 +287,9 @@ func (e *estate) connections() runtime.Connections {
 
 // controller is the estate's controller as a run starts it, with nothing read.
 func (e *estate) controller() *Controller {
-	r := New(e.env, e.held, &runtime.HTTPClient{Transport: e, Timeout: time.Minute}, must(runtime.Roots(e.env.CAFile)))
+	roots := x509.NewCertPool()
+	roots.AddCert(r2Server().Certificate())
+	r := New(e.env, e.held, &runtime.HTTPClient{Transport: e, Timeout: time.Minute}, roots)
 	r.Now = func() time.Time { return estateNow }
 	r.Resolve = func(context.Context, string) (string, error) { return "192.0.2.100", nil }
 	r.Commands = &Commands{Env: e.env, Supplied: e.held,

@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"strconv"
 	"time"
@@ -116,6 +117,26 @@ func (m mount) String() string {
 func (c *container) lend(mounts ...mount) { c.mounts = append(c.mounts, mounts...) }
 func (c *container) tell(name, value string) {
 	c.env = append(c.env, name+"="+value)
+}
+
+// HostRoots is every root this host trusts, the public ones and each its
+// administrator added, as update-ca-certificates writes it.
+const HostRoots = "/etc/ssl/certs/ca-certificates.crt"
+
+// lentRoots is where a container finds them.
+const lentRoots = "/run/secrets/roots.pem"
+
+// trust gives a container that speaks TLS out the roots at path (HostRoots on
+// a host) to verify by, in the variables its clients read: OpenSSL's, which
+// Go and httpx2 read too, and requests', which else trusts a list of its own. A
+// host with no such file leaves it the image's own.
+func (c *container) trust(path string) {
+	if _, err := os.Stat(path); err != nil {
+		return
+	}
+	c.lend(readOnly(path, lentRoots))
+	c.tell("SSL_CERT_FILE", lentRoots)
+	c.tell("REQUESTS_CA_BUNDLE", lentRoots)
 }
 
 // lendSocket gives it the socket in the volume named source, mounted where

@@ -39,12 +39,12 @@ func containers(t *testing.T) map[string]ran {
 	}
 	found["renovate"] = v.f.plain(v.f.ran[0])
 
-	live := Web{Image: next, SealPublic: SealPublicKey, TailscaleRun: TailscaleRunDir, ClientKey: ClientKeyOf(Config{}, SignWebDir)}
-	found["web"], found["release phase"] = ran{args: live.Args()}, ran{args: live.ReleaseArgs()}
+	f := released(t)
+	live := Web{Image: next, Roots: f.machine.Roots, SealPublic: SealPublicKey, TailscaleRun: TailscaleRunDir, ClientKey: ClientKeyOf(Config{}, SignWebDir)}
+	found["web"], found["release phase"] = f.plain(ran{args: live.Args()}), f.plain(ran{args: live.ReleaseArgs()})
 
 	// A deploy makes the rest: the rehearsal's, the setup's, and the ones
 	// files are copied out of.
-	f := released(t)
 	d := newDeployer(f)
 	f.Over(func(c hosttest.Call) (bool, error) {
 		if c.Is("docker create ") {
@@ -105,6 +105,8 @@ func (f *fakeHost) plain(box ran) ran {
 // host's, and each protection it goes without.
 func TestEachContainerIsConfinedButForWhatItIsGiven(t *testing.T) {
 	with := func(shared []string, more ...string) []string { return append(slices.Clone(shared), more...) }
+	// Each that may reach what this host does is lent the roots it trusts.
+	const roots = "reads /run/secrets/roots.pem of /roots.pem"
 	web := []string{"signs with a key in file", "1g, 512 processes", "runs as the image's user", "holds in memory /run/hq-web:uid=10001,gid=10001,mode=0700", "writes /spool",
 		"reads /run/secrets/severino_hq_env of /run/severino-hq-secrets/web/severino_hq_env"}
 	live := with(web, "writes /data of severino-hq_severino_data", "writes /media of severino-hq_severino_media", "writes /exports of severino-hq_severino_exports",
@@ -117,7 +119,7 @@ func TestEachContainerIsConfinedButForWhatItIsGiven(t *testing.T) {
 	// certificate state, unit socket, reading of this host, delivery or way
 	// to hand root work.
 	lent := []string{"reads /run/secrets/controller-connections.json of /secrets/run/connections.json", "reads /run/secrets/controller-ssh of /secrets/run/ssh",
-		"reads /run/secrets/severino_controller_ca.pem of /secrets/run/ca.pem", "reads /run/severino-hq-runs"}
+		roots, "reads /run/severino-hq-runs"}
 	pass := with(lent, "signs with a key in file", "is found as severino-hq.role=controller", "256m, 128 processes", "joins host", "reads /run/hq-bridge of severino-hq_severino_bridge", "writes /run/severino-hq-unit of /unit",
 		"writes /run/severino-hq/out of /secrets/run/out", "writes /var/lib/severino-hq/acme of /kept/acme", "reads /run/severino-hq/held of /secrets/run/held", "reads /usr/bin/op of /op",
 		// The newest archive alone, never an older one, a file that is no
@@ -139,7 +141,7 @@ func TestEachContainerIsConfinedButForWhatItIsGiven(t *testing.T) {
 		// It faces the internet, and reaches HQ only by the events' bridge.
 		"controller listen": with(lent, "is found as severino-hq.role=listener", "128m, 64 processes", "joins severino-hq-listener", "runs /usr/local/bin/hq-controller listen",
 			"reads /run/hq-events-bridge of severino-hq_severino_events_bridge", "reads /run/secrets/local-events-token of /secrets/run/local-events-token", "writes /local"),
-		"rehearsal probe": {"256m, 128 processes", "joins host", "runs /usr/local/bin/hq-controller", "reads /run/hq-bridge of severino-hq-rehearsal-bridge",
+		"rehearsal probe": {roots, "256m, 128 processes", "joins host", "runs /usr/local/bin/hq-controller", "reads /run/hq-bridge of severino-hq-rehearsal-bridge",
 			"reads /run/secrets/controller-connections.json of /run/severino-hq-rehearsal/probe/connections.json",
 			"reads /run/secrets/controller-ssh of /run/severino-hq-rehearsal/probe/ssh", "writes /var/lib/severino-hq/acme of /run/severino-hq-rehearsal/probe/acme"},
 		"automation worker of " + connections.ReadProfile: worker(connections.ReadProfile),
@@ -149,9 +151,9 @@ func TestEachContainerIsConfinedButForWhatItIsGiven(t *testing.T) {
 			"writes /runner/cache of severino-hq-renovate-cache-example", "writes /home/ubuntu", "writes /opt/containerbase"},
 		// The release phase is the web with its network taken away, and alone
 		// keeps the database.
-		"web":                     with(live, "joins host"),
+		"web":                     with(live, roots, "joins host"),
 		"release phase":           with(live, "runs python manage.py release", "keeps the database before it migrates it"),
-		"rehearsal web":           copied,
+		"rehearsal web":           with(copied, roots),
 		"rehearsal release phase": with(copied, "runs python manage.py release"),
 		"rehearsal copy": {"512m, 512 processes", "runs ionice -c 3 python -c import sqlite3", "writes /data of severino-hq-rehearsal-data",
 			"writes /src of severino-hq_severino_data"},
@@ -316,7 +318,7 @@ func TestEachContainerHoldsItsOwnConnectionsAlone(t *testing.T) {
 		}
 	}
 	for _, lent := range []struct{ name, path, body string }{
-		{"controller probe", controllerCA, "ROOT\n"},
+		{"controller probe", lentRoots, "ROOT\n"},
 		{"controller listen", controllerLocalToken, "example-token-local"},
 		{"automation worker of " + change, filepath.Join(automationToken, automationTokenName), "example-token-one"},
 	} {

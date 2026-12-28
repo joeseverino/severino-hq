@@ -527,6 +527,7 @@ func newFakeHost(t *testing.T) *fakeHost {
 		SecretKey:  filepath.Join(root, "kept", "django.key"),
 		KeptDir:    filepath.Join(root, "kept", "connections"),
 		AppEnv:     filepath.Join(root, "run", "severino-hq-secrets", "web", hostcore.AppEnvName),
+		Roots:      filepath.Join(root, "roots.pem"),
 		Runtime:    filepath.Join(root, "run"),
 		Backups:    filepath.Join(root, "backups"),
 		Runs:       filepath.Join(root, "run", "severino-hq-runs"),
@@ -549,6 +550,7 @@ func newFakeHost(t *testing.T) *fakeHost {
 		}
 	}
 	put(t, f.machine.HostConfig, hostJSON)
+	put(t, f.machine.Roots, "ROOT\n")
 	f.tell()
 	for name, body := range map[string]string{
 		"severino-hq-web.service":                               "[Service]\nExecStart=/bin/true\n\n[Install]\nWantedBy=multi-user.target\n",

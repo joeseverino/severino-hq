@@ -451,13 +451,10 @@ func (c *Controller) try(ctx context.Context, label string, rendered project.Out
 	}
 	own := c.beginRun()
 	defer own.end()
-	box := passContainer(fresh("connect"), image, run)
+	box := c.passContainer(fresh("connect"), image, run)
 	box.role, box.label = "controller", own.label()
 	box.args = []string{"try"}
 	box.lendOp(c.LookPath)
-	if err := c.roots(run, &box); err != nil {
-		return "", err
-	}
 	ctx, cancel := context.WithTimeout(ctx, connectBound)
 	defer cancel()
 	// It exits failing where the provider refused, having said why.

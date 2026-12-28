@@ -96,7 +96,7 @@ func newLaunch(t *testing.T) *launch {
 	f.running = running
 	at := func(names ...string) string { return filepath.Join(append([]string{f.root}, names...)...) }
 	for path, body := range map[string]string{
-		at("unit", "unit.sock"): "", at("local", "listener.sock"): "", at("certs", "example.crt"): "ROOT\n",
+		at("unit", "unit.sock"): "", at("local", "listener.sock"): "",
 		at("keys", LocalEventsTokenName): "example-token-local", at("keys", "EXAMPLE_WEBHOOK_SECRET"): "sentinel-sender",
 		// The newest archive is the greatest name that is a file's.
 		at("backups", "severino-hq-20291230T031500Z.tar.gz.age"): "", at("backups", "severino-hq-20291231T031500Z.tar.gz.age"): "", at("backups", "severino-hq-notes.txt"): "",
@@ -127,7 +127,6 @@ func newLaunch(t *testing.T) *launch {
 		Machine:        f.machine,
 		SecretDir:      rendered(t, f.root),
 		ACME:           at("kept", "acme"),
-		CertStore:      at("certs"),
 		Tailscaled:     at("absent.sock"),
 		UnitSocket:     at("unit", "unit.sock"),
 		LocalEvents:    at("local", "listener.sock"),
@@ -253,7 +252,7 @@ func TestAPassReadsOnlyADocumentCheckedUnderTheLock(t *testing.T) {
 // mount of what is not there, which would stop the pass.
 func TestABareHostLendsAPassWhatItHas(t *testing.T) {
 	l := newLaunch(t)
-	for _, path := range []string{"unit", "certs", "backups", "local"} {
+	for _, path := range []string{"unit", "roots.pem", "backups", "local"} {
 		if err := os.RemoveAll(filepath.Join(l.f.root, path)); err != nil {
 			t.Fatal(err)
 		}
@@ -268,7 +267,7 @@ func TestABareHostLendsAPassWhatItHas(t *testing.T) {
 		if lost := astray("controller "+pass.String(), l.f.plain(l.box())); len(lost) != 0 {
 			t.Errorf("a bare host's %s pass: %v", pass, lost)
 		}
-		if told := l.box().told(); told["HQ_CONTROLLER_CA_FILE"]+told["SEVERINO_BACKUP_ARCHIVE"] != "" {
+		if told := l.box().told(); told["SSL_CERT_FILE"]+told["SEVERINO_BACKUP_ARCHIVE"] != "" {
 			t.Errorf("a bare host's %s pass is told of roots or an archive: %v", pass, told)
 		}
 	}

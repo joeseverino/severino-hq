@@ -26,7 +26,6 @@ import (
 const (
 	controllerConnections = "/run/secrets/controller-connections.json"
 	controllerSSH         = "/run/secrets/controller-ssh"
-	controllerCA          = "/run/secrets/severino_controller_ca.pem"
 	controllerACME        = "/var/lib/severino-hq/acme"
 	controllerSeal        = "/var/lib/severino-hq/seal"
 	controllerLocalToken  = "/run/secrets/local-events-token" //nolint:gosec // G101: a file's path
@@ -43,8 +42,6 @@ type Controller struct {
 	SecretDir string
 	// ACME is the controller's certificate state (ACMEDir on a host).
 	ACME string
-	// CertStore holds the roots this host added to its trust store.
-	CertStore string
 	// Tailscaled is the tailscale daemon's local API socket.
 	Tailscaled string
 	// TailscaledUnit and NftablesUnit are the links systemd keeps for each
@@ -214,7 +211,7 @@ func (c *Controller) Run(ctx context.Context, pass Pass) (err error) {
 	if role == "" {
 		role = "controller"
 	}
-	box := passContainer(fresh(role), image, run)
+	box := c.passContainer(fresh(role), image, run)
 	box.role, box.label = role, own.label()
 	// What the pass leaves out of what it finds (RunsDir).
 	box.lend(readOnly(c.Runs, RunsDir))
@@ -247,9 +244,6 @@ func (c *Controller) Run(ctx context.Context, pass Pass) (err error) {
 		}
 	} else {
 		box.lendSocket("SEVERINO_BRIDGE_SOCKET", volumeAt(filepath.Dir(BridgeSocket)).Name, BridgeSocket)
-	}
-	if err := c.roots(run, &box); err != nil {
-		return err
 	}
 	if !pass.partial() {
 		if err := c.prepareOut(run); err != nil {
@@ -315,8 +309,9 @@ var listenerLimits = limits{memory: "128m", processes: 64}
 // passContainer is what every container of image's controller is, a
 // rehearsal's probe among them: its connections and their identities, from
 // the directory lent. It reads this host and the tailnet as the host does.
-func passContainer(name, image, lent string) container {
+func (m *Machine) passContainer(name, image, lent string) container {
 	box := container{name: name, image: image, program: ControllerProgram, hostNetwork: true, limits: passLimits, scratch: "64m"}
+	box.trust(m.Roots)
 	box.lend(readOnly(filepath.Join(lent, "connections.json"), controllerConnections),
 		readOnly(filepath.Join(lent, "ssh"), controllerSSH))
 	box.tell("HQ_CONTROLLER_CONNECTIONS", controllerConnections)
@@ -596,42 +591,6 @@ func (c *Controller) image(ctx context.Context) (string, string, error) {
 		source = found[1]
 	}
 	return image, source, nil
-}
-
-// give writes data to name in run, the controller's to read, and lends it at
-// target.
-func (c *Controller) give(to *container, run, name string, data []byte, target string) error {
-	path := filepath.Join(run, name)
-	if err := os.WriteFile(path, data, 0o400); err != nil { //nolint:gosec // G703: run is MkdirTemp's under the root-only SecretDir, and every name given is a literal or a Renderers entry
-		return err
-	}
-	root, err := os.OpenRoot(run)
-	if err != nil {
-		return err
-	}
-	defer root.Close()
-	if err := c.Owner(root, name); err != nil {
-		return err
-	}
-	to.lend(readOnly(path, target))
-	return nil
-}
-
-// roots are the roots this host added to its own trust store. Public roots
-// are always trusted; these only add to them.
-func (c *Controller) roots(run string, to *container) error {
-	var bundle []byte
-	certs, _ := filepath.Glob(filepath.Join(c.CertStore, "*.crt"))
-	for _, cert := range certs {
-		if data, err := os.ReadFile(cert); err == nil {
-			bundle = append(bundle, data...)
-		}
-	}
-	if len(bundle) == 0 {
-		return nil
-	}
-	to.tell("HQ_CONTROLLER_CA_FILE", controllerCA)
-	return c.give(to, run, "ca.pem", bundle, controllerCA)
 }
 
 // backupTarget is where a pass finds the archive it is lent.

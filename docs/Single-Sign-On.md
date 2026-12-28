@@ -10,6 +10,14 @@ HQ's sign-in settings (`SEVERINO_OIDC_*`) go under `settings` in `host.json`
 
 ## Setting it up
 
+Where an authority of your own signed Pocket ID's certificate, have HQ's server
+trust it first, which HQ reads as it starts. `ca.crt` is the authority's
+certificate:
+
+```sh
+sudo install -m 0644 ca.crt /usr/local/share/ca-certificates/example-ca.crt && sudo update-ca-certificates
+```
+
 HQ's client proves itself at the identity provider's token endpoint with a key
 of its own (`private_key_jwt`, [Security](Security.md#sign-in-key)), so it has
 no client secret. On a host with a TPM, the TPM holds it: add `signer` to

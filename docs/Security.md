@@ -417,6 +417,16 @@ is refused the audit log (`read_audit_log`) and the calendar
   ([Roles](#roles)), and binds the identity to a Django user by the token's
   issuer and `sub`. One subject is one user, and one account elsewhere one
   person's (a unique `LinkedAccount` login per provider).
+- <a id="roots"></a>The web and every controller pass verify a server's
+  certificate by the roots HQ's host trusts, the file `update-ca-certificates`
+  writes (`/etc/ssl/certs/ca-certificates.crt`), lent read-only as each starts.
+  - Only root adds to that file, so nobody else on the host, and nobody in HQ,
+    widens what HQ trusts. It holds certificates alone, never a private key.
+  - An authority of your own vouches to HQ for every name it can sign, as it
+    does to every program on that host. One made for your names alone
+    (`nameConstraints`) is held to them.
+  - No setting turns verification off, and a certificate no root there signed is
+    refused.
 - A session renews with the provider every 15 minutes, in whichever request
   finds it due (`oidc.HQSessionRenewal`), with the refresh token its sign-in
   was granted.

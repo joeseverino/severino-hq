@@ -193,15 +193,16 @@ func TestTLSObserverVerifiesTheServedCertificate(t *testing.T) {
 	server := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 	defer server.Close()
 	address := server.Listener.Addr().String()
-	ca := filepath.Join(t.TempDir(), "ca.pem")
-	_ = os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw}), 0o600)
+	none, own := x509.NewCertPool(), x509.NewCertPool()
+	own.AddCert(server.Certificate())
 	for _, test := range []struct {
-		ca, name string
-		trusted  bool
-	}{{"", "example.com", false}, {ca, "other.example", false}, {ca, "example.com", true}} {
-		der, err := NetTLSDialer{Roots: must(runtime.Roots(test.ca))}.peerAt(t.Context(), test.name, address)
+		roots   *x509.CertPool
+		name    string
+		trusted bool
+	}{{none, "example.com", false}, {own, "other.example", false}, {own, "example.com", true}} {
+		der, err := NetTLSDialer{Roots: test.roots}.peerAt(t.Context(), test.name, address)
 		if test.trusted != (err == nil && len(der) > 0) || err != nil && err.Error() != "certificate not trusted for this name" {
-			t.Errorf("%s by %q: %v", test.name, test.ca, err)
+			t.Errorf("%s, trusted %v: %v", test.name, test.trusted, err)
 		}
 	}
 }

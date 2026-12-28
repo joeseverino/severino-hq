@@ -9,6 +9,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"io"
@@ -263,7 +264,7 @@ func eventListeners(env runtime.Environment, supplied runtime.Connections, hq ru
 		if err != nil {
 			return nil, err
 		}
-		roots, err := runtime.Roots(env.CAFile)
+		roots, err := x509.SystemCertPool()
 		if err != nil {
 			return nil, err
 		}
@@ -340,7 +341,7 @@ func try(ctx context.Context, stdout io.Writer) int {
 	if err != nil {
 		return failed(stdout, err)
 	}
-	roots, err := runtime.Roots(env.CAFile)
+	roots, err := x509.SystemCertPool()
 	if err != nil {
 		return failed(stdout, err)
 	}
@@ -382,7 +383,7 @@ func run(ctx context.Context, kind pass, env runtime.Environment, supplied runti
 		}
 		return failed(stdout, err)
 	}
-	roots, err := runtime.Roots(env.CAFile)
+	roots, err := x509.SystemCertPool()
 	if err != nil {
 		return failed(stdout, err)
 	}

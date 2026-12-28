@@ -12,7 +12,6 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"os"
 	"strings"
 	"time"
 
@@ -32,23 +31,7 @@ type HTTPClient struct {
 	Timeout   time.Duration
 }
 
-// Roots is what a run trusts a server's certificate by, read once and handed
-// to all that dials one: the system's roots, and those this host added in
-// caFile (Environment.CAFile).
-func Roots(caFile string) (*x509.CertPool, error) {
-	roots, err := x509.SystemCertPool()
-	if err != nil {
-		return nil, &ProviderError{Message: "HQ's CA bundle could not be loaded"}
-	}
-	if caFile != "" {
-		data, err := os.ReadFile(caFile)
-		if err != nil || !roots.AppendCertsFromPEM(data) {
-			return nil, &ProviderError{Message: "HQ's CA bundle could not be loaded"}
-		}
-	}
-	return roots, nil
-}
-
+// NewHTTPClient is a client that trusts a server's certificate by roots.
 func NewHTTPClient(roots *x509.CertPool) *HTTPClient {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots}

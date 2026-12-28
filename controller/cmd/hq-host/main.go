@@ -393,7 +393,7 @@ func runWeb(ctx context.Context, c call) error {
 		// HQ starts only on a configuration that reads, so what holds its
 		// sign-in key is the host's choice and never a default.
 		Config:  func() (host.Config, error) { return host.RequiredConfig(host.ConfigFile) },
-		SignDir: host.SignWebDir, SecretKey: host.SecretKeyFile,
+		SignDir: host.SignWebDir, SecretKey: host.SecretKeyFile, Roots: host.HostRoots,
 	}
 	return runner.Run(ctx)
 }
@@ -442,6 +442,7 @@ func machine(stdout io.Writer) *host.Machine {
 		SecretKey:  host.SecretKeyFile,
 		KeptDir:    project.KeptDir,
 		AppEnv:     filepath.Join(host.WebSecretDir, hostcore.AppEnvName),
+		Roots:      host.HostRoots,
 		Runtime:    runtimeDir(),
 		Backups:    host.BackupDir,
 		Runs:       host.RunsDir,
@@ -478,7 +479,6 @@ func controller(stdout, stderr io.Writer, log *slog.Logger) *host.Controller {
 		Machine:        machine(stdout),
 		SecretDir:      hostcore.SecretDir,
 		ACME:           host.ACMEDir,
-		CertStore:      "/usr/local/share/ca-certificates",
 		Tailscaled:     host.TailscaledSocket,
 		TailscaledUnit: host.TailscaledEnabledUnit,
 		NftablesUnit:   host.NftablesEnabledUnit,
