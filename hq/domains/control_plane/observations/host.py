@@ -752,6 +752,7 @@ OBSERVATIONS = (
         relation="Restart check",
         read_by="run",
         every=timedelta(days=1),
+        on_open="after a restart",
     ),
 )
 
