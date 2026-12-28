@@ -1221,9 +1221,10 @@ so no deploy can replace the receiver.
 1. Give its Caddy a Docker container named `caddy`, with two folders of the
    server mounted: `/opt/apps/caddy/front-door` at `/etc/caddy`, and
    `/opt/apps/caddy/certs` where its `Caddyfile` loads `fullchain.pem` and
-   `privkey.pem`. It need not have started yet.
+   `privkey.pem`, if HQ gives it a certificate. It need not have started yet.
 2. [Install the receiver](#installing-the-receiver) and set up its login.
-3. Store the connection as [Connections](Connections.md#ssh) says.
+3. Store the connection as [Connections](Connections.md#ssh) says. A Caddy whose
+   sites have certificates of their own, `tls internal` among them, is done.
 4. Under Infrastructure, add a **Certificate target** of the type Caddy that
    names the connection, the server and the certificate.
 5. Edit the certificate and add the target to **Install it on**. A server is

@@ -260,8 +260,9 @@ func TestAnEdgeTakesAWholeChangeOrNone(t *testing.T) {
 	}
 }
 
-// A server gets its first pair before Caddy first starts, and says so; what a
-// running Caddy will not load leaves it with none.
+// A server gets its first pair before Caddy first starts, and says so. A Caddy
+// that runs on its own certificates is as well without one, and what it will
+// not load leaves it with none.
 func TestAServersFirstPairWaitsForCaddy(t *testing.T) {
 	first := issue(t, "new.example.test", now.Add(24*time.Hour))
 	e := newEdge(t)
@@ -281,7 +282,10 @@ func TestAServersFirstPairWaitsForCaddy(t *testing.T) {
 	}
 
 	e = newEdge(t)
-	e.fail[1] = true
+	if code, out, said := e.run("", OperationPreflight); code != 0 {
+		t.Errorf("a running Caddy with no pair exits %d, printed %q: %s", code, out, said)
+	}
+	e.fail[len(e.host.Lines())+1] = true
 	if code, out, said := e.run(first.bundle(), OperationDeploy); code == 0 || out != "" || len(e.stands()) != 0 || !strings.Contains(said, "it failed") {
 		t.Errorf("a first pair Caddy refuses exits %d, printed %q and left %v: %s", code, out, e.stands(), said)
 	}
@@ -355,6 +359,12 @@ func TestEachReadingIsWhatItNames(t *testing.T) {
 	e.write(PrivateKey, "")
 	if code, _, _ := e.run("", OperationPreflight); code == 0 {
 		t.Error("an empty key passed the preflight")
+	}
+	if err := os.Remove(filepath.Join(e.dir, PrivateKey)); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, _ := e.run("", OperationPreflight); code == 0 {
+		t.Error("a certificate with no key passed the preflight")
 	}
 }
 

@@ -333,17 +333,21 @@ func (r Receiver) state(ctx context.Context) (Caddy, error) {
 }
 
 // preflight is whether this server can be given its certificate and its sites.
-// A Caddy that runs without the pair it should serve is refused.
+// One with no pair is a server HQ gives no certificate, whose Caddy serves its
+// own, until a deploy installs the first. Half a pair, or an empty file, is refused.
 func (r Receiver) preflight(ctx context.Context, stdout io.Writer) error {
 	state, err := r.state(ctx)
 	if err != nil {
 		return err
 	}
 	if state.Running {
-		for _, name := range []string{Fullchain, PrivateKey} {
-			if info, err := os.Stat(filepath.Join(r.CertDir, name)); err != nil || info.Size() == 0 {
-				return refuse("%s is missing or empty.", filepath.Join(r.CertDir, name))
-			}
+		fullchain, chainErr := standing(filepath.Join(r.CertDir, Fullchain))
+		privateKey, keyErr := standing(filepath.Join(r.CertDir, PrivateKey))
+		if err := errors.Join(chainErr, keyErr); err != nil {
+			return err
+		}
+		if (fullchain != nil || privateKey != nil) && (len(fullchain) == 0 || len(privateKey) == 0) {
+			return refuse("%s and %s must both be there with something in them, or neither.", filepath.Join(r.CertDir, Fullchain), PrivateKey)
 		}
 	}
 	return json.NewEncoder(stdout).Encode(state)
