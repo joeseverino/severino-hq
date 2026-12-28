@@ -23,7 +23,7 @@ lazy from hq.platform.application.inventory import record_inventory
 
 from .names import MACHINE
 from .network import RENEWS_IN
-from .work import OPTED_IN
+from .work import ARCHIVED, OPTED_IN
 
 # A one-page PDF that says what it is.
 _RECEIPT = (
@@ -79,6 +79,7 @@ PROJECTS = (
         "",
         "A nightly encrypted copy of the server's volumes to cloud storage, restored once a quarter to prove it works.",
     ),
+    ("Dotfiles", ARCHIVED, ARCHIVED, "", "The shell and editor settings every machine shares."),
 )
 # What each project is built with, where its operator wrote it down.
 STACKS = {
@@ -157,7 +158,7 @@ RUNBOOKS = (
         "homelab",
         ("media-server", "self-hosted-git", "hq"),
         290,
-        9,
+        24,
     ),
 )
 
@@ -350,7 +351,7 @@ def money():
         infrastructure=machine,
         infrastructure_name=MACHINE,
     )
-    asset.related_projects.set(Project.objects.exclude(slug="offsite-backups"))
+    asset.related_projects.set(Project.objects.exclude(slug__in=("offsite-backups", ARCHIVED)))
     for *fields, bought, project in SPENDING:
         spent = expense(*fields, project=project, asset=asset if bought else None)
         receipt(spent, related_expense=spent)

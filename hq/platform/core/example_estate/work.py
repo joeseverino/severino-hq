@@ -113,6 +113,8 @@ from .testing import as_production
 
 # The repositories HQ's GitHub App reads, each kept the way the repo checks ask.
 REPOSITORIES = ("hq", "homelab", "photo-library", "media-server", "git-server", "backups", "dotfiles")
+# The one archived on GitHub after its project was made (``history.archived``).
+ARCHIVED = "dotfiles"
 # The repository the owner is working in.
 UPDATED = "photo-library"
 # The repository each app's Compose files live in, under ``compose/<app>/``,
@@ -252,6 +254,7 @@ def repositories():
             "check_runs": check_runs(Lint="success", Test="success", Build="success", Compose="success"),
             "alerts": {"dependabot": {}},
             "private": True,
+            "archived": name == ARCHIVED,
             # Each repository's deploy key last used when its machine last pulled it.
             "access": {
                 **access,
