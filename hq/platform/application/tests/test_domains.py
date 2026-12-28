@@ -22,6 +22,7 @@ from ..domains import (
     page_name,
 )
 from ..integration_specs import command_adapter
+from .test_github_estate import store
 
 
 class DomainRegistryTests(SimpleTestCase):
@@ -50,9 +51,8 @@ class ComposedQueueTests(TestCase):
 
     def test_the_card_row_reads_in_the_same_order_as_the_bar(self):
         ContentItem.objects.create(title="Half-written", slug="half-written", status=ContentItem.Status.DRAFT)
-        Project.objects.create(
-            name="Live", slug="live", repository_url="https://github.com/example/live", dependency_updates=True
-        )
+        Project.objects.create(name="Live", slug="live", repository_url="https://github.com/example/live")
+        store(repository="example/live")
 
         cards = domain_dashboard_cards(cli_principal())
         ids = [card["id"] for card in cards]
