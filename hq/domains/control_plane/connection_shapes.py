@@ -34,6 +34,29 @@ API_TOKEN: ConnectionShape = ConnectionShape(
         Setting("URL", label="website"),
     ),
 )
+# One repository on a git host of the owner's own, by a token to each use of it.
+GIT_REPOSITORY: ConnectionShape = ConnectionShape(
+    "git_repository",
+    (
+        Setting(
+            "READ_TOKEN",
+            label="read_token",
+            concealed=True,
+            holds="HQ's token that only reads, which a server is handed to fetch its files with.",
+        ),
+        Setting("REPOSITORY", label="repository", holds="The one repository, as OWNER/NAME."),
+        Setting("URL", label="website"),
+        Setting(
+            "WRITE_TOKEN",
+            label="write_token",
+            concealed=True,
+            holds="HQ's token that also writes, which no server is given.",
+        ),
+    ),
+    reaches="Each token reaches the one repository alone.",
+    manages="Needed to publish sites.",
+    guide=("A git host of your own", "Forgejo.md", "3-connect-it-in-hq"),
+)
 GITHUB_APP: ConnectionShape = ConnectionShape(
     "github_app",
     (

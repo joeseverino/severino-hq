@@ -1,7 +1,10 @@
 package providers
 
 import (
+	"cmp"
 	"context"
+	"net/http"
+	"strings"
 
 	"github.com/joeseverino/severino-hq/controller/internal/secret"
 	"github.com/joeseverino/severino-hq/controller/runtime"
@@ -43,10 +46,31 @@ type notPlanned string
 func (n notPlanned) Error() string { return "HQ's update plan does not name " + string(n) + "." }
 
 // gitHostOf is the repository on its host, to be read and written: the one way
-// there, and only to one HQ's update plan names.
+// there, and only to one that a Forgejo connection or HQ's update plan names.
 func (r *Registry) gitHostOf(ctx context.Context, repository string) (gitHost, error) {
-	if !(&githubRepository{r: r, name: repository}).optedIn() {
-		return nil, notPlanned(repository)
+	planned := (&githubRepository{r: r, name: repository}).optedIn()
+	var kept *forgejoRepository
+	var unusable error
+	for _, ref := range r.Supplied.Refs(runtime.ConnectionProviderForgejo) {
+		f, err := r.forgejo(ref)
+		switch {
+		case err != nil:
+			unusable = err
+			continue
+		case !strings.EqualFold(f.kept.Repository, repository):
+			continue
+		case planned || kept != nil:
+			return nil, refusedChange("HQ is connected to more than one repository named %s, so it changes none.", repository)
+		case !f.manages:
+			return nil, refusedChange("HQ only reads %s through the connection %s. Connect it again with manages=yes.", repository, ref)
+		}
+		kept = f.writing()
+	}
+	if kept != nil {
+		return kept, nil
+	}
+	if !planned {
+		return nil, cmp.Or(unusable, error(notPlanned(repository)))
 	}
 	g, err := r.githubInstalledOn(ctx, repository)
 	if err == nil {
@@ -100,13 +124,23 @@ const (
 	squashUnanswered                  // may be merged
 )
 
+// squashAnswer is what a merge that failed says. A failure of the host's own,
+// 500 or over, may have merged it, as no answer may.
+func squashAnswer(err error) squashing {
+	return map[int]squashing{
+		0: squashUnanswered, http.StatusInternalServerError: squashUnanswered, http.StatusConflict: squashMoved, http.StatusMethodNotAllowed: squashNotYet,
+	}[min(httpStatus(err), http.StatusInternalServerError)]
+}
+
 // serverFolders is a folder's files and those of each server's folder in it:
 // a file has text, a folder entries.
 type serverFolders struct {
-	Object gitEntries[struct {
-		gitBlob
-		gitEntries[gitBlob]
-	}] `json:"object"`
+	Object gitEntries[gitFolder] `json:"object"`
+}
+
+type gitFolder struct {
+	gitBlob
+	gitEntries[gitBlob]
 }
 
 // gitBlob is a text file, whose text is left out where it is not one.

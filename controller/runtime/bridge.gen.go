@@ -191,6 +191,7 @@ const (
 	ConnectionProviderAdGuard          ConnectionProvider = "adguard"
 	ConnectionProviderCloudflareAPI    ConnectionProvider = "cloudflare_api"
 	ConnectionProviderCloudflareEvents ConnectionProvider = "cloudflare_events"
+	ConnectionProviderForgejo          ConnectionProvider = "forgejo"
 	ConnectionProviderGitHubApp        ConnectionProvider = "github_app"
 	ConnectionProviderOnePassword      ConnectionProvider = "onepassword"
 	ConnectionProviderPortainer        ConnectionProvider = "portainer"
@@ -209,6 +210,8 @@ func (e ConnectionProvider) Valid() bool {
 	case ConnectionProviderCloudflareAPI:
 		return true
 	case ConnectionProviderCloudflareEvents:
+		return true
+	case ConnectionProviderForgejo:
 		return true
 	case ConnectionProviderGitHubApp:
 		return true
@@ -1223,6 +1226,7 @@ const (
 	ResourceKindCloudflareZone               ResourceKind = "cloudflare.zone"
 	ResourceKindCloudflareZoneTLS            ResourceKind = "cloudflare.zone_tls"
 	ResourceKindDNSReverse                   ResourceKind = "dns.reverse"
+	ResourceKindForgejoRepository            ResourceKind = "forgejo.repository"
 	ResourceKindGitHubAllowance              ResourceKind = "github.allowance"
 	ResourceKindGitHubDelivery               ResourceKind = "github.delivery"
 	ResourceKindGitHubDependencyRun          ResourceKind = "github.dependency_run"
@@ -1335,6 +1339,8 @@ func (e ResourceKind) Valid() bool {
 	case ResourceKindCloudflareZoneTLS:
 		return true
 	case ResourceKindDNSReverse:
+		return true
+	case ResourceKindForgejoRepository:
 		return true
 	case ResourceKindGitHubAllowance:
 		return true
@@ -1772,6 +1778,7 @@ const (
 	SweptCloudflareTunnel             SweptKind = "cloudflare.tunnel"
 	SweptCloudflareWorker             SweptKind = "cloudflare.worker"
 	SweptCloudflareZone               SweptKind = "cloudflare.zone"
+	SweptForgejoRepository            SweptKind = "forgejo.repository"
 	SweptGitHubAllowance              SweptKind = "github.allowance"
 	SweptGitHubDelivery               SweptKind = "github.delivery"
 	SweptGitHubDependencyRun          SweptKind = "github.dependency_run"
@@ -1846,6 +1853,8 @@ func (e SweptKind) Valid() bool {
 	case SweptCloudflareWorker:
 		return true
 	case SweptCloudflareZone:
+		return true
+	case SweptForgejoRepository:
 		return true
 	case SweptGitHubAllowance:
 		return true
@@ -3073,6 +3082,17 @@ type FirewallPathLeads string
 
 // FirewallReason Why a path is open, in one sentence a person reads.
 type FirewallReason = string
+
+// ForgejoRepositoryRecord The repository at its default branch's head.
+type ForgejoRepositoryRecord struct {
+	CaddyFolders  *[]CaddyFolder `json:"caddy_folders,omitempty"`
+	ConnectionRef string         `json:"connection_ref"`
+	DefaultBranch string         `json:"default_branch"`
+	Head          HeadCommit     `json:"head"`
+	ReadAt        string         `json:"read_at"`
+	Repository    string         `json:"repository"`
+	URL           string         `json:"url"`
+}
 
 // GitFile A file of a repository, by the name git gives its content.
 type GitFile struct {

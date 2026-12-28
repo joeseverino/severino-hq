@@ -19,6 +19,7 @@ from django.utils import timezone
 from django.utils.text import get_text_list
 
 from hq.domains.control_plane.observations.contract import ObservationRecord, ReadingPart
+from hq.domains.control_plane.observations.git_repository import HeadCommit
 from hq.domains.control_plane.observations.github import (
     ACTIONS,
     CODE_SCANNING,
@@ -29,7 +30,6 @@ from hq.domains.control_plane.observations.github import (
     ActionsRunner,
     DependabotAlert,
     Deployment,
-    HeadCommit,
     RepositoryRecord,
     WaitingRun,
     WorkflowRunRecord,

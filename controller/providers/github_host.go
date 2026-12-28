@@ -129,10 +129,7 @@ func (g *githubRepository) squash(ctx context.Context, proposal gitProposal, tit
 	if err == nil {
 		err = &ProviderError{Message: "GitHub did not merge " + g.name + "#" + strconv.Itoa(proposal.Number) + "."}
 	}
-	// A failure of GitHub's own, 500 or over, may have merged it, as no answer may.
-	return "", map[int]squashing{
-		0: squashUnanswered, http.StatusInternalServerError: squashUnanswered, http.StatusConflict: squashMoved, http.StatusMethodNotAllowed: squashNotYet,
-	}[min(httpStatus(err), http.StatusInternalServerError)], err
+	return "", squashAnswer(err), err
 }
 
 func (g *githubRepository) drop(ctx context.Context, proposal gitProposal) error {

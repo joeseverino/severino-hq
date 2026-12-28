@@ -22,11 +22,11 @@ from datetime import UTC, datetime
 from typing import Any, TypedDict
 
 from hq.domains.control_plane.observations.firewall import FirewallList
+from hq.domains.control_plane.observations.git_repository import CaddyFolder
 from hq.domains.control_plane.observations.github import (
     CODE_SCANNING_ALERT_EVENT,
     PROVIDER,
     REPOSITORY_KIND,
-    CaddyFolder,
     ComposeImage,
     MainCommit,
     ReleasePull,

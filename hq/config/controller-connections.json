@@ -48,6 +48,39 @@
         "label": "website"
       }
     },
+    "git_repository": {
+      "CONNECTION_REF": {
+        "source": "connection_ref"
+      },
+      "MANAGES": {
+        "source": "field",
+        "label": "manages",
+        "optional": true
+      },
+      "PROVIDER": {
+        "source": "field",
+        "label": "provider",
+        "optional": true
+      },
+      "READ_TOKEN": {
+        "source": "field",
+        "label": "read_token",
+        "secret": true
+      },
+      "REPOSITORY": {
+        "source": "field",
+        "label": "repository"
+      },
+      "URL": {
+        "source": "field",
+        "label": "website"
+      },
+      "WRITE_TOKEN": {
+        "source": "field",
+        "label": "write_token",
+        "secret": true
+      }
+    },
     "github_app": {
       "APP_ID": {
         "source": "field",
@@ -253,6 +286,10 @@
     "cloudflare_events": {
       "label": "Cloudflare inbound events",
       "projection": "api_token"
+    },
+    "forgejo": {
+      "label": "Forgejo",
+      "projection": "git_repository"
     },
     "github_app": {
       "label": "GitHub App",

@@ -75,6 +75,7 @@ repository. This one names none of them: it holds the contract they meet at
 | [ACME certificate authority](docs/Connections.md#acme-certificate-authority) | Nothing | Certificates |
 | [Cloudflare R2 backups](docs/Connections.md#cloudflare-r2-backups) | The newest backup copy | Adds backup copies |
 | [Cloudflare inbound events](docs/Connections.md#cloudflare-inbound-events) | Other providers' events | Nothing, only reads |
+| [Forgejo](docs/Connections.md#forgejo) | Your servers' sites in git | Your servers' sites in git |
 | Ansible | Playbooks and their runs | What a playbook changes |
 | Calendar feeds | Events | Nothing, only reads |
 | Pocket ID | Clients, settings | HQ's own API |

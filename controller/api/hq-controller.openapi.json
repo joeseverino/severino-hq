@@ -3649,6 +3649,7 @@
           "adguard",
           "cloudflare_api",
           "cloudflare_events",
+          "forgejo",
           "github_app",
           "onepassword",
           "portainer",
@@ -3661,6 +3662,7 @@
           "ConnectionProviderAdGuard",
           "ConnectionProviderCloudflareAPI",
           "ConnectionProviderCloudflareEvents",
+          "ConnectionProviderForgejo",
           "ConnectionProviderGitHubApp",
           "ConnectionProviderOnePassword",
           "ConnectionProviderPortainer",
@@ -4577,6 +4579,56 @@
         "pattern": "^[A-Za-z0-9][^\\n]*\\.$",
         "type": "string",
         "description": "Why a path is open, in one sentence a person reads."
+      },
+      "ForgejoRepositoryRecord": {
+        "description": "The repository at its default branch's head.",
+        "properties": {
+          "connection_ref": {
+            "type": "string"
+          },
+          "repository": {
+            "type": "string"
+          },
+          "url": {
+            "default": "",
+            "type": "string"
+          },
+          "default_branch": {
+            "default": "",
+            "type": "string"
+          },
+          "head": {
+            "$ref": "#/components/schemas/HeadCommit",
+            "default": {}
+          },
+          "caddy_folders": {
+            "items": {
+              "$ref": "#/components/schemas/CaddyFolder"
+            },
+            "type": [
+              "array",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          },
+          "read_at": {
+            "default": "",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "connection_ref",
+          "repository",
+          "url",
+          "default_branch",
+          "head",
+          "read_at"
+        ],
+        "type": "object"
       },
       "GitFile": {
         "additionalProperties": false,
@@ -5828,14 +5880,6 @@
           "repository": {
             "type": "string"
           },
-          "private": {
-            "default": false,
-            "type": "boolean"
-          },
-          "archived": {
-            "default": false,
-            "type": "boolean"
-          },
           "url": {
             "default": "",
             "type": "string"
@@ -5844,16 +5888,42 @@
             "default": "",
             "type": "string"
           },
-          "pushed_at": {
+          "head": {
+            "$ref": "#/components/schemas/HeadCommit",
+            "default": {}
+          },
+          "caddy_folders": {
+            "items": {
+              "$ref": "#/components/schemas/CaddyFolder"
+            },
+            "type": [
+              "array",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          },
+          "read_at": {
             "default": "",
             "type": [
               "string",
               "null"
             ]
           },
-          "head": {
-            "$ref": "#/components/schemas/HeadCommit",
-            "default": {}
+          "private": {
+            "default": false,
+            "type": "boolean"
+          },
+          "archived": {
+            "default": false,
+            "type": "boolean"
+          },
+          "pushed_at": {
+            "default": "",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "check_runs": {
             "default": [],
@@ -6022,17 +6092,6 @@
             },
             "type": "array"
           },
-          "caddy_folders": {
-            "items": {
-              "$ref": "#/components/schemas/CaddyFolder"
-            },
-            "type": [
-              "array",
-              "null"
-            ],
-            "x-go-type-skip-optional-pointer": false,
-            "default": null
-          },
           "firewalls": {
             "items": {
               "$ref": "#/components/schemas/FirewallList"
@@ -6056,13 +6115,6 @@
             "default": "",
             "type": "string"
           },
-          "read_at": {
-            "default": "",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
           "carried": {
             "default": false,
             "type": "boolean"
@@ -6071,12 +6123,13 @@
         "required": [
           "connection_ref",
           "repository",
-          "private",
-          "archived",
           "url",
           "default_branch",
-          "pushed_at",
           "head",
+          "read_at",
+          "private",
+          "archived",
+          "pushed_at",
           "check_runs",
           "failures",
           "pull_request_checks",
@@ -6090,7 +6143,6 @@
           "compose_images",
           "history",
           "fingerprint",
-          "read_at",
           "carried"
         ],
         "type": "object",
@@ -10619,6 +10671,7 @@
           "cloudflare.zone",
           "cloudflare.zone_tls",
           "dns.reverse",
+          "forgejo.repository",
           "github.allowance",
           "github.delivery",
           "github.dependency_run",
@@ -10701,6 +10754,7 @@
           "ResourceKindCloudflareZone",
           "ResourceKindCloudflareZoneTLS",
           "ResourceKindDNSReverse",
+          "ResourceKindForgejoRepository",
           "ResourceKindGitHubAllowance",
           "ResourceKindGitHubDelivery",
           "ResourceKindGitHubDependencyRun",
@@ -11851,6 +11905,7 @@
           "cloudflare.tunnel",
           "cloudflare.worker",
           "cloudflare.zone",
+          "forgejo.repository",
           "github.allowance",
           "github.delivery",
           "github.dependency_run",
@@ -11904,6 +11959,7 @@
           "SweptCloudflareTunnel",
           "SweptCloudflareWorker",
           "SweptCloudflareZone",
+          "SweptForgejoRepository",
           "SweptGitHubAllowance",
           "SweptGitHubDelivery",
           "SweptGitHubDependencyRun",

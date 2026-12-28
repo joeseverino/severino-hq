@@ -225,6 +225,7 @@ func New(env runtime.Environment, held runtime.Connections, transport Transport,
 	r.admitGitHub()
 	r.admitGitHubProfile()
 	r.admitGitHubDependencyRun()
+	r.admitForgejo()
 	r.admitR2()
 	r.admitCalendarFeeds()
 	r.admitPocketID()
