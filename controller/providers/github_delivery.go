@@ -520,7 +520,7 @@ func deliveryMessage(failed, reporting int) string {
 	case failed > 0:
 		return "Not deployed."
 	case reporting > 0:
-		return "Deploying."
+		return "Updated its checks on GitHub."
 	default:
 		return "Up to date."
 	}

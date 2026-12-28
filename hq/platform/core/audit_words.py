@@ -119,6 +119,8 @@ def _titled() -> dict[str, str]:
 BRIDGE = "bridge."
 REFUSED = ".refused"
 REFUSED_TITLE = "HQ turned away a controller's call"
+# An agent's call that was refused, which bound no operation but its door's.
+CALL_REFUSED = "HQ refused an agent's call"
 
 
 def title_of(operation: str) -> str | None:
@@ -154,6 +156,8 @@ def operation_title(row: AuditLog) -> str:
 
     metadata = row.metadata if isinstance(row.metadata, dict) else {}
     operation = metadata.get("operation")
+    if operation == MCP_OPERATION and row.action == AuditLog.Action.DENIED:
+        return CALL_REFUSED
     return title_of(operation if isinstance(operation, str) else "") or ""
 
 
@@ -182,7 +186,7 @@ def called(row: AuditLog) -> str:
 
     if withheld(row):
         return NAME_WITHHELD
-    return row.type_label if masked(row) else row.object_repr
+    return row.type_label if masked(row) else who(row).naming(row.object_repr)
 
 
 def changed_in(row: AuditLog) -> tuple[ChangeRow, ...]:
@@ -218,16 +222,17 @@ def _first_line(row: AuditLog) -> str:
 def message_of(row: AuditLog) -> str:
     """What a stored row says happened, whenever it was written: the message it
     stored, else what its changes moved, said again without HQ's own fields
-    where the stored message is a list of changes that holds some."""
+    where the stored message is a list of changes that holds some; an agent
+    in it by its name (``Attribution.naming``)."""
 
     if withheld(row):
         return ""
     if masked(row):
         return _said(changed_in(row))
+    said = who(row).naming(row.message)
     changes = row.metadata.get("changes") if isinstance(row.metadata, dict) else None
     if not isinstance(changes, dict):
-        return row.message
-    said = row.message
+        return said
     if said and derived_fields(row.object_type) & changes.keys():
         # A list of changes opens with the first one's name.
         said = "" if any(said.startswith(each.named) for each in _rows(changes)[:1]) else said

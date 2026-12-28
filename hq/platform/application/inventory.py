@@ -348,6 +348,14 @@ def _carried_with(records: list[Any], refused: Mapping[str, StoredPart]) -> Call
 
 
 READING_AUDIT_TYPE = "Reading"
+# The most records a change names before it counts them.
+_NAMED = 3
+
+
+def _few(names: list[str]) -> str:
+    """``names`` in words, or how many there are past a few or where one has none."""
+
+    return get_text_list(names, "and") if all(names) and len(names) <= _NAMED else str(len(names))
 
 
 def _record_change(row: ProviderInventory, before: list[Any], after: list[Any], controller_id: str) -> None:
@@ -355,33 +363,44 @@ def _record_change(row: ProviderInventory, before: list[Any], after: list[Any], 
 
     Readings keep only their latest records, so without this a DNS record or a
     policy edited outside HQ changes nothing anyone can point at in time. How
-    records compare is docs/Derived-Facts.md#history. Counts only, never
-    the records: a policy document in the log is a second copy of it.
+    records compare is docs/Derived-Facts.md#history. Names and counts only,
+    never the records: a policy document in the log is a second copy of it.
     """
 
     provider = PROVIDERS.get(row.kind)
     if provider is None or not provider.sweeps:
         return
 
-    def canonical(records: list[Any]) -> set[str]:
-        found = set()
+    def canonical(records: list[Any]) -> dict[str, str]:
+        """Each record's name, by its spec."""
+
+        found = {}
         for record in admitted(row.kind, records)[0]:
             spec = record_spec(row.kind, record)
             if spec is not None:
-                found.add(json.dumps(spec, sort_keys=True, default=str))
+                found[json.dumps(spec, sort_keys=True, default=str)] = record_name(row.kind, spec, leads=False)
         return found
 
     old, new = canonical(before), canonical(after)
-    if old == new:
+    if old.keys() == new.keys():
         return
-    added, gone = len(new - old), len(old - new)
-    parts = [f"{added} added or changed"] if added else []
-    parts += [f"{gone} removed"] if gone else []
+    came, went = ([held[each] for each in held if each not in other] for held, other in ((new, old), (old, new)))
+    added, gone = len(came), len(went)
+    changed = set(came) & set(went)
+    parts = [
+        f"{_few(names)} {did}"
+        for did, names in (
+            ("changed", [name for name in came if name in changed]),
+            ("added", [name for name in came if name not in changed]),
+            ("removed", [name for name in went if name not in changed]),
+        )
+        if names
+    ]
     record_event(
         action=AuditLog.Action.OBSERVED,
         obj=row,
         type_label=READING_AUDIT_TYPE,
-        message=f"{registry_label(row.kind)} changed: {', '.join(parts)}",
+        message=f"{registry_label(row.kind)}: {'; '.join(parts)}",
         metadata={"kind": row.kind, "controller_id": controller_id, "new": added, "gone": gone},
         name=registry_label(row.kind),
     )

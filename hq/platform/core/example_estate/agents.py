@@ -28,6 +28,7 @@ from hq.platform.application import (
     agent_admission,
     agent_limits,
     agent_registry,
+    denials,
     linked_accounts,
     roles,
     tailnet,
@@ -43,6 +44,7 @@ from hq.platform.application.inventory import confirm_observed
 from hq.platform.application.linked_accounts import sign_in_subject
 from hq.platform.application.pocket_id_manager import PERSON_AGENTS
 from hq.platform.application.record_errors import Refused
+from hq.platform.application.refusal_codes import Code
 from hq.platform.application.role_choices import Role
 from hq.platform.application.security import (
     API_INTERFACE,
@@ -289,6 +291,8 @@ def lately(owner=None):
     viewing = assistant_claims(VIEWER_PERSON, VIEWER_ASSISTANT, agent_grantable() & roles.grants(Role.VIEWER))
     _calling(viewing, VIEWER_PHONE_NAME, joined, timedelta(hours=3))
     listen(signed_in(assistant_claims(), MCP_INTERFACE), 1)
+    with on_day(now() - timedelta(minutes=30)), doors.mcp():
+        denials.record_limited(interface=MCP_INTERFACE, reason=Code.TOO_MANY_CALLS, actor=ASSISTANT)
     # The agent reads as itself, and the viewer's assistant on their behalf.
     with on_day(signed_in_at):
         grant(owner, AGENT, {"machine": sorted(token_grant(CLAIMS))})

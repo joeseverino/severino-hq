@@ -1,6 +1,7 @@
 """How each interface a principal comes through is named: alone, and in a sentence beside who came through it,
 and who did something said whole (``Attribution``)."""
 
+import re
 from dataclasses import dataclass
 from functools import cache
 
@@ -167,6 +168,20 @@ class Attribution:
         """Whether ``client`` reads as the id it was verified as, never by its name."""
 
         return self._agent(client) == client
+
+    def naming(self, text: str) -> str:
+        """``text``, stored as this was done, with each agent it names by a
+        verified client id read by its name instead: the one that acted, and
+        any whose id is a web address."""
+
+        own = self.through or (self.actor if is_agent(self.interface) else "")
+        clients = {own} - {""}
+        if "://" in text:
+            clients |= {client for client in client_names() if "://" in client}
+        for client in clients:
+            if client in text:
+                text = self._agent(client).join(re.split(rf"(?<![\w/]){re.escape(client)}(?![\w/])", text))
+        return text
 
     @property
     def _actor(self) -> str:
