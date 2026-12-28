@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -385,6 +386,22 @@ func (r *Runner) fromHost(registry project.Registry) (source, error) {
 	return found, nil
 }
 
+// settled is Connect's health once its sync has started: after a start of its
+// own it waits for the first request's token, and says so for a second or two
+// after it answered that request. One that still waits by the last look has no
+// credentials to sync with, which is what HQ is then told.
+func (r *Runner) settled(ctx context.Context, client *connect.Client) (connect.Health, error) {
+	for look := 1; ; look++ {
+		health, err := client.Health(ctx)
+		waits := slices.ContainsFunc(health.Dependencies, func(each connectapi.ServiceDependency) bool {
+			return secretstatus.Word(each.Service) == "sync" && secretstatus.Word(each.Status) == "TOKEN_NEEDED"
+		})
+		if err != nil || !waits || look == 5 || r.Sleep(ctx, time.Second) != nil {
+			return health, err
+		}
+	}
+}
+
 // fromVault reads the vault through Connect, unless it and every installed
 // file are as the last full read left them.
 func (r *Runner) fromVault(ctx context.Context, tree *install.Tree, status *secretstatus.Status, registryBytes []byte) (source, error) {
@@ -411,7 +428,7 @@ func (r *Runner) fromVault(ctx context.Context, tree *install.Tree, status *secr
 	defer cancel()
 	// Prove the endpoint and the token before anything else is asked of it.
 	vaults, attempts, err := client.WaitReady(connectCtx)
-	if health, healthErr := client.Health(connectCtx); healthErr == nil {
+	if health, healthErr := r.settled(connectCtx, client); healthErr == nil {
 		status.Connect = connectStatus(health, r.Now().UTC())
 	}
 	if err != nil {
