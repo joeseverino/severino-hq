@@ -250,7 +250,7 @@ def connections(*more):
             answering(BACKUPS, "r2", "https://backups.example.com", "Bucket example-backups."),
             # Two the controller holds and has no probe for, as it reports them.
             *(
-                {**answering(ref, provider, endpoint, "No probe for this kind of connection."), "probed": False}
+                {**answering(ref, provider, endpoint, ""), "probed": False}
                 for ref, provider, endpoint in (
                     ("acme", "acme", "https://acme.example.com/directory"),
                     ("events", "cloudflare_events", "wss://events.example.com/socket"),

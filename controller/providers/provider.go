@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/http"
 	"reflect"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -121,6 +122,14 @@ func actRefusing[S, O any](r *Registry, action runtime.ResourceAction, handler f
 // Reader returns one kind's records, each the contract's type for the kind (read).
 type Reader func(context.Context) ([]any, error)
 type Probe func(context.Context, string) (ProbeResult, error)
+
+// counted is n and the word that agrees with it.
+func counted(n int, one, many string) string {
+	if n == 1 {
+		return "1 " + one
+	}
+	return strconv.Itoa(n) + " " + many
+}
 
 type ProbeResult struct {
 	Detail    string   `json:"detail"`

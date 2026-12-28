@@ -37878,7 +37878,7 @@
                 "type": "null"
               }
             ],
-            "description": "When that last started, an ISO 8601 date-time; null when not known."
+            "description": "When that last ran, an ISO 8601 date-time; null when not known."
           },
           "next_run": {
             "anyOf": [

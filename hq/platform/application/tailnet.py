@@ -382,12 +382,9 @@ class Policy:
                 "Automatic" if self.settings.devicesAutoUpdatesOn else "Manual",
             )
         )
-        rows.append(
-            (
-                "Policy edited in",
-                "Outside Tailscale" if self.settings.aclsExternallyManagedOn else "Tailscale",
-            )
-        )
+        # Where HQ declares the policy, its own Edit is where it is edited.
+        if self.settings.aclsExternallyManagedOn and not declaration():
+            rows.append(("Policy edited in", "Outside Tailscale"))
         if self.funnel is not None:
             rows.append(
                 (

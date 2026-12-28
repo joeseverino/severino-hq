@@ -170,7 +170,7 @@ class DerivationTests(TestCase):
 
         from ..connections.lifecycle import connection_standing
 
-        unprobed = {"reaches": [], "ok": True, "probed": False, "detail": "No probe for this kind of connection."}
+        unprobed = {"reaches": [], "ok": True, "probed": False, "detail": ""}
         sweep(
             {**unprobed, "connection_ref": "example-ca", "provider": "acme", "endpoint": "https://ca.example/dir"},
             {

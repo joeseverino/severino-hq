@@ -3,7 +3,6 @@ package providers
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -245,7 +244,7 @@ func (r *Registry) probeOnePassword(ctx context.Context, ref string) (ProbeResul
 	if err := json.Unmarshal(raw, &vaults); err != nil {
 		return ProbeResult{}, &ProviderError{Message: "1Password returned an unreadable vault list", Err: err}
 	}
-	return ProbeResult{Detail: fmt.Sprintf("Service account accepted. It can access %d vaults.", len(vaults)), Reaches: []string{}}, nil
+	return ProbeResult{Detail: "Service account accepted. It can access " + counted(len(vaults), "vault", "vaults") + ".", Reaches: []string{}}, nil
 }
 
 // opState is a directory of this run's own for the op CLI's state. The CLI

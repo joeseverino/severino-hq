@@ -52,7 +52,7 @@ from .contracts import (
     ConnectionLink,
     ConnectionSpec,
 )
-from .lifecycle import WORKING, connection_standing, last_seen, probed
+from .lifecycle import WORKING, connection_standing, connection_use, last_seen, probed
 from .setup import GUIDE, documentation
 lazy from .. import derived_reads
 lazy from ..answers.path import HopRow
@@ -306,7 +306,8 @@ def _controller_instances(
                 label=row.connection_ref,
                 kind=row.provider,
                 status=probed(reachable=row.reachable, was_probed=row.probed).tone,
-                detail=row.detail,
+                # One no probe reads says what proves it works: HQ's last use of it.
+                detail=used.said if (used := connection_use(row)) else row.detail,
                 endpoint=row.endpoint,
                 observed_at=last_seen(row),
                 # A kind its provider's sweeps read through each connection

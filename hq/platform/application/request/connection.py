@@ -338,7 +338,7 @@ class Connection:
         shook, read = moment(self.presence.last_handshake), self.tailnet_observed_at
         if self.tailnet_current or shook is None or read is None:
             return self.presence.handshake
-        return "at the read" if read - shook < timedelta(minutes=1) else f"{Span(read - shook)} before the read"
+        return "just now" if read - shook < timedelta(minutes=1) else f"{Span(read - shook)} before the read"
 
     @property
     def carried(self) -> str:

@@ -431,7 +431,7 @@ func (r *Registry) cloudflareProbe(ctx context.Context, ref string) (ProbeResult
 		names = append(names, zone.Name)
 	}
 	slices.Sort(names)
-	return ProbeResult{Detail: fmt.Sprintf("%d zones.", len(names)), Reaches: names, ExpiresAt: &expires}, nil
+	return ProbeResult{Detail: counted(len(names), "zone", "zones") + ".", Reaches: names, ExpiresAt: &expires}, nil
 }
 
 // cloudflareTokenExpiry verifies a credential and says when it expires; empty
