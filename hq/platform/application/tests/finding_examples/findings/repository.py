@@ -216,6 +216,7 @@ def failed(conclusion: str = "failure", **failures: dict) -> dict[str, Any]:
     run = {
         "name": "CI",
         "branch": "main",
+        "sha": "abc",
         "conclusion": conclusion,
         "url": "https://github.com/example/alpha/actions/runs/1",
         "jobs": jobs,
@@ -369,6 +370,8 @@ EXAMPLES = (
             QUIET,
             told_since_read(alpha(check_runs=check_runs(lint="failure")), ("push", "def", {"ref": "refs/heads/main"})),
             told_since_read(QUIET, ("check_suite.completed", "old", {"conclusion": "failure"})),
+            # A job its workflow lets fail, in a run that passed.
+            alpha(**failed("success", rehearse=UNSAID)),
             # A run dispatched at main's head may check another commit: the next read says.
             told_since_read(
                 QUIET,

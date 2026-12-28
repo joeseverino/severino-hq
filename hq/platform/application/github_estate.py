@@ -131,6 +131,8 @@ class CommitChecks:
     failures: Mapping[str, JobFailure] = field(default_factory=dict)
     # What fails its branch from another commit: a job of a workflow whose newest run was there.
     beside: frozenset[str] = frozenset()
+    # The jobs of the commit's own workflow runs, which fail it as their run does: a workflow may let one fail.
+    judged: frozenset[str] = frozenset()
 
     @classmethod
     def of(cls, record: PullRequestRecord | RepositoryRecord) -> Self:
@@ -140,7 +142,8 @@ class CommitChecks:
     def failing(self) -> list[str]:
         """The failing checks by name."""
 
-        return sorted({run.name for run in self.runs if run.conclusion in FAILING_CONCLUSIONS} | self.beside)
+        failed = {run.name for run in self.runs if run.conclusion in FAILING_CONCLUSIONS}
+        return sorted(failed - self.judged | self.beside)
 
     @property
     def running(self) -> int:
@@ -320,9 +323,9 @@ class Repository:
     @property
     def checks(self) -> CommitChecks:
         """Its head's checks as read and told since (``laid``), those told
-        alone for a head pushed since, with what fails the branch from
-        another commit: a workflow fails it until a run of it passes, by its
-        failing jobs, or by its own name where none of them says so."""
+        alone for a head pushed since, with what fails the branch: a workflow
+        fails it from a run that failed until one passes, by its failing jobs,
+        or by its own name where none of them says so."""
 
         sha, read = self.head.get("sha", ""), self.record
         if sha != read.head.get("sha", ""):
@@ -333,7 +336,8 @@ class Repository:
             jobs = {job.name for job in run.jobs if job.conclusion in FAILING_CONCLUSIONS}
             beside |= jobs or {run.name}
             failures = {name: why for name, why in run.failures.items() if name in jobs} | failures
-        return replace(head, failures=failures, beside=frozenset(beside))
+        judged = frozenset(job.name for run in self.runs if run.sha == sha for job in run.jobs)
+        return replace(head, failures=failures, beside=frozenset(beside), judged=judged)
 
     @property
     def _failing_runs(self) -> tuple[WorkflowRunRecord, ...]:
@@ -868,9 +872,10 @@ def _told_runs(
 
 
 def _jobs_of(run: WorkflowRunRecord, told: _Said) -> Iterator[Told]:
-    """What was told of each of ``run``'s own jobs."""
+    """What was told of each of ``run``'s own jobs: a check of another app's has no run."""
 
-    return (each for each in told.get(run.sha, ()) if isinstance(each.fact, CheckRun) and each.fact.run_id == run.id)
+    ours = told.get(run.sha, ()) if run.id else ()
+    return (each for each in ours if isinstance(each.fact, CheckRun) and each.fact.run_id == run.id)
 
 
 def _told_pulls(
