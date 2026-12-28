@@ -124,7 +124,7 @@
   .fact-figure:has(> .figure-dots) > .fact-shown { align-self: flex-start; }
   .figure-dot { position: relative; display: block; margin-block: calc(var(--dot-gap) / 2); border-color: var(--muted-2); background: none; }
   .figure-dot.is-filled { border-color: var(--tone-mark); background: var(--tone-mark); }
-  .figure-dot.is-unread { background: var(--muted-2); }
+  .figure-dot.tone-neutral { --tone-mark: var(--muted-2); }
   /* A dot that leads somewhere is hit through a square around it (page.css),
      so dots that lead somewhere are set a square apart. A row runs to its
      cell's edge, the last square reaching into the gap or padding past it. */

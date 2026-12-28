@@ -48,13 +48,23 @@ class Dot:
     """One of the things a figure counts: a machine among the machines.
 
     Named so it can be pointed at: what it says when hovered, and where it
-    leads when it is a thing with a page of its own. ``filled`` is None for
-    one nothing has read, which is neither the one nor the other.
+    leads when it is a thing with a page of its own. A filled one is drawn in
+    ``tone``, how the thing itself stands: neutral where nothing checks it. An
+    empty ring is one that is not there, such as a machine that is away, or a
+    run that failed.
     """
 
-    filled: bool | None
+    filled: bool
     tip: str = ""
     url: str = ""
+    tone: Tone = Tone.GOOD
+
+    @property
+    def rank(self) -> int:
+        """Its place among those of a whole: the healthy, those that need a
+        reader, the worst first, the empty, then those nothing checks."""
+
+        return (Tone.GOOD, Tone.SERIOUS, Tone.ATTENTION, None, Tone.NEUTRAL).index(self.tone if self.filled else None)
 
 
 @display
@@ -68,7 +78,7 @@ class Dots:
 
     dots: tuple[Dot, ...]
     # Drawn in the order given, as a history is, oldest first; otherwise the
-    # filled ones lead, as a part of a whole reads.
+    # healthy ones lead, as a part of a whole reads (``Dot.rank``).
     ordered: bool = False
 
     kind: ClassVar[str] = "dots"
@@ -83,24 +93,21 @@ class Dots:
 
     @property
     def shown(self) -> tuple[Dot, ...]:
-        """Every dot, in the order drawn: a history's as given; of a whole, the filled, then the
-        hollow, then those nothing read."""
+        """Every dot, in the order drawn: a history's as given; of a whole, by ``Dot.rank``."""
 
-        if self.ordered:
-            return self.dots
-        return tuple(sorted(self.dots, key=lambda dot: (dot.filled is not True, dot.filled is None)))
+        return self.dots if self.ordered else tuple(sorted(self.dots, key=lambda dot: dot.rank))
 
     @property
     def drawn(self) -> tuple[tuple[Dot, int], ...]:
         """Each dot as drawn, with how many dots a row must hold for it to be drawn: beside a value
-        a run holds two rows (``partials/_dots.html``), so the dots kept are the hollow, which need
-        a reader, then the filled, those nothing read last, and of a history the latest."""
+        a run holds two rows (``partials/_dots.html``), so the dots kept are those that need a
+        reader, then the empty, the healthy, those nothing checks last, and of a history the latest."""
 
         shown = self.shown
         if self.ordered:
             kept = list(range(len(shown) - 1, -1, -1))
         else:
-            kept = sorted(range(len(shown)), key=lambda at: (shown[at].filled is None, shown[at].filled is True))
+            kept = sorted(range(len(shown)), key=lambda at: (1, 2, 3, 0, 4).index(shown[at].rank))
         needs = {at: rank // 2 + 1 for rank, at in enumerate(kept)}
         return tuple((dot, needs[at]) for at, dot in enumerate(shown))
 

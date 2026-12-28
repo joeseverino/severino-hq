@@ -461,8 +461,8 @@ under its detail:
 
 - `Dots`, a part of a whole, one dot each. `Dots.of(filled, whole)` when the parts are only a
   count; `Dots((Dot(...), ...))` when each is something with a page of its own, which then names
-  itself when pointed at and links there, beside the figure's own link on its value. A `Dot`
-  whose `filled` is None is one nothing read. Beside a value the dots fill two rows at most,
+  itself when pointed at and links there, beside the figure's own link on its value, and is
+  drawn in its own `tone`. Beside a value the dots fill two rows at most,
   keeping those that need a reader, as the `dots` part's rules say. Where the column has no room for even one beside the
   value they take the line under it, so a figure's dots never reach the figure beside it (the
   survey's `into a neighbor`). A history is `Dots(..., ordered=True)`, as the HQ page draws a
@@ -1244,10 +1244,13 @@ own box.
 dots wrap in a row with a gap, a target apart where they lead somewhere. The run is a size
 container, and the step table in `surfaces.css` (one `@container figure-dots` rule for each
 count a row holds, from that count's dots and gaps) draws the dots two such rows hold; a dot
-past them is not drawn (`display: none`), so no hidden link is reached. Which are kept is
-`Dots.drawn`: the hollow, then the filled, then those nothing read (`filled=None`, a solid dot
-in the hollow ring's gray), and of a history (`ordered=True`, in its given order, oldest first)
-the latest. Drawn, the filled lead. Beside a value a run asks for one dot's room, so it takes
+past them is not drawn (`display: none`), so no hidden link is reached.
+
+A filled dot is drawn in its thing's own `tone`: green healthy, amber needs attention, red has
+a serious problem, gray where nothing checks it. An empty ring (`filled=False`) is a machine
+that is away or not monitored, or a run that failed. Which are kept is `Dots.drawn`: those that
+need a reader, then the empty, the healthy and the gray, and of a history (`ordered=True`, in
+its given order, oldest first) the latest. Drawn, the healthy lead. Beside a value a run asks for one dot's room, so it takes
 the line under the value only where not one fits beside it. In a table's cell a run is drawn
 whole. The figure beside the dots says the whole.
 `partials/_dots.html` draws either, wherever it stands: beside a fact's value or in a table's

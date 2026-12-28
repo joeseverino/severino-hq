@@ -198,8 +198,8 @@ FACTS = Part(
 
     - `Dots`, a part of a whole, one dot each. `Dots.of(filled, whole)` when the parts are only a
       count; `Dots((Dot(...), ...))` when each is something with a page of its own, which then names
-      itself when pointed at and links there, beside the figure's own link on its value. A `Dot`
-      whose `filled` is None is one nothing read. Beside a value the dots fill two rows at most,
+      itself when pointed at and links there, beside the figure's own link on its value, and is
+      drawn in its own `tone`. Beside a value the dots fill two rows at most,
       keeping those that need a reader, as the `dots` part's rules say. Where the column has no room for even one beside the
       value they take the line under it, so a figure's dots never reach the figure beside it (the
       survey's `into a neighbor`). A history is `Dots(..., ordered=True)`, as the HQ page draws a

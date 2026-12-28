@@ -17,6 +17,7 @@ from hq.platform.application.plugins import DashboardPlace, NavigationItem, Plug
 from hq.platform.application.projection import projection_scope
 from hq.platform.application.security import cli_principal
 from hq.platform.application.tables import Fact
+from hq.platform.application.tone import Tone
 from hq.platform.application.ui import ChartSeries, DomainOverview, stacked_bar_chart
 
 
@@ -86,11 +87,12 @@ class FigureDrawingTests(SimpleTestCase):
     """What stands beside a value: dots for a part of a whole, a line for a direction."""
 
     def test_the_dots_that_need_a_reader_are_the_last_to_go(self):
-        # Of a whole, the filled lead, and one nothing read is last, neither filled nor hollow.
-        whole = Dots((Dot(filled=None), Dot(filled=False), Dot(filled=True, url="/example/", tip="alpha")))
-        self.assertEqual([dot.filled for dot in whole.shown], [True, False, None])
+        # Of a whole, the healthy lead, and one nothing checks is last.
+        gray, amber = Dot(filled=True, tone=Tone.NEUTRAL), Dot(filled=True, tone=Tone.ATTENTION)
+        whole = Dots((gray, amber, Dot(filled=True, url="/example/", tip="alpha")))
+        self.assertEqual([dot.tone for dot in whole.shown], [Tone.GOOD, Tone.ATTENTION, Tone.NEUTRAL])
         # Two rows hold a run, so where they cannot hold all, a row of one
-        # keeps the hollow and the filled, and the unread needs a row of two.
+        # keeps the one that needs a reader and the healthy, and the gray needs a row of two.
         fact = Fact("Machines", "1", url="/machines/", drawing=whole)
         drawn = Template("{% facts items=items %}").render(Context({"items": (fact,)}))
         self.assertEqual([dot.attrs["data-need"] for dot in with_class(drawn, "figure-dot")], ["1", "1", "2"])

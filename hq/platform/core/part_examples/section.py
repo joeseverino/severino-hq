@@ -202,7 +202,7 @@ SECTION_STATES = {
         '{% section "Example path 3" %}<p>An example line before the steps.</p>'
         '{% section "Example steps" %}{% data_table steps %}{% endsection %}'
         "{% endsection %}",
-        lambda: {"steps": table("Example steps", ("Step", "State"), ("Example DNS", "Working"))},
+        lambda: {"steps": table("Example steps", ("Step", "State"), ("Example DNS", "Matches live"))},
     ),
     # A section inside a card, as a topology node or a held request's preview
     # draws it: part of the card's frame, its head with no rule or inset.

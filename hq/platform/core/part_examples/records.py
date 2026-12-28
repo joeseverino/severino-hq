@@ -488,7 +488,7 @@ _DOTS_DRAWN = '{% include "partials/_dots.html" with dots=dots only %}'
 
 
 DOTS_STATES = {
-    # A whole of ten: the filled, then the hollow, then the one nothing read.
+    # A whole of ten: the healthy, a serious one, one that needs attention, an empty one, then one nothing checks.
     "whole": Example(_DOTS_DRAWN, lambda: {"dots": hosts()}),
     # A history of nine, oldest first.
     "history": Example(

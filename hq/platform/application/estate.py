@@ -368,7 +368,9 @@ def figures(estate: Estate, total: ConnectionTotal) -> tuple[Fact, ...]:
         "hq.infrastructure.machines": Dots(
             tuple(
                 Dot(
-                    filled=machine.state is MachineState.ONLINE,
+                    # One that is away, or that HQ does not watch, is no fault: an empty ring.
+                    filled=machine.state not in (MachineState.AWAY, MachineState.UNMONITORED),
+                    tone=machine.state.tone,
                     tip=str(dotted(machine.name, _answers_at(machine), machine.state)),
                     url=entity_link("machine", machine.name).url,
                 )
@@ -377,11 +379,9 @@ def figures(estate: Estate, total: ConnectionTotal) -> tuple[Fact, ...]:
         ),
         "hq.infrastructure.services": Dots(
             tuple(
-                # Filled for what the services page calls healthy, so a dot is
-                # never greener than the State it leads to, and unread for one
-                # HQ reads no health of (a DNS record only, hosted elsewhere).
                 Dot(
-                    filled=None if service.health.state is None else service.health.state == Tone.GOOD,
+                    filled=True,
+                    tone=service.health.tone,
                     tip=str(dotted(service.hostname, service.faults[0] if service.faults else service.health.label)),
                     url=entity_link("service", service.hostname).url,
                 )
