@@ -38,6 +38,7 @@ class ProviderAskedTests(SimpleTestCase):
             server = HTTPServer(("127.0.0.1", 0), Provider)
             issuer = f"https://localhost:{server.server_port}"
             context = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
+            context.minimum_version = ssl.TLSVersion.TLSv1_3
             context.load_cert_chain(pem)
             server.socket = context.wrap_socket(server.socket, server_side=True)
             threading.Thread(target=server.serve_forever, daemon=True).start()
