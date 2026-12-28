@@ -48,6 +48,7 @@ lazy from .resource_operations import serialize_operation
 lazy from .resources import resource_registry
 lazy from .sensitivity import readable_records, reads_whole
 lazy from .tables import Cell
+lazy from .ui import counted
 lazy from .work_runs import call_work, cancel_action
 
 
@@ -464,11 +465,15 @@ def _leads(
     return tuple(row for row in _rows_for(reader, {}, chosen, schema) if row.after not in titled)
 
 
+# The most changes named after their count; more are a wall no line holds.
+_NAMED = 3
+
+
 def change_said(held: ApprovalRequest, reader: Principal | None = None) -> Phrase:
     """What approving ``held`` moves, as ``reader`` may read it (``preview``),
     in the one phrase its notification row says: its one value from and to, or how
-    many and then each one's name, so a line cut short never hides that there
-    are more; every input of a run, or value of a record still to be made;
+    many and then the names of a few (``_NAMED``), so a line cut short never
+    hides that there are more; every input of a run, or value of a record still to be made;
     that nothing changes; else when it was asked, for an act its title says
     whole; and then what it does beside that (``ChangePreview.beside``)."""
 
@@ -485,6 +490,8 @@ def _moves_said(held: ApprovalRequest, shown: ChangePreview) -> Phrase:
     if moves:
         if len(moves) == 1:
             return Phrase(Quoted(moves[0].said))
+        if len(moves) > _NAMED:
+            return Phrase(counted(len(moves), "change"))
         names = Quoted(", ".join(lower_first(row.named) for row in moves))
         return say(t"{len(moves)} changes: {names}")
     if shown.lines:
