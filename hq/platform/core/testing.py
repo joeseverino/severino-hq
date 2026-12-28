@@ -175,6 +175,7 @@ def thrown_away(*, keep: bool = False) -> Iterator[None]:
     own, so the code it runs reads as holding the write lock only in a
     transaction of its own (``outbound``)."""
 
+    enabled = switched_on.held()
     block = transaction.atomic()
     block._from_testcase = True  # type: ignore[attr-defined]  # Django sets it, the stub leaves it out
     with block:
@@ -182,7 +183,8 @@ def thrown_away(*, keep: bool = False) -> Iterator[None]:
         transaction.set_rollback(not keep)
     # This process may have read a catalog of playbooks, or a choice of sections, the rollback undid.
     automation_adoption.catch_up()
-    switched_on.catch_up()
+    if not keep:
+        switched_on.hold(enabled)
 
 
 @contextmanager

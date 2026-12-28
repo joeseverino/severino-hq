@@ -231,16 +231,16 @@ def _known(finding: VulnerabilityFinding) -> Listed[Said]:
 def runtime_facts(item: Container) -> tuple[Fact, ...]:
     """Where it is defined, what it mounts, and what it uses beside its limits."""
 
-    running, usage, posture = item.running, item.usage, item.posture
+    running, usage, hardening = item.running, item.usage, item.hardening
     shared = item.shared_mounts
-    unread = [str(each.check.label) for each in posture.results if each.state == "unavailable"]
+    unread = [str(each.check.label) for each in hardening.results if each.state == "unavailable"]
     return (
         Fact("Defined in", Listed(Quoted(running.stack) if running.stack else None, *map(Code, item.compose_files))),
         _serves(item.serves),
         Fact("Mounts", tuple(_mount(mount, shared.get(mount.source, ())) for mount in item.mounts or ())),
         *(_usage(usage) if usage else ()),
-        Fact("Checks not read", replace(Cell.saying(posture.unread), tip="\n".join(unread)))
-        if posture.measured < len(posture.results)
+        Fact("Checks not read", replace(Cell.saying(hardening.unread), tip="\n".join(unread)))
+        if hardening.measured < len(hardening.results)
         else Fact("Checks not read"),
     )
 

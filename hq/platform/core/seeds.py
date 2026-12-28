@@ -309,11 +309,11 @@ def _mail_elsewhere(owner: AbstractBaseUser) -> None:
     example_estate.network.subdomain_mail()
 
 
-def _posture_short(owner: AbstractBaseUser) -> None:
+def _rules_short(owner: AbstractBaseUser) -> None:
     """The example estate with a repository short of the rules it is held
     to, so Repo rules draws a count under its total and the rules it fails."""
 
-    example_estate.work.posture_short()
+    example_estate.work.rules_short()
 
 
 def _readings_aged(owner: AbstractBaseUser) -> None:
@@ -647,7 +647,8 @@ SEEDS: dict[str, Seed] = {
     "readings-aged": _on_estate(_readings_aged),
     "reading-awaits-adoption": _on_estate(_reading_awaits_adoption),
     "read-changed": _on_estate(_read_changed),
-    "posture-short": _on_estate(_posture_short),
+    "repo-rules-short": _on_estate(_rules_short),
+    "security-check-unmet": _on_estate(lambda _owner: example_estate.network.lock_off(), SEVERINO_POSTURE="advanced"),
     "connections-unused": _on_estate(_connections_unused),
     # HQ's manager client in Pocket ID before the operator registers it, and
     # each way a registered one goes wrong.

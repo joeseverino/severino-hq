@@ -548,8 +548,8 @@ def left_out(check: _Check, missing: list[Repository]) -> str:
     return prose(*parts)
 
 
-def posture_of(repo: Repository) -> Measurement | None:
-    """How ``repo`` meets the standard; None for an archived one, which is
+def rules_of(repo: Repository) -> Measurement | None:
+    """How ``repo`` meets the rules; None for an archived one, which is
     read-only and so has nothing more to protect."""
 
     return None if repo.archived else measure(repo, STANDARD)
@@ -591,6 +591,6 @@ EXAMPLES = Examples(
 )
 
 
-def postures() -> list[Measurement]:
-    found = (posture_of(repo) for repo in sorted(repositories().values(), key=lambda item: item.name))
-    return [posture for posture in found if posture is not None]
+def measurements() -> list[Measurement]:
+    found = (rules_of(repo) for repo in sorted(repositories().values(), key=lambda item: item.name))
+    return [each for each in found if each is not None]

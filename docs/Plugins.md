@@ -559,7 +559,7 @@ Supply the help the shared card shows (`partials/_notifications.html` in
 | `Finding.primary` | the page the work is done on, as `opens(label, url)` |
 | `Finding.read_now` | the read its check rests on, which Notifications' one Refresh asks for (derivation sets it) |
 | `Finding.since` | the moment it began, when that is known |
-| `Level.bar` | what makes it this urgent, a clause the panel says as a sentence after the gist and the Checks page after "urgent once". It says what the gist leaves unsaid, never its rating |
+| `Level.bar` | what makes it this urgent, a clause the panel says as a sentence after the gist and the Finding rules page after "urgent once". It says what the gist leaves unsaid, never its rating |
 | `FindingRule.clears` | what clears a finding a threshold raises, worded from that same threshold as a clause after "Clears once" ("a balance newer than 3 days arrives"); the API and MCP answer it with the item. A `Level` one thing clears and its rule's others another says its own `clears` |
 
 An item Notifications shows with none of a fix, a step, a remedy, a page or a

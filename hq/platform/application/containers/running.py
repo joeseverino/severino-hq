@@ -45,7 +45,7 @@ from ..projection import projected, projection_scope
 from ..tone import Phrase, Tone
 from ..ui import counted
 from .image_findings import Aim, ranked
-from .standard import STANDARD, posture_of, runtime_path
+from .standard import STANDARD, hardening_of, runtime_path
 from .state import ContainerState, uptime_of
 from .words import UP_TO_DATE, ImageStandingWords
 lazy from .. import domains, machines
@@ -61,7 +61,7 @@ lazy from ..machines import Machine, Serving, machine as machine_named, served_b
 lazy from ..osv import grouped
 lazy from ..supply_chain import supply_chain_of
 lazy from ..web_addresses import web_url
-lazy from .hardening import hardening_of, help_for
+lazy from .hardening import compose_fix_of, help_for
 lazy from .usage import NO_SAMPLE, usage_of
 
 VULNERABLE = "vulnerable"
@@ -383,12 +383,12 @@ class Container:
         return usage_of(self.runtime)
 
     @property
-    def posture(self):
-        return posture_of(self, helps=partial(help_for, self))
+    def hardening(self):
+        return hardening_of(self, helps=partial(help_for, self))
 
     @property
-    def hardening(self):
-        return hardening_of(self)
+    def compose_fix(self):
+        return compose_fix_of(self)
 
     @property
     def supply_chain(self):
@@ -801,8 +801,8 @@ def example(runtime: Mapping[str, Any] | None = None, **standing: Any) -> Any:
 
 
 def _fixed(container: Any, check: Check) -> bool:
-    hardening = hardening_of(container)
-    return hardening.covers(check.id) or any(gap.check == check.id and gap.reason for gap in hardening.unwritten)
+    fix = compose_fix_of(container)
+    return fix.covers(check.id) or any(gap.check == check.id and gap.reason for gap in fix.unwritten)
 
 
 # How a well-run container reads: a user, no-new-privileges, a limit, a check.

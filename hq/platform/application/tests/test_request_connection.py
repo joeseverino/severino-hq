@@ -43,7 +43,7 @@ class ReadFromTheEstateTests(TestCase):
         from ..tone import Tone
 
         by_tailnet = {"channel", "policy", "edge", "host-firewall"}
-        # Advanced posture asks everything of an install, a tailnet among it.
+        # Advanced security checks ask everything of an install, a tailnet among it.
         for named, tone, asked in (
             (["10.0.0.0/24"], Tone.GOOD, False),
             (["10.0.0.0/24", "100.64.0.0/10"], Tone.ATTENTION, True),
@@ -238,7 +238,7 @@ class VerdictTests(SimpleTestCase):
 
     def connection(self, *layers, quiet=(), **facts):
         """``layers`` as (holds, conclusive) pairs; each index in ``quiet`` a
-        check of HQ's standard, left open quietly."""
+        security check, left open quietly."""
 
         from ..checks import Check, Reading
         from ..request.channel import TAILNET_CHANNEL

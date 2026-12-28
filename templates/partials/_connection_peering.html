@@ -1,7 +1,7 @@
 {% comment %}
 How this request reaches HQ: You, the link and HQ, with the verdict on the
 link. Given ``connection`` (request.connection.Connection) and HQ's
-``posture``, if any. Its box is the container its narrow layout asks of, so
+``security_checks``, if any. Its box is the container its narrow layout asks of, so
 it stacks wherever it is drawn.
 
 ``#carriage``, given ``peering`` (request.connection.Peering), is a fact's
@@ -28,7 +28,7 @@ internet, a lookup of the address it crosses from.
       <p class="conn-headline">{% status connection.channel.label tone=connection.tone dot=True ink="context" %}</p>
       <span class="conn-link-line" aria-hidden="true"></span>
       <p class="conn-sub">This request: {{ connection.request_line }}</p>
-      {% if posture %}{% url 'connection' as connection_url %}<p class="conn-sub"><a{{ connection_url|add:"#posture-heading"|href }}>{% if posture.enforced %}{% include "partials/_icon.html" with name="lock" %} Advanced HQ posture{% else %}HQ's standard{% endif %}</a>{% dot %}{{ posture.count_line }}</p>
+      {% if security_checks %}{% url 'connection' as connection_url %}<p class="conn-sub"><a{{ connection_url|add:"#security-checks-heading"|href }}>{% if security_checks.enforced %}{% include "partials/_icon.html" with name="lock" %} Advanced security checks{% else %}Security checks{% endif %}</a>{% dot %}{{ security_checks.count_line }}</p>
       {% endif %}
     </div>
     <div class="conn-peer">

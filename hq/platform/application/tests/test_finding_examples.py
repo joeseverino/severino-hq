@@ -40,7 +40,7 @@ from .finding_examples import Example, Raised, Stored
 from .finding_offers import every_door_offers_one_answer
 
 # Where Notifications keeps a finding of a rule about the estate rather than a section's records.
-RECORDS = "hq.records"
+INFRASTRUCTURE = "hq.infrastructure"
 # Each consequence and the cause that is never raised without it, since what is read says both or neither.
 TOGETHER = {("connection-not-answering", "connections-lost"), ("kind-never-swept", "controller-sweep-stale")}
 
@@ -434,7 +434,7 @@ def _section(finding: Finding) -> str:
     """Where Notifications keeps ``finding``: its rule's section, else the estate's."""
 
     declared = rule_for(finding.rule)
-    return (declared.domain if declared else "") or RECORDS
+    return (declared.domain if declared else "") or INFRASTRUCTURE
 
 
 def _fails(example: Example) -> bool:

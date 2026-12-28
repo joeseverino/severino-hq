@@ -1,23 +1,14 @@
-from pathlib import Path
-from typing import override
-
-from django.conf import settings
-
-from hq.platform.core.management.derived import DerivedFileCommand
-lazy from hq.platform.application.posture import STANDARD
-lazy from hq.platform.application.request.standard import REQUEST_STANDARD
-
-HEAD = """# Posture
+# Security checks
 
 Every HQ enforces the checks in the first table below. The second table is
-HQ's standard: shown on the connection panel and the Connections
-page, each with what it stops. Written by `manage.py posture_reference` from
+the checks an install chooses to meet: shown on the connection panel, each
+with what it stops. Written by `manage.py security_checks_reference` from
 each check's declaration, a `standards.Check`; a test fails when this file
 falls behind.
 
-**Advanced HQ posture** lists each unmet check of the standard in Notifications,
-with the step that meets it. The panel then reads **Advanced HQ posture
-enabled**, with a lock.
+**Advanced security checks** lists each unmet check in Notifications, with the
+step that meets it. The panel then heads the checks **Advanced security
+checks** and says **Enabled**.
 
 ## Enabling it
 
@@ -35,8 +26,8 @@ host answers for it, stopped or not.
 | --- | --- |
 | does not have the tool | Nothing: it is not a check of this install, and no count includes it. |
 | has the tool, and the reading is missing or failed | Not confirmed, whatever the setting. |
-| has the tool and does not meet the check, `SEVERINO_POSTURE` unset | A plain fact, in no fault color and in no count of failures, for a check of HQ's standard or one only a tailnet makes possible. |
-| sets `SEVERINO_POSTURE=advanced` | The whole standard, whatever the install runs, each unmet check a fault. |
+| has the tool and does not meet the check, `SEVERINO_POSTURE` unset | A plain fact, in no fault color and in no count of failures, for a check of the second table or one only a tailnet makes possible. |
+| sets `SEVERINO_POSTURE=advanced` | Every check, whatever the install runs, each unmet check a fault. |
 
 A connection a report leaves out still counts as here until a person forgets
 it, so a check never disappears because a read went wrong. This decides what
@@ -47,9 +38,13 @@ HQ says and never who it lets in.
 Every request is measured against these, at HQ's own step of its path
 (`REQUEST_STANDARD`, `hq/platform/application/request/standard.py`):
 
-"""
+| Check | Stops | Enforced by |
+| --- | --- | --- |
+| Other networks are refused | HQ answering the internet | HQ's trusted-network setting |
+| Session cookie is locked to this site | a cookie stolen or set by another host | HQ's cookie settings |
+| HTTPS only | a downgrade to plain HTTP | HTTPS redirect and HSTS |
+| Scripts only from HQ | injected script | Content Security Policy |
 
-GUARANTEES = """
 The deploy and the host enforce the rest, which no request can show:
 
 | Guarantee | Stops | Enforced by |
@@ -61,14 +56,21 @@ The deploy and the host enforce the rest, which no request can show:
 | Images are signed and pinned by digest | running a tampered build | the deploy's signature check |
 | No extension is dropped by a release | a release silently removing a domain | the deploy refuses an undeclared drop |
 
-## HQ's standard
+## The checks you choose
 
-Declared in `STANDARD` (`hq/platform/application/posture.py`). The Your
+Declared in `STANDARD` (`hq/platform/application/security_checks.py`). The Your
 connection panel, the findings and the connections API read it.
 
-"""
+| Check | Stops | Enforced by |
+| --- | --- | --- |
+| The proxy lets in tailnet addresses only | the proxy exposing HQ beyond the tailnet | The proxy's address rule |
+| The firewall requires the tailnet interface | a forged tailnet address arriving another way | The host firewall's rule for HQ's port |
+| The tailnet policy has no allow-all rule | any device on the tailnet opening HQ | The tailnet policy |
+| Tailnet lock is on | a device added to your tailnet without your key | Tailnet lock, read by the host's own daemon |
+| Sign-in is single sign-on only | a guessed or reused password | HQ's sign-in settings |
+| Tokens hold the permissions HQ uses, and no more | a stolen token reaching the whole account | Each connection's permission check |
+| Deploys wait for your approval | a merge reaching production before you see it | The production environment's reviewers, read by the GitHub App |
 
-TAIL = """
 A check with no reading yet is shown as not read, never as met. A login, such
 as AdGuard Home's, has no scoped form, so it meets the token check
 with its full account access named.
@@ -78,32 +80,5 @@ the same reading. Two checks are shown only on the connection panel, because
 they describe one visit: whether the device's owner is the person signed in,
 and whether HQ's own machine measured the link.
 
-Single sign-on belongs to the standard, since not every homelab runs an
+Single sign-on is one of these, since not every homelab runs an
 identity provider.
-"""
-
-
-def posture_doc() -> Path:
-    return Path(settings.BASE_DIR) / "docs" / "Posture.md"
-
-
-def _table(checks) -> str:
-    rows = "".join(f"| {check.label} | {check.why} | {check.mechanism} |\n" for check in checks)
-    return f"| Check | Stops | Enforced by |\n| --- | --- | --- |\n{rows}"
-
-
-def reference_markdown() -> str:
-    """docs/Posture.md, each table from the checks' declarations: those every
-    request is measured against at HQ's own hop, and HQ's standard."""
-
-    every = tuple(check for check in REQUEST_STANDARD if check.hop == "hq" and check not in STANDARD)
-    return f"{HEAD}{_table(every)}{GUARANTEES}{_table(STANDARD)}{TAIL}"
-
-
-class Command(DerivedFileCommand):
-    help = "Write docs/Posture.md from the checks' declarations, or --check it for drift."
-    source = "the checks' declarations"
-
-    @override
-    def emitted(self) -> dict[Path, str]:
-        return {posture_doc(): reference_markdown()}

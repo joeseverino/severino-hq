@@ -10,7 +10,7 @@
 /deploy/workerd/keys linguist-generated
 /deploy/workerd/senders.json linguist-generated
 /docs/Connections.md linguist-generated
-/docs/Posture.md linguist-generated
+/docs/Security-Checks.md linguist-generated
 /docs/Shared-UI.md linguist-generated
 /hq/config/controller-connections.json linguist-generated
 /hq/domains/control_plane/github_permissions.py linguist-generated

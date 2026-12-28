@@ -8,7 +8,7 @@ from .... import deploy_outcomes
 from ....decisions import Doing
 from ....findings.steps import Do
 from ....github_estate_testing import check_runs
-from ....github_posture import EXAMPLES as POSTURE
+from ....repo_rules import EXAMPLES as REPO_RULES
 from ....tone import Tone
 from .. import AT, NOW, Ago, Example, Examples, Raised, Says, ago, stored
 from ..deploy_flow import rehearsed
@@ -134,7 +134,7 @@ def projected(example: Example, **fields: Any) -> Example:
 def access(**changes) -> dict:
     """The access of the standard's kept repository, with ``changes``."""
 
-    return {**POSTURE.kept["access"], **changes}
+    return {**REPO_RULES.kept["access"], **changes}
 
 
 # A failing job as the reading says why: a lock that refuses an install, its
@@ -460,7 +460,7 @@ EXAMPLES = (
         quiet=(QUIET, alpha(alerts={"leaked_credentials": {"leaked": 0}, "dependabot": {}})),
     ),
     Examples(
-        "github-posture",
+        "repo-rules",
         # An archived repository is held to nothing.
         fires=(
             Example(

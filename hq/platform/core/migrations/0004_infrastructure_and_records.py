@@ -11,7 +11,13 @@ from django.db import migrations
 from hq.platform.application.approval_subjects import fingerprint
 from hq.platform.application.capability_renames import CAPABILITY_ROWS
 
-SECTIONS = (("hq.infrastructure", "hq.records"), ("hq.estate", "hq.infrastructure"))
+# The part of a finding's key that names a section: the one it is about, and the one a
+# machine's finding stood under before it joined the others of the infrastructure.
+SECTIONS = (
+    (":section:hq.infrastructure", ":section:hq.records"),
+    (":section:hq.estate", ":section:hq.infrastructure"),
+    ("hq.estate:finding:machine-offline", "hq.infrastructure:finding:machine-offline"),
+)
 RESOURCES = (("infrastructure", "records"), ("estate", "infrastructure"))
 SOURCES = tuple((f"estate.{name}", f"infrastructure.{name}") for name in ("certificates", "registrations"))
 # Each value of UpstreamReading keyed by a finding's key.
@@ -26,10 +32,8 @@ def _backwards(pairs):
 
 
 def _in_key(key, pairs):
-    """``key`` with the section it starts with, or is about, by its new id."""
-
     for old, new in pairs:
-        key = re.sub(rf"(^|:section:){re.escape(old)}(?=:|$)", rf"\g<1>{new}", key)
+        key = re.sub(rf"{re.escape(old)}(?=:|$)", new, key)
     return key
 
 

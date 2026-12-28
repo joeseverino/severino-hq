@@ -29,9 +29,9 @@ from ..findings.derived import finding_key
 from ..findings.steps import ByHand
 from ..github_estate import Repository, repositories, workflow_run
 from ..github_estate_testing import check_runs
-from ..github_posture import EXAMPLES, STANDARD
 from ..inbound_testing import told
-from ..notification_sources import RECORDS, raised
+from ..notification_sources import INFRASTRUCTURE, raised
+from ..repo_rules import EXAMPLES, STANDARD
 from ..report_testing import refused_part
 
 
@@ -152,20 +152,20 @@ def kept(**changes):
     return {**EXAMPLES.kept["access"], **changes}
 
 
-class PostureViewTests(SignedInTestCase):
+class RepoRulesViewTests(SignedInTestCase):
     def test_the_page_joins_each_repository_to_its_project_and_leads_with_what_is_not_met(self):
-        unread = self.client.get(reverse("posture"))
+        unread = self.client.get(reverse("repo-rules"))
         self.assertContains(unread, NotRead.HEAD)
         self.assertContains(unread, "Connect GitHub App")
 
         project = Project.objects.create(name="Alpha", slug="alpha", repository_url="https://github.com/example/alpha")
         store(private=True, access=kept(), variables=[])
-        met = self.client.get(reverse("posture"))
+        met = self.client.get(reverse("repo-rules"))
         self.assertIn(project.get_absolute_url(), hrefs(met))
         self.assertFalse(select(met, "data-notification-title"))
 
         store(private=True, access=kept(token="write"), variables=["DEPLOY_TOKEN"])
-        response = self.client.get(reverse("posture"))
+        response = self.client.get(reverse("repo-rules"))
         checks = {check.id: check for check in STANDARD}
         self.assertContains(response, "6 of 8")
         self.assertContains(response, "DEPLOY_TOKEN")
@@ -179,12 +179,12 @@ def pin(uses: str, sha: str = "a" * 40) -> dict[str, str]:
     return {"path": ".github/workflows/ci.yml", "uses": uses, "action": action, "ref": ref, "sha": sha}
 
 
-class PostureHelpTests(TestCase):
+class RepoRulesHelpTests(TestCase):
     def runs(self, key: str, **record) -> list[str]:
         """Each command offered to meet a check example/alpha, read as ``record``, does not."""
 
         store(private=True, **{"access": kept(), "variables": [], **record})
-        item = {finding_key(item): item for item in raised(RECORDS)}[f"finding:github-posture::{key}"]
+        item = {finding_key(item): item for item in raised(INFRASTRUCTURE)}[f"finding:repo-rules::{key}"]
         return [step.command for step in item.steps if isinstance(step, ByHand)]
 
     def test_requiring_pinning_is_offered_last_and_only_where_no_run_it_would_stop_is_left(self):

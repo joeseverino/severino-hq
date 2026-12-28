@@ -62,8 +62,8 @@ lazy from hq.platform.application.connections import tables as connection_tables
 lazy from hq.platform.application.connections.catalog import connection_catalog
 lazy from hq.platform.application.held_answer import awaiting_ids
 lazy from hq.platform.application.hq_context import HQContext, hq_context, passes_drawn
-lazy from hq.platform.application.posture import estate_posture
 lazy from hq.platform.application.request.path import request_path
+lazy from hq.platform.application.security_checks import estate_security_checks
 lazy from hq.platform.application.visit_refresh import worth_asking
 lazy from hq.platform.mcp import address as mcp_address, listing
 
@@ -490,7 +490,7 @@ DISCOVERY_GROUPS = {
     "commands": "Commands",
     "connections": "Connections",
     "views": "Map views",
-    "checks": "Checks",
+    "checks": "Finding rules",
 }
 
 
@@ -724,8 +724,8 @@ class ConnectionPageView(PageMixin, TemplateView):
 
     @override
     def body(self):
-        posture = estate_posture(connection_catalog(principal=web_principal(self.request.user)))
-        return tuple(connection_tables.panel(self.request_path, posture))
+        checks = estate_security_checks(connection_catalog(principal=web_principal(self.request.user)))
+        return tuple(connection_tables.panel(self.request_path, checks))
 
 
 class HQView(PageMixin, TemplateView):

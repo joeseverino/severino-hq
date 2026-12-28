@@ -605,7 +605,7 @@ def resources() -> tuple[ResourceSpec, ...]:
             "connections",
             "Connection status",
             "Each connection with what its credential sees, how fresh each reading is, what "
-            "was refused and the fix. It also gives the counts and the security posture.",
+            "was refused and the fix. It also gives the counts and the security checks.",
             Capability.READ,
             listing=ListRead(
                 connection_context.list_connection_standing,

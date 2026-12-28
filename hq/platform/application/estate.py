@@ -174,7 +174,7 @@ PUBLIC_REGISTRY = "the public registry"
 
 
 def zone_read(name: str, part: str) -> dict[str, Any]:
-    """One ``part`` of the domain ``name`` ("posture", "registration") as its zone was last read, else empty."""
+    """One ``part`` of the domain ``name`` (such as "registration") as its zone was last read, else empty."""
 
     zones = readings().records(ZoneRecord, Subject.of(hostnames=(name,)))
     return zones[-1].model_dump(mode="json", exclude_unset=True).get(part) or {} if zones else {}

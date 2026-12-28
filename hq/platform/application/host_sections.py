@@ -98,12 +98,12 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
         mounts=(Mount("watching/", "hq.domains.projects.watching_urls"),),
     ),
     DomainDescriptor(
-        id="hq.posture",
+        id="hq.repo-rules",
         label="Repo rules",
         optional=True,
-        description="Each repository's settings, checked against the standard HQ holds them to.",
-        navigation=(NavigationItem("posture", 103, "Projects"),),
-        mounts=(Mount("posture/", "hq.domains.projects.posture_urls"),),
+        description="Each repository's settings, checked against HQ's rules.",
+        navigation=(NavigationItem("repo-rules", 103, "Projects"),),
+        mounts=(Mount("repo-rules/", "hq.domains.projects.repo_rules_urls"),),
     ),
     DomainDescriptor(
         id="hq.docs",

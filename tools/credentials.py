@@ -29,8 +29,8 @@ lazy from hq.domains.control_plane.credential_reads import permissions_with
 lazy from hq.domains.control_plane.permissions import Tailscale
 lazy from hq.domains.control_plane.provider_adapters import CONNECTIONS
 
-# The secrets the wiring sets, as HQ's posture check names them.
-lazy from hq.platform.application.github_posture import APP_CLIENT_ID, APP_KEY
+# The secrets the wiring sets, as HQ's repo rules name them.
+lazy from hq.platform.application.repo_rules import APP_CLIENT_ID, APP_KEY
 lazy from hq.platform.application.switched_on import EVERY
 lazy from hq.platform.application.web_addresses import https_url
 
@@ -709,7 +709,7 @@ def wire_github_app(usage: Usage, programs: Programs, out: IO[str], send: Send =
     """HQ_APP_KEY and HQ_APP_CLIENT_ID on the host's main-only environments, and the key its CI reads the extensions with.
 
     The client ID is a secret too. A variable is state outside the repository
-    that changes what a build does, which the posture standard rejects, and a
+    that changes what a build does, which the repo rules reject, and a
     secret stays out of public logs.
     """
 

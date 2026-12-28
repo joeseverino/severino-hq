@@ -203,7 +203,7 @@ class Check:
     # Whether it applies to a given subject; every subject when None.
     applies: Callable[[Any], bool] | None = None
     # The tools it is about, each a connection provider's name: where the
-    # install has none of them it is no check of that install (``posture.asked``).
+    # install has none of them it is no check of that install (``security_checks.asked``).
     tools: tuple[str, ...] = field(default=(), kw_only=True)
     # What is wrong when it fails, in a clause a list of failures reads as
     # ("vulnerability alerts are off"); the label says what passing is.

@@ -264,22 +264,22 @@ def proposal_of(item: Any, check_id: str) -> dict[str, Any]:
     check = next((each for each in STANDARD if each.id == check_id), None)
     if check is None:
         raise RecordNotFound("No hardening check has that id.")
-    if item.posture.state_of(check_id) != Met.UNMET:
+    if item.hardening.state_of(check_id) != Met.UNMET:
         raise PolicyError("That check already passes.")
     managed = _held_file(item)
-    hardening = item.hardening
-    edit = hardening.edit(check_id)
+    fix = item.compose_fix
+    edit = fix.edit(check_id)
     if edit is None:
         raise PolicyError("HQ can't fix this check.")
-    named = re.sub(r"[^a-z0-9._-]+", "-", f"{managed.app}-{hardening.service}-{check_id}".lower()).strip("-.")
+    named = re.sub(r"[^a-z0-9._-]+", "-", f"{managed.app}-{fix.service}-{check_id}".lower()).strip("-.")
     return {
         "repository": managed.repository,
         "path": managed.file,
         "branch": f"{PROPOSAL_BRANCH}{named}",
-        "service": hardening.service,
+        "service": fix.service,
         "set": edit.set,
         "remove": list(edit.remove),
-        "title": f"{check.label}: {hardening.service}"[:200],
+        "title": f"{check.label}: {fix.service}"[:200],
         "body": "\n".join(f"- {caution}" for caution in edit.cautions)[:4000],
     }
 

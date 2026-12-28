@@ -203,7 +203,7 @@ class ContainerRecord(ContainerRow):
     usage: Annotated[
         UsagePart | None, Describe("The memory and CPU it uses beside its limits; null when that was not read.")
     ]
-    posture: MeasurementPart
+    hardening: MeasurementPart
     supply_chain: SupplyChainPart
 
 

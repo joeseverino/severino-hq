@@ -15,7 +15,7 @@ from hq.platform.application.derivation_testing import TICK, frozen
 from hq.platform.application.findings.derived import raised_findings
 from hq.platform.application.findings.model import matter_key
 from hq.platform.application.instance_rows import close_ended
-from hq.platform.application.notification_sources import APPROVALS, RECORDS
+from hq.platform.application.notification_sources import APPROVALS, INFRASTRUCTURE
 from hq.platform.application.notifications import item_key
 from hq.platform.application.projection import projection_scope
 from hq.platform.application.refused_reports import READINGS_ACTION
@@ -96,7 +96,7 @@ def _left_on_purpose(person) -> list[str]:
 
     held = ApprovalRequest.objects.filter(state=ApprovalRequest.State.PENDING)
     kept = [
-        *(item_key(RECORDS, matter_key(*finding)) for finding in LEFT_ON_PURPOSE),
+        *(item_key(INFRASTRUCTURE, matter_key(*finding)) for finding in LEFT_ON_PURPOSE),
         *(item_key(APPROVALS, matter_key(CHANGE.name, str(pk))) for pk in held.values_list("pk", flat=True)),
     ]
     with projection_scope():

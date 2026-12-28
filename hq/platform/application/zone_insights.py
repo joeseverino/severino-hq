@@ -149,7 +149,7 @@ def security(zone) -> ZoneInsight | None:
     index = stored_readings()
     edge = index.about(Subject.of(zones=(zone.zone,)), facets=("certificate",))
     covered = covering(zone)
-    # A posture HQ could not read is never "Off", which is plain HTTP.
+    # A mode HQ could not read is never "Off", which is plain HTTP.
     value: str | Absent = never_read(ZONE_KIND)
     if refused is not None:
         value = Unreadable("refused")
@@ -157,7 +157,7 @@ def security(zone) -> ZoneInsight | None:
         value = tls_named(held) or UNREPORTED
     # The mode is the answer; the rest is one line of facts. What each mode
     # means and who issued each certificate are the certificates' own pages.
-    facts = list(_posture_facts(held))
+    facts = list(_setting_facts(held))
     dated = [
         *(item.expires for item in edge_certificates((zone.zone,))),
         *(when for resource in covered if (when := certificate_expires(resource)) is not None),
@@ -262,7 +262,7 @@ TLS_MODES: dict[str, str] = {"off": "Off", "flexible": "Flexible", "full": "Full
 
 
 def tls_strength(found: dict) -> tuple[int, tuple[int, ...]] | None:
-    """A readable posture as (mode rank, minimum TLS version), or None:
+    """Readable settings as (mode rank, minimum TLS version), or None:
     Cloudflare's documented order of modes, weakest first (``SSLMode``)."""
 
     if not found:
@@ -274,45 +274,45 @@ def tls_strength(found: dict) -> tuple[int, tuple[int, ...]] | None:
 
 
 def tls_version(found: dict) -> tuple[int, ...]:
-    """A posture's minimum TLS version, as it compares."""
+    """The minimum TLS version, as it compares."""
 
     return tuple(int(part) for part in str(found.get("min_tls_version", "") or "0").split(".") if part.isdigit())
 
 
-def zone_postures() -> dict[str, dict]:
-    """Every domain's TLS posture as its last read holds it, by its name."""
+def zone_settings() -> dict[str, dict]:
+    """Every domain's TLS settings as its last read holds it, by its name."""
 
     return {record.zone: dict(record.posture) for record in records_of(SweptZone)}
 
 
-def stronger_postures(name: str, postures: dict[str, dict]) -> list[tuple[tuple[int, tuple[int, ...]], str, dict]]:
-    """The other domains whose posture is stronger than ``name``'s, each with
-    its strength, its name and its posture; none while ``name``'s is unread."""
+def stronger_settings(name: str, settings: dict[str, dict]) -> list[tuple[tuple[int, tuple[int, ...]], str, dict]]:
+    """The other domains whose settings are stronger than ``name``'s, each with
+    its strength, its name and its settings; none while ``name``'s is unread."""
 
-    strength = tls_strength(postures.get(name, {}))
+    strength = tls_strength(settings.get(name, {}))
     if strength is None:
         return []
     return [
-        (theirs, other, posture)
-        for other, posture in sorted(postures.items())
-        if other != name and (theirs := tls_strength(posture)) is not None and theirs > strength
+        (theirs, other, held)
+        for other, held in sorted(settings.items())
+        if other != name and (theirs := tls_strength(held)) is not None and theirs > strength
     ]
 
 
 def tls_mode(found: dict) -> str:
-    """A posture's mode as the zone setting takes it: Cloudflare may answer strict as full_strict."""
+    """The mode as the zone setting takes it: Cloudflare may answer strict as full_strict."""
 
     return str(found.get("ssl", "")).lower().replace("full_strict", "strict")
 
 
 def tls_named(found: dict) -> str:
-    """A posture's mode as Cloudflare's dashboard names it, else as it answered."""
+    """The mode as Cloudflare's dashboard names it, else as it answered."""
 
     return TLS_MODES.get(mode := tls_mode(found), mode)
 
 
-def _posture_facts(found: dict) -> tuple[str, ...]:
-    """The posture beyond its mode, a few words each: "TLS 1.3+", "HTTPS forced"."""
+def _setting_facts(found: dict) -> tuple[str, ...]:
+    """The settings beyond its mode, a few words each: "TLS 1.3+", "HTTPS forced"."""
 
     minimum = str(found.get("min_tls_version", "")).strip()
     return tuple(

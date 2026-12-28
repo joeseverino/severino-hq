@@ -108,7 +108,7 @@ class ConnectionListView(PageMixin, TemplateView):
     @override
     def body(self):
         found = self._connections
-        checks = found.estate_posture.checks
+        checks = found.credentials.checks
         table = connections_table(found, self.request) if found.groups else Empty("No connection types installed.")
         every = bool(found.groups and found.again) and not found.to_connect
         return (
@@ -119,8 +119,8 @@ class ConnectionListView(PageMixin, TemplateView):
             self._manager_client(),
             self._sign_in_client(),
             self._pocket_id(),
-            # The connections standard: how each connection's credential is kept and scoped.
-            Section("Security checks", Checks(tuple(checks.results)), folded=True, aside=checks.count_line),
+            # How each connection's credential is kept and scoped.
+            Section("Credential checks", Checks(tuple(checks.results)), folded=True, aside=checks.count_line),
             # Once every provider has a connection, how to connect a second account closes the page.
             self._setup("Add another account", found.again, again=True) if every else None,
         )

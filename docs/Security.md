@@ -1,6 +1,6 @@
 # Security
 
-## Posture
+## Who can reach it
 
 - An internal app for its operator and the few people they let in, each
   holding a role ([Roles](#roles)).
@@ -37,7 +37,7 @@ An operator without a tailnet, or beside one, lets a network in by naming it
 on it, a guest's among them, is one that may try to sign in.
 
 - **What it opens is the sign-in.** Before it signs in, an admitted device
-  reaches only `PUBLIC_SURFACE` ([Posture](#posture)) and `/static/`: the sign-in
+  reaches only `PUBLIC_SURFACE` ([Who can reach it](#who-can-reach-it)) and `/static/`: the sign-in
   form, or the way to the identity provider, whether HQ is healthy, and files the
   public image holds. It reads no record. The machine API still asks for a token,
   and MCP answers its own networks alone (`SEVERINO_MCP_ALLOWED_NETWORKS`,
@@ -1192,7 +1192,7 @@ HQ, and cannot be opened to others by mistake:
   port arrives from the container runtime's gateway, at an address each
   runtime chooses in a private range, so the trial admits those ranges beside
   loopback. It sets those, and the sign-in link, in its own process as it
-  starts, so an install keeps the shipped default ([Posture](#posture)).
+  starts, so an install keeps the shipped default ([Who can reach it](#who-can-reach-it)).
 
 `image:verify:trial` holds each refusal on the image itself.
 

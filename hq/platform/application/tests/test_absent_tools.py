@@ -18,8 +18,8 @@ from hq.platform.core.testing import declare
 from ..checks import Reading, Standing
 from ..inventory_testing import store
 from ..page_reads import here, page_here
-from ..posture import Inputs, advanced, posture
 from ..report_testing import report_connections
+from ..security_checks import Inputs, advanced, security_checks
 from ..services import find_service
 from ..tone import Tone
 from .test_rendered import Crawl, _Page
@@ -125,7 +125,7 @@ class ToolHereTests(TestCase):
 
     def lock(self):
         inputs = Inputs(edge=Reading.unavailable(), firewall=Reading.unavailable(), groups=())
-        found = posture(inputs)
+        found = security_checks(inputs)
         return found, next((result for result in found.results if result.check.id == "tailnet-lock"), None)
 
     def test_a_tool_the_install_never_had_is_no_check_of_it(self):
@@ -164,7 +164,7 @@ class ToolHereTests(TestCase):
                     _found, lock = self.lock()
                     self.assertEqual(lock.state, Standing.UNAVAILABLE)
 
-    def test_advanced_posture_asks_the_whole_standard_of_any_install_and_counts_an_unmet_check_a_fault(self):
+    def test_advanced_security_checks_ask_the_whole_standard_of_any_install_and_counts_an_unmet_check_a_fault(self):
         with override_settings(SEVERINO_POSTURE="advanced"):
             found, lock = self.lock()
         self.assertEqual((len(found.results), lock.state), (7, Standing.UNAVAILABLE))

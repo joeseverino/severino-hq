@@ -43,11 +43,12 @@ from .models import OperationRequest
 app_name = "control_plane"
 
 urlpatterns = [
-    path("", RedirectView.as_view(pattern_name="control_plane:list"), name="index"),
+    # Django's redirect answers a POST too, and a page here takes one only for a command it names.
+    path("", RedirectView.as_view(pattern_name="control_plane:list", http_method_names=["get", "head"]), name="index"),
     # Before <slug:key>, which would otherwise swallow "records" as a resource key.
     path("records/", views.InfrastructureListView.as_view(), name="list"),
     path("findings/", finding_views.FindingsView.as_view(), name="findings"),
-    path("findings/checks/", finding_views.ChecksView.as_view(), name="checks"),
+    path("findings/rules/", finding_views.FindingRulesView.as_view(), name="finding-rules"),
     path("topology/", topology_views.TopologyView.as_view(), name="topology"),
     path("topology/node/<path:node>/", topology_views.TopologyNodeView.as_view(), name="topology_node"),
     path("providers.json", views.ProviderSchemaView.as_view(), name="providers"),

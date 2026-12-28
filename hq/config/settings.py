@@ -189,7 +189,7 @@ SECURE_REDIRECT_EXEMPT = [r"^health/"]
 # W008 fires only where the redirect is genuinely off: a deployment with no
 # TLS proxy in front of it, which is development. Silenced conditionally rather
 # than always, so `check --deploy --fail-level WARNING` still has an opinion
-# about the production posture instead of being told not to look. W021 asks
+# about the production settings instead of being told not to look. W021 asks
 # for preload, which is off by decision (above).
 SILENCED_SYSTEM_CHECKS = ["security.W021"] + ([] if SECURE_SSL_REDIRECT else ["security.W008"])
 
@@ -590,8 +590,8 @@ AUTHENTICATION_BACKENDS = ["hq.platform.core.oidc.HQOIDCAuthenticationBackend"] 
     ["django.contrib.auth.backends.ModelBackend"] if SEVERINO_PASSWORD_LOGIN_ENABLED else []
 )
 
-# "advanced" lists each unmet check of HQ's standard in Notifications
-# (docs/Posture.md). Any other value refuses to start.
+# "advanced" lists each unmet security check in Notifications
+# (docs/Security-Checks.md). Any other value refuses to start.
 SEVERINO_POSTURE = env_str("SEVERINO_POSTURE").strip()
 if SEVERINO_POSTURE not in {"", "advanced"}:
     raise RuntimeError('SEVERINO_POSTURE must be "advanced" or unset.')

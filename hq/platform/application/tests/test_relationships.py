@@ -120,7 +120,7 @@ class NoRawKindsTests(TestCase):
 
 
 class DomainCardTests(TestCase):
-    """Four cards; parked names, a weaker posture and missing mail policy said plainly."""
+    """Four cards; parked names, weaker TLS and missing mail policy said plainly."""
 
     def setUp(self):
         from .zone_records import APEX, record, sweep

@@ -221,7 +221,7 @@ class ZoneInsight:
 #
 # A registry rather than a function with five sections in it, for the same
 # reason the providers are one: what is worth knowing about a domain is not a
-# fixed list. Analytics and zone posture both arrive as one entry here when the
+# fixed list. Analytics and a zone's TLS settings both arrive as one entry here when the
 # credential to read them exists, and the template never changes.
 #
 # Late-bound as strings so this module keeps deriving and the contributors can

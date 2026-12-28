@@ -6,9 +6,9 @@ lazy from hq.platform.application.agent_access import pause_drawn
 lazy from hq.platform.application.appearance import THEME_CHOICES, theme_for
 lazy from hq.platform.application.domains import page_name
 lazy from hq.platform.application.pages import offering_for
-lazy from hq.platform.application.posture import by_tailnet
 lazy from hq.platform.application.request.channel import channel_for_request
 lazy from hq.platform.application.request.identity import signed_in
+lazy from hq.platform.application.security_checks import by_tailnet
 lazy from hq.platform.application.ui import button_classes
 
 

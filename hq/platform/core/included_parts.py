@@ -792,7 +792,7 @@ PARTS = (
         (`asks.SHOW_NEWER`). It asks the line for no size, so the trail beside it keeps its words and
         never moves whatever the note says; a failure's sentence longer than its room is cut, whole in its
         title. The dashboard names itself only when a reading its notifications are drawn from is due
-        (`visit_refresh.PAGES`), and the connection panel only when the tailnet, container or posture
+        (`visit_refresh.PAGES`), and the connection panel only when the tailnet, container or security check
         readings it shows are due. The panel asks once its dialog is open, and names itself as the part
         to refresh. A region that carries its own address (`data-fragment`) is fetched from there, so the
         panel fills in place on whatever page the dialog opened over.

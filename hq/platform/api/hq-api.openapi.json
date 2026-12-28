@@ -642,25 +642,25 @@
               "usage.cpu_percent_of_one_core",
               "usage.cpu_limit",
               "usage.read_at",
-              "posture",
-              "posture.met",
-              "posture.measured",
-              "posture.unread",
-              "posture.checks",
-              "posture.checks.id",
-              "posture.checks.label",
-              "posture.checks.state",
-              "posture.checks.serious",
-              "posture.checks.detail",
-              "posture.checks.evidence",
-              "posture.checks.unread",
-              "posture.checks.why",
-              "posture.checks.fix",
-              "posture.checks.read_with",
-              "posture.checks.read_with_url",
-              "posture.checks.boundary",
-              "posture.checks.mechanism",
-              "posture.checks.rules",
+              "hardening",
+              "hardening.met",
+              "hardening.measured",
+              "hardening.unread",
+              "hardening.checks",
+              "hardening.checks.id",
+              "hardening.checks.label",
+              "hardening.checks.state",
+              "hardening.checks.serious",
+              "hardening.checks.detail",
+              "hardening.checks.evidence",
+              "hardening.checks.unread",
+              "hardening.checks.why",
+              "hardening.checks.fix",
+              "hardening.checks.read_with",
+              "hardening.checks.read_with_url",
+              "hardening.checks.boundary",
+              "hardening.checks.mechanism",
+              "hardening.checks.rules",
               "supply_chain",
               "supply_chain.source",
               "supply_chain.source_known_by",
@@ -10799,23 +10799,6 @@
         ],
         "type": "object"
       },
-      "ConnectionChecks": {
-        "additionalProperties": false,
-        "description": "What every connection is held to beside `standard`.",
-        "properties": {
-          "checks": {
-            "description": "Where each credential is kept, and whether every connection has a current reading.",
-            "items": {
-              "$ref": "#/components/schemas/CheckPart"
-            },
-            "type": "array"
-          }
-        },
-        "required": [
-          "checks"
-        ],
-        "type": "object"
-      },
       "ConnectionCounts": {
         "additionalProperties": false,
         "description": "How many connections stand well, and the one read longest ago.",
@@ -11633,6 +11616,9 @@
               "count": {
                 "$ref": "#/components/schemas/AnyPage/properties/count"
               },
+              "credential_checks": {
+                "$ref": "#/components/schemas/CredentialChecks"
+              },
               "items": {
                 "items": {
                   "$ref": "#/components/schemas/ConnectionStandingRecordPartial"
@@ -11649,9 +11635,6 @@
                 },
                 "type": "array"
               },
-              "posture": {
-                "$ref": "#/components/schemas/ConnectionChecks"
-              },
               "previous": {
                 "$ref": "#/components/schemas/AnyPage/properties/previous"
               },
@@ -11666,8 +11649,8 @@
                 ],
                 "description": "When a refresh of every connection was asked for, an ISO 8601 date-time. Null when none is pending."
               },
-              "standard": {
-                "$ref": "#/components/schemas/PostureStandard"
+              "security_checks": {
+                "$ref": "#/components/schemas/SecurityChecks"
               },
               "summary": {
                 "$ref": "#/components/schemas/ConnectionCounts"
@@ -11687,8 +11670,8 @@
               "items",
               "count",
               "summary",
-              "standard",
-              "posture",
+              "security_checks",
+              "credential_checks",
               "not_connected",
               "reading_everything_since"
             ],
@@ -12204,6 +12187,9 @@
           "compose_project": {
             "$ref": "#/components/schemas/ContainerRow/properties/compose_project"
           },
+          "hardening": {
+            "$ref": "#/components/schemas/MeasurementPart"
+          },
           "image": {
             "$ref": "#/components/schemas/ImagePart"
           },
@@ -12215,9 +12201,6 @@
           },
           "observed_at": {
             "$ref": "#/components/schemas/ContainerRow/properties/observed_at"
-          },
-          "posture": {
-            "$ref": "#/components/schemas/MeasurementPart"
           },
           "project": {
             "anyOf": [
@@ -12302,7 +12285,7 @@
           "compose",
           "runtime",
           "usage",
-          "posture",
+          "hardening",
           "supply_chain"
         ],
         "type": "object"
@@ -12379,6 +12362,9 @@
           "compose_project": {
             "$ref": "#/components/schemas/ContainerRowPartial/properties/compose_project"
           },
+          "hardening": {
+            "$ref": "#/components/schemas/MeasurementPartPartial"
+          },
           "image": {
             "$ref": "#/components/schemas/ImagePartPartial"
           },
@@ -12390,9 +12376,6 @@
           },
           "observed_at": {
             "$ref": "#/components/schemas/ContainerRowPartial/properties/observed_at"
-          },
-          "posture": {
-            "$ref": "#/components/schemas/MeasurementPartPartial"
           },
           "project": {
             "anyOf": [
@@ -13419,6 +13402,23 @@
       "Created": {
         "description": "Whether the call created the record, rather than changing one HQ held.",
         "type": "boolean"
+      },
+      "CredentialChecks": {
+        "additionalProperties": false,
+        "description": "What every connection is held to beside `security_checks`.",
+        "properties": {
+          "checks": {
+            "description": "Where each credential is kept, and whether every connection has a current reading.",
+            "items": {
+              "$ref": "#/components/schemas/CheckPart"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "checks"
+        ],
+        "type": "object"
       },
       "CredentialFixPart": {
         "additionalProperties": false,
@@ -27126,36 +27126,6 @@
         ],
         "type": "object"
       },
-      "PostureStandard": {
-        "additionalProperties": false,
-        "description": "HQ measured against its own security standard.",
-        "properties": {
-          "advanced": {
-            "description": "Whether advanced posture is on, which counts a check that is not met as a problem.",
-            "type": "boolean"
-          },
-          "checks": {
-            "$ref": "#/components/schemas/MeasurementPart/properties/checks"
-          },
-          "measured": {
-            "$ref": "#/components/schemas/MeasurementPart/properties/measured"
-          },
-          "met": {
-            "$ref": "#/components/schemas/MeasurementPart/properties/met"
-          },
-          "unread": {
-            "$ref": "#/components/schemas/MeasurementPart/properties/unread"
-          }
-        },
-        "required": [
-          "met",
-          "measured",
-          "unread",
-          "checks",
-          "advanced"
-        ],
-        "type": "object"
-      },
       "PresencePart": {
         "additionalProperties": false,
         "properties": {
@@ -33823,6 +33793,36 @@
         ],
         "type": "object"
       },
+      "SecurityChecks": {
+        "additionalProperties": false,
+        "description": "HQ measured against its own security checks.",
+        "properties": {
+          "advanced": {
+            "description": "Whether advanced security checks are enabled, which counts a check that is not met as a problem.",
+            "type": "boolean"
+          },
+          "checks": {
+            "$ref": "#/components/schemas/MeasurementPart/properties/checks"
+          },
+          "measured": {
+            "$ref": "#/components/schemas/MeasurementPart/properties/measured"
+          },
+          "met": {
+            "$ref": "#/components/schemas/MeasurementPart/properties/met"
+          },
+          "unread": {
+            "$ref": "#/components/schemas/MeasurementPart/properties/unread"
+          }
+        },
+        "required": [
+          "met",
+          "measured",
+          "unread",
+          "checks",
+          "advanced"
+        ],
+        "type": "object"
+      },
       "SecurityNotes": {
         "description": "What protects it, and what to watch.",
         "type": "string"
@@ -36331,7 +36331,7 @@
             "title": "Certificate using this name",
             "type": "string",
             "x-hq-records": {
-              "resource": "infrastructure"
+              "resource": "records"
             }
           },
           "connection_ref": {
@@ -47698,7 +47698,7 @@
     },
     "/api/v2/resources/connections/": {
       "get": {
-        "description": "Each connection with what its credential sees, how fresh each reading is, what was refused and the fix. It also gives the counts and the security posture.",
+        "description": "Each connection with what its credential sees, how fresh each reading is, what was refused and the fix. It also gives the counts and the security checks.",
         "operationId": "listConnectionsV2",
         "parameters": [
           {
@@ -48037,7 +48037,7 @@
     },
     "/api/v2/resources/containers/": {
       "get": {
-        "description": "Every running container: its image and whether it is current and safe, its runtime, memory and CPU, and its posture.",
+        "description": "Every running container: its image and whether it is current and safe, its runtime, memory and CPU, and its hardening.",
         "operationId": "listContainersV2",
         "parameters": [
           {
@@ -50097,7 +50097,6 @@
                 "hq.expenses",
                 "hq.infrastructure",
                 "hq.receipts",
-                "hq.records",
                 "hq.self",
                 "hq.sites"
               ],

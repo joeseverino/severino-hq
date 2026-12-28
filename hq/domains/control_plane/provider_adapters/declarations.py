@@ -188,7 +188,7 @@ class TLSDeliveryTargetSpec(ProviderModel):
     )
     # A certificate record's key, so a page names the record in its place.
     certificate_resource: Annotated[
-        str, Names("infrastructure"), Describe(api="The certificate that uses the name above. Blank if none.")
+        str, Names("records"), Describe(api="The certificate that uses the name above. Blank if none.")
     ] = Field(
         default="",
         max_length=160,

@@ -6,7 +6,7 @@ from typing import Any
 from ..labels import Listed
 from ..page_body import Checks, Notice, Part, Section, Way
 from ..pieces import Partial
-from ..posture import guide
+from ..security_checks import guide
 from ..tables import Cell, DataTable, Field, Piece, Row
 
 
@@ -87,19 +87,19 @@ def contradicted(path: Any) -> tuple[Piece, ...]:
     return (Piece(Partial.NOTIFICATIONS, rows, ""),) if path.findings else ()
 
 
-def panel(path: Any, posture: Any) -> tuple[Part, ...]:
+def panel(path: Any, checks: Any) -> tuple[Part, ...]:
     """The connection panel, for its page and the header's dialog."""
 
     connection = path.connection
     read_at = connection.tailnet_observed_at
     read = Listed(Cell("Tailnet"), Cell.reading(at=read_at)) if read_at else None
-    standard = "Advanced HQ posture" if posture and posture.enforced else "HQ's standard"
+    heading = "Advanced security checks" if checks and checks.enforced else "Security checks"
     checked_by = guide()
     return (
         Piece(Partial.EXAMPLE_CONNECTION, {"notice": True}, ""),
         # What the request contradicts is said under the page's own title.
         Section("Your connection", contradicted(path)),
-        Piece(Partial.PEERING, {"connection": connection, "posture": posture}, ""),
+        Piece(Partial.PEERING, {"connection": connection, "security_checks": checks}, ""),
         Section("Identity", (connection.identity_facts, _vouched(connection))),
         Section(
             "The link",
@@ -123,15 +123,17 @@ def panel(path: Any, posture: Any) -> tuple[Part, ...]:
         *(
             (
                 Section(
-                    standard,
-                    Checks(posture.results),
-                    id="posture",
+                    heading,
+                    Checks(checks.results),
+                    id="security-checks",
                     aside=Listed(
-                        posture.count_line, Cell("Checks guide", url=checked_by, external=True) if checked_by else None
+                        Cell.toned("Enabled", "", icon="lock", ink="context") if checks.enforced else None,
+                        checks.count_line,
+                        Cell("Checks guide", url=checked_by, external=True) if checked_by else None,
                     ),
                 ),
             )
-            if posture
+            if checks
             else ()
         ),
         Section(

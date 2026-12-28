@@ -1,4 +1,4 @@
-"""Every finding rule HQ knows, as the Checks page lists them: by the section
+"""Every finding rule HQ knows, as the Finding rules page lists them: by the section
 each raises its findings under, with its bars and how many it has open."""
 
 from collections import Counter
@@ -8,7 +8,7 @@ from operator import attrgetter
 from django.utils.text import get_text_list
 
 from ..labels import capfirst
-from ..notification_sources import RECORDS, rated
+from ..notification_sources import INFRASTRUCTURE, rated
 from ..routes import reverse
 from ..security import Principal
 from ..tables import Cell, DataTable, Field, Group, Row
@@ -23,7 +23,7 @@ lazy from ..page_reads import here
 
 
 @dataclass(frozen=True, slots=True)
-class Check:
+class ListedRule:
     """One rule, and how many findings it has open for the reader: those its count's link lists, so one
     beneath its cause is the cause's."""
 
@@ -32,13 +32,13 @@ class Check:
 
 
 def _anchor(name: str) -> str:
-    return f"check-{name}"
+    return f"rule-{name}"
 
 
-def check_url(name: str) -> str:
-    """Where the check named ``name`` is read: its row on the Checks page."""
+def rule_url(name: str) -> str:
+    """Where the rule named ``name`` is read: its row on the Finding rules page."""
 
-    return f"{reverse('control_plane:checks')}#{_anchor(name)}"
+    return f"{reverse('control_plane:finding-rules')}#{_anchor(name)}"
 
 
 def _raised(rule: FindingRule) -> Cell:
@@ -51,7 +51,7 @@ def _raised(rule: FindingRule) -> Cell:
 
 
 def _stands_in_for(rule: FindingRule) -> str:
-    """The checks whose findings stand beneath its own (``Follows``), by title:
+    """The rules whose findings stand beneath its own (``Follows``), by title:
     each this install has the tools for, "" for none."""
 
     titles = {each.name: f"“{each.title}”" for each in finding_rules() if here(each.tools)}
@@ -67,35 +67,35 @@ def _to_resolve(remedy: Remedy) -> Cell:
     return Cell(remedy.step.text)
 
 
-def _open(check: Check) -> Cell:
-    if not check.open:
-        return Cell(str(check.open), muted=True)
-    return Cell(str(check.open), with_query(reverse("control_plane:findings"), {"rule": check.rule.name}))
+def _open(listed: ListedRule) -> Cell:
+    if not listed.open:
+        return Cell(str(listed.open), muted=True)
+    return Cell(str(listed.open), with_query(reverse("control_plane:findings"), {"rule": listed.rule.name}))
 
 
 COLUMNS = (
     Field(
-        "Check",
-        value=lambda check: Cell(
-            check.rule.title,
+        "Rule",
+        value=lambda listed: Cell(
+            listed.rule.title,
             lines=(
-                Cell(check.rule.name, readout=True, muted=True),
-                *((Cell(others, shows="more"),) if (others := _stands_in_for(check.rule)) else ()),
+                Cell(listed.rule.name, readout=True, muted=True),
+                *((Cell(others, shows="more"),) if (others := _stands_in_for(listed.rule)) else ()),
             ),
         ),
     ),
-    Field("Severity", kind="status", value=lambda check: Cell.state(check.rule.severity.urgency)),
-    Field("When", drop=2, value=lambda check: _raised(check.rule)),
+    Field("Severity", kind="status", value=lambda listed: Cell.state(listed.rule.severity.urgency)),
+    Field("When", drop=2, value=lambda listed: _raised(listed.rule)),
     Field(
         "Fix",
         drop=1,
-        value=lambda check: _to_resolve(check.rule.remedy),
+        value=lambda listed: _to_resolve(listed.rule.remedy),
     ),
     Field("Open", kind="numeric", css="key-col", value=_open),
 )
 
 
-def checks(principal: Principal) -> DataTable:
+def rule_table(principal: Principal) -> DataTable:
     """The table of every rule about this install, its own or of a tool it
     has, grouped by the section it raises under, in the order the rules are
     declared."""
@@ -106,15 +106,15 @@ def checks(principal: Principal) -> DataTable:
     for rule in finding_rules():
         if not (raised[rule.name] or here(rule.tools)):
             continue
-        check = Check(rule, raised[rule.name])
-        grouped.setdefault(rule.domain or RECORDS, []).append(
+        listed = ListedRule(rule, raised[rule.name])
+        grouped.setdefault(rule.domain or INFRASTRUCTURE, []).append(
             Row(
-                tuple(column.cell(check) for column in COLUMNS if column.value),
+                tuple(column.cell(listed) for column in COLUMNS if column.value),
                 id=_anchor(rule.name),
             )
         )
     return DataTable(
-        "Checks",
+        "Finding rules",
         COLUMNS,
         groups=tuple(Group(labels.get(domain, domain), tuple(rows), counted=True) for domain, rows in grouped.items()),
     )

@@ -111,14 +111,14 @@ class HQContext:
         if (container := self.container) is None:
             missing = Fact("Container", Cell("Not found", muted=True))
             return (missing,) if here(("portainer",)) else ()
-        running, runtime, posture = container.running, container.runtime, container.posture
+        running, runtime, hardening = container.running, container.runtime, container.hardening
         health = (runtime and runtime.health) or (running.check and running.check.said) or running.status
         restarts = counted(runtime.restart_count, "restart") if runtime else None
-        unmet = (Cell(str(result.check.unmet), muted=True) for result in posture.unmet)
+        unmet = (Cell(str(result.check.unmet), muted=True) for result in hardening.unmet)
         return (
             Fact("Container", running.name, url=container.url),
             Fact("Health", Listed(health, restarts)),
-            Fact("Security checks", (posture.passing, *unmet)),
+            Fact("Security checks", (hardening.passing, *unmet)),
         )
 
     @property

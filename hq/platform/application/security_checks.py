@@ -1,4 +1,4 @@
-"""HQ's standard: the checks beyond what every HQ enforces (docs/Posture.md).
+"""HQ's own security checks: those beyond what every HQ enforces (docs/Security-Checks.md).
 
 With ``SEVERINO_POSTURE=advanced`` each unmet check is also a finding.
 """
@@ -50,8 +50,8 @@ TAILNET_TOOLS = ("tailscale",)
 
 
 def asked(tools: tuple[str, ...]) -> bool:
-    """Whether a check about ``tools`` is one of this install: Advanced HQ
-    posture asks the whole standard of it, whatever it runs."""
+    """Whether a check about ``tools`` is one of this install: advanced
+    security checks ask the whole standard of it, whatever it runs."""
 
     return advanced() or page_reads.here(tools)
 
@@ -65,9 +65,9 @@ def by_tailnet() -> bool:
 
 
 def faulted(check: Check) -> bool:
-    """Whether failing ``check`` is a fault: a check of HQ's standard, or one
-    only a tailnet makes possible, is an open item until Advanced HQ posture
-    is on."""
+    """Whether failing ``check`` is a fault: one of HQ's security checks, or one
+    only a tailnet makes possible, is an open item until advanced security checks
+    are enabled."""
 
     return advanced() or (check.tools != TAILNET_TOOLS and not any(check is held for held in STANDARD))
 
@@ -132,7 +132,7 @@ def _sign_in(_subject) -> Reading:
     return Reading.unmet("Password sign-in installed", detail="Password sign-in is installed.")
 
 
-# Of HQ's standard, and measured on every request too (``request.standard``).
+# Of HQ's security checks, and measured on every request too (``request.standard``).
 SIGN_IN = Check(
     "sign-in",
     "Sign-in is single sign-on only",
@@ -148,7 +148,7 @@ SIGN_IN = Check(
 )
 
 
-# The subject of HQ's standard and of the request standard alike carries the
+# The subject of HQ's security checks and of the request standard alike carries the
 # proxy's and the firewall's readings, so each check below is stated once and
 # reads them the same way on every page.
 def _edge(subject) -> Reading:
@@ -272,7 +272,7 @@ def _approval(_inputs) -> Reading:
     return Reading.met(f"Reviewers: {', '.join(reviewers)}") if reviewers else Reading.unmet("No reviewers")
 
 
-# Of HQ's standard, and drawn on a request's path too (``request.standard``),
+# Of HQ's security checks, and drawn on a request's path too (``request.standard``),
 # where only a reading of it exists.
 EDGE = Check(
     "edge",
@@ -308,7 +308,7 @@ FIREWALL = Check(
     mechanism="The host firewall's rule for HQ's port",
     breaks=({"firewall": Reading.unmet("By address")},),
 )
-# Of HQ's standard, and of the connections standard (``connections.security``).
+# Of HQ's security checks, and of the connections standard (``connections.security``).
 SCOPE = Check(
     "scope",
     "Tokens hold the permissions HQ uses, and no more",
@@ -377,52 +377,52 @@ STANDARD: tuple[Check, ...] = (
 )
 
 
-def posture(inputs: Inputs) -> Measurement:
-    """HQ against its standard: under Advanced HQ posture an unmet check is a
+def security_checks(inputs: Inputs) -> Measurement:
+    """HQ against its security checks: under advanced security checks an unmet check is a
     fault; otherwise an open item, shown quietly."""
 
     return measure(inputs, STANDARD, enforced=advanced())
 
 
 def estate_inputs(groups) -> Inputs:
-    """HQ's standard's subject, read from the estate's shared readings."""
+    """The subject of HQ's security checks, read from the estate's shared readings."""
 
     edge, firewall = estate_readings(next(iter(hq_hostnames()), ""))
     return Inputs(edge=edge, firewall=firewall, groups=tuple(groups))
 
 
-def estate_posture(groups) -> Measurement:
+def estate_security_checks(groups) -> Measurement:
     """For callers that have not read the proxy's and firewall's readings for HQ."""
 
-    return posture(estate_inputs(groups))
+    return security_checks(estate_inputs(groups))
 
 
 def guide() -> str:
-    return docs_url("Posture.md")
+    return docs_url("Security-Checks.md")
 
 
 def _hq(estate) -> tuple[Measured, ...]:
-    """HQ, under Advanced HQ posture, measured from the connections its reader may read."""
+    """HQ, under advanced security checks, measured from the connections its reader may read."""
 
     if estate.principal is None or not advanced():
         return ()
-    return (Measured(measurement=estate_posture(connection_catalog(principal=estate.principal))),)
+    return (Measured(measurement=estate_security_checks(connection_catalog(principal=estate.principal))),)
 
 
-def _connections() -> ActionLink:
-    """The page that shows each check of HQ's standard."""
+def _panel() -> ActionLink:
+    """The connection page's list of HQ's security checks."""
 
-    return opens("Open connections", reverse("control_plane:connections"))
+    return opens("Open security checks", f"{reverse('connection')}#security-checks-heading")
 
 
-POSTURE_STANDARD = Standard(
-    name="posture-unmet",
-    title="A check of HQ's standard is not met",
-    levels=(Level(Tone.ATTENTION, "a check of HQ's standard is not met"),),
+SECURITY_CHECKS = Standard(
+    name="security-check-unmet",
+    title="A security check is not met",
+    levels=(Level(Tone.ATTENTION, "advanced security checks are enabled and one is not met"),),
     checks=STANDARD,
     subjects=_hq,
     raises=Per.CHECK,
-    remedy=Yours(Do("Meet the check, or turn Advanced HQ posture off.", label="Meet the check")),
-    primary=_connections,
+    remedy=Yours(Do("Meet the check, or turn advanced security checks off.", label="Meet the check")),
+    primary=_panel,
 )
-RULES = (POSTURE_STANDARD.rule(read_through="connections"),)
+RULES = (SECURITY_CHECKS.rule(read_through="connections"),)

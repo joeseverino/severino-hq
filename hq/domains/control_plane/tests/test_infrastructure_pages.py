@@ -140,7 +140,7 @@ class PageTests(TestCase):
         managing_everything()
         operator(self.client)
         offered = command_center("", principal=READER)["checks"]
-        page = self.client.get(reverse("control_plane:checks"))
+        page = self.client.get(reverse("control_plane:finding-rules"))
 
         self.assertEqual([item.name for item in offered], [rule.name for rule in finding_rules()])
         for item in offered:

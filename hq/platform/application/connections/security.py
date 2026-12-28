@@ -1,10 +1,10 @@
-"""The connections standard, and the readings HQ's standard judges the proxy,
+"""The connections standard, and the readings HQ's security checks judge the proxy,
 the host firewall and the tailnet policy by.
 
 The catalog emits the facts once. Each reading here is taken from what a
 provider last reported, never from a probe, a vault or a guessed firewall
 guarantee, and each is judged by the one ``checks.Check`` that states it
-(``posture``), which the request standard and this page read alike.
+(``security_checks``), which the request standard and this page read alike.
 """
 
 from collections import Counter
@@ -28,8 +28,8 @@ from ..checks import Check, Examples, Reading
 from ..findings.steps import Do
 from ..freshness import OUT_OF_DATE, never_read
 from ..labels import say
-from ..posture import SCOPE, Inputs
 from ..reach import admitted_network
+from ..security_checks import SCOPE, Inputs
 from ..standards import Measurement, measure
 from ..tone import Tally
 from ..ui import counted, ended
@@ -278,7 +278,7 @@ EXAMPLES = Examples(
 
 
 @dataclass(frozen=True, slots=True)
-class ConnectionSecurityPosture:
+class CredentialChecks:
     """The connections standard measured over every connection, with how they stand."""
 
     checks: Measurement
@@ -287,11 +287,11 @@ class ConnectionSecurityPosture:
     external_custody_count: int
 
 
-def connection_security_posture(inputs: Inputs) -> ConnectionSecurityPosture:
-    """The posture from already-authorized, already-cached input."""
+def credential_checks(inputs: Inputs) -> CredentialChecks:
+    """The checks from already-authorized, already-cached input."""
 
     connections = _connections(inputs)
-    return ConnectionSecurityPosture(
+    return CredentialChecks(
         checks=measure(inputs, CONNECTIONS_STANDARD),
         lifecycles=Tally(Lifecycle(connection.lifecycle) for connection in connections),
         external_custody_count=sum(bool(connection.instance.secret_store) for connection in connections),

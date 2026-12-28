@@ -20,7 +20,7 @@ lazy from .findings.derived import resolved
 lazy from .findings.model import Finding, Level
 lazy from .findings.standard import worded
 lazy from .findings.told import Told
-lazy from .posture import asked, faulted
+lazy from .security_checks import asked, faulted
 
 if TYPE_CHECKING:
     from .security import Principal
@@ -75,7 +75,7 @@ class CheckResult:
 class Measurement:
     subject: Any
     results: tuple[CheckResult, ...]
-    # Whether an unmet check is a fault (Advanced HQ posture, for HQ's own).
+    # Whether an unmet check is a fault (with advanced security checks, for HQ's own).
     enforced: bool = True
     # What a finding about one check offers (``findings.standard.Help``), for
     # a standard whose subject has its fix written for it.

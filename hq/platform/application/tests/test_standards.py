@@ -5,7 +5,7 @@ from django.test import SimpleTestCase, TestCase, override_settings
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.core.testing import connection
 
-from .. import github_posture, supply_chain
+from .. import repo_rules, supply_chain
 from ..cadence_testing import controller_arrived
 from ..checks import Break, Check, Reading, Standing
 from ..connections import security as connection_security
@@ -15,9 +15,9 @@ from ..findings.model import Level
 from ..findings.standard import Measured, Per, Standard
 from ..findings.steps import Do, Yours
 from ..inventory_testing import store
-from ..posture import estate_posture
 from ..request import standard as request_standard
 from ..security import Capability, Principal, cli_principal
+from ..security_checks import estate_security_checks
 from ..standards import INTENDED, CheckResult, Measurement, measure
 from ..tone import Tone
 
@@ -177,7 +177,7 @@ class ExamplesTests(TestCase):
     def test_every_example_of_every_standard(self):
         for examples in (
             containers_running.EXAMPLES,
-            github_posture.EXAMPLES,
+            repo_rules.EXAMPLES,
             supply_chain.EXAMPLES,
             connection_security.EXAMPLES,
             request_standard.EXAMPLES,
@@ -232,7 +232,7 @@ class UnreadCheckTests(TestCase):
             with self.subTest(cause=cause):
                 ProviderInventory.objects.all().delete()
                 arrange()
-                results = estate_posture(connection_catalog(principal=cli_principal())).results
+                results = estate_security_checks(connection_catalog(principal=cli_principal())).results
                 (found,) = (each.reading for each in results if each.check.id == "tailnet-policy")
 
                 self.assertEqual(found.standing, Standing.UNAVAILABLE)

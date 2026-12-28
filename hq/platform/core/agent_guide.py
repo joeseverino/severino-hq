@@ -7,7 +7,7 @@ from django.urls import reverse_lazy
 from django.views.generic import TemplateView
 
 from hq.platform.application import agent_activity
-from hq.platform.application.agent_devices import placement_posture
+from hq.platform.application.agent_devices import placement_socket
 from hq.platform.application.connections.setup import docs_url
 from hq.platform.application.findings.steps import ByHand
 from hq.platform.application.page_body import Empty, Section
@@ -28,7 +28,7 @@ def lede() -> str:
 
     if not mcp_address():
         return ""
-    return "Approve its device in Agents unless it is one you own." if placement_posture() else ""
+    return "Approve its device in Agents unless it is one you own." if placement_socket() else ""
 
 
 def _signed_in(address: str) -> Iterator[Section]:

@@ -3,7 +3,7 @@
 The connections page, the HTTP API, MCP, the CLI and the SDK read this one
 projection: each connection with what its credential can see and how fresh,
 what the provider refused and the credential fix, its last activity and any
-read asked for; the summary counts; and the security posture.
+read asked for; the summary counts; and the security checks.
 """
 
 from collections.abc import Callable, Mapping
@@ -28,7 +28,6 @@ from ..entity_links import EntityLink, entity_link
 from ..facts import records_for_connection
 from ..freshness import Freshness, freshness
 from ..json_schemas import as_written
-from ..posture import estate_inputs, posture
 from ..problems import problem_counts
 from ..projection import iso, page_of, projected, projection_scope
 from ..read_requests import ASKED_OF
@@ -37,6 +36,7 @@ from ..records import saves as record_saves
 from ..records.saves import Later
 from ..references import Kind
 from ..security import Principal
+from ..security_checks import estate_inputs, security_checks
 from ..standards import Measurement
 from ..tone import Tally, Tone
 from ..workflow_contracts import ActionLink
@@ -61,7 +61,7 @@ from .credential_sight import (
 )
 from .lifecycle import Lifecycle
 from .reach import ConnectionReach, connection_reach
-from .security import ConnectionSecurityPosture, connection_security_posture
+from .security import CredentialChecks, credential_checks
 from .setup import ProviderSetup, setups
 lazy from .. import domains
 lazy from ..relationships import links_held
@@ -308,9 +308,9 @@ class ConnectionsContext:
     # still a connection to add, so the page always offers a way to add one.
     again: tuple[ProviderSetup, ...]
     oldest: ConnectionInstance | None
-    estate_posture: ConnectionSecurityPosture
-    # HQ's standard, read from the estate checks above.
-    standard: Measurement
+    credentials: CredentialChecks
+    # HQ's own, read from the estate checks above.
+    security_checks: Measurement
     read_all: ActionLink | None
     reading_everything_since: datetime | None
 
@@ -322,7 +322,7 @@ class ConnectionsContext:
 
     @property
     def connection_count(self) -> int:
-        return self.estate_posture.lifecycles.total()
+        return self.credentials.lifecycles.total()
 
     @property
     def oldest_name(self) -> str:
@@ -340,7 +340,7 @@ class ConnectionsContext:
     def attention_states(self) -> tuple[tuple[int, Lifecycle], ...]:
         """(count, state) for each state that needs a person, as the rows draw it."""
 
-        return self.estate_posture.lifecycles.drawn(state for state in Lifecycle if state.tone.acted_on)
+        return self.credentials.lifecycles.drawn(state for state in Lifecycle if state.tone.acted_on)
 
     @property
     def purposes(self) -> tuple[tuple[str, tuple[ConnectionRow, ...]], ...]:
@@ -353,14 +353,14 @@ class ConnectionsContext:
 
     @property
     def all_custodied(self) -> bool:
-        posture = self.estate_posture
-        return bool(self.connection_count) and (posture.external_custody_count == self.connection_count)
+        found = self.credentials
+        return bool(self.connection_count) and (found.external_custody_count == self.connection_count)
 
     def as_dict(self) -> ConnectionsPage:
         """The derived facts, for the API, MCP, CLI and SDK."""
 
-        lifecycles, oldest = self.estate_posture.lifecycles, self.oldest
-        held = {result.check.id for result in self.standard.results}
+        lifecycles, oldest = self.credentials.lifecycles, self.oldest
+        held = {result.check.id for result in self.security_checks.results}
         return {
             **page_of(self.rows, each=ConnectionRow.as_dict),
             "summary": {
@@ -369,12 +369,13 @@ class ConnectionsContext:
                 "unverified": lifecycles.toned(Tone.NEUTRAL),
                 "oldest": record_saves.row(oldest, OldestReading) if oldest is not None else None,
             },
-            "standard": {"advanced": self.standard.enforced, **serialize_measurement(self.standard)},
-            "posture": {
+            "security_checks": {
+                "advanced": self.security_checks.enforced,
+                **serialize_measurement(self.security_checks),
+            },
+            "credential_checks": {
                 "checks": [
-                    serialize_check(result)
-                    for result in self.estate_posture.checks.results
-                    if result.check.id not in held
+                    serialize_check(result) for result in self.credentials.checks.results if result.check.id not in held
                 ]
             },
             "not_connected": [
@@ -479,8 +480,8 @@ def connections_context(*, principal: Principal) -> ConnectionsContext:
         connected = frozenset(controller_refs.values())
         available = tuple(setup for setup in every if setup.provider not in connected)
         inputs = estate_inputs(groups)
-        standard = posture(inputs)
-        estate = connection_security_posture(inputs)
+        checks = security_checks(inputs)
+        credentials = credential_checks(inputs)
         return ConnectionsContext(
             groups=groups,
             rows=rows,
@@ -500,8 +501,8 @@ def connections_context(*, principal: Principal) -> ConnectionsContext:
                 key=attrgetter("observed_at"),
                 default=None,
             ),
-            estate_posture=estate,
-            standard=standard,
+            credentials=credentials,
+            security_checks=checks,
             read_all=offer(read_now(ControllerSweepCommand(every_connection=True)), principal),
             reading_everything_since=everything,
         )

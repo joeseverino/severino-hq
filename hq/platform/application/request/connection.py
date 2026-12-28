@@ -20,9 +20,9 @@ from ..checks import Standing
 from ..display_words import Code
 from ..labels import Listed, capfirst, dotted, human_bytes
 from ..pieces import Partial
-from ..posture import by_tailnet
 from ..reach import NETWORKS, network_of, on_link_networks
 from ..routes import reverse
+from ..security_checks import by_tailnet
 from ..standards import CheckResult, Measurement
 from ..tables import Cell, Fact, Piece, Said, codes
 from ..tone import Phrase, Tone
@@ -161,7 +161,7 @@ class Connection:
 
     @property
     def failing(self) -> tuple[CheckResult, ...]:
-        """The checks not met that count against the request (``posture.faulted``)."""
+        """The checks not met that count against the request (``security_checks.faulted``)."""
 
         return tuple(result for result in self.checks.unmet if result.enforced)
 

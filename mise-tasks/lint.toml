@@ -348,11 +348,11 @@ extends = "drift"
 # README.md is written by hand around its table, so it is not among the files written whole.
 vars = { command = "connections_reference", writes = "docs/Connections.md" }
 
-["lint:drift-posture-reference"]
-description = "docs/Posture.md's tables are what the checks declare"
+["lint:drift-security-checks-reference"]
+description = "docs/Security-Checks.md's tables are what the checks declare"
 hide = true
 extends = "drift"
-vars = { command = "posture_reference", writes = "docs/Posture.md" }
+vars = { command = "security_checks_reference", writes = "docs/Security-Checks.md" }
 
 ["lint:drift-inbound-worker"]
 description = "The inbound-events Worker's wrangler.jsonc, routes.json, pages and deploy tag, and the host's workerd config and key drop-in, are what the providers' INBOUND declares, and its arrival.json and arrival.ts the bridge contract's InboundArrival"

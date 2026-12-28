@@ -983,8 +983,8 @@ silent past that channel's cadence.
 
 The controller's connection providers carry their credential model beside the
 providers, so reach a sweep reports is never mistaken for permission. The
-Connections security posture is a query-free projection over the authorized
-catalog and the current request. It does not claim to attest the router and
+The credential and security checks are a query-free projection over the authorized
+catalog and the current request. They do not claim to attest the router and
 firewall the process cannot observe.
 
 The gateway that owns an endpoint owns its declaration: a host domain attaches
@@ -1350,9 +1350,9 @@ Two surfaces read those declarations and store nothing:
 Both derive from the same declarations and the last sweep, so they cannot
 disagree. That is why there is no Service model and no Zone model.
 
-A domain page states a zone's posture descriptively, not as drift. HQ's DNS
+A domain page states a zone's settings descriptively, not as drift. HQ's DNS
 credential reads and writes records and nothing else, so it cannot change a
-zone's TLS posture and holds no opinion on it. "DMARC: p=none" is true and
+zone's TLS settings and holds no opinion on it. "DMARC: p=none" is true and
 useful; calling it drift would invent a policy nobody declared. The exception
 is a record wrong by its own definition: a left-over ACME challenge outlived
 its issuance and is garbage whoever asks.
@@ -1770,7 +1770,7 @@ is a string shaped like a credential the controller handles, or the value of a
 member named as one where the contract leaves the shape open
 (`hq/domains/control_plane/secret_shapes.py`). The names that mark a secret
 are declared once, in `hq_bridge/secret_words.py`, which the automation
-worker's strike and the repository posture read too. It strikes rather than refuses
+worker's strike and the repo rules read too. It strikes rather than refuses
 because an outsider writes some of those strings, such as a contact form's
 message. A query holding one is refused, since only the controller writes it.
 The strike is the action's own read (`Action.read`), so a report a test or the

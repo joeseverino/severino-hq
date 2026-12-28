@@ -18,8 +18,8 @@ as HQ; no page is made for the demo alone.
 
 | Seed | Built with | What it shows |
 | --- | --- | --- |
-| Showcase (default) | the example homelab | One that has run for months: every reading present and current, every service set up, every expense with its receipt. Every connection lets HQ make changes and public DNS changes are on, so every action is offered. Advanced HQ Posture is on. |
-| Standard | `standard` | The same homelab with its app updates open, merged and held, and Advanced HQ Posture off. |
+| Showcase (default) | the example homelab | One that has run for months: every reading present and current, every service set up, every expense with its receipt. Every connection lets HQ make changes and public DNS changes are on, so every action is offered. advanced security checks is on. |
+| Standard | `standard` | The same homelab with its app updates open, merged and held, and advanced security checks off. |
 | Empty | `empty` | A fresh install: one signed-in user and nothing else. What someone sees the first time. |
 
 ## The example homelab and its crowding

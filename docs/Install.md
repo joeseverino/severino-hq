@@ -107,7 +107,7 @@ refused.
 | Read credentials from a 1Password vault | [Secrets](Secrets.md#setting-up-1password-connect) |
 | Run images you built and signed from your own copy | [Blueprint Setup](Blueprint-Setup.md) |
 | Add extensions, which takes your own copy | [Extensions](Plugins.md#composition) |
-| Hold HQ to a stricter standard | [Posture](Posture.md) |
+| Hold HQ to its advanced security checks | [Security checks](Security-Checks.md) |
 
 ## When it does not work
 

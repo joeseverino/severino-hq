@@ -459,7 +459,7 @@ def _watched():
     return watched
 
 
-def posture_short():
+def rules_short():
     """The backups repository short of the rules it is held to: its workflow
     token can write and its vulnerability alerts are off."""
 

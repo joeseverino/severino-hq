@@ -31,7 +31,7 @@ class ZonePageTests(TestCase):
             self.client.get(reverse("control_plane:remove", kwargs={"key": "a-domain"})), "example-dns-api"
         )
 
-    def test_the_domains_security_card_leads_with_the_weaker_posture_in_its_tone(self):
+    def test_the_domains_security_card_leads_with_the_weaker_settings_in_its_tone(self):
         """A card never reads calm over an open problem about what it says."""
 
         self.enterContext(frozen(AT))

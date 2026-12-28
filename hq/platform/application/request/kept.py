@@ -20,7 +20,7 @@ PERSON = {"username": "someone", "email": "someone@example.test", "tailnet_user"
 
 # A signed-in person's laptop on the tailnet reaching HQ's node over TLS,
 # admitted by the policy and signed under tailnet lock, on an HQ set up as
-# docs/Posture.md asks.
+# docs/Security-Checks.md asks.
 KEPT: dict[str, Any] = {
     "settings": {
         "SEVERINO_ENFORCE_TRUSTED_NETWORK": True,

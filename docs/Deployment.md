@@ -1002,7 +1002,7 @@ that variable names. `test_settings_env.py` holds this table to the code.
 | `SEVERINO_TRUSTED_NETWORKS` | installer | who may reach HQ at all beside its own machine, as private CIDR ranges; Tailscale's by default. `hq-host install --network NETWORK` adds one |
 | `SEVERINO_TRUSTED_PROXIES` | installer | the proxy's exact address, the only source whose `X-Forwarded-For` and `X-Forwarded-Proto` HQ believes; loopback by default |
 | `SEVERINO_SEAL_PUBLIC_KEY`, `SEVERINO_SEAL_PUBLIC_KEY_FILE` | platform | the controller's public sealing key, which `hq-host run-web` binds from root's file ([Secrets](Secrets.md#sealing-to-the-controller)); seals the secrets an operator hands HQ; unset, HQ holds none |
-| `SEVERINO_POSTURE` | installer | `advanced` lists each unmet check of HQ's standard in Notifications ([Posture](Posture.md)) |
+| `SEVERINO_POSTURE` | installer | `advanced` lists each unmet security check in Notifications ([Security checks](Security-Checks.md)) |
 | `SEVERINO_OIDC_ENABLED` | installer | `1` signs in through the identity provider and closes the password form |
 | `SEVERINO_OIDC_ISSUER` | installer | the identity provider's issuer URL |
 | `SEVERINO_OIDC_CLIENT_ID` | installer | HQ's client at the identity provider |

@@ -176,7 +176,7 @@ def serialize_container(item: Container) -> ContainerRecord:
         ),
         "runtime": item.runtime.stored() | {"host": item.machine.name} if item.runtime is not None else None,
         "usage": _usage(item.usage),
-        "posture": serialize_measurement(item.posture),
+        "hardening": serialize_measurement(item.hardening),
         "supply_chain": _supply_chain(item),
     }
 
@@ -292,7 +292,7 @@ def resources() -> tuple[ResourceSpec, ...]:
             "containers",
             "Containers",
             "Every running container: its image and whether it is current and safe, its runtime, "
-            "memory and CPU, and its posture.",
+            "memory and CPU, and its hardening.",
             Capability.READ,
             listing=ListRead(list_containers, item=ContainerRecord, fields=typed_keys(ContainerRow)),
             detail=DetailRead(get_container, example="docker-host-01:jellyfin"),

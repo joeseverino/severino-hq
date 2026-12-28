@@ -15,7 +15,7 @@ from .contracts import route_url
 from .effects import Effect
 from .entity_links import entity_link
 from .facts import in_zone
-from .findings.checks import check_url
+from .findings.rule_table import rule_url
 from .findings.rules import finding_rules
 from .integrations import held_graph
 from .labels import dotted
@@ -446,7 +446,7 @@ def _questions(principal: Principal) -> tuple[tuple[DiscoveryItem, ...], tuple[D
             name=rule.name,
             label=rule.title,
             summary="",
-            url=check_url(rule.name),
+            url=rule_url(rule.name),
             destination_label="",
             badges=(rule.severity.urgency,),
         )

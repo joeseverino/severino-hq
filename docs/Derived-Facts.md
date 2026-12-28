@@ -98,7 +98,7 @@ Rules:
 - **A partial read says so, as a part.** A reading read in pieces declares them
   in `parts` (`ReadingPart(name, label, requires)`, each `requires` a subset of
   the reading's). A resource kind declares them on its provider
-  (`ProviderSpec.parts`), such as a zone's TLS posture and registration, or the
+  (`ProviderSpec.parts`), such as a zone's TLS settings and registration, or the
   tailnet policy's settings, DNS and services. A reader that cannot read one
   calls `refuse(ctx, part, connectionRef, scope, err)` or `refuseAt(...,
   address, err)` (`controller/providers/provider.go`); the sweep reports the
@@ -205,7 +205,7 @@ nobody looked up gets a record with a count of zero. No other queried name, no
 per-query time, answer or upstream leaves the controller, and the schema admits
 nothing else. It joins services by name only, never a device by address, so no
 page lists what one device looks up. An anonymized log keeps the counts and
-refuses the `clients` part; a disabled log is a refused read. A posture
+refuses the `clients` part; a disabled log is a refused read. A settings
 endpoint `adguard.dns` cannot read is that part refused (`upstreams`,
 `filtering`, `querylog`, `rewrites`), the rest kept.
 
@@ -318,7 +318,7 @@ the kind. Each record of it is `resource-unchecked` beneath that cause, and
 stands by itself only where no cause does.
 
 `hq/platform/application/findings/unit.py` raises its rules on the same
-node; the Checks page (`/infrastructure/findings/checks/`) lists each with
+node; the Finding rules page (`/infrastructure/findings/rules/`) lists each with
 its bars.
 
 The rules name no unit. `unit-not-installed` judges only the shipped set:
@@ -345,7 +345,7 @@ contract admits a mount only as printable ASCII from a slash, with no bar.
 
 `hq/platform/application/findings/filesystem.py` raises
 `filesystem-nearly-full` on the same node, one finding per machine naming
-each filesystem; the Checks page (`/infrastructure/findings/checks/`) holds
+each filesystem; the Finding rules page (`/infrastructure/findings/rules/`) holds
 its bars.
 
 Both a floor and a share must be crossed: a share alone flags a large disk with
@@ -578,7 +578,7 @@ about (`exposure.status_at`):
 | Serious | serious | attention | information |
 | Attention | attention | attention | information |
 
-This applies to container advisories and container posture failures, and the
+This applies to container advisories and container hardening failures, and the
 item says which container is most exposed and how. Information stays off the
 notifications. The services list gives each name its reach in a few words, with the
 route as its title.
@@ -625,8 +625,8 @@ read that lists it, never by when it was last seen before it was off.
 Each connection reports alone, and each report can be healthy while together
 they describe something that cannot work.
 `hq/platform/application/findings/contradiction.py` reads the walked paths and
-stored readings for its rules, polling nothing; the Checks page
-(`/infrastructure/findings/checks/`) lists each with its bars and what
+stored readings for its rules, polling nothing; the Finding rules page
+(`/infrastructure/findings/rules/`) lists each with its bars and what
 resolves it.
 
 A rule that says something is not there raises it only once each kind the
@@ -1043,7 +1043,7 @@ The glance takes its share the same way, across two samples of each container
 
 `hq.platform.application.containers.standard` holds each container to a
 standard over it (`hq.platform.application.standards`, the primitive the
-GitHub posture uses too):
+repo rules use too):
 
 | Check | Examples | Raised |
 | --- | --- | --- |
@@ -1206,7 +1206,7 @@ scanner calls it, since anyone who reads the code can use it. An alert item
 links to GitHub's list for each part holding alerts (code scanning,
 Dependabot, secret scanning; `ALERT_PAGES`), the worst first.
 
-`hq.platform.application.github_posture` holds every repository to a standard
+`hq.platform.application.repo_rules` holds every repository to a standard
 derived from the same record. Every repository is held to this: only you have
 access, deploy keys read-only and in use, a read-only workflow token that
 approves nothing, actions pinned to a commit, vulnerability alerts on, and no

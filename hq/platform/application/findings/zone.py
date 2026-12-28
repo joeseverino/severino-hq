@@ -1,4 +1,4 @@
-"""Findings about a domain: what its records or its posture leave wrong.
+"""Findings about a domain: what its records or its settings leave wrong.
 
 Each is about the domain itself (``zone:`` and its name), so its own page
 draws it with what to change, and the domain's cards state facts only. A
@@ -30,7 +30,7 @@ from ..tone import Tone
 from ..ui import counted, ended
 from .model import Finding, FindingEstate, FindingRule, Level, opens, parse_stamp
 from .steps import Do, Fix, Outside, Runs, Yours
-lazy from ..zone_insights import caa_issuers, covering, stronger_postures, tls_named, zone_postures
+lazy from ..zone_insights import caa_issuers, covering, stronger_settings, tls_named, zone_settings
 lazy from ..zones import RECORD_KIND, find_zone, zone_catalog
 
 if TYPE_CHECKING:
@@ -132,25 +132,25 @@ def _caa_refuses(estate: FindingEstate) -> tuple[Finding, ...]:
 
 
 def _said(found: dict) -> str:
-    """A posture's mode and minimum version, as Cloudflare's settings name them."""
+    """A domain's mode and minimum version, as Cloudflare's settings name them."""
 
     minimum = found.get("min_tls_version")
     return f"{tls_named(found)}, TLS {minimum}" if minimum else tls_named(found)
 
 
 def _weaker(estate: FindingEstate) -> tuple[Finding, ...]:
-    """A domain answering with a weaker TLS posture than another domain here.
+    """A domain answering with a weaker TLS settings than another domain here.
 
     The weaker one is the easier way in, and the stronger one shows the
-    posture the estate already holds itself to.
+    settings the estate already holds itself to.
     """
 
     if not any(node.kind == "zone" for node in estate.nodes()):
         return ()
-    postures = zone_postures()
+    settings = zone_settings()
     found = []
-    for name, mine in sorted(postures.items()):
-        stronger = stronger_postures(name, postures)
+    for name, mine in sorted(settings.items()):
+        stronger = stronger_settings(name, settings)
         if not stronger:
             continue
         _rank, best, target = max(stronger, key=lambda each: each[0])
@@ -160,8 +160,8 @@ def _weaker(estate: FindingEstate) -> tuple[Finding, ...]:
                 claim=f"Accepts weaker TLS than {best}",
                 gist=ended(f"{_said(mine)} here; {best} has {_said(target)}"),
                 evidence=(
-                    ("Posture", _said(mine)),
-                    *(("Stronger on", f"{other} ({_said(posture)})") for _theirs, other, posture in stronger),
+                    ("Settings", _said(mine)),
+                    *(("Stronger on", f"{other} ({_said(held)})") for _theirs, other, held in stronger),
                 ),
                 offers=zone.adopts if (zone := find_zone(name)) else (),
             )
@@ -245,7 +245,7 @@ def _dns_records(finding: Finding, node: TopologyRecord | None) -> ActionLink:
 
 
 def _tls_settings(finding: Finding, node: TopologyRecord | None) -> ActionLink:
-    """The domain's SSL/TLS settings at Cloudflare, where its posture is set."""
+    """The domain's SSL/TLS settings at Cloudflare, where they are set."""
 
     return opens("Open its SSL/TLS settings", cloudflare_zone(_zone_named(finding, node), "ssl-tls"))
 

@@ -34,7 +34,7 @@ lazy from .infrastructure import declared_resources
 lazy from .machines import machine_index
 lazy from .moments import when
 lazy from .reach import network_of
-lazy from .tailnet import device_at, may_reach, observer, posture_facts
+lazy from .tailnet import device_at, may_reach, observer, setting_facts
 lazy from .zones import ZONE_KIND
 
 # The facts a node carries for a path a sweep could not take, which
@@ -286,7 +286,7 @@ def add_connection_facts(nodes: dict[str, TopologyNode]) -> None:
     perimeter = _perimeter_facts()
     unanswered = _unanswered()
     unfinished = unfinished_work()
-    tailnet = _tailnet_facts() + posture_facts()
+    tailnet = _tailnet_facts() + setting_facts()
     tailnet_providers = PROVIDERS[TAILNET_KIND].connection_providers
 
     def facts_for(node: TopologyNode) -> tuple[tuple[str, str], ...]:

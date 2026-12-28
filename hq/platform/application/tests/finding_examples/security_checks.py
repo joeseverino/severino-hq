@@ -5,8 +5,8 @@ ALLOWS_ALL = '{"acls": [{"action": "accept", "src": ["*"], "dst": ["*:*"]}]}'
 
 EXAMPLES = (
     Examples(
-        "posture-unmet",
-        # Under Advanced HQ posture, each check an HQ with nothing set up does not meet.
+        "security-check-unmet",
+        # Under advanced security checks, each check an HQ with nothing set up does not meet.
         fires=(
             Example(settings={"SEVERINO_POSTURE": "advanced"}, raises=("Password sign-in is installed",)),
             # A policy written in the older form that lets every device reach every other.

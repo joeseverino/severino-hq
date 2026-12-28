@@ -187,7 +187,7 @@ class Finding:
     subject_link: ActionLink | None = None
     # What a reader must hold to be told this, derived beside the subject link
     # (findings.read_gate). A detector sets it only for evidence that names
-    # what its subject and scope do not gate, such as a posture check's.
+    # what its subject and scope do not gate, such as a security check's.
     read_capabilities: tuple[str, ...] = ()
     # The one thing on its subject it is about, where the subject holds many:
     # a container's name on its machine. A page about one of them alone tells
@@ -460,7 +460,7 @@ class FindingRule:
     # The host section whose records a rule is about (``hq.expenses``): its
     # findings are raised under that section, and told only to a reader of
     # what the section declares. Empty for a rule about the estate, whose
-    # subject gates it and which Records raises.
+    # subject gates it and which Infrastructure raises.
     domain: str = ""
     # The resource whose gate joins its findings' read gate.
     read_through: str = ""
@@ -477,7 +477,7 @@ class FindingRule:
     # Whether HQ may queue its press by itself, for an action the controller
     # already runs unattended (``derived.auto_remediable``).
     unattended: bool = False
-    # The tools it is about, by connection provider: the Checks page and search
+    # The tools it is about, by connection provider: the Finding rules page and search
     # list it where the install has one (``page_reads.here``).
     tools: tuple[str, ...] = ()
 

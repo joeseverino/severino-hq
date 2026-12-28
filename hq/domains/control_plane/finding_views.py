@@ -8,8 +8,8 @@ from django.views.generic import TemplateView
 
 from hq.platform.application.cadence import controller_possible
 from hq.platform.application.dashboard import estate_rows, waiting
-from hq.platform.application.findings.checks import checks
 from hq.platform.application.findings.derived import estate_findings
+from hq.platform.application.findings.rule_table import rule_table
 from hq.platform.application.findings.rules import coverage, finding_rules, rule_for
 from hq.platform.application.labels import Listed
 from hq.platform.application.page_body import Empty, Filters, Section, Select
@@ -48,7 +48,7 @@ class FindingsView(PageMixin, TemplateView):
             *((refresh,) if refresh else ()),
             PageAction("Notifications", reverse("notifications")),
             PageAction("Map", reverse("control_plane:topology")),
-            PageAction("Checks", reverse("control_plane:checks")),
+            PageAction("Finding rules", reverse("control_plane:finding-rules")),
         )
 
     @override
@@ -102,13 +102,13 @@ def _none_found(elsewhere: int) -> Empty:
     )
 
 
-class ChecksView(PageMixin, TemplateView):
+class FindingRulesView(PageMixin, TemplateView):
     """Every rule the findings come from, with its bars and how many are open."""
 
-    page_title = "Checks"
+    page_title = "Finding rules"
     # Below the findings it explains, whose own action opens it.
     page_trail = (("Findings", reverse_lazy("control_plane:findings")),)
 
     @override
     def body(self):
-        return (checks(web_principal(self.request.user)),)
+        return (rule_table(web_principal(self.request.user)),)

@@ -347,16 +347,17 @@ class ConnectionCounts(TypedDict):
     oldest: Annotated[OldestReading | None, Describe("The one read longest ago; null when none has been read.")]
 
 
-class PostureStandard(MeasurementPart):
-    """HQ measured against its own security standard."""
+class SecurityChecks(MeasurementPart):
+    """HQ measured against its own security checks."""
 
     advanced: Annotated[
-        bool, Describe("Whether advanced posture is on, which counts a check that is not met as a problem.")
+        bool,
+        Describe("Whether advanced security checks are enabled, which counts a check that is not met as a problem."),
     ]
 
 
-class ConnectionChecks(TypedDict):
-    """What every connection is held to beside `standard`."""
+class CredentialChecks(TypedDict):
+    """What every connection is held to beside `security_checks`."""
 
     checks: Annotated[
         list[CheckPart],
@@ -373,8 +374,8 @@ class ConnectionsPage(ResourceCollection):
     """Every connection, beside how they stand together."""
 
     summary: ConnectionCounts
-    standard: PostureStandard
-    posture: ConnectionChecks
+    security_checks: SecurityChecks
+    credential_checks: CredentialChecks
     not_connected: Annotated[
         list[UnconnectedPart],
         Describe("Each type of connection the reader may see that has none; `credentials` says it of each service."),

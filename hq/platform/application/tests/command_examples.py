@@ -326,7 +326,7 @@ def changed_live() -> str:
     )
 
 
-def postures(mine: str, other: str) -> None:
+def tls_settings(mine: str, other: str) -> None:
     """The encryption mode of the domain and of another, as the sweep read them."""
 
     store(
@@ -340,7 +340,7 @@ def postures(mine: str, other: str) -> None:
 
 def domain() -> str:
     managing_everything(("cloudflare_api", "example-dns"))
-    postures("full", "strict")
+    tls_settings("full", "strict")
     store(DNS_RECORD_KIND, dns_record("_acme-challenge.example.com", "TXT", '"example-token"', proxied=False))
     declare(KEY, "cloudflare.zone", {"zone": "example.com"})
     return KEY
@@ -557,7 +557,7 @@ EXAMPLES = (
         kept=service_found,
         breaks={"service-managed": only_read, MISSING: gone(ProviderInventory)},
     ),
-    CommandExample(command=RAISE_TLS, kept=domain, breaks={"none stronger": partial(postures, "strict", "full")}),
+    CommandExample(command=RAISE_TLS, kept=domain, breaks={"none stronger": partial(tls_settings, "strict", "full")}),
     CommandExample(command=CLEAR_CHALLENGES, kept=domain, breaks={"being issued": renewing}),
     CommandExample(
         command=REMOVE_ACCESS_NAME,

@@ -214,7 +214,7 @@ def where(principal: Principal) -> str:
     return site_url(f"{reverse('agent_policy')}#{device_anchor(key)}")
 
 
-def placement_posture() -> str:
+def placement_socket() -> str:
     """Where the deployment places agent calls on a device: the socket's path, or "" where it has no tailnet to place them on."""
 
     return tailscaled.socket_path()

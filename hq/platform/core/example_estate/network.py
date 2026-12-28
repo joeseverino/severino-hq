@@ -341,7 +341,7 @@ def zone():
 # What a zone left to itself drifts into, one of each thing HQ finds wrong
 # about a domain (``findings.zone``): challenges an issuance left behind, a CAA
 # record that refuses the authority renewing its certificate, an SPF past its
-# lookup limit, a DMARC policy that delivers forgeries, a weaker TLS posture
+# lookup limit, a DMARC policy that delivers forgeries, weaker TLS settings
 # than its neighbor's, and a registration that will not renew.
 NEGLECTED = (
     ("challenge", f"_acme-challenge.{ZONE}", "TXT", "example-challenge-token-one", None, False),
@@ -363,8 +363,8 @@ NEIGHBOR = "example.net"
 
 
 def neglected():
-    """The domain as ``NEGLECTED`` leaves it, beside a neighbor held to a
-    stronger posture; returns the records it declared, for a sweep to read."""
+    """The domain as ``NEGLECTED`` leaves it, beside a neighbor held to
+    stronger settings; returns the records it declared, for a sweep to read."""
 
     # Each record of the zone, one of the same key as it was left instead,
     # declared as it was left, so HQ's record and the zone agree.
@@ -392,6 +392,12 @@ def neglected():
         {"zone": NEIGHBOR, "connection_ref": CLOUDFLARE, "posture": {"ssl": "strict", "min_tls_version": "1.2"}},
     )
     return ManagedResource.objects.filter(key__in=[f"{ZONE_KEY}-{key}" for key, *_ in NEGLECTED])
+
+
+def lock_off():
+    """Tailnet lock turned off, the one security check HQ then does not meet."""
+
+    amend("host.tailnet_lock", change={"enabled": False})
 
 
 # The neglected domain's DMARC policy as its mail page saves it rejecting

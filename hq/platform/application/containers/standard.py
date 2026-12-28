@@ -342,7 +342,7 @@ STANDARD: tuple[Check, ...] = (
 )
 
 
-def posture_of(container: Any, *, helps: Callable[[Check], Any]) -> Measurement:
+def hardening_of(container: Any, *, helps: Callable[[Check], Any]) -> Measurement:
     declared = by_design().get((container.machine.name, container.running.name)) or {}
     return measure(
         container,
@@ -361,7 +361,7 @@ def _required(container: Any, declared: Mapping[str, str]) -> dict[str, str]:
     for HQ's own, whose request path judges each caller by its socket peer.
     That or every interface, for the ports of the machine's front door.
     And root, for a port under 1024 it binds there under no-new-privileges,
-    held with no capability but the one that binds it (``ROOT_POSTURE``).
+    held with no capability but the one that binds it (``ROOT_HARDENING``).
     """
 
     required = {}
@@ -384,7 +384,7 @@ def _required(container: Any, declared: Mapping[str, str]) -> dict[str, str]:
     if (
         (ports := root_ports(container, waived="no-new-privileges" in declared))
         and runtime
-        and holds_root_posture(runtime)
+        and holds_root_hardening(runtime)
     ):
         required["not-root"] = ended(
             f"It binds {get_text_list(ports, 'and')} on the host's network under no-new-privileges, which only "
@@ -398,9 +398,9 @@ def _is_hq(container: Any) -> bool:
     return own is not None and (own.machine.name, own.running.name) == (container.machine.name, container.running.name)
 
 
-# The strongest posture a service that must run as root still works under:
+# The strongest hardening a service that must run as root still works under:
 # every capability dropped but the one that binds a port under 1024.
-ROOT_POSTURE = 'cap_drop:\n  - "ALL"\ncap_add:\n  - "NET_BIND_SERVICE"'
+ROOT_HARDENING = 'cap_drop:\n  - "ALL"\ncap_add:\n  - "NET_BIND_SERVICE"'
 
 
 def privileged_ports(container: Any) -> list[str]:
@@ -435,7 +435,7 @@ def root_ports(container: Any, *, waived: bool) -> list[str]:
     return [] if waived else privileged_ports(container)
 
 
-def holds_root_posture(runtime: RuntimeRecord) -> bool:
+def holds_root_hardening(runtime: RuntimeRecord) -> bool:
     return "ALL" in runtime.cap_drop and set(runtime.cap_add) <= {"NET_BIND_SERVICE"}
 
 

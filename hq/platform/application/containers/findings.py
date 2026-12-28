@@ -507,7 +507,7 @@ def _on_machines(estate: FindingEstate) -> Iterator[Measured]:
         # How a container is run is a fault of one that runs.
         if item.running.seen.state.running and (node := Kind.MACHINE.of(item.machine.name)) in machines:
             yield Measured(
-                measurement=item.posture,
+                measurement=item.hardening,
                 name=item.running.name,
                 node=node,
                 part=item.running.name,
@@ -532,7 +532,7 @@ def _reach(running: list[Container]) -> tuple[Exposed, str]:
     return exposure.level, ended(exposure.sentence)
 
 
-def _posture_help(check: Check, subjects: tuple[Measured, ...]) -> Help:
+def _hardening_help(check: Check, subjects: tuple[Measured, ...]) -> Help:
     helps = [help_for(about.measurement.subject, check) for about in subjects]
     return Help(fixes=tuple(fix for help in helps for fix in help.fixes))
 
@@ -551,7 +551,7 @@ HARDENING_STANDARD = Standard(
     raises=Per.SUBJECT,
     remedy=Yours(Do("Make the compose change on the container's page.", label="Edit compose file")),
     primary=_containers,
-    helps=_posture_help,
+    helps=_hardening_help,
 )
 
 # The rules this module raises, beside the detectors that decide them.

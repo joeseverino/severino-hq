@@ -32,6 +32,7 @@ lazy from hq.platform.application import (
     first_seen,
     plugins,
     process_caches,
+    switched_on,
 )
 
 if TYPE_CHECKING:
@@ -238,12 +239,13 @@ def _forget() -> None:
 
 def forget_this_process() -> None:
     """Leave this process as a new one starts, its clock as it stands: what
-    ``_forget`` drops, a new set of agent limits, never used, and no
-    controller's markers. For a test that runs many orders of events, before
+    ``_forget`` drops, a new set of agent limits, never used, every section
+    enabled, and no controller's markers. For a test that runs many orders of events, before
     each, since a rollback undoes only the database."""
 
     _forget()
     agent_limits._LIMITS = agent_limits.Limits()
+    switched_on.hold(switched_on.EVERY)
     cadence._used = None
     _hold_markers({})
 
@@ -267,7 +269,7 @@ def fresh() -> None:
 
 class CompositionIsolation(TestResult):
     """Make the adopted catalog and remembered questions, and the agent limits,
-    the controller's markers and the clock every request shares, obey the same per-test isolation as the database.
+    the enabled sections, the controller's markers and the clock every request shares, obey the same per-test isolation as the database.
 
     The limits, markers and clock are isolated as ``setUpTestData`` rows are:
     each class sets up on a fresh process (``fresh``), and each of its tests
@@ -283,9 +285,14 @@ class CompositionIsolation(TestResult):
     _class_moment: datetime = _CLOCK.at
     _class_step: timedelta = derivation_testing.TICK
     _class_used: datetime | None = None
+    _class_sections: switched_on.SwitchedOn = None
 
     def startTest(self, test):
         automation_adoption.forget()
+        if type(test) is self._class:
+            switched_on.hold(self._class_sections)
+        else:
+            self._class_sections = switched_on.held()
         # Admitting forgets every question, so it happens here, never mid-test.
         plugins.composition()
         _forget()

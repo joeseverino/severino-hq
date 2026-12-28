@@ -25,7 +25,7 @@ from hq.domains.control_plane.provider_adapters.pocket_id import (
 from hq.platform.core import sign_in_key
 
 from .action_links import Press
-from .agent_devices import placement_posture
+from .agent_devices import placement_socket
 from .display_words import Code
 from .findings.pocket_id import PocketIDReading, pocket_id_reading, pocket_id_roles, public_key_step
 from .findings.steps import ByHand, Do, Step, Why
@@ -161,7 +161,7 @@ def agent_steps() -> tuple[Step | Press, ...]:
         Do("Press Grant on its row in Agents.", label="Grant"),
         Do(
             "Give the agent the values in its row."
-            + (" After its first call, approve its device." if placement_posture() else ""),
+            + (" After its first call, approve its device." if placement_socket() else ""),
             label="Connect",
         ),
     )

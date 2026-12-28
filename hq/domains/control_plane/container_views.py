@@ -142,7 +142,7 @@ class WatchedContainer:
         runtime = (
             *(row for rule, row in card if rule == HARDENING),
             # How it is run is said of one that runs.
-            *(item.posture.notes(principal, drawn) if item and running.seen.state.running else ()),
+            *(item.hardening.notes(principal, drawn) if item and running.seen.state.running else ()),
         )
         page = (*(row for rule, row in card if rule == UPDATE), *found.get("page", ()))
         return {"page": beside(page, (*source, *runtime)), "source": source, "runtime": runtime}
@@ -210,7 +210,7 @@ class WatchedContainer:
                 runtime_facts(item),
                 id="how-it-runs",
                 aside=Listed(
-                    str(item.posture.passing) if item.posture.measured and running.seen.state.running else None,
+                    str(item.hardening.passing) if item.hardening.measured and running.seen.state.running else None,
                     Cell.reading(at=item.running.observed_at),
                 ),
                 problems=problems.get("runtime", ()),

@@ -512,7 +512,7 @@ ZONE = ProviderSpec(
     declaration_only=True,
     contains=(DNS_RECORD_KIND, "zone", "zone"),
     parts=(
-        ReadingPart("posture", "Zone TLS posture", (Cloudflare.ZONE_SETTINGS_READ,), "cloudflare_api"),
+        ReadingPart("posture", "Zone TLS settings", (Cloudflare.ZONE_SETTINGS_READ,), "cloudflare_api"),
         ReadingPart("registration", "Domain registration", (Cloudflare.REGISTRAR_DOMAINS_READ,), "cloudflare_api"),
     ),
 )

@@ -26,7 +26,7 @@ from ..checks import Break, Check, Examples, Reading, Standing
 from ..doors import approved_words
 from ..freshness import OUT_OF_DATE, PAGE_VISIT, freshness
 from ..moments import Span, expiry_words, moment
-from ..posture import EDGE, FIREWALL, SIGN_IN, TAILNET_TOOLS
+from ..security_checks import EDGE, FIREWALL, SIGN_IN, TAILNET_TOOLS
 from ..standards import Measurement, measure
 from ..ui import counted, ended
 from .channel import (
@@ -590,7 +590,7 @@ FORWARDER = Check(
 # Each check as a request meets it rather than by importance, so reading down
 # is reading the path in: no single one is the reason HQ is not on the
 # internet. A check of every HQ (its hop is HQ's own) says what it stops, which
-# docs/Posture.md lists; one only the connection panel draws says no ``why``.
+# docs/Security-Checks.md lists; one only the connection panel draws says no ``why``.
 REQUEST_STANDARD: tuple[Check, ...] = (
     Check(
         "name",

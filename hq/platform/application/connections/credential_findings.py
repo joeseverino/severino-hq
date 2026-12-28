@@ -113,7 +113,7 @@ def service_of(node: Any) -> str:
 
 
 # The finding a credential short of a permission, or holding a write HQ
-# does not use, raises, which HQ's standard points at rather than raising its own.
+# does not use, raises, which HQ's security checks point at rather than raising its own.
 MISSING_PERMISSIONS, MISSING_PERMISSIONS_TITLE = "credential-missing-permissions", "Token permissions to change"
 
 

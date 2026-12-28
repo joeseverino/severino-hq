@@ -574,7 +574,7 @@ def _policy_admits_only_named() -> bool:
     )
 
 
-def posture_facts() -> tuple[tuple[str, str], ...]:
+def setting_facts() -> tuple[tuple[str, str], ...]:
     """Policy settings worth a finding, as topology facts on the tailnet connection.
 
     Whether the policy admits only named principals to HQ's machine, and each
