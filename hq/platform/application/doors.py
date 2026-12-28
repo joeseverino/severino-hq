@@ -105,6 +105,17 @@ def approved_words(approver: str) -> str:
     return f"approved by {approver}" if approver else ""
 
 
+def by_name(text: str, *clients: str) -> str:
+    """``text`` with each of ``clients``, and each client whose id is a web
+    address, read by the name Pocket ID lists it by."""
+
+    names = client_names() if any(clients) or "://" in text else {}
+    for client, name in names.items():
+        if client in text and (client in clients or "://" in client):
+            text = name.join(re.split(rf"(?<![\w/]){re.escape(client)}(?![\w/])", text))
+    return text
+
+
 @dataclass(frozen=True, slots=True)
 class Attribution:
     """Who did something, as every page and read says it: the actor, their door or agent, and who approved it.
@@ -168,20 +179,6 @@ class Attribution:
         """Whether ``client`` reads as the id it was verified as, never by its name."""
 
         return self._agent(client) == client
-
-    def naming(self, text: str) -> str:
-        """``text``, stored as this was done, with each agent it names by a
-        verified client id read by its name instead: the one that acted, and
-        any whose id is a web address."""
-
-        own = self.through or (self.actor if is_agent(self.interface) else "")
-        clients = {own} - {""}
-        if "://" in text:
-            clients |= {client for client in client_names() if "://" in client}
-        for client in clients:
-            if client in text:
-                text = self._agent(client).join(re.split(rf"(?<![\w/]){re.escape(client)}(?![\w/])", text))
-        return text
 
     @property
     def _actor(self) -> str:

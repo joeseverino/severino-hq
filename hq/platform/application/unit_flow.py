@@ -16,11 +16,11 @@ from hq.domains.control_plane.observations.host import PROVIDER as HOST, UNIT_KI
 
 from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing
 from .moments import moment
+from .projection import projected, read_once
 from .sequences import Example, Read, SequenceSpec, StepSpec
 lazy from .facts import stored_snapshots
 lazy from .findings import unit as units
 lazy from .findings.backup import BACKUP_UNIT
-lazy from .projection import read_once
 
 if TYPE_CHECKING:
     from .findings.unit import UnitState
@@ -106,6 +106,7 @@ def _rows() -> dict[str, UnitState]:
     return _held(stored_snapshots().get(UNIT_KIND, ()))
 
 
+@projected
 def went_wrong(unit: str) -> bool:
     """Whether the last run of ``unit`` to end went wrong, as the event last
     told of it says: one is told only where a run went wrong or the next recovered."""

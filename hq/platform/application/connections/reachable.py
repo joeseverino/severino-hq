@@ -52,7 +52,7 @@ from .contracts import (
     ConnectionLink,
     ConnectionSpec,
 )
-from .lifecycle import WORKING, connection_standing, connection_use, last_seen, probed
+from .lifecycle import WORKING, connection_standing, connection_uses, last_seen, probed
 from .setup import GUIDE, documentation
 lazy from .. import derived_reads
 lazy from ..answers.path import HopRow
@@ -293,6 +293,7 @@ def _controller_instances(
     rows = connection_rows()
     name_controller = len({item.controller_id for item in rows}) > 1
     sights = sight_by_connection()
+    uses = connection_uses()
     fixes = credential_fixes()
     vaulted = from_vault()
     for row in rows:
@@ -307,7 +308,7 @@ def _controller_instances(
                 kind=row.provider,
                 status=probed(reachable=row.reachable, was_probed=row.probed).tone,
                 # One no probe reads says what proves it works: HQ's last use of it.
-                detail=used.said if (used := connection_use(row)) else row.detail,
+                detail=used.said if (used := uses.get((row.controller_id, row.connection_ref))) else row.detail,
                 endpoint=row.endpoint,
                 observed_at=last_seen(row),
                 # A kind its provider's sweeps read through each connection
