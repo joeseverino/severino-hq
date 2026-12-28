@@ -15,11 +15,13 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/joeseverino/severino-hq/controller/connections"
 	"github.com/joeseverino/severino-hq/controller/internal/atomicdir"
 	"github.com/joeseverino/severino-hq/controller/internal/atomicfile"
 	"github.com/joeseverino/severino-hq/controller/internal/flock"
 	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
 	"github.com/joeseverino/severino-hq/controller/internal/sealing"
+	"github.com/joeseverino/severino-hq/controller/secrets/project"
 )
 
 // restoreName is the docker volume an archive is readied in, which then keeps
@@ -27,7 +29,11 @@ import (
 const restoreName = "severino-hq-restore"
 
 // notArchived is what an archive leaves out, and why.
-const notArchived = "An archive leaves out what is uploaded again (the exports an extension reads, beside the database) and what the host holds or makes itself (host.json, the vault's secrets, certificates, HQ's sign-in key)."
+const notArchived = "An archive leaves out what is uploaded again (the exports an extension reads, beside the database) and what the host holds or makes itself (host.json, the vault's secrets, certificates, HQ's sign-in keys)."
+
+// staged is where a restore readies what takes the place of live, beside it,
+// out of reach of the image that readies the database.
+func staged(live string) string { return live + ".restore" }
 
 // restoredSaid is the last line of a release phase that readied an archive's
 // database (`manage.py release --restored`): its last act and what it ended.
@@ -61,8 +67,7 @@ func (d *Deployer) Restore(ctx context.Context, from string, goOn func(asked str
 	if err != nil {
 		return err
 	}
-	seal := d.Seal + ".restore"
-	if err := d.finishCut(ctx, image, stage, seal, goOn); err != nil {
+	if err := d.finishCut(ctx, image, stage, goOn); err != nil {
 		return err
 	}
 	// Written before anything is staged, so what an earlier release left, which
@@ -76,14 +81,14 @@ func (d *Deployer) Restore(ctx context.Context, from string, goOn func(asked str
 	keep := false
 	defer func() {
 		if !keep {
-			err = errors.Join(err, d.clearRestore(context.WithoutCancel(ctx), seal))
+			err = errors.Join(err, d.clearRestore(context.WithoutCancel(ctx)))
 		}
 	}()
-	if err := d.unarchive(ctx, from, stage, seal); err != nil {
+	if err := d.unarchive(ctx, from, stage); err != nil {
 		return fmt.Errorf("nothing was changed: %w", err)
 	}
 	fmt.Fprintln(d.Out, "[1/2] Checking the archive and readying its database.")
-	acted, ended, err := d.ready(ctx, image, stage, seal)
+	acted, ended, err := d.ready(ctx, image, stage)
 	if err != nil {
 		return fmt.Errorf("nothing was changed: %w", err)
 	}
@@ -91,7 +96,7 @@ func (d *Deployer) Restore(ctx context.Context, from string, goOn func(asked str
 		return errors.New("nothing was changed: the restore was not confirmed")
 	}
 	fmt.Fprintln(d.Out, "[2/2] Putting it in HQ's place.")
-	trades, err := d.trades(ctx, stage, seal)
+	trades, err := d.trades(ctx, stage)
 	if err != nil {
 		return err
 	}
@@ -107,7 +112,7 @@ func (d *Deployer) Restore(ctx context.Context, from string, goOn func(asked str
 			return false, nil
 		}
 		if failed := d.putBack(context.WithoutCancel(ctx), trades); failed != nil {
-			return true, fmt.Errorf("%w; and what it replaced was not put back, so HQ is stopped: restore again, which puts it back first from the docker volume %s and %s: %w", err, restoreName, seal, failed)
+			return true, fmt.Errorf("%w; and what it replaced was not put back, so HQ is stopped: restore again, which puts it back first from the docker volume %s and %s: %w", err, restoreName, staged(d.Seal), failed)
 		}
 		return false, fmt.Errorf("HQ did not serve what was restored, so it is as it was: %w", err)
 	})
@@ -115,7 +120,7 @@ func (d *Deployer) Restore(ctx context.Context, from string, goOn func(asked str
 		return err
 	}
 	err = d.setUp(ctx)
-	fmt.Fprintf(d.Out, "HQ serves its database, uploads, exports and sealing seed as of %s.\nIt ended %s the archive held waiting or under way, paused every agent and signed everyone out.\n%s\n", acted, ended, notArchived)
+	fmt.Fprintf(d.Out, "HQ serves its database, uploads, exports and secrets as of %s.\nIt ended %s the archive held waiting or under way, paused every agent and signed everyone out.\n%s\n", acted, ended, notArchived)
 	if err != nil {
 		return fmt.Errorf("HQ serves what was restored, and its setup failed: %w", err)
 	}
@@ -133,17 +138,17 @@ func (d *Deployer) restoreStage(ctx context.Context) (string, error) {
 
 // finishCut puts back what a restore cut off before this one had traded, once
 // goOn agrees, and clears what it staged.
-func (d *Deployer) finishCut(ctx context.Context, image, stage, seal string, goOn func(asked string) bool) error {
+func (d *Deployer) finishCut(ctx context.Context, image, stage string, goOn func(asked string) bool) error {
 	trades, written, err := d.readTrades()
 	if err != nil {
 		return err
 	}
 	if !written {
 		left, err := os.ReadDir(stage)
-		if _, sealErr := os.Lstat(seal); err == nil && len(left) == 0 && errors.Is(sealErr, fs.ErrNotExist) {
+		if _, sealErr := os.Lstat(staged(d.Seal)); err == nil && len(left) == 0 && errors.Is(sealErr, fs.ErrNotExist) {
 			return nil
 		}
-		return errors.Join(err, fmt.Errorf("a restore by a release before this one was cut short, and the docker volume %s and %s may hold the only copy of HQ's database or its sealing seed: keep both until HQ is known to open every secret it holds", restoreName, seal))
+		return errors.Join(err, fmt.Errorf("a restore by a release before this one was cut short, and the docker volume %s and %s may hold the only copy of HQ's database or its sealing seed: keep both until HQ is known to open every secret it holds", restoreName, staged(d.Seal)))
 	}
 	if len(trades) > 0 {
 		if !goOn("A restore before this one was cut short. HQ first goes back to what it held before that one, and loses what it wrote since.") {
@@ -151,7 +156,7 @@ func (d *Deployer) finishCut(ctx context.Context, image, stage, seal string, goO
 		}
 		if _, err := d.quieted(ctx, image, func() (stopped bool, err error) {
 			if err := d.putBack(ctx, trades); err != nil {
-				return true, fmt.Errorf("the restore before this one was not put back, so HQ is stopped, and the docker volume %s and %s hold the rest: %w", restoreName, seal, err)
+				return true, fmt.Errorf("the restore before this one was not put back, so HQ is stopped, and the docker volume %s and %s hold the rest: %w", restoreName, staged(d.Seal), err)
 			}
 			return false, d.run(ctx, "systemctl", "start", hostcore.WebUnit)
 		}); err != nil {
@@ -163,16 +168,16 @@ func (d *Deployer) finishCut(ctx context.Context, image, stage, seal string, goO
 		}
 		fmt.Fprintln(d.Out, "HQ is as it was before the restore that was cut short.")
 	}
-	return d.clearRestore(ctx, seal)
+	return d.clearRestore(ctx)
 }
 
 // clearRestore removes what a restore staged, once nothing of HQ's is there:
 // the trades are forgotten first, so a cut among these is only more to clear.
-func (d *Deployer) clearRestore(ctx context.Context, seal string) error {
+func (d *Deployer) clearRestore(ctx context.Context) error {
 	if err := d.writeTrades(nil); err != nil {
 		return err
 	}
-	if err := errors.Join(os.RemoveAll(seal), d.run(ctx, "docker", "volume", "rm", "--force", restoreName)); err != nil {
+	if err := errors.Join(os.RemoveAll(staged(d.Seal)), os.RemoveAll(staged(d.KeptDir)), os.RemoveAll(staged(d.SecretKey)), d.run(ctx, "docker", "volume", "rm", "--force", restoreName)); err != nil {
 		return err
 	}
 	return os.Remove(d.tradesPath())
@@ -208,13 +213,13 @@ func (d *Deployer) setUp(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	return d.Setup(ctx, runner, d.Lib)
+	return d.Setup(ctx, runner, d.Lib, SetupLog)
 }
 
 // ready checks what was unpacked and has image's release phase migrate its
 // database and end its old work, and answers when its last act was and how
 // much it ended.
-func (d *Deployer) ready(ctx context.Context, image, stage, seal string) (acted, ended string, err error) {
+func (d *Deployer) ready(ctx context.Context, image, stage string) (acted, ended string, err error) {
 	database := filepath.Join(stage, Database)
 	if err := d.intact(ctx, database); err != nil {
 		return "", "", err
@@ -231,10 +236,7 @@ func (d *Deployer) ready(ctx context.Context, image, stage, seal string) (acted,
 	}
 	defer log.Discard()
 	var said bytes.Buffer
-	web := Web{Image: image, Copy: &Copy{
-		Name: restoreName, Label: run.label(), Volumes: map[string]string{"/data": restoreName},
-		RunDir: bell, AppEnv: filepath.Join(d.Rehearsal.SecretDir, "web", hostcore.AppEnvName),
-	}}
+	web := d.copied(image, Copy{Name: restoreName, Label: run.label(), Volumes: map[string]string{"/data": restoreName}, RunDir: bell})
 	docker := func(ctx context.Context, args ...string) *hostcore.Cmd { return d.Command(ctx, "docker", args...) }
 	state, _ := releasePhase(ctx, docker, web, d.Rehearsal.Migrate, d.Rehearsal.Poll, io.MultiWriter(log, &said), "python", "manage.py", "release", "--restored")
 	if err := log.Replace(); err != nil {
@@ -244,7 +246,7 @@ func (d *Deployer) ready(ctx context.Context, image, stage, seal string) (acted,
 	if state != "ok" || found == nil {
 		return "", "", fmt.Errorf("this release could not take the archive's database (%s); %s says why", state, filepath.Join(d.LogDir, "restore.log"))
 	}
-	key, held, err := heldSeed(seal)
+	key, held, err := heldSeed(staged(d.Seal))
 	if err == nil && !held {
 		key, _, err = heldSeed(d.Seal)
 	}
@@ -302,7 +304,7 @@ func inode(path string) (uint64, error) {
 }
 
 // trades is each part of HQ's state to change places with the one readied.
-func (d *Deployer) trades(ctx context.Context, stage, seal string) ([]trade, error) {
+func (d *Deployer) trades(ctx context.Context, stage string) ([]trade, error) {
 	data, err := d.dataDir(ctx)
 	if err != nil {
 		return nil, err
@@ -315,10 +317,17 @@ func (d *Deployer) trades(ctx context.Context, stage, seal string) ([]trade, err
 		}
 		trades = append(trades, trade{Staged: filepath.Join(stage, name), Live: at})
 	}
-	if _, held, err := heldSeed(seal); err != nil {
+	if _, held, err := heldSeed(staged(d.Seal)); err != nil {
 		return nil, err
 	} else if held {
-		trades = append(trades, trade{Staged: seal, Live: d.Seal})
+		trades = append(trades, trade{Staged: staged(d.Seal), Live: d.Seal})
+	}
+	for _, live := range []string{d.KeptDir, d.SecretKey} {
+		if _, err := os.Lstat(staged(live)); err == nil {
+			trades = append(trades, trade{Staged: staged(live), Live: live})
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return nil, err
+		}
 	}
 	for i := range trades {
 		if trades[i].Inode, err = inode(trades[i].Staged); err != nil {
@@ -464,9 +473,9 @@ func (d *Deployer) idle(ctx context.Context, image string) error {
 }
 
 // unarchive extracts the archive at from, or copies the directory one was
-// extracted to, to stage, and its sealing seed to seal, out of reach of the
-// image that readies the rest.
-func (d *Deployer) unarchive(ctx context.Context, from, stage, seal string) error {
+// extracted to, to stage, and its secrets beside the ones they replace, out of
+// reach of the image that readies the rest.
+func (d *Deployer) unarchive(ctx context.Context, from, stage string) error {
 	info, err := os.Stat(from)
 	if err != nil {
 		return err
@@ -483,26 +492,86 @@ func (d *Deployer) unarchive(ctx context.Context, from, stage, seal string) erro
 	if err != nil {
 		return err
 	}
-	parts, sealed := 0, false
+	parts := 0
 	for _, entry := range holds {
 		name := entry.Name()
 		// The database is opened as root, so a link to another is none.
-		if ours := name == Database && entry.Type().IsRegular() || slices.Contains(archived, name) && entry.IsDir(); !ours {
+		if ours := (name == Database || name == archivedKey) && entry.Type().IsRegular() || (slices.Contains(archived, name) || name == archivedKept) && entry.IsDir(); !ours {
 			return fmt.Errorf("it holds a %s no backup of HQ's does", name)
 		}
-		if name == "seal" {
-			sealed = true
-		} else {
+		if slices.Contains([]string{Database, "media", "exports"}, name) {
 			parts++
 		}
 	}
 	if parts != 3 {
 		return fmt.Errorf("it lacks %s, media or exports, which every backup of HQ's holds", Database)
 	}
-	if !sealed {
+	if seal := filepath.Join(stage, "seal"); slices.ContainsFunc(holds, func(entry fs.DirEntry) bool { return entry.Name() == "seal" }) {
+		if err := errors.Join(d.run(ctx, "cp", "-a", seal, staged(d.Seal)), os.RemoveAll(seal)); err != nil {
+			return err
+		}
+	}
+	return errors.Join(d.unarchiveKey(filepath.Join(stage, archivedKey)), d.unarchiveKept(ctx, filepath.Join(stage, archivedKept)))
+}
+
+// unarchiveKey stages the signing key at from, where the archive holds one, as
+// prepareSecretKey keeps it.
+func (d *Deployer) unarchiveKey(from string) error {
+	key, err := os.ReadFile(from)
+	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
-	return errors.Join(d.run(ctx, "cp", "-a", filepath.Join(stage, "seal"), seal), os.RemoveAll(filepath.Join(stage, "seal")))
+	// The one it trades places with, which a host never set up has not.
+	if err := errors.Join(err, d.prepareSecretKey(), atomicfile.WriteFile(staged(d.SecretKey), key, 0o400), os.Remove(from)); err != nil {
+		return err
+	}
+	root, err := os.OpenRoot(filepath.Dir(d.SecretKey))
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	return d.Owner(root, filepath.Base(staged(d.SecretKey)))
+}
+
+// unarchiveKept stages the connections in from, where the archive holds the
+// host's, each encrypted for this machine. A host that reads its own from
+// 1Password takes none.
+func (d *Deployer) unarchiveKept(ctx context.Context, from string) error {
+	entries, err := os.ReadDir(from)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	config, configErr := LoadConfig(d.HostConfig)
+	if err := errors.Join(err, configErr); err != nil {
+		return err
+	}
+	if config.Connect != nil {
+		if len(entries) > 0 {
+			fmt.Fprintf(d.Out, "The archive's connections (%d) are left out: this host reads its own from its 1Password vault.\n", len(entries))
+		}
+		return os.RemoveAll(from)
+	}
+	if err := errors.Join(os.MkdirAll(d.KeptDir, 0o700), os.Mkdir(staged(d.KeptDir), 0o700)); err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		ref := entry.Name()
+		if !entry.Type().IsRegular() || !connections.ValidRef(ref) {
+			return errors.New("it holds a connection no backup of HQ's does")
+		}
+		data, err := os.ReadFile(filepath.Join(from, ref))
+		if err != nil {
+			return err
+		}
+		kept, err := project.ReadKept(ref, data)
+		if err != nil {
+			return err
+		}
+		if err := d.Machine.keep(ctx, staged(d.KeptDir), ref, kept); err != nil {
+			return err
+		}
+	}
+	return os.RemoveAll(from)
 }
 
 // halted runs do with HQ stopped and unable to start, stopping units. Where it

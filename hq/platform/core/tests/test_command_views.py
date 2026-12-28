@@ -116,11 +116,11 @@ class CommandViewTests(SignedInTestCase):
 
         self.assertEqual(chosen_options(opened), ["example-certificate"])
         self.assertNotIn("Change", [words for words, _href in links(opened)])
-        self.assertNotIn("Start from Needs you", [words for words, _href in links(opened)])
+        self.assertNotIn("Start from Notifications", [words for words, _href in links(opened)])
         for refused in (bare, stale):
             self.assertFalse(submits(refused))
             self.assertIn("Blocked", text(refused))
-            self.assertIn("Start from Needs you", [words for words, _href in links(refused)])
+            self.assertIn("Start from Notifications", [words for words, _href in links(refused)])
 
     def test_target_choices_cost_the_same_however_many_targets(self):
         principal = Principal("operator", "web", frozenset({Capability.READ, Capability.REQUEST_CERTIFICATE_RENEWAL}))
@@ -142,7 +142,7 @@ class CommandViewTests(SignedInTestCase):
         found = {item.name: item for item in command_center("approval.approve", principal=operator)["commands"]}
         listed = [item.url for item in command_center("", principal=operator)["pages"]]
 
-        self.assertEqual(found["approval.approve"].url, reverse("action_items"))
+        self.assertEqual(found["approval.approve"].url, reverse("notifications"))
         self.assertTrue(found["approval.approve"].destination_label)
         self.assertEqual(len(listed), len(set(listed)))
         # A page is found by any resource it shows.

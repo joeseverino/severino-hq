@@ -59,7 +59,8 @@
   loop: ["{{ playbook_dir }}/../../host.yml", "{{ playbook_dir }}/../../ansible.cfg", "{{ playbook_dir }}/../../templates"]
   when: hq_under_test | default(false)
 
-# The composition writes the pin; CI's images carry none.
+# The registry the drill serves its images from is this machine's, so the pin
+# the image carries is another's. A release before the pin has no directory.
 - name: Make the pin's directory in the tree
   ansible.builtin.file:
     path: /usr/local/lib/severino-hq/deploy/automation
@@ -72,13 +73,27 @@
     dest: /usr/local/lib/severino-hq/deploy/automation/image
     mode: "0644"
 
+# A host that never ran HQ has the address alone, as an install leaves it. The
+# host of an earlier release has what an operator wrote for that one, and the
+# address once this release is staged, as a deploy of it asks for. The release
+# production ran before `address` reads one from signer.origin alone, which
+# promises a TPM this machine has not, so its file names none. The condition
+# goes once production's release reads `address`.
 - name: Write host.json
   ansible.builtin.copy:
     content: |
-      {"vault": "Example Vault", "env_item": "example env",
+      {% if bare %}
+      {"address": "https://hq.example.com"}
+      {% else %}
+      {
+      {% if hq_under_test | default(false) %}
+       "address": "https://hq.example.com",
+      {% endif %}
+       "vault": "Example Vault", "env_item": "example env",
        "connect": {"unit": "drill-connect.service", "url": "http://127.0.0.1:880", "credential": "op_connect_example"},
        "runner": {"unit": "actions.runner.example.service", "user": "nobody"},
        "local_events": {"senders": "127.0.0.2:8788"}}
+      {% endif %}
     dest: /etc/severino-hq/host.json
     mode: "0644"
 
@@ -91,6 +106,7 @@
       ExecStart=/bin/true
     dest: /etc/systemd/system/drill-connect.service
     mode: "0644"
+  when: not bare
 
 - name: Install the drills' render
   ansible.builtin.copy:
@@ -98,6 +114,7 @@
     dest: /usr/local/lib/severino-hq-drill/render
     mode: "0755"
 
+# A bare host runs the release's own, which has nothing to reach.
 - name: Run it as the renderer
   ansible.builtin.copy:
     content: |
@@ -107,6 +124,7 @@
       ExecStart=/bin/sh /usr/local/lib/severino-hq-drill/render
     dest: /etc/systemd/system/severino-hq-secrets.service.d/90-drill.conf
     mode: "0644"
+  when: not bare
 
 - name: Reload systemd
   ansible.builtin.systemd_service:

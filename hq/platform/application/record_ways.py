@@ -1,5 +1,5 @@
 """A record's workflows on the record's own page, said once: the same row
-Needs you draws of each instance (``sequence_reads``' `row`), among the
+Notifications draws of each instance (``sequence_reads``' `row`), among the
 record's problems as every list of them draws its rows, with its press; while
 none has a row, the one step the record's way waits at is a fact of the
 record. Every page of a record composes these here, so no page draws a way
@@ -11,7 +11,7 @@ from typing import Any
 
 from .sequence_steps import Sequence, Step
 from .sequences import named
-lazy from .dashboard import readable_queue
+lazy from .dashboard import readable_notifications
 lazy from .findings.told import every_row
 lazy from .problems import problems_about
 lazy from .security import Principal
@@ -23,7 +23,7 @@ class WayHere:
     waits at while none has a row."""
 
     problems: tuple[Mapping[str, Any], ...]
-    # Whether an instance of its ways has a row on Needs you as the reader reads it.
+    # Whether an instance of its ways has a row in Notifications as the reader reads it.
     listed: bool = False
     waits: Step | None = None
 
@@ -57,12 +57,12 @@ def way_here(
         return WayHere(found, waits=waits)
     # The page's problems carry a row without its instance, so it is matched by its key.
     held = {item["key"] for item in found}
-    queue = readable_queue(
+    notified = readable_notifications(
         principal, only=lambda row: any(each["instance"] in names or each["key"] in held for each in every_row(row))
     )
-    rows = [item for item in queue if item["instance"] in names]
-    # In the order Needs you gives them, most urgent first.
-    order = {item["key"]: at for at, item in enumerate(queue)}
+    rows = [item for item in notified if item["instance"] in names]
+    # In the order Notifications gives them, most urgent first.
+    order = {item["key"]: at for at, item in enumerate(notified)}
     cut = sorted(
         (*(row for row in rows if row["key"] not in held), *found), key=lambda item: order.get(item["key"], len(order))
     )

@@ -140,7 +140,7 @@ class SweepTests(TestCase):
 class RefusedAdoptionTests(TestCase):
     """What policy refuses is logged and left alone, and the rest are taken on."""
 
-    REFUSAL = PolicyError("Public DNS is switched off here.")
+    REFUSAL = PolicyError("Public DNS is disabled here.")
 
     def test_a_refused_record_is_left_and_the_rest_are_adopted(self):
         managing_everything()

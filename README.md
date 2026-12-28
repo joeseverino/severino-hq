@@ -7,10 +7,10 @@
 Severino HQ is a self-hosted web app for a person, a household or a small team
 that runs its own servers, containers, domains and services.
 
-- **It shows what you run.** HQ reads each provider you connect (a tailnet, a
-  DNS host, a container manager, a proxy) and joins what they say into one
-  picture, with a page for every machine, service and domain.
-- **It says what needs you:** a certificate about to expire, an update to
+- **It shows what you run.** HQ reads each provider you connect
+  ([which ones](#what-it-works-with)) and joins what they say into one picture,
+  with a page for every machine, service and domain.
+- **It says what needs doing:** a certificate about to expire, an update to
   approve, a container that stopped, each with what fixes it.
 - **It makes changes** (a DNS record, a proxy route, a container update)
   through one path that checks who asks, can wait for approval and records
@@ -19,43 +19,78 @@ that runs its own servers, containers, domains and services.
   index of your documentation, linked to each other.
 
 Each person signs in as an operator, who can do everything, or a viewer, who
-only reads. Everyone sees the same estate: HQ is not built to keep tenants
-apart.
+only reads. Everyone sees the same machines and services:
+HQ is not built to keep tenants apart.
 
 **See it.** The [demo](https://demo.jseverino.com/) is HQ's own pages filled
 with an example homelab, saved as a static site
 ([how it is built](demo/README.md)).
 
-**Try it on your laptop.** On macOS or Linux, with git, openssl and
-[mise](https://mise.jdx.dev) installed:
+**Try it on your laptop.** With Docker, and nothing to clone or set:
 
 ```sh
-git clone --depth 1 https://github.com/joeseverino/severino-hq.git && cd severino-hq && mise trust && MISE_ENABLE_TOOLS=uv mise run dev:scratch --seed showcase
+docker run --rm --platform linux/amd64 -p 127.0.0.1:8000:8000 ghcr.io/joeseverino/severino-hq hq-trial
 ```
 
-It serves the demo's example homelab to this machine alone, needs no account or
-credential, and ends on an `Open:` link that signs you in.
+It serves the demo's example homelab to this computer alone, needs no account
+or credential, and prints an `Open:` link that signs you in. Ctrl-C ends it,
+and nothing in it is kept. The image is built for amd64, which `--platform`
+tells an Apple silicon Mac. To change HQ, start from
+[Working on it](#working-on-it).
 
-**Run it for real.** A deployment needs a Linux host with systemd and Docker on
-a [Tailscale](https://tailscale.com) network, which is the only place HQ
-answers; a proxy on that host that serves HTTPS; and a 1Password vault for the
-credentials HQ reads. [Install](docs/Install.md) is the steps, in order.
+**Run it for real.** [Install](docs/Install.md) is two pasted blocks on a Linux
+server: x86-64, with Docker and systemd 257 or later (Debian 13 or Ubuntu
+26.04), on a [Tailscale](https://tailscale.com) network, which is where HQ
+answers by default, or on [a network you name](docs/Install-Without-Tailscale.md).
+It takes no fork and no other account.
 
-![The Severino HQ dashboard on the demo's example homelab: a change an agent asked for waits for approval, above the estate, the calendar and the projects](docs/images/dashboard.png)
+![The Severino HQ dashboard on the demo's example homelab: a change an agent asked for waits for approval, above the infrastructure figures, the calendar and the projects](docs/images/dashboard.png)
 
-No machine, service or domain is typed in. A controller holds the
+Nothing a connection can report is typed in. A controller holds the
 credentials and reads what each can see; HQ stores the readings, derives the
-rest, and acts only through a connection that declares it `manages` what it
-touches. How is in [Derived Facts](docs/Derived-Facts.md) and
-[Architecture](docs/Architecture.md).
+rest, and changes nothing through a connection you have not let make changes
+([Derived Facts](docs/Derived-Facts.md)).
 
-![Derived estate: the controller reads what each credential sees, readings are joined into one relation graph that every surface reads, and every write passes the manages gate](docs/diagrams/derived-estate.png)
+![What HQ derives: the controller reads what each credential sees, readings are joined into one relation graph that every surface reads, and every write passes the manages gate](docs/diagrams/derived-infrastructure.png)
 
-<sup>Source: [`docs/diagrams/derived-estate.mmd`](docs/diagrams/derived-estate.mmd), pre-rendered with [`diagram`](https://github.com/joeseverino/tools/tree/main/lib/diagram).</sup>
+<sup>Source: [`docs/diagrams/derived-infrastructure.mmd`](docs/diagrams/derived-infrastructure.mmd), pre-rendered with [`diagram`](https://github.com/joeseverino/tools/tree/main/lib/diagram).</sup>
 
 An extension adds a whole domain to HQ (its pages, data and work) from its own
 repository. This one names none of them: it holds the contract they meet at
 ([Plugins](docs/Plugins.md)).
+
+## What it works with
+
+<!-- Written by `mise run fix` from each adapter's WORKS_WITH. -->
+
+| Provider | HQ reads | HQ changes |
+| :--- | :--- | :--- |
+| [Cloudflare API](docs/Connections.md#cloudflare-api) | Domains, DNS, visits, tunnels, Workers, and more | DNS, TLS, and more |
+| [Portainer](docs/Connections.md#portainer) | Containers, images, networks, volumes, load | Start, stop, restart |
+| [Tailscale](docs/Connections.md#tailscale) | Devices, users, access policy, DNS, settings | Devices, access policy |
+| [SSH](docs/Connections.md#ssh) | Caddy sites, open ports, logins, restarts due | Caddy sites, certificates |
+| [AdGuard Home](docs/Connections.md#adguard-home) | DNS records, devices, lookups, settings | DNS records |
+| [GitHub App](docs/Connections.md#github-app) | Repositories, pull requests, workflows, and more | Pull requests, deploys |
+| [1Password](docs/Connections.md#1password) | Credentials kept there | Certificates |
+| [ACME certificate authority](docs/Connections.md#acme-certificate-authority) | Nothing | Certificates |
+| [Cloudflare R2 backups](docs/Connections.md#cloudflare-r2-backups) | The newest backup copy | Adds backup copies |
+| [Cloudflare inbound events](docs/Connections.md#cloudflare-inbound-events) | Other providers' events | Nothing, only reads |
+| Ansible | Playbooks and their runs | What a playbook changes |
+| Calendar feeds | Events | Nothing, only reads |
+| Pocket ID | Clients, settings | HQ's own API |
+| HQ's own machine | Firewall, disk, restarts due, HQ's units | HQ's units |
+| National Weather Service | Forecast and alerts | Nothing, only reads |
+| Public registries | Domains, addresses, images, vulnerabilities | Nothing, only reads |
+
+<!-- End of the written table. -->
+
+Not yet:
+
+- **A git host other than github.com.** With Forgejo, GitLab or GitHub Enterprise Server, HQ edits no file and opens no pull request.
+- **Single sign-on other than through Pocket ID.** Without it, people sign in with a password and agents have no MCP.
+- **A reverse proxy other than Caddy.** HQ neither reads nor changes its sites.
+- **Containers with no Portainer in front of them**, or on Kubernetes.
+- **DNS records outside Cloudflare and AdGuard Home.**
 
 ## Stack
 
@@ -66,8 +101,7 @@ repository. This one names none of them: it holds the contract they meet at
 | UI | server-rendered templates and plain CSS, no build step; scripts progressively enhance |
 | Interfaces | web, the `/api/v2/` machine API (OpenAPI 3.2, derived), MCP over Streamable HTTP, a CLI, and `hq_sdk` for extensions |
 | Controller | Go: `hq-controller` reads and changes providers, `hq-secrets` renders credentials, `hq-host` runs the host |
-| Secrets | one 1Password vault, read through Connect on loopback, rendered to a `noswap` tmpfs |
-| Sign-in | OIDC against a self-hosted identity provider (Pocket ID), passkey-first |
+| Secrets | encrypted on the host by `systemd-creds`, or one 1Password vault read through Connect on loopback; rendered to a `noswap` tmpfs |
 | Host | one Linux machine: systemd runs the container, the controller and the scheduled work |
 | Toolchain | [mise](https://mise.jdx.dev) pins every tool by checksum and runs every gate as a task, the same on a laptop, in an agent's worktree and in CI; uv locks Python; Renovate moves the pins |
 | Delivery | GitHub Actions: CI, Compose (host plus extensions, signed with Sigstore), Deploy on a self-hosted runner after approval |
@@ -75,9 +109,9 @@ repository. This one names none of them: it holds the contract they meet at
 
 ## Security
 
-- Tailnet only. No public route, registration, or Django admin. Every URL but
-  sign-in, health probes, browser policy reports and static files needs a
-  session, or a token for the API and MCP.
+- Reached over your tailnet, or a private network you name. No public route,
+  registration, or Django admin. Every URL but sign-in, health probes, browser
+  policy reports and static files needs a session, or a token for the API and MCP.
 - One write path. Every mutation is a capability: authorized in the
   application layer, schema-validated, atomic, audited, and idempotent for
   machines. Agents can be held for approval or paused globally.
@@ -90,9 +124,7 @@ repository. This one names none of them: it holds the contract they meet at
   signature as root before running it, and the runner holds one sudo rule
   and no Docker access.
 
-The design and the production checklist are in
-[Security](docs/Security.md); reporting is in
-[`.github/SECURITY.md`](.github/SECURITY.md).
+To report a flaw, see [`.github/SECURITY.md`](.github/SECURITY.md).
 
 A service's page shows the path a request takes to it, each step read from
 its source, with what breaks if that step fails.
@@ -144,22 +176,25 @@ docs/          architecture, operations and guides
 ## Working on it
 
 ```sh
-mise install
-mise run dev:scratch
+git clone https://github.com/joeseverino/severino-hq.git && cd severino-hq
+mise trust && mise install
+mise run dev:scratch --seed showcase
 ```
 
-`mise tasks` lists every verb, each with when to reach for it. Agents work in
-their own worktrees on `mise run dev:scratch` and pass the same gates. [`AGENTS.md`](AGENTS.md) is the engineering contract: placement rules, the
-boundary, frontend standards and the definition of done. How agents build HQ
-and operate it, through MCP and the machine API under a person's policy, is in
-[AI and HQ](docs/AI.md). [Development](docs/Development.md) has setup and the
-gates in full.
+It ends on an `Open:` link, and each start opens the data the last one left;
+`--fresh` deletes it and begins anew.
+
+`mise tasks` lists every verb, each with when to reach for it. People and agents
+alike work to [`AGENTS.md`](AGENTS.md), the engineering contract.
 
 ## Documentation
 
 | | |
 | :--- | :--- |
-| [Install](docs/Install.md) | self-hosting HQ, from a new host to its first reading |
+| [Install](docs/Install.md) | HQ on a server of yours, in two pasted blocks |
+| [Install without Tailscale](docs/Install-Without-Tailscale.md) | the same on a private network, over HTTPS at a name of yours |
+| [Single Sign-On](docs/Single-Sign-On.md) | signing in through Pocket ID, with passkeys |
+| [Provider Events](docs/Provider-Events.md) | hearing from providers as things change |
 | [Connections](docs/Connections.md) | what to create for each provider, and the 1Password item it goes in |
 | [Glossary](docs/Glossary.md) | the words these docs use for HQ's own parts |
 | [Architecture](docs/Architecture.md) | one application core, every interface, and the infrastructure control plane |
@@ -173,12 +208,11 @@ gates in full.
 | [Dependencies](docs/Dependencies.md) | where every pin lives and how to move one |
 | [Structural Gate](docs/Structural-Gate.md) | how the duplication gate classifies source |
 | [Deployment](docs/Deployment.md) | the pipeline, the host, `hq-host`, a new host |
-| [Release Checklist](docs/Release-Checklist.md) | from a branch to live, and rolling back |
 | [Secrets](docs/Secrets.md) | the vault, the renderer, connections and credentials |
 | [Security](docs/Security.md) | the security design and the production checklist |
-| [Posture](docs/Posture.md) | the checks every HQ enforces, and the standard Advanced HQ Posture holds it to |
+| [Security checks](docs/Security-Checks.md) | the checks every HQ enforces, and those it can be held to |
 | [Backup](docs/Backup.md) | the nightly backup and a restore |
-| [Blueprint Setup](docs/Blueprint-Setup.md) | every instance-specific value, for running your own |
+| [Blueprint Setup](docs/Blueprint-Setup.md) | running images from your own copy, and every value it changes |
 | [Roadmap](docs/Roadmap.md) | what is next, and what is not planned |
 
 ## License

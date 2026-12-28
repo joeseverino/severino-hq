@@ -21,7 +21,7 @@ from typing import Any, Final
 from django.db import transaction
 from pydantic import ValidationError
 
-from hq.domains.control_plane.models import UNENDED, OperationRequest
+from hq.domains.control_plane.models import UNENDED, OperationRequest, WorkflowInstance
 from hq.domains.control_plane.observations.github import PROVIDER as GITHUB
 from hq.domains.control_plane.provider_adapters.github import (
     COMMIT,
@@ -55,20 +55,25 @@ lazy from .app_releases import (
     receipt_in,
     released_apps,
 )
+lazy from .app_update_approval import made_by, release_merged
+lazy from .app_update_flow import UPDATE as MOVES
 lazy from .app_updates import managed_containers
 lazy from .automation_adoption import Adoption, adopt_approved, operation_registry, scan_result, scanned_files
+lazy from .automation_heads import replaced, set_up_for
 lazy from .automation_manifest import REVISION_INPUT as REVISION, selects
 lazy from .automation_procedures import AdoptedProcedure
-lazy from .automation_runs import CHECK, manifest_of, may_run, queue_follow_up, resource_key
-lazy from .automation_verdict import CHANGED, outdated
+lazy from .automation_runs import manifest_of, may_run, queue_follow_up, resource_key
+lazy from .automation_sources import holds
+lazy from .automation_verdict import CHANGED, outdated, told
 lazy from .capabilities import Consented, consent
 lazy from .containers.findings import UPDATE
 lazy from .github_estate import repositories, repository_for
+lazy from .host_recap import InSync
 lazy from .infrastructure import save_carried
-lazy from .instance_rows import REFUSED, beside, handed, named_by, refusal
+lazy from .instance_rows import REFUSED, beside, go_on, handed, named_by, refusal, released_by
 lazy from .projection import read_once
-lazy from .resource_operations import declare_one, queue_carried
-lazy from .run_evidence import stated
+lazy from .resource_operations import carry_on, declare_one, queue_carried
+lazy from .run_evidence import CHECK, stated
 lazy from .run_outcome import HEARD_LATE
 lazy from .security import held_now
 lazy from .sequences import declared
@@ -83,6 +88,8 @@ UNNAMED: Final = "HQ cannot name the apply's deployment on GitHub."
 _STANDS = {"success": DONE, "inactive": DONE, "failure": FAILED, "error": FAILED}
 # The page a playbook is adopted on, as its refusal names it.
 PLAYBOOKS: Final = "Playbooks"
+# What a merge hands on where its commit changes a setup, which goes on to release its app (``setups_of``).
+SETUPS: Final = "setups"
 
 
 def releases_apps(manifest: AdoptedProcedure) -> bool:
@@ -108,6 +115,16 @@ def _app_files() -> frozenset[str]:
     return frozenset(
         each["path"] for each in (scan.files if scan is not None else ()) if each["path"].startswith(folders)
     )
+
+
+def setups_of(repository: str, files: Iterable[str]) -> list[str]:
+    """Each playbook a change of ``files`` in ``repository`` has set the
+    machines up again (``sets_up_apps``) before its apps are released."""
+
+    if (scan := scan_result()) is None or scan.repository != repository:
+        return []
+    setups = [manifest for manifest in operation_registry().values() if sets_up_apps(manifest)]
+    return [each.id for each in setups if any(selects(each.paths, path) for path in files)]
 
 
 def files_released(folder: str, before: str, after: str) -> tuple[str, ...] | None:
@@ -153,7 +170,7 @@ def still_approved(asked: OperationRequest, onto: str) -> tuple[AdoptedProcedure
         raise PolicyError(CHANGED)
     manifest, hosts = operation_registry()[str(fixed["operation"])], tuple(map(str, fixed["hosts"]))
     if not set(named_on(hosts, onto)) <= set(fixed["commits"]):
-        raise PolicyError("It would apply commits its approval did not name. Ask again to review them.")
+        raise PolicyError("New commits since approval. Request it again.")
     may_run(manifest, held_now(acting_for(asked)))
     return manifest, hosts
 
@@ -173,7 +190,7 @@ def _parameters(manifest: AdoptedProcedure, revision: str) -> dict[str, Any]:
     try:
         return manifest.input_type.model_validate({REVISION: revision}).model_dump(mode="json")
     except ValidationError as refused:
-        raise PolicyError("The playbook refused the commit as its revision, so nothing ran.") from refused
+        raise PolicyError("The playbook rejected the commit. Nothing ran.") from refused
 
 
 def run_input(manifest: AdoptedProcedure, revision: str, hosts: tuple[str, ...]) -> dict[str, Any]:
@@ -198,47 +215,49 @@ def named_on(hosts: Iterable[str], revision: str) -> list[str]:
 
 @projected
 def under_way() -> frozenset[str]:
-    """Each commit a release under way applies, or that a setup under way
-    hands on to the release after it, in ``named_on``'s lines."""
+    """Each commit a release under way applies, in ``named_on``'s lines."""
 
-    playbooks = {
-        resource_key(manifest.id): releases_apps(manifest)
-        for manifest in operation_registry().values()
-        if releases_apps(manifest) or sets_up_apps(manifest)
-    }
-    runs = OperationRequest.objects.filter(resource__key__in=playbooks, state__in=UNENDED).exclude(input__has_key=CHECK)
-    found = set[str]()
-    for run in runs.select_related("instance"):
-        asked = run.input or {}
-        if playbooks[resource_key(str(asked.get("operation")))]:
-            revision = str((asked.get("parameters") or {}).get(REVISION, ""))
-            found.update(named_on(asked.get("hosts") or (), revision))
-        else:
-            found.update(handed(run).get("commits") or ())
-    return frozenset(found)
+    keys = [resource_key(manifest.id) for manifest in operation_registry().values() if releases_apps(manifest)]
+    runs = OperationRequest.objects.filter(resource__key__in=keys, state__in=UNENDED).exclude(input__has_key=CHECK)
+    return frozenset(
+        line
+        for asked in runs.values_list("input", flat=True)
+        for line in named_on(asked.get("hosts") or (), str((asked.get("parameters") or {}).get(REVISION, "")))
+    )
 
 
-def release_of(setup: AdoptedProcedure, revision: str, adoption: Adoption | None = None) -> dict[str, Any]:
-    """The release that follows a run of ``setup`` at ``revision``, as its
-    approval binds it, where it is one apps stand on (``sets_up_apps``): the
-    one playbook that releases apps, as that approval's ``adoption`` leaves
-    it, and what it applies on each machine that runs an app of
-    the repository ``revision`` is of, where that is something or HQ cannot
-    tell. {} for none, and where no one playbook does."""
+def released_after(
+    setup: AdoptedProcedure, revision: str, adoption: Adoption | None = None
+) -> tuple[AdoptedProcedure, tuple[str, ...]] | None:
+    """The one playbook that releases apps, as ``adoption`` leaves it, and
+    each machine ``setup`` hands it at ``revision``: one it runs on that runs an
+    app of the repository ``revision`` is of. None where ``setup`` is none apps
+    stand on (``sets_up_apps``), or no one playbook releases them."""
 
     if not sets_up_apps(setup):
-        return {}
+        return None
     try:
         manifest = applier(adoption.catalog if adoption is not None else None)
     except PolicyError:
-        return {}
+        return None
     holding = {name for name, each in repositories().items() if any(revision == at["sha"] for at in each.history)}
     hosts = {
         normalized_hostname(item.machine.name)
         for item, managed in managed_containers()
         if managed.repository in holding
     }
-    found = {host: carries((host,), revision) for host in sorted(hosts) if manifest.admits(MACHINE_KIND, host)}
+    return manifest, tuple(host for host in sorted(hosts) if manifest.admits(MACHINE_KIND, host))
+
+
+def release_of(setup: AdoptedProcedure, revision: str, adoption: Adoption | None = None) -> dict[str, Any]:
+    """The release that follows a run of ``setup`` at ``revision``, as its
+    approval binds it with its ``adoption`` (``released_after``): what it
+    applies on each machine, where that is something or HQ cannot tell. {} for none."""
+
+    if (after := released_after(setup, revision, adoption)) is None:
+        return {}
+    manifest, hosts = after
+    found = {host: carries((host,), revision) for host in hosts}
     # A machine whose every app is past the revision has nothing to release.
     found = {host: carried for host, carried in found.items() if carried.keys() - {UNDOES}}
     return {**binding(manifest, tuple(found)), "commits": found} if found else {}
@@ -274,10 +293,12 @@ def after_setup(run: OperationRequest) -> dict[str, Any]:
     named, and the adoption it named, which the release is queued within, by
     the playbook that adopts and before the reads that asks for; and what
     that release starts (``after_apply``). A preview of one starts its apply
-    where that waits for no one (``SequenceSpec.on_preview``)."""
+    where that waits for no one (``SequenceSpec.on_preview``), and where it found
+    nothing to change, the releases that waited for it (``_release_unchanged``)."""
 
     asked = run.input or {}
     if CHECK in asked:
+        _release_unchanged(run)
         return next((ran for spec in declared() if spec.on_preview and (ran := spec.on_preview(run))), {})
     if (manifest := manifest_of(asked)) is not None and releases_apps(manifest):
         return after_apply(run)
@@ -287,7 +308,7 @@ def after_setup(run: OperationRequest) -> dict[str, Any]:
     if outdated(asked):
         raise PolicyError(CHANGED)
     if (run.result or {}).get(HEARD_LATE):
-        raise PolicyError("Its report came after HQ gave the run up.")
+        raise PolicyError("The run timed out before it reported.")
     said: dict[str, Any] = {}
 
     def release() -> None:
@@ -299,6 +320,7 @@ def after_setup(run: OperationRequest) -> dict[str, Any]:
         try:
             with transaction.atomic():
                 said.update(release_after(run, revision, once=f"release:{run.pk}", onto=revision))
+                _releases_merged(revision, said)
         except HostRefusal as refused:
             said[REFUSED] = str(refused)
 
@@ -307,6 +329,43 @@ def after_setup(run: OperationRequest) -> dict[str, Any]:
     else:
         release()
     return said
+
+
+def _releases_merged(revision: str, said: Mapping[str, Any]) -> None:
+    """Keep the release ``said`` at ``revision`` on each merge that left its app to it (``SETUPS``)."""
+
+    for _row, merge in _left_to_setups(revision):
+        go_on(merge, said)
+
+
+def _left_to_setups(revision: str) -> Iterator[tuple[WorkflowInstance, OperationRequest]]:
+    """Each merge ``revision`` holds that left its release to a setup, in its update's way."""
+
+    for row in MOVES.open().values():
+        merge = next((each for each in row.runs if made_by(each) and handed(each).get(SETUPS)), None)
+        if merge is not None and holds(revision, made_by(merge)):
+            yield row, merge
+
+
+def _release_unchanged(preview: OperationRequest) -> None:
+    """Release each merge that waited for a setup once ``preview`` finds that
+    one nothing to change and none is left (``set_up_for``): what its own
+    approval handed on, as a merge that changes no setup goes on to it."""
+
+    ended = preview.state == OperationRequest.State.SUCCEEDED and not (preview.result or {}).get(HEARD_LATE)
+    asked = preview.input or {}
+    if not ended or outdated(asked) or replaced(preview) or not isinstance(told(preview), InSync):
+        return
+    for row, merge in _left_to_setups(str((asked.get("parameters") or {}).get(REVISION, ""))):
+        fixed, made = handed(merge), made_by(merge)
+        waits = merge == row.runs[0] and not released_by(merge)
+        # One released by a later run already has nothing left to apply.
+        if (
+            waits
+            and all(set_up_for(setup, fixed["hosts"], made) for setup in fixed[SETUPS])
+            and carries(fixed["hosts"], made).keys() - {UNDOES}
+        ):
+            carry_on(merge, release_merged)
 
 
 def after_apply(run: OperationRequest) -> dict[str, Any]:

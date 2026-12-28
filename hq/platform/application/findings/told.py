@@ -42,11 +42,11 @@ from .model import ITS_KIND, Fact, Finding, FindingEvidence, written_fact
 from .rules import rule_for
 from .steps import ByHand, Do, OfferedPress, WrittenReason, WrittenSteps
 lazy from .. import instances
-lazy from ..action_items import item_key, item_revision
-lazy from ..attention import finding_why, raising_section
 lazy from ..cadence import CONTROLLER_REFRESH
 lazy from ..domains import all_domains
 lazy from ..instances import Stands
+lazy from ..notification_sources import finding_why, raising_section
+lazy from ..notifications import item_key, item_revision
 lazy from ..routes import reverse
 lazy from ..sequence_steps import INSTANCE
 
@@ -156,9 +156,7 @@ type Call = CapabilityCall | TopologyCall | RecordCall | FindingsCall
 class Told(TypedDict):
     """A finding as a reader is told it."""
 
-    key: Annotated[
-        str, Describe("Its key, the same at every read while it is open, which setting it aside names it by.")
-    ]
+    key: Annotated[str, Describe("Its key, the same at every read while it is open, which dismissing it names it by.")]
     rule: Annotated[str, Describe("The rule that found it, as the `rule` filter takes it.")]
     source_id: Annotated[str, Describe("The stable id of the part of HQ it comes from, such as `containers`.")]
     source: Annotated[str, Describe("The part of HQ it comes from, in words, such as `Containers`.")]
@@ -218,15 +216,15 @@ class Told(TypedDict):
         bool,
         Describe(
             "Whether the person you act for dismissed it: it waits on nobody until it gets worse or changes, "
-            "and Needs you keeps it under Dismissed."
+            "and Notifications keeps it under Dismissed."
         ),
     ]
     # The tone it is drawn in, neutral while the fix it awaits is on its way (``Finding.tone``).
     tone: str
-    # What was read and the bar it crossed (``attention.finding_why``), and what clears it, or "".
+    # What was read and the bar it crossed (``notification_sources.finding_why``), and what clears it, or "".
     why: str
     clears: str
-    # What brings it back once dismissed (``action_items.item_revision``).
+    # What brings it back once dismissed (``notifications.item_revision``).
     revision: str
     # Whether it says at once what each of its consequences says alone (``Finding.grouped``).
     grouped: bool
@@ -244,9 +242,9 @@ class Told(TypedDict):
     read_now: dict[str, tuple[str, ...] | bool] | None
     # The kind of reading ``observed_at`` dates, or "".
     reads: str
-    # A request a person decides, never set aside, and the one it is decided on, by id, or "".
+    # A request a person decides, never dismissed, and the one it is decided on, by id, or "".
     held: bool
-    # Begun work that waits on an approval, never set aside either (``Finding.decided``).
+    # Begun work that waits on an approval, never dismissed either (``Finding.decided``).
     decided: bool
     asked: str
     # How the work HQ does on it now stands, how the step it stands at does,
@@ -371,16 +369,16 @@ FINDING = Leaving(
     "One open problem.",
     (*_DRAWN, "count", "url", "action", "calls", "notice", "observed_at", "doing", "dismissed"),
 )
-ACTION_ITEM = Leaving(
-    "ActionItem",
-    "One action item: what needs doing, where, and the calls and commands that do it.",
+NOTIFICATION = Leaving(
+    "Notification",
+    "One notification: what needs doing, where, and the calls and commands that do it.",
     (*_DRAWN, "rule", "node", "scope", "affected_scopes", "calls"),
 )
 HQS_PROBLEM = Leaving(
     "Problem",
     "One open problem about HQ itself.",
     (
-        *ACTION_ITEM.fields,
+        *NOTIFICATION.fields,
         *("source_id", "source", "count", "evidence", "action", "presses", "steps", "no_help_reason", "links"),
         *("instance", "notice", "observed_at", "doing", "dismissed"),
     ),
@@ -402,7 +400,7 @@ type Kept = dict[str, Any]
 def kept(finding: Finding, source_id: str, source: str, work: Mapping[str, Stands]) -> Kept:
     """``finding`` as ``source`` raises it, said in its rule's words, with what
     ``work`` holds, by its key, of the workflow instance it is the row of, as the
-    caller read it (``attention.standings``): wording one reads nothing."""
+    caller read it (``notification_sources.standings``): wording one reads nothing."""
 
     carried = work.get(finding_key(finding), Stands())
     rule = rule_for(finding.rule)
@@ -521,7 +519,7 @@ def standing_rows(rows: Iterable[Kept]) -> list[Kept]:
 
 def raised_rows(findings: Iterable[Finding], work: Mapping[str, Stands]) -> list[Kept]:
     """The estate's ``findings``, each under the section that raises it
-    (``attention.raising_section``), so one told anywhere has the key its item on the queue has."""
+    (``notification_sources.raising_section``), so one told anywhere has the key its item in Notifications has."""
 
     labels = {domain.id: domain.label for domain in all_domains()}
     return [kept(each, section := raising_section(each), labels[section], work) for each in findings]
@@ -529,7 +527,7 @@ def raised_rows(findings: Iterable[Finding], work: Mapping[str, Stands]) -> list
 
 def told(findings: Iterable[Finding], reader: Principal, surface: Leaving) -> list[Told]:
     """The estate's ``findings`` as ``surface`` tells ``reader``, each in its
-    own words: the work on it is named, and said by the queue."""
+    own words: the work on it is named, and said by Notifications."""
 
     raised = tuple(findings)
     work = {finding_key(each): Stands(instances.stands(each).instance) for each in raised}
@@ -539,7 +537,7 @@ def told(findings: Iterable[Finding], reader: Principal, surface: Leaving) -> li
 def told_to(row: Mapping[str, Any], reader: Principal) -> Told:
     """``row`` with what ``reader`` is offered to do about it
     (``findings.derived.offered_finding``), after the decisions it holds for
-    them (``attention.readable_by``)."""
+    them (``notification_sources.readable_by``)."""
 
     finding = offered_finding(row["finding"], reader)
     presses = finding.offered

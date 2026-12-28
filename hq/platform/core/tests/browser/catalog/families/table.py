@@ -86,7 +86,7 @@ def _many_actions() -> DataTable:
 
 
 def _controls_per_row() -> DataTable:
-    """Two folds whose rows' actions differ in length, as the queue's families do."""
+    """Two folds whose rows' actions differ in length, as Notifications' families do."""
 
     groups = tuple(
         Group(
@@ -209,14 +209,14 @@ def _choices() -> DataTable:
     for at, (name, day) in enumerate((("Edit an example record", 3), ("Stop an example container", 12)), 1):
         form.fields[f"rule-{at}"] = forms.ChoiceField(
             label=f"{name}, for example-agent",
-            choices=[("", "Default"), ("approve", "Ask me first"), ("deny", "Off")],
+            choices=[("", "Default"), ("approve", "Ask"), ("deny", "Off")],
             required=False,
         )
         rows.append(
             Row(
                 (
                     Cell(name),
-                    Cell("Ask me first", muted=True),
+                    Cell("Ask", muted=True),
                     Cell(moment=date(2026, 3, day)),
                     Cell("A note a narrow box lets go to the row's open line."),
                     Cell(field=form[f"rule-{at}"]),
@@ -321,7 +321,7 @@ ENTRIES = {
         lambda: {
             "runs": table(
                 "Example runs 2",
-                (Field("Run", kind="identifier"), "Asked by"),
+                (Field("Run", kind="identifier"), "Requested by"),
                 (Cell("example-01"), Cell("example-owner, on the web", cut=True)),
                 (Cell("example-02"), Cell("example-agent, over MCP", cut=True)),
             )
@@ -331,7 +331,7 @@ ENTRIES = {
     # alone, one refused, and a row whose note takes several lines, each set
     # on its row's first line.
     "table/row-actions": Example(_sectioned(messages="Example messages"), lambda: {"messages": _row_actions()}),
-    # A table with no headings, as the action queue draws, whose rows each
+    # A table with no headings, as Notifications draws, whose rows each
     # offer several actions with long labels beside words that wrap: the
     # actions keep their line while the table has room and wrap between
     # them where it has not.

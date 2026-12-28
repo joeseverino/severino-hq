@@ -12,6 +12,7 @@ a request itself.
 import json
 import logging
 from collections.abc import Callable, Mapping
+from contextlib import suppress
 from dataclasses import dataclass
 from datetime import datetime
 from functools import cache
@@ -30,13 +31,14 @@ from hq.domains.control_plane.models import InboundSource, ManagedResource, Oper
 from hq.domains.control_plane.provider_adapters.automation import OPERATION_KIND, SOURCE_KIND
 from hq.domains.control_plane.provider_adapters.caddy import PublishInput
 from hq.domains.control_plane.provider_adapters.calendar import CalendarFeedsPlan
-from hq.domains.control_plane.provider_adapters.github import SaveInput
+from hq.domains.control_plane.provider_adapters.github import ProposeInput, SaveInput
 from hq.domains.control_plane.provider_spec import ControllerVerification
 from hq.domains.control_plane.secret_shapes import struck, verified_tokens
 from hq.platform.application import refused_reports
 from hq.platform.application.automation_logins import LoginsInput
 from hq.platform.application.automation_runs import RunInput
 from hq.platform.application.cadence import WORKER_WORK, note_automation, note_controller, pass_due
+from hq.platform.application.claims import refuse_report
 from hq.platform.application.connections.rows import (
     ConnectionRecord,
     StepFailure,
@@ -121,10 +123,6 @@ class Renewing(Operating):
     lease_seconds: LeaseSeconds = Field(
         LEASE_SECONDS, alias="lease-seconds", description="Lease length in seconds, from now."
     )
-
-
-class Capable(Query):
-    capability: list[str] = Field([], description="A kind:action the controller can perform.")
 
 
 class Claiming(Reporting):
@@ -368,6 +366,15 @@ def _report(lane: Lane) -> Run:
     return run
 
 
+def _report_refused(lane: Lane) -> Callable[[Parameters, str], None]:
+    def refused(parameters: Parameters, refusal: str) -> None:
+        # An operation of the other lane is not this caller's to end.
+        with suppress(ValueError):
+            refuse_report(lane.operation(parameters["operation"]), refusal, controller_id=parameters["controller-id"])
+
+    return refused
+
+
 @OPEN_MESSAGE
 class Acknowledgement(TypedDict):
     """Django's answer to a report; the controller reads only ok."""
@@ -434,9 +441,9 @@ class Pending(TypedDict, total=False):
     resource: Resource
     verification: Annotated[Verification, POINTER]
     """The operation's action's verification policy, when it declares one."""
-    input: Annotated[RunInput | LoginsInput | RoutesInput | PublishInput | SaveInput, POINTER]
-    """What a claimed run, try of the logins, approval of routes, publish of a route or save of a firewall's path
-    binds to; a claim of any other work carries none.
+    input: Annotated[RunInput | LoginsInput | RoutesInput | PublishInput | SaveInput | ProposeInput, POINTER]
+    """What a claimed run, try of the logins, approval of routes, publish of a route, save of a firewall's path or
+    proposal binds to; a claim of any other work carries none.
     """
 
 
@@ -611,6 +618,8 @@ class Action:
     answer: Any
     query: type[Query] = Query
     body: Any = None
+    # What HQ does about a call it refuses, for the reason in words.
+    gives_up: Callable[[Parameters, str], None] | None = None
 
     def read(self, payload: Any) -> Any:
         """``payload`` as this action's body, the one value its run receives;
@@ -637,12 +646,16 @@ class Action:
         Raises ``Unread`` for a payload that is not this action's body.
         """
 
-        body = self.read(payload)
         # The bridge's door: whatever an action writes is the controller's.
         with bindings.operation_context(
             interface=CONTROLLER_INTERFACE, actor=CONTROLLER, operation=f"bridge.{self.name}"
         ):
-            answer = self.run(parameters, body)
+            try:
+                answer = self.run(parameters, self.read(payload))
+            except ValueError as refusal:
+                if self.gives_up is not None:
+                    self.gives_up(parameters, worded(self.name, refusal))
+                raise
             refused_reports.accepted(self.name, controller_of(parameters))
             return answer
 
@@ -663,6 +676,15 @@ class Action:
         except ValueError as exc:
             return str(exc)
         return None
+
+
+def worded(name: str, refusal: ValueError) -> str:
+    """``refusal`` of the action ``name`` in words. Pydantic's own text repeats
+    the input it refused, and its refusal never does."""
+
+    if isinstance(refusal, PydanticError):
+        return pydantic_refusal(name, refusal.errors()).message
+    return str(refusal)
 
 
 def controller_of(parameters: Parameters) -> str:
@@ -701,6 +723,7 @@ def _queue(lane: Lane) -> tuple[Action, ...]:
             Acknowledgement,
             Operating,
             ControllerReport,
+            gives_up=_report_refused(lane),
         ),
     )
 

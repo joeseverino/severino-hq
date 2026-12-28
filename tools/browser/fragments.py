@@ -75,7 +75,7 @@ class FragmentBrowserTests(BrowserGate):
             answers = {
                 (url, ""): answered(page),
                 (following, "calendar"): answered(client.get(following, headers={"X-Fragment": "calendar"})),
-                (reverse("action_item_count"), ""): answered(client.get(reverse("action_item_count"))),
+                (reverse("notification_count"), ""): answered(client.get(reverse("notification_count"))),
             }
         cls.rows = _rows_pages(answers[(url, "")])
         return answers
@@ -335,7 +335,7 @@ class FragmentBrowserTests(BrowserGate):
         # The reader opened the card's fold (tables.js) before pressing.
         opens = "() => document.getElementById('probe-card').toggleAttribute('data-open', true)"
         for name, said, before in (
-            ("Broken", "That could not be sent.", "() => {}"),
+            ("Broken", "Couldn't send. Try again.", "() => {}"),
             # Sent on to another page.
             ("Refused", _REFUSED, "() => {}"),
             ("Declined", _DECLINED, "() => {}"),

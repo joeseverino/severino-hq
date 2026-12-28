@@ -31,6 +31,26 @@ class Permission(StrEnum):
         member.api = api
         return member
 
+    @staticmethod
+    def reads(api: str) -> bool:
+        """Whether what a credential is granted, by its API's name, only reads."""
+
+        return True
+
+    def held(self, granted: Collection[str]) -> bool:
+        """Whether a credential granted ``granted``, by its API's names, holds it."""
+
+        return self.api in granted
+
+    @property
+    def reading(self) -> Self | None:
+        """What reads what this permission changes: itself where it only reads,
+        else the read its provider includes in it, None where it has none."""
+
+        if self.reads(self.api):
+            return self
+        return next((each for each in type(self) if each.reads(each.api) and each.held({self.api})), None)
+
 
 class Cloudflare(Permission):
     """Cloudflare API token permissions, as the token editor at My Profile,
@@ -91,6 +111,7 @@ class Cloudflare(Permission):
     REGISTRAR_DOMAINS_READ = "Registrar Domains Read", "account"
     # As R2's own token page (R2, Manage API tokens) names it, scoped to one
     # bucket there; the token editor's name for it is the API one.
+    R2_OBJECT_READ = "Object Read only", "bucket", "Workers R2 Storage Bucket Item Read"
     R2_OBJECT_WRITE = "Object Read & Write", "bucket", "Workers R2 Storage Bucket Item Write"
     # Reading a Worker's deployments and its versions' tags: of the groups
     # both operations accept (x-api-token-group), the read-only one that
@@ -99,6 +120,7 @@ class Cloudflare(Permission):
     # Turning a Worker's workers.dev address and Preview URLs off: what Post
     # Worker subdomain accepts (x-api-token-group).
     WORKERS_SCRIPTS_WRITE = "Workers Scripts Write", "account"
+    DNS_READ = "DNS Read", "zone"
     DNS_WRITE = "DNS Write", "zone"
     PAGE_RULES_READ = "Page Rules Read", "zone"
     SINGLE_REDIRECT_READ = "Single Redirect Read", "zone", "Dynamic URL Redirects Read"
@@ -135,6 +157,17 @@ class GitHub(Permission):
         if key != name.lower().replace(" ", "_"):
             shown += f" (API: {key})"
         return cls._member(shown, f"{key}: {level}")
+
+    def held(self, granted: Collection[str]) -> bool:
+        """Whether a credential granted ``granted`` holds it: its own level, or a write's read."""
+
+        return self.api in granted or f"{self.api.partition(': ')[0]}: write" in granted
+
+    @staticmethod
+    def reads(api: str) -> bool:
+        """Whether a level a credential is granted only reads."""
+
+        return api.endswith(": read")
 
     ACTIONS_READ = "Actions", "read"
     ADMINISTRATION_READ = "Administration", "read"

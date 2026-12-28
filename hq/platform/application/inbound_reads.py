@@ -10,7 +10,7 @@ from django.db.models.functions import Concat, Replace, Substr
 
 from hq.domains.control_plane.models import InboundEvent, InboundOutcome, InboundSource
 from hq.platform.core.models import AuditLog
-lazy from hq.domains.control_plane.connection_kinds import CONNECTION_KINDS
+lazy from hq.domains.control_plane.connection_kinds import connection_kinds
 lazy from hq.domains.control_plane.inbound_spec import LOGOUT_ARRIVAL
 lazy from hq.domains.control_plane.provider_adapters import INBOUND, OBSERVATIONS
 lazy from hq.platform.core.tracing import chain_of
@@ -164,7 +164,7 @@ def item_of(event: InboundEvent) -> InboundEventItem:
 def _providers() -> list[tuple[str, str]]:
     """Each provider the install has that tells HQ of events, by the name its pages give it."""
 
-    told = (name for name in INBOUND if name not in CONNECTION_KINDS or here((name,)))
+    told = (name for name in INBOUND if name not in connection_kinds() or here((name,)))
     return sorted(((name, provider_label(name)) for name in told), key=lambda each: each[1])
 
 

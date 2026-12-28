@@ -12,3 +12,4 @@ warn_list: []
 kinds:
   - inventory: "**/molecule/shared/inventory.yml"
   - tasks: "**/molecule/shared/stage.yml"
+  - tasks: "**/molecule/shared/kept.yml"

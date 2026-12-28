@@ -36,6 +36,8 @@ from hq.platform.application.security import (
     Capability,
     Principal,
     agent_grantable,
+    declared_capabilities,
+    host_capabilities,
     person,
     subject_of,
 )
@@ -123,7 +125,7 @@ def held_askers(*, drawn: bool = False) -> Q:
 AGENTS_PAUSED = Refused("An operator paused all agents in HQ. Try again later.", code=Code.AGENTS_PAUSED)
 AGENT_BLOCKED = Refused("An operator blocked this client in HQ.", code=Code.AGENT_BLOCKED)
 DEVICE_AWAITING_APPROVAL = Refused(
-    "This client is not approved on this device yet. Once it is approved on HQ's Agents page, the next call runs.",
+    "This client is not approved on this device yet. Approve it on HQ's Agents page, then call again.",
     code=Code.DEVICE_AWAITING_APPROVAL,
 )
 DEVICE_BLOCKED = Refused(
@@ -455,7 +457,7 @@ class Permission(NamedTuple):
     group: str
 
 
-READ_ONLY = "Read only"
+READ_ONLY = "Read-only"
 
 
 def machine_permissions() -> tuple[Permission, ...]:
@@ -661,7 +663,11 @@ def declare(*, principal: Principal, grants: Mapping[str, Mapping[str, Any] | No
     if not _declares():
         return False
     current = ManagedResource.objects.select_for_update().filter(key=API_RECORD).first()
-    permissions = catalog()
+    # A section that is off keeps its permissions and who was granted them,
+    # which nothing here honors until it is on again.
+    off = declared_capabilities() - host_capabilities()
+    known = current.spec.get("permissions", {}) if current else {}
+    permissions = dict(sorted({**{key: said for key, said in known.items() if key in off}, **catalog()}.items()))
     held = {**(DeclaredAPI(current.spec).grants if current else {}), **(grants or {})}
     spec = validate_spec(
         API_KIND,
@@ -699,7 +705,7 @@ class AgentGrantCommand:
     ] = False
     machine: Annotated[
         tuple[str, ...],
-        Field(title="What it may do"),
+        Field(title="Permissions"),
         Describe(api="The permissions it holds as itself, each by its key."),
     ] = ()
 
@@ -830,7 +836,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
         ),
         CapabilitySpec(
             SET_POLICY,
-            "Set whether one agent's call to one action runs, waits for approval, or is refused.",
+            "Set whether one agent's call to one action is allowed, asks for approval, or is blocked.",
             Effect.REMOTE_WRITE,
             Capability.GOVERN_AGENTS,
             PolicyCommand,

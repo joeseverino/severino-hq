@@ -14,6 +14,7 @@ from django.db.models import Manager, QuerySet
 from hq.domains.docs_index.models import AI_SAFE, DocumentationRecord
 
 from .security import Capability, Principal
+lazy from .domains import there
 
 __all__ = [
     "readable_records",
@@ -28,7 +29,7 @@ __all__ = [
 def safe_doc_ids(documentation: QuerySet[DocumentationRecord] | Manager[DocumentationRecord]) -> list[str]:
     """The ``doc_id`` of each related record an AI-facing surface may name, in order."""
 
-    return list(documentation.filter(AI_SAFE).order_by("doc_id").values_list("doc_id", flat=True))
+    return list(there(documentation).filter(AI_SAFE).order_by("doc_id").values_list("doc_id", flat=True))
 
 
 def safe_records() -> QuerySet[DocumentationRecord]:

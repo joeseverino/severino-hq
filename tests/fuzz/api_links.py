@@ -32,7 +32,6 @@ from schemathesis.specs.openapi.checks import (
 
 from hq.domains.projects.models import Project
 from hq.platform.api.tests.tokens import _token
-from hq.platform.application import host_sections
 from hq.platform.application.agent_access import machine_grantable
 from hq.platform.application.capabilities import capability_registry
 from hq.platform.application.display_words import QuotedCharField
@@ -45,6 +44,7 @@ from hq.platform.application.integration_specs import (
 )
 from hq.platform.application.projection import MAX_PAGE_SIZE
 from hq.platform.application.run_reads import RUNS
+from hq.platform.application.section_declarations import load
 from hq.platform.application.sequence_reads import SEQUENCES
 from hq.platform.core import seeds
 from hq.platform.core.example_estate import agents
@@ -209,7 +209,7 @@ class APILinkTests(InProcessAPITestCase):
             Project(name=f"Example {n:03d}", slug=f"example-{n:03d}") for n in range(MAX_PAGE_SIZE + 1)
         )
         # Every record's name holds markup, as a person may write one.
-        for model in (host_sections.load(records.model) for records in host_records()):
+        for model in (load(records.model) for records in host_records()):
             named = [field.name for field in model._meta.fields if isinstance(field, QuotedCharField)]
             model.objects.update(**{name: Concat(name, models.Value(" <b> & `c`")) for name in named})
 

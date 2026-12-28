@@ -113,7 +113,7 @@ class AddingAnAgentTests(SimpleTestCase):
             re.sub(r"[^a-z0-9 -]", "", heading.lower()).replace(" ", "-")
             for heading in re.findall(r"^#+ (.+)$", guide, re.MULTILINE)
         }
-        self.assertIn(CLIENT_SETUP.rpartition("#")[2], headings)
+        self.assertIn(CLIENT_SETUP[1], headings)
         self.assertIn(reverse("agent_add"), guide)
 
 

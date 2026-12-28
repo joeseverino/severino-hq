@@ -110,7 +110,7 @@ class RecordPageMixin(DrawnPage):
 
     @override
     def problems(self) -> tuple[Told, ...]:
-        """The page's cut of the queue: what is open about its address."""
+        """The page's cut of Notifications: what is open about its address."""
 
         return problems_about(self.request.path, web_principal(self.request.user))
 

@@ -80,13 +80,13 @@ func (r *Registry) adguardReconcile(ctx context.Context, spec, _ runtime.AdGuard
 	}
 	status := runtime.AdGuardRewriteStatus{Domain: spec.Domain, Answer: spec.Answer, Enabled: rewriteEnabled(live)}
 	if !status.Enabled {
-		return Result{Changed: changed, Status: status, Conditions: []Condition{condition(runtime.ConditionDegraded, "Disabled", "The record is switched off in AdGuard, so the name does not resolve. Switch it on in AdGuard.")}, Message: "The AdGuard record is switched off."}, nil
+		return Result{Changed: changed, Status: status, Conditions: []Condition{condition(runtime.ConditionDegraded, "Disabled", "The record is disabled in AdGuard, so the name does not resolve. Enable it in AdGuard.")}, Message: "The AdGuard record is disabled."}, nil
 	}
-	message := "AdGuard record unchanged."
+	message := "Up to date."
 	if changed {
 		message = "AdGuard record updated."
 	}
-	return result(changed, status, "Reconciled", "The AdGuard record is as HQ set it.", message), nil
+	return result(changed, status, "Reconciled", "Up to date.", message), nil
 }
 
 // rewriteFamily is the record AdGuard reads an answer as: an IPv4 or an IPv6

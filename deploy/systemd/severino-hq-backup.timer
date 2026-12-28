@@ -1,5 +1,5 @@
 [Unit]
-Description=Create a nightly verified Severino HQ backup
+Description=Severino HQ nightly backup
 
 [Timer]
 OnCalendar=*-*-* 03:15:00

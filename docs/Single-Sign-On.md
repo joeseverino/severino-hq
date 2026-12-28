@@ -1,0 +1,79 @@
+# Single Sign-On
+
+A new HQ signs people in with a password. It can sign them in through
+[Pocket ID](https://pocket-id.org), an identity provider you run, instead. That
+is where passkeys come from, and agents over MCP need it ([AI and HQ](AI.md)).
+HQ works with no other provider yet.
+
+HQ's sign-in settings (`SEVERINO_OIDC_*`) go under `settings` in `host.json`
+([Deployment](Deployment.md#configuration)). None of them is a secret.
+
+## Setting it up
+
+HQ's client proves itself at the identity provider's token endpoint with a key
+of its own (`private_key_jwt`, [Security](Security.md#sign-in-key)), so it has
+no client secret. On a host with a TPM, the TPM holds it: add `signer` to
+`host.json` (`deploy/host.example.json` shows it: HQ's address, the
+provider's issuer, and the sign-in and manager client IDs), install it
+(`hq-host install --config`), then make each key and print what to register:
+
+```sh
+sudo hq-host sign --provision web
+```
+
+```sh
+sudo hq-host sign --provision controller
+```
+
+Each says what holds its key. Register each as below.
+
+On a host already running HQ, the order is: add `signer` to a copy of
+`host.json`, `hq-host install --config` it, provision each key and register it, then restart the web,
+which reads what holds its key only as it starts, and check:
+
+```sh
+sudo systemctl restart severino-hq-web
+```
+
+```sh
+sudo hq-host check
+```
+
+`hq-host check` fails while the running web holds its key otherwise than
+`host.json` names, with that restart.
+
+On a host without a TPM, leave `signer` out and
+print what to register, which makes the key file the first time:
+
+```sh
+docker exec severino-hq python manage.py sign_in_key
+```
+
+It prints the Issuer, HQ's own address (`https://hq.example.com`); the
+Subject, HQ's client ID; the Audience, the provider's issuer URL; and the
+public key. Each assertion names those three and carries a one-use `jti`. In
+Pocket ID: enable Federated client credentials (Administration,
+Configuration, Features), which shows the section of a client's Credentials
+tab that holds them; there, under Advanced, add a credential with that Issuer,
+Subject and Audience, choose Public keys, paste the key, press Add public key,
+and save with Replay protection on. A client created Confidential also holds a secret, which nothing uses: remove
+it. Then add the settings to a copy of `host.json` and
+`sudo hq-host install --config` it, which restarts HQ on them:
+
+```json
+"settings": {
+  "SEVERINO_OIDC_ENABLED": "1",
+  "SEVERINO_OIDC_ISSUER": "https://id.example.com",
+  "SEVERINO_OIDC_CLIENT_ID": "example-sign-in",
+  "SEVERINO_OIDC_ROLE_GROUPS": "admins=operator"
+}
+```
+
+**Check:** you sign in through the identity provider. A key it refuses lands
+on the sign-in page saying so.
+
+## Your GitHub account
+
+Starred repos reads the GitHub account your sign-on names. Add a claim named
+`github` holding your GitHub login to your user at the identity provider, then
+sign in again.

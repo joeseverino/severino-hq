@@ -1,7 +1,7 @@
-"""The open problems about one thing, for that thing's own page: the queue's items whose subject is that page.
+"""The open problems about one thing, for that thing's own page: the notifications whose subject is that page.
 
 Nothing is detected here, and each answer is the reader's, through
-``attention.readable_by``.
+``notification_sources.readable_by``.
 """
 
 from collections.abc import Iterable, Mapping
@@ -12,27 +12,27 @@ from typing import Any
 from hq.platform.core.database import serialized
 
 from .derivations import derivation
-from .derived_inputs import QUEUE_READS, composed_variant
+from .derived_inputs import NOTIFICATION_READS, composed_variant
 from .first_seen import look_due, note_open
 lazy from . import domains
-lazy from .action_items import about_urls, count_waiting, with_aside_state
-lazy from .attention import readable_by, standings
 lazy from .dashboard import gathered_rows
 lazy from .findings.derived import finding_key
 lazy from .findings.rules import rule_for
 lazy from .findings.told import Kept, Told, every_row, told_to
+lazy from .notification_sources import readable_by, standings
+lazy from .notifications import about_urls, count_waiting, with_dismissals
 lazy from .projection import projection_scope
 lazy from .security import Principal
 lazy from .tone import Tone
 
 
-@derivation("attention.by_subject", reads=QUEUE_READS, vary=composed_variant)
+@derivation("notifications.by_subject", reads=NOTIFICATION_READS, vary=composed_variant)
 def _by_subject() -> dict[str, tuple[Kept, ...]]:
-    """The queue's open items by each page one is about, or would be once its
-    cause leaves (``_open_about``), in the queue's order."""
+    """Notifications' open items by each page one is about, or would be once its
+    cause leaves (``_open_about``), in their order in Notifications."""
 
     found: dict[str, list[Kept]] = {}
-    for item in gathered_rows(domains.domain_attention_items(), standings()):
+    for item in gathered_rows(domains.domain_notifications(), standings()):
         if item["notice"]:
             continue
         for url in about_urls(item, quiet=True):
@@ -42,10 +42,10 @@ def _by_subject() -> dict[str, tuple[Kept, ...]]:
 
 def _open_about(url: str, principal: Principal) -> list[Any]:
     """The items about the page at ``url`` as ``principal`` stands with them,
-    what follows from a cause they may not read or set aside by itself."""
+    what follows from a cause they may not read, or dismissed, by itself."""
 
     items = readable_by(principal, list(_by_subject().get(url, ())))
-    return [item for item in with_aside_state(items, principal) if url in about_urls(item)]
+    return [item for item in with_dismissals(items, principal) if url in about_urls(item)]
 
 
 def problems_about(url: str, principal: Principal) -> tuple[Told, ...]:
@@ -59,7 +59,7 @@ def problems_about(url: str, principal: Principal) -> tuple[Told, ...]:
 
 
 def _in_card(item: Mapping[str, Any], cards: frozenset[str]) -> bool:
-    """Whether a card among ``cards`` draws the queue's ``item``: one its rule
+    """Whether a card among ``cards`` draws Notifications' ``item``: one its rule
     declares, and never an urgent one, which a page draws above everything
     with its subject's own state."""
 
@@ -86,7 +86,7 @@ class About:
 
 @dataclass(frozen=True, slots=True)
 class _Part:
-    """One part of a page, as ``problems_by_part`` matches a queue item against it."""
+    """One part of a page, as ``problems_by_part`` matches a notification against it."""
 
     name: str
     pages: frozenset[str]
@@ -107,12 +107,12 @@ class _Part:
         )
 
     def holds(self, item: Mapping[str, Any]) -> bool:
-        """Whether this part draws the queue's ``item``, as its reader is told it."""
+        """Whether this part draws Notifications' ``item``, as its reader is told it."""
 
         return self.about(item) and (not self.cards or _in_card(item, self.cards))
 
     def about(self, item: Mapping[str, Any]) -> bool:
-        """Whether the queue's ``item`` is about this part, whoever reads it."""
+        """Whether Notifications' ``item`` is about this part, whoever reads it."""
 
         finding = item["finding"]
         if self.parts and finding.part and finding.part not in self.parts:
@@ -127,19 +127,19 @@ class _Part:
 
 def problems_by_part(parts: Mapping[str, About], principal: Principal) -> tuple[tuple[str, Told], ...]:
     """The open problems ``principal`` may read about any of several parts of
-    a page, each with the first part it is about, in the queue's order."""
+    a page, each with the first part it is about, in their order in Notifications."""
 
     tests = [_Part.of(name, about) for name, about in parts.items()]
     # A held request is about no part of a page: it is decided on its own.
-    kept = [entry for entry in domains.domain_attention_items() if not entry["finding"].held]
-    # What follows from a cause its reader may not read or set aside stands by itself, so it is asked about too.
+    kept = [entry for entry in domains.domain_notifications() if not entry["finding"].held]
+    # What follows from a cause its reader may not read, or dismissed, stands by itself, so it is asked about too.
     about = [
         row
         for row in gathered_rows(kept, standings())
         if any(test.about(each) for each in every_row(row) for test in tests)
     ]
     found = []
-    for item in with_aside_state(readable_by(principal, about), principal):
+    for item in with_dismissals(readable_by(principal, about), principal):
         name = next((test.name for test in tests if test.holds(item)), None)
         if not item["notice"] and name is not None:
             found.append((name, told_to(item, principal)))
@@ -148,7 +148,7 @@ def problems_by_part(parts: Mapping[str, About], principal: Principal) -> tuple[
 
 def problems_of(about: About, principal: Principal) -> tuple[Told, ...]:
     """The open problems ``principal`` may read about a page with no record
-    of its own, such as the controller's, in the queue's order."""
+    of its own, such as the controller's, in their order in Notifications."""
 
     return tuple(item for _part, item in problems_by_part({"": about}, principal))
 
@@ -184,7 +184,7 @@ def beside(rows: Iterable[Mapping[str, Any]], parts: Iterable[Mapping[str, Any]]
 
 def problem_counts(principal: Principal) -> dict[str, int]:
     """How many problems wait on ``principal`` about each page that has any:
-    what Needs you holds open about it (``action_items.filter_items``'s
+    what Notifications holds open about it (``notifications.filter_items``'s
     ``about``), less what its person dismissed, so a count and the list it
     links to are the same items."""
 
@@ -202,7 +202,7 @@ def note_open_problems() -> bool:
     if not look_due():
         return False
     with projection_scope():
-        entries = domains.domain_attention_items()
+        entries = domains.domain_notifications()
         open_now = tuple(finding_key(each) for entry in entries for each in entry["finding"].every)
     serialized(partial(note_open, open_now))
     return True

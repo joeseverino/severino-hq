@@ -43,14 +43,14 @@ from ..answer_fields import CallMessage
 from ..command_fields import Names, names_of
 from ..contracts import pascal
 from ..describe import Describe
-from ..domains import records_of
-from ..host_sections import load
 from ..json_schemas import Written, as_written
 from ..labels import Listed
 from ..record_errors import RecordNotFound, StaleRecord
 from ..refusal_codes import Code
+from ..section_declarations import load
 from ..security import Principal
 from .declaration import Records
+lazy from ..plugins import composition, records_of
 lazy from ..projection import answered, iso
 lazy from ..resources import masked_kind, resource_registry
 lazy from ..ui import ended
@@ -124,6 +124,10 @@ def held[Row: Model](record: Row) -> Row:
     return locked
 
 
+def _absent(names: Names) -> bool:
+    return names.resource in composition().absent
+
+
 def _key(names: Names) -> str:
     return names.key or resource_registry()[names.resource].identifier or "pk"
 
@@ -131,10 +135,13 @@ def _key(names: Names) -> str:
 def as_sent(record: Model, command: type) -> dict[str, Any]:
     """``record``'s value for each field of ``command``, as a caller sends it:
     a field that names other records (``Names``) holds each one's key, in the
-    keys' own order, as a read of the record lists them."""
+    keys' own order, as a read of the record lists them. One that names
+    records of a section that is off is left out, as its command leaves it."""
 
     values: dict[str, Any] = {}
     for name, names, _read in _row_fields(command):
+        if names is not None and _absent(names):
+            continue
         field = column(record, name)
         if names is None:
             values[name] = field.value_from_object(record)
@@ -185,6 +192,8 @@ def row[Shape](record: object, shape: type[Shape], **given: Any) -> Shape:
 
 
 def _linked(record: Any, name: str, names: Names) -> Any:
+    if _absent(names):
+        return None
     field = column(record, name)
     key = _key(names)
     if isinstance(field, ForeignKey) and key == field.target_field.name:
@@ -300,6 +309,11 @@ def saved[Row: Model](record: Row, command: type, values: dict[str, Any], *, che
         if name not in values:
             continue
         field = column(record, name)
+        if names is not None and _absent(names):
+            # What it is linked to there stays, and nothing new is linked to what is not here.
+            if values[name]:
+                raise ValidationError({name: ValidationError("HQ has no such records here.", code=Code.NOT_FOUND)})
+            continue
         value = values[name] if names is None else _named(field, names, values[name])
         if field.many_to_many:
             sets[name] = value

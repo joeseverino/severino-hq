@@ -1,5 +1,5 @@
 [Unit]
-Description=Run Severino HQ infrastructure controller
+Description=Severino HQ infrastructure controller
 
 [Timer]
 # A floor, not the schedule: HQ rings the doorbell (the .path unit) when work

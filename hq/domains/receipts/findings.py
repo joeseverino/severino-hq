@@ -1,4 +1,4 @@
-"""What Receipts holds that waits on a person: receipts attached to nothing."""
+"""What Receipts holds that waits on a person: unattached receipts."""
 
 from hq.platform.application.findings.model import FindingRule
 from hq.platform.application.findings.steps import Do, Yours
@@ -10,17 +10,17 @@ from .specs import UNLINKED
 RULES: tuple[FindingRule, ...] = (
     backlog(
         "receipts-unlinked",
-        "Receipts attached to nothing",
+        "Unattached receipts",
         Backlog(
             one="receipt is not attached to an expense or asset",
             many="receipts are not attached to an expense or asset",
-            counts="Attached to nothing",
+            counts="Unattached",
             opens_as="Attach receipts",
             route="receipts:list",
             query={UNLINKED.name: "1"},
             named=lambda: named(Receipt.objects.filter(UNLINKED.keeps).order_by("-uploaded_at")),
         ),
         remedy=Yours(Do("Attach each receipt to the expense or asset it proves.", label="Attach receipts")),
-        bar="a receipt is attached to nothing",
+        bar="a receipt is not attached to anything",
     ),
 )

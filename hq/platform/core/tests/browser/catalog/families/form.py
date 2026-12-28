@@ -51,6 +51,33 @@ class _ExampleRange(forms.Form):
             fields[name].starts_pair = True
 
 
+class _ExampleBoxes(forms.Form):
+    """Every way a form draws a box beside words: a choice of several, one in
+    named groups, one alone with words that wrap, and one that confirms."""
+
+    machines = forms.MultipleChoiceField(
+        label="Example machines",
+        widget=forms.CheckboxSelectMultiple,
+        choices=(
+            ("one", "example-one"),
+            ("two", "An example machine whose name is long enough to wrap beside its box on a phone"),
+        ),
+    )
+    days = forms.MultipleChoiceField(
+        label="Example days",
+        widget=forms.CheckboxSelectMultiple,
+        choices=(("Week", (("mon", "Monday"), ("tue", "Tuesday"))), ("Weekend", (("sat", "Saturday"),))),
+    )
+    preview = forms.BooleanField(label="Example preview", required=False, help_text="An example of what it does.")
+    confirm = forms.BooleanField(label="An example of what a person says they understand before it runs.")
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # An option field.html reads, which Django's Field does not declare.
+        confirm: Any = self.fields["confirm"]
+        confirm.confirms = True
+
+
 class _NoFields(forms.Form):
     """A command that takes nothing."""
 
@@ -89,6 +116,10 @@ ENTRIES = {
     ),
     "form/page-pairs": Example(
         "{% page_sections sections %}", lambda: {"sections": (Form(_ExampleRange(), "Add example", cancel="#"),)}
+    ),
+    "form/boxes": Example(
+        "{% page_sections sections %}",
+        lambda: {"sections": (Form(_ExampleBoxes(initial={"machines": ["two"]}), "Run example", cancel="#"),)},
     ),
     # A form whose answers each say what choosing them does (`ChoiceCards`), one
     # card a choice, and a number with its unit after the box

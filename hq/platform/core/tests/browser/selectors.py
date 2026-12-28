@@ -167,7 +167,7 @@ _DECLARED = {
     "choice": _S("select", optional=True),
     "calendar_period": _S("#calendar > .section > .section-head h2", "section"),
     "calendar_next": _S('#calendar a[rel="next"]'),
-    "decisions": _S("[data-attention-item]", "partials/_work_queue.html"),
+    "decisions": _S("[data-notification-row]", "partials/_notifications.html"),
     # What a page says of the readings it asked for on opening.
     "ask_note": _S("[data-ask-note]", "partials/_ask.html"),
     # A page's note on its readings, at the end of the head's first line, and
@@ -176,23 +176,23 @@ _DECLARED = {
     "page_trail_row": _S(".page-trail-row", "partials/_page_head.html", optional=True),
     "content": _S("#content", "page_main", optional=True),
     # A family's toggle, and the row toggle, which a list may draw none of.
-    "decision_family": _S("[data-queue-family] [data-fold-toggle]", "partials/_work_queue.html"),
+    "decision_family": _S("[data-notification-family] [data-fold-toggle]", "partials/_notifications.html"),
     "row_toggle": _S("[data-row-toggle]", "partials/_row_toggle.html", optional=True),
     # A fold of rows' toggle, and a row's own, as a reader presses them.
     "row_fold": _S("main [data-fold-toggle]", optional=True),
     "row_opener": _S("main [data-row-toggle]:not([data-fold-toggle])", "partials/_row_toggle.html", optional=True),
-    # Read inside one row of the queue, so it names nothing above the row's own cell:
+    # Read inside one row of Notifications, so it names nothing above the row's own cell:
     # what the line draws to press, a refused press among them, never a link in
     # a panel one of them opens.
     "decision_controls": _S(
         '.row-rest > .row-actions :is(a, button, [role="button"]):not([hidden], [popover] *)',
         "partials/_row_actions.html",
     ),
-    "decision_title": _S("[data-attention-title]", "partials/_work_queue.html"),
+    "decision_title": _S("[data-notification-title]", "partials/_notifications.html"),
     "decision_steps": _S(".step-list", "steps"),
     # What an item means, after its title.
-    "decision_detail": _S(".row-gist", "partials/_work_queue.html"),
-    "decision_actions": _S("[data-attention-item] .row-rest > .row-actions", "partials/_row_actions.html"),
+    "decision_detail": _S(".row-gist", "partials/_notifications.html"),
+    "decision_actions": _S("[data-notification-row] .row-rest > .row-actions", "partials/_row_actions.html"),
     # A list page's controls: its search, the button that opens a filter's
     # panel, the panel and a box in one, a toggle beside them, a heading that
     # sorts on the server, and the results they change: the rows, never the
@@ -324,7 +324,7 @@ _DECLARED = {
     # open the dialog `modal-{id}`, once `{id}` is filled in (the partial
     # states the contract): a link the page's wiring intercepts, a control
     # that says it opens a dialog and names it, the platform's own invoker,
-    # and a queue row, once its panel is drawn (what raised it,
+    # and a notification row, once its panel is drawn (what raised it,
     # static/js/app.js).
     "dialog_opener": _S(
         '[data-modal-open="{id}"], [aria-haspopup="dialog"][aria-controls="modal-{id}"],'

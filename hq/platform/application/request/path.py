@@ -136,10 +136,10 @@ def _whose(found: Connection, device: tailnet.Device) -> Listed[str]:
 def _device_gap(found: Connection) -> str:
     label = HopSource(TAILNET_KIND).label
     if found.untrusted_forwarding:
-        return f"not read: {label}, because an untrusted proxy forwarded this request"
+        return f"{label} not read: an untrusted proxy forwarded this request"
     if found.channel.id != "tailnet":
         return ""
-    return why_unread(TAILNET_KIND) or (f"not read: {label}, because no device there has {found.address}")
+    return why_unread(TAILNET_KIND) or (f"{label} not read: no device there has {found.address}")
 
 
 # ----- Joining the request to the walked path ----------------------------------
@@ -256,26 +256,28 @@ def _device_check(found: Connection) -> HopCheck | None:
             "Every hop is a trusted proxy, so HQ has no address for you.",
             Do("Have the proxy pass the client's address in X-Forwarded-For.", label="Forward client address"),
         )
+    if channel == "here":
+        return None
     if channel == "tailnet":
         return _tailnet_device_check(found)
     if channel in {"network", "loopback"}:
         if found.machine_name:
             return HopCheck(
                 Standing.MET,
-                f"HQ knows {found.machine_name} at {found.address}, the address this request came from.",
+                f"{found.machine_name} has {found.address}, the address this request came from.",
             )
         if not found.facts.tailnet_here:
             return None
         return HopCheck(
             Standing.UNAVAILABLE,
-            f"HQ knows no device at {ended(found.address)}",
+            f"No device found at {ended(found.address)}",
         )
     return HopCheck(
         Standing.UNMET,
         f"{found.address} is in none of the ranges HQ accepts.",
         Do(
-            "Turn on the trusted-network check in HQ's settings so HQ refuses other networks.",
-            label="Turn on network check",
+            "Enable the trusted-network check in HQ's settings so HQ refuses other networks.",
+            label="Enable network check",
         ),
     )
 
@@ -283,7 +285,7 @@ def _device_check(found: Connection) -> HopCheck | None:
 def _tailnet_device_check(found: Connection) -> HopCheck:
     device = found.caller_device
     if device is not None and found.facts.tailnet_lapsed:
-        return HopCheck(Standing.UNAVAILABLE, "HQ last read the tailnet too long ago to say.")
+        return HopCheck(Standing.UNAVAILABLE, "Tailnet reading is out of date.")
     if device is not None:
         return HopCheck(
             Standing.MET,
@@ -320,12 +322,12 @@ def _dns(hop: Hop, context: _Context):
 def _network(hop: Hop, context: _Context):
     found = context.found
     # A caller off every private range arrived from the internet.
-    arrived = {"elsewhere": "public"}.get(found.channel.id, found.channel.id)
+    arrived = {"elsewhere": "public", "here": "loopback"}.get(found.channel.id, found.channel.id)
     expected = network_of(str(hop.detail))
     here = NETWORKS.get(expected, expected).lower()
     evidence = (Evidence("Arrived from", found.address, found.channel.label),)
     if arrived not in NETWORKS:
-        return evidence, HopCheck(Standing.UNAVAILABLE, "HQ has no address for you.")
+        return evidence, HopCheck(Standing.UNAVAILABLE, "Your address is unknown.")
     if arrived == expected:
         return evidence, HopCheck(
             Standing.MET,
@@ -573,7 +575,7 @@ class RequestPath:
 
     @property
     def finding_rows(self) -> list[Told]:
-        """Each step this request contradicts, as the queue's row: the step, what
+        """Each step this request contradicts, as a notification row: the step, what
         disagrees, and the step that resolves it as what to do.
 
         A finding of this request alone, never an estate rule's: a rule reads
@@ -597,7 +599,7 @@ class RequestPath:
     def confirmed(self) -> str:
         """How many of its checked steps this request confirms."""
 
-        checked = [hop for hop in self.hops if hop.check is not None or hop.marks]
+        checked = [hop for hop in self.hops if hop.marks]
         proven = sum(hop.standing is Standing.MET for hop in checked)
         if checked and proven == len(checked):
             return f"{agreed(proven, '1 step', f'All {proven} steps')} confirmed by this request"

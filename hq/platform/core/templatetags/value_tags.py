@@ -578,7 +578,7 @@ def demo_facts() -> tuple[Fact, ...]:
         Fact("Firewall", "Add a path", url=reverse("control_plane:firewall_add", args=["docker-host-01"]), icon="lock"),
         Fact("Approval", "Agent DNS change", url=held, icon="shield"),
         Fact("Playbooks", "Read a run", url=reverse("control_plane:playbooks"), icon="deploy"),
-        Fact("Needs you", "Triage the queue", url=reverse("action_items"), icon="check-circle"),
+        Fact("Notifications", "Dismiss a notification", url=reverse("notifications"), icon="check-circle"),
         Fact("Search", search, icon="search"),
     )
 
@@ -589,6 +589,13 @@ def rendered_copy() -> datetime | None:
     is the moment it was rendered; None for a running HQ."""
 
     return timezone.now() if settings.SEVERINO_RENDERED_COPY else None
+
+
+@answers(register)
+def example_data() -> bool:
+    """Whether this is a throwaway HQ filled with example data: a trial, or a scratch server seeded with a set."""
+
+    return bool(settings.SEVERINO_SCRATCH_ACCOUNT) and settings.SEVERINO_SCRATCH_SEED not in ("", "empty")
 
 
 OUTSIDE = Part(

@@ -28,7 +28,7 @@ from .checks import Reading
 from .entity_links import EntityLink, entity_link, kind_label, record_name
 from .facts import Joined, Subject, part_refusals, readings, refusals_about, snapshots_of, stands
 from .infrastructure import enabled_resources
-from .labels import Listed, dotted, lower_first, short_commit
+from .labels import Listed, capfirst, dotted, lower_first, short_commit
 from .moments import Span, expiry_words
 from .page_reads import here
 from .path_model import Certificate, Hop, HopSource, Route, ServicePath, dns_label, pointing_at
@@ -87,16 +87,16 @@ def _kinds(facet: str) -> tuple[str, ...]:
 
 
 def why_unread(kind: str) -> str:
-    """ "not read: <kind>, because <reason>", or "" when a connection read it."""
+    """ "<kind> not read: <reason>", or "" when a connection read it."""
 
     rows = snapshots_of(kind)
     label = HopSource(kind).label
     if not rows:
-        return f"not read: {label}, because no connection reads it"
+        return f"{label} not read: no connection reads it"
     if any(row.reachable for row in rows):
         return ""
     reason = next((row.error for row in rows if row.error), "") or "the last read failed"
-    return f"not read: {label}, because {reason.rstrip('.')}"
+    return f"{label} not read: {reason.rstrip('.')}"
 
 
 def _names(provider, spec) -> tuple[str, ...]:
@@ -198,11 +198,11 @@ def unanswered(hostname: str) -> Reading:
 
     name = normalized_hostname(hostname)
     if "*" in name:
-        return Reading.unavailable(worded("HQ cannot tell what answers under a wildcard"))
+        return Reading.unavailable(worded("What answers under a wildcard is unknown"))
     if _answers_at(name):
         return Reading.unmet()
     if not any(in_zone(name, zone) for zone in read_once("paths.zones", zone_names)):
-        return Reading.unavailable(worded("That name is in no domain HQ reads"))
+        return Reading.unavailable(worded("That name is in no connected domain"))
     return Reading.met() if reads_every_route("dns", name=name) else Reading.unavailable()
 
 
@@ -353,7 +353,7 @@ def _no_route() -> tuple[str, ...]:
     if not read:
         return gaps
     if not gaps:
-        return ("HQ found no DNS record for this host.",)
+        return ("No DNS record found for this host.",)
     return (f"No {' or '.join(lower_first(label) for label in read)} names this host.", *gaps)
 
 
@@ -579,7 +579,7 @@ def _from_answer(name: str, answer: str, *, fronted: bool, depth: int, edge: str
                 "machine",
                 "Machine",
                 host,
-                unread=f"not read: machine, because no machine HQ knows has the address {host}",
+                unread=f"Machine not read: no known machine has the address {host}",
             )
         )
         return hops
@@ -692,7 +692,7 @@ def _served_certificate(name: str, row: _Row, role: str) -> Certificate:
     provider = PROVIDERS[row.kind]
     served = next((each.certificate for each in served_by_proxies().get(name, ()) if each.record == row.record), None)
     if served is not None and served.unread:
-        return Certificate(role, unread=f"not read: {role} certificate, because {served.unread}")
+        return Certificate(role, unread=f"{capfirst(role)} certificate not read: {served.unread}")
     if served is not None:
         return Certificate(
             role,
@@ -707,7 +707,7 @@ def _served_certificate(name: str, row: _Row, role: str) -> Certificate:
         if provider.served_certificate is None
         else f"{row.source.label} reports no certificate for this name"
     )
-    return Certificate(role, unread=f"not read: {role} certificate, because {reason}")
+    return Certificate(role, unread=f"{capfirst(role)} certificate not read: {reason}")
 
 
 def _days_left(when: datetime | None) -> str:

@@ -8,6 +8,8 @@ what admitting one takes, is docs/Architecture.md#providers.
 from collections.abc import Collection, Iterable, Mapping
 from typing import Any
 
+from hq.platform.application.switched_on import EVERY
+
 from ..inbound_spec import InboundSpec
 from ..observations import glance, public_registry
 from ..observations.contract import ObservationSpec, registry
@@ -96,7 +98,7 @@ def connection_uses(
             if provider:
                 uses.setdefault(provider, []).append(definition.kind)
     for provider, carried in connections.items():
-        uses[provider].extend(observer.name for observer in carried.observes)
+        uses[provider].extend(observer.name for observer in carried.composed(EVERY).observes)
     for kind, reading in sorted(observations.items()):
         if reading.provider:
             uses.setdefault(reading.provider, []).append(kind)

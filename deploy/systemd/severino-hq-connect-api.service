@@ -1,0 +1,38 @@
+[Unit]
+Description=1Password Connect API
+Documentation=https://github.com/joeseverino/severino-hq/blob/main/docs/Secrets.md
+# Started by the renderer alone, where host.json names connect with no unit of
+# its own, so a host without 1Password never runs it.
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target severino-hq-connect-sync.service
+
+[Service]
+# Both of Connect's containers read this one credential, given to their account
+# in a directory only root enters.
+LoadCredentialEncrypted=op_connect_server
+RuntimeDirectory=severino-hq-connect-api
+RuntimeDirectoryMode=0700
+ExecStartPre=/usr/bin/install -m 0400 %d/op_connect_server %t/severino-hq-connect-api/1password-credentials.json
+ExecStartPre=/usr/bin/chown 999:999 %t/severino-hq-connect-api/1password-credentials.json
+ExecStartPre=-/usr/bin/docker rm --force severino-hq-connect-api
+# On loopback alone, at a port only root may bind, which the renderer proves.
+# Its settings are those of 1Password's own chart, where the two containers
+# share one network as they do here.
+ExecStartPre=/usr/bin/docker run --detach --name severino-hq-connect-api --log-driver local \
+  --user 999:999 --cap-drop ALL --security-opt no-new-privileges:true --read-only \
+  --memory 256m --pids-limit 256 --tmpfs /tmp:noexec,nosuid,nodev \
+  --publish 127.0.0.1:880:8080 \
+  --mount type=bind,source=%t/severino-hq-connect-api/1password-credentials.json,target=/home/opuser/.op/1password-credentials.json,readonly \
+  --mount type=volume,source=severino-hq_connect,target=/home/opuser/.op/data \
+  --env OP_HTTP_PORT=8080 --env OP_BUS_PORT=11220 --env OP_BUS_PEERS=localhost:11221 \
+  1password/connect-api:1.8.5@sha256:9b653c5e6dc66e7cf61f247a27044b8bb2abecc7a55911eb32916d4fbfb3be12
+# The container runs before this unit counts as started, so the other joins
+# its network.
+ExecStart=/usr/bin/docker attach --no-stdin --sig-proxy=false severino-hq-connect-api
+ExecStop=/usr/bin/docker stop severino-hq-connect-api
+ExecStopPost=-/usr/bin/docker rm --force severino-hq-connect-api
+Restart=always
+RestartSec=5s
+# The first start pulls the image.
+TimeoutStartSec=5min

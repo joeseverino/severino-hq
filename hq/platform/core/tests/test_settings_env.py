@@ -6,7 +6,6 @@ env file itself, so a bare ``python -c`` starts as the server does.
 """
 
 import ast
-import importlib.util
 import json
 import os
 import re
@@ -18,7 +17,6 @@ from unittest import mock
 
 from django.test import SimpleTestCase, override_settings, tag
 
-from hq.config.devtools import DEBUG_TOOLBAR_APP, DEBUG_TOOLBAR_MIDDLEWARE, TRUSTED_TYPES_DIRECTIVES
 from hq.platform.application.code_identity import HOST
 from hq.platform.application.tests.facts import TOP, Found, grouped, imports, package_of, scan
 from hq.platform.core import checks
@@ -81,23 +79,17 @@ def answered(script: str, *, drop: tuple[str, ...] = (), **env: str):
 DECIDED_HERE = (
     "DJANGO_DEBUG",
     "DJANGO_SECRET_KEY",
-    "DJANGO_ALLOWED_HOSTS",
-    "DJANGO_CSRF_TRUSTED_ORIGINS",
-    "DJANGO_SESSION_COOKIE_SECURE",
-    "DJANGO_CSRF_COOKIE_SECURE",
     "DJANGO_TEMPLATE_CACHE",
     "DJANGO_WHITENOISE_AUTOREFRESH",
     "HQ_DEV_ACCOUNT",
     "HQ_DEV_PROFILE",
+    "SEVERINO_ADDRESS",
     "SEVERINO_APP_ENV_PATH",
     "SEVERINO_CLIENT_KEY",
     "SEVERINO_DATABASE_PATH",
-    "SEVERINO_DEBUG_TOOLBAR",
-    "SEVERINO_DEBUG_TOOLBAR_IPS",
     "SEVERINO_FINDINGS_AUTO_REMEDY",
     "SEVERINO_OIDC_ISSUER",
     "SEVERINO_SANDBOX",
-    "SEVERINO_SITE_HOST",
     # This run's own directory: a process inside it is part of the run.
     "SEVERINO_TEST_RUN",
 )
@@ -120,8 +112,8 @@ def settings_of(*names: str, **env: str) -> dict:
 
 class StartedSettingsTests(SimpleTestCase):
     def test_a_server_told_nothing_is_a_production_one_and_debug_makes_it_a_development_one(self):
-        # What nobody chose is the closed choice: no host, no key's holder, and
-        # nothing HQ does with nobody asking.
+        # What nobody chose is the closed choice: no name but this machine's, no
+        # key's holder, and nothing HQ does with nobody asking.
         expected = {
             "DEBUG": (False, True),
             "SESSION_COOKIE_SECURE": (True, False),
@@ -132,8 +124,9 @@ class StartedSettingsTests(SimpleTestCase):
             "CSRF_COOKIE_NAME": ("__Host-csrftoken", "csrftoken"),
             "TEMPLATE_CACHE": (True, False),
             "STATIC_LIVE": (False, True),
-            "ALLOWED_HOSTS": (["127.0.0.1"], ["localhost", "127.0.0.1"]),
+            "ALLOWED_HOSTS": (["localhost", "127.0.0.1", "[::1]"],) * 2,
             "SEVERINO_SITE_HOST": ("localhost", "localhost"),
+            "SECURE_SSL_REDIRECT": (False, False),
             "PASSWORD_HASHERS": (["hq.platform.core.hashers.Argon2PasswordHasher"],) * 2,
             "SEVERINO_CLIENT_KEY": ("", "file"),
             "SEVERINO_FINDINGS_AUTO_REMEDY": (False, True),
@@ -160,20 +153,39 @@ class StartedSettingsTests(SimpleTestCase):
         unread = settings_of("SECURE_CSP", **REQUIRED, SEVERINO_OIDC_ISSUER="sso.example.com")
         self.assertEqual(unread["SECURE_CSP"]["form-action"], ["'self'"])
 
-    def test_the_debug_toolbar_is_installed_only_with_debug_and_its_flag_where_it_is_importable(self):
-        importable = importlib.util.find_spec(DEBUG_TOOLBAR_APP) is not None
-        names = ("SEVERINO_DEBUG_TOOLBAR", "INSTALLED_APPS", "MIDDLEWARE", "SECURE_CSP")
-        for debug, flag, installed in (("0", "1", False), ("1", "maybe", False), ("1", "1", importable)):
-            with self.subTest(debug=debug, flag=flag):
-                read = settings_of(*names, **REQUIRED, DJANGO_DEBUG=debug, SEVERINO_DEBUG_TOOLBAR=flag)
-                held = {
-                    read["SEVERINO_DEBUG_TOOLBAR"],
-                    DEBUG_TOOLBAR_APP in read["INSTALLED_APPS"],
-                    DEBUG_TOOLBAR_MIDDLEWARE in read["MIDDLEWARE"],
-                    # Its panels need markup the policy refuses.
-                    not set(read["SECURE_CSP"]) & TRUSTED_TYPES_DIRECTIVES,
-                }
-                self.assertEqual(held, {installed})
+    def test_how_hq_is_reached_follows_from_its_address_alone(self):
+        address = "https://hq.example.com"
+        # What an application environment written for an earlier release may still say.
+        earlier = {
+            "DJANGO_ALLOWED_HOSTS": "other.example.com",
+            "DJANGO_CSRF_TRUSTED_ORIGINS": "https://other.example.com",
+            "DJANGO_BEHIND_TLS_PROXY": "0",
+            "SEVERINO_SITE_HOST": "other.example.com",
+        }
+        expected = {
+            "SEVERINO_SITE_HOST": "hq.example.com",
+            "ALLOWED_HOSTS": ["hq.example.com", "127.0.0.1", "localhost", "[::1]"],
+            "CSRF_TRUSTED_ORIGINS": [address],
+            "SECURE_SSL_REDIRECT": True,
+            "SECURE_SSL_HOST": "hq.example.com",
+            "SESSION_COOKIE_SECURE": True,
+            "CSRF_COOKIE_SECURE": True,
+        }
+        for debug in ("0", "1"):
+            with self.subTest(debug=debug):
+                read = settings_of(*expected, **REQUIRED, **earlier, DJANGO_DEBUG=debug, SEVERINO_ADDRESS=address)
+                self.assertEqual(read, expected)
+        # Reached over plain HTTP, a browser keeps its cookies and nothing sends it to HTTPS.
+        plain = settings_of(
+            "SESSION_COOKIE_SECURE", "SECURE_SSL_REDIRECT", **REQUIRED, SEVERINO_ADDRESS="http://127.0.0.1:8000"
+        )
+        self.assertEqual(set(plain.values()), {False})
+        for refused in ("hq.example.com", "https://hq.example.com/", "ftp://hq.example.com"):
+            with self.subTest(refused):
+                result = started(
+                    "from hq.config import settings", drop=DECIDED_HERE, **REQUIRED, SEVERINO_ADDRESS=refused
+                )
+                self.assertIn("SEVERINO_ADDRESS is a scheme and a name", result.stderr)
 
     def test_no_server_starts_without_its_signing_key_or_database(self):
         for debug in ("0", "1"):
@@ -189,20 +201,20 @@ class StartedSettingsTests(SimpleTestCase):
     def test_the_app_env_file_is_read_as_a_shell_quotes_it_and_the_real_environment_wins(self):
         path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "app.env"
         path.write_text(
-            "DJANGO_SECRET_KEY='file-secret-key-0123456789abcdef'\nDJANGO_ALLOWED_HOSTS='hq.example.com'\n",
+            "DJANGO_SECRET_KEY='file-secret-key-0123456789abcdef'\nDJANGO_TIME_ZONE='Europe/Rome'\n",
             encoding="utf-8",
         )
 
         read = settings_of(
             "SECRET_KEY",
-            "ALLOWED_HOSTS",
+            "TIME_ZONE",
             SEVERINO_APP_ENV_PATH=str(path),
             SEVERINO_DATABASE_PATH=os.devnull,
-            DJANGO_ALLOWED_HOSTS="real.example.com",
+            DJANGO_TIME_ZONE="UTC",
         )
 
         self.assertEqual(read["SECRET_KEY"], "file-secret-key-0123456789abcdef")
-        self.assertEqual(read["ALLOWED_HOSTS"], ["real.example.com", "127.0.0.1"])
+        self.assertEqual(read["TIME_ZONE"], "UTC")
 
     def test_static_files_served_live_outside_development_fail_the_deployment_check(self):
         for live, debug, problems in ((True, False, ["hq.E110"]), (True, True, []), (False, False, [])):
@@ -210,34 +222,19 @@ class StartedSettingsTests(SimpleTestCase):
                 self.assertEqual([found.id for found in checks.static_live_needs_debug()], problems)
 
 
-class EnvIntTests(SimpleTestCase):
-    NAME = "SEVERINO_TEST_ENV_INT"
-
-    def test_a_value_that_is_not_a_number_falls_back_to_the_default(self):
-        from hq.config.settings import env_int
-
-        for raw, expected in ((None, 5), ("", 5), ("  ", 5), ("soon", 5), (" 12 ", 12), ("-3", -3)):
-            with self.subTest(raw=raw), mock.patch.dict(os.environ):
-                os.environ.pop(self.NAME, None)
-                if raw is not None:
-                    os.environ[self.NAME] = raw
-                self.assertEqual(env_int(self.NAME, 5), expected)
-
-
 class EnvSecretTests(SimpleTestCase):
     NAME = "SEVERINO_TEST_SECRET"
 
-    def test_a_secret_is_read_from_its_file_and_never_from_two_places(self):
+    def test_a_secret_is_read_from_its_file_where_one_is_named(self):
         from hq.config.settings import env_secret
 
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "secret"
             path.write_text("example\n", encoding="utf-8")
             with mock.patch.dict(os.environ, {f"{self.NAME}_FILE": str(path)}):
-                self.assertEqual(env_secret(self.NAME), "example")
+                # What an application environment still says beside it is not read.
                 os.environ[self.NAME] = "other"
-                with self.assertRaisesRegex(RuntimeError, "Set only one"):
-                    env_secret(self.NAME)
+                self.assertEqual(env_secret(self.NAME), "example")
 
 
 # ----- The configuration table ------------------------------------------------
@@ -246,7 +243,7 @@ TABLE = REPO_ROOT / "docs" / "Deployment.md"
 TABLE_SECTION = "## Configuration"
 SET_BY = {"installer", "platform", "development"}
 # Settings' readers. env_secret also reads NAME_FILE.
-READERS = {"env_str", "env_bool", "env_int", "env_list", "env_secret"}
+READERS = {"env_str", "env_bool", "env_list", "env_secret"}
 # How mise hands a task its arguments; the task's --help lists them.
 TASK_ARGUMENT = "usage_"
 
@@ -491,6 +488,10 @@ class ConfigurationTableTests(SimpleTestCase):
         )
         self.assertEqual(sorted(name for name in listed if listed.count(name) > 1), [])
         self.assertEqual({name: who for name, who in rows if who not in SET_BY}, {})
+        # What host.json takes is the installer's rows, and none is a secret.
+        takes = json.loads((REPO_ROOT / "controller/host/settings.json").read_text(encoding="utf-8"))
+        self.assertEqual(takes, sorted(name for name, who in rows if who == "installer"))
+        self.assertEqual([name for name in takes if f"{name}_FILE" in read], [])
 
     def test_a_variable_missing_from_the_table_or_left_in_it_fails(self):
         source = (

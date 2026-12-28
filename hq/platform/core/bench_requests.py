@@ -59,7 +59,7 @@ SKIPPED = {
     "calendar:feed": "a calendar app reads it, by its own token",
     "contacts:detail": "read from Cloudflare D1, not this database",
     "contacts:delete": "read from Cloudflare D1, not this database",
-    "design": "drawn from examples, no record of the estate",
+    "design": "drawn from examples, no record of its own",
     **dict.fromkeys(
         (f"control_plane:{action}" for action in ("reconcile", "renew", "restart", "start", "approve_routes")),
         "only stop asks first, on a page",
@@ -150,10 +150,7 @@ def page_routes() -> dict[str, RoutedView]:
     return {
         route.name: route
         for route in routed()
-        if route.name
-        and route.name not in SKIPPED
-        and not any(mount.namespace == "djdt" for mount in route.mounts)
-        and _answers_get(route.pattern)
+        if route.name and route.name not in SKIPPED and _answers_get(route.pattern)
     }
 
 

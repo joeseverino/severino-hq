@@ -233,6 +233,22 @@ select:not([multiple], [size]) { appearance: none; }
   select:not([multiple], [size]) option:is(:hover, :focus-visible) { outline: none; background: var(--bg-tint); }
   select:not([multiple], [size]) option:checked { font-weight: 600; }
 }
+/* A box to tick and a radio stand on the middle of the first line of the words
+   beside them, at any text size and in every engine: the box takes its words'
+   own line, and its margins are what that line has to spare. Its words wrap
+   beside it, never under it, and the two are a target tall. */
+input:where([type=checkbox], [type=radio]) {
+  flex: none;
+  inline-size: var(--tick-box); block-size: var(--tick-box);
+  margin: calc((1lh - var(--tick-box)) / 2) 0;
+  font: inherit; vertical-align: top;
+  accent-color: var(--accent);
+}
+label:where(:has(> input:is([type=checkbox], [type=radio]))) {
+  display: grid; grid-template-columns: auto minmax(0, 1fr);
+  align-content: center; column-gap: var(--space-4);
+  min-block-size: var(--target-min);
+}
 input::-webkit-datetime-edit { padding-block: 0; }
 input::-webkit-date-and-time-value { text-align: start; }
 /* WebKit fills an empty date with today's date in gray, which reads as a

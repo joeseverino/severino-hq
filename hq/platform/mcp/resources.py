@@ -31,7 +31,7 @@ MIME = "application/json"
 # client's expansion and HQ's match encode and decode a value the same way.
 VIEW = UriTemplate.parse(f"{SCHEME}://{{view}}")
 
-# Who reads the action queue, the held requests and HQ itself: each read requires it.
+# Who reads the notifications, the held requests and HQ itself: each read requires it.
 READS = holding(Capability.READ)
 
 
@@ -67,11 +67,11 @@ class View:
         return VIEW.expand({"view": self.name})
 
 
-def action_queue(principal: Principal) -> ResourceCollection:
-    """The whole queue, as its kind's list fields keep each item: what a
+def every_notification(principal: Principal) -> ResourceCollection:
+    """Every notification, as its kind's list fields keep each item: what a
     person reads it by, and its page in HQ."""
 
-    return page_of(registry.every_item("action_items", principal=principal))
+    return page_of(registry.every_item("notifications", principal=principal))
 
 
 def hq_itself(principal: Principal) -> ResourceCollection:
@@ -86,7 +86,11 @@ VIEWS = {
     view.name: view
     for view in (
         View(
-            "action_items", "Needs you", "HQ's action queue: what needs doing, from every domain.", action_queue, READS
+            "notifications",
+            "Notifications",
+            "What needs doing, from every part of HQ.",
+            every_notification,
+            READS,
         ),
         View(
             "approvals",

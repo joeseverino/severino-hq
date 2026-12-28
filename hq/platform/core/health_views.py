@@ -23,7 +23,7 @@ def shipped_migrations() -> set[tuple[str, str]]:
     Named as Django's loader names them (``MigrationLoader.load_disk``) but
     read from the directory listing alone, so a probe imports no migration
     and builds no graph. Every name on disk is recorded once ``migrate`` has
-    run, a squash and the migrations it replaces included."""
+    run, one whose replaced migrations were already applied included."""
 
     shipped: set[tuple[str, str]] = set()
     for config in apps.get_app_configs():

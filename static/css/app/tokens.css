@@ -284,6 +284,8 @@
      and a line of links one above another are sized from it. The browser
      gate holds it to the criterion's 24px. */
   --target-min: 24px;
+  /* A box to tick or a radio, wherever it stands: larger under a finger (page.css). */
+  --tick-box: 16px;
   /* How far a select's chevron sits in from its edge; a borderless select sets 0. */
   --chevron-inset: var(--space-5);
   /* The open chevron the header's menus draw, worn by every select and by a

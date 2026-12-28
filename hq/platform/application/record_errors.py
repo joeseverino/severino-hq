@@ -36,7 +36,7 @@ class Refused:
     the door that answers: HQ's code and the words a person reads.
     ``settles`` says it ends by itself while HQ watches (checks running, a
     certificate being issued), so nothing about it is the reader's to do,
-    rather than waiting on someone (a grant, a step by hand): Needs you lists
+    rather than waiting on someone (a grant, a step by hand): Notifications lists
     a press it refuses under what its reader does (``decisions.doing``).
     ``details`` is what gets past it, ``fix_url`` where what it needs is set
     up, and ``retry_after`` the whole seconds until asking again can succeed,

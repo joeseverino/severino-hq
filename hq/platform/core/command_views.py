@@ -300,7 +300,7 @@ class CommandView(CapabilityCommandMixin, FormView):
         # A workflow's press none of its steps offers starts where its steps are listed.
         waits = press.answered or withheld(self.spec.name, press.target or press.given, self.principal)
         about_one = self._named_record(form, given)
-        start = None if about_one else starting_page(self.spec) or (page_named("action_items") if waits else None)
+        start = None if about_one else starting_page(self.spec) or (page_named("notifications") if waits else None)
         # What the page was opened for and where a switch stands, facts the form names.
         form.stands = (*filter(None, (chosen, about_one, state and Fact(self.spec.title, state))), *self._beside())
         form.opened_for_one = chosen is not None
@@ -348,7 +348,7 @@ class CommandView(CapabilityCommandMixin, FormView):
             return None
         for name in at.by:
             form.fields[name].widget = forms.HiddenInput()
-        return Fact("Acts on", Quoted(str(record)))
+        return Fact("Target", Quoted(str(record)))
 
     def _starts(self, start: tuple[str, str] | None) -> Notice | None:
         """Where a command that needs what only one page hands out (a held

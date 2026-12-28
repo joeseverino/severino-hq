@@ -1,7 +1,7 @@
 """Boot an extension the way production does: alongside a sibling.
 
 A plugin's own suite loads that plugin alone, so an assertion that nothing else
-is installed (an empty state, an empty cross-extension queue) passes there and
+is installed (an empty state, an empty cross-extension list) passes there and
 is wrong in production, where a sibling always is, and no per-repo CI can see
 it. ``ComposedPluginTestCase`` installs synthetic siblings (``sibling``): no
 import, no database, no second repository, only "something else is installed".

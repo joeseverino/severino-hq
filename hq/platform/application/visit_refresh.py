@@ -96,7 +96,7 @@ def _resource_reads(key: str) -> Reads | None:
 def _connection_reads() -> Reads:
     """How this request reaches HQ is read from the tailnet (the device, its
     peering and the policy), the containers (the one HQ answered from) and
-    what the posture checks judge. Never GitHub: the deploy-approval check is
+    what the security checks judge. Never GitHub: the deploy-approval check is
     left to the sweep, so opening the panel costs no GitHub call."""
 
     return Reads(

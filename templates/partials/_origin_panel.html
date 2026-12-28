@@ -1,5 +1,5 @@
 {% comment %}
-What raised a queue item, given `item` and its `facts` (`queue_table.raised_by`):
+What raised a notification, given `item` and its `facts` (`notification_table.raised_by`):
 why in its raiser's words, then the domain, a finding's rule, severity and the
 line it is defined at, and the key; when its reading was taken and since when
 close it in a quiet line at its bottom right. It is one part, `raised`: what the
@@ -8,4 +8,4 @@ A Cmd- or Ctrl-click on the row places either in the page's one panel
 (app.js), cloned from the empty one base.html holds, whose body is `region`.
 {% endcomment %}<template>{% partialdef raised inline %}{% facts items=facts %}
 {% if item.observed_at or item.since %}<p class="modal-foot">{% if item.observed_at %}{% include "partials/_reading_age.html" with at=item.observed_at only %}{% endif %}{% if item.observed_at and item.since %}{% dot %}{% endif %}{% if item.since %}Since {{ item.since|when:"day" }}{% endif %}</p>{% endif %}{% endpartialdef %}</template>
-{% partialdef region %}<div data-fragment-failure="HQ could not read what raised this."></div>{% endpartialdef %}
+{% partialdef region %}<div data-fragment-failure="Couldn't load details."></div>{% endpartialdef %}

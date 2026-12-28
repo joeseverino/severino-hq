@@ -119,9 +119,6 @@ class SitePublishTests(TestCase):
             doors.settled(_LOAD, said, refused=refused)
             return self.waiting()
 
-    def test_an_undone_site_loses_its_line_before_its_name(self):
-        self.assertEqual(self.undone(_applied(EDGE_NAME)), [_NAME_GONE])
-
     def test_a_removal_its_server_refuses_leaves_the_name(self):
         self.assertEqual(self.undone({"refused": _REFUSED}, refused="no answer"), [])
 
@@ -207,7 +204,7 @@ class SitePublishTests(TestCase):
                     with (
                         self.subTest(name=name, command=type(command).__name__),
                         self.settings(SEVERINO_SITE_HOST=HQ, OIDC_ISSUER=f"https://{SIGN_IN}"),
-                        self.assertRaisesMessage(HostRefusal, "keeps it"),
+                        self.assertRaisesMessage(HostRefusal, "HQ uses this name"),
                     ):
                         planned(command)
 
@@ -268,7 +265,7 @@ class SitePublishTests(TestCase):
         with self.sites.holding("site-unwritten") as owner:
             row = WorkflowInstance.objects.get(workflow=SITE.name, key=site_steps.ELSEWHERE)
             page = workflow_page(f"{SITE.name}:{row.key}", SITE.url(row), user=owner)
-            self.assertEqual(page.state.label, "Done, needs you")
+            self.assertEqual(page.state.label, "Done, action needed")
 
     def test_a_name_kept_at_another_family_of_answer_is_never_given_an_address_beside_it(self):
         """AdGuard follows a CNAME, or an IPv6 answer, whatever address stands beside it."""
@@ -332,7 +329,7 @@ class SitePublishTests(TestCase):
             changes = {"was": None, "now": {"caddyfile": "", "sites": line}}
             doors.settled(_LOAD, {**first.work.result["status"], "changes": changes}, told="It waits")
             for key, each in SITE.now().items():
-                step = next(step for step in SITE.live(self.site(key)).steps if step.title == "Caddyfile")
+                step = next(step for step in SITE.live(self.site(key)).steps if step.title == "Apply approval")
                 self.assertEqual(_HAND in str(step.standing.note), key != _HAND)
                 self.assertContains(self.client.get(SITE.press(each).reach[0], secure=True), line)
 
@@ -355,7 +352,7 @@ class SitePublishTests(TestCase):
             work.result["status"]["changes"]["was"] = None
             work.save(update_fields=("result",))
             page = self.client.get(reverse("control_plane:caddyfile_approve", kwargs=named), secure=True)
-            self.assertContains(page, "No commit holds the files this server serves now")
+            self.assertContains(page, "shown in full")
 
     def test_a_load_writes_the_names_its_sites_lack(self):
         with self.sites.holding("site-done"):

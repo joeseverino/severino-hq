@@ -8,8 +8,10 @@ relationship: an edge is either in the graph or not on the page.
 """
 
 import json
-from collections.abc import Collection
+from collections import Counter
+from collections.abc import Collection, Iterator
 from dataclasses import dataclass, replace
+from itertools import chain
 from typing import Any
 
 from hq.domains.control_plane.observations import OBSERVATIONS
@@ -17,7 +19,6 @@ from hq.domains.control_plane.observations import OBSERVATIONS
 from .entity_links import EntityLink, node_link
 from .facts import readings, unreadable_labels
 from .labels import Listed, dotted
-from .machines import PASSES_THROUGH
 from .moments import moment
 from .security import Principal
 from .tables import Cell, Fact, Said
@@ -138,12 +139,9 @@ def _rows(edge: TopologyEdge, node_id: str, nodes: dict[str, Any]):
         for entity in edge.entities or (EntityLink(edge.detail or edge.label),):
             yield edge.label, Relationship(entity, source, observed, stale)
         return
-    relation = RELATIONS.get(edge.kind)
-    if relation is None:  # noqa: SIM108 - a nested conditional expression reads worse
-        phrase = edge.label
-    else:
-        phrase = relation.phrase if outbound else relation.inverse
-    yield phrase, Relationship(node_link(other))
+    relation = RELATIONS[edge.kind]
+    for entity in edge.entities or (node_link(other),):
+        yield relation.phrase if outbound else relation.inverse, Relationship(entity)
 
 
 def _stated_between_services(edge: TopologyEdge) -> bool:
@@ -153,15 +151,24 @@ def _stated_between_services(edge: TopologyEdge) -> bool:
     return spec is not None and spec.redirects
 
 
-# What a name is routed, resolved and signed in through, which the card of the
-# container serving that name says too.
-_SAID_FOR_ITS_NAMES = frozenset({*PASSES_THROUGH, "signs_in"})
+def _one_step_on(node_id: str, edges: Collection[TopologyEdge]) -> Iterator[tuple[str, TopologyEdge]]:
+    """Each edge of a thing the node is related to that the node says too, with
+    the words it says it in (``RelationKind.said_for``)."""
+
+    reached: dict[str, set[str]] = {}
+    for edge in edges:
+        if node_id in (edge.source, edge.target):
+            reached.setdefault(edge.kind, set()).add(edge.target if edge.source == node_id else edge.source)
+    for edge in edges:
+        for through, phrase in RELATIONS[edge.kind].said_for.items():
+            if edge.source in reached.get(through, ()) and edge.target != node_id:
+                yield phrase, edge
 
 
 def relationships_for(node_id: str, *, principal: Principal) -> Relationships:
     """Every edge of one node, grouped by what it says from that node; for a
-    record of a real thing the map draws once, that thing's; and for a
-    container, what the names it serves are routed, resolved and signed in through."""
+    record of a real thing the map draws once, that thing's; and what a reader
+    goes on to from there (``_one_step_on``)."""
 
     graph = relation_graph(principal=principal)
     nodes = {node.id: node for node in graph.topology.nodes}
@@ -173,19 +180,16 @@ def relationships_for(node_id: str, *, principal: Principal) -> Relationships:
     if node_id not in nodes:
         return Relationships(node_id=node_id, known=False)
     subject = graph.subjects.get(node_id)
-    names = {edge.source for edge in graph.topology.edges if edge.kind == "runs_in" and edge.target == node_id}
     # An end whose page is this page (a zone's own declaration, a proxy's own
     # name routed by itself) says nothing here.
     own_url = node_link(nodes[node_id]).url
     grouped: dict[str, tuple[int, list[Relationship]]] = {}
-    for edge in graph.topology.edges:
-        ends = (edge.source, edge.target)
-        said_for = names if edge.kind in _SAID_FOR_ITS_NAMES else ()
-        about = node_id if node_id in ends else next((end for end in ends if end in said_for), "")
-        if not about or edge.source == edge.target:
-            continue
+    edges = graph.topology.edges
+    own = (("", edge) for edge in edges if node_id in (edge.source, edge.target) and edge.source != edge.target)
+    for said, edge in chain(own, _one_step_on(node_id, edges)):
         rank = relation_rank(edge)
-        for phrase, row in _rows(edge, about, nodes):
+        for its_own, row in _rows(edge, edge.source if said else node_id, nodes):
+            phrase = said or its_own
             if own_url and row.entity.url == own_url:
                 continue
             current_rank, items = grouped.setdefault(phrase, (rank, []))
@@ -207,6 +211,14 @@ def relationships_for(node_id: str, *, principal: Principal) -> Relationships:
         readouts=_readouts(subject),
         unreadable=_unreadable_for(subject),
         of=of,
+    )
+
+
+def links_held(*, principal: Principal) -> Counter[str]:
+    """How many relationships each node has, by its id."""
+
+    return Counter(
+        end for edge in relation_graph(principal=principal).topology.edges for end in (edge.source, edge.target)
     )
 
 

@@ -53,4 +53,4 @@ class PolicyChangeWordsTests(SimpleTestCase):
     def test_a_change_that_only_narrows_keeps_the_plain_heading(self):
         narrowed = {**LIVE, "grants": []}
 
-        self.assertEqual(preview(held(LIVE, narrowed)).label, "Would change")
+        self.assertEqual(preview(held(LIVE, narrowed)).label, "Will change")

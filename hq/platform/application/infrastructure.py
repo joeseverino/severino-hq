@@ -339,7 +339,7 @@ def resource_health(resource: ManagedResource) -> HealthPart:
     current and no sweep has read its siblings without it."""
 
     if not resource.enabled:
-        return _health(ResourceState.OFF, "Switched off in HQ", message="HQ does not apply or check it.")
+        return _health(ResourceState.OFF, "Disabled in HQ", message="HQ does not apply or check it.")
     active = {condition.get("type"): condition for condition in holding(resource.conditions)}
     if (drift := active.get(DRIFTED)) is not None:
         return _health(ResourceState.DRIFTED, DRIFT_LABEL, drift.get("reason", ""), drift.get("message", ""))
@@ -485,7 +485,7 @@ def applied(_command: object, current: ManagedResource) -> Change:
         key=current.key,
         before=live,
         after=current.spec,
-        label="Live record changes" if live else "Would be applied",
+        label="Live record changes" if live else "Will be applied",
         read=baseline_of(current),
         again=True,
     )
@@ -499,7 +499,7 @@ def removed(_command: object, current: ManagedResource) -> Change:
         key=current.key,
         before=current.spec,
         after={},
-        label="Would be removed",
+        label="Will be removed",
         read=baseline_of(current),
         declares=(
             Declaration(kind=current.kind, key=current.key, spec=current.spec, enabled=False, was=current, gone=True),

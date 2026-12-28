@@ -74,9 +74,6 @@ DEP003 = [
 ]
 # Development dependencies host code imports.
 DEP004 = [
-    # hq/config/urls.py mounts the toolbar only when SEVERINO_DEBUG_TOOLBAR is
-    # on, which development alone sets; the image installs no toolbar.
-    "debug_toolbar",
     # hq/platform/core/test_runner.py registers the Hypothesis profiles when
     # the suite starts, and does nothing in the image, which has no Hypothesis.
     "hypothesis",
@@ -103,6 +100,20 @@ name = "Nothing the image ships imports tools/ or demo/, the development and CI 
 type = "forbidden"
 source_modules = ["hq", "hq_sdk", "hq_runner", "hq_bridge", "tests", "demo"]
 forbidden_modules = ["tools", "demo"]
+
+[[tool.importlinter.contracts]]
+name = "The whole roster of host sections is read only where one that is off still counts; everything else reads what is there"
+type = "protected"
+protected_modules = ["hq.platform.application.host_sections"]
+# The composition that filters it, its apps and routes, the switches, and the tests of every section's rules.
+allowed_importers = [
+  "hq.config.settings",
+  "hq.config.urls",
+  "hq.platform.application.plugins",
+  "hq.platform.application.section_choice",
+  "hq.platform.application.tests.finding_estates",
+]
+broken_contract_guidance = "Read the sections that are on: domains.host_domains(), or plugins.composition().sections for a descriptor."
 
 [[tool.importlinter.contracts]]
 name = "The MCP services reach no model: they read and write through an application service or projection"
@@ -240,14 +251,14 @@ forbidden_modules = [
   "hq.platform.core.drawn_tables",
   "hq.platform.core.hand_drawn",
   "hq.platform.core.included_actions",
+  "hq.platform.core.included_notifications",
   "hq.platform.core.included_parts",
-  "hq.platform.core.included_queue",
   "hq.platform.core.live",
   "hq.platform.core.middleware",
+  "hq.platform.core.notification_table",
   "hq.platform.core.page_costs",
   "hq.platform.core.part_examples",
   "hq.platform.core.plugin_validation",
-  "hq.platform.core.queue_table",
   "hq.platform.core.template_contract",
   "hq.platform.core.template_engine",
   "hq.platform.core.template_parts",
@@ -357,6 +368,7 @@ allowed_importers = [
   "hq.config.asgi",
   "hq.platform.core.example_estate.doors",
   "hq.platform.core.middleware",
+  "hq.platform.core.notification_table",
   "hq.platform.core.test_runner",
 ]
 broken_contract_guidance = "Bind who acts with audit_operation, or leave the binding to the door the work arrives through."
@@ -448,7 +460,7 @@ broken_contract_guidance = "Move what both modules need into the one beneath the
 name = "No more modules of the image import one another in a cycle than the count declared here"
 type = "modules_in_cycles"
 packages = ["hq", "hq_sdk"]
-modules = 306
+modules = 301
 broken_contract_guidance = "mise run audit:cycle names the cycles and the imports that break them: move what both modules need into the one beneath them, or pass it in."
 
 # audit:dead: a read in a test does not keep a name alive, unless a
@@ -468,7 +480,6 @@ default-groups = ["dev", "tools", "source-tests"]
 
 [dependency-groups]
 dev = [
-    "django-debug-toolbar==9.0.0",
     # Spans for a trace viewer on this machine (hq/platform/core/tracing.py,
     # hq_runner/tracing.py), sent only while OTEL_EXPORTER_OTLP_ENDPOINT is
     # set; no image installs them. OTLP over HTTP, which needs no grpcio.
@@ -609,7 +620,6 @@ check-typed-exception = true
 # An entrypoint's imports are lazy so they wait for lazily(), which must run before
 # any of them loads; the application it builds then resolves them at once.
 "hq/config/asgi.py" = ["TID255"]
-"hq/config/wsgi.py" = ["TID255"]
 # Test code and the test-support modules tests and demos stand in with, which
 # the bans on production code leave alone: a test patches, and one fixture
 # stands in for an extension that reads over urllib.
@@ -636,6 +646,8 @@ check-typed-exception = true
 # ssh), each as an argument list, and execs a known command in its own place.
 # A shell string (S602, S604, S605) stays refused here too.
 "tools/**" = ["S603", "S606", "S607"]
+# So does what stands in for Tailscale on the install walk's machine.
+"deploy/ansible/molecule/install/tailscale.py" = ["S603", "S607"]
 # The browser gate and dev:look are tests the runner runs, each a TestCase over
 # the example estate, so they patch and resolve a route as a test does.
 "tools/browser/**" = ["TID251"]
@@ -709,7 +721,7 @@ module = [
     "hq.domains.control_plane.providers",
     "hq.platform.api.*",
     "hq.platform.application.app_update_flow",
-    "hq.platform.application.attention",
+    "hq.platform.application.notification_sources",
     "hq.platform.application.audit_specs",
     "hq.platform.application.automation_heads",
     "hq.platform.application.capabilities",
@@ -741,7 +753,7 @@ module = [
     "hq.platform.application.unit_flow",
     "hq.platform.core.included_actions",
     "hq.platform.core.included_parts",
-    "hq.platform.core.included_queue",
+    "hq.platform.core.included_notifications",
     "hq.platform.core.management.commands.seed",
     "hq.platform.core.part_examples.*",
     "hq.platform.core.seeds",

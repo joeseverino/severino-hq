@@ -93,6 +93,6 @@ OBSERVATIONS = (
         "Caddy",
         CaddyServerRecord,
         title=lambda record: "Running" if record.running else "Not running",
-        relation="Caddy on",
+        relation="Caddy",
     ),
 )

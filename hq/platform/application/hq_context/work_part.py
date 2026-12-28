@@ -139,7 +139,7 @@ class Work:
                     Listed(
                         Code(each.name) if several else None,
                         Listed("Tried", each.attempted, join="spaced") if each.attempted else None,
-                        Listed("Confirmed current", each.succeeded, join="spaced")
+                        Listed("Checked", each.succeeded, join="spaced")
                         if each.succeeded and each.succeeded != each.attempted
                         else None,
                     ),
@@ -539,7 +539,7 @@ NAMED = 5
 
 
 class AnswerCost(TypedDict):
-    name: Annotated[str, Describe("The kept answer, such as `estate.findings`.")]
+    name: Annotated[str, Describe("The kept answer, such as `infrastructure.findings`.")]
     derived: Annotated[int, Describe("How many times the passes derived it.")]
     unchanged: Annotated[int, Describe("How many of those came out as the answer kept before.")]
     cpu_ms: Annotated[int, Describe("The CPU it took, in milliseconds, less that of the answers it is made from.")]
@@ -577,10 +577,10 @@ def passes_drawn(found: PassCosts) -> tuple[Body, ...]:
         return ()
     over, each = the_last(timedelta(seconds=found["seconds"])), found["cpu_ms"] / found["count"]
     facts = (
-        Fact("Passes", measured(found["count"], ""), capfirst(over)),
+        Fact("Runs", measured(found["count"], ""), capfirst(over)),
         Fact("CPU", _seconds(found["cpu_ms"]), measured(each, "ms a pass", 0)),
     )
-    return facts, DataTable.of("Costliest answers", _ANSWER_COLUMNS, found["answers"])
+    return facts, DataTable.of("Most CPU", _ANSWER_COLUMNS, found["answers"])
 
 
 def _seconds(cpu_ms: int) -> Cell:
@@ -590,6 +590,6 @@ def _seconds(cpu_ms: int) -> Cell:
 _ANSWER_COLUMNS = (
     Field("Answer", kind="identifier", value=lambda each: Cell(Code(each["name"]))),
     Field("CPU", kind="numeric", css="key-col", value=lambda each: _seconds(each["cpu_ms"])),
-    Field("Derived", kind="numeric", drop=1, value=lambda each: Cell(measured(each["derived"], ""))),
+    Field("Recomputed", kind="numeric", drop=1, value=lambda each: Cell(measured(each["derived"], ""))),
     Field("Unchanged", kind="numeric", drop=2, value=lambda each: Cell(measured(each["unchanged"], ""))),
 )

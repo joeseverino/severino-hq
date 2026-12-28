@@ -88,8 +88,8 @@ every adapter:
 
 | Projection | Module | Also served as |
 |---|---|---|
-| Dashboard snapshot: KPIs, priority work, recent records, upstream state, activity | `dashboard.py` | the `dashboard` resource |
-| A managed resource's allowed actions, removal mode, machines, services, readout, certificate expiry | `resource_context.py` | the `infrastructure` detail, and the record's page |
+| Dashboard snapshot: each domain's cards, notifications, activity | `dashboard.py` | the `dashboard` resource |
+| A managed resource's allowed actions, removal mode, machines, services, readout, certificate expiry | `resource_context.py` | the `records` detail, and the record's page |
 | The tailnet page | `tailnet_context.py` | the `tailnet` resource |
 | The connections page | `connections/context.py` | the `connections` resource |
 | HQ's own page: release, machine and container, units, readings, problems | `hq_context/` (`release_part.py`, `work_part.py`, `sight_part.py`, composed in `__init__.py`) | the `hq` resource |
@@ -158,19 +158,19 @@ takes a row of its own. The calendar, recent projects and the rest share the
 next row, as many to a row as fit. The machine snapshot keeps flat cards; the
 grouping is presentation.
 
-### Priority work
+### Notifications
 
 Every domain's finding rules (`PluginIntegration.findings`), a host
 section's and an extension's alike, raise their `Finding`s under the domain,
-composed with the held requests by `domain_attention_items()`, and each row is built from its finding by
+composed with the held requests by `domain_notifications()`, and each row is built from its finding by
 `findings.told`, with nothing between the two.
-The dashboard preview, `/action-items/` and the machine snapshot project that
-one queue. Each item carries its finding's `presses`, `steps` and
+The dashboard preview, `/notifications/` and the machine snapshot project that
+one list. Each item carries its finding's `presses`, `steps` and
 `no_help_reason` beside its title, evidence, severity, count and URL. Neutral and good
-findings stay out of the queue; the contributing domain decides whether a
+findings stay out of Notifications; the contributing domain decides whether a
 reading needs a decision.
 
-The dashboard and the full queue share one row partial, whose steps are a
+The dashboard and the Notifications page share one row partial, whose steps are a
 `{% steps numbered=True %}` list of `_operator_step.html`. A press keeps its
 action URL, method and CSRF protection; drawing one neither runs it nor grants authority.
 
@@ -184,7 +184,7 @@ three kinds told apart by `kind` (`findings.steps.Step`):
 | `Do` (kind `do`) | what to do in words, the short words on its row's control, notes | the operator, elsewhere |
 
 A `ByHand` with no command or a `Do` with no words or no short words cannot be
-built, so a closed queue row with nothing to press offers its first step.
+built, so a closed notification row with nothing to press offers its first step.
 How a finding is settled is its rule's `remedy`, one of a closed set
 (`findings.steps.Remedy`): `Runs`, a command HQ runs on the finding's subject;
 `Plays`, the adopted playbook that lists the rule among those it `fixes`;
@@ -195,13 +195,13 @@ itself (a `Press`) is settled as `Runs`. Resolution
 refused with why where it cannot run now (held by a run, refused by its
 record, no playbook adopted on that machine). What is derived and stored holds
 presses; `offered_finding` asks `action_links.offer` of each for the reader
-being answered, on a page, the queue, the API and MCP alike. One who may not
+being answered, on a page, Notifications, the API and MCP alike. One who may not
 run it is told an operator can, and is never handed the call.
 `no_help_reason` is that refusal, while every press has one; `check` is the
 link that reads it again. A group of findings keeps one press where their
 rule `Plays` the same playbook on each machine, one run over all of them. An extension's finding
 with no step, remedy, page, reason or held decision is refused when its source
-is read (`plugins.checked_attention`), so the source reads as unreadable. The
+is read (`plugins.judged_notifications`), so the source reads as unreadable. The
 API's findings and MCP's `get_findings` carry the same steps, MCP writing each
 press as the tool call that runs it, `held` where that call waits for a person.
 
@@ -210,8 +210,8 @@ read and what makes that this urgent. The panel behind a card's
 urgency leads with it, then lists in view what raised it (the domain, a
 finding's rule, and the key), and closes on when its reading was taken and
 since when, in the modal's quiet foot line
-(`templates/partials/_origin_panel.html`, from `queue_table.raised_by`). A
-finding's is worded once, by `attention.finding_why`: its first readings, then
+(`templates/partials/_origin_panel.html`, from `notification_table.raised_by`). A
+finding's is worded once, by `notification_sources.finding_why`: its first readings, then
 the bar of the level it crossed (`FindingRule.levels`, each `Level` worded from the
 detector's own constants and refused at import with no bar), as in "Free on /: 400 MB of 30 GB (1.3%). Free space is under
 512 MB and 3% of the disk." A why never names its rating ("urgent once",
@@ -229,7 +229,7 @@ findings (`findings.perimeter`, `findings.controller`, `docker_estate`,
 derived from the closed `RULE_MODULES` tuple there; `finding_rules()` adds
 each domain's own (`PluginIntegration.findings`), raised under that domain,
 and `findings.derived`
-keeps only the pipeline: estate, derivation, suppression, resolution,
+keeps only the pipeline: gathering, derivation, suppression, resolution,
 serialization.
 
 Every detector runs through `findings.rules.ran`, so a rule that raises costs only
@@ -243,13 +243,13 @@ alone, a domain none of whose services serves one, each with no visitor counted)
 raised, unless its rule declares `unserved_names`, as a domain's mail and
 registration rules do.
 
-A domain, host section or extension, puts an item on "Needs you" only as a
+A domain, host section or extension, puts an item in "Notifications" only as a
 finding of a rule raised under it (`FindingRule.domain`: a rule it declares in
 `PluginIntegration.findings`, or one naming it, as `findings.repository`
 does), or, under Approvals, as a held request. A rule with no domain raises
 under Infrastructure. Its findings are gated by what the domain's resources
-need to be read, and `attention.raised(domain)` is what the queue reads for
-each. There is no second way onto the queue.
+need to be read, and `notification_sources.raised(domain)` is what Notifications reads for
+each. There is no second way into Notifications.
 A rule that reads HQ's own records rather than the projection is
 `gathered`: it runs before derivation (`findings.gathered`), only for a reader
 of its section, so deriving stays pure.
@@ -259,7 +259,7 @@ proves one, while each exact resource and kind fact stays addressable. The
 frontend renders the subject's already-authorized actions as "what HQ can do
 now"; there is no second action catalog. Focus and dependency-trace links come
 from one canonical topology address (`action_links.topology_url`). Contextual
-command links carry a same-origin return path through Command Center's result
+command links carry a same-origin return path through Search's result
 screen.
 
 A stale-controller finding derives the registered controller-refresh
@@ -294,8 +294,8 @@ and search read the stored result. A review or deletion waits in the
 
 ### What a process loads
 
-Every HQ process imports lazily (PEP 810). `manage.py` and the ASGI and WSGI
-applications call `hq.config.imports.lazily()` before anything else. A module
+Every HQ process imports lazily (PEP 810). `manage.py` and the ASGI
+application call `hq.config.imports.lazily()` before anything else. A module
 loads when a name it binds is first used, so a process holds only what its work
 reached.
 
@@ -348,7 +348,7 @@ record `SAMPLES` names for it, and one with no sample fails.
 ### A page while HQ writes
 
 SQLite has one write lock, so the cost that matters is a page's while
-something else writes. `manage.py bench_contention` seeds the same estate and
+something else writes. `manage.py bench_contention` seeds the same records and
 browses every page from several threads twice. First it browses alone. Then it
 browses beside the two writers production has: the controller's report
 (`--sweep-every` seconds), and an import job run by the runner, batches back to
@@ -413,8 +413,8 @@ sends no statement twice. A repeat is a statement sent again by its text
 before its parameters (`page_costs.repeats`), as the release record counts it.
 
 The first request after a change derives what it needs and stores it, about
-five statements per derivation on top of the reads. One change of the estate
-costs five derivations in all, whichever pages ask first: the queue, the
+five statements per derivation on top of the reads. One change of a record
+costs five derivations in all, whichever pages ask first: Notifications, the
 catalog, the relation graph, the topology and the findings.
 
 `test_page_budgets.py` pins both: each page's queries at two sizes, and the
@@ -436,12 +436,12 @@ answers "unchanged" with 304
 
 ### Derived once per change
 
-The topology, the service catalog, the findings and the action queue are
+The topology, the service catalog, the findings and the notifications are
 functions of a few tables, of who is reading, and of the clock. They are
 declared that way and computed once per change of those inputs:
 
 ```python
-@derivation("estate.topology", reads=ESTATE_READS, vary=estate_variant)
+@derivation("infrastructure.topology", reads=ESTATE_READS, vary=estate_variant)
 def _derive(principal): ...
 ```
 
@@ -521,7 +521,7 @@ the host's shell holding what a person holds (`derived_inputs.shared_reader`),
 so every person who holds the same shares it. A credential reads only what it
 asked for, so its answer is derived for it alone.
 A derivation that composes every domain varies by `composed_variant`, which
-adds the providers composing it. A person's pins and set-aside items are
+adds the providers composing it. A person's pins and dismissed items are
 applied after the derivation.
 
 **It fails toward deriving.** Unreadable revisions, a missing trigger, an
@@ -544,8 +544,8 @@ overdue, a run asked, when an item was first seen) changes far less often, so
 the findings and everything composed from them name those three
 (`derived_inputs`). GitHub tells of every run and job of every branch, and
 they draw few of them, so the map is keyed on what it draws of each repository
-(`estate.repositories_told`), and the findings on what they draw beside that
-(`estate.repositories_judged`): a job no page draws derives neither, and
+(`infrastructure.repositories_told`), and the findings on what they draw beside that
+(`infrastructure.repositories_judged`): a job no page draws derives neither, and
 `test_repositories_told` holds each to saying what was told. Who a row names is read through the accounts as one
 answer (`people.accounts`: each one's name and whether it may sign in), so a
 sign-in, which moves when its account last signed in, leaves them stored. A
@@ -575,11 +575,11 @@ asked through a derivation the host declares as it meets the provider,
 learned from the statements the provider runs, in a projection of its own. It
 varies by whether the reader asked for a demo and by which function answers.
 A section's finding rules, a host section's or an extension's, run as the
-estate is gathered, through `findings.<section id>`, which learns the tables
-they read the same way, apart from the estate's own reads and every other
+records are gathered, through `findings.<section id>`, which learns the tables
+they read the same way, apart from the host's own reads and every other
 section's, and varies by the reader and the rules asked. They read their
 records and the reader, never the topology: which of their findings name a
-site that serves nothing is read after, so a change to the estate composes
+site that serves nothing is read after, so a change elsewhere composes
 them as they stand.
 
 An extension reads the clock through the same functions, from `hq_sdk.reads`
@@ -590,8 +590,8 @@ longer than it does. The rules an extension keeps are in
 [Extensions](Plugins.md#derived-reads).
 
 **Asked again when the change lands.** The controller reports what each event
-and each opened page asks for, and every report moves a revision the estate
-reads. The first request after each would otherwise derive while a person waits.
+and each opened page asks for, and every report moves a revision HQ's answers
+read. The first request after each would otherwise derive while a person waits.
 
 So every top-level question a page asks is remembered, with its arguments,
 context and seeded projection. What an agent, a job or the controller asks is
@@ -709,7 +709,7 @@ Meanwhile a page is served the older answer, and is told once the pass ends.
 A request whose stored answer qualifies takes it before it would wait on
 another thread deriving the same answer, so it never waits on the keeper's
 own derivation of it. An answer the request then derives from one it was
-served so (the queue from the findings, a count from the readable queue) is
+served so (Notifications from the findings, a count from the readable notifications) is
 served the same way: neither stored nor handed to a thread waiting on it, so
 no answer built from what no longer stands is ever kept as current. The
 keeper's pass asks every question first asked while it runs as well, so the
@@ -755,7 +755,7 @@ decorator and a page that reads it.
 derivation itself costs, and for tests that replace an input no stored answer
 varies by.
 
-**The header's count** (`/action-items/count/`) is `attention.count`, so
+**The header's count** (`/notifications/count/`) is `notifications.count`, so
 asking costs the table revisions and one stored number. Its `ETag` names the
 answer (the count and whose it is), not its inputs: a browser holding it gets
 `304` while the count is unchanged, whatever was written in between, with every
@@ -814,7 +814,7 @@ An extension that must reach out declares the work as
 and what it is posted, inside a rolled-back transaction, with the doorbell
 unrung and a job's work held.
 `hq/platform/core/tests/test_action_budgets.py` pins each one's
-queries at two estate sizes, and asserts it answers before the work it asked
+queries at two sizes of data, and asserts it answers before the work it asked
 for.
 
 ### An agent's call
@@ -942,7 +942,7 @@ operation name, effect, required permissions and handler. From it:
 | `describe_capabilities` | deterministic JSON Schemas |
 | `execute_capability` | validates a JSON object and returns one success or error envelope |
 | The API and the MCP endpoint | expose that catalog and executor |
-| The Command Center | an authorized form for every capability, extensions' included, with no capability-specific view |
+| Search | an authorized form for every capability, extensions' included, with no capability-specific view |
 | Management commands | remain an in-process break-glass adapter |
 | Tests | their contract assertions, from the emitted schemas |
 
@@ -956,7 +956,7 @@ strict Pydantic query schema. The API and MCP readers run only registered
 handlers, and the search index derives its definitions from the same specs.
 Managed infrastructure is in that projection, so `tailscale` or `cloudflare`
 finds the stored resources and the connection family that reaches them; a
-Command Center keystroke never calls a provider.
+keystroke in Search never calls a provider.
 
 **Connections.** `ConnectionSpec` says which family exists, the abilities and
 provider scopes it can carry, which principal may inspect it, and how to read
@@ -983,8 +983,8 @@ silent past that channel's cadence.
 
 The controller's connection providers carry their credential model beside the
 providers, so reach a sweep reports is never mistaken for permission. The
-Connections security posture is a query-free projection over the authorized
-catalog and the current request. It does not claim to attest the router and
+The credential and security checks are a query-free projection over the authorized
+catalog and the current request. They do not claim to attest the router and
 firewall the process cannot observe.
 
 The gateway that owns an endpoint owns its declaration: a host domain attaches
@@ -1007,7 +1007,7 @@ graph. The test runner applies it between fixtures, and isolated composition
 proofs use an explicit graph override. Reversible web routes remain a Django
 startup check, because URL resolution belongs to that adapter.
 
-The Command Center is a projection of that graph:
+Search is a projection of that graph:
 
 | Edge | Declared by |
 |---|---|
@@ -1212,6 +1212,18 @@ import, and so does a connection HQ does nothing through: each is a kind's
 `observes`, which together are the abilities its row on the Connections page
 lists (`USES`).
 
+What a connection holds only for an optional section (a reading, a write, the
+words of what it gives) is declared under that menu group's name in its
+`sections`, and HQ does not load where that group has no switch.
+`connection_kinds()`, `provider_reads()` and `unread_kinds()` answer for the
+sections enabled now, so a disabled one's reading is not taken and its
+permission not asked for. A write a credential already holds for a disabled
+section is not called unused.
+
+`WORKS_WITH` says in a few words what HQ reads from a provider and changes
+there, each phrase naming the kinds it stands for. README's table is written
+from it, and `lint:drift-connections-reference` fails on a kind no phrase holds.
+
 A provider's readings are a module in
 `hq/domains/control_plane/observations/`, which its adapter brings as
 `OBSERVATIONS`; a source HQ reads with no connection a person makes (the
@@ -1338,9 +1350,9 @@ Two surfaces read those declarations and store nothing:
 Both derive from the same declarations and the last sweep, so they cannot
 disagree. That is why there is no Service model and no Zone model.
 
-A domain page states a zone's posture descriptively, not as drift. HQ's DNS
+A domain page states a zone's settings descriptively, not as drift. HQ's DNS
 credential reads and writes records and nothing else, so it cannot change a
-zone's TLS posture and holds no opinion on it. "DMARC: p=none" is true and
+zone's TLS settings and holds no opinion on it. "DMARC: p=none" is true and
 useful; calling it drift would invent a policy nobody declared. The exception
 is a record wrong by its own definition: a left-over ACME challenge outlived
 its issuance and is garbage whoever asks.
@@ -1426,7 +1438,8 @@ reach, and why: [Security](Security.md#the-inbound-events-worker).
 Controllers claim operations with an expiring lease and receive a minimal,
 versioned, desired-only JSON contract. A controller resolves connection
 references, runs provider adapters, verifies each declared consumer, and
-reports only public status and conditions. Expired claims return to the queue,
+reports only public status and conditions. The queue takes untried work first, then
+by when it was asked (`claims.QUEUE_ORDER`). Expired claims return to it,
 all but a run's (below); only one queued or claimed operation may exist per
 resource and action.
 
@@ -1458,9 +1471,16 @@ into a job's rows. It answers `continue: false` once the asker is
 held by the pause or a block (the lease is still extended, so the worker has
 time to stop and report) or the operation was cancelled. A run whose lease
 lapses, its worker unheard, may have changed machines. So the next claim, or the next ask for a
-run (`controller.release_lapsed`, the one rule for a lapsed lease), ends it
+run (`claims.release_lapsed`, the one rule for a lapsed lease), ends it
 `cancelled` with `reason: OutcomeUnknown` instead of queuing it again, unless
-its playbook's `retry` is `safe`. `observe_first` ends the same way, and the
+its playbook's `retry` is `safe`. Work claimed `claims.TRIES` times without an end
+ends when its lease lapses again: a run the same way, anything else `failed`. A playbook worker does one thing at a
+time and names its claims, so its claim under a new name also lets go of what it
+claimed before, however long that lease had to run. A report HQ refuses, for its
+shape or for what it says, ends its work with the refusal
+(`claims.refuse_report`): a run as one whose outcome is unknown, since its
+machines may have changed, and anything else `failed`. A worker never sends a
+refused report again, so the claim's name is let go with it, and the worker or the controller claims the next. `observe_first` ends the same way, and the
 observation is the worker's to make. A worker that reports
 `OutcomeUnknown` itself ends its run the same way, so a run that stopped
 reporting reads "Stopped early", its result "Stopped reporting"
@@ -1677,7 +1697,8 @@ the transport every provider's client shares (`controller/runtime/repeat.go`). A
 query sent as a POST carries `runtime.OnlyReads` to be one of those reads.
 
 A probe pass, the one with no flag, asks every connection whether it answers
-and claims nothing. An apply pass schedules due work, then claims only
+and claims nothing. `hq-controller try` asks the same of a connection HQ does
+not hold yet, for `hq-host connect`, and reaches no HQ. An apply pass schedules due work, then claims only
 supported kind and action pairs.
 
 The validated capability document declares which actions are automatic. A
@@ -1751,11 +1772,11 @@ is a string shaped like a credential the controller handles, or the value of a
 member named as one where the contract leaves the shape open
 (`hq/domains/control_plane/secret_shapes.py`). The names that mark a secret
 are declared once, in `hq_bridge/secret_words.py`, which the automation
-worker's strike and the repository posture read too. It strikes rather than refuses
+worker's strike and the repo rules read too. It strikes rather than refuses
 because an outsider writes some of those strings, such as a contact form's
 message. A query holding one is refused, since only the controller writes it.
 The strike is the action's own read (`Action.read`), so a report a test or the
-example estate sends meets the same door. One member passes it: a member whose
+example homelab sends meets the same door. One member passes it: a member whose
 type carries `VERIFIED_TOKEN` keeps a string that is one JSON Web Token whole,
 and has anything else struck. Only a back-channel logout's token carries it
 ([Security](Security.md)).
@@ -1939,7 +1960,7 @@ the playbooks](#scanning-the-playbooks)), and a sidecar names no playbook,
 revision or repository.
 
 A read-only playbook may declare `investigates` with the finding rule names it
-helps explain. Needs you offers its existing Run command when the adopted
+helps explain. Notifications offers its existing Run command when the adopted
 playbook can reach the finding's machine and the reader may run it: its
 subject, or for a finding about something on a machine (a controller, a
 connection, one of HQ's own jobs) the machine its detector names. The link
@@ -1977,9 +1998,15 @@ on Ansible's counts alone, never on the `changes` a recap may name),
 and it is still a preview of the playbook as adopted now
 (`automation_verdict.outdated`), and raises a finding until its head is applied or turned down.
 That step takes one press, `automation.run.apply` of the newest preview, which
-its page, its row on Needs you and an agent's held request each are. It queues
+its page, its row in Notifications and an agent's held request each are. It queues
 the same playbook as adopted then, on the same machines with the same inputs,
-acting, once for that preview, as AWX runs a check job's template. A preview
+acting, once for that preview, as AWX runs a check job's template. An apply that
+ended without succeeding is spent (`automation_runs.spent`): the way stands at
+Apply, the same press is offered once more, on its row, its page and that run's page
+(`automation_heads.again`), and it does all the approval did, the adoption and
+the release after it included. A second press is told from a repeat of the first
+by that run alone: while it is under way or once it succeeded, the press is
+refused, and once it is spent the press queues another. A preview
 that found nothing to change, that a newer one replaced, or whose playbook was
 adopted anew since is refused, wherever it is drawn or asked; one that could
 not tell is offered. The preview's page draws what each machine would change,
@@ -2012,14 +2039,32 @@ firewall changed in HQ (`firewall.path.set`, `firewall.path.remove`). The
 controller commits that path's lines alone and refuses a path that is no longer
 what the asker saw. The preview of that head then has to say this change and
 nothing more (`firewall_setup.waits_because`): a person pressed or approved it,
-every machine is told of, only this one changes and only by this path, the
+its machine is told of and so is every other the recap names (one it does not
+name was not played, since Ansible's recap lists every host with a task that
+ended), only this one changes and only by this path, the
 machines have the list that person saw, the head's differs in this change
 alone, and no other run that changes a machine, such as a rollback, was asked
 meanwhile. HQ decides that once, as the preview ends, and applies a save at
 most once: never again after its apply was cancelled or failed, nor after a
-preview of it was rejected. What HQ cannot tell waits, with the reason on the
+preview of it was rejected; a person's own press may apply it once more. What HQ cannot tell waits, with the reason on the
 change's Approve step. Where the preview finds the machine in sync, nothing is
-applied, and a path that is no longer as it was saved is told as undone. The apply is the save's next step, so an agent's change
+applied, and a path that is no longer as it was saved is told as undone.
+
+A change HQ merges in git and a server then takes up, a firewall path or a
+published site, shares one way back (`change_flow.Landed`). Until a worker
+starts to apply it, its page offers Undo, the same press it offers once it
+ended (`SequenceSpec.takes_back`). Pressed then, it is a step of the change
+itself: it cancels what HQ queued to apply it, saves the file as it was, and the
+change ends there, since no machine ever had it. A path can be taken back until
+its apply is claimed, and a site while its server's Caddyfile waits for
+approval, or was approved and is not yet loaded; the server's own load is then
+what waits for that approval. Any other change of the same thing waits until
+the one under way is over (`sequences.one_at_a_time`). A change whose preview
+nobody can apply, since its playbook was adopted anew or a newer head took its
+place, waits on the next preview, and stalls where none comes, as a site does
+whose DNS work HQ never queued. Either frees the path or the name.
+
+The apply is the save's next step, so an agent's change
 takes one approval and runs while its approver may still run the playbook
 (`security.consenter`). A workflow asks for this by what it declares
 (`SequenceSpec.on_preview`), and one whose steps run on another's instance
@@ -2028,12 +2073,13 @@ names it (`SequenceSpec.beside`), so the two are one row and end together.
 The press approves the release of the commit's apps too, where the playbook sets
 up what they stand on (`app_release_runs.sets_up_apps`: its `paths` take a file
 in the folder of an app its repository holds) and the commit is of a repository that holds apps and some machine has one to release, or one HQ
-cannot tell of (`app_release_runs.release_of`). The release is a second run,
+cannot tell of (`app_release_runs.release_of`). Those are the machines the
+setup reaches (`app_release_runs.released_after`), whichever machine its playbook runs on. The release is a second run,
 of the one playbook that applies app updates, as the approval's adoption leaves
 it, and it is the way's last step, Release; a commit with nothing to release has no such step. What it
 releases, on which machines, and what that interrupts is said beside the press
 (`app_update_approval.release_said`): on the way's page, the preview's, the
-held request's card and the row on Needs you.
+held request's card and the row in Notifications.
 
 The press adopts what the commit changes of HQ's own playbooks too, as one
 merge takes one approval (`automation_adoption.adopting`): every change of the
@@ -2164,7 +2210,7 @@ the call's consent:
 A filing grants nothing: who may make the call, and whether it waits for a
 person, are decided as for any call.
 
-Needs you, the dashboard and an agent read each instance as one row
+Notifications, the dashboard and an agent read each instance as one row
 (`instances.py`), from the first press or ask a person or their agent filed
 in it to its end, then how it ended for fifteen minutes (`OUTCOME_SHOWN`),
 dismissable like any row that is not a decision. An instance ends once
@@ -2176,7 +2222,7 @@ and one whose subject is gone from the work filed in it. A held request that is 
 press of no instance is filed as one of its own, of `change` (`change_flow`):
 its approval, then the work its call queued. Each held request is on the
 queue once, and its decisions are offered on the row it is evidence on to
-each reader who may see it (`attention.readable_by`).
+each reader who may see it (`notification_sources.readable_by`).
 
 A workflow says what a subject is in one function, `SequenceSpec.subject`,
 from what it is handed (`sequences.Filed`): the instance's key, its open row
@@ -2210,8 +2256,8 @@ holds its lease and reports: [The controller](#the-controller).
 
 Whether a run can be made now is one verdict,
 `automation_verdict.runnable`, asked by the run command's `change`: its
-machines and the logins that reach them, the playbook as adopted and switched
-on, and a worker that will take it. A busy playbook or machine refuses
+machines and the logins that reach them, the playbook as adopted and
+enabled, and a worker that will take it. A busy playbook or machine refuses
 nothing: the run waits its turn, below. Its press asks it as it
 is drawn, its held request as it is asked, its Approve as it is drawn and the
 run as it is queued, under the record's lock, so none offers what the next
@@ -2337,7 +2383,8 @@ claimed run, or one queued before it, shares its playbook or one of its
 machines, a machine its playbook delegates to included
 (`OperationHost.delegated`). The oldest goes first, whoever asked, and a run
 whose agent is paused or blocked neither starts nor holds another's. Its note
-on every surface names the run it is behind. As a run ends while another waits,
+on every surface names the run it is behind, as does any queued work of the playbook
+worker's while it is at a run (`waits_for_worker`), since it does one at a time. As a run ends while another waits,
 HQ rings what takes it (`resource_operations.ring_next_run`), since the host
 asks which profiles have work once a pass. The security properties:
 
@@ -2522,13 +2569,27 @@ part. The card links each by its subject. The hardening Fix's approval is bound 
 too, and one landing before its checks pass ends the press unmerged. Where HQ has no released revision, or
 one older than that history, the card says the app's commits are unknown.
 
-A commit released before its machine was set up for it says "setup not
-applied" beside its app, on the card, the update's page and its row
-(`automation_heads.ahead_of_setup`): it changed the `paths` of a playbook that
-sets up what the apps stand on (`app_release_runs.sets_up_apps`), as the scans of it and its parent read them, and that
-playbook has neither succeeded there with it since nor previewed nothing to
-change. It is read as each is drawn and refuses nothing, and where a scan or an
-apply is missing, nothing is said.
+An app on a machine that waits for a setup is released after it. A machine
+waits while that setup goes on to release apps there, or while a commit a
+release there would apply changed the `paths` of a playbook that sets up what
+the apps stand on (`automation_heads.setup_ahead`), as the scans of it and its
+parent read them, and that playbook has neither succeeded with it since nor
+previewed nothing to change. Until then Approve, Apply and Fix are each refused
+for every app there, by the one rule that says whether an apply may be asked
+(`app_update_approval._approval`). The app's page says so and links the setup,
+whose row is the one row for them all. A pull request that changes such a setup
+itself is approved as any is, and its merge queues no release: the setup's apply
+goes on to it, and the update's Apply step then reads that run
+(`app_release_runs.setups_of`). Where the setup's preview finds nothing to
+change there is no apply to approve, so once no setup the merge changes is left
+to apply, that preview queues the release the merge's own approval handed on
+(`app_release_runs.after_setup`). The approval says which setups its release
+follows and is bound to them (`app_update_approval.releasing`): one adopted or
+dropped before it is decided stales it, and one that is so between a Fix and
+its merge ends the Fix unmerged. A setup whose apply failed still holds
+them, and one that was turned down holds nothing back: its commit then says
+"setup not applied" beside the app, on the card, the update's page and its row.
+Where a scan or an apply is missing, nothing is said.
 
 An image built on its host is classified once, where its standing is decided
 (`containers._built_here`): the machine's copy holds no registry digest, and
@@ -2598,6 +2659,15 @@ commit HQ made passed, the sweep queues the merge as the person who pressed
 Fix, and the apply follows as above. A head that moved since stops
 it, said on the update's Approve step. Its security properties are that
 module's.
+
+Every change HQ makes in git, that proposal, a site's line or a firewall's path,
+says what it changes, why, who asked and approved, and its workflow's address in
+HQ. `landings.landing_body` composes it as the work is claimed, from what the
+kind's `ProviderSpec.lands` names, and the controller uses it whole as the pull
+request's description and the commit's message. A value in it is data: it stands
+in a code span, which GitHub formats nothing within, and what would open a
+mention, a reference or an address is also split by a space of no width, since a
+commit's message is no Markdown.
 
 The press is the update finding's one remedy and the container page's Upgrade
 band, beside the pull request it reviews. The merge's `input` holds the head,
@@ -2714,7 +2784,7 @@ as good as the weakest login HQ needs of it (`connections.lifecycle`).
 
 A run through the `read` login never escalates. The worker sets
 `ansible_become` to false as an extra var, after the run's parameters, so no
-parameter can turn it back on (`ansible.extravars`). An extra var is the one
+parameter can enable it again (`ansible.extravars`). An extra var is the one
 place Ansible ranks above everything a project sets. Against the ansible-core
 `uv.lock` pins, a play's, block's, task's or role's `become: true`, `become_user` and
 `become_method`, and `ansible_become` set in a play's or task's `vars`, by
@@ -2874,6 +2944,13 @@ machine belongs to (`Firewall`), left out where nothing changed or the changed
 tasks belong to several. Where each machine that changes says the same one, the
 head's row is titled by it (`host_recap.only_moves`).
 
+And it may carry `plays`, the parts of the setup the run plays whatever they
+change (`["Firewall"]`), left out where it plays every one and empty where it
+plays none. A part left out is one that has not moved since the commit the
+machine last took, so the machine has it, and a run without it counts as having
+applied it. The run is titled by the parts once it ended (`automation_runs.playing`),
+and its head where no one part alone changes (`automation_heads.brings`).
+
 A journal names each claim before it is sent and records a run once it starts,
 so a claim retried after a crash is answered the same run, which is reported
 as unknown and never run again. `mise run smoke:runner` runs a real playbook
@@ -2883,12 +2960,14 @@ the same machine.
 ### Scanning the playbooks
 
 HQ learns which playbooks the worker's repository offers by scanning it each
-time its default branch moves. A push to it is an inbound event that makes the
-repositories' reading due; once that reading is stored, a head of the
-repository other than the newest scan result's commit, or no scan result that
-names the repository, queues one scan of the `automation.source` record as HQ
-itself and rings the doorbell (`automation_sources.scan_when_due`, from
-`sweep.record_sweep`), with no timer of its own. The scan report names the
+time its default branch moves. A push to it is an inbound event that queues the
+scan at once (`automation_sources.scan_pushed`), but while a merge of HQ's own
+is under way, whose apply goes first, and makes the repositories' reading due;
+as that reading is stored, and as a scan ends, a head of the repository other
+than the newest scan result's commit, or no scan result that names the
+repository, queues one scan of the `automation.source` record as HQ itself and
+rings the doorbell (`automation_sources.scan_when_due`, from
+`sweep.record_sweep` and `scan_ended`), with no timer of its own. The scan report names the
 repository it read (`SourceCatalog.repository`, from the host's
 configuration), which is how HQ knows a push as this source's. A head is asked
 for once while its scan waits and once a day after one failed, and nothing is
@@ -2899,8 +2978,8 @@ of it (`hq_runner/catalog.py`). A playbook HQ may run has a sidecar,
 `<name>.hq.yml`, beside it as `<name>.yml`, anywhere in the tree. Its
 title is the first play's name, and its preconditions and verification the
 names of the `ansible.builtin.assert` tasks in `pre_tasks` and `post_tasks`.
-Its inputs are each listed role's argument spec, read through ansible-runner's
-`get_role_argspec` with the pinned configuration ([Declaring a
+Its inputs are each listed role's argument spec, every role's read by one
+`ansible-doc` with the pinned configuration ([Declaring a
 playbook](#declaring-a-playbook)). The report (`SourceCatalog` in the bridge
 contract) also names each file the plays pull in, lists every file with its git object id, and each configuration,
 plugin, collection or variables directory Ansible would read past a playbook

@@ -9,6 +9,7 @@ it. A machine whose steps choose among records by their ids draws those ids
 with ``example_estate.automation.numbered()``, so a failure it finds replays.
 """
 
+import json
 from datetime import timedelta
 from unittest import skipUnless
 
@@ -16,13 +17,15 @@ from django.db import transaction
 from django.test import TestCase, tag
 from django.utils import timezone
 
-from hq.domains.control_plane.models import ManagedResource, OperationRequest
+from hq.domains.control_plane.models import ManagedResource, OperationLease, OperationRequest
 from hq.domains.control_plane.provider_inventory import ProviderInventory
+from hq.domains.control_plane.tests import bridge_client
 from hq.platform.application.tests.consent import consented, pressed
 from hq.platform.core.isolation_testing import forget_this_process
 from hq.platform.core.testing import managing_everything
 
 from ..adoption import ADOPT
+from ..claims import TRIES, release_lapsed
 from ..controller import ControllerReport, claim_next_operation, report_operation
 from ..derivation_testing import frozen
 from ..findings.derived import derive_findings
@@ -88,7 +91,7 @@ ORDERS = {
     ),
     # The sweeps while it was off never moved when it was seen.
     **{
-        f"a record switched on again is judged by the last read, which found {live}": (
+        f"a record enabled again is judged by the last read, which found {live}": (
             *APPLIED,
             ("switch_off", KEY),
             ("changed_at_adguard", APP, live),
@@ -216,6 +219,50 @@ if HYPOTHESIS:
                 )
             self._controller("reconcile")
 
+        @rule(
+            key=declarations,
+            lets_go=sampled_from(("lapsed", "limited", "refused")),
+            tried=sampled_from((1, TRIES)),
+            off=sampled_from((False, True)),
+        )
+        def work_let_go(self, key, lets_go, tried, off):
+            """An apply its controller takes ``tried`` times and never ends: its
+            lease runs out, its allowance is spent, or HQ refuses its report."""
+
+            if not ManagedResource.objects.get(key=key).enabled:
+                return
+            request_lifecycle(
+                OperationCommand(),
+                consented=consented(self.principal),
+                current=managed().record(key),
+                action=OperationRequest.Action.RECONCILE,
+            )
+            asked = OperationRequest.objects.get(resource__key=key, action="reconcile", completed_at=None)
+            for left in reversed(range(tried)):
+                if not self._controller("reconcile", until=asked):
+                    return  # It waits for a read, or its live record changed.
+                switched = off and not left
+                if switched:
+                    self._switch(key, enabled=False)
+                self._let_go(asked, lets_go)
+                asked.refresh_from_db()
+                ended = (asked.state, asked.result.get("reason"))
+                if lets_go == "refused":
+                    assert ended == ("failed", "ReportRefused"), f"work whose report HQ refused is {ended}"
+                    assert "generation" in asked.result["message"], f"it ended without why: {asked.result}"
+                    return
+                if switched:
+                    assert ended == ("cancelled", "SwitchedOff"), f"work disabled as it was done is {ended}"
+                elif lets_go == "lapsed" and asked.attempt_count >= TRIES:
+                    assert ended == ("failed", "Lapsed"), f"work that lapsed {asked.attempt_count} times is {ended}"
+                else:
+                    assert asked.state == "queued", f"work {lets_go} is {ended}"
+                if asked.state != "queued":
+                    assert asked.instance.ended_at, "work that ended left its workflow open"
+                    return
+                # The read its allowance, or the live record it goes over, waits for.
+                self.sweep()
+
         @rule(key=declarations)
         def keep_what_is_live(self, key):
             # Refused when no sweep has listed it since: there is nothing live to keep.
@@ -332,11 +379,25 @@ if HYPOTHESIS:
 
         # The fakes.
 
-        def _controller(self, action):
-            """Claim and complete every queued ``action``, as the controller does."""
+        def _let_go(self, operation, how):
+            if how == "lapsed":
+                OperationLease.objects.update(expires_at=timezone.now())
+                release_lapsed(timezone.now())
+                return
+            generation = operation.input["generation"] + (how == "refused")
+            report = {"success": False, "observed_generation": generation, "limited": how == "limited"}
+            named = {"controller-id": CONTROLLER, "operation": str(operation.pk)}
+            answer = bridge_client.request("/report", query=named, body=json.dumps(report).encode())
+            assert (answer.status == 200) == (how == "limited"), answer.body
+
+        def _controller(self, action, *, until=None):
+            """Claim and complete every queued ``action``, as the controller does,
+            or each before ``until``, claimed and left; whether it was."""
 
             while (claim := claim_next_operation(CONTROLLER, capabilities=((KIND, action),)))["operation"]:
                 operation = OperationRequest.objects.select_related("resource").get(pk=claim["operation"]["id"])
+                if operation == until:
+                    return True
                 spec = claim["resource"]["spec"]
                 domain, answer = spec["domain"], spec["answer"]
                 identity = _identity(domain, answer)
@@ -361,6 +422,7 @@ if HYPOTHESIS:
                     ),
                     controller_id=CONTROLLER,
                 )
+            return False
 
         def _sweep(self, payload):
             # A read that lists a record HQ removed is AdGuard's word that it is back.

@@ -13,6 +13,7 @@
         "description": "The settings a connection of the acme shape arrives with.",
         "properties": {
           "directory_url": {
+            "description": "The authority's ACME directory, such as https://acme-v02.api.letsencrypt.org/directory.",
             "type": "string",
             "x-go-name": "DirectoryURL",
             "x-oapi-codegen-extra-tags": {
@@ -20,6 +21,7 @@
             }
           },
           "email": {
+            "description": "The address the authority writes to about the account.",
             "type": "string",
             "x-go-name": "Email",
             "x-oapi-codegen-extra-tags": {
@@ -160,6 +162,7 @@
         "description": "The settings a connection of the github_app shape arrives with.",
         "properties": {
           "app_id": {
+            "description": "The App ID its settings page gives, a number.",
             "type": "string",
             "x-go-name": "AppID",
             "x-oapi-codegen-extra-tags": {
@@ -272,6 +275,7 @@
             }
           },
           "bucket": {
+            "description": "The bucket's name.",
             "type": "string",
             "x-go-name": "Bucket",
             "x-oapi-codegen-extra-tags": {

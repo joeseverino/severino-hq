@@ -62,7 +62,7 @@ EVENT_COLUMNS = (
         drop=2,
         value=lambda item: Cell(Quoted(subject_words(item["provider"], item["subject"])), cut=True),
     ),
-    Field("Made due", drop=3, value=_made_due),
+    Field("Triggered", drop=3, value=_made_due),
     # Only an event HQ does not take is worth a word; taking one is what HQ does.
     Field("Outcome", kind="status", css="key-col", value=_outcome),
     Field("Received", sort="applied_at", value=lambda item: Cell(moment=moment(item["applied_at"]))),
@@ -81,7 +81,7 @@ def _channel(taken: Taken) -> Cell:
 
 TAKEN_COLUMNS = (
     Field("Events", value=lambda taken: Listed(*map(str, taken.said))),
-    Field("Makes due", value=lambda taken: _kinds(taken.reads)),
+    Field("Triggers", value=lambda taken: _kinds(taken.reads)),
     Field("Kept current", drop=2, value=lambda taken: _kinds(taken.kept, muted=True)),
     Field("Channel", kind="status", drop=1, value=_channel),
 )
@@ -90,7 +90,7 @@ TAKEN_COLUMNS = (
 def taken_table(taken: tuple[Taken, ...]) -> DataTable:
     """Every event HQ takes, under the provider that sends it, providers by name."""
 
-    table = DataTable.of("What HQ takes", TAKEN_COLUMNS, taken, keeps_order=True)
+    table = DataTable.of("Event types", TAKEN_COLUMNS, taken, keeps_order=True)
     by_provider: dict[str, list[tuple[Taken, Row]]] = {}
     for each, row in zip(taken, table.rows, strict=True):
         by_provider.setdefault(provider_label(each.provider), []).append((each, row))

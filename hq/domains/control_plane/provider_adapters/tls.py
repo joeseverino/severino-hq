@@ -23,6 +23,7 @@ from ..provider_spec import (
     SharedValue,
     applies,
 )
+from ..works_with import WorksWith
 
 CERTIFICATE_KIND = "tls.certificate"
 
@@ -475,3 +476,11 @@ SHARED = (
         "as the failed action's status.",
     ),
 )
+
+WORKS_WITH = {
+    "acme": WorksWith(
+        changes={
+            "certificates": ("tls.certificate",),
+        },
+    ),
+}

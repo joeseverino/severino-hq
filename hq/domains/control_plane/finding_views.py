@@ -6,9 +6,10 @@ from typing import override
 from django.urls import reverse_lazy
 from django.views.generic import TemplateView
 
+from hq.platform.application.cadence import controller_possible
 from hq.platform.application.dashboard import estate_rows, waiting
-from hq.platform.application.findings.checks import checks
 from hq.platform.application.findings.derived import estate_findings
+from hq.platform.application.findings.rule_table import rule_table
 from hq.platform.application.findings.rules import coverage, finding_rules, rule_for
 from hq.platform.application.labels import Listed
 from hq.platform.application.page_body import Empty, Filters, Section, Select
@@ -18,7 +19,7 @@ from hq.platform.application.routes import reverse
 from hq.platform.application.security import web_principal
 from hq.platform.application.tables import Piece
 from hq.platform.application.ui import counted, urgencies
-from hq.platform.core import queue_table
+from hq.platform.core import notification_table
 
 
 class FindingsView(PageMixin, TemplateView):
@@ -28,7 +29,7 @@ class FindingsView(PageMixin, TemplateView):
 
     @cached_property
     def _shown(self):
-        """Every problem, those of the rule viewed, and those as the queue's rows."""
+        """Every problem, those of the rule viewed, and those as notification rows."""
 
         principal = web_principal(self.request.user)
         active_rule = rule_for(self.request.GET.get("rule", "").strip())
@@ -36,18 +37,18 @@ class FindingsView(PageMixin, TemplateView):
         # and offers each rule that raised one, whichever is viewed.
         every = estate_findings(principal=principal)
         raised = tuple(finding for finding in every if not active_rule or finding.rule == active_rule.name)
-        # The queue's own cards: one renderer for a problem wherever it is drawn.
+        # The notification cards: one renderer for a problem wherever it is drawn.
         return principal, active_rule, every, raised, estate_rows(raised, principal)
 
     @override
     def get_page_actions(self):
         principal, *_, entries = self._shown
-        refresh = queue_table.refresh(entries, principal, self.request.get_full_path())
+        refresh = notification_table.refresh(entries, principal, self.request.get_full_path())
         return (
             *((refresh,) if refresh else ()),
-            PageAction("Needs you", reverse("action_items")),
+            PageAction("Notifications", reverse("notifications")),
             PageAction("Map", reverse("control_plane:topology")),
-            PageAction("Checks", reverse("control_plane:checks")),
+            PageAction("Finding rules", reverse("control_plane:finding-rules")),
         )
 
     @override
@@ -55,8 +56,8 @@ class FindingsView(PageMixin, TemplateView):
         principal, active_rule, every, raised, entries = self._shown
         found: Section | Empty
         if entries:
-            # The queue's own table, so a problem reads the same wherever it is drawn.
-            found = Section("Findings", Piece(Partial.WORK_QUEUE, {"items": entries, "grouped": True}, "Findings"))
+            # The notification table, so a problem reads the same wherever it is drawn.
+            found = Section("Findings", Piece(Partial.NOTIFICATIONS, {"items": entries, "grouped": True}, "Findings"))
         elif active_rule:
             found = Empty("No problems of this type.")
         else:
@@ -86,27 +87,28 @@ class FindingsView(PageMixin, TemplateView):
 
 def _none_found(elsewhere: int) -> Empty:
     """How far a page with no problem goes: one over nothing read is not
-    clear, and what else waits on the reader is in the queue, linked here so
+    clear, and what else waits on the reader is in Notifications, linked here so
     this page never reads as all clear while it is not."""
 
     read = coverage()
     if read.absent:
-        return Empty(read.absent, remedy=PageAction("Start the controller", reverse("control_plane:controller")))
-    waits = counted(elsewhere, "other thing needs you", "other things need you")
+        start = PageAction("Start the controller", reverse("control_plane:controller"))
+        return Empty(read.absent, remedy=start if controller_possible() else None)
+    waits = counted(elsewhere, "other notification", "other notifications")
     return Empty(
-        "The checks found no problems.",
+        "No problems found.",
         why=read.sentence,
-        remedy=PageAction(waits, reverse("action_items")) if elsewhere else None,
+        remedy=PageAction(waits, reverse("notifications")) if elsewhere else None,
     )
 
 
-class ChecksView(PageMixin, TemplateView):
+class FindingRulesView(PageMixin, TemplateView):
     """Every rule the findings come from, with its bars and how many are open."""
 
-    page_title = "Checks"
+    page_title = "Finding rules"
     # Below the findings it explains, whose own action opens it.
     page_trail = (("Findings", reverse_lazy("control_plane:findings")),)
 
     @override
     def body(self):
-        return (checks(web_principal(self.request.user)),)
+        return (rule_table(web_principal(self.request.user)),)

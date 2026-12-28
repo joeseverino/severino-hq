@@ -165,18 +165,30 @@ func TestTheRunnerDeploysOnlyWhatAnApprovedRunAsksFor(t *testing.T) {
 }
 
 // Whoever holds the host already brings no statement: root, and an account
-// sudo names that is not the runner. One it cannot tell from the runner does.
+// sudo names that is not the runner. One it cannot tell from the runner does,
+// but with none named or known to systemd nobody can be it, so a person at a
+// terminal there is one.
 func TestOnlyTheRunnerIsAskedForAnApproval(t *testing.T) {
 	for name, tc := range map[string]struct {
 		asker, config string
 		allowed       bool
+		terminal      bool
+		units         Units
 	}{
-		"root":                            {"", hostJSON, true},
-		"root, with no configuration":     {"", "", true},
-		"a person through sudo":           {"operator", hostJSON, true},
-		"the runner":                      {runnerAsks, hostJSON, false},
-		"anyone, with no configuration":   {"operator", "", false},
-		"anyone, with one that is broken": {"operator", "{", false},
+		"root":                              {"", hostJSON, true, false, nil},
+		"root, with no configuration":       {"", "", true, false, nil},
+		"a person through sudo":             {"operator", hostJSON, true, false, nil},
+		"the runner":                        {runnerAsks, hostJSON, false, false, nil},
+		"the runner at a terminal":          {runnerAsks, hostJSON, false, true, nil},
+		"anyone, with one that is broken":   {"operator", "{", false, true, statedUnits{}},
+		"unattended, with no runner":        {"operator", "", false, false, statedUnits{}},
+		"a terminal, with no runner":        {"operator", "", true, true, statedUnits{}},
+		"a terminal, beside a runner found": {"operator", "", true, true, nil},
+		"a runner found, at a terminal":     {runnerAsks, "", false, true, nil},
+		"beside a runner given by a number": {"operator", "", false, true, statedUnits{"actions.runner.example.service": {LoadState: "loaded", User: "1001"}}},
+		"a terminal, with systemd mute":     {"operator", "", false, true, muteUnits{}},
+		"a terminal, by its address alone":  {"operator", `{"address": "https://hq.example.com"}`, true, true, statedUnits{}},
+		"unattended, by its address alone":  {"operator", `{"address": "https://hq.example.com"}`, false, false, statedUnits{}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newFakeHost(t)
@@ -184,8 +196,11 @@ func TestOnlyTheRunnerIsAskedForAnApproval(t *testing.T) {
 			if tc.config != "" {
 				put(t, f.machine.HostConfig, tc.config)
 			}
-			if err := newDeployer(f).approved(t.Context(), next, tc.asker, ""); (err == nil) != tc.allowed {
-				t.Errorf("answered %v", err)
+			if tc.units != nil {
+				f.machine.Units = tc.units
+			}
+			if proven, err := newDeployer(f).approved(t.Context(), next, tc.asker, given{terminal: tc.terminal}); (err == nil) != tc.allowed || proven {
+				t.Errorf("answered %t, %v", proven, err)
 			}
 		})
 	}
@@ -252,7 +267,7 @@ func TestARunNoPersonApprovedIsRefused(t *testing.T) {
 			d := newDeployer(f)
 			d.GitHub = reviewed(t, says(http.StatusOK, "["+tc.reviews+"]"))
 
-			err := d.approved(t.Context(), next, runnerAsks, statement(t, signing(t), nil))
+			_, err := d.approved(t.Context(), next, runnerAsks, given{statement: statement(t, signing(t), nil)})
 
 			if (err == nil) != (tc.why == "") || err != nil && !strings.Contains(err.Error(), tc.why) {
 				t.Errorf("answered %v, not %q", err, tc.why)

@@ -671,7 +671,7 @@ def press_at(url: str) -> tuple[str, dict[str, Any], str | int | None] | None:
 
 class PressEach(View):
     """One press of a command at several addresses, each a press a control
-    was drawn with (a family's items on Needs you, ``action_items.PRESS_EACH``),
+    was drawn with (a family's items in Notifications, ``notifications.PRESS_EACH``),
     run as that press alone would run: through the capability runner as the
     signed-in person, so each is authorized, audited and refused on its own
     (an update whose head moved since it was drawn says so), under the
@@ -680,7 +680,7 @@ class PressEach(View):
 
     http_method_names = ("post",)
     runs = RouteNamed()
-    success_url_name = "action_items"
+    success_url_name = "notifications"
 
     def post(self, request: HttpRequest, name: str) -> HttpResponse:
         for url in dict.fromkeys(request.GET.getlist("press")):

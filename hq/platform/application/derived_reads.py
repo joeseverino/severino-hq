@@ -9,6 +9,7 @@ so none can be returned.
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
+from hq.domains.control_plane.connection_kinds import unread_kinds
 from hq.domains.control_plane.names import is_hostname, normalized_hostname
 from hq.domains.control_plane.observations import OBSERVATIONS
 
@@ -22,7 +23,6 @@ from .references import Kind
 from .security import Principal
 from .standards import CheckResult, Measurement
 lazy from . import dashboard, estate, machines
-lazy from .action_items import filter_items
 lazy from .answers.domain import DnsRecordPart, DomainRecord, DomainRow, InsightPart
 lazy from .answers.machine import LoadPart, MachineRecord, PeeringPart, PresencePart
 lazy from .answers.parts import CheckPart, MeasurementPart
@@ -36,11 +36,12 @@ lazy from .connections.credential_sight import credential_sight, standing
 lazy from .entity_links import entity_link, provider_label
 lazy from .estate import estate_reading
 lazy from .facts import stored_snapshot
-lazy from .findings.told import ACTION_ITEM
+lazy from .findings.told import NOTIFICATION
 lazy from .glance import machine_metrics
 lazy from .infrastructure import enabled_resources
 lazy from .machine_context import header_addresses
 lazy from .machine_ports import ports_and_ways_out
+lazy from .notifications import filter_items
 lazy from .paths import path_to
 lazy from .plugins import card_tone, carried, checked_cards
 lazy from .projection import iso
@@ -82,20 +83,20 @@ def list_estate(*, principal: Principal) -> ResourceCollection:
                     "status": card_tone(card),
                     "url": card["url"],
                 }
-                for card in checked_cards("hq.estate", estate.cards(principal=principal))
+                for card in checked_cards("hq.infrastructure", estate.cards(principal=principal))
             ]
         )
 
 
-def list_action_items(
+def list_notifications(
     *, principal: Principal, query: str = "", severity: str | None = None, source: str | None = None, limit: int = 50
 ) -> ResourceCollection:
-    """The composed action queue as ``principal`` may read it, filtered the way the action items page filters it."""
+    """The notifications as ``principal`` may read them, filtered the way their page filters them."""
 
     with projection_scope():
-        queue = dashboard.readable_queue(principal)
-        items = filter_items(queue, query=query, severity=severity or "", source=source or "")
-    return page_of(items, limit, each=ACTION_ITEM.of)
+        notified = dashboard.readable_notifications(principal)
+        items = filter_items(notified, query=query, severity=severity or "", source=source or "")
+    return page_of(items, limit, each=NOTIFICATION.of)
 
 
 # ----- Machines ---------------------------------------------------------------
@@ -347,7 +348,7 @@ def list_request_path(*, principal: Principal | None = None) -> RequestPathPage:
     if request is None:
         return {
             **page_of([]),
-            "unread": ["not read: request, because this caller made no HTTP request to describe"],
+            "unread": ["request not read: this caller made no HTTP request to describe"],
             "hostname": "",
             "connection": None,
             "addresses": [],
@@ -392,7 +393,8 @@ def _rows(kinds) -> dict[str, ProviderInventory]:
 def list_readings(*, provider: str | None = None, limit: int = 50) -> ResourceCollection:
     """Every registered reading kind and whether its last read succeeded."""
 
-    kinds = [kind for kind, spec in OBSERVATIONS.items() if provider is None or spec.provider == provider]
+    listed = {kind: spec for kind, spec in OBSERVATIONS.items() if kind not in unread_kinds()}
+    kinds = [kind for kind, spec in listed.items() if provider is None or spec.provider == provider]
     rows = _rows(kinds)
     return page_of(kinds, limit, each=lambda kind: _reading(kind, rows.get(kind)))
 

@@ -75,19 +75,19 @@ class IndexTests(TestCase):
 
     def test_reprojection_redraws_each_row_from_its_record_and_drops_the_rest(self):
         missing, stale = (declare(key, "example.device", {"hostname": key}) for key in ("recovery", "lighthouse"))
-        drawn = SearchDocument.objects.filter(scope="infrastructure")
+        drawn = SearchDocument.objects.filter(scope="records")
         drawn.filter(object_id=missing.key).delete()
         drawn.filter(object_id=stale.key).update(title="", identifiers="", body="harbor")
-        SearchDocument.objects.create(scope="infrastructure", object_id="example-gone", body="orphan")
+        SearchDocument.objects.create(scope="records", object_id="example-gone", body="orphan")
         # A record now searched where it lies keeps no drawn row.
         SearchDocument.objects.create(scope="projects", object_id="1", body="orphan")
 
         counts = reproject()
 
         self.assertEqual((counts["created"], counts["updated"], counts["deleted"]), (1, 1, 2))
-        self.assertEqual(hits("infrastructure", "recovery"), [missing.key])
-        self.assertEqual(hits("infrastructure", "lighthouse"), [stale.key])
-        self.assertEqual((hits("infrastructure", "harbor"), hits("infrastructure", "orphan")), ([], []))
+        self.assertEqual(hits("records", "recovery"), [missing.key])
+        self.assertEqual(hits("records", "lighthouse"), [stale.key])
+        self.assertEqual((hits("records", "harbor"), hits("records", "orphan")), ([], []))
         self.assertFalse(SearchDocument.objects.filter(scope="projects").exists())
         # Every row already stands as drawn, so a second pass writes nothing.
         self.assertEqual((reproject()["created"], reproject()["updated"]), (0, 0))
@@ -97,7 +97,7 @@ class IndexTests(TestCase):
 
         # A row's own delete scrubs its words, and a redraw's are scrubbed at its end.
         first, second = (
-            SearchDocument.objects.create(scope="infrastructure", object_id=each, title=f"Quartermaster {each}")
+            SearchDocument.objects.create(scope="records", object_id=each, title=f"Quartermaster {each}")
             for each in ("one", "two")
         )
         project = Project.objects.create(name="Quartermaster", notes="Quartermaster's")
@@ -137,13 +137,13 @@ class IndexTests(TestCase):
             conditions=[{"type": "Ready", "status": "True", "reason": "Reconciled"}],
         )
 
-        said = body("infrastructure", "example-record")
+        said = body("records", "example-record")
 
         self.assertTrue(said.startswith("Record: CNAME edge.example.net\n"), said)
         self.assertNotRegex(said, "example-dns|example-id|Reconciled")
         for filed in ("example-dns", "example-id"):
-            self.assertEqual(hits("infrastructure", filed), ["example-record"])
-        self.assertEqual(hits("infrastructure", "reconciled"), [])
+            self.assertEqual(hits("records", filed), ["example-record"])
+        self.assertEqual(hits("records", "reconciled"), [])
 
 
 class RemadeTableTests(TransactionTestCase):
@@ -239,8 +239,8 @@ class ResultTests(TestCase):
         )
 
         # Titled by the name it stands for, and still found by its key and its kind.
-        self.assertEqual(hits("infrastructure", node.key), [node.key])
-        (item,) = group("tailscale", "infrastructure")["items"]
+        self.assertEqual(hits("records", node.key), [node.key])
+        (item,) = group("tailscale", "records")["items"]
         self.assertEqual(
             (item["title"], item["badge"], item["url"]), ("Example node", node.kind_label, node.get_absolute_url())
         )

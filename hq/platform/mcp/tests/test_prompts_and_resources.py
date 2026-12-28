@@ -11,7 +11,7 @@ from mcp import Client, types
 from mcp.shared.exceptions import MCPError
 from mcp.shared.uri_template import UriTemplate
 
-from hq.platform.application.dashboard_reads import ACTION_ITEMS_PAGE
+from hq.platform.application.dashboard_reads import NOTIFICATIONS_PAGE
 from hq.platform.application.findings.model import Finding, Level
 from hq.platform.application.findings.steps import Do
 from hq.platform.application.integration_specs import DetailRead, ListRead, ResourceSpec
@@ -72,7 +72,7 @@ class ResourceTests(TestCase):
 
         read = _session(MCP_READER, steps)
 
-        self.assertEqual(set(read), {"hq://action_items", "hq://approvals", "hq://hq"})
+        self.assertEqual(set(read), {"hq://notifications", "hq://approvals", "hq://hq"})
         for uri, result in read.items():
             with self.subTest(uri=uri):
                 (contents,) = result.contents
@@ -84,24 +84,24 @@ class ResourceTests(TestCase):
             Finding(
                 "alpha",
                 "",
-                f"Example {n} needs you",
+                f"Example {n} needs a person",
                 Level(Tone.SERIOUS),
                 "Body.",
                 part=str(n),
                 steps=(Do("Look.", label="Look"),),
             )
-            for n in range(max(LIST_PAGE, ACTION_ITEMS_PAGE) + 2)
+            for n in range(max(LIST_PAGE, NOTIFICATIONS_PAGE) + 2)
         )
         with installed(sibling(findings=(raising("alpha", *raised),))):
-            (contents,) = _session(OPERATOR, lambda client: client.read_resource("hq://action_items")).contents
-            first = list_resource("action_items", None, principal=OPERATOR)
+            (contents,) = _session(OPERATOR, lambda client: client.read_resource("hq://notifications")).contents
+            first = list_resource("notifications", None, principal=OPERATOR)
 
         attached = json.loads(contents.text)
         self.assertTrue(first["truncated"])
         self.assertEqual((attached["count"], attached["truncated"]), (first["total"], False))
         self.assertEqual(attached["items"][: first["count"]], json.loads(json.dumps(first["items"], default=str)))
-        # The machine API's page of the queue is its own, larger than the MCP tools'.
-        self.assertGreater(LIST_PAGE, ACTION_ITEMS_PAGE)
+        # The machine API's page of Notifications is its own, larger than the MCP tools'.
+        self.assertGreater(LIST_PAGE, NOTIFICATIONS_PAGE)
 
     def test_an_extension_kind_is_a_template_that_reads_any_identifier_as_itself(self):
         identifier = "a b/c?d#e&f,g%h+i:j;k=é"
@@ -148,7 +148,7 @@ class ResourceTests(TestCase):
             with self.subTest(uri=uri):
                 self.assertEqual(on(mcp, "read_resource", uri).code, types.INVALID_PARAMS)
         with mock.patch(PAUSED, return_value=frozenset({"mcp"})):
-            for method, asked in (("get_prompt", "needs-me"), ("read_resource", "hq://hq")):
+            for method, asked in (("get_prompt", "notifications"), ("read_resource", "hq://hq")):
                 self.assertEqual(on(mcp, method, asked).data, {"code": "agents_paused"})
         with served(with_kind(_kind())) as server:
             self.assertEqual(on(server, "read_resource", f"hq://{KIND}/one").data, {"code": "forbidden"})

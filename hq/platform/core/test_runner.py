@@ -52,9 +52,10 @@ from hq.platform.core.run_report import (
     write_failures,
 )
 from hq.platform.core.stalls import stall_watch
-lazy from hq.platform.application import plugins, roles
+lazy from hq.platform.application import plugins, roles, switched_on
 lazy from hq.platform.core import append_only, doorway, heavy
 lazy from hq.platform.core.attribution import bound, command_operation, from_the_shell
+lazy from hq.platform.core.seeds import every_section_on
 lazy from hq.platform.core.tests import composed, shards
 
 
@@ -125,7 +126,8 @@ def bind_test_arrangement() -> None:
 
 def flush_through_the_audit_guard() -> None:
     """In this process, a TransactionTestCase's flush empties the audit log
-    with its guard lifted, and installs the guard again after it.
+    with its guard lifted, and installs the guard again after it, then every
+    section is on again, as each test finds them.
 
     The flush is a ``DELETE`` of every row, which the guard refuses everywhere
     else, a production flush included.
@@ -141,6 +143,7 @@ def flush_through_the_audit_guard() -> None:
             for alias in self._databases_names(include_mirrors=False):
                 lifted.enter_context(append_only.lifted(connections[alias]))
             flush(self)
+        every_section_on()
 
     _fixture_teardown.through_the_audit_guard = True
     TransactionTestCase._fixture_teardown = _fixture_teardown
@@ -297,6 +300,7 @@ def prepare_this_process() -> None:
 
     own_markers()
     patches_leave_no_copy()
+    switched_on.hold(switched_on.EVERY)
     default_people_to_operator()
     flush_through_the_audit_guard()
     commands_from_the_shell()
@@ -330,16 +334,6 @@ class FileClonedParallelSuite(ParallelTestSuite):
     # .__func__`, which only exists on a bound method.
     init_worker = _init_worker_on_file_databases
     runner_class = CompositionRemoteRunner
-
-
-# The deployment identity the suite runs under, whatever the shell exports: the
-# values CI sets. A developer's `mise.local.toml` names a real host, and HQ derives its
-# own hostname from it, which changes what pages read.
-NEUTRAL_IDENTITY = {
-    "DJANGO_ALLOWED_HOSTS": "127.0.0.1,testserver",
-    "DJANGO_CSRF_TRUSTED_ORIGINS": "",
-    "SEVERINO_SITE_HOST": "127.0.0.1",
-}
 
 
 def plugin_test_modules() -> list[str]:
@@ -490,7 +484,9 @@ class SeverinoTestRunner(DiscoverRunner):
 
     def setup_test_environment(self, **kwargs):
         # Environment first, so spawned workers load the same settings.
-        os.environ.update(NEUTRAL_IDENTITY)
+        # HQ's name is this machine's, whatever address the shell exports, since
+        # what pages read follows from it.
+        os.environ["SEVERINO_ADDRESS"] = "http://127.0.0.1"
         if self.profile:
             # This run's profiles alone, in the folder every worker it spawns
             # inherits, the last run's beside it to compare with.
@@ -502,7 +498,7 @@ class SeverinoTestRunner(DiscoverRunner):
             os.environ[PROFILES] = str(folder)
         settings.ALLOWED_HOSTS = ["127.0.0.1", "testserver"]
         settings.CSRF_TRUSTED_ORIGINS = []
-        settings.SEVERINO_SITE_HOST = NEUTRAL_IDENTITY["SEVERINO_SITE_HOST"]
+        settings.SEVERINO_SITE_HOST = "127.0.0.1"
         # Every run signs in with one key, so a page that shows it draws the same in two runs.
         key = ec.derive_private_key(1, ec.SECP521R1())
         settings.OIDC_RP_CLIENT_KEY_PATH.write_bytes(
@@ -588,6 +584,9 @@ class SeverinoTestRunner(DiscoverRunner):
         self.parallel = 0
         try:
             config = super().setup_databases(**kwargs)
+            # A run whose tests ask for no database makes none.
+            if config:
+                every_section_on()
         finally:
             self.parallel = requested
         if requested > 1:

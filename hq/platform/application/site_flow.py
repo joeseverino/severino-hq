@@ -5,16 +5,16 @@ lease says it while it runs and as its report says it once it ended
 (``CaddyPublishStatus``), so the one under way is the first it has not said.
 A server brought to what git holds goes through the same, with nothing to save."""
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from dataclasses import dataclass, replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from functools import cached_property
 from itertools import takewhile
 from typing import TYPE_CHECKING, Any
 
 from django.utils.text import get_text_list
 
-from hq.domains.control_plane.models import ApprovalRequest, OperationRequest
+from hq.domains.control_plane.models import UNENDED, OperationRequest
 from hq.domains.control_plane.observations.caddy import CaddySite
 from hq.domains.control_plane.observations.github import PROVIDER as GITHUB
 from hq.domains.control_plane.observations.host import PROVIDER as HOST
@@ -29,13 +29,14 @@ from hq.domains.control_plane.provider_adapters.contracts import GitMerge
 
 from .action_links import ActionLink, Press
 from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing
+from .change_flow import UNDO, Landed, approval, never_started, undone
 from .findings.model import Finding, FindingEstate, FindingRule, Level
 from .findings.steps import ByHand, Do, Yours
 from .labels import capfirst
 from .moments import moment
 from .references import Kind
 from .sequence_steps import PERSON, Step
-from .sequences import Example, Filed, Read, SequenceSpec, StepSpec, Then
+from .sequences import Example, HeldBack, Read, SequenceSpec, StepSpec, Then
 from .site_publish import (
     AGAIN,
     APPROVE,
@@ -44,7 +45,6 @@ from .site_publish import (
     REMOVE,
     RETRY,
     REVIEW,
-    UNDO,
     WORKFLOW,
     site_answers,
     waiting,
@@ -63,7 +63,7 @@ from .site_servers import (
 )
 from .tone import Phrase, Tone
 from .ui import counted
-from .work_runs import NEEDS_YOU
+from .work_runs import ACTION_NEEDED
 lazy from .instance_rows import THEN, carried, refusal
 lazy from .work_runs import standing
 
@@ -77,15 +77,9 @@ _MERGED, _APPLIED, _ANSWERED = ORDER = ("merged", "applied", "answered")
 
 
 @dataclass(frozen=True)
-class Publishing:
+class Publishing(Landed):
     """One change of one site, or a server brought to what git holds, as the
     work filed in its instance says it."""
-
-    filed: Filed
-
-    @cached_property
-    def names(self) -> Mapping[str, str]:
-        return carried(self.filed.row).names if self.filed.row is not None else {}
 
     @property
     def loads(self) -> bool:
@@ -109,9 +103,12 @@ class Publishing:
 
     @cached_property
     def publishes(self) -> tuple[OperationRequest, ...]:
-        """Each time the controller was asked, newest first."""
+        """Each time the controller was asked for it, newest first, but one
+        called off before it began, which leaves it as the one before did: a server's
+        load is of whatever git held as it was asked, so the one before tells nothing of it."""
 
-        return tuple(run for run in self.filed.runs if run.action == OperationRequest.Action.PUBLISH)
+        asked = [run for run in self.filed.runs if run.action == OperationRequest.Action.PUBLISH and run != self.undo]
+        return tuple(run for run in asked if self.loads or not never_started(run)) or tuple(asked)
 
     @property
     def work(self) -> OperationRequest | None:
@@ -123,9 +120,28 @@ class Publishing:
 
     @property
     def waits_for(self) -> str:
-        """The Caddyfile the server waits to have approved, by its blob; "" for none."""
+        """The Caddyfile the server waits to have approved, by its blob; "" for none, or once it was taken back."""
 
-        return self.status.waits_for
+        return self.status.waits_for if self.undo is None else ""
+
+    @cached_property
+    def held_back(self) -> HeldBack | None:
+        """While its server's Caddyfile waits for approval, or a worker has yet to load the one approved with it."""
+
+        queued = self.work if self.work is not None and self.work.state == OperationRequest.State.QUEUED else None
+        saved = next(iter(self.publishes[1:] if queued else self.publishes), None)
+        if saved is None or self.undo is not None or self.loads or not (waits := status_of(saved).waits_for):
+            return None
+        # One approval loads every change that waits for it.
+        publishes = OperationRequest.objects.filter(action=saved.action, state__in=UNENDED, input__approved=waits)
+        loading = list(publishes.filter(hosts__host=self.names["server"]))
+        return HeldBack(saved, queued) if loading == ([queued] if queued else []) else None
+
+    @cached_property
+    def never_applied(self) -> bool:
+        """Its server still waits for the Caddyfile, so it loaded nothing since."""
+
+        return bool(status_of(self.undo).waits_for)
 
     def reached(self, at: str) -> Said | None:
         """What the newest ask that got to ``at`` said of it."""
@@ -211,18 +227,8 @@ def _sites(said: CaddyAnswered) -> Read:
     parts = tuple(Step(each.name, _answer(each), by=HOST) for each in said.sites)
     if doubted := [each.name for each in said.sites if each.untrusted]:
         note = f"Give its server a certificate it trusts for {get_text_list(doubted, 'and')}"
-        return _done(said, note, parts=parts, word=NEEDS_YOU)
+        return _done(said, note, parts=parts, word=ACTION_NEEDED)
     return _done(said, counted(len(parts), "site"), parts=parts)
-
-
-def _asked(publishing: Publishing) -> ApprovalRequest | None:
-    runs = publishing.filed.runs
-    return runs[-1].approval if runs else publishing.filed.held
-
-
-def _approval(publishing: Publishing) -> Read | None:
-    held = _asked(publishing)
-    return Read.asked_of(held) if held is not None else None
 
 
 def _caddyfile(publishing: Publishing) -> Read | None:
@@ -244,10 +250,11 @@ def _name(publishing: Publishing) -> Read | None:
     needs = _unwritten(publishing)
     parts = tuple(Step(each.title, standing(each), by="adguard") for each in reversed(works))
     at, work = next((part.standing.state for part in parts if not part.done), DONE), publishing.work
-    if left := ((work.result or {}).get(THEN) or {}).get("left") if work is not None else "":
-        return Read(Standing(at, f"Moved to {left} since, and left there", own=True), parts)
+    then = ((work.result or {}).get(THEN) or {}) if work is not None else {}
+    if left := then.get("left"):
+        return Read(Standing(at, f"Since moved to {left}", own=True), parts)
     if works and needs and at == DONE:
-        return Read(Standing(DONE, needs, word=NEEDS_YOU, own=True), parts)
+        return Read(Standing(DONE, needs, word=ACTION_NEEDED, own=True), parts)
     if len(works) == 1:
         return Read(standing(works[0]))
     if works:
@@ -255,11 +262,12 @@ def _name(publishing: Publishing) -> Read | None:
     if publishing.status.applied and (refused := refusal(work)) is not None:
         return Read(refused)
     names = publishing.names
-    if publishing.loads or publishing.stopped_at:
+    if publishing.loads or publishing.stopped_at or publishing.undo is not None:
         return None
-    if names.get("name") or names.get("answer"):
-        return Read(Standing(IDLE))
-    return Read(Standing(DONE, needs, word=NEEDS_YOU, own=True)) if needs else None
+    if (names.get("name") or names.get("answer")) and "names" not in then:
+        # What its publish started, which that says as it ends.
+        return Read(Standing(IDLE, since=work.completed_at if work is not None else None))
+    return Read(Standing(DONE, needs, word=ACTION_NEEDED, own=True)) if needs else None
 
 
 def _unwritten(publishing: Publishing) -> str:
@@ -273,6 +281,10 @@ def _unwritten(publishing: Publishing) -> str:
 
 
 def _undone(publishing: Publishing) -> Read | None:
+    """The save that took it back, or the one that put it back once its server refused it."""
+
+    if publishing.undo is not None:
+        return undone(publishing)
     said = publishing.status.put_back
     return _timed(_pull_request(said), _began(publishing, "put_back")) if said else None
 
@@ -289,15 +301,15 @@ def _press(publishing: Publishing) -> Press | None:
 
 def _once_ended(row: WorkflowInstance) -> Press | None:
     """What is pressed once it is over: Undo while the site stands as this
-    left it; for one put back, the form holding what was asked, or a removal
+    left it, which is pressed before anything applies it too; for one put back, the form holding what was asked, or a removal
     again; and for one that failed with nothing to put back, the same again."""
 
-    publishing = Publishing(Filed(row.key, row))
+    publishing = Publishing.of(row)
     names, work = publishing.names, publishing.work
     server = site_servers().get(names.get("server", ""))
-    if work is None or server is None:
+    if work is None or server is None or publishing.undo is not None:
         return None
-    done = work.state == OperationRequest.State.SUCCEEDED
+    done = work.state == OperationRequest.State.SUCCEEDED or publishing.held_back is not None
     if publishing.loads:
         # HQ has it load again by itself, or its finding says what settles it.
         return None
@@ -337,26 +349,31 @@ def site_presses(name: str) -> tuple[Press, ...]:
     return (putting(name, server.name, None),) if server is not None and unserved else ()
 
 
-APPROVAL = StepSpec("Approval", _approval, PERSON)
+APPROVAL: StepSpec[Publishing] = StepSpec(
+    "Change approval",
+    # Its server's Caddyfile is approved on a later one of its runs.
+    lambda publishing: approval(next(reversed(publishing.filed.runs), None), publishing.filed.held),
+    PERSON,
+)
 SAVED = StepSpec(
-    "Saved to git",
+    "Commit",
     _reads(_MERGED, lambda _publishing, said: _pull_request(said)),
     GITHUB,
     applies=lambda publishing: not publishing.loads,
     asked=PERSON,
     then=Then(OperationRequest.Action.PUBLISH, site_answers),
 )
-CADDYFILE = StepSpec("Caddyfile", _caddyfile, PERSON, takes=APPROVE)
+CADDYFILE = StepSpec("Apply approval", _caddyfile, PERSON, takes=APPROVE)
 SERVED = StepSpec(
-    "Running",
+    "Apply",
     _reads(_APPLIED, lambda _publishing, said: _done(said)),
     HOST,
     asked=SAVED,
     on=lambda publishing: publishing.names["server"],
 )
-ANSWERS = StepSpec("Sites answering", _reads(_ANSWERED, lambda _publishing, said: _sites(said)), HOST, asked=SERVED)
-UNDONE = StepSpec("Undone in git", _undone, GITHUB, asked=ANSWERS)
-NAMED = StepSpec("DNS name", _name, "adguard", asked=ANSWERS)
+ANSWERS = StepSpec("Health check", _reads(_ANSWERED, lambda _publishing, said: _sites(said)), HOST, asked=SERVED)
+UNDONE = StepSpec("Undone", _undone, GITHUB, asked=ANSWERS)
+NAMED = StepSpec("DNS name", _name, "adguard", asked=ANSWERS, stalls_after=timedelta(hours=1))
 
 # The example estate's site and its server (``example_estate.site_steps``).
 _MONITOR, _EDGE = "monitor.example.com", "edge-01"
@@ -370,9 +387,11 @@ SITE = SequenceSpec(
     press=_press,
     follows="run",
     once_ended=_once_ended,
+    takes_back=lambda row: Publishing.of(row).held_back,
     examples={
         "going": Example("site-going", _MONITOR, SERVED, RUNNING, row="waiting"),
         "waits": Example("site-waits", _MONITOR, CADDYFILE, IDLE, CADDYFILE, row="approve"),
+        "taken-back": Example("site-taken-back", _MONITOR, row="yours", says="Never applied"),
         "put-back": Example("site-put-back", _MONITOR, ANSWERS, FAILED, row="yours"),
         "done": Example("site-done", _MONITOR, row="yours"),
         "moves": Example("site-moves", _MONITOR, row="yours"),
@@ -409,7 +428,8 @@ def _behind(_estate: FindingEstate) -> tuple[Finding, ...]:
                 primary=SITE.opens(key) if key else settles if isinstance(settles, ActionLink) else None,
                 steps=(settles,) if isinstance(settles, Press | ByHand) else (),
                 since=behind.since,
-                until=behind.again if behind.reason is Reason.FAILED else None,
+                # One whose Caddyfile waits for approval settles by that, whatever HQ tries meanwhile.
+                until=behind.again if behind.reason is Reason.FAILED and not key else None,
                 decided=behind.reason is Reason.WAITS,
                 instance=f"{WORKFLOW}:{key}" if key else last.name if last is not None else "",
             )
@@ -424,10 +444,10 @@ BEHIND = "server-behind-git"
 RULES: tuple[FindingRule, ...] = (
     FindingRule(
         BEHIND,
-        "Servers behind git",
-        (Level(Tone.ATTENTION, "a server does not serve the sites its folder in git holds"),),
+        "Server out of date with git",
+        (Level(Tone.ATTENTION, "a server's sites differ from its folder in git"),),
         _behind,
-        remedy=Yours(Do("Settle what stops it. HQ has the server load its folder again by itself.", label="Read why")),
+        remedy=Yours(Do("Fix what blocks it. HQ retries automatically.", label="View error")),
         clears="the server serves what its folder in git holds",
     ),
 )

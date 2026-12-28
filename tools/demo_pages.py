@@ -1,4 +1,4 @@
-"""What a reader sees on a drawn page: its open queue items and the way each
+"""What a reader sees on a drawn page: its open notifications and the way each
 offers on, its links, and its text line by line; and a visit to one of the
 built demo's."""
 
@@ -25,7 +25,7 @@ class Visit(InFlight):
 
 
 class _OpenItems(HTMLParser):
-    """Each queue item on a page outside the part that holds what was
+    """Each notification on a page outside the part that holds what was
     dismissed, by its id, and whether its row offers a way on: a control
     that ends its line, or else a title that opens the work it waits on."""
 
@@ -41,9 +41,9 @@ class _OpenItems(HTMLParser):
         found = {name: value or "" for name, value in attrs}
         if self._aside:
             self._depth += tag == self._aside[0]
-        elif "data-set-aside" in found:
+        elif "data-dismissed" in found:
             self._aside, self._depth = [tag], 1
-        elif "data-attention-item" in found:
+        elif "data-notification-row" in found:
             self._row, self._controls = found.get("id", ""), False
             self.offers[self._row] = False
         elif tag == "tr":
@@ -52,7 +52,7 @@ class _OpenItems(HTMLParser):
             self._controls = True
         elif self._row and (
             (self._controls and tag in ("a", "button"))
-            or (tag == "a" and "data-attention-title" in found and found.get("href"))
+            or (tag == "a" and "data-notification-title" in found and found.get("href"))
         ):
             self.offers[self._row] = True
 
@@ -74,7 +74,7 @@ def open_items(page: str) -> list[str]:
 
 
 def dead_ends(page: str) -> list[str]:
-    """The open queue items whose row offers no way on, by id."""
+    """The open notifications whose row offers no way on, by id."""
 
     return [item for item, offered in _offers(page).items() if not offered]
 

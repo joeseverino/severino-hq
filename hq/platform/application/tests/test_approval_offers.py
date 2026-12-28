@@ -13,7 +13,7 @@ from django.urls import reverse
 from hq.domains.control_plane.models import ApprovalRequest, OperationRequest
 from hq.platform.application.agent_access import AgentAccessCommand, set_agents_paused
 from hq.platform.application.capabilities import execute_capability
-from hq.platform.application.derived_reads import list_action_items
+from hq.platform.application.derived_reads import list_notifications
 from hq.platform.application.instances import workflow_of
 from hq.platform.application.inventory_testing import store
 from hq.platform.application.plugin_testing import form_keyed
@@ -61,16 +61,16 @@ class DecisionOfferTests(TestCase):
 
         self.client.force_login(user)
         drawn = {
-            "Needs you": self.client.get(reverse("action_items")).content.decode(),
+            "Notifications": self.client.get(reverse("notifications")).content.decode(),
             "Dashboard": self.client.get(reverse("dashboard")).content.decode(),
             "Approval card": self.client.get(
                 reverse("approvals:request", kwargs={"approval_id": self.held.pk}), follow=True
             ).content.decode(),
             # A press drawn refused (its ``refusal``) is offered to nobody.
-            "Action items, as a machine reads them": repr(
+            "Notifications, as a machine reads them": repr(
                 [
                     action
-                    for item in list_action_items(principal=web_principal(user))["items"]
+                    for item in list_notifications(principal=web_principal(user))["items"]
                     for action in item["presses"]
                     if not action["refusal"]
                 ]
@@ -115,7 +115,7 @@ class DecisionOfferTests(TestCase):
 
     def test_a_request_decided_on_its_page_leads_to_its_workflow_and_a_list_s_press_stays_there(self):
         self.client.force_login(self.operator)
-        for pressed_on in ("{page}", "/action-items/?severity=serious"):
+        for pressed_on in ("{page}", "/notifications/?severity=serious"):
             with self.subTest(pressed_on):
                 answer = execute_capability(
                     "infrastructure.resource.update",

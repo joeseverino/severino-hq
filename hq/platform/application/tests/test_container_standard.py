@@ -51,8 +51,8 @@ def on_the_host_network(*, nameservers=(), **fields):
 
 class StandardTests(TestCase):
     def test_root_with_only_the_capability_its_low_port_takes_is_root_by_necessity(self):
-        held = on_the_host_network(cap_drop=["ALL"], cap_add=["NET_BIND_SERVICE"], user="").posture
-        wider = on_the_host_network(cap_drop=["ALL"], cap_add=["CHOWN"], user="").posture
+        held = on_the_host_network(cap_drop=["ALL"], cap_add=["NET_BIND_SERVICE"], user="").hardening
+        wider = on_the_host_network(cap_drop=["ALL"], cap_add=["CHOWN"], user="").hardening
 
         self.assertEqual(held.state_of("not-root"), INTENDED)
         self.assertEqual(wider.state_of("not-root"), Standing.UNMET)
@@ -60,10 +60,10 @@ class StandardTests(TestCase):
     def test_hqs_own_container_is_on_the_host_network_by_design_and_another_is_not(self):
         web = on_the_host_network()
         with mock.patch("hq.platform.application.containers.standard.own_container", return_value=web):
-            own = web.posture
+            own = web.hardening
 
         self.assertEqual(own.state_of("own-network"), INTENDED)
-        self.assertEqual(on_the_host_network().posture.state_of("own-network"), Standing.UNMET)
+        self.assertEqual(on_the_host_network().hardening.state_of("own-network"), Standing.UNMET)
 
     def test_a_note_that_docker_is_its_job_excuses_nothing_of_one_that_mounts_no_socket(self):
         container("web", by_design={"no-docker-socket": "Its job is Docker."})
@@ -77,7 +77,7 @@ class StandardTests(TestCase):
         )
         for mounts, unmet in (([data, socket], False), ([data, its_directory], False), ([data], True)):
             with self.subTest(mounts=mounts), projection_scope():
-                found = on_the_host_network(mounts=mounts).posture
+                found = on_the_host_network(mounts=mounts).hardening
                 self.assertEqual("no-system-path-writable" in {result.check.id for result in found.unmet}, unmet)
 
 
@@ -95,8 +95,8 @@ UNLISTED = DigestRecord(digest="sha256:ccc")
 class HardeningTests(TestCase):
     def test_a_non_root_user_is_offered_where_no_new_privileges_is_waived_or_the_port_is_its_own(self):
         container("web", by_design={"no-new-privileges": "Its program binds port 53 through a file capability."})
-        waived = on_the_host_network(user="", cap_drop=["ALL"], security_opt=[]).hardening
-        bridged = example({**KEPT, "user": "", "exposed_ports": [53]}).hardening
+        waived = on_the_host_network(user="", cap_drop=["ALL"], security_opt=[]).compose_fix
+        bridged = example({**KEPT, "user": "", "exposed_ports": [53]}).compose_fix
 
         self.assertIn(
             'user: "1000:1000"\n    cap_add:\n      - "NET_BIND_SERVICE"', waived.step(CHECKS["not-root"]).value
@@ -105,7 +105,7 @@ class HardeningTests(TestCase):
         self.assertNotIn("cap_add", bridged.step(CHECKS["not-root"]).value)
 
     def test_a_limit_is_derived_from_what_it_uses_when_that_was_read(self):
-        (change,) = example({**KEPT, "memory_limit": 0, "memory_usage": 100 * 1024 * 1024}).hardening.changes
+        (change,) = example({**KEPT, "memory_limit": 0, "memory_usage": 100 * 1024 * 1024}).compose_fix.changes
         self.assertEqual(change.yaml, "mem_limit: 256m")
 
 
@@ -115,7 +115,7 @@ class EditTests(TestCase):
     its own."""
 
     def test_off_the_host_network_each_port_it_served_is_published_on_the_machine(self):
-        edit = on_the_host_network().hardening.edit("own-network")
+        edit = on_the_host_network().compose_fix.edit("own-network")
 
         self.assertEqual(edit.remove, ("network_mode",))
         self.assertIn('"127.0.0.1:53:53"', edit.set)
@@ -125,7 +125,7 @@ class EditTests(TestCase):
         volume = {"type": "volume", "source": "web_data", "destination": "/data", "read_only": False}
         rooted = example({**EXAMPLES.kept, "user": "", "mounts": [volume]})
 
-        (caution,) = rooted.hardening.edit("not-root").cautions
+        (caution,) = rooted.compose_fix.edit("not-root").cautions
         self.assertIn("web_data", caution)
 
     def test_a_volume_nobody_named_is_called_so(self):
@@ -147,21 +147,21 @@ class EditTests(TestCase):
         )
         agent = example(unchecked, image=ImageRef("docker.io", "portainer/agent", "2.20.0"), attested=DISTROLESS)
 
-        edit = proxy.hardening.edit("health-checked")
+        edit = proxy.compose_fix.edit("health-checked")
         self.assertIn('image: "quay.io/oauth2-proxy/oauth2-proxy:v7.6.0-alpine"', edit.set)
         self.assertIn("http://127.0.0.1:4180/ping", edit.set)
         # A probe the image ships that checks something else is no check.
-        self.assertIsNone(agent.hardening.edit("health-checked"))
+        self.assertIsNone(agent.compose_fix.edit("health-checked"))
 
     def test_no_command_is_offered_and_a_connection_into_its_project_checks_it(self):
         served = {"port_bindings": [{"container_port": "8080/tcp", "host_ip": "127.0.0.1", "host_port": "8080"}]}
         unchecked = {**EXAMPLES.kept, **served, "healthcheck": False}
         shelled, bare = example(unchecked, attested=SHELLED), example(unchecked, attested=DISTROLESS)
 
-        self.assertTrue(shelled.hardening.covers("health-checked"))
+        self.assertTrue(shelled.compose_fix.covers("health-checked"))
         for untold in (bare, example(unchecked, attested=UNLISTED), example(unchecked)):
-            self.assertFalse(untold.hardening.covers("health-checked"))
-            self.assertTrue(untold.hardening.step(CHECKS["health-checked"]).notes)
+            self.assertFalse(untold.compose_fix.covers("health-checked"))
+            self.assertTrue(untold.compose_fix.step(CHECKS["health-checked"]).notes)
 
         sync = replace(bare, called=None, running=bare.running.model_copy(update={"stack": "example"}))
         with (
@@ -177,7 +177,7 @@ class EditTests(TestCase):
                 return_value={("example-box", "api"): (SimpleNamespace(connection_ref="example-api"),)},
             ),
         ):
-            self.assertEqual(sync.posture.state_of("health-checked"), "met")
+            self.assertEqual(sync.hardening.state_of("health-checked"), "met")
 
 
 @tag("walk")

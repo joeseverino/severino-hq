@@ -212,7 +212,7 @@ def ask_scan(revision: str) -> None:
     newest = scan_result()
     if newest is not None and newest.revision == revision:
         return
-    # HQ's own act, as the sweep's scan is, so it is no row on anyone's Needs you.
+    # HQ's own act, as the sweep's scan is, so it is no row on anyone's Notifications.
     principal = internal_principal("automation-watcher")
     with as_hq(SCAN, principal):
         asked = queue_scan(principal=principal, once=f"scan:{revision}:{timezone.now().date().isoformat()}")

@@ -40,9 +40,9 @@ conclusion="$(gh api "repos/$repo/actions/workflows/ci.yml/runs?event=pull_reque
 [ "$conclusion" = success ] || not_proven "#$pr's CI did not pass on its last commit"
 
 # Sets pinned to the image TAG holds, by digest, once it is proven built from
-# this tree and signed by WORKFLOW for this pull request.
+# this tree and signed by Compose for this pull request.
 prove() {
-  local tag=$1 workflow=$2 what=$3 digest built
+  local tag=$1 what=$2 digest built
   digest="$(docker buildx imagetools inspect "$tag" --format '{{.Manifest.Digest}}' 2>/dev/null || true)"
   [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || not_proven "#$pr's $what is not in the registry"
   pinned="${tag%:*}@$digest"
@@ -53,16 +53,16 @@ prove() {
   # certificate names the ref it was called at, whoever called it.
   cosign verify \
     --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-    --certificate-identity "https://github.com/$repo/.github/workflows/$workflow@refs/pull/$pr/merge" \
+    --certificate-identity "https://github.com/$repo/.github/workflows/compose.yml@refs/pull/$pr/merge" \
     --certificate-github-workflow-repository "$repo" \
     --certificate-github-workflow-ref "refs/pull/$pr/merge" \
     "$pinned" >/dev/null 2>&1 || not_proven "#$pr's $what was not signed by its own CI run"
 }
-prove "ghcr.io/$repo:sha-${head::12}" ci.yml image
+prove "ghcr.io/$repo:sha-${head::12}" image
 image=$pinned
-prove "ghcr.io/$repo/runner:sha-${head::12}" ci.yml "worker image"
+prove "ghcr.io/$repo/runner:sha-${head::12}" "worker image"
 runner=$pinned
-prove "ghcr.io/$repo/composition:pr-$head" compose.yml composition
+prove "ghcr.io/$repo/composition:pr-$head" composition
 
 echo "pr=$pr"
 echo "digest=$image"

@@ -466,7 +466,7 @@ func (r *Registry) pocketIDReconcile(ctx context.Context, spec runtime.PocketIDA
 		changes = append(changes, "took HQ's key")
 	}
 	if len(changes) == 0 {
-		return result(false, status, "Reconciled", "HQ's API in Pocket ID is as HQ declares it.", "Pocket ID unchanged."), nil
+		return result(false, status, "Reconciled", "Up to date.", "Up to date."), nil
 	}
 	return result(true, status, "Reconciled", "Pocket ID "+strings.Join(changes, "; ")+".", "Pocket ID updated."), nil
 }

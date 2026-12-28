@@ -159,6 +159,9 @@ func (c container) arguments() []string {
 		add(true, "--cap-add", capability)
 	}
 	add(true, "--read-only", "--memory", c.limits.memory, "--pids-limit", strconv.Itoa(c.limits.processes))
+	// Its unit writes what it says to the journal, so Docker keeps the short,
+	// rotated copy "docker logs" reads, whatever the host's own default is.
+	add(true, "--log-driver", "local")
 
 	switch {
 	case c.hostNetwork:

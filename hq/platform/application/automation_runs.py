@@ -74,7 +74,7 @@ lazy from .capabilities import Consented, command_spec, consent
 lazy from .capability_policy import permit
 lazy from .command_routes import command_url
 lazy from .connections.reach import read_through
-lazy from .host_recap import InSync
+lazy from .host_recap import InSync, parts
 lazy from .instances import flow_of, one_flow
 lazy from .json_schemas import json_schema
 lazy from .labels import say
@@ -88,6 +88,7 @@ lazy from .resource_operations import (
     enqueue,
     operation_asked,
 )
+lazy from .run_evidence import CHECK
 lazy from .run_reads import RUNS
 lazy from .security import consenter, held_now
 lazy from .sequence_steps import Flow
@@ -100,9 +101,6 @@ if TYPE_CHECKING:
 
 # The variant of a playbook's run command that runs it again as it ran.
 AGAIN = "again"
-# The word of a run's input that makes it a preview, run in Ansible's check
-# mode (the bridge's ``RunInput.check``), written by ``queue_run`` alone.
-CHECK = "check"
 # The preview an apply was asked from, by its run's id, in what the apply is measured against.
 PREVIEWED = "preview"
 HERE = "here"
@@ -135,6 +133,21 @@ def runs_procedure(name: str) -> bool:
     return name.startswith(RUN_START) and name.endswith(RUN_END)
 
 
+# What the title of a preview ends with, so a list of runs tells it from a run.
+PREVIEWED_MARK = " (preview)"
+
+
+def playing(title: str, run: OperationRequest) -> str:
+    """``title``, ``run``'s, with what alone it played, once it says that
+    (``host_recap.parts``), so a run of one part never reads as one of the whole setup."""
+
+    found = parts(run)
+    said = title.removesuffix(PREVIEWED_MARK)
+    if not found or said.endswith(f": {found}"):
+        return title
+    return f"{said}: {found}{title.removeprefix(said)}"
+
+
 def run_title(operation_id: str, titles: Mapping[str, str], *, check: bool = False) -> str:
     """A procedure's run in words, as its command's heading and button and a
     list of work say it: its playbook's title among ``titles``
@@ -142,7 +155,7 @@ def run_title(operation_id: str, titles: Mapping[str, str], *, check: bool = Fal
     check mode as a preview of it."""
 
     title = titles.get(operation_id) or f"{OperationRequest.Action.RUN.label} {operation_id}"
-    return f"{PREVIEW.title}: {title}" if check else title
+    return f"{title}{PREVIEWED_MARK}" if check else title
 
 
 def resource_key(operation_id: str) -> str:
@@ -459,7 +472,7 @@ def queue_read(
     hosts = hosts or reachable(manifest)
     if not hosts:
         title = Phrase(run_title(manifest.id, automation_adoption.playbook_titles()))
-        return say(t"“{title}” reaches no machine now.")
+        return say(t"No machine available for “{title}”.")
     bound = _bound(manifest, command_type(manifest)(hosts=hosts, parameters=manifest.input_type()), hosts)
     return queue_own(manifest, bound, principal=principal, once=once, flow=flow)
 
@@ -584,16 +597,18 @@ class ApplyPreviewCommand:
 def apply_preview(_command: ApplyPreviewCommand, *, consented: Consented, change: Change) -> RunAsked:
     """Queue the run a passed preview showed: its playbook as adopted then,
     on the same machines with the same inputs, acting, filed where the
-    preview was, once for the preview, as AWX runs a check job's template."""
+    preview was, once for the preview, as AWX runs a check job's template,
+    and once more each time that ended without applying it (``spent``)."""
 
     preview = OperationRequest.objects.get(pk=change.read[PREVIEWED])
     manifest = operation_registry()[str(change.read["operation"])]
     may_run(manifest, consent(consented).principal)
     bound, once = {name: change.read[name] for name in _BOUND}, applying(preview)
-    # An apply that ended before a worker took it changed nothing, so it no longer stands for the preview.
-    for spent in OperationRequest.objects.select_for_update().filter(NEVER_STARTED, idempotency_key=once):
-        spent.idempotency_key = f"{once}:{spent.pk}"
-        spent.save(update_fields=("idempotency_key",))
+    # A repeat of a press is answered with its run; one made after that run was spent queues another.
+    for run in OperationRequest.objects.select_for_update().filter(idempotency_key=once):
+        if spent(run):
+            run.idempotency_key = f"{once}:{run.pk}"
+            run.save(update_fields=("idempotency_key",))
     return queue_run(manifest, bound, reason=preview.reason, consented=consented, flow=change.flow, once=once)
 
 
@@ -618,6 +633,12 @@ def apply_for(preview: OperationRequest, asked: OperationRequest) -> OperationRe
 NEVER_STARTED = Q(completed_at__isnull=False, claimed_at=None)
 
 
+def spent(run: OperationRequest) -> bool:
+    """Whether ``run`` ended without doing what it was asked, so what it was to apply waits to be applied again."""
+
+    return run.completed_at is not None and run.state != OperationRequest.State.SUCCEEDED
+
+
 def applying(preview: OperationRequest) -> str:
     """What the apply of ``preview`` is queued once for, which ties it to that preview."""
 
@@ -629,7 +650,7 @@ REJECT = "automation.run.reject"
 
 @dataclass(frozen=True, slots=True)
 class RejectPreviewCommand:
-    """The preview to turn down, by its run's id, and why."""
+    """The preview to reject, by its run's id, and why."""
 
     operation_id: Annotated[
         str, Describe(api="The preview to reject. Its `operation.id`; only one that waits to be applied is rejected.")
@@ -638,7 +659,7 @@ class RejectPreviewCommand:
 
 
 def reject_preview(command: RejectPreviewCommand, *, principal: Principal, current: OperationRequest) -> RunAsked:
-    """Turn a waiting preview down, as the request to apply it
+    """Reject a waiting preview, as the request to apply it
     (``approvals.turn_down``), so nothing applies what it showed."""
 
     asked = {name: (current.input or {}).get(name, "") for name in _BOUND}
@@ -650,14 +671,14 @@ def reject_preview(command: RejectPreviewCommand, *, principal: Principal, curre
 
 
 def rejecting(preview: str) -> Press:
-    """The press that turns the preview ``preview`` down, which asks why."""
+    """The press that rejects the preview ``preview``, which asks why."""
 
     return Press(REJECT, given={"operation_id": preview}, form=True)
 
 
 def preview_actions(run: Mapping[str, Any], work: OperationRequest) -> tuple[PageAction | None, ...]:
     """The presses on the page of the run ``work``, read as ``run``, that
-    apply it and turn it down: a passed preview of a playbook that changes,
+    apply it and reject it: a passed preview of a playbook that changes,
     unless it found nothing to change or was rejected; none for any other run."""
 
     if not (run["check"] and run["state"] == JobState.SUCCEEDED and Effect(run["effect"]).changes):
@@ -686,7 +707,7 @@ def _apply_spec() -> CapabilitySpec:
         ends=run_ends,
         execution_notes=(
             "Refuse one whose playbook you may not run.",
-            "Queue one run of it as you, once for the preview, a step of whatever the preview was a step of.",
+            "Queue one run of it as you, once for the preview unless that failed, a step of whatever the preview was a step of.",
             "Refuse one that changes HQ's own playbooks where you may not adopt them.",
             "Once it succeeds, adopt what its commit changes of HQ's own playbooks, as you.",
             "Then queue the release of the apps its commit changes, as you.",
@@ -702,7 +723,7 @@ def _apply_spec() -> CapabilitySpec:
 def _reject_spec() -> CapabilitySpec:
     return CapabilitySpec(
         REJECT,
-        "Turn down a preview that waits to be applied, so nothing applies it. Any one that waits, whoever asked for it.",
+        "Reject a preview that waits to be applied, so nothing applies it. Any one that waits, whoever asked for it.",
         Effect.REMOTE_WRITE,
         Capability.MANAGE_INFRASTRUCTURE,
         RejectPreviewCommand,
@@ -716,7 +737,7 @@ def _reject_spec() -> CapabilitySpec:
         ),
         label="Reject preview",
         verb="Reject",
-        wants="turn down a playbook's preview",
+        wants="reject a playbook preview",
         reached_from="jobs:list",
         home=PLAYBOOKS,
     )

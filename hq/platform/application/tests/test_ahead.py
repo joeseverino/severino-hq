@@ -848,7 +848,7 @@ class ServedWhileRefreshedTests(Remembering, TransactionTestCase):
 
     def test_an_answer_built_from_one_served_while_refreshed_is_never_kept_as_current(self):
         # The shape of a page that asks a question and then one built on it:
-        # the findings and the queue built on them, the readable queue and
+        # the findings and Notifications built on them, the readable notifications and
         # its count.
         started, release = threading.Event(), threading.Event()
         reader = ("web", "reader")

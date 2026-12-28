@@ -14,7 +14,7 @@ from hq.domains.control_plane.observations.contract import ReadingPart
 from hq.domains.control_plane.observations.github import CODE_SCANNING, DEPENDABOT, LEAKED_CREDENTIALS
 from hq.domains.control_plane.observations.github_pulls import JobFailure
 from hq.domains.projects.models import Project
-from hq.platform.application.routes import reverse
+from hq.platform.application.routes import reverse, reverse_if_there
 
 from ..action_links import Press, read_link
 from ..checks import Check
@@ -33,10 +33,10 @@ from ..github_estate import (
     repositories,
     repository_for,
 )
-from ..github_posture import COMMANDS, STANDARD, calls_workflows, left_out, postures
 from ..github_public import repository_key
 from ..labels import prose, short_commit
 from ..moments import Span, length, moment
+from ..repo_rules import COMMANDS, STANDARD, calls_workflows, left_out, measurements
 from ..tone import Tone
 from ..ui import counted, ended
 from ..web_addresses import web_url
@@ -46,11 +46,10 @@ from .steps import Advice, ByHand, Do, Why, Yours
 lazy from .. import domains
 lazy from ..deploy_flow import failed_on, refusal_expected
 
-PROJECTS = "hq.projects"
 FAILING = "github-failing"
 UNVERIFIED = "github-unverified"
 ALERTS = "github-alerts"
-POSTURE = "github-posture"
+REPO_RULES = "repo-rules"
 
 # Each finding about one repository, with what it says once its reading is out of date.
 Said = tuple[Finding, str]
@@ -270,7 +269,7 @@ def _alerts(repo: Repository, _estate: FindingEstate) -> Iterator[Said]:
     yield finding, f"{counted(repo.serious_alerts, f'{one} was', f'{many} were')} open"
 
 
-def _posture_help(check: Check, subjects: tuple[Measured, ...]) -> Help:
+def _rule_help(check: Check, subjects: tuple[Measured, ...]) -> Help:
     """Each repository's exact commands, and what they leave out as a note on the last step."""
 
     missing = [item.measurement.subject for item in subjects]
@@ -303,37 +302,41 @@ def repositories_measured(_estate: FindingEstate | None = None) -> tuple[Measure
         Measured(
             measurement=found, name=found.subject.short, observed_at=found.subject.observed_at, reads=REPOSITORY_KIND
         )
-        for found in postures()
+        for found in measurements()
     )
 
 
 REPOSITORY_STANDARD = Standard(
-    name=POSTURE,
-    title="Repository checks",
+    name=REPO_RULES,
+    title="Repo rules not met",
     levels=(
-        Level(Tone.ATTENTION, "a repository misses a check of HQ's standard"),
-        Level(Tone.SERIOUS, "a repository misses a check HQ's standard holds serious"),
+        Level(Tone.ATTENTION, "a repository does not meet a rule"),
+        Level(Tone.SERIOUS, "a repository does not meet a serious rule"),
     ),
     checks=STANDARD,
     subjects=repositories_measured,
     raises=Per.CHECK,
     remedy=Yours(Do("In each repository that fails the check, change the setting it names.", label="Edit setting")),
-    primary=lambda: opens("Open repo checks", reverse("posture")),
-    helps=_posture_help,
+    # The page of the checks leaves with its section; the findings stay, since HQ reads a repository for more than it.
+    primary=lambda: (
+        opens("Open repo rules", page)
+        if (page := reverse_if_there("repo-rules"))
+        else opens("Open findings", reverse("control_plane:findings"))
+    ),
+    helps=_rule_help,
 )
 
 # The rules this module raises, beside the detectors that decide them.
 RULES: tuple[FindingRule, ...] = (
     FindingRule(
         WAITING_RULE,
-        "Deployments awaiting approval",
+        "Deployments that need approval",
         (WAITS, WAITED_LONG, LAST_KNOWN),
         _each(_waiting),
         remedy=Yours(Do("Approve or reject the run on GitHub.", label="Review run")),
         clears="a reviewer approves or rejects the run",
         tools=("github_app",),
         reads=REPOSITORY_KIND,
-        domain=PROJECTS,
         gathered=True,
     ),
     FindingRule(
@@ -344,7 +347,6 @@ RULES: tuple[FindingRule, ...] = (
         remedy=Yours(Do("Read the failing run's log on GitHub, then fix the error it reports.", label="Read run log")),
         follows=(Follows("deploy-running", _failed_deploy),),
         reads=REPOSITORY_KIND,
-        domain=PROJECTS,
         gathered=True,
         tools=("github_app",),
     ),
@@ -360,7 +362,6 @@ RULES: tuple[FindingRule, ...] = (
             )
         ),
         reads=REPOSITORY_KIND,
-        domain=PROJECTS,
         gathered=True,
         tools=("github_app",),
     ),
@@ -371,9 +372,8 @@ RULES: tuple[FindingRule, ...] = (
         _each(_alerts),
         remedy=Yours(Do("Upgrade, fix or revoke what each alert names.", label="Fix alerts")),
         reads=REPOSITORY_KIND,
-        domain=PROJECTS,
         gathered=True,
         tools=("github_app",),
     ),
-    REPOSITORY_STANDARD.rule(domain=PROJECTS, tools=("github_app",)),
+    REPOSITORY_STANDARD.rule(tools=("github_app",)),
 )

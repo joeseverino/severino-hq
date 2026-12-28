@@ -36,6 +36,7 @@ lazy from hq.platform.application.routes import reverse
 from ..inbound_spec import InboundSpec, Sender, SignatureScheme
 from ..permissions import PocketID
 from ..provider_spec import ProviderModel, ProviderSpec, ReadoutRow, SharedValue, applies
+from ..works_with import WorksWith
 
 API_KIND = "pocket_id.api"
 API_RECORD = "pocket-id-api"
@@ -534,5 +535,18 @@ INBOUND = {
         # A batch is at most a thousand events, a hundred by default, each
         # under a kilobyte; a larger one refused, it halves its batch.
         max_body_bytes=1024 * 1024,
+    ),
+}
+
+WORKS_WITH = {
+    "pocket_id": WorksWith(
+        name="Pocket ID",
+        reads={
+            "clients": ("pocket_id.api",),
+            "settings": ("pocket_id.api",),
+        },
+        changes={
+            "HQ's own API": ("pocket_id.api",),
+        },
     ),
 }

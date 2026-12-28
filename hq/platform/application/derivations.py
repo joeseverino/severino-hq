@@ -19,6 +19,7 @@ from contextvars import Context, ContextVar, copy_context
 from dataclasses import dataclass, field
 from datetime import datetime
 from functools import cache, partial, wraps
+from inspect import unwrap
 from operator import attrgetter
 from typing import Any
 
@@ -43,6 +44,7 @@ from .projection import answering, projection_scope, read_once, seeded, shared_r
 from .request import context as request_context
 lazy from .request.identity import signed_in
 lazy from .security import WEB_INTERFACE
+lazy from .switched_on import held as switched_on
 lazy from .visit_refresh import VISIT_REFRESH
 
 logger = logging.getLogger("severino.derivations")
@@ -299,6 +301,13 @@ def _compared(declared: Derivation) -> str:
     """The answer of ``declared`` as it keys a reader."""
 
     return repr(declared._answer[0]())
+
+
+def stored_for_a_page[**P, T](answer: Callable[P, T], *args: P.args, **kwargs: P.kwargs) -> T:
+    """The derivation ``answer`` read with a page's other stored answers, or
+    worked out afresh inside another derivation, which reads less than it declares."""
+
+    return (answer if FRAME.get() is None else unwrap(answer))(*args, **kwargs)
 
 
 def every_revision() -> str | None:
@@ -585,7 +594,9 @@ def _key(declared: Derivation, variant: str) -> derived_store.Key | None:
     counts = None if found is None else found.of(sorted(declared.tables))
     if found is None or counts is None:
         return None
-    stamp = hashlib.sha256(f"{counts}|{_keyed_on(declared)}".encode()).hexdigest()
+    # An answer composed with a section is another one without it.
+    on = None if (groups := switched_on()) is None else sorted(groups)
+    stamp = hashlib.sha256(f"{counts}|{on}|{_keyed_on(declared)}".encode()).hexdigest()
     access = read_once("derivation.access", partial(_access, found))
     return derived_store.Key(_slot(declared, variant), stamp, found.total, access)
 

@@ -28,17 +28,21 @@ from .non_empty import RequiredText, holds_something
 from .quoted import Quoted
 from .tone import Phrase, Tone, words_and_tone
 from .ui import DomainOverview, ended
-lazy from .action_items import item_key
+lazy from . import switched_on
 lazy from .action_links import open_link, read_link
-lazy from .dashboard import readable_queue
+lazy from .dashboard import readable_notifications
 lazy from .findings import model as finding_model, steps as finding_steps
 lazy from .findings.derived import finding_key
 lazy from .findings.fold import one_per_cause
 lazy from .findings.told import Told
-lazy from .host_sections import NAVIGATION_GROUPS
+lazy from .host_sections import HOST_DOMAINS
+lazy from .notifications import item_key
 lazy from .plugin_admission import enforce_plugin_admission
+lazy from .records.declaration import Records
 lazy from .references import Kind
-lazy from .security import Capability, Principal, host_capabilities, web_principal
+lazy from .section_declarations import NAVIGATION_GROUPS, DomainDescriptor
+lazy from .security import Capability, Principal, declared_capabilities, web_principal
+lazy from .switched_on import SwitchedOn
 lazy from .tables import Fact
 
 if TYPE_CHECKING:
@@ -52,7 +56,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger("severino.composition")
 
-PLUGIN_API_VERSION = 60
+PLUGIN_API_VERSION = 61
 
 PLUGIN_ID = re.compile(r"^[a-z][a-z0-9]*(?:\.[a-z][a-z0-9_]*)+$")
 PLUGIN_DISTRIBUTION = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
@@ -129,7 +133,7 @@ class NavigationGroup:
 
     ``name`` is the ``group`` its items give; ``description`` is the sentence a
     reader of the machine contract reads under the group's name, as the host's
-    own groups say theirs (``host_sections.NAVIGATION_GROUPS``).
+    own groups say theirs (``section_declarations.NAVIGATION_GROUPS``).
     """
 
     name: RequiredText
@@ -162,7 +166,7 @@ class PluginIntegration:
     overview: Callable[[], DomainOverview] | None = None
     # The finding rules the domain raises, as the host's own are declared
     # (``findings.rules``): their findings reach every door that reads
-    # findings, the queue among them, raised under this domain.
+    # findings, Notifications among them, raised under this domain.
     findings: Callable[[], Iterable[FindingRule]] | None = None
     search: Callable[[], Iterable[Any]] | None = None
     # Calendar sources: each a ``CalendarSource`` naming what the domain
@@ -305,7 +309,7 @@ def _claims_no_host_capability(manifest: PluginManifest) -> None:
     """A plugin grants only capabilities of its own, which needs the host's to tell."""
 
     declared = {*manifest.operator_capabilities, *manifest.mcp_read_capabilities}
-    claimed = sorted(declared & {str(capability) for capability in host_capabilities()})
+    claimed = sorted(declared & {str(capability) for capability in declared_capabilities()})
     if claimed:
         raise ImproperlyConfigured(
             f"Plugin {manifest.id!r} declares the host capability "
@@ -369,7 +373,7 @@ def _named(reference: str) -> tuple[object, object]:
 
 
 def _read_from() -> tuple[object, ...]:
-    """What the composition is read from: its references, and each module and
+    """What the admitted set is read from: its references, and each module and
     object they name, a manifest's integration provider included."""
 
     references = _references()
@@ -380,11 +384,26 @@ def _read_from() -> tuple[object, ...]:
 
 @dataclass(frozen=True, eq=False)
 class Composition:
-    """The enabled set and what it was read from: what is derived from the set
-    is cached by it, so a change of its inputs is a new key, never a stale answer."""
+    """What HQ is made of now, the host's enabled sections and its enabled
+    extensions, and what each was read from: what is derived from the set is
+    cached by it, so a change of its inputs is a new key, never a stale answer."""
 
     read_from: tuple[object, ...]
     plugins: tuple[PluginManifest, ...]
+    # The menu groups that are on, and the host's sections there with them.
+    on: SwitchedOn
+    sections: tuple[DomainDescriptor, ...]
+    # The ones that are not, whose records and declarations stay.
+    off: tuple[DomainDescriptor, ...]
+    # The record resources of the sections that are off, which a field may still name.
+    absent: frozenset[str]
+    absent_models: frozenset[str]
+
+    @property
+    def stands(self) -> bool:
+        """Whether it is still what its inputs say."""
+
+        return self.on == switched_on.held() and self.read_from == _read_from()
 
 
 _COMPOSED: list[Composition] = []
@@ -392,22 +411,54 @@ _COMPOSED: list[Composition] = []
 _COMPOSING = threading.Lock()
 
 
+def _label(model: str) -> str:
+    """A record's ``module:Model`` as Django labels it, ``app.model``."""
+
+    module, _, name = model.partition(":")
+    return f"{module.split('.')[-2]}.{name}".lower()
+
+
 def composition() -> Composition:
     """The composition as its inputs stand now, admitted again once one changes."""
 
-    if _COMPOSED and _COMPOSED[0].read_from == _read_from():
+    if _COMPOSED and _COMPOSED[0].stands:
         return _COMPOSED[0]
     with _COMPOSING:
-        if _COMPOSED and _COMPOSED[0].read_from == _read_from():
+        if _COMPOSED and _COMPOSED[0].stands:
             return _COMPOSED[0]
-        plugins = _admitted()
         changed = bool(_COMPOSED)
+        # A section enabled or disabled admits no extension again.
+        admitted = changed and _COMPOSED[0].read_from == _read_from()
+        plugins = _COMPOSED[0].plugins if admitted else _admitted()
+        on = switched_on.held()
+        sections = tuple(each for each in HOST_DOMAINS if not each.switch or on is None or each.switch in on)
+        off = tuple(each for each in HOST_DOMAINS if each not in sections)
+        records = [each.records for each in off if each.records]
+        absent = frozenset(each.resource for each in records)
+        # Told by name: naming one loads no model, and the settings compose HQ before any may load.
+        models = frozenset(_label(each.model) for each in records)
         # Read after admitting, which imports what the references name.
-        _COMPOSED[:] = [Composition(_read_from(), plugins)]
+        _COMPOSED[:] = [Composition(_read_from(), plugins, on, sections, off, absent, models)]
         # A question asked of the composition that was is not asked of this one.
         if changed:
             forget()
         return _COMPOSED[0]
+
+
+def declared_records() -> tuple[Records, ...]:
+    """Every host section's records, a disabled one's too: what a record is
+    and is held to is read as modules load, whatever is enabled then."""
+
+    return tuple(each.records for each in HOST_DOMAINS if each.records)
+
+
+def records_of(resource: str) -> Records:
+    """The record declaration for one resource; a typo fails at first use."""
+
+    for records in declared_records():
+        if records.resource == resource:
+            return records
+    raise LookupError(f"No host domain declares records for {resource!r}.")
 
 
 def installed_plugins() -> tuple[PluginManifest, ...]:
@@ -458,7 +509,7 @@ def _provided(attribute: str) -> tuple[Any, ...]:
 def read_source[T](source_id: str, ask: Callable[[], T], unreadable: Callable[[ServerError], T]) -> T:
     """What one source of a composed surface answers, or ``unreadable(error)`` in its place when asking raises.
 
-    Every page, queue and snapshot composes many sources, and one that fails
+    Every page, list and snapshot composes many sources, and one that fails
     must not take the rest down with it. The stand-in holds for no time, so no
     derivation that composed it is stored and the next ask tries the source
     again. It is handed the failure as the request keeps it on Errors
@@ -487,10 +538,10 @@ def _where_it_leads(finding: Finding, _node: TopologyRecord | None) -> ActionLin
     return finding.primary
 
 
-def unreadable_attention(
+def unreadable_notification(
     source_id: str, label: str, error: ServerError, read_capabilities: tuple[str, ...] = ()
 ) -> tuple[Finding, ...]:
-    """The item a source's attention items stand as when asking raised
+    """The item a source's notifications stand as when asking raised
     ``error``, opening the error's page on Errors where it has an address.
 
     It is told to a reader of the source (``read_capabilities``) who may also
@@ -517,15 +568,15 @@ def unreadable_attention(
     )
 
 
-def source_attention(
+def source_notifications(
     source_id: str, label: str, provider: Callable[[], Iterable[Any]], read_capabilities: tuple[str, ...] = ()
 ) -> tuple[Any, ...]:
-    """A source's attention items, or ``unreadable_attention`` for what it raised."""
+    """A source's notifications, or ``unreadable_notification`` for what it raised."""
 
     return read_source(
         source_id,
-        lambda: shown_attention(source_id, tuple(provider())),
-        lambda error: unreadable_attention(source_id, label, error, read_capabilities),
+        lambda: shown_notifications(source_id, tuple(provider())),
+        lambda error: unreadable_notification(source_id, label, error, read_capabilities),
     )
 
 
@@ -561,41 +612,41 @@ def source_overview(source_id: str, provider: Callable[[], Any]) -> DomainOvervi
     return read_source(source_id, lambda: checked_overview(source_id, provider()), lambda _: None)
 
 
-def judged_attention(source_id: str, items: tuple[Any, ...]) -> tuple[tuple[Finding, ...], tuple[str, ...]]:
-    """A source's items the queue may show, and why each other one is refused.
+def judged_notifications(source_id: str, items: tuple[Any, ...]) -> tuple[tuple[Finding, ...], tuple[str, ...]]:
+    """A source's items Notifications may show, and why each other one is refused.
 
     An item is a ``Finding`` that is never a problem alone (a step or
     remedy, the page the work is done on, the reason HQ cannot help, or a
-    held request's decision), one per queue key (``action_items.item_key``),
-    the worst of each, since a key is what the queue knows an item by. A
+    held request's decision), one per notification key (``notifications.item_key``),
+    the worst of each, since a key is what Notifications knows an item by. A
     refusal is the source's defect: its own suite raises it
     (``SOURCE_CHECKS``), and a page keeps the source's other items and logs it
-    (``shown_attention``).
+    (``shown_notifications``).
     """
 
     refused: list[str] = []
     worst: dict[str, Finding] = {}
     for item in items:
         if not isinstance(item, finding_model.Finding):
-            refused.append(f"{source_id!r} produced an attention item that is not a Finding: {item!r}.")
+            refused.append(f"{source_id!r} produced a notification that is not a Finding: {item!r}.")
             continue
         if item.asks and not (item.steps or item.primary or item.remedy or item.held):
-            refused.append(f"{source_id!r} produced an attention item with no help: {item.said!r}.")
+            refused.append(f"{source_id!r} produced a notification with no help: {item.said!r}.")
             continue
         key = item_key(source_id, finding_key(item))
         held = worst.get(key)
         if held is not None:
-            refused.append(ended(f"{source_id!r} produced two attention items with one key: {key}"))
+            refused.append(ended(f"{source_id!r} produced two notifications with one key: {key}"))
         if held is None or _urgency(item) < _urgency(held):
             worst[key] = item
     kept = {id(item) for item in worst.values()}
     return tuple(item for item in items if id(item) in kept), tuple(dict.fromkeys(refused))
 
 
-def shown_attention(source_id: str, items: tuple[Any, ...]) -> tuple[Finding, ...]:
+def shown_notifications(source_id: str, items: tuple[Any, ...]) -> tuple[Finding, ...]:
     """A source's items as a page shows them: one refused item never hides the rest."""
 
-    shown, refused = judged_attention(source_id, items)
+    shown, refused = judged_notifications(source_id, items)
     if refused:
         logger.error(" ".join(refused), extra={"event": "composition.source.refused_item"})
     return shown
@@ -605,10 +656,10 @@ def _urgency(item: Finding) -> tuple[int, bool]:
     return item.severity.rank, item.notice is not None
 
 
-def _refused_attention(source_id: str, items: tuple[Any, ...]) -> tuple[Finding, ...]:
-    """What a source's own suite holds it to: every item shown (``judged_attention``)."""
+def _refused_notifications(source_id: str, items: tuple[Any, ...]) -> tuple[Finding, ...]:
+    """What a source's own suite holds it to: every item shown (``judged_notifications``)."""
 
-    shown, refused = judged_attention(source_id, items)
+    shown, refused = judged_notifications(source_id, items)
     if refused:
         raise ImproperlyConfigured(" ".join(refused))
     return shown
@@ -662,7 +713,7 @@ def checked_overview(source_id: str, overview: Any) -> DomainOverview | None:
 
 
 SOURCE_CHECKS: dict[str, Callable[[str, Any], Any]] = {
-    "findings": lambda source_id, answer: _refused_attention(source_id, tuple(answer)),
+    "findings": lambda source_id, answer: _refused_notifications(source_id, tuple(answer)),
     "dashboard": lambda source_id, answer: checked_cards(source_id, tuple(answer)),
     "overview": checked_overview,
 }
@@ -767,14 +818,14 @@ def _validate_dashboard_cards(cards: Iterable[object]) -> None:
 
 
 # The tones someone has to act on, most urgent first: a neutral item is
-# context, never a call to action, and is left out of attention entirely.
+# context, never a call to action, and is left out of Notifications entirely.
 ATTENTION_ORDER = tuple(tone for tone in Tone if tone.acted_on)
 
 
-def gather_attention(
+def gather_notifications(
     sources: Iterable[tuple[str, str, Callable[[], Iterable[Any]] | None, tuple[str, ...]]],
 ) -> tuple[dict[str, Any], ...]:
-    """Collect, validate, attribute and order attention items from any sources.
+    """Collect, validate, attribute and order notifications from any sources.
 
     One implementation for the host's sections and every extension, so no
     surface drifts on what "urgent" means, nor counts one cause as the many
@@ -786,7 +837,7 @@ def gather_attention(
         (source_id, label, item)
         for source_id, label, provider, read_capabilities in sources
         if provider is not None
-        for item in source_attention(source_id, label, provider, read_capabilities)
+        for item in source_notifications(source_id, label, provider, read_capabilities)
         if item.asks
     ]
     # One cause across sources is one item, under the source of the first it reached.
@@ -795,10 +846,10 @@ def gather_attention(
     for item in one_per_cause(item for _, _, item in asking):
         source_id, label = source_of[id(item.consequences[0] if id(item) not in source_of else item)]
         gathered.append({"finding": item, "source": label, "source_id": source_id})
-    return ordered_attention(gathered)
+    return ordered_notifications(gathered)
 
 
-def ordered_attention(entries: Iterable[dict[str, Any]]) -> tuple[dict[str, Any], ...]:
+def ordered_notifications(entries: Iterable[dict[str, Any]]) -> tuple[dict[str, Any], ...]:
     """Gathered entries in the one order every surface shows them: by
     severity, what needs doing before what only reports, what HQ does in one
     press (``Finding.one_press``) before what a person does elsewhere, the
@@ -820,21 +871,21 @@ def ordered_attention(entries: Iterable[dict[str, Any]]) -> tuple[dict[str, Any]
     return tuple(sorted(entries, key=order))
 
 
-def plugin_attention_items(
-    source_id: str | None = None, *, reader: AbstractBaseUser | AnonymousUser
-) -> tuple[Told, ...]:
-    """The rows of ``reader``'s queue the installed extensions' finding rules
-    raise, or the one ``source_id`` names: the queue as they read it
-    (``dashboard.readable_queue``) less what they dismissed, so a page lists
-    what Needs you shows them, and an item dismissed there is gone here too
+def plugin_notifications(source_id: str | None = None, *, reader: AbstractBaseUser | AnonymousUser) -> tuple[Told, ...]:
+    """The rows of ``reader``'s notifications the installed extensions' finding rules
+    raise, or the one ``source_id`` names: Notifications as they read it
+    (``dashboard.readable_notifications``) less what they dismissed, so a page lists
+    what Notifications shows them, and an item dismissed there is gone here too
     until it comes back there.
 
     A notice reports something and asks for nothing, so it is not a
-    decision: it is in the queue's own section and nowhere under this name.
+    decision: it is in Notifications' own section and nowhere under this name.
     """
 
     sources = {plugin.id for plugin in installed_plugins()} if source_id is None else {source_id}
-    rows = readable_queue(web_principal(reader), only=lambda row: row["source_id"] in sources and not row["notice"])
+    rows = readable_notifications(
+        web_principal(reader), only=lambda row: row["source_id"] in sources and not row["notice"]
+    )
     return tuple(row for row in rows if not row["dismissed"])
 
 

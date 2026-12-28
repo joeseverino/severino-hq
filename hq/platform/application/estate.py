@@ -2,7 +2,7 @@
 
 Read from the catalogs the pages use, once per projection: the machine
 catalog, the services list, the zone names, the connection rows and the
-joined readings. The dashboard card, the estate's action items and the command
+joined readings. The dashboard card, the estate's notifications and the command
 center read ``estate_reading``; none keeps a list of its own.
 """
 
@@ -39,11 +39,12 @@ from .tone import Phrase, Tone
 from .ui import DomainOverview
 from .workflow_contracts import ActionLink
 lazy from . import derived_reads, machines, zones
-lazy from .answers.estate import EstateFigure
+lazy from .answers.infrastructure import InfrastructureFigure
 lazy from .certificate_renewal import RENEWALS
 lazy from .connections.catalog import ConnectionTotal, connection_total
 lazy from .connections.lifecycle import connection_standing
 lazy from .connections.rows import connection_rows
+lazy from .domains import page_name
 lazy from .facts import Subject, readings
 lazy from .machines import MachineState, in_states
 lazy from .service_list import listed_services
@@ -173,7 +174,7 @@ PUBLIC_REGISTRY = "the public registry"
 
 
 def zone_read(name: str, part: str) -> dict[str, Any]:
-    """One ``part`` of the domain ``name`` ("posture", "registration") as its zone was last read, else empty."""
+    """One ``part`` of the domain ``name`` (such as "registration") as its zone was last read, else empty."""
 
     zones = readings().records(ZoneRecord, Subject.of(hostnames=(name,)))
     return zones[-1].model_dump(mode="json", exclude_unset=True).get(part) or {} if zones else {}
@@ -242,7 +243,7 @@ def _cards(estate: Estate, total: ConnectionTotal) -> tuple[dict[str, Any], ...]
     incomplete = sum(1 for service in estate.services if service.faults)
     found = [
         {
-            "id": "hq.estate.machines",
+            "id": "hq.infrastructure.machines",
             "label": Counted(len(estate.machines), "Machine"),
             "url": reverse("control_plane:machines"),
             # Only the states that need a reader, so a card whose machines
@@ -254,13 +255,13 @@ def _cards(estate: Estate, total: ConnectionTotal) -> tuple[dict[str, Any], ...]
             ),
         },
         {
-            "id": "hq.estate.services",
+            "id": "hq.infrastructure.services",
             "label": Counted(len(estate.services), "Service"),
             "url": reverse("control_plane:services"),
             **({"detail": f"{incomplete} not fully set up"} if incomplete else {}),
         },
         {
-            "id": "hq.estate.domains",
+            "id": "hq.infrastructure.domains",
             "label": Counted(len(estate.domains), "Domain"),
             "url": reverse("zones:index"),
         },
@@ -268,9 +269,9 @@ def _cards(estate: Estate, total: ConnectionTotal) -> tuple[dict[str, Any], ...]
     # Each figure leads to the thing it is about, and to the list of them
     # when that thing has no page of its own.
     for card_id, label, expiries, listed in (
-        ("hq.estate.registration", "Next renewal", estate.registrations, "zones:index"),
+        ("hq.infrastructure.registration", "Next renewal", estate.registrations, "zones:index"),
         (
-            "hq.estate.certificate",
+            "hq.infrastructure.certificate",
             "Next certificate expiry",
             estate.operator_certificates,
             "control_plane:services",
@@ -311,7 +312,7 @@ def _connections_card(estate: Estate, total: ConnectionTotal) -> dict[str, Any]:
 
     troubled = estate.connections
     card = {
-        "id": "hq.estate.connections",
+        "id": "hq.infrastructure.connections",
         "label": Counted(total.total, "Connection"),
         "url": reverse("control_plane:connections"),
     }
@@ -342,10 +343,14 @@ def _answers_at(machine: Any) -> str:
     return ", ".join((typed or reachable)[:2])
 
 
+RECORDS_PAGE = "control_plane:list"
+
+
 def overview(*, principal: Principal) -> DomainOverview:
     return DomainOverview(
         description="Machines, services, domains and connections.",
-        url=reverse("control_plane:topology"),
+        url=reverse(RECORDS_PAGE),
+        opens=page_name(RECORDS_PAGE),
         kpis=figures(estate_reading(), connection_total(principal=principal)),
     )
 
@@ -360,7 +365,7 @@ def figures(estate: Estate, total: ConnectionTotal) -> tuple[Fact, ...]:
     # overview only: the cards are also a transport payload, which carries no
     # drawing.
     drawings = {
-        "hq.estate.machines": Dots(
+        "hq.infrastructure.machines": Dots(
             tuple(
                 Dot(
                     filled=machine.state is MachineState.ONLINE,
@@ -370,7 +375,7 @@ def figures(estate: Estate, total: ConnectionTotal) -> tuple[Fact, ...]:
                 for machine in estate.machines
             )
         ),
-        "hq.estate.services": Dots(
+        "hq.infrastructure.services": Dots(
             tuple(
                 # Filled for what the services page calls healthy, so a dot is
                 # never greener than the State it leads to, and unread for one
@@ -386,12 +391,12 @@ def figures(estate: Estate, total: ConnectionTotal) -> tuple[Fact, ...]:
     }
     # One word each, so a label and its mark fit a narrow column; the note
     # carries the rest. For a date that runs out, the note is what and when.
-    labels = {"hq.estate.registration": "Renewal", "hq.estate.certificate": "Certificate"}
+    labels = {"hq.infrastructure.registration": "Renewal", "hq.infrastructure.certificate": "Certificate"}
     notes: dict[str, Listed[str]] = {}
     tips: dict[str, str] = {}
     for card_id, expiries in (
-        ("hq.estate.registration", estate.registrations),
-        ("hq.estate.certificate", estate.operator_certificates),
+        ("hq.infrastructure.registration", estate.registrations),
+        ("hq.infrastructure.certificate", estate.operator_certificates),
     ):
         if not expiries:
             continue
@@ -403,12 +408,12 @@ def figures(estate: Estate, total: ConnectionTotal) -> tuple[Fact, ...]:
         if first.covers:
             tips[card_id] = f"Covers {get_text_list(list(first.covers), 'and')}"
     icons = {
-        "hq.estate.machines": "server",
-        "hq.estate.services": "layers",
-        "hq.estate.domains": "globe",
-        "hq.estate.registration": "calendar",
-        "hq.estate.certificate": "lock",
-        "hq.estate.connections": "link",
+        "hq.infrastructure.machines": "server",
+        "hq.infrastructure.services": "layers",
+        "hq.infrastructure.domains": "globe",
+        "hq.infrastructure.registration": "calendar",
+        "hq.infrastructure.certificate": "lock",
+        "hq.infrastructure.connections": "link",
     }
     return tuple(
         Fact(
@@ -427,11 +432,11 @@ def figures(estate: Estate, total: ConnectionTotal) -> tuple[Fact, ...]:
 def resources() -> tuple[ResourceSpec, ...]:
     return (
         ResourceSpec(
-            "estate",
-            "Estate",
+            "infrastructure",
+            "Infrastructure",
             "Machines and their states, services, domains, next renewals and connections needing attention.",
             Capability.READ,
-            listing=ListRead(derived_reads.list_estate, EmptyQuery, EstateFigure),
+            listing=ListRead(derived_reads.list_estate, EmptyQuery, InfrastructureFigure),
             web_route="dashboard",
             pass_principal=True,
         ),

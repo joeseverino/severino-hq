@@ -22,7 +22,7 @@ alone on its line the card's width. Each `data_*` option is a
 reads, never a class written inside an `{% if %}`. No template writes `class="card"` itself
 (`test_only_the_tag_draws_a_card`). A card is never wider than the column or track it is placed in
 (`.card { min-inline-size: 0 }`), so on a phone what it holds wraps inside it. A card holding only
-a table region (a thing's problems, the dashboard's short queue) has no inset at its sides, so the
+a table region (a thing's problems, the dashboard's short list) has no inset at its sides, so the
 table's rows reach them as a section's do (`:has()` in surfaces.css decides; a page picks
 nothing).
 
@@ -176,7 +176,7 @@ machine's addresses) moving to the next line whole. A page about a day (the
 dashboard) names it with `page_dateline`, drawn over the title where a trail stands. A head with
 an aside and a line of facts (`page_facts`) stacks its words in a column of their own: the trail
 or day, the title, the facts. The aside stands beside the whole column, as the dashboard's
-readings stand beside its greeting and what needs you. The facts about it at a glance are a band
+readings stand beside its greeting and the notifications' count. The facts about it at a glance are a band
 under the head, as a service, a machine and HQ's own page open.
 
 #### partials/_site_header.html
@@ -208,8 +208,8 @@ note says nothing while the readings are under way or once they land, which the 
 shows: it says only a failure, and the offer of a newer reading it could not draw in place
 (`asks.SHOW_NEWER`). It asks the line for no size, so the trail beside it keeps its words and
 never moves whatever the note says; a failure's sentence longer than its room is cut, whole in its
-title. The dashboard names itself only when a reading its queue is drawn from is due
-(`visit_refresh.PAGES`), and the connection panel only when the tailnet, container or posture
+title. The dashboard names itself only when a reading its notifications are drawn from is due
+(`visit_refresh.PAGES`), and the connection panel only when the tailnet, container or security check
 readings it shows are due. The panel asks once its dialog is open, and names itself as the part
 to refresh. A region that carries its own address (`data-fragment`) is fetched from there, so the
 panel fills in place on whatever page the dialog opened over.
@@ -265,7 +265,7 @@ where the number alone would not say what it counts (`counts=groups noun="image"
 `nouns` its plural, which a noun of more than one word is written with (`noun="key set" nouns="key sets"`).
 
 `more_label` and `more_url` end the aside with the quiet link to the whole of what the section
-shows part of ("View Estate", "All runs"), after a dot when the aside says something too, never a
+shows part of ("All records", "All runs"), after a dot when the aside says something too, never a
 foot under the list. With no address the link is left out, so a page passes the one it has. A
 line that dates or sources a section goes beside its heading, not loose under it. A section whose
 rows are the latest of more names the rest as its `more_label` and `more_url`.
@@ -612,7 +612,7 @@ wraps between its words and never inside one. *Catalog:*
 A change's before and after is `{% change_table preview %}`, in the section around it. Each
 value that moves stands under Field, Before and After, how each row stands under Status (its
 kind of change, or once its request is settled how that stands, `ChangePreview.stands`), or
-under Field and Value where nothing stood before. Each column is as wide as its values, so a
+beside its field with no headings where nothing stood before. Each column is as wide as its values, so a
 value is read beside its field (`DataTable.packed`), and the value replaced is in view at every
 width: a column where it fits, a line above After on a phone. A redacted value is said only to have changed, and a document
 that would not parse is shown as its line diff. A comparison of many records of one kind (the
@@ -750,7 +750,7 @@ name. So every column keeps its edges and every other row its height. *Gate:*
 A closed fold's rows are hidden and no height, and still size their columns, so opening it moves
 no column (*Gate:* the layout gate's `opens_every_fold`). So their controls would widen a column
 shared down the table for every row, and a table of one column with no headings, whose rows each
-say one thing (the queue), may draw each row's controls at the end of its line
+say one thing (Notifications), may draw each row's controls at the end of its line
 (`DataTable(controls_per_row=True)`), after its words, which give way first: no column is shared,
 so opening a fold moves no other row's words or controls.
 
@@ -858,8 +858,8 @@ closes in place.
 What holds for every row (how a figure was reckoned, what a test corrected for) is the table's
 `note`, said once beneath its rows and never repeated in each row's open line. A state every row
 of two or more says alike (a column of states, or of pills, past the one naming the row, each
-cell the same one word or pill) is said once above the rows, as true of every row ("Both" or
-"All 6" before the value, and its column's heading where the value is words with no mark, as in
+cell the same one word or pill) is said once above the rows, for more than two as true of
+every row ("All 6" before the value, and its column's heading where the value is words with no mark, as in
 "All 13: TTL 1 hour"), its column gone (`DataTable.shared`), so no column repeats one word down
 the table and the line never reads as a state of the table itself.
 
@@ -884,7 +884,7 @@ The fold is the layout's own measure, never a width written for one page: the ba
 inert copy of the row unfolded, takes the room the row needs, and the choices fold exactly when
 what is left is none, which is where the row would otherwise wrap. The bar asks beside its summary
 only the room of the search and the Filters control, so the summary shares the row where it fits,
-as the queue's count does at a phone. The panel is drawn as the header's sections are: inline
+as Notifications' count does at a phone. The panel is drawn as the header's sections are: inline
 while there is room, a popover once there is none (base.css). A bar with no search, or nothing
 after it, keeps its controls in a box of their own, and the button that sends them with Clear is
 one line: beside the controls' last line where the row holds both whole, else under them, so a
@@ -929,6 +929,146 @@ something beneath it once drawn (ask.js), setting the label and width.
 
 A page of HQ's own opens in place, and any other says it leaves.
 
+#### partials/_notifications.html
+
+**A notification row says what is wrong and holds what fixes it.** Every list of problems is drawn by it, so every row's urgency, words and
+buttons share one edge. The Notifications page, the findings page, the dashboard's short list, a thing's
+problems, the checks a subject does not meet, the steps a request contradicts and a domain's own
+list all use one projection (`hq/platform/application/decisions.py`). They draw it as
+one declared table (its rows `notification_table`). A row is a table row as any other: its words in the cell that names
+it, what it offers in its actions (`Row(actions=)`), so it stands at the table's own density and gives way
+as every table does. It reads, in order:
+
+- its line (`row-line`), which holds all the row says, its presses last: no word of a row is
+  drawn after a press, at any width. The line breaks only before what does not fit, and its
+  lines stand one gap apart in every row. In a narrow box what follows the title stands beside it
+  only where all of it fits, and otherwise under it, from the title's edge;
+- the title. It states what is wrong and links to the thing it is about, whose name leads it, but
+  on that thing's own page, which names it already (`Finding.claim`). It is what a reader
+  presses, so it leads; a group's heading, a family's name and their counts read above it. The
+  domain that raised it is said in the row's open line, where no heading names it;
+- who asked, on a row of work, then its one mark: how its step stands (`standing`), or the word
+  "Urgent" in its tone, only when it is urgent and no heading over it says so already
+  (`notification_table._marked`). A row that needs attention carries no mark, its word kept for a screen
+  reader. Under the title, it leads the line the phrase is on;
+- what HQ read of this one (`row-gist`, `Finding.gist`), quiet: a short sentence of the one or two
+  facts that answer its title (a version, a count, an error, when), never why its rule matters,
+  and nothing where the title says it all. It wraps whole. A held request's says what is asked,
+  the whole change its buttons decide one press away. A row of work (a workflow's instance, or
+  one whose step stands somewhere) whose title links to the work's page has its phrase cut to
+  the room left there, whole on that page; where not even a few words fit, the presses take the
+  next line. Away from Notifications it folds nothing;
+- after the phrase, as its next words with no dot, once out of date, how old the reading it is drawn from is
+  (`Finding.observed_at`). An out-of-date reading never asserts a live condition: its owner
+  says what was read, in the past tense, as a notice. Since when (`Finding.since`) is said in
+  the origin panel, never on the row;
+- buttons: its presses, each running its command, and a second only where it has two (a held
+  request's Approve and Reject); the owner's named page is its button only where no press would
+  run, and otherwise a link in its open line, as is a playbook that only looks into it: a read is
+  never a button beside a press. A step you take is read in the open row, never as the words of
+  a link to somewhere it is not done (`findings.told.told_to`). Where its only step is a command run by hand, its
+  one control copies that command, in the copy's words (`PageAction.copy`). A family's row offers the press
+  its items share; else, where two or more items each press one command at an address of its
+  own, one press in that command's words and how many it runs ("Approve 4"), which runs each
+  at the address drawn, as its own call (`writes.PressEach`); else none. A press its command
+  would refuse now stays a dimmed button and says why in the panel its Blocked word opens, and is
+  not counted in its family's. A playbook's press is offered only on a machine HQ runs
+  playbooks on (`playbook_reach.logged_in`). At most one is primary. Where the reader sorts their own
+  notifications, Dismiss or Restore is the last of them (`row_actions put_away=`).
+
+**Notifications refresh from the top.** No row reads its own subject again. The card that holds them
+draws one Refresh in its section's aside (`partials/_notifications.html#refresh`), beside a Dismiss
+all where there is one. It asks the controller to read what every row rests on
+(`Finding.read_now`) in one press (`notification_table.refresh`), and draws nothing where no row rests on
+a reading or its reader may not ask.
+
+Closed, a row is one line where its words fit. Everything taller is the row's `row-below`, opened
+by its toggle into the line beneath, from the title's edge to the table's. A row toggles only where
+opening it shows something more, or releases a cut meaning, and with no script every row shows all
+of it. The line beneath holds, in order:
+
+- what was read that shows it (`Finding.evidence`), each label once with its values beside it,
+  a record linked to its page, and no value its line already says (`decisions._facts`), nor a
+  value of measures its line gives each of; a fact that only says nothing is wrong ("Nothing
+  serious") is never emitted;
+- what to do, where a command or an instruction is a step, one standing alone and several
+  numbered, without the words a button beside it says. A command is `{% command text=... %}`;
+- why HQ would refuse its press now, where the button does not say it;
+- the pages that help look into it (`Finding.offers`), each in words, the map's opening
+  with its icon; under a title that opens its subject's page, only those that page does not
+  draw (`Finding.own_pages`): the map around it, what it affects, its own reads and the list
+  of its kind are that page's;
+- the area it is in, where no heading names it.
+
+A Cmd- or Ctrl-click on a row opens what raised it, read
+from the code rather than written down. That is the finding rule, its severity and the line its
+detector is defined at, or the domain and key of anything else.
+
+A next step an owner names as a short label with a `url` is a link to that page; one it writes as
+a sentence is shown as a sentence. Each action renders once, by method and URL, through the
+page-action renderer and the shared POST form, and the transport keeps the owner's full workflow.
+Under Dismissed a row is its title and the way back; work that ended well is gone from every page
+once dismissed, and an open problem stays on its record's, with no second Dismiss. A row that says
+how its work stands says that alone, never its urgency too. A link to a row (`/notifications/#…`) lands on it
+open.
+
+Several findings of one rule, a family, fold under a row saying how bad, what kind
+and how many, which opens to their rows: on the Notifications page (`notification_table`) and
+wherever a thing's problems are drawn (`fold`). The findings page keeps each row its own, its
+filter being by rule.
+
+The dashboard reads, under the greeting, as notification rows (`glance`) under no heading of
+their own (`notifications.at_a_glance`): the held requests, everything else that is yours to
+approve and the work you set going, at any length, a row of work staying from the press until its
+outcome was shown, then what is urgent while the whole is three or fewer. Everything else is the count and a link to its page. There a row is its title, what it
+means and its buttons, holding nothing beneath; its title opens the row on the page that shows the
+rest, steps included, or a held request's own page.
+
+**An item is open until its owner stops raising it.** Nobody closes one by looking at it. What a
+reader can do with one they are not acting on is dismiss it. It leaves their notifications and their
+counts, stays reachable in a fold below while its owner still raises it, and comes back on its own
+when it gets worse, grows, or is raised again after clearing (its `since` after the dismissal).
+The header and the dashboard count what waits on its reader (`notifications.count_waiting`): a
+request held for their decision, anything else they can act on, and work that failed. A row of
+work that waits its turn, runs or ended well is drawn and counted nowhere, so a dashboard whose
+rows only follow work says "Nothing to do.", and while that work is under way the counts follow
+it as its row does. One with only dismissed items says so and links
+to them, and never claims all is clear. A held request (`Finding.held`) is decided by
+its Approve or Reject, never dismissed: its row has no Dismiss and no mark hides it
+(`notifications.sortable`), as a row whose work is under way has none until that work ends. It is composed with no decision on it: each reader is offered only the
+decisions the rule that refuses them lets that reader take (`approvals.offers`): one the request's
+state refuses now is its refused press, whose panel says why, and one the reader may never take is
+left out, saying why among the row's facts.
+
+**A family folds.** A finding's family is its rule's title ("Image
+advisories"), in the words it would head a list with. Several open items of one family from one
+domain are one line in Notifications (how bad, what kind, how many), a row that opens to theirs, and
+can be dismissed whole. A family of one is the item alone, and what waits on a decision is never
+folded: each is a row of its own, read before it is approved.
+
+**Dismissing a row costs one write.** A row's button names the row itself (its revision
+and key), so dismissing or restoring one composes nothing. With script it happens in place, the
+row becoming one quiet line with the way back and the counts over it following. Only "all of
+these" asks the server what "these" are.
+
+**A notice is not something to do.** An owner marks an item a notice (`Finding(notice=Notice(day))`)
+when it reports something that happened, was measured or is advised, and there is nothing to
+resolve. It names the occurrence it tells of, such as the day of the last session. Notifications keeps
+notices in their own section, out of every count, and a dismissed notice is done with: it returns
+only when that occurrence moves. The line is drawn once (`notifications.split_waiting`) from what
+each item says of itself.
+
+**The Notifications page is grouped by what each item asks of its reader** (`decisions.doing`, read from
+the item's own presses, hold and wait, never its rule's fallback remedy): the urgent first,
+whatever they ask, then Run (a press HQ carries out), Approve (a held request or a press that
+approves a change), Yours (only the reader can do it, outside HQ) and Waiting (work under way, or
+a time it settles by itself, whatever it offers meanwhile), each headed by its short noun and count
+(`notifications.by_doing`), their order in Notifications kept within each. A refused press asks nothing, so
+its row is Yours, and a request decided elsewhere (a deploy held for its reviewer) is held, so
+Approve. No action needed, then Dismissed, follow as one list each. The machine reads carry the
+same class as `doing`. Filters that match nothing offer a way back; they never say
+that nothing is wrong.
+
 #### partials/_row_actions.html
 
 A row reads from its first line: the toggle stands there, so every cell is set at the top, and no
@@ -944,7 +1084,7 @@ actions is a control whatever its heading says.
 every width in the row, every one in the row's cell, with its order and mark, side by side on one
 line, all one size. A label keeps one line, uncut. A field a reader fills in (a select) is the
 row's value, so a column holding one never leaves, and in a cell it fills its cell and gives way
-with its column. The reader's way to set a row aside (`Row(put_away=)`, the queue's Dismiss) is the
+with its column. The reader's way to dismiss a row (`Row(put_away=)`, Notifications' Dismiss) is the
 last of its buttons, drawn quiet; alone on a row's line its words start at the name's edge.
 
 A row's own arrangement (a favorite's star, the pair that moves it) is no part of the cell that
@@ -1038,147 +1178,6 @@ shows.
 No chip walls: a set of on-or-off choices is this part, checkboxes in a row of their own words
 under one hidden legend, named (`name=`) when Filter sends them and unnamed when the page's script
 narrows what it already holds.
-
-#### partials/_work_queue.html
-
-**A queue row says what is wrong and holds what fixes it.** The queue is named "Needs you"
-wherever it appears. Every list of problems is drawn by it, so every row's urgency, words and
-buttons share one edge. The queue page, the findings page, the dashboard's short queue, a thing's
-problems, the checks a subject does not meet, the steps a request contradicts and a domain's own
-attention list all use one projection (`hq/platform/application/decisions.py`). They draw it as
-one declared table (its rows `queue_table`). A row is a table row as any other: its words in the cell that names
-it, what it offers in its actions (`Row(actions=)`), so it stands at the table's own density and gives way
-as every table does. It reads, in order:
-
-- its line (`row-line`), which holds all the row says, its presses last: no word of a row is
-  drawn after a press, at any width. The line breaks only before what does not fit, and its
-  lines stand one gap apart in every row. In a narrow box what follows the title stands beside it
-  only where all of it fits, and otherwise under it, from the title's edge;
-- the title. It states what is wrong and links to the thing it is about, whose name leads it, but
-  on that thing's own page, which names it already (`Finding.claim`). It is what a reader
-  presses, so it leads; a group's heading, a family's name and their counts read above it. The
-  domain that raised it is said in the row's open line, where no heading names it;
-- who asked, on a row of work, then its one mark: how its step stands (`standing`), or the word
-  "Urgent" in its tone, only when it is urgent and no heading over it says so already
-  (`queue_table._marked`). A row that needs attention carries no mark, its word kept for a screen
-  reader. Under the title, it leads the line the phrase is on;
-- what HQ read of this one (`row-gist`, `Finding.gist`), quiet: a short sentence of the one or two
-  facts that answer its title (a version, a count, an error, when), never why its rule matters,
-  and nothing where the title says it all. It wraps whole. A held request's says what is asked,
-  the whole change its buttons decide one press away. A row of work (a workflow's instance, or
-  one whose step stands somewhere) whose title links to the work's page has its phrase cut to
-  the room left there, whole on that page; where not even a few words fit, the presses take the
-  next line. Away from the queue it folds nothing;
-- after the phrase, as its next words with no dot, once out of date, how old the reading it is drawn from is
-  (`Finding.observed_at`). An out-of-date reading never asserts a live condition: its owner
-  says what was read, in the past tense, as a notice. Since when (`Finding.since`) is said in
-  the origin panel, never on the row;
-- buttons: its presses, each running its command, and a second only where it has two (a held
-  request's Approve and Reject); the owner's named page is its button only where no press would
-  run, and otherwise a link in its open line, as is a playbook that only looks into it: a read is
-  never a button beside a press. A step you take is read in the open row, never as the words of
-  a link to somewhere it is not done (`findings.told.told_to`). Where its only step is a command run by hand, its
-  one control copies that command, in the copy's words (`PageAction.copy`). A family's row offers the press
-  its items share; else, where two or more items each press one command at an address of its
-  own, one press in that command's words and how many it runs ("Approve 4"), which runs each
-  at the address drawn, as its own call (`writes.PressEach`); else none. A press its command
-  would refuse now stays a dimmed button and says why in the panel its Blocked word opens, and is
-  not counted in its family's. A playbook's press is offered only on a machine HQ runs
-  playbooks on (`playbook_reach.logged_in`). At most one is primary. Where the reader sorts their own
-  queue, Dismiss or Restore is the last of them (`row_actions put_away=`).
-
-**A queue refreshes from its top.** No row reads its own subject again. The card that holds a queue
-draws one Refresh in its section's aside (`partials/_work_queue.html#refresh`), beside a Dismiss
-all where there is one. It asks the controller to read what every row rests on
-(`Finding.read_now`) in one press (`queue_table.refresh`), and draws nothing where no row rests on
-a reading or its reader may not ask.
-
-Closed, a row is one line where its words fit. Everything taller is the row's `row-below`, opened
-by its toggle into the line beneath, from the title's edge to the table's. A row toggles only where
-opening it shows something more, or releases a cut meaning, and with no script every row shows all
-of it. The line beneath holds, in order:
-
-- what was read that shows it (`Finding.evidence`), each label once with its values beside it,
-  a record linked to its page, and no value its line already says (`decisions._facts`), nor a
-  value of measures its line gives each of; a fact that only says nothing is wrong ("Nothing
-  serious") is never emitted;
-- what to do, where a command or an instruction is a step, one standing alone and several
-  numbered, without the words a button beside it says. A command is `{% command text=... %}`;
-- why HQ would refuse its press now, where the button does not say it;
-- the pages that help look into it (`Finding.offers`), each in words, the map's opening
-  with its icon; under a title that opens its subject's page, only those that page does not
-  draw (`Finding.own_pages`): the map around it, what it affects, its own reads and the list
-  of its kind are that page's;
-- the area it is in, where no heading names it.
-
-A Cmd- or Ctrl-click on a row opens what raised it, read
-from the code rather than written down. That is the finding rule, its severity and the line its
-detector is defined at, or the domain and key of anything else.
-
-A next step an owner names as a short label with a `url` is a link to that page; one it writes as
-a sentence is shown as a sentence. Each action renders once, by method and URL, through the
-page-action renderer and the shared POST form, and the transport keeps the owner's full workflow.
-Under Dismissed a row is its title and the way back; work that ended well is gone from every page
-once dismissed, and an open problem stays on its record's, with no second Dismiss. A row that says
-how its work stands says that alone, never its urgency too. A link to a row (`/action-items/#…`) lands on it
-open.
-
-Several findings of one rule, a family, fold under a row saying how bad, what kind
-and how many, which opens to their rows: on the queue page (`queue_table`) and
-wherever a thing's problems are drawn (`fold`). The findings page keeps each row its own, its
-filter being by rule.
-
-The dashboard reads, under the greeting, as the queue's own rows (`glance`) under no heading of
-their own (`action_items.at_a_glance`): the held requests, everything else that is yours to
-approve and the work you set going, at any length, a row of work staying from the press until its
-outcome was shown, then what is urgent while the whole is three or fewer. Everything else is the count and a link to its page. There a row is its title, what it
-means and its buttons, holding nothing beneath; its title opens the row on the page that shows the
-rest, steps included, or a held request's own page.
-
-**An item is open until its owner stops raising it.** Nobody closes one by looking at it. What a
-reader can do with one they are not acting on is dismiss it. It leaves their queue and their
-counts, stays reachable in a fold below while its owner still raises it, and comes back on its own
-when it gets worse, grows, or is raised again after clearing (its `since` after the dismissal).
-The header and the dashboard count what waits on its reader (`action_items.count_waiting`): a
-request held for their decision, anything else they can act on, and work that failed. A row of
-work that waits its turn, runs or ended well is drawn and counted nowhere, so a dashboard whose
-rows only follow work says nothing needs you, and while that work is under way the counts follow
-it as its row does. One with only dismissed items says so and links
-to them, and never claims all is clear. A held request (`Finding.held`) is decided by
-its Approve or Reject, never dismissed: its row has no Dismiss and no mark hides it
-(`action_items.sortable`), as a row whose work is under way has none until that work ends. It is composed with no decision on it: each reader is offered only the
-decisions the rule that refuses them lets that reader take (`approvals.offers`): one the request's
-state refuses now is its refused press, whose panel says why, and one the reader may never take is
-left out, saying why among the row's facts.
-
-**A family folds.** A finding's family is its rule's title ("Image
-advisories"), in the words it would head a list with. Several open items of one family from one
-domain are one line in the queue (how bad, what kind, how many), a row that opens to theirs, and
-can be dismissed whole. A family of one is the item alone, and what waits on a decision is never
-folded: each is a row of its own, read before it is approved.
-
-**Dismissing a row costs a write, not a queue.** A row's button names the row itself (its revision
-and key), so dismissing or restoring one composes nothing. With script it happens in place, the
-row becoming one quiet line with the way back and the counts over it following. Only "all of
-these" asks the server what "these" are.
-
-**A notice is not something to do.** An owner marks an item a notice (`Finding(notice=Notice(day))`)
-when it reports something that happened, was measured or is advised, and there is nothing to
-resolve. It names the occurrence it tells of, such as the day of the last session. The queue keeps
-notices in their own section, out of every count, and a dismissed notice is done with: it returns
-only when that occurrence moves. The line is drawn once (`action_items.split_waiting`) from what
-each item says of itself.
-
-**The queue page is grouped by what each item asks of its reader** (`decisions.doing`, read from
-the item's own presses, hold and wait, never its rule's fallback remedy): the urgent first,
-whatever they ask, then Run (a press HQ carries out), Approve (a held request or a press that
-approves a change), Yours (only the reader can do it, outside HQ) and Waiting (work under way, or
-a time it settles by itself, whatever it offers meanwhile), each headed by its short noun and count
-(`action_items.by_doing`), the queue's order kept within each. A refused press asks nothing, so
-its row is Yours, and a request decided elsewhere (a deploy held for its reviewer) is held, so
-Approve. Notices, then Dismissed, follow as one list each. The machine reads carry the
-same class as `doing`. Filters that match nothing offer a way back; they never imply a
-healthy estate.
 
 #### row_editor
 
@@ -1287,7 +1286,7 @@ shows only its word. Refused, it is `aria-disabled` too and described by the wor
 Primary for the one thing a page is for; default for the rest; `ghost` for link-like actions that
 sit inline; `danger` in red text on the same surface as its neighbors, loud only in its
 confirmation; `compact` for one that stands in a row, a list or a head, a line tall; `glyph` for a
-square that holds a glyph or an `icon` alone (a row's order and mark, a page's links on a queue
+square that holds a glyph or an `icon` alone (a row's order and mark, a page's links on a notification
 row with `ghost`), its words heard and unseen; `link` for one among words, drawn as a link; `quiet`
 for one among words in their muted voice, a section head's link onward or an inline edit, a page
 action's through `_page_action.html` with `extra="quiet"` so a refused one keeps its reason; `menu`
@@ -1372,7 +1371,7 @@ one stands as it does everywhere (below). Its copy in
 the head's menu says nothing until there is something to say, then says it at the menu's inset. The
 head tells the two apart by `stands` (`head`, `menu`), the one way a place restyles an ask. An
 operator's step (`step`) says it after its button, on the same line. Beside a section's heading
-(a queue's Refresh) it says it on its button's line, before the button.
+(the notifications' Refresh) it says it on its button's line, before the button.
 
 **A wait ends.** A read asked of the controller waits as long as a read request lives
 (`read_request_lifetime`). Its standing carries that end (`Standing.until`), the control asks for
@@ -1515,10 +1514,11 @@ through the form's own loop, so no page writes its markup.
 **A form's fields take as many columns as fit.** Fields flow in reading order across as many
 columns as hold a field of 18rem, so a wide frame gains columns rather than stretching each input,
 and a phone's is one. A textarea, a group of choices, a field marked wide, errors, a command's
-confirmation and the actions take the row. A group of checkboxes reads across. A field marked
+confirmation and the actions take the row. A group of checkboxes reads across. Every box stands on
+the middle of the first line of its words, by one rule (`base.css`), so a form sets none. A field marked
 `starts_pair` (a range's start) begins a row and the field after it ends the pair there, so the
 two read across together and a third column never splits them. A command's form is this grid too:
-`.form` is the one form layout. *Catalog:* `form/page-pairs`.
+`.form` is the one form layout. *Catalog:* `form/page-pairs`, `form/boxes`.
 
 **Every form a page is about is drawn one way.** A page that is a record's form or a command's
 returns the `Form` it is: one card spanning its column holding this one partial. It draws the
@@ -1580,7 +1580,7 @@ setting). With an `id` its `label` is shown, the `{% control_label %}` drawn bef
 id, as a question's fields are named (From, To, Port). A value alone is its
 own words (a year, a port), and `submit_on_change=True` sends the form as the choice changes,
 for a bar whose one choice is its whole query. `tone` says the choice in a status tone, the
-status part's ink, edged in it unless neutral, as an agent's rule reads "On" in the good tone and
+status part's ink, edged in it unless neutral, as an agent's rule reads "Allow" in the good tone and
 "Off" in the serious one. A select that narrows names the dimension it narrows (`every="type"`),
 and the part leads it with "Any type", which claims no total, so no summary contradicts it; with
 one choice of its own and none chosen it would narrow to what Any shows, so it is not drawn. A
@@ -1664,13 +1664,13 @@ is never a link, a web address included.
 
 A page holds one panel, whatever its rows, which a Cmd- or Ctrl-click on a row
 opens under the row's title (app.js). What it says is asked of the item's own address
-(`action_item_origin`) before it opens. A row whose item no reader's queue holds (a check only its
+(`notification_origin`) before it opens. A row whose item is in nobody's notifications (a check only its
 thing's page words, a step of the request) carries the same part itself.
 
 #### partials/_problems.html
 
-**The page's cut of the queue.** A thing's page draws the rows Needs you holds about it from this
-part, in one card, drawn as the dashboard's card draws the queue, each row saying how it stands
+**The page's cut of Notifications.** A thing's page draws the rows Notifications holds about it from this
+part, in one card, drawn as the dashboard's card draws Notifications, each row saying how it stands
 by its own mark. On a page made of parts a part's rows sit in that part's card
 (`partials/_problems.html#rest`); one whose part the page does not draw stays in the problems'
 card. The status at the top counts them by urgency ("1
@@ -1701,8 +1701,8 @@ A step not reached yet (`Sequence.later`) is its title alone, quiet: no step nar
 its place does not say ("Once it is due"). The press that takes the person's step (`Sequence.yours`)
 is drawn once on a page, by its row or in the page's head, offered or refused, never in the step's
 line: where the head offers it (`listed`), the step is its mark and title alone. The line a page
-leads a workflow with names its subject, never the step state its steps draw. While a step of it
-is under way it is drawn again as its read set (`Sequence.follows`) commits, found by the id its
+leads a workflow with names its subject, never the step state its steps draw. While it may
+move (`Sequence.moves`) it is drawn again as its read set (`Sequence.follows`) commits, found by the id its
 key gives it (`Sequence.anchor`), on every page that draws it, so no page says when it is live and
 two ways on one page are each drawn again alone. A step made of parts (a check, an app) is one
 line, how many stand where, folding its parts (`{% section line=True %}`): each on a line of its

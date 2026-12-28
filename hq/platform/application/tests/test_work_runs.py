@@ -25,6 +25,7 @@ from ..inventory import keep_stated
 from ..inventory_testing import store
 from ..moments import moment
 from ..pages import PageAction
+from ..resource_operations import end
 from ..resources import list_resource
 from ..run_outcome import PREVIEW_BYTES, Ending, ended_as
 from ..run_reads import get_run
@@ -101,6 +102,20 @@ class OrderTests(WorkRunsTestCase):
             (machine_row,) = runs_on(APP)
         self.assertEqual((row.id, row.title, found["id"]), (str(restarted.pk), "Restart a service", str(restarted.pk)))
         self.assertEqual(machine_row.title, "Restart a service")
+
+    def test_a_run_of_some_parts_of_its_playbook_is_titled_by_them_and_not_as_the_whole(self):
+        """A setup that played one machine's firewall alone read as one of everything."""
+
+        recap = {"host": APP, "ok": 1, "changed": 0, "unreachable": 0, "failed": 0}
+        said = {None: "", ("Firewall",): ": Firewall", ("Firewall", "Alarm"): ": Firewall and Alarm", (): ": No part"}
+        for plays, words in said.items():
+            with self.subTest(plays=plays):
+                run = self.run_of(APP)
+                asked = run.title
+                recaps = [recap if plays is None else recap | {"plays": [*plays]}]
+                end(run, run.State.SUCCEEDED, {"stated": {"readings": {APP: {"host.recap": recaps}}}})
+                run.refresh_from_db()
+                self.assertEqual(run.title, asked + words)
 
 
 class AbsentWorkerTests(WorkRunsTestCase):
@@ -243,7 +258,7 @@ class ControllerWaitingTests(TestCase):
 
         self.assertEqual(
             [(work.record.identity, work.word.label) for work in page.waiting],
-            [("example-dns", "Waiting")],
+            [("example-dns", "Queued")],
         )
         # No controller reports to this HQ, so the read asked of it waits for nothing.
         self.assertEqual(

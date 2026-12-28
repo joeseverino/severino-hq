@@ -88,13 +88,22 @@ type logged struct {
 	Arrival jsontext.Value `json:"arrival"`
 }
 
+// EventsAddress refuses an address that is not the socket the Worker holds
+// open for its listener. Nothing else asks before a listener dials it.
+func EventsAddress(given string) error {
+	if address, err := url.Parse(given); err != nil || address.Scheme != "wss" || address.Host == "" || address.Path != "/socket" {
+		return &ProviderError{Message: "The url is not the Worker's socket, wss://NAME/socket", Failure: FailureClassAddress}
+	}
+	return nil
+}
+
 // NewListener is the listener for an events connection.
 func NewListener(connection connections.Connection, client *http.Client, hq EventsBridge, log *slog.Logger) (*Listener, error) {
 	if connection.APIToken == nil || connection.APIToken.APIToken.IsZero() {
 		return nil, &ProviderError{Message: "the events connection", Err: ErrSettingMissing}
 	}
-	if address, err := url.Parse(connection.APIToken.URL); err != nil || address.Scheme != "wss" || address.Host == "" {
-		return nil, &ProviderError{Message: "the events connection's URL is not a wss:// address"}
+	if err := EventsAddress(connection.APIToken.URL); err != nil {
+		return nil, err
 	}
 	return &Listener{
 		URL: connection.APIToken.URL, Token: connection.APIToken.APIToken, Client: client, HQ: hq, Log: log,

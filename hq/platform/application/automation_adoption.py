@@ -35,7 +35,14 @@ lazy from hq.platform.core.database import delete_by_rows
 
 from . import automation_sources
 from .answer_fields import CallMessage
-from .automation_procedures import AdoptedProcedure, Unadoptable, alike_ids, alike_words, judged_procedures
+from .automation_procedures import (
+    VARIABLES,
+    AdoptedProcedure,
+    Unadoptable,
+    alike_ids,
+    alike_words,
+    judged_procedures,
+)
 from .checks import Need, asks
 from .command_fields import Describe, RequiredText
 from .command_target import Addressed
@@ -61,6 +68,7 @@ lazy from .automation_runs import (
 lazy from .capabilities import command_spec
 lazy from .capability_policy import permit
 lazy from .card_items import Answer
+lazy from .entity_links import declared_link
 lazy from .findings.rules import rule_for
 lazy from .infrastructure import ManagedResourceCommand, save_sourced
 lazy from .labels import dotted, lower_first, prose, short_commit
@@ -290,19 +298,40 @@ def _gains(before: AdoptedProcedure, after: AdoptedProcedure, named: str) -> lis
     if after.privilege and after.privilege != before.privilege:
         gained.append(ended(f"{named} gains {access_words(after.privilege)}"))
     if after.previews_head and not before.previews_head:
-        gained.append(f"HQ previews {named} by itself at each new head of its branch.")
-    # A change to a machine is previewed and approved each time. A read runs with nobody asked again, so a
-    # change to its files that no person looked at could make it read anything its login can.
-    if not after.effect.changes and (before.files, before.shared) != (after.files, after.shared):
-        gained.append(f"{named} runs different files.")
+        gained.append(f"{named} is previewed at every new commit.")
     return gained
 
 
+def _rereads(before: AdoptedProcedure, after: AdoptedProcedure) -> bool:
+    """Whether ``after`` reads by other files than ``before`` did. A change to
+    a machine is previewed and approved each time. A read runs with nobody
+    asked again, so a change to its files that no person looked at could make
+    it read anything its login can."""
+
+    return not after.effect.changes and (before.files, before.shared) != (after.files, after.shared)
+
+
+def _varied(before: Mapping[str, AdoptedProcedure], changes: Iterable[PlaybookChange]) -> list[str]:
+    """The variables files that alone move ``changes``; none where a playbook, a role or a sidecar moves too."""
+
+    varied: set[str] = set()
+    for change in changes:
+        was, now = before.get(change.key), change.procedure
+        if was is None or now is None or not was.same(now.model_copy(update={"shared": was.shared})):
+            return []
+        varied |= {path for path, _name in was.shared.items() ^ now.shared.items()}
+    return sorted(varied) if all({*VARIABLES} & {*path.split("/")} for path in varied) else []
+
+
 def _widens(
-    before: Mapping[str, AdoptedProcedure], after: Mapping[str, AdoptedProcedure], keys: Iterable[str]
+    before: Mapping[str, AdoptedProcedure],
+    after: Mapping[str, AdoptedProcedure],
+    keys: Iterable[str],
+    *,
+    files: bool = True,
 ) -> list[str]:
     """Each way adopting the playbooks ``keys`` names, as ``after`` holds
-    them, over ``before`` lets a run do more."""
+    them, over ``before`` lets a run do more, its other ``files`` among them."""
 
     widens = []
     called = titles(after)
@@ -315,6 +344,8 @@ def _widens(
                 widens.append(ended(f"{called[key]} is new, and it {_does(procedure.effect)}"))
             continue
         widens.extend(_gains(was, procedure, called[key]))
+        if files and _rereads(was, procedure):
+            widens.append(f"{called[key]} runs different files.")
     return widens
 
 
@@ -712,7 +743,10 @@ def adopting(revision: str) -> Adoption | None:
         if not chosen:
             return None
         bound = {"proposal": str(scan.pk), "digest": _digest(catalog)}
-        said = {"playbooks": [change.title for change in chosen], "widens": list(planned.widens)}
+        gains = _widens(planned.before, planned.procedures, {change.key for change in chosen}, files=False)
+        page = f"https://github.com/{scan.repository}/commit/{revision}"
+        varied = dict.fromkeys(_varied(planned.before, chosen), page)
+        said = {"playbooks": [change.title for change in chosen], "widens": gains, "varied": varied}
         return Adoption(scan, catalog, bound | said)
 
     return read_once(f"automation.adopting:{revision}", read)
@@ -723,15 +757,19 @@ ADOPTION: Final = "Adopts"
 
 def adopts_said(bound: Mapping[str, Any]) -> tuple[tuple[str, Answer], ...]:
     """What an approval adopts, as it binds that (``Adoption.bound``): how many
-    playbooks change, over which they are, or, in the tone that asks to be
-    read, over what their runs may do that they could not before."""
+    playbooks change, over the variables files that alone move them, by the
+    commit that shows their lines, or, in the tone that asks to be read, over
+    what their runs may do that they could not before."""
 
     if not bound:
         return ()
-    titles, widens = bound["playbooks"], bound["widens"]
-    short = counted(len(titles), "playbook change", "playbook changes")
+    changes, widens, varied = len(bound["playbooks"]), bound["widens"], bound.get("varied") or {}
+    if varied:
+        short = f"{counted(len(varied), 'variables file', 'variables files')} for {counted(changes, 'playbook')}"
+        return ((ADOPTION, Answer(short, each=tuple(declared_link(*file) for file in varied.items()))),)
+    short = counted(changes, "playbook change", "playbook changes")
     lead = Phrase(short, Tone.ATTENTION) if widens else short
-    return ((ADOPTION, Answer(lead, each=tuple(map(Quoted, widens or titles)))),)
+    return ((ADOPTION, Answer(lead, each=tuple(map(Quoted, widens)))),)
 
 
 def may_adopt(acting: Principal) -> None:
@@ -856,7 +894,7 @@ def derive_records(*, principal: Principal) -> None:
                 current=current,
             )
     for record in ManagedResource.objects.filter(kind=OPERATION_KIND, operations=None).exclude(key__in=named):
-        say_on_delete(record, f"Forgot {record.key}: no longer adopted")
+        say_on_delete(record, f"Stopped tracking {record.key}: no longer adopted")
         record.delete()
 
 

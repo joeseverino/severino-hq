@@ -148,7 +148,7 @@ class NewRecordTests(TestCase):
 
 
 class HeldChangeTests(TestCase):
-    """What approving writes is on the page it is approved from and on its queue row."""
+    """What approving writes is on the page it is approved from and on its notification row."""
 
     def hold(
         self, payload: dict[str, Any], baseline: dict[str, Any], capability: str = "asset.update"
@@ -240,7 +240,7 @@ class HeldChangeTests(TestCase):
 
 
 class HeldEditInTheQueueTests(TestCase):
-    """The queue offers a held edit only once it has read the record again, so
+    """Notifications offers a held edit only once it has read the record again, so
     each table that read takes is one its derivation declares."""
 
     def test_a_held_edit_of_every_record_kind_is_on_the_queue(self):
@@ -249,7 +249,7 @@ class HeldEditInTheQueueTests(TestCase):
         from hq.domains.docs_index.models import DocumentationRecord
         from hq.domains.expenses.models import Expense
 
-        from ..dashboard import readable_queue
+        from ..dashboard import readable_notifications
 
         Asset.objects.create(item_name="NAS", slug="nas", total_cost=1)
         Project.objects.create(name="Example", slug="example")
@@ -272,9 +272,9 @@ class HeldEditInTheQueueTests(TestCase):
                 CapabilityRule.objects.create(subject=agent.actor, capability=capability, rule="approve")
                 held = execute_capability(capability, keyed(payload), principal=agent, target=target)
 
-                queue = readable_queue(reader)
+                notified = readable_notifications(reader)
 
-                self.assertIn(held["approval"]["id"], str(queue))
+                self.assertIn(held["approval"]["id"], str(notified))
 
 
 class HeldLinkedDocTests(TestCase):
@@ -299,12 +299,12 @@ class HeldLinkedDocTests(TestCase):
             )
 
     def ask(self, capability: str, target: str, payload: dict[str, Any]) -> tuple[ApprovalRequest, str, str]:
-        """The request held, its queue row's phrase, and all an agent and the audit log read of it."""
+        """The request held, its notification row's phrase, and all an agent and the audit log read of it."""
 
         ApprovalRequest.objects.all().delete()
         answer = execute_capability(capability, keyed(payload), principal=self.agent, target=target)
         held = ApprovalRequest.objects.get(pk=answer["approval"]["id"])
-        reads = [list_resource(name, {}, principal=self.agent)["items"] for name in ("action_items", "approvals")]
+        reads = [list_resource(name, {}, principal=self.agent)["items"] for name in ("notifications", "approvals")]
         (row,) = (item for item in reads[0] if str(held.pk) in str(item))
         logged = AuditLog.objects.filter(object_id=str(held.pk)).values("message", "metadata")
         return held, row["gist"], json.dumps([answer, *reads, _held(held), *logged], default=str)

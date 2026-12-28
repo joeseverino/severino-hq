@@ -34,7 +34,7 @@ class JobState(TonedChoices):
     """A job's state, in the words and the tone every page says it in, the
     same for a job and an automation run."""
 
-    QUEUED = "queued", Tone.NEUTRAL, "Waiting"
+    QUEUED = "queued", Tone.NEUTRAL, "Queued"
     RUNNING = "running", UNDER_WAY, "Running"
     SUCCEEDED = "succeeded", Tone.GOOD, "Done"
     FAILED = "failed", Tone.SERIOUS, "Failed"

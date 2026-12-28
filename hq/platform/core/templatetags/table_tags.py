@@ -215,7 +215,7 @@ ROW_ACTIONS = Part(
     every width in the row, every one in the row's cell, with its order and mark, side by side on one
     line, all one size. A label keeps one line, uncut. A field a reader fills in (a select) is the
     row's value, so a column holding one never leaves, and in a cell it fills its cell and gives way
-    with its column. The reader's way to set a row aside (`Row(put_away=)`, the queue's Dismiss) is the
+    with its column. The reader's way to dismiss a row (`Row(put_away=)`, Notifications' Dismiss) is the
     last of its buttons, drawn quiet; alone on a row's line its words start at the name's edge.
 
     A row's own arrangement (a favorite's star, the pair that moves it) is no part of the cell that
@@ -363,7 +363,7 @@ DATA_TABLE = Part(
     A closed fold's rows are hidden and no height, and still size their columns, so opening it moves
     no column (*Gate:* the layout gate's `opens_every_fold`). So their controls would widen a column
     shared down the table for every row, and a table of one column with no headings, whose rows each
-    say one thing (the queue), may draw each row's controls at the end of its line
+    say one thing (Notifications), may draw each row's controls at the end of its line
     (`DataTable(controls_per_row=True)`), after its words, which give way first: no column is shared,
     so opening a fold moves no other row's words or controls.
 
@@ -471,8 +471,8 @@ DATA_TABLE = Part(
     What holds for every row (how a figure was reckoned, what a test corrected for) is the table's
     `note`, said once beneath its rows and never repeated in each row's open line. A state every row
     of two or more says alike (a column of states, or of pills, past the one naming the row, each
-    cell the same one word or pill) is said once above the rows, as true of every row ("Both" or
-    "All 6" before the value, and its column's heading where the value is words with no mark, as in
+    cell the same one word or pill) is said once above the rows, for more than two as true of
+    every row ("All 6" before the value, and its column's heading where the value is words with no mark, as in
     "All 13: TTL 1 hour"), its column gone (`DataTable.shared`), so no column repeats one word down
     the table and the line never reads as a state of the table itself.
     """,

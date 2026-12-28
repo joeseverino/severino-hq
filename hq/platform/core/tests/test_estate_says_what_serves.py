@@ -91,7 +91,7 @@ class WhatServesWhatTests(TestCase):
                 held.setdefault((at[0], port), set()).add(at[1])
             with self.subTest("the machine's front door stays on its network", container=at):
                 if PROXIES[at[0]] == at[1]:
-                    self.assertFalse({"own-network", "ports-bound"} & {each.check.id for each in item.posture.unmet})
+                    self.assertFalse({"own-network", "ports-bound"} & {each.check.id for each in item.hardening.unmet})
             with self.subTest("its state", container=at):
                 self.assertEqual(resource_health(records[at])["state"] == "healthy", running)
             if running:

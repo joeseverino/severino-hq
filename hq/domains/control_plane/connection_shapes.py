@@ -19,8 +19,12 @@ from .provider_spec import ConnectionShape, Setting, SharedValue
 ACME: ConnectionShape = ConnectionShape(
     "acme",
     (
-        Setting("DIRECTORY_URL", label="website"),
-        Setting("EMAIL", label="email"),
+        Setting(
+            "DIRECTORY_URL",
+            label="website",
+            holds="The authority's ACME directory, such as https://acme-v02.api.letsencrypt.org/directory.",
+        ),
+        Setting("EMAIL", label="email", holds="The address the authority writes to about the account."),
     ),
 )
 API_TOKEN: ConnectionShape = ConnectionShape(
@@ -33,7 +37,7 @@ API_TOKEN: ConnectionShape = ConnectionShape(
 GITHUB_APP: ConnectionShape = ConnectionShape(
     "github_app",
     (
-        Setting("APP_ID", label="app_id"),
+        Setting("APP_ID", label="app_id", holds="The App ID its settings page gives, a number."),
         # The pipeline seals to it beside the operator's own identity
         # (tools/pipeline/seal-failure-logs.sh).
         Setting(
@@ -46,6 +50,7 @@ GITHUB_APP: ConnectionShape = ConnectionShape(
         Setting(
             "SIGNING_KEY",
             label="signing_key",
+            names_key=True,
             holds="The ID or title of the SSH key item holding the app's private key, never the key itself.",
         ),
     ),
@@ -73,10 +78,11 @@ S3_BUCKET: ConnectionShape = ConnectionShape(
     "s3_bucket",
     (
         Setting("ACCESS_KEY_ID", item_field="username"),
-        Setting("BUCKET", label="bucket"),
+        Setting("BUCKET", label="bucket", holds="The bucket's name."),
         Setting("SECRET_ACCESS_KEY", item_field="credential"),
         Setting("URL", label="website"),
     ),
+    manages="Needed to copy backups.",
 )
 SERVICE_ACCOUNT: ConnectionShape = ConnectionShape(
     "service_account",
@@ -94,6 +100,7 @@ SSH_TRANSPORT: ConnectionShape = ConnectionShape(
         Setting(
             "IDENTITY",
             label="identity",
+            names_key=True,
             holds="The ID or title of the SSH key item to sign in with, never the key itself.",
         ),
         # A runner transport's ref is its identity's file name, so each of a
@@ -149,7 +156,7 @@ READ_PROFILE: str = get_args(ReadProfile)[0]
 # The connections document's one version, and the most bytes it may be.
 ConnectionsVersion = Literal[2]
 CONNECTIONS_VERSION: int = get_args(ConnectionsVersion)[0]
-RegistryVersion = Literal[2]
+RegistryVersion = Literal[3]
 
 SHARED = (
     SharedValue("ConnectionRef", ConnectionRef, "A connection's name: a file name in the renderer's directories."),

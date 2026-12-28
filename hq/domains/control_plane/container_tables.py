@@ -178,7 +178,7 @@ def every_container(found: Sequence[Any]) -> DataTable:
                     ),
                     IMAGE.cell(item.standing),
                     *standing_cells(item),
-                    _hardening(item.posture),
+                    _hardening(item.hardening),
                     Cell(lines=tuple(Cell.of(entity_link("service", hostname)) for hostname in item.serves)),
                     status_cell(item.running, item.uptime),
                 )
@@ -188,26 +188,26 @@ def every_container(found: Sequence[Any]) -> DataTable:
     )
 
 
-def _hardening(posture: Any) -> Cell:
+def _hardening(hardening: Any) -> Cell:
     """What its hardening checks found: the one that lets it control its
     machine, else how many pass, with what the rest would add in its tip."""
 
-    if posture.serious:
-        return Cell.toned("Can control its machine", "serious", tip=posture.serious_unmet)
-    if posture.measured:
-        passing = measured(posture.measured, "pass")
-        said = f"All {passing}" if posture.met == posture.measured else f"{posture.met} of {passing}"
-        if posture.unread:
-            said = f"{said}, {posture.unread} not read"
-        tip = "\n".join(result.check.unmet for result in posture.unmet)
-        return Cell(said, muted=True, tip=tip, sort=str(posture.met))
+    if hardening.serious:
+        return Cell.toned("Can control its machine", "serious", tip=hardening.serious_unmet)
+    if hardening.measured:
+        passing = measured(hardening.measured, "pass")
+        said = f"All {passing}" if hardening.met == hardening.measured else f"{hardening.met} of {passing}"
+        if hardening.unread:
+            said = f"{said}, {hardening.unread} not read"
+        tip = "\n".join(result.check.unmet for result in hardening.unmet)
+        return Cell(said, muted=True, tip=tip, sort=str(hardening.met))
     return Cell()
 
 
 NEED_COLUMNS = (
     Field("Image", kind="identifier"),
     Field("Change", drop=2),
-    Field("Known", kind="status", drop=1),
+    Field("Vulnerabilities", kind="status", drop=1),
     Field("Runs as", css="key-col"),
 )
 

@@ -143,7 +143,7 @@ class WorkItem(TypedDict):
     effect: Annotated[
         str, Describe("What its playbook changes, as its record pins it, which cancelling it takes the authority of.")
     ]
-    attempts: Annotated[int, Describe("How many times a worker has taken it up.")]
+    attempts: Annotated[int, Describe("How many times a worker took it up, besides those a rate limit gave back.")]
     profile: Annotated[
         str, Describe("The profile whose logins a run, scan or try of the logins plays as; empty for any other work.")
     ]
@@ -182,6 +182,7 @@ def evidence_of(item: Mapping[str, Any]) -> RunEvidence:
         attempts=item["attempts"],
         events=tuple(item["events"]),
         stated=tuple(item["stated"]),
+        preview=item.get("check", False),
         expected=item["expected"],
         consumers=(
             *({**served, "matches_expected": False} for served in item["affected"]),
@@ -412,7 +413,7 @@ def resources() -> tuple[ResourceSpec, ...]:
                     ListSort("-title", "Run Z–A", ("-title", "-created_at")),
                 ),
                 filters=(
-                    ListFilter("state", "State", JobState.choices, lookup="seen"),
+                    ListFilter("state", "Status", JobState.choices, lookup="seen"),
                     # A kind and a machine are offered where work has named them.
                     ListFilter("kind", "Run", lambda: [(k.kind, k.title) for k in work_kinds()], pattern=_NAMES),
                     ListFilter(

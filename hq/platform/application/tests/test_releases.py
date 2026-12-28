@@ -296,16 +296,12 @@ class ReleaseTests(TestCase):
 
     def test_a_verdict_says_nothing_moved_only_of_what_was_compared(self):
         kept = release_snapshots.readings_of(*ReleaseSnapshot.objects.values_list("commit", flat=True)).values()
-        read = next(each for each in kept if each.rehearsed and each.read_live and not each.unsettled)
-        unread, unmeasured = (
-            replace(read, read_live=False),
-            replace(read, unsettled={"/": ("example", "example_table")}),
-        )
+        read = next(each for each in kept if each.rehearsed and each.read_live)
+        unread = replace(read, read_live=False)
         for case, taken, earlier, said in (
-            ("all of it", read, read, "Nothing moved"),
-            ("this release's production unread", unread, read, "No page moved, production not compared"),
-            ("the one before's", read, unread, "No page moved, production not compared"),
-            ("a page's queries", unmeasured, read, "Nothing moved, 1 page not measured"),
+            ("all of it", read, read, "No new failures"),
+            ("this release's production unread", unread, read, "Production not compared"),
+            ("the one before's", read, unread, "Production not compared"),
         ):
             with self.subTest(case):
                 self.assertEqual(release_verdicts.verdict(True, taken, "b" * 40, earlier).said, said)

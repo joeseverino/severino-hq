@@ -153,7 +153,7 @@ def status_at(status: Tone, level: Level) -> Tone:
     """How urgent a problem of ``status`` is at exposure ``level``.
 
     Only exposure lowers it: a serious problem nothing routes to is
-    information, never the other way round. An attention item stays attention
+    information, never the other way round. A notification stays attention
     wherever it is reachable, and is information where nothing reaches it.
     """
 

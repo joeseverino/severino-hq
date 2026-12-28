@@ -16,6 +16,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from hq.domains.control_plane.models import ProviderConnection
+from hq.domains.control_plane.observations.host import RENDER_STATUS_KIND
 from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
 from hq.domains.control_plane.observations.r2 import BACKUP_KIND
 from hq.domains.control_plane.provider_spec import NameContext
@@ -32,6 +33,7 @@ from ..connections.catalog import connection_catalog
 from ..connections.context import connections_context
 from ..connections.lifecycle import Lifecycle
 from ..connections.reachable import connections_for, reachable_through
+from ..connections.rows import from_vault
 from ..derivation_testing import frozen
 from ..naming import name_context
 from ..outward_links import OUTSIDE, link_choices, outward_links
@@ -85,6 +87,25 @@ class RecordingTests(TestCase):
 
         sweep(A_PORTAINER, A_CLOUDFLARE_TOKEN)
         self.assertEqual([row.connection_ref for row in connections_for("cloudflare_api")], [kept])
+
+    def test_a_vault_is_named_only_where_a_machine_reads_one(self):
+        """A connection's item or its renderer's answer from Connect says so,
+        each for its own controller, and any other machine keeps its own."""
+
+        self.assertEqual(from_vault(), frozenset())
+        sweep(A_PORTAINER, controller_id="keeps")
+        self.assertEqual(from_vault(), frozenset())
+        sweep(A_CLOUDFLARE_TOKEN | {"store": {"vault": "Example", "item": "example"}}, controller_id="reads")
+        attempt = {"at": timezone.now().isoformat(), "outcome": "current"}
+        status = {"last_attempt": attempt, "connect": {"version": "1.8.1"}}
+        store(RENDER_STATUS_KIND, {"renderer": "hq", "state": "read", "status": status}, controller_id="new")
+        self.assertEqual(from_vault(), frozenset({"reads", "new"}))
+        # A cleared runtime directory reports none at all, which moves no credential.
+        sweep(controller_id="reads")
+        self.assertEqual(from_vault(), frozenset({"reads", "new"}))
+        # One that keeps its own now still has the row of the item it read.
+        sweep(A_PORTAINER, controller_id="reads")
+        self.assertEqual(from_vault(), frozenset({"new"}))
 
     def test_one_controller_does_not_erase_another_and_the_two_are_told_apart(self):
         """Two controllers render two vaults, and a ref means what its own says."""
@@ -236,6 +257,15 @@ class ConnectionPageTests(SentinelMixin, TestCase):
         self.assertIn("examplenewer", text(response))
         self.assertNotIn("exampleolder", text(response))
         self.assertEqual(read.newest_at, now - timedelta(hours=1))
+
+    def test_a_read_only_backup_connection_says_how_to_let_hq_upload(self):
+        """No record HQ declares is kept through it, and HQ still writes there."""
+
+        sweep({"connection_ref": "example-backups", "provider": "r2", "endpoint": "https://b.example", "ok": True})
+
+        page = text(self.client.get(reverse("control_plane:connections")))
+
+        self.assertIn("connect r2 connection_ref=example-backups manages=yes", page)
 
     def test_the_page_never_carries_a_secret(self):
         plant_credentials()

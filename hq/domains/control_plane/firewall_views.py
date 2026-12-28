@@ -11,11 +11,11 @@ from django.urls import reverse_lazy
 from django.views.generic import FormView
 
 from hq.platform.application.action_links import Press
+from hq.platform.application.change_flow import UNDO
 from hq.platform.application.command_forms import command_fields
 from hq.platform.application.firewall_change import (
     REMOVE,
     SET,
-    UNDO,
     SetPathCommand,
     asked,
     changing,
@@ -59,7 +59,7 @@ class PathForm(forms.Form):
             "reason": said["reason"],
         }
         self.fields["ports"].required, self.fields["ports"].initial = False, None
-        self.fields["ports"].widget = forms.TextInput(attrs={"inputmode": "numeric", "placeholder": "The app's own"})
+        self.fields["ports"].widget = forms.TextInput(attrs={"inputmode": "numeric", "placeholder": "App default"})
 
     @property
     def sends(self) -> dict[str, Any]:

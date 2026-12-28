@@ -65,17 +65,18 @@ from .workflow_contracts import ActionLink
 lazy from . import agent_access, capabilities, resources, roles
 lazy from .action_links import Press, offer, with_lead
 lazy from .approval_review import asked, ends
-lazy from .automation_runs import CHECK
 lazy from .capabilities import execute_approved, validate_command
 lazy from .command_targets import item_name
+lazy from .domains import disabled_with
 lazy from .held_answer import ApprovalWithdrawn
 lazy from .instance_rows import close_ended, newest
 lazy from .instances import file_in, flow_of, one_flow, unoffered, workflow_of
 lazy from .integration_specs import capability_fields
-lazy from .labels import dotted
+lazy from .labels import dotted, lower_first, say
 lazy from .resource_refusals import UnsupportedResourceOperation
 lazy from .resources import InvalidResourceInput
 lazy from .role_choices import Role
+lazy from .run_evidence import CHECK
 lazy from .sequences import named
 lazy from .ui import counted, ended
 lazy from .work_runs import call_work
@@ -334,10 +335,10 @@ def _awaiting(held: ApprovalRequest, *, repeated: bool) -> HeldCall:
         "queued": False,
         "applied": False,
         "message": (
-            "This change waits for approval in HQ. Nothing is written or queued "
+            "This change needs approval in HQ. Nothing is written or queued "
             "until an operator approves it, which a token cannot. Report the "
             f"request id to your user, and read `{HELD}` by that id for how it stands."
-            + (f" {ending} ends this request." if ending else "")
+            + (f" {ended(f'Cancelled if {lower_first(ending)}')}" if ending else "")
         ),
         "repeated": repeated,
         "approval": serialize_approval(held),
@@ -477,7 +478,7 @@ HELD_REQUEST = Addressed(find=_named, missing=worded("That approval request was 
 OWN_REQUEST = replace(HELD_REQUEST, missing=worded("You have no request with that id."), may=askers.asked_it)
 
 
-REQUEST = Titled("approval.request", "Asked for a change an operator approves")
+REQUEST = Titled("approval.request", "Requested a change that needs approval")
 APPROVE = "approval.approve"
 REJECT = "approval.reject"
 WITHDRAW = "approval.withdraw"
@@ -488,11 +489,11 @@ DECISIONS: Final = (APPROVE, REJECT)
 # its Approve would be, and what its press answers.
 MOVED: Final = "This changed after the agent asked. Ask the agent to request it again."
 # HQ settling a request whose step's work started by another route, or whose workflow instance ended.
-OVERTAKE = Titled("approval.overtake", "Approval request overtaken")
+OVERTAKE = Titled("approval.overtake", "Approval request outdated")
 # How each request nobody may decide any more is recorded, by where it stands.
 _LAPSES = {
     ApprovalState.EXPIRED: (LAPSE, "It expired without an answer."),
-    ApprovalState.STALE: (OVERTAKE, "The workflow it asked in ended without it."),
+    ApprovalState.STALE: (OVERTAKE, "Its workflow ended first."),
 }
 
 
@@ -580,7 +581,7 @@ def _refused_now(held: ApprovalRequest, decision: str, principal: Principal) -> 
     return ready if isinstance(ready, Refused) else None
 
 
-_RETIRED: Final = "HQ can no longer do what this request asks."
+_RETIRED: Final = "This command no longer exists."
 
 
 @stored_values()
@@ -641,7 +642,8 @@ def _refusal(principal: Principal, held: ApprovalRequest, decision: str) -> Refu
     if decision == APPROVE:
         spec = capabilities.capability_spec(held.capability)
         if spec is None:
-            return _said(ApprovalError(_RETIRED))
+            group = disabled_with(held.capability)
+            return _said(ApprovalError(say(t"{group} is disabled. Enable it to approve this.") if group else _RETIRED))
         # The approver has to be allowed to do the thing themselves. Otherwise
         # this would be a way to run a capability the clicker does not hold.
         need += spec.required_capabilities
@@ -653,7 +655,7 @@ def _refusal(principal: Principal, held: ApprovalRequest, decision: str) -> Refu
         # A device's token can lack what its person's role holds, which a new
         # sign-in grants (``InsufficientScope``).
         if principal.grantable.intersection(need):
-            return Refusal("Sign in again so this device carries what deciding this takes.", needs=tuple(need))
+            return Refusal("Sign in again to approve this.", needs=tuple(need))
         return Refusal(_deciders(need), needs=tuple(need))
     return None
 
@@ -667,7 +669,7 @@ def _deciders(need: list[Capability | str]) -> str:
 
     named = [Role(role).label.lower() for role in Role.values if roles.grants(role).issuperset(need)]
     if not named:
-        return "No role can decide this."
+        return "No role can approve this."
     return f"Only {' or '.join(f'{name}s' for name in named)} can decide this."
 
 
@@ -761,7 +763,7 @@ def _apply(held: ApprovalRequest, principal: Principal) -> ApprovalApplied:
 
 @dataclass(frozen=True, slots=True)
 class WithdrawCommand:
-    """The held request to take back, which you asked for."""
+    """The held request to withdraw, which you asked for."""
 
     approval_id: Annotated[
         str, Describe(api="The held request to withdraw. The `approval.id` its held answer carried.")

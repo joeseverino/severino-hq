@@ -82,8 +82,8 @@ class CapabilityAnswerTests(TestCase):
         under = {entry["name"] for entry in self.whole if entry["name"].startswith("infrastructure.")}
         self.assertEqual(names(name="infrastructure"), under)
         self.assertEqual(names(name="infra"), set())
-        acting = {entry["name"] for entry in self.whole if entry["resource"] == "infrastructure"}
-        self.assertEqual(names(resource="infrastructure"), acting)
+        acting = {entry["name"] for entry in self.whole if entry["resource"] == "records"}
+        self.assertEqual(names(resource="records"), acting)
         for refused, arguments in (
             (HostRefusal, {"name": "Infrastructure!"}),
             (HostRefusal, {"resource": "example.nothing"}),

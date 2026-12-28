@@ -2,7 +2,7 @@
 as its record says it (``Step``), the way they make (``Sequence``), what a
 finding says of it (``Lines``), and the instance an operation is queued in
 (``Flow``). ``sequences.SequenceSpec`` is what declares a workflow and reads
-its subjects into these, and every page, queue row, finding and answer reads
+its subjects into these, and every page, notification row, finding and answer reads
 them, none of which needs the declarations."""
 
 import hashlib
@@ -212,7 +212,7 @@ class Step:
 class Sequence:
     """One subject's way through a workflow: its key (``<workflow>:<subject>``),
     what it is of, each step in order, the read set a page asks again on
-    while a step is under way, and whether the workflow ended there."""
+    while it may move, and whether the workflow ended there."""
 
     key: str
     about: str
@@ -249,6 +249,14 @@ class Sequence:
     @property
     def live(self) -> bool:
         return any(step.live for step in self.steps)
+
+    @property
+    def moves(self) -> bool:
+        """Whether it may read otherwise at any moment, so what draws it
+        follows it: a step is under way, or HQ, a provider, a host or a person
+        may take the one it stands at, which waits for no moment of its own."""
+
+        return self.live or (self.at is not None and self.at.until is None)
 
     @property
     def under_way(self) -> bool:
@@ -365,14 +373,14 @@ class Lines:
         return (
             *(((self.step.title, said.stated),) if said.stated else ()),
             *((("Since", when(since)),) if since else ()),
-            *((("Stalls after", Span(self.stalls_after)),) if self.stalls_after and not self.failed else ()),
+            *((("Timeout", Span(self.stalls_after)),) if self.stalls_after and not self.failed else ()),
         )
 
 
 # What opens a workflow instance's page, wherever a row or a press does (``SequenceSpec.opens``).
 OPEN: Final = "Open workflow"
 # What a person does about work HQ or a provider carries on its own.
-UNLESS_STALLED: Do = Do("Nothing, unless it stalls: then open it and read why.", label=OPEN)
+UNLESS_STALLED: Do = Do("Open it if it stalls.", label=OPEN)
 
 
 @dataclass(frozen=True, slots=True)

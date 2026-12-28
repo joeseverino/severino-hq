@@ -41,10 +41,10 @@ from pydantic_core import CoreSchema
 from hq.platform.core.rules import Rule
 
 from .command_fields import STORED_IN, Checked, Choices, NonEmpty
-from .domains import host_records
-from .host_sections import load
 from .json_schemas import json_schema
+from .plugins import declared_records
 from .reasons import declared_only
+from .section_declarations import load
 
 if TYPE_CHECKING:
     from django.db.models import Model
@@ -203,7 +203,7 @@ def _model_of(command_type: type) -> type[Model] | None:
     declared = getattr(command_type, STORED_IN, None)
     if declared is not None:
         return declared
-    return next((load(records.model) for records in host_records() if load(records.command) is command_type), None)
+    return next((load(records.model) for records in declared_records() if load(records.command) is command_type), None)
 
 
 def _base(column: Any) -> type | None:

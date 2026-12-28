@@ -5,6 +5,7 @@ it as whoever changed the path, or leaves it to a person (``waits_because``)."""
 
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
+from functools import cached_property
 from typing import Any
 
 from django.db import transaction
@@ -13,23 +14,23 @@ from hq.domains.control_plane.models import UNENDED, OperationHost, OperationReq
 from hq.domains.control_plane.provider_adapters.github import GitHubFirewallPathStatus
 
 from .firewall_change import SAW, WORKFLOW, list_file, undone
-from .host_recap import HostSaid, InSync, hosts_said
+from .host_recap import HostSaid, InSync, hosts_said, states_all
 from .labels import say
 from .quoted import Quoted
 from .record_errors import HostRefusal
 from .security import INTERACTIVE_INTERFACES
 lazy from .app_release_runs import release_of
-lazy from .app_releases import UNDOES, UNKNOWN
+lazy from .app_releases import UNKNOWN
 lazy from .automation_adoption import adopting, operation_registry, scanned_files
-lazy from .automation_heads import Rejection, rejection, replaced
+lazy from .automation_heads import Rejection, ran_for, rejection, replaced
 lazy from .automation_manifest import REVISION_INPUT as REVISION, selects
 lazy from .automation_procedures import AdoptedProcedure
-lazy from .automation_runs import CHECK, apply_for, manifest_of, resource_key
-lazy from .automation_sources import commits_between
+lazy from .automation_runs import apply_for, manifest_of, resource_key
+lazy from .automation_sources import commits_between, holds
 lazy from .automation_verdict import changes_its_machines, outdated, told
-lazy from .github_estate import repositories
 lazy from .instance_rows import LEFT, handed, named_by, open_rows
 lazy from .locate import machines_index
+lazy from .run_evidence import CHECK
 
 # What a recap says alone changed a machine that is to load other rules and nothing else.
 FIREWALL = "Firewall"
@@ -41,7 +42,7 @@ def status_of(work: OperationRequest | None) -> GitHubFirewallPathStatus:
     return GitHubFirewallPathStatus.model_validate(((work.result or {}).get("status") if work else None) or {})
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True)
 class Saved:
     """A path as git holds it since ``work`` merged it, at ``commit``."""
 
@@ -73,15 +74,20 @@ class Saved:
         asked = self.work.input or {}
         return undone(self.names["machine"], asked.get("was"), asked.get("now"))
 
-    def within(self, revision: str) -> bool:
-        """Whether ``revision`` holds its commit, as far as HQ read back."""
-
-        return revision == self.commit or not commits_between((self.commit,), revision).keys() & {UNDOES, UNKNOWN}
-
     @property
+    def alone(self) -> bool:
+        """Whether HQ applied it as the save's own next step (``automation_runs.apply_for``),
+        which keeps who asked, who approved and why; a person's own press has its preview's reason."""
+
+        apply = self.runs[1]
+        kept = ("requested_actor", "requested_interface", "approval_id", "reason")
+        return apply is not None and all(getattr(apply, each) == getattr(self.work, each) for each in kept)
+
+    @cached_property
     def runs(self) -> tuple[OperationRequest | None, OperationRequest | None, Rejection | None]:
         """The run that applied it on its machine, one that succeeded first, the
-        preview that run followed, else the newest, and who turned one down while none applied it."""
+        preview that run followed, else the newest, and who turned one down while none applied it.
+        A run on other machines alone is none of them."""
 
         found = [
             run
@@ -92,7 +98,7 @@ class Saved:
             )
             .select_related("instance", "approval", "resource")
             .order_by("-created_at")
-            if self.within(_revision(run))
+            if holds(_revision(run), self.commit) and ran_for(run, self.names["machine"])
         ]
         acted = [run for run in found if CHECK not in (run.input or {})]
         applied = next((run for run in acted if run.state == OperationRequest.State.SUCCEEDED), next(iter(acted), None))
@@ -118,47 +124,50 @@ def waits_because(preview: OperationRequest, saved: Saved) -> str:
 
     Decided on what the run stated and on what git holds, and each question
     HQ cannot answer waits. A person pressed the change or approved it, which
-    is done only at a person's own interfaces. Every
-    machine whose list the repository keeps is told of. One alone changes, by
+    is done only at a person's own interfaces. Its
+    machine is told of, and every other the preview played: one its recap does
+    not name was not played (``states_all``). One alone changes, by
     its firewall alone, and there by that path and no other. The list is the
     one file the playbook reads that differs from the commit the machines
     have: there it is the one that person saw, and here as the change left it. Nothing
     is adopted or released with it, and no other run changes the machines first."""
 
     if saved.work.approval_id is None and saved.work.requested_interface not in INTERACTIVE_INTERFACES:
-        return "No one approved it in HQ"
+        return "Not approved in HQ"
     called = machines_index().named
     said = {called(host) or host: each for host, each in hosts_said(preview).items()}
     its, name = saved.names["machine"], saved.names["name"]
-    held = repositories().get(saved.names["repository"])
-    lists = (held.record.firewalls or ()) if held is not None else ()
-    must = {*(preview.input or {}).get("hosts", ()), *(called(each["server"]) or each["server"] for each in lists), its}
-    if untold := sorted(host for host in must | said.keys() if not _tells(said.get(host))):
-        return say(t"What changes on {Quoted(untold[0])} is not told")
+    if not states_all(preview):
+        return "Part of what its preview said is missing"
+    if untold := sorted(host for host in {its, *said} if not _tells(said.get(host))):
+        return say(t"Can't tell what changes on {Quoted(untold[0])}")
     if others := sorted(host for host, each in said.items() if each.changed and host != its):
-        return say(t"{Quoted(others[0])} changes too")
+        return say(t"Also changes {Quoted(others[0])}")
     manifest, revision, file = manifest_of(preview.input), _revision(preview), saved.file
-    since = {each.revision for each in said.values()}
+    # A host that holds no commit, as the one the playbook runs from may not, names none.
+    since = {said[its].revision, *(each.revision for each in said.values() if each.revision)}
     had, left, now = (
         scanned_files(each) or {} for each in (min(since) if len(since) == 1 else "", saved.commit, revision)
     )
     if manifest is None or not had:
-        return "The commit the machines have is not known"
+        return "Deployed commit unknown"
     if had.get(file) != handed(saved.work).get(SAW):
-        return "The machine does not have the list this changed"
+        return "The machine's firewall list is out of date"
     if said[its].only != FIREWALL or said[its].named != {name: saved.change}:
-        return "More changes than this path"
+        return "Includes other changes"
     if not left or left.get(file) != now.get(file):
-        return "The list changed in git since"
+        return "Firewall list changed since"
     if any(selects(manifest.paths, path) for path, _object in had.items() ^ now.items() if path != file):
-        return "Its commits change more than this list"
+        return "Includes other commits"
+    if UNKNOWN in commits_between((revision,), revision):
+        return "Commit history not read"
     adoption = adopting(revision)
     if adoption is not None or release_of(manifest, revision, adoption):
-        return "It adopts a playbook or releases an app too"
+        return "Also approves a playbook or releases an app"
     # Whoever asked one meanwhile, such as a rollback, saw no apply of this.
     machines = OperationHost.objects.filter(operation=preview).values("host")
     asked = OperationRequest.objects.filter(changes_its_machines(), state__in=UNENDED, hosts__host__in=machines)
-    return "Another run came first" if asked.exists() else ""
+    return "Another run is in progress" if asked.exists() else ""
 
 
 def _tells(said: HostSaid | None) -> bool:
@@ -175,10 +184,10 @@ def applied_alone(preview: OperationRequest) -> dict[str, Any]:
     in_sync, said, left = isinstance(told(preview), InSync), dict[str, Any](), dict[str, str]()
     for row in open_rows().get(WORKFLOW, {}).values():
         saved = Saved.of(next((run for run in row.runs if run.action == OperationRequest.Action.SAVE), None))
-        if saved is None or not saved.within(_revision(preview)) or saved.runs[1:] != (None, None):
+        if saved is None or not holds(_revision(preview), saved.commit) or saved.runs[1:] != (None, None):
             continue
         if in_sync:
-            why = "Undone in git" if saved.undone else ""
+            why = "Reverted" if saved.undone else ""
         elif not (why := waits_because(preview, saved)):
             try:
                 with transaction.atomic():

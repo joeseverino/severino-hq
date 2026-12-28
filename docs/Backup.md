@@ -1,6 +1,6 @@
 # Backup
 
-HQ's state is four things:
+HQ's state is six things:
 
 1. The SQLite database (`SEVERINO_DATABASE_PATH`).
 2. Uploaded receipt files (`SEVERINO_MEDIA_ROOT`).
@@ -9,6 +9,9 @@ HQ's state is four things:
 4. The controller's sealing seed (`/opt/apps/severino-hq/secrets/seal/`),
    without which no value HQ sealed to the controller can be opened
    ([Secrets](Secrets.md#sealing-to-the-controller)).
+5. HQ's signing key ([Security](Security.md#signing-key)).
+6. The connections this machine keeps, on a host with no 1Password
+   ([Secrets](Secrets.md#kept-on-this-machine)).
 
 ## The backup
 
@@ -16,28 +19,48 @@ HQ's state is four things:
 asks Docker where HQ's volumes are. It snapshots the live database with
 SQLite's `VACUUM INTO`, so a write in progress cannot tear it, and checks the
 snapshot's integrity. It then archives the snapshot with the uploads, the
-exports and the sealing seed as `severino.sqlite3`, `media/`, `exports/` and
-`seal/`. A host whose controller has made no seed yet has no `seal/`. The
-archive is encrypted as it is written, in process with
+exports and the secrets a restore cannot get elsewhere:
+
+| In the archive | What | Left out |
+|---|---|---|
+| `severino.sqlite3`, `media/`, `exports/` | the snapshot, the uploads, the exports | never |
+| `seal/` | the sealing seed | before the controller has made one |
+| `django.key` | the signing key | where the host's vault item holds the same key |
+| `connections/` | what each kept connection holds, decrypted | on a host that reads its connections from 1Password |
+
+A kept connection that does not decrypt costs the archive that connection
+alone. The archive is written without it, then the unit fails and names it.
+
+The archive is encrypted as it is written, in process with
 [age](https://age-encryption.org)'s own library, so no plaintext archive is
 written. The archive is `severino-hq-<UTC timestamp>.tar.gz.age` in
 `/srv/severino-hq/backups`, mode `0640` with the web group (the controller
 reads it for the [off-site copy](#the-off-site-copy)), and appears whole or
 not at all. The host needs `sqlite3`.
 
-The seed travels in the same archive as the database, so a restore opens every
-sealed value without anyone entering it again. An identity that opens an
-archive therefore opens every secret HQ holds: keep it as you keep those
-secrets.
+So a restore, onto a new machine too, needs no secret entered again. An
+identity that opens an archive therefore opens every secret HQ holds, and signs
+as HQ: keep it as you keep those secrets.
 
-`severino-hq-backup.timer` runs it nightly as root and keeps 30 days of
-archives. Every archive is encrypted, and only to post-quantum hybrid
-recipients (`age1pq1...`, ML-KEM-768 with X25519). A run with no recipient,
-or with a classic `age1...` X25519 one, is refused before anything is
-written. Make the key on the operator's machine with `age-keygen -pq` (age
-1.3 or later) and keep the identity off the host. Set its recipient
-(comma-separated for more than one) and the retention in
-`/etc/severino-hq/backup.env`, root-owned, mode `0600`:
+### Enabling it
+
+```sh
+sudo hq-host backup --key
+```
+
+It makes the key, prints the identity that opens the archives once, writes the
+key's recipient to `/etc/severino-hq/backup.env` and makes the first archive.
+Keep the identity off the host.
+
+`severino-hq-backup.timer` then runs it nightly as root and keeps 30 days of
+archives. Until that file is there each run is skipped, which fails nothing,
+and Get started offers to back HQ up.
+
+Every archive is encrypted, and only to post-quantum hybrid recipients
+(`age1pq1...`, ML-KEM-768 with X25519). A run with a classic `age1...` X25519
+one is refused before anything is written. To use a key of your own, made
+with `age-keygen -pq` (age 1.3 or later), or another retention, write the file
+yourself, root-owned, mode `0600`, more than one recipient separated by commas:
 
 ```sh
 SEVERINO_BACKUP_AGE_RECIPIENTS=age1pq1...
@@ -51,8 +74,9 @@ A missing database fails the run instead of skipping it.
 
 `controller/host/restore_test.go` is the restore drill, which CI runs on every
 pull request: a backup, then a crash that leaves SQLite's log, later uploads
-and another sealing seed, then the restore, whose result is compared with the
-backup's.
+and other secrets, then the restore, whose result is compared with the
+backup's. The Molecule scenario restores one with systemd's own encryption, on
+a machine whose key is another.
 
 Back up the snapshot, never the live `.sqlite3` file.
 
@@ -141,6 +165,13 @@ Then, on the host, which runs a release at least as new as the archive's:
 sudo hq-host restore restore.tar.gz
 ```
 
+An archive older than release 482426e2 needs one step first, since later
+releases hold HQ's tables as one migration each and refuse a database that
+ran only some of the ones they replace. Extract the archive to a directory, run
+`python manage.py migrate` from that release's image on the database in it, and
+restore the directory, holding only the files it came with. Until then the
+restore refuses it and changes nothing.
+
 It takes the directory an archive was extracted to as well. It either puts
 back exactly what the archive holds, or changes nothing and says why
 ([`controller/host/restore.go`](../controller/host/restore.go)). While HQ still
@@ -159,8 +190,12 @@ have shut one out after the archive was made: read the Agents page, then
 resume them there. HQ then applies what it declared at the archive's moment
 over anything changed since.
 
+Each connection in the archive is encrypted again for the machine the restore
+runs on. A host whose `host.json` names `connect` reads its own from its vault,
+so it leaves those in the archive out, says so, and restores the rest.
+
 An archive leaves out what is uploaded again (the exports an extension reads,
 beside the database) and what the host holds or makes itself (`host.json`, the
-vault's secrets, certificates, HQ's sign-in key).
+vault's secrets, certificates, HQ's sign-in keys).
 
 Delete `restore.tar.gz` afterwards: it is every secret HQ holds, in the clear.

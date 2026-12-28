@@ -1,6 +1,6 @@
 {% load static %}
 {% load value_tags %}
-{% rendered_copy as saved_copy %}
+{% rendered_copy as saved_copy %}{% example_data as example %}
 <!doctype html>
 <html lang="en"{% if THEME == "light" or THEME == "dark" %} data-theme="{{ THEME }}"{% endif %}>
 <head>
@@ -33,7 +33,7 @@
   {% include "partials/_tip.html" %}
 
   {% block site_footer %}
-    {% if saved_copy and user.is_authenticated %}{% include "partials/_demo_foot.html" %}{% endif %}
+    {% if user.is_authenticated and saved_copy or user.is_authenticated and example %}{% include "partials/_demo_foot.html" %}{% endif %}
   {% endblock %}
 
   {% if user.is_authenticated %}

@@ -67,7 +67,7 @@ def previewed(changed: int, *, machine: str = APP, outdated: bool = False, adopt
         return stack
 
     changes = (changed or machine != APP) and not outdated
-    step, presses = ("Approve", (APPLY, REJECT)) if changes else ("Adopt", (automation_adoption.ADOPT,))
+    step, presses = ("Apply approval", (APPLY, REJECT)) if changes else ("Adopt", (automation_adoption.ADOPT,))
     raised = Raised(on("Restart a service", step), presses=presses)
     return Example(given=given, raises=(raised,) if changes or adopts else ())
 

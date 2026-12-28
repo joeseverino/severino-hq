@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"net/http/httptrace"
 	"time"
+
+	"github.com/joeseverino/severino-hq/controller/internal/clock"
 )
 
 // OnlyReads marks a request that only reads whatever its method (a query sent
@@ -78,10 +80,5 @@ func waited(ctx context.Context) bool {
 	if deadline, ok := ctx.Deadline(); ok && time.Until(deadline) <= repeatWait {
 		return false
 	}
-	select {
-	case <-ctx.Done():
-		return false
-	case <-time.After(repeatWait):
-		return true
-	}
+	return clock.Sleep(ctx, repeatWait) == nil
 }

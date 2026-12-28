@@ -258,9 +258,7 @@ class HQOIDCAuthenticationBackend(OIDCAuthenticationBackend):
             raise PermissionDenied(reason)
         self._role = roles.resolved(claims)
         if not self._role:
-            _refuse(
-                self.request, "Your account is in no group HQ admits. An operator can add you to one, then sign in."
-            )
+            _refuse(self.request, "Your account isn't in a group with access. Ask an operator to add you.")
         return bool(self._role)
 
     @override

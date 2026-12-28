@@ -26,6 +26,8 @@ from .card_items import Answer
 from .containers.image_findings import Aim, ranked
 from .containers.running import Container, ImageStanding, aim_of, published_digest, running_containers, standing_of
 from .containers.words import UPDATE_AVAILABLE, named
+from .derivations import derivation
+from .derived_inputs import NOTIFICATION_READS
 from .display_words import Code
 from .entity_links import EntityLink
 from .github_estate import CommitChecks, PullChecks, Repository, pull_checks, repositories, repository_for
@@ -33,7 +35,7 @@ from .images import ImageRef, later_in_line
 from .instance_rows import Move
 from .projection import projected, projection_scope, read_once
 from .record_errors import Refused
-from .tone import Phrase, Tone
+from .tone import Phrase, Tone, Toned
 from .ui import counted, ended
 from .upgrades import Plan, fixes_said, plan_to, weigh
 lazy from .action_links import Press
@@ -470,6 +472,24 @@ class UpdateAction:
         return PageAction.of(Press(self.capability, self.target, {"next": back, **named}), primary=True)
 
 
+class Hold(Toned):
+    """What holds a press back, as its step and its workflow's badge say it."""
+
+    PLAYBOOK = "Needs a playbook", Tone.ATTENTION
+    LOGIN = "Login refused", Tone.SERIOUS
+    REVIEW = "Review required", Tone.ATTENTION
+    CONFLICTS = "Merge conflict", Tone.ATTENTION
+    DRAFT = "Draft", Tone.ATTENTION
+    BLOCKED = "Merge blocked", Tone.ATTENTION
+    ELSEWHERE = "Released elsewhere", Tone.ATTENTION
+    CANNOT_RUN = "Cannot run", Tone.ATTENTION
+    # Nobody's here yet: its machine's setup is asked for on its own row, a scan
+    # runs, or the fix is another's. No finding raises these.
+    SETUP = "Setup pending", Tone.NEUTRAL
+    SCAN = "Scan pending", Tone.NEUTRAL
+    FIX = "Fix pending", Tone.NEUTRAL
+
+
 @dataclass(frozen=True, slots=True)
 class Approval:
     """Whether a state's press is held back, as its page, its finding and its
@@ -480,16 +500,14 @@ class Approval:
     said: str = ""
     # What clears what holds it, in the few words of its step's control (``Do.label``).
     clears: str = ""
-    # Held because no one adopted playbook applies it: the Playbooks page's step.
-    adopt: bool = False
-    # Held because a machine it runs on refuses the login its run plays as:
-    # that machine's finding's step.
-    login: bool = False
+    # How it stands while held; None where another step says it.
+    stands: Hold | None = None
     # The run that shows why, where one holds it back (its checks).
     run: ActionLink | None = None
-    # Held by what waits on someone outside (a fixed image), so nothing is
-    # anyone's here until its pull request's head moves: no finding raises it.
-    waits: bool = False
+
+    @property
+    def waits(self) -> bool:
+        return self.stands in (Hold.SETUP, Hold.SCAN, Hold.FIX)
 
 
 @dataclass(frozen=True)
@@ -525,7 +543,7 @@ class Placed:
 @dataclass(frozen=True)
 class UpdateState(Placed):
     """Where one container's update stands, and the one thing to do about it,
-    as its finding, the queue and its page all say it (``update_state``)."""
+    as its finding, Notifications and its page all say it (``update_state``)."""
 
     # Why it stands there, in one sentence.
     words: str = ""
@@ -948,13 +966,19 @@ def leaves_image(item: Container, files: Iterable[str]) -> bool:
 def brought(item: Container) -> Brought:
     """What the default branch brings ``item``'s app beside its pins, since its machine last released it."""
 
-    return _brought(item.machine.name, managed) if (managed := managed_by(item)) is not None else Brought()
+    return _brought().get(item.address, Brought())
 
 
-@projected
-def _brought(machine: str, managed: Managed) -> Brought:
-    reads = partial(files_released, f"{PurePosixPath(managed.file).parent}/")
-    return brought_by(_holding(managed), managed.app, applied_at(machine, managed.app), reads)
+@derivation("apps.brought", reads=NOTIFICATION_READS)
+def _brought() -> dict[str, Brought]:
+    """What each container's app is brought, by its address where that is anything, derived once per change."""
+
+    found = {
+        item.address: brought_by(_holding(managed), managed.app, applied_at(item.machine.name, managed.app), reads)
+        for item, managed in managed_containers()
+        for reads in [partial(files_released, f"{PurePosixPath(managed.file).parent}/")]
+    }
+    return {address: each for address, each in found.items() if each.commit}
 
 
 def _holding(managed: Managed) -> Repository:
@@ -993,7 +1017,5 @@ def _unmatched(item: Container) -> tuple[str, str] | None:
         if held := next((path for path in repository.compose if app_in(path) in apps), ""):
             if files:
                 return name, ended(f"It holds {held}, and {item.machine.name} runs it from {files[0]}")
-            return name, ended(
-                f"HQ has not read the Compose files this container runs from, so it cannot match them to {held}"
-            )
+            return name, ended(f"Compose files not read yet, so they cannot be matched to {held}")
     return None

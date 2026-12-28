@@ -85,4 +85,4 @@ class MapTests(TestCase):
             for each in (item["facts"], *(held["facts"] for held in item["records"]))
         ]
 
-        self.assertEqual(said, [["Settings", "Reading"], [], ["Changes", "HQ could not check"]])
+        self.assertEqual(said, [["Settings", "Reading"], [], ["Changes", "Not checked"]])

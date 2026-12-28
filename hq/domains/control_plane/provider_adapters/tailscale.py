@@ -29,6 +29,7 @@ from ..provider_spec import (
     applies,
     expiry_phrase,
 )
+from ..works_with import WorksWith
 
 TAILNET_KIND = "tailscale.device"
 TAILNET_POLICY_KIND = "tailscale.policy"
@@ -475,5 +476,21 @@ INBOUND = {
         # Every change to the policy file is an event. A device goes online
         # and offline with none.
         complete=(TAILNET_POLICY_KIND,),
+    ),
+}
+
+WORKS_WITH = {
+    "tailscale": WorksWith(
+        reads={
+            "devices": ("tailscale.device",),
+            "users": ("tailscale.user",),
+            "access policy": ("tailscale.policy",),
+            "DNS": ("tailscale.dns",),
+            "settings": ("tailscale.settings", "tailscale.oauth_client"),
+        },
+        changes={
+            "devices": ("tailscale.device",),
+            "access policy": ("tailscale.policy",),
+        },
     ),
 }

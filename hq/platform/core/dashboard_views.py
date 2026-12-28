@@ -9,12 +9,12 @@ from django.shortcuts import render
 from django.template.loader import render_to_string
 from django.urls import reverse_lazy
 from django.utils import timezone
+from django.utils.text import get_text_list
 from django.views.generic import FormView, TemplateView, UpdateView, View
 
 from hq.domains.calendars.services import calendar_choices
-from hq.domains.contacts import inbox
 from hq.domains.control_plane.models import DashboardConfiguration
-from hq.platform.application import action_items as queue_state, fragments, getting_started
+from hq.platform.application import fragments, getting_started, notifications, section_choice
 from hq.platform.application.action_links import Press
 from hq.platform.application.asks import ASK, AskMixin
 from hq.platform.application.cadence import WorkerStanding, controller_standing
@@ -25,26 +25,24 @@ from hq.platform.application.command_targets import CommandTargetOption
 from hq.platform.application.connections.setup import docs_url
 from hq.platform.application.dashboard import dashboard_highlights, operating_snapshot
 from hq.platform.application.derivations import every_revision
-from hq.platform.application.entity_links import entity_link, page_url
+from hq.platform.application.domains import dashboard_panels
+from hq.platform.application.facts import last_read
 from hq.platform.application.glance import DASHBOARD_SETTINGS, controller_fact, glance_context
 from hq.platform.application.glance_refresh import DASHBOARD_REFRESH, DASHBOARD_REFRESH_STALE
 from hq.platform.application.labels import SAVE_CHANGES, dotted
 from hq.platform.application.linked import Linked
-from hq.platform.application.moments import moment, stamp_day
 from hq.platform.application.outward_links import link_choices, outward_links
-from hq.platform.application.page_body import Band, Empty, Form, Section, charted
-from hq.platform.application.page_reads import Remedy
+from hq.platform.application.page_body import Band, Form, Section, charted
 from hq.platform.application.pages import PageAction, PageDialog, PageMixin, PageVisit
 from hq.platform.application.pieces import Partial
 from hq.platform.application.pins import CHOOSE, DASHBOARD_LINK
-from hq.platform.application.references import Kind
 from hq.platform.application.request.path import request_path
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import Principal, web_principal
 from hq.platform.application.short_lists import short_list
-from hq.platform.application.tables import Cell, Piece, Row, Said, quiet
+from hq.platform.application.tables import Cell, Piece, Row, quiet
 from hq.platform.application.tone import Tone
-from hq.platform.application.ui import counted, measured
+from hq.platform.application.ui import measured
 from hq.platform.application.url_query import with_query
 from hq.platform.application.visit_refresh import worth_asking
 from hq.platform.core.writes import Answer, CapabilityCommandMixin, CommandFormPage, CommandPress
@@ -57,9 +55,9 @@ if TYPE_CHECKING:
 
 # What is urgent is read on the dashboard itself, beside the held requests
 # and the work a person set going, while all of it is this many or fewer.
-NEEDS_YOU_IN_PLACE = 3
+NOTIFICATIONS_IN_PLACE = 3
 # What the links chooser says above its boxes, in its dialog and on its page.
-LINKS_LEDE = "None checked shows them all."
+LINKS_LEDE = "Leave all unchecked to show every link."
 
 
 def _links_form(user, data=None):
@@ -110,7 +108,7 @@ class DashboardLinkChoiceView(PageMixin, CapabilityCommandMixin, FormView):
 class DashboardView(PageMixin, TemplateView):
     """The day, what needs its reader, and each domain's leading figures.
 
-    Domains contribute through their cards, overviews and attention items;
+    Domains contribute through their cards, overviews and notifications;
     nothing here names one. A card with nothing to say is not there, so its
     row closes up.
     """
@@ -130,9 +128,9 @@ class DashboardView(PageMixin, TemplateView):
 
     @cached_property
     def waiting(self) -> tuple[list[Told], list[Told]]:
-        """What waits on its reader, and what the queue only tells them."""
+        """What waits on its reader, and what Notifications only tells them."""
 
-        return queue_state.split_waiting(self.snapshot["priority"])
+        return notifications.split_waiting(self.snapshot["notifications"])
 
     @override
     def get_page_title(self) -> str:
@@ -143,7 +141,7 @@ class DashboardView(PageMixin, TemplateView):
 
     @override
     def visit(self) -> PageVisit | None:
-        """What the queue is drawn from, asked for again once the page is
+        """What Notifications is drawn from, asked for again once the page is
         showing, when any of it is due."""
 
         return PageVisit("page", "dashboard") if worth_asking("page", "dashboard") else None
@@ -153,26 +151,24 @@ class DashboardView(PageMixin, TemplateView):
         found = dashboard_highlights(self.principal)
         top, below = found["highlights"], found["below"]
         return (
-            self._needs_you(),
+            self._notifications(),
             self._getting_started(),
             *map(_highlight, top),
             Section("Across HQ", Band(tuple(found["compact"]), size="line")),
             # Each domain's leading chart; its own calendar is read on its pages.
             *(charted(chart) for each in (*top, *below) if each["overview"] for chart in each["overview"].charts[:1]),
             self._calendar(),
-            self._projects(),
-            self._publishing(),
-            self._messages(),
+            *dashboard_panels(self.principal),
             *map(_highlight, below),
             self._links(),
         )
 
-    def _needs_you(self) -> Section | None:
-        """A cut of the list Needs you draws (``action_items.at_a_glance``), so a row there is the row here."""
+    def _notifications(self) -> Section | None:
+        """A cut of the list Notifications draws (``notifications.at_a_glance``), so a row there is the row here."""
 
-        rows = queue_state.at_a_glance(self.waiting[0], NEEDS_YOU_IN_PLACE)
+        rows = notifications.at_a_glance(self.waiting[0], NOTIFICATIONS_IN_PLACE)
         drawn = {"items": rows, "grouped": True, "triage": True, "glance": True}
-        return Section("Needs you", Piece(Partial.WORK_QUEUE, drawn, words="")) if rows else None
+        return Section("Notifications", Piece(Partial.NOTIFICATIONS, drawn, words="")) if rows else None
 
     def _getting_started(self) -> Section | None:
         """The setup steps a new HQ has left, gone once they are done. Every
@@ -187,7 +183,7 @@ class DashboardView(PageMixin, TemplateView):
             "Get started",
             short_list(
                 "Setup steps",
-                (
+                tuple(
                     (Cell(step.label, muted=True), Cell.toned("Done", Tone.GOOD))
                     if step.done
                     else Row(
@@ -195,7 +191,8 @@ class DashboardView(PageMixin, TemplateView):
                         actions=(PageAction("Open", step.url, title=step.label),),
                     )
                     for step in getting_started.steps(self.principal)
-                ),
+                )
+                + _more_sections(),
             ),
             aside=Cell(measured(len(left), "left"), parts=dotted(guide)),
             counted=False,
@@ -229,70 +226,6 @@ class DashboardView(PageMixin, TemplateView):
 
     regions = frozendict({"calendar": _calendar})
 
-    def _projects(self) -> Section:
-        """The projects most recently changed. How many are active is said here
-        and nowhere else on the page."""
-
-        # Shaped here, not in operating_snapshot(): that snapshot is also the
-        # MCP payload, and a transport contract must not carry a UI shape.
-        rows = [
-            Row(
-                (
-                    Cell.of(entity_link("project", row["slug"], label=row["name"])).beside(row["category_label"]),
-                    Cell(moment=moment(row["last_push_at"])),
-                ),
-                # Its category's color stands before its name (``data-category``, cards.css), which says it in words.
-                data={"category": row["category"]},
-            )
-            for row in self.snapshot["active_projects"]
-        ]
-        active = self.snapshot["kpis"]["active_projects"]
-        return Section(
-            "Projects",
-            short_list("Projects", rows)
-            if rows
-            else Empty("No active projects.", remedy=Remedy("Add one", reverse("projects:create"))),
-            counted=False,
-            aside=measured(active, "active") if active else None,
-            more=Linked("All projects", reverse("projects:list")) if rows else None,
-        )
-
-    def _publishing(self) -> Section:
-        """Drafts, or with none, what was last published."""
-
-        rows: list[tuple[Said, ...]]
-        every = reverse("content:list")
-        if drafts := self.snapshot["draft_content"]:
-            count = self.snapshot["kpis"]["draft_content"]
-            rows = [
-                (Cell.of(entity_link(Kind.WRITEUP, row["slug"], label=row["title"])), row["content_type_label"])
-                for row in drafts
-            ]
-            more = Linked(counted(count, "draft") if count else "Drafts", with_query(every, {"status": "draft"}))
-        else:
-            rows = [
-                (
-                    Linked(row["title"], row["published_url"] or page_url(Kind.WRITEUP, row["slug"])),
-                    stamp_day(row["published_at"]),
-                )
-                for row in self.snapshot["recent_published"]
-            ]
-            more = Linked("All content", every)
-        return Section("Publishing", short_list("Publishing", rows), counted=False, more=more)
-
-    def _messages(self) -> Section:
-        """The rows the controller last read: reading them asks no one, so the
-        card is drawn with the page and nothing arrives after it."""
-
-        unread = inbox.unread(self.principal)[0]
-        return Section(
-            "Messages",
-            short_list("Messages", map(inbox.line, inbox.recent(self.principal))),
-            counted=False,
-            aside=measured(unread, "unread") if unread else None,
-            more=Linked("All messages", reverse("contacts:list")),
-        )
-
     def _links(self) -> Section | None:
         links, _ = outward_links(self.request.user)
         if not links:
@@ -314,22 +247,32 @@ class DashboardView(PageMixin, TemplateView):
         doing, told = self.waiting
         controller = controller_standing()
         # What waits on this person, counted as the header's count endpoint counts it.
-        waits = queue_state.count_waiting(self.snapshot["priority"])
+        waits = notifications.count_waiting(self.snapshot["notifications"])
         context.update(
-            controller=controller,
-            action_queue_count=waits,
+            last_read=last_read(),
             # While work on a row is under way its count follows it, as the row does.
-            queue_moving=any(item.get("under_way") for item in doing),
+            notifications_moving=any(item.get("under_way") for item in doing),
             notice_count=len(told),
-            aside_count=sum(1 for item in self.snapshot["priority"] if item["dismissed"]),
-            profile_action_count=waits,
-            show_action_count=True,
+            dismissed_count=sum(1 for item in self.snapshot["notifications"] if item["dismissed"]),
+            notification_count=waits,
+            show_notification_count=True,
             **_glance(self.request, controller),
             page_dateline=timezone.localdate(),
             page_aside=DashboardGlanceView.template_name,
         )
         context["page_facts"] = render_to_string(f"{DashboardGlanceView.template_name}#status", context)
         return context
+
+
+def _more_sections() -> tuple[Row, ...]:
+    """The sections a new HQ starts without, in one line; no step, since an HQ may never want them."""
+
+    off = [switch.group for switch, on in section_choice.switches() if not on]
+    if not off:
+        return ()
+    more = PageAction("Choose", f"{reverse('hq_self')}#hq-sections", title="Optional sections")
+    named = f"Enable {get_text_list(off, 'or')} to add its pages to the menu."
+    return (Row((Cell("Optional sections", lines=quiet(named)),), actions=(more,)),)
 
 
 def _asked(form: BaseForm) -> Form:
@@ -346,7 +289,10 @@ def _highlight(domain: dict[str, Any]) -> Section:
         domain["label"],
         Band(tuple(domain["figures"]), size="lead"),
         aside=overview.period if overview else None,
-        more=Linked(f"View {domain['label']}", (overview.url if overview else "") or domain["cards"][0]["url"]),
+        more=Linked(
+            (overview.opens if overview else "") or f"View {domain['label']}",
+            (overview.url if overview else "") or domain["cards"][0]["url"],
+        ),
     )
 
 

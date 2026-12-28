@@ -50,17 +50,17 @@ func (r *Registry) firewallSave(ctx context.Context, spec runtime.GitHubFirewall
 		return Result{}, err
 	}
 	merged, at, err := landing{
-		g: g, tree: firewallTree, path: firewallFolder + "/" + spec.Server + "/" + firewallPathsFile,
-		branch: firewallBranch + spec.Server + "/change/" + spec.Name,
-		title:  saveTitle(asked) + " " + spec.Server + "'s firewall",
-		edited: func(files serverFolders) (*string, error) {
+		g, firewallTree, firewallFolder + "/" + spec.Server + "/" + firewallPathsFile,
+		firewallBranch + spec.Server + "/change/" + spec.Name,
+		saveTitle(asked) + " " + spec.Server + "'s firewall", asked.Body,
+		func(files serverFolders) (*string, error) {
 			return files.firewallList(spec.Server).changed(asked.Was, asked.Now)
 		},
 	}.land(ctx)
 	if err != nil {
 		return Result{}, err
 	}
-	return Result{Changed: merged != nil, Status: runtime.GitHubFirewallPathStatus{Merged: merged, Commit: at}, Message: "Git holds " + spec.Name + " at " + short(at, 7) + "."}, nil
+	return Result{Changed: merged != nil, Status: runtime.GitHubFirewallPathStatus{Merged: merged, Commit: at}, Message: "Saved to git (" + short(at, 7) + ")."}, nil
 }
 
 func saveTitle(asked *runtime.SaveInput) string {
@@ -91,7 +91,7 @@ func (e firewallEntry) judged(names map[string]firewallFacts) error {
 	from, to := names[e.From], names[e.To]
 	switch {
 	case !firewallReason.MatchString(e.Reason):
-		return refusedChange("The reason of %s is no sentence that ends with a full stop.", e.Name)
+		return refusedChange("The reason for %s must be a sentence ending with a period.", e.Name)
 	case !from.asks(e.From):
 		return refusedChange("No path leads from %s.", e.From)
 	case !to.opens(e.To):
@@ -130,9 +130,9 @@ func (l firewallFiles) changed(was, now *runtime.FirewallEntry) (*string, error)
 	case at < 0 && now == nil:
 		return nil, nil
 	case at < 0 && was != nil:
-		return nil, refusedChange("%s holds no path named %s.", l.paths.path, name)
+		return nil, refusedChange("%s has no path named %s.", l.paths.path, name)
 	case at >= 0 && before[at].Fixed:
-		return nil, refusedChange("HQ needs %s, so it stays as it is.", name)
+		return nil, refusedChange("HQ requires this path. It can't be changed.")
 	}
 	var entry firewallEntry
 	after := slices.Clone(before)
@@ -157,9 +157,9 @@ func (l firewallFiles) changed(was, now *runtime.FirewallEntry) (*string, error)
 	case reflect.DeepEqual(after, before):
 		return nil, nil
 	case at >= 0 && was == nil:
-		return nil, refusedChange("%s already holds a path named %s.", l.paths.path, name)
+		return nil, refusedChange("%s already has a path named %s.", l.paths.path, name)
 	case at >= 0 && !saw(before[at], *was):
-		return nil, refusedChange("%s holds %s another way than this change replaces. Look at it again, then ask for the change once more.", l.paths.path, name)
+		return nil, refusedChange("%s changed since you opened it. Reload and try again.", name)
 	}
 	list, err := l.paths.list()
 	if err != nil {
@@ -181,7 +181,7 @@ func (l firewallFiles) changed(was, now *runtime.FirewallEntry) (*string, error)
 	text, edited := withLines(list.text, edits), l.paths
 	edited.blob.Text = &text
 	if read, err := edited.firewall(names); err != nil || !reflect.DeepEqual(read, after) {
-		return nil, refusedChange("%s would not read as this change says it.", l.paths.path)
+		return nil, refusedChange("%s would not match this change.", l.paths.path)
 	}
 	return &text, nil
 }

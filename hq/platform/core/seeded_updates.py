@@ -8,10 +8,10 @@ from typing import Any
 lazy from django.contrib.auth.base_user import AbstractBaseUser
 lazy from django.utils import timezone
 
-lazy from hq.platform.application.action_items import set_aside
 lazy from hq.platform.application.app_update_flow import UPDATE as UPDATE_FLOW
-lazy from hq.platform.application.dashboard import readable_queue
+lazy from hq.platform.application.dashboard import readable_notifications
 lazy from hq.platform.application.derivation_testing import frozen
+lazy from hq.platform.application.notifications import set_dismissed
 lazy from hq.platform.application.projection import projection_scope
 lazy from hq.platform.application.security import web_principal
 lazy from hq.platform.core import example_estate
@@ -44,14 +44,14 @@ DISMISSED = ("container-image-update",)
 
 def applied_and_dismissed(owner: AbstractBaseUser) -> None:
     """The app update applied (``approved``), and its row and each problem
-    of ``DISMISSED`` dismissed, so the pages of what each is about and Needs
-    you draw what is left of it."""
+    of ``DISMISSED`` dismissed, so the pages of what each is about and
+    Notifications draw what is left of it."""
 
     approved("applied")(owner)
     with projection_scope():
-        queue = readable_queue(web_principal(owner))
+        notified = readable_notifications(web_principal(owner))
     rules = (UPDATE_FLOW.name, *DISMISSED)
-    set_aside(owner, [item["key"] for item in queue if item["rule"] in rules], aside=True, current=queue)
+    set_dismissed(owner, [item["key"] for item in notified if item["rule"] in rules], dismissed=True, current=notified)
 
 
 def unlisted(owner: AbstractBaseUser) -> None:
@@ -183,17 +183,37 @@ def conflicted(owner: AbstractBaseUser) -> None:
     update_steps.conflicted()
 
 
-def ahead_of_setup(owner: AbstractBaseUser) -> None:
-    """The updated app's update open in the playbooks' repository, whose newest
-    head changes another app and what sets their machine up (``head_asked``),
-    which no apply brought there yet; the agent's approval of it waits."""
+# How ``ahead_of_setup`` leaves the setup: waiting for a person, its apply failed, or turned down.
+SETUPS = ("ahead-of-setup", "setup-failed", "setup-rejected")
 
-    automation, work = example_estate.automation, example_estate.work
-    automation.head_asked(web_principal(owner))
+
+def ahead_of_setup(at: str) -> Callable[[Any], None]:
+    """The updated app's update open in the playbooks' repository, which holds
+    a setup of two machines left as ``at`` says and changes to an app of each
+    and to a third since (``app_ahead_of_setup``)."""
+
+    def seed(owner: AbstractBaseUser) -> None:
+        automation, person = example_estate.automation, web_principal(owner)
+        automation.app_ahead_of_setup(person)
+        example_estate.docker.update_out()
+        example_estate.work.update_opened(automation.SOURCE_REPOSITORY.partition("/")[2])
+        if at == "setup-failed":
+            automation.apply_failed(person)
+        elif at == "setup-rejected":
+            automation.reject_preview(person, "The journal keeps its size for now.")
+
+    return seed
+
+
+def setup_changing(owner: AbstractBaseUser) -> None:
+    """An update that changes a file its machine's setup reads, that setup in
+    sync, and the agent's approval of it waiting for a person."""
+
+    automation = example_estate.automation
+    automation.setting_changed(web_principal(owner))
     example_estate.docker.update_out()
-    name = automation.SOURCE_REPOSITORY.partition("/")[2]
-    work.update_opened(name)
-    automation.asks_to_approve(work.app_update(name), automation.SOURCE_REPOSITORY)
+    update = example_estate.work.update_opened(automation.SOURCE_REPOSITORY.partition("/")[2], "settings.yaml.j2")
+    automation.asks_to_approve(update, automation.SOURCE_REPOSITORY)
 
 
 def settings_changed(owner: AbstractBaseUser) -> None:

@@ -133,7 +133,7 @@ CLIENTS_KEPT = 10
 
 # The busiest clients per name, which AdGuard withholds when it anonymizes.
 CLIENTS_PART = ReadingPart("clients", "Clients looking it up")
-# The server's posture beyond its status, each read from its own endpoint.
+# The server's settings beyond its status, each read from its own endpoint.
 DNS_PARTS = (
     ReadingPart("upstreams", "Upstream resolvers"),
     ReadingPart("filtering", "Filtering"),

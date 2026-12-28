@@ -28,13 +28,14 @@ from hq.domains.control_plane.observations.firewall import (
     FirewallName,
     FirewallPath,
 )
-from hq.domains.control_plane.provider_adapters.github import FIREWALL_PATH_KIND, SaveInput
+from hq.domains.control_plane.provider_adapters.github import FIREWALL_PATH_KIND, SaveAsked
 
 from .action_links import Press
 from .approval_subjects import Change, Declaration, every_call
+from .change_flow import UNDO, call_off, hands
 from .command_fields import Describe
 from .effects import Effect
-from .integration_specs import CapabilitySpec
+from .integration_specs import ADD, CapabilitySpec
 from .labels import capfirst
 from .reasons import Checked
 from .record_errors import HostRefusal, PolicyError, RecordNotFound
@@ -42,16 +43,16 @@ from .records.commands import EDIT
 from .references import Kind
 from .resource_operations import ACTION_CAPABILITY, OperationAsked, declare_one, request_step
 from .security import Capability
-from .sequences import one_at_a_time
+from .sequences import HeldBack, one_at_a_time
 lazy from .approval_review import ChangePreview, compared_with
 lazy from .capabilities import Consented, consent
 lazy from .entity_links import entity_link
 lazy from .infrastructure import save_carried
-lazy from .instance_rows import Carried, Move, Place
+lazy from .instance_rows import Carried, Move, Place, named_by
+lazy from .landings import Landing
 lazy from .locate import machines_index
 lazy from .machine_ports import list_held
 lazy from .sequence_steps import Flow
-lazy from .tables import Fact
 lazy from .ui import ended
 
 # The workflow each is a step of (``firewall_flow``), by its name.
@@ -60,8 +61,6 @@ SET: Final[str] = ACTION_CAPABILITY[OperationRequest.Action.SAVE]
 REMOVE: Final = "firewall.path.remove"
 # What a save hands its apply: the list it changes, by the name git gives its content.
 SAW: Final = "saw"
-# The modes of the two that say another word for them.
-ADD, UNDO = "add", "undo"
 
 
 def _sentence(sent: str) -> str:
@@ -82,7 +81,7 @@ class RemovePathCommand:
     """One path a machine's firewall is to let through no more."""
 
     server: Server
-    name: Annotated[ListedName, Field(title="Path"), Describe(api="What the machine's list calls it.")]
+    name: Annotated[ListedName, Field(title="Path"), Describe(api="Its name in the machine's list.")]
 
 
 @dataclass(frozen=True, slots=True)
@@ -90,41 +89,37 @@ class SetPathCommand:
     """One path of a machine's firewall, as its list is to say it."""
 
     server: Server
-    source: Annotated[
-        ListedName, Field(title="From"), Describe(api="Who may open it, by the name the machine's list gives it.")
-    ]
-    target: Annotated[
-        ListedName, Field(title="To"), Describe(api="What is opened, by the name the machine's list gives it.")
-    ]
+    source: Annotated[ListedName, Field(title="From"), Describe(api="Allowed from, by its name in the machine's list.")]
+    target: Annotated[ListedName, Field(title="To"), Describe(api="Allowed to, by its name in the machine's list.")]
     reason: Annotated[
         str,
         Field(
-            title="Why it is open",
+            title="Reason",
             pattern=REASON_SENT,
             max_length=REASON_KEPT,
             examples=["People read their notes there."],
         ),
         Checked(_sentence),
-        Describe(api="Why it is open, in one line. HQ adds its full stop."),
+        Describe(api="The reason it is open, in one line. HQ adds its full stop."),
     ]
     ports: Annotated[
         tuple[Annotated[int, Field(ge=1, le=65535)], ...],
         Field(title="Port", max_length=32),
         Describe(
-            api="Each port it opens. Empty for its target's own, and for a way out from the tailnet to the internet, which opens any."
+            api="Each port it opens. Empty uses the destination's own ports. Leave empty for exit traffic, which covers all ports."
         ),
     ] = ()
     protocols: Annotated[
         tuple[Literal["tcp", "udp"], ...],
         Field(title="Protocol", max_length=2),
-        Describe(api="What it opens them over. Empty for TCP."),
+        Describe(api="The protocols. Empty means TCP."),
     ] = ()
     name: Annotated[
         str,
         Field(title="Path", pattern=rf"^(?:{NAME[1:-1]})?$", max_length=NAME_KEPT),
         Describe(
-            api="What the machine's list calls it, for good. One it lists is changed, and any other is added by that "
-            "name. Empty adds one HQ names by its two ends."
+            api="The path's permanent name in the list. A listed name changes that path; any other adds one. "
+            "Empty names it from its source and destination."
         ),
     ] = ""
 
@@ -144,6 +139,8 @@ class PathChange:
     held: FirewallList
     was: FirewallEntry | None
     now: FirewallEntry | None
+    # The save it takes back before anything applied that; None for a change of its own.
+    undoes: HeldBack | None = None
 
     @property
     def name(self) -> str:
@@ -162,15 +159,17 @@ class PathChange:
             if before.get(each) != after[each]
         )
         does = "Add" if self.was is None else "Remove" if self.now is None else "Change"
-        at = entity_link("machine", self.machine)
+        on = entity_link("machine", self.machine)
         carries = Carried(
             names={**self.spec, "machine": self.machine, "does": does},
             moves=moves,
-            on=(Place(name=at.label, url=at.url),),
+            on=(Place(name=on.label, url=on.url),),
         )
         file = list_file(self.held["server"])
         saw = next((each["object"] for each in self.held["files"] if each["path"] == file), "")
-        return Flow(WORKFLOW, key_of(self.machine, self.name), carries, hands={SAW: saw})
+        # What takes one back is a step of it, which stays what that instance is of.
+        carried, back = (carries, {}) if self.undoes is None else (None, hands(self.undoes))
+        return Flow(WORKFLOW, key_of(self.machine, self.name), carried, hands={SAW: saw, **back})
 
 
 def _own(held: FirewallList, name: str) -> list[int]:
@@ -190,7 +189,7 @@ def said(held: FirewallList, entry: FirewallEntry | None) -> dict[str, str]:
         "To": capfirst(names[target]) if names.get(target) else target,
         "Port": ", ".join(map(str, ports)) or "Any",
         "Protocol": " and ".join(each.upper() for each in entry["protocols"]) or "Any",
-        "Why it is open": entry["reason"],
+        "Reason": entry["reason"],
     }
 
 
@@ -238,6 +237,24 @@ def undone(server: str, was: FirewallEntry | None, now: FirewallEntry | None) ->
     return left is not None and not left[1]
 
 
+def landing(work: OperationRequest) -> Landing:
+    """What a save says in git: each field it changes, as the path's page says it, and the path's reason."""
+
+    asked = cast(SaveAsked, work.input)
+    was, now = asked["was"], asked["now"]
+    left = _left(named_by(work).get("machine", ""), was, now)
+    # The names alone, where HQ can read the list no more.
+    held = left[0] if left is not None else cast(FirewallList, {})
+    before, after = said(held, was), said(held, now)
+    moves = tuple(
+        Move(what=each, before=before.get(each, ""), after=after.get(each, ""))
+        for each in after or before
+        if before.get(each) != after.get(each)
+    )
+    entry = now or was
+    return Landing(moves, entry["reason"] if entry is not None else "")
+
+
 def key_of(machine: str, name: str) -> str:
     return f"{machine}/{name}"
 
@@ -267,10 +284,10 @@ def the_list(server: str) -> tuple[str, str, FirewallList]:
     machine = machines_index().named(server)
     found = list_held(machine)
     if found is None:
-        raise RecordNotFound("No repository HQ reads holds a list of that machine's firewall.")
+        raise RecordNotFound("This machine's firewall isn't managed in git.")
     repository, held = found
     if held["fault"]:
-        raise PolicyError("Its list in git cannot be read, so it is mended there.", details={"file": [held["fault"]]})
+        raise PolicyError("Its firewall list in git has an error. Fix it there.", details={"file": [held["fault"]]})
     return machine, repository, held
 
 
@@ -280,9 +297,9 @@ def path_of(held: FirewallList, name: str) -> FirewallPath:
     path = next((each for each in held["paths"] if each["name"] == name), None)
     if path is None:
         listed = {"names": [each["name"] for each in held["paths"] if not each["fixed"]]}
-        raise RecordNotFound("That machine's list has no path of that name. Name one of those listed.", details=listed)
+        raise RecordNotFound("No firewall path by that name.", details=listed)
     if path["fixed"]:
-        raise PolicyError("HQ needs that path, so it stays as it is.")
+        raise PolicyError("HQ requires this path. It can't be changed.")
     return path
 
 
@@ -291,8 +308,8 @@ def _offered(held: FirewallList, name: str, *, leads: Literal["asks", "opens"]) 
     if name not in offered:
         listed = {"names": [*offered]}
         if leads == "asks":
-            raise RecordNotFound("No path leads from that name. Name one of those listed.", details=listed)
-        raise RecordNotFound("No path leads to that name. Name one of those listed.", details=listed)
+            raise RecordNotFound("Unknown source.", details=listed)
+        raise RecordNotFound("Unknown destination.", details=listed)
     return offered[name]
 
 
@@ -316,8 +333,14 @@ def planned(command: SetPathCommand | RemovePathCommand) -> PathChange:
     # One of no name listed is added, by the name it was given.
     listed = now is None or any(each["name"] == name for each in held["paths"])
     was = seen(path_of(held, name)) if listed else None
-    one_at_a_time(WORKFLOW, key_of(machine, name))
-    return PathChange(machine, repository, held, was, now)
+
+    def reverses(work: OperationRequest) -> bool:
+        asked = work.input or {}
+        left, before = said(held, asked.get("now")), said(held, asked.get("was"))
+        return (left, before) == (said(held, was), said(held, now))
+
+    undoes = one_at_a_time(WORKFLOW, key_of(machine, name), reverses=reverses)
+    return PathChange(machine, repository, held, was, now, undoes)
 
 
 def _entry(command: SetPathCommand, held: FirewallList) -> FirewallEntry:
@@ -326,10 +349,10 @@ def _entry(command: SetPathCommand, held: FirewallList) -> FirewallEntry:
     ports, protocols = sorted({*command.ports}), list[str](sorted({*command.protocols}))
     if through(command.source, command.target):
         if ports or protocols not in ([], ["tcp"]):
-            raise PolicyError("A way out from the tailnet to the internet opens any port, so name none.")
+            raise PolicyError("Exit traffic covers all ports. Leave Port empty.")
         protocols = []
     elif not ports and not target["ports"]:
-        raise PolicyError("That name has no port of its own, so name each port the path opens.")
+        raise PolicyError("Enter a port.")
     else:
         protocols = protocols or ["tcp"]
     return FirewallEntry(
@@ -352,8 +375,8 @@ def changing(command: SetPathCommand | RemovePathCommand) -> Change:
         after=said(change.held, change.now),
         label=f"{change.repository} · {list_file(change.held['server'])}",
         declares=(Declaration(spec=change.spec, kind=FIREWALL_PATH_KIND, was=record, anchors=True),),
-        # The machine its approval is titled by.
-        read={"hosts": [change.machine]},
+        # The path and the machine its approval is titled by.
+        read={"name": change.name, "hosts": [change.machine]},
         flow=change.flow,
     )
 
@@ -375,9 +398,11 @@ def save_path(command: SetPathCommand | RemovePathCommand, *, consented: Consent
     """Have the controller merge the list as ``command`` leaves it."""
 
     change = planned(command)
+    if change.undoes is not None:
+        call_off(change.undoes, consented)
     save = partial(save_carried, principal=consent(consented).principal)
     record, _ = declare_one(FIREWALL_PATH_KIND, change.spec, save)
-    carries = SaveInput(was=change.was, now=change.now)
+    carries = SaveAsked(was=change.was, now=change.now)
     return request_step(
         record, OperationRequest.Action.SAVE, consented=consented, flow=change.flow, carries={**carries}
     )
@@ -393,17 +418,19 @@ _GOES_ON: Final = (
 
 
 def _shown(held: ApprovalRequest) -> ChangePreview:
-    """What it changes, and that approving it is all it asks of a person."""
+    """What it changes, one added said by its values."""
 
-    applies = Fact("Applies", "If the preview shows only this change")
-    return replace(compared_with(held), facts=(applies,), beside="applied if the preview shows only this")
+    shown = compared_with(held)
+    # One added is said by its values, since each of them is new.
+    leads = () if shown.compares else shown.rows
+    return replace(shown, leads=leads)
 
 
 def capabilities() -> tuple[CapabilitySpec, ...]:
     return (
         CapabilitySpec(
             SET,
-            "Add a path to a machine's firewall, or change one, in the list its repository keeps.",
+            "Add or change a path in a machine's firewall list in git.",
             Effect.INFRASTRUCTURE_CHANGE,
             Capability.MANAGE_INFRASTRUCTURE,
             SetPathCommand,
@@ -424,7 +451,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
         ),
         CapabilitySpec(
             REMOVE,
-            "Take a path out of a machine's firewall, in the list its repository keeps.",
+            "Remove a path from a machine's firewall.",
             Effect.DESTRUCTIVE,
             Capability.MANAGE_INFRASTRUCTURE,
             RemovePathCommand,

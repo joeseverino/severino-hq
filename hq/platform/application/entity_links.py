@@ -6,7 +6,7 @@ page here; a reading or resource kind may declare an external console link,
 built only from ids a record stores.
 """
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import KW_ONLY, dataclass
 from typing import Annotated, Any, Protocol
 
@@ -32,6 +32,7 @@ lazy from .automation_adoption import generation
 lazy from .capabilities import capability_title
 lazy from .command_routes import command_url
 lazy from .connections.reachable import connection_names
+lazy from .domains import is_on
 lazy from .infrastructure import enabled_resources
 lazy from .outbound_work import job_names, reader_of
 lazy from .refusal_codes import Code
@@ -75,6 +76,14 @@ class NodeKind:
     noun: str
     plural: str
     page: Callable[[str], str] | None = None
+    # The host section its page is one of, for a kind that can be off with it; "" for one always there.
+    section: str = ""
+
+    @property
+    def there(self) -> bool:
+        """Whether HQ has such things now: its section is on."""
+
+        return not self.section or is_on(self.section)
 
 
 def connection_anchor(ref: str) -> str:
@@ -149,18 +158,34 @@ NODE_KINDS: Mapping[str, NodeKind] = {
     ),
     Kind.REGISTRY: NodeKind("lookup", "lookups"),
     # Not a topology node; named on pages all the same.
-    Kind.PROJECT: NodeKind("project", "projects", lambda slug: reverse("projects:detail", kwargs={"slug": slug})),
+    Kind.PROJECT: NodeKind(
+        "project", "projects", lambda slug: reverse("projects:detail", kwargs={"slug": slug}), section="hq.projects"
+    ),
     # The records: each names its own page, so a record's name is a link wherever it is said.
-    Kind.ASSET: NodeKind("asset", "assets", lambda slug: reverse("assets:detail", kwargs={"slug": slug})),
+    Kind.ASSET: NodeKind(
+        "asset", "assets", lambda slug: reverse("assets:detail", kwargs={"slug": slug}), section="hq.assets"
+    ),
     Kind.WRITEUP: NodeKind(
-        "writeup or page", "writeups and pages", lambda slug: reverse("content:detail", kwargs={"slug": slug})
+        "writeup or page",
+        "writeups and pages",
+        lambda slug: reverse("content:detail", kwargs={"slug": slug}),
+        section="hq.content",
     ),
     Kind.DOCUMENT: NodeKind(
-        "document", "documents", lambda doc_id: reverse("docs_index:detail", kwargs={"doc_id": doc_id})
+        "document",
+        "documents",
+        lambda doc_id: reverse("docs_index:detail", kwargs={"doc_id": doc_id}),
+        section="hq.docs",
     ),
-    Kind.EXPENSE: NodeKind("expense", "expenses", lambda pk: reverse("expenses:detail", kwargs={"pk": pk})),
-    Kind.RECEIPT: NodeKind("receipt", "receipts", lambda pk: reverse("receipts:detail", kwargs={"pk": pk})),
-    Kind.MESSAGE: NodeKind("message", "messages", lambda pk: reverse("contacts:detail", kwargs={"pk": pk})),
+    Kind.EXPENSE: NodeKind(
+        "expense", "expenses", lambda pk: reverse("expenses:detail", kwargs={"pk": pk}), section="hq.expenses"
+    ),
+    Kind.RECEIPT: NodeKind(
+        "receipt", "receipts", lambda pk: reverse("receipts:detail", kwargs={"pk": pk}), section="hq.receipts"
+    ),
+    Kind.MESSAGE: NodeKind(
+        "message", "messages", lambda pk: reverse("contacts:detail", kwargs={"pk": pk}), section="hq.contacts"
+    ),
     Kind.RUN: NodeKind("run", "runs", lambda pk: reverse("jobs:run", kwargs={"pk": pk})),
     Kind.TARGET: NodeKind("account or item", "accounts and items"),
     Kind.DEPENDENCY: NodeKind("not in HQ", "not in HQ"),
@@ -181,10 +206,10 @@ def _refusal_label(code: str) -> str:
 
 def page_url(kind: str, identity: str) -> str:
     """The HQ page of the thing of ``kind`` named ``identity``, as ``NODE_KINDS``
-    declares it; "" for a kind with none. Raises ``KeyError`` for a kind it lacks."""
+    declares it; "" for a kind with none or whose section is off. Raises ``KeyError`` for a kind it lacks."""
 
     node = NODE_KINDS[kind]
-    return node.page(identity) if node.page and identity else ""
+    return node.page(identity) if node.page and identity and node.there else ""
 
 
 def record_name(kind: str, spec: Mapping[str, Any], key: str = "", *, leads: bool = True) -> str:
@@ -214,7 +239,7 @@ def record_name(kind: str, spec: Mapping[str, Any], key: str = "", *, leads: boo
 
 # A record is named by its settings, a playbook's by its adopted title.
 @derivation(
-    "estate.record_names",
+    "infrastructure.record_names",
     reads=(
         "control_plane.ManagedResource",
         "control_plane.ProviderConnection",
@@ -367,6 +392,25 @@ def container_link(host: str, name: str, watcher: str = "") -> EntityLink:
         kind="resource",
         kind_label="Container",
     )
+
+
+def port_anchor(number: int) -> str:
+    """The id of a port's row on its machine's page."""
+
+    return f"port-{number}"
+
+
+def way_out_anchor(rule: str) -> str:
+    """The id of the row of a rule that lets something out, on its machine's page."""
+
+    return f"out-{slugify(rule)}"
+
+
+def firewall_rule_link(machine: str, rule: str, ports: Sequence[int], *, out: bool) -> EntityLink:
+    """A rule of a machine's firewall by its name, at its row on the machine's page."""
+
+    anchor = way_out_anchor(rule) if out or not ports else port_anchor(ports[0])
+    return EntityLink(label=rule, url=f"{page_url(Kind.MACHINE, machine)}#{anchor}", kind_label="Firewall rule")
 
 
 def declared_link(label: str, url: str = "", kind: str = "target") -> EntityLink:

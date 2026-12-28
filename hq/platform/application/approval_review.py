@@ -31,14 +31,15 @@ lazy from . import capabilities
 lazy from .action_links import read_link
 lazy from .asks import DONE, Standing, decided
 lazy from .automation_heads import brings
-lazy from .automation_runs import manifest_of
+lazy from .automation_runs import PREVIEWED, manifest_of
+lazy from .automation_verdict import preview_of
 lazy from .command_fields import named_records
 lazy from .command_forms import switch_field
 lazy from .command_targets import item_name
 lazy from .entity_links import entity_link, kind_label, record_name
 lazy from .history import asked_by, asking, who_did_each
 lazy from .infrastructure import managed
-lazy from .integration_specs import TARGET, capability_fields, capability_schema
+lazy from .integration_specs import ADD, TARGET, CapabilitySpec, capability_fields, capability_schema
 lazy from .labels import capfirst, lower_first, one, say
 lazy from .moments import when
 lazy from .pages import PageAction
@@ -83,6 +84,15 @@ class ChangeGroup:
         return changes.pop() if len(changes) == 1 and changes <= {"added", "removed"} else ""
 
 
+def _listed(rows: list[ChangeRow]) -> ChangeGroup:
+    """The record of a list ``rows`` are the fields of, at a glance by the first that says more than its name."""
+
+    fields = tuple(replace(row, label=row.listed.label) for row in rows if row.listed is not None)
+    name = next(row.listed.name for row in rows if row.listed is not None)
+    glance = next((row for row in fields if name not in (row.before, row.after)), None)
+    return ChangeGroup(name, fields, glance and replace(glance, after=glance.after or glance.before))
+
+
 @dataclass(frozen=True, slots=True)
 class ChangePreview:
     """The comparison a decision is taken on.
@@ -109,7 +119,7 @@ class ChangePreview:
     # What the card says where no row or line is shown, so an empty
     # comparison is never one left out; "" where nothing was compared to decide on.
     nothing: str = ""
-    # The rows a queue's row says, where its title says the others (a run's inputs,
+    # The rows a notification row says, where its title says the others (a run's inputs,
     # what a record still to be made holds).
     leads: tuple[ChangeRow, ...] = ()
     # The whole change where the rows show part of it (an update's files on
@@ -117,7 +127,7 @@ class ChangePreview:
     more_label: str = ""
     more_url: str = ""
     # What the change does beside the values it moves (an update's run), as
-    # the card's first facts, and as its queue row says it after the move.
+    # the card's first facts, and as its notification row says it after the move.
     facts: tuple[Fact, ...] = ()
     beside: str = ""
 
@@ -126,6 +136,21 @@ class ChangePreview:
         """Every value that moves, a grouped one named by its record too."""
 
         return (*self.rows, *(row for group in self.groups for row in group.named))
+
+    @property
+    def folded(self) -> tuple[tuple[ChangeRow, ...], tuple[ChangeGroup, ...]]:
+        """``rows`` and ``groups`` as a table draws them: where several records
+        of a list come or go whole, each a group of its own."""
+
+        listed: dict[str, list[ChangeRow]] = {}
+        for row in self.rows:
+            if row.listed is not None:
+                listed.setdefault(row.listed.record, []).append(row)
+        found = {record: group for record, rows in listed.items() if (group := _listed(rows)).whole and len(rows) > 1}
+        if len(found) < 2:
+            return self.rows, self.groups
+        rest = tuple(row for row in self.rows if row.listed is None or row.listed.record not in found)
+        return rest, (*found.values(), *self.groups)
 
     @property
     def moves(self) -> tuple[Any, ...] | None:
@@ -156,7 +181,7 @@ class ChangePreview:
 # What an empty comparison says: every value sent is the one held, or what a
 # deletion takes was not read. An act that sends none is said whole by its title.
 NO_CHANGE = "No value changes"
-NOT_READ = "What it holds was not read"
+NOT_READ = "Current value unknown"
 
 
 def _text_fields(before: dict[str, Any], after: dict[str, Any]) -> tuple[str, ...]:
@@ -311,7 +336,7 @@ def asked_with(held: ApprovalRequest, reader: Principal | None = None) -> Change
     spec = capabilities.capability_spec(held.capability)
     if spec is None:
         # Its command left the catalog, and its fields' words with it.
-        return grouped({}, {}, label="Would change")
+        return grouped({}, {}, label="Will change")
     # What a call does to a declaration beside its settings is its own act, never a value of the record.
     holds = {} if spec.subject_resource == DECLARATIONS else held.baseline
     return _record_preview(spec, held, holds, reader)
@@ -394,14 +419,14 @@ def _record_preview(spec, held: ApprovalRequest, holds: Mapping[str, Any], reade
     schema = {**capability_schema(spec), "properties": fields}
     if spec.effect is Effect.DESTRUCTIVE:
         rows = _rows_for(reader, holds, {}, schema)
-        return ChangePreview(label="Would be deleted", rows=rows, lines=(), nothing=NOT_READ)
+        return ChangePreview(label="Will be deleted", rows=rows, lines=(), nothing=NOT_READ)
     order = [*(name for name in fields if name in held.payload), *(name for name in held.payload if name not in fields)]
     sent = {name: held.payload[name] for name in order if name not in {*_CONTROL_FIELDS, _SETTINGS}}
     amends = bool(held.target)
     before = {name: holds.get(name, UNREAD) for name in sent} if amends else {}
     return ChangePreview(
         # With no target the sentence says what it wants; these are the values it sends.
-        label="Would change" if amends else "Asked with",
+        label="Will change" if amends else "Inputs",
         rows=_rows_for(reader, before, sent, schema),
         lines=(),
         amends=amends,
@@ -441,7 +466,7 @@ def _leads(
 
 def change_said(held: ApprovalRequest, reader: Principal | None = None) -> Phrase:
     """What approving ``held`` moves, as ``reader`` may read it (``preview``),
-    in the one phrase its queue row says: its one value from and to, or how
+    in the one phrase its notification row says: its one value from and to, or how
     many and then each one's name, so a line cut short never hides that there
     are more; every input of a run, or value of a record still to be made;
     that nothing changes; else when it was asked, for an act its title says
@@ -466,7 +491,7 @@ def _moves_said(held: ApprovalRequest, shown: ChangePreview) -> Phrase:
         return Phrase(shown.label)
     if shown.empty and shown.nothing == NO_CHANGE:
         return Phrase(NO_CHANGE)
-    return say(t"Asked {when(held.created_at)}")
+    return say(t"Requested {when(held.created_at)}")
 
 
 # Held requests are decided on their audit entry. State stays on ApprovalRequest.
@@ -522,8 +547,8 @@ def asked(
         phrase = _wanted(spec, held)
     if not held.target:
         phrase = phrase.replace(f" {TARGET}", "").replace(TARGET, "")
-        if said is None and _made(held):
-            phrase = f"{phrase}: {TARGET}"
+        if said is None and _named(held):
+            phrase = f"{phrase}: {TARGET}{_on(held)}"
     before, _, after = phrase.partition(TARGET)
     who = who if who is not None else asked_by(ApprovalRequest, (held,)).get(str(held.pk), NOBODY)
     return Asked(
@@ -538,10 +563,11 @@ def asked(
 def _named(held: ApprovalRequest) -> str:
     """What a person knows the target by: a record's name, or the name a
     declaration answers for, from what was read when it was asked; its key
-    where neither says one. A record still to be made is known as ``_made`` says."""
+    where neither says one. A record still to be made is known as ``_made``
+    says, and what is no record of HQ's as its change names it on its machines."""
 
     if not held.target:
-        return _made(held)
+        return _made(held) or (str(held.baseline.get("name") or "") if _hosts(held) else "")
     declared = held.baseline.get("spec")
     if held.resource_kind and isinstance(declared, dict):
         return record_name(held.resource_kind, declared, held.target, leads=False)
@@ -556,7 +582,13 @@ def _made(held: ApprovalRequest) -> str:
     anyone may read a request's."""
 
     spec = capabilities.capability_spec(held.capability)
-    if held.target or spec is None or spec.subject_resource in (None, "documentation"):
+    # What it adds to a machine it is asked on is no record of its own.
+    if (
+        held.target
+        or spec is None
+        or spec.subject_resource in (None, "documentation")
+        or held.resource_key in _hosts(held)
+    ):
         return ""
     compared = held.baseline.get(COMPARED)
     if isinstance(compared, Mapping) and held.resource_kind:
@@ -577,18 +609,45 @@ def title(held: ApprovalRequest) -> str:
     what = _of_kind(command, held)
     if (made := _made(held)) or what != command:
         return say(t"{Phrase(what)}: {Quoted(made or _named(held))}")
+    name = Quoted(_named(held))
+    if name and not held.target:
+        return say(t"{Phrase(what)}: {name}{Phrase(_on(held))}")
+    return titled(what, name or _hosts(held) or _about(held))
+
+
+def _hosts(held: ApprovalRequest) -> list[str]:
+    """The machines ``held`` is asked on, as read when it was."""
+
     hosts = held.baseline.get("hosts")
-    on = Quoted(_named(held)) if held.target else hosts if isinstance(hosts, list) else ()
-    return titled(what, on or _about(held))
+    return hosts if isinstance(hosts, list) else []
+
+
+def _on(held: ApprovalRequest) -> str:
+    return titled("", _hosts(held))
 
 
 def _command(held: ApprovalRequest) -> str:
     """What ``held`` runs, by name: the playbook a run or the apply of a
-    preview is of, else its command's title."""
+    preview is of, else its command's title, or its words for the variant ``held`` is."""
 
     if held.resource_kind == OPERATION_KIND and held.baseline.get("operation"):
-        return brings(manifest_of(held.baseline), held.baseline, before=held.created_at) or held_title(held)
+        by = preview_of({"operation_id": held.baseline.get(PREVIEWED)})
+        return brings(manifest_of(held.baseline), held.baseline, before=held.created_at, by=by) or held_title(held)
+    spec = capabilities.capability_spec(held.capability)
+    if spec is not None and (variant := _variant(spec, held)):
+        return spec.words(variant)
     return capabilities.capability_title(held.capability)
+
+
+def _variant(spec: CapabilitySpec, held: ApprovalRequest) -> str:
+    """Which of its command's variants ``held`` is: the side it sets a switch
+    to, or the one that adds, where what it changes stood nowhere; "" for the command itself."""
+
+    if (switch := switch_field(spec)) and isinstance(held.payload.get(switch), bool):
+        return "on" if held.payload[switch] else "off"
+    compared = held.baseline.get(COMPARED)
+    adds = ADD in dict(spec.variants) and isinstance(compared, Mapping) and not compared["before"]
+    return ADD if adds else ""
 
 
 def _of_kind(words: str, held: ApprovalRequest) -> str:
@@ -651,10 +710,8 @@ def _wanted(spec, held: ApprovalRequest) -> str:
         # A command HQ no longer registers is said by its name, as running it.
         phrase = f"run “{capabilities.capability_title(held.capability)}”"
         return f"{phrase} on {TARGET}" if held.target else phrase
-    switch = switch_field(spec)
-    if switch and isinstance(held.payload.get(switch), bool):
-        return spec.wanted("on" if held.payload[switch] else "off")
-    return _of_kind(spec.wanted(), held)
+    variant = _variant(spec, held)
+    return spec.wanted(variant) if variant else _of_kind(spec.wanted(), held)
 
 
 def _move_words(row: ChangeRow, what: str) -> str:
@@ -762,13 +819,13 @@ def approval_facts(entry: Mapping[str, Any]) -> tuple[Fact, ...]:
         ended = Fact(state.label, held.decided_at or min(held.expires_at, timezone.now()))
     return (
         *entry["preview"].facts,
-        Fact("Asked by", dotted(Quoted(entry["who"].asker), held.created_at)),
+        Fact("Requested by", dotted(Quoted(entry["who"].asker), held.created_at)),
         ended,
-        Fact("Reason", Quoted(held.reason)),
-        Fact("Decision note", Quoted(held.decision_note)),
-        Fact("Decision", entry["offer"].withheld),
-        Fact("Ends if", entry["ends"]),
-        Fact("Applies to", entry["resource_label"] if entry["resource_url"] else "", url=entry["resource_url"]),
+        # Said already where a row of what it changes holds it.
+        Fact("Reason", Quoted("" if any(row.after == held.reason for row in entry["preview"].rows) else held.reason)),
+        Fact("Note", Quoted(held.decision_note)),
+        Fact("Cancelled if", entry["ends"]),
+        Fact("Target", entry["resource_label"] if entry["resource_url"] else "", url=entry["resource_url"]),
         Fact("Run", ran and dotted(Cell.toned(ran.label, ran.tone, ran.url), ran.note, ran.stated)),
     )
 
@@ -788,7 +845,8 @@ def _resource_label(held: ApprovalRequest, record: Any, sentence: Asked) -> str:
     """What the card names the record it applies to: the sentence's own name
     for it, else its name, else (a record filed by its key alone) its kind."""
 
-    if record is None:
+    # The machine its title says it is asked on is not said again.
+    if record is None or held.resource_key in _hosts(held):
         return ""
     if held.resource_kind == OPERATION_KIND:
         return _command(held)
@@ -796,7 +854,7 @@ def _resource_label(held: ApprovalRequest, record: Any, sentence: Asked) -> str:
 
 
 # The fact a held request's card says what waiting elsewhere would end it under.
-ENDS_ON = "Ends if"
+ENDS_ON = "Cancelled if"
 
 
 def ends(held: ApprovalRequest) -> str:
@@ -842,15 +900,15 @@ class ChangeKind(NamedTuple):
 
 
 # What a row's kind of change is called: as a change made says it, and as one
-# held for approval says what it would do (a changed row is pending). Its tone: what comes is good news,
+# held for approval says what it will do. Its tone: what comes is good news,
 # what moves asks attention, what goes is serious. A record that comes or goes
 # whole with no summary of its own says the same on its row.
 CHANGE_KINDS = {
-    "added": ChangeKind("New", "Would add", Tone.GOOD),
-    "changed": ChangeKind("Changed", "Pending", Tone.ATTENTION),
-    "removed": ChangeKind("Removed", "Would remove", Tone.SERIOUS),
-    "cleared": ChangeKind("Cleared", "Would clear", Tone.SERIOUS),
-    "sent": ChangeKind("Set", "Would set", Tone.ATTENTION),
+    "added": ChangeKind("New", "Will add", Tone.GOOD),
+    "changed": ChangeKind("Changed", "Will change", Tone.ATTENTION),
+    "removed": ChangeKind("Removed", "Will remove", Tone.SERIOUS),
+    "cleared": ChangeKind("Cleared", "Will clear", Tone.SERIOUS),
+    "sent": ChangeKind("Set", "Will set", Tone.ATTENTION),
 }
 
 

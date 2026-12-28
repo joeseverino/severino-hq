@@ -8,7 +8,7 @@ from django.views.generic import (
     UpdateView,
 )
 
-from hq.domains.docs_index.services import document_link
+from hq.domains.docs_index.services import document_link, related_documents
 from hq.domains.expenses.services import category_figures, said_totals
 from hq.platform.application import related
 from hq.platform.application.absence import NoneHeld
@@ -100,7 +100,7 @@ class ExpenseDetailView(RecordPageMixin, TemplateView):
     resource = "expenses"
     url_kwarg = "pk"
     model = Expense
-    stored_related = ("receipts",)
+    stored_related = ("receipts", "content_items", "documentation_records")
 
     @override
     def body(self):
@@ -131,6 +131,10 @@ class ExpenseDetailView(RecordPageMixin, TemplateView):
             Fact("For", about and Listed(about.kind_label, about, join="spaced")),
         )
         receipts = related.receipts(found.receipts.all())
+        # What names it, less what it names itself above.
+        documents = related_documents(
+            each for each in found.documentation_records.all() if each.pk != found.related_documentation_id
+        )
         upload = with_query(reverse("receipts:create"), {"related_expense": record["id"]})
         return (
             Section("Expense", said),
@@ -138,7 +142,13 @@ class ExpenseDetailView(RecordPageMixin, TemplateView):
             None
             if receipts.items
             else Section("Receipts", Cell(NoneHeld("receipts"), parts=Listed(Cell("Upload one", upload)))),
-            *related.related(receipts, *referenced_by_row(found, principal=principal)),
+            *related.related(
+                receipts,
+                related.writeups(each for each in found.content_items.all() if each.pk != found.related_content_id),
+                related.projects((), documents.projects),
+                *documents.groups,
+                *referenced_by_row(found, principal=principal),
+            ),
         )
 
     @override

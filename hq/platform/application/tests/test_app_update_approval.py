@@ -6,6 +6,7 @@ update, and stops what comes after it."""
 from datetime import timedelta
 from itertools import pairwise
 from types import SimpleNamespace
+from unittest import mock
 
 from django.db import transaction
 from django.test import TestCase
@@ -242,24 +243,20 @@ class ApproveUpdateTests(TestCase):
 
         self.assertEqual(shown.more_url, "https://github.com/example/alpha/pull/7/files")
         self.assertEqual([(row.label, row.after) for row in shown.rows], [("app", "v1.2.1")])
-        self.assertEqual(
-            {fact.label: fact.said.text for fact in shown.facts},
-            {
-                "Commits unknown": "Every app on example-box",
-                "Interrupts resolving": "hq.example.com",
-                "Interrupts serving": "wiki.example.com",
-            },
-        )
+        unknown, downtime = shown.facts
+        self.assertEqual((unknown.label, unknown.said.text), ("Commits unknown", "All apps on example-box"))
+        named = [name.text for _join, name in downtime.said.parts.joined()]
+        self.assertEqual((downtime.label, named), ("Downtime", ["hq.example.com", "wiki.example.com"]))
         # The press says so before it is made.
         operator(self.client)
         page = self.client.get(reverse("control_plane:detail", args=["example-box-app"]))
-        self.assertIn("Interrupts resolving hq.example.com", page.context["view"].container.state.approval.said)
+        self.assertIn("Downtime: 2 names", page.context["view"].container.state.approval.said)
 
     def test_a_card_names_every_other_app_its_pull_releases_and_a_merge_of_one_more_stales_it(self):
         from hq.platform.core.testing import connection, declare, operator
 
         from ..approval_review import change_said, preview
-        from ..attention import INFRASTRUCTURE, raised
+        from ..notification_sources import INFRASTRUCTURE, raised
 
         # Two apps run beside the update's own, and the machine states it releases web, never kuma.
         # Web is the machine's proxy, whose routes HQ reads through its login, and serves one name itself.
@@ -305,7 +302,7 @@ class ApproveUpdateTests(TestCase):
         self.press(principal=AGENT, key="example-approve-again")
         reached = {
             "Also releases": "web 1.1.0",
-            "Interrupts serving": "web.example.com",
+            "Downtime": "web.example.com",
         }
         self.assertEqual(facts(), reached)
         self.assertIn("also releases web", change_said(held()))
@@ -319,15 +316,15 @@ class ApproveUpdateTests(TestCase):
         on_main("web", "kuma", pulls=opened, **others)
         self.assertEqual(decided(held()), ApprovalRequest.State.STALE)
         self.press(principal=AGENT, key="example-approve-commit")
-        self.assertEqual(facts(), {**reached, "Applies": "1 commit"})
-        (commit,) = (each for fact in preview(held()).facts if fact.label == "Applies" for each in fact.detail)
+        self.assertEqual(facts(), {**reached, "Adds": "1 commit"})
+        (commit,) = (each for fact in preview(held()).facts if fact.label == "Adds" for each in fact.detail)
         self.assertIsInstance(commit.label, Quoted)
         self.assertEqual((commit.label, commit.detail), ("Change web", "web"))
         # So does a run of the playbook at that commit, asked for by itself.
         asked = {"parameters": {"revision": f"{0:040x}"}, "hosts": [APP]}
         ran = enveloped(run_capability(APPLY_RUN, asked, principal=AGENT, idempotency_key="example-run"))
         self.assertEqual(ran["status"], "awaiting_approval", ran)
-        self.assertEqual(facts(), {"Applies": "1 commit"})
+        self.assertEqual(facts(), {"Adds": "1 commit"})
         # Last released before the history HQ holds, it says it cannot tell.
         on_main(pulls=opened, since="9" * 40, **others)
         self.press(principal=AGENT, key="example-approve-unknown")
@@ -355,8 +352,8 @@ class ApproveUpdateTests(TestCase):
 
         from hq.platform.core.testing import operator
 
-        from ..action_items import PRESS_EACH
         from ..history import asked_by
+        from ..notifications import PRESS_EACH
         from ..url_query import with_query
 
         operator(self.client)
@@ -510,9 +507,7 @@ class ApproveUpdateTests(TestCase):
         self.assertIn(short_commit("7" * 40), said)
         self.assertNotIn("Applied", said)
         self.assertNotIn(tone, ("good", "serious"))
-        self.assertEqual(
-            [said for _title, said, *_ in words["apps.pull"]], ["Left as it was", "Released", "Left as it was"]
-        )
+        self.assertEqual([said for _title, said, *_ in words["apps.pull"]], ["Unchanged", "Released", "Unchanged"])
         titles = [title for title, *_ in words["apps.pull"]]
         self.assertEqual(len(set(titles)), 3, titles)
         self.assertIn("proxy", titles[2])
@@ -573,7 +568,7 @@ class ApproveUpdateTests(TestCase):
 
                 self.assertEqual(self.applies().exclude(idempotency_key="example-last-pull").exists(), applied)
                 said = str((merge.result.get(THEN) or {}).get(REFUSED, ""))
-                self.assertEqual("commits its approval did not name" in said, not applied)
+                self.assertEqual("New commits since approval" in said, not applied)
                 transaction.set_rollback(True)
 
     def test_a_failed_apply_is_applied_at_main_in_one_press(self):
@@ -609,7 +604,7 @@ class ApproveUpdateTests(TestCase):
         from ..containers.running import running_containers
 
         self.supply()
-        for press, arrange in (("Approve", lambda: None), ("Apply", self.merged_on_main)):
+        for press, arrange in (("Change approval", lambda: None), ("Apply", self.merged_on_main)):
             with self.subTest(press):
                 arrange()
                 (app,) = (item for item in running_containers() if item.running.name == "app")
@@ -692,6 +687,27 @@ class ApproveUpdateTests(TestCase):
                 self.assertEqual(applied_at(APP, "app"), MERGED if result == "ok" else "")
                 self.assertEqual(ManagedResource.objects.get(kind="github.deployment").spec["state"], "failure")
                 transaction.set_rollback(True)
+
+
+class ChangesSetupTests(TestCase):
+    def test_an_approval_that_changes_a_setup_says_its_release_follows_that_and_is_bound_to_it(self):
+        from hq.platform.core import seeds
+        from hq.platform.core.example_estate.automation import HOST_APPLY
+        from hq.platform.core.testing import operator
+
+        from .. import app_release_runs
+        from ..approval_review import preview
+        from ..automation_adoption import catch_up, operation_registry
+
+        seeds.plant("app-update-changes-setup", operator(username=PERSON.actor))
+        catch_up()
+        held = ApprovalRequest.objects.get(capability=APPROVE)
+        title = operation_registry()[HOST_APPLY].title
+        self.assertIn(("Released after", title), [(fact.label, fact.said.text) for fact in preview(held).facts])
+        # Without that setup its approval would release the app at once, which nobody read.
+        left = {name: each for name, each in operation_registry().items() if name != HOST_APPLY}
+        with mock.patch.object(app_release_runs, "operation_registry", lambda: left):
+            self.assertEqual(decided(held), ApprovalRequest.State.STALE)
 
 
 class AheadOfSetupTests(TestCase):

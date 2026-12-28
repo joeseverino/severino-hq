@@ -119,7 +119,7 @@ MACHINE_COLUMNS = (
     Field("Read through", kind="identifier", drop=3),
     Field("Containers", drop=2, tools=("portainer",)),
     Field("Serves", kind="identifier", drop=1),
-    Field("State", kind="status", css="key-col"),
+    Field("Status", kind="status", css="key-col"),
 )
 
 
@@ -180,7 +180,7 @@ def _route_approval(device: ManagedResource | None, routes: Iterable[str]) -> Pa
 # The rules that decided a policy test, each by its line, whom it admits and to what.
 MATCHING_RULES = (
     Field("Rule", kind="status", value=lambda rule: Cell(f"line {rule.line}" if rule.line else "")),
-    Field("Admits", kind="identifier", value=lambda rule: codes(rule.who)),
+    Field("Allows", kind="identifier", value=lambda rule: codes(rule.who)),
     Field("To", kind="identifier", value=lambda rule: codes(rule.to)),
 )
 # The grant that would allow what a policy test was refused.

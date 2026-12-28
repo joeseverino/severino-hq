@@ -15,12 +15,13 @@ from hq.domains.control_plane.models import UNENDED, ManagedResource, OperationR
 from hq.domains.control_plane.provider_adapters.automation import OPERATION_KIND
 lazy from hq.domains.control_plane import models, playbook_models
 lazy from hq.domains.control_plane.provider_adapters.automation import SOURCE_KIND
+lazy from hq.platform.core.attribution import hqs_own
 lazy from hq.platform.core.audit import audited_labels
 lazy from hq.platform.core.models import AuditLog
 
 from .asks import Standing
 from .derivations import derivation
-from .derived_inputs import QUEUE_READS
+from .derived_inputs import NOTIFICATION_READS
 from .labels import dotted, short_commit
 from .linked import Linked
 from .page_body import Notice
@@ -29,7 +30,7 @@ from .security import Capability, Principal, internal_principal
 from .titled import Titled
 lazy from . import asks, automation_adoption, held_answer, pages
 lazy from .action_links import Press, offer
-lazy from .app_releases import APPLIES, UNDOES, UNKNOWN, commits_since
+lazy from .app_releases import APPLIES, CARRIED, UNDOES, UNKNOWN, commits_since
 lazy from .approval_review import asked, change_cell, grouped, marked
 lazy from .automation_adoption import operation_registry
 lazy from .automation_procedures import AdoptedProcedure
@@ -64,7 +65,7 @@ if TYPE_CHECKING:
     from .pages import PageAction
 
 # HQ's own act of asking for a scan, as its audit rows name it.
-SCAN = Titled("automation.source.scan", "Asked for a scan of the playbooks")
+SCAN = Titled("automation.source.scan", "Requested a scan of the playbooks")
 # The page the source's and its playbooks' commands belong to.
 PLAYBOOKS = "control_plane:playbooks"
 # The one source's record: the repository is the host's configuration, so
@@ -140,14 +141,46 @@ def scan_when_due(*, principal: Principal) -> OperationRequest | None:
     its repository yet; once a day for each head, so a scan that failed is
     tried again the next day.
 
-    Asked once a reading of the repositories is stored, which a push to the
-    repository makes due, so a push is scanned with nobody asking.
+    Asked as a reading of the repositories is stored, which a push to the
+    repository makes due, and as a scan ends (``scan_ended``), so a push is
+    scanned with nobody asking.
     """
 
     head = _moved_past(automation_adoption.scan_result())
     if head is None:
         return None
-    return queue_scan(principal=principal, once=f"scan:{head or 'unnamed'}:{today()}")
+    return queue_scan(principal=principal, once=_once(head))
+
+
+def _once(head: str) -> str:
+    return f"scan:{head or 'unnamed'}:{today()}"
+
+
+def scan_pushed(repository: str, commit: str) -> None:
+    """Scan the source as HQ hears its branch moved to ``commit``, before the
+    repository is read again. A merge HQ is making queues what follows it
+    first, since the one worker takes a scan and a run in turn; the reading
+    asks for its scan (``scan_when_due``)."""
+
+    newest = automation_adoption.scan_result()
+    if newest is None or newest.repository != repository or newest.revision == commit:
+        return
+    merging = OperationRequest.objects.filter(
+        action=OperationRequest.Action.MERGE, state=OperationRequest.State.CLAIMED
+    )
+    if not merging.exists():
+        with hqs_own(SCAN):
+            queue_scan(principal=internal_principal("controller"), once=_once(commit))
+
+
+def scan_ended(ended: OperationRequest) -> None:
+    """Scan the source again as a scan of it ``ended``, where a push came
+    while it was claimed: the scan under way answered that push's ask, and
+    may have read the commit before it. One called off is not asked again."""
+
+    newest = automation_adoption.scan_result() if ended.action == OperationRequest.Action.SCAN else None
+    if newest is not None and ended.state != OperationRequest.State.CANCELLED:
+        scan_pushed(newest.repository, _head(newest) or newest.revision)
 
 
 def queue_scan(*, principal: Principal, once: str) -> OperationRequest | None:
@@ -237,12 +270,11 @@ def scan_notices(scan: Reviewed) -> tuple[Notice, ...]:
 
 @dataclass(frozen=True, slots=True)
 class SourceStanding:
-    """Where the automation source stands: its newest scan and how it went,
+    """Where the automation source stands: how its newest scan went,
     the newest proposal reviewed, and the catalog adopted now."""
 
-    scan: OperationRequest | None
     # How the newest scan that ended went: whether HQ's worker reached the
-    # repository.
+    # repository. Before any has, how the first one stands.
     reach: Standing
     proposal: Reviewed | None
     catalog: AdoptedCatalog | None
@@ -320,9 +352,9 @@ def adopting_reads(kind: str) -> SourceProposal | None:
     return found if any(reads(each, kind) for each in brings) else None
 
 
-# Derived from what the queue's cards are, which say these same requests, so
+# Derived from what the notification cards are, which say these same requests, so
 # a page drawing it again reads the answer with the page's others.
-@derivation("automation.adopting_ends", reads=QUEUE_READS)
+@derivation("automation.adopting_ends", reads=NOTIFICATION_READS)
 def _ends() -> tuple[tuple[str, str], ...]:
     """Each held run adopting the scan that waits ends, as its card says it and its page."""
 
@@ -334,6 +366,19 @@ def _ends() -> tuple[tuple[str, str], ...]:
         for held in held_answer.pending(principal=internal_principal("playbooks"), limit=None)
         if held.resource_kind == OPERATION_KIND and held.resource_key in moved
     )
+
+
+def scanning() -> models.OperationRequest | None:
+    """The scan of the source that is queued or under way, None for none."""
+
+    found = models.OperationRequest.objects.filter(action=models.OperationRequest.Action.SCAN, state__in=UNENDED)
+    return found.select_related("resource").first()
+
+
+def being_scanned(head: str) -> bool:
+    """Whether ``head`` is the source's, and its scan is still to say what it changes."""
+
+    return bool(head) and head == _moved_past(automation_adoption.scan_result()) and scanning() is not None
 
 
 def standing(proposal: int | None = None) -> SourceStanding:
@@ -349,10 +394,11 @@ def standing(proposal: int | None = None) -> SourceStanding:
     scan = scans.first()
     # While a newer scan has not ended, started or not, what the page says of
     # the repository's reach is still the last one that ended.
-    reached = scans.exclude(state__in=UNENDED).first() if scan is not None and scan.state in UNENDED else scan
+    reached = scan
+    if scan is not None and scan.state in UNENDED:
+        reached = scans.exclude(state__in=UNENDED).first() or scan
     catalog = automation_adoption.adopted()
     return SourceStanding(
-        scan=scan,
         reach=standings((reached,))[0] if reached is not None else asks.Standing(),
         proposal=reviewed(found) if found is not None else None,
         catalog=catalog,
@@ -530,7 +576,11 @@ def _newest(review: Reviewed, key: str) -> tuple[Cell, ...]:
     named = map(Cell.of, found[:NAMED_COMMITS])
     rest = len(found) - NAMED_COMMITS
     more = (Cell(counted(rest, "more commit", "more commits"), entry_url(review.plan.proposal)),) if rest > 0 else ()
-    return (*named, *more, *(Cell(str(dotted(UNKNOWN, why)), muted=True) for why in carried.get(UNKNOWN, {}).values()))
+    return (
+        *named,
+        *more,
+        *(Cell(str(dotted(CARRIED[UNKNOWN], why)), muted=True) for why in carried.get(UNKNOWN, {}).values()),
+    )
 
 
 def subject_of(revision: str) -> str:
@@ -540,6 +590,12 @@ def subject_of(revision: str) -> str:
     held = repository_for(found.repository) if found is not None and found.repository else None
     subjects = (each.get("subject", "") for each in held.history if each["sha"] == revision) if held else ()
     return str(next(iter(subjects), ""))
+
+
+def holds(revision: str, commit: str) -> bool:
+    """Whether ``revision`` of the source holds ``commit``, as far as HQ read back."""
+
+    return revision == commit or not commits_between((commit,), revision).keys() & {UNDOES, UNKNOWN}
 
 
 def commits_between(since: Iterable[str], revision: str) -> dict[str, dict[str, Any]]:
@@ -552,11 +608,11 @@ def commits_between(since: Iterable[str], revision: str) -> dict[str, dict[str, 
     held = repository_for(found.repository) if found is not None and found.repository else None
     at = short_commit(revision)
     if held is None or not any(revision == each["sha"] for each in held.history):
-        return {UNKNOWN: {at: "HQ has not read the commit's history"}}
+        return {UNKNOWN: {at: "Commit history not read"}}
     carried: dict[str, dict[str, Any]] = {}
     for before in dict.fromkeys(since):
         if not any(before == each["sha"] for each in held.history):
-            why = "Its last commit is older than the ones HQ read" if before else "HQ has read no apply of it"
+            why = "Last applied commit is too old to compare" if before else "Never applied"
             carried.setdefault(UNKNOWN, {})[at] = why
             continue
         for label, was, now in ((APPLIES, before, revision), (UNDOES, revision, before)):

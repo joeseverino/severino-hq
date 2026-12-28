@@ -1,19 +1,120 @@
-"""Work asked for that no other workflow takes, filed under its own id
+"""How a change HQ merges in git and a server then takes up goes, whatever it
+is of (``Landed``): taken back until something begins to apply it. And work
+asked for that no other workflow takes, filed under its own id
 (``instances.file_in``): a held request's approval, then the work its call
-queued; or work a person or an agent asked that nobody had to approve, its
-run alone."""
+queued; or work a person or an agent asked that nobody had to approve, its run
+alone."""
 
-from typing import Any
+from collections.abc import Mapping
+from dataclasses import dataclass, replace
+from functools import cached_property
+from typing import Any, Final, Self
 
-from hq.domains.control_plane.models import ApprovalRequest
+from hq.domains.control_plane.models import ApprovalRequest, OperationRequest, WorkflowInstance
 from hq.domains.control_plane.observations.host import PROVIDER as HOST
+from hq.domains.control_plane.provider_adapters.contracts import GitMerge
 
-from .asks import FAILED, IDLE, RUNNING
-from .instance_rows import did_again
+from .asks import DONE, FAILED, IDLE, RUNNING, Standing
+from .instance_rows import carried, did_again, handed
+from .moments import moment
 from .sequence_steps import PERSON
-from .sequences import Example, Filed, Read, SequenceSpec, StepSpec
+from .sequences import Example, Filed, HeldBack, Read, SequenceSpec, StepSpec
 lazy from .approval_review import title, titled
+lazy from .capabilities import Consented, consent
+lazy from .run_cancel import CancelRunCommand, cancel_run
 lazy from .work_runs import standing
+
+# The press that takes a change back, by the word its commands know it by.
+UNDO: Final = "undo"
+# What the work that took a change back hands its workflow: the work it took back, by its id.
+_TAKES_BACK: Final = "takes_back"
+
+
+def approval(work: OperationRequest | None, held: ApprovalRequest | None) -> Read | None:
+    """The step of the request ``work`` was approved in, else of the one ``held`` that waits; None for neither."""
+
+    asked = work.approval if work is not None else held
+    return Read.asked_of(asked) if asked is not None else None
+
+
+def never_started(work: OperationRequest) -> bool:
+    return work.completed_at is not None and work.claimed_at is None
+
+
+def takes_back(work: OperationRequest) -> bool:
+    return _TAKES_BACK in handed(work)
+
+
+def hands(back: HeldBack) -> dict[str, str]:
+    """What the work that takes ``back`` a change hands its workflow, by which it is a step of that change."""
+
+    return {_TAKES_BACK: str(back.work.pk)}
+
+
+def call_off(back: HeldBack, consented: Consented) -> None:
+    """Cancel what was to apply ``back``, refused once a worker has it."""
+
+    if back.queued is not None:
+        cancel = CancelRunCommand(str(back.queued.pk))
+        cancel_run(cancel, principal=consent(consented).principal, current=back.queued)
+
+
+@dataclass(frozen=True)
+class Landed:
+    """One change HQ merges in git and a server then takes up, as the work filed in its instance says it."""
+
+    filed: Filed
+
+    @classmethod
+    def of(cls, row: WorkflowInstance) -> Self:
+        return cls(Filed(row.key, row))
+
+    @cached_property
+    def names(self) -> Mapping[str, str]:
+        return carried(self.filed.row).names if self.filed.row is not None else {}
+
+    @cached_property
+    def undo(self) -> OperationRequest | None:
+        """The work that took it back, None while none did."""
+
+        return next(filter(takes_back, self.filed.runs), None)
+
+    @cached_property
+    def held_back(self) -> HeldBack | None:
+        """What may be taken back now; None once something began to apply it, or it was."""
+
+        raise NotImplementedError
+
+    @cached_property
+    def never_applied(self) -> bool:
+        """Whether no machine had it before it was taken back."""
+
+        raise NotImplementedError
+
+
+def merged_by(work: OperationRequest) -> Standing:
+    """How ``work`` stands until it says what it merged, then that: git holds it, whatever comes after."""
+
+    said, stands = (work.lease.status if work.lease else (work.result or {}).get("status")) or {}, standing(work)
+    if not said.get("merged"):
+        return stands
+    merged = GitMerge.model_validate(said["merged"])
+    ended = moment(merged.at)
+    return Standing(
+        DONE, f"#{merged.number}", since=stands.since, ended=ended, url=merged.url, run=stands.run, own=True
+    )
+
+
+def undone(change: Landed) -> Read | None:
+    """The step that took it back, None while none did."""
+
+    if (work := change.undo) is None:
+        return None
+    stands = merged_by(work)
+    return Read(
+        replace(stands, note="Never applied") if change.never_applied else stands, approval=str(work.approval_id or "")
+    )
+
 
 # The workflow's name, which its instances are filed under.
 NAME = "change"
@@ -25,16 +126,13 @@ def _asked(filed: Filed) -> ApprovalRequest | None:
     return filed.runs[0].approval if filed.runs else filed.held
 
 
-def _approval(filed: Filed) -> Read | None:
-    held = _asked(filed)
-    return Read.asked_of(held) if held is not None else None
-
-
 def _run(filed: Filed) -> Read | None:
     return Read(standing(filed.runs[0])) if filed.runs else None
 
 
-DECISION = StepSpec("Approval", _approval, PERSON)
+DECISION: StepSpec[Filed] = StepSpec(
+    "Approval", lambda filed: approval(next(iter(filed.runs), None), filed.held), PERSON
+)
 RUN = StepSpec("Run", _run, HOST, asked=PERSON)
 
 

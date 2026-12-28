@@ -111,7 +111,7 @@ class TableComponentTests(LayoutBrowserTests):
 
         self.page.goto(f"{ORIGIN}/projects/#%", wait_until="load")
         table = self.css(SELECTORS["selectable_table"])
-        rows = self.page.locator(table).get_by_role("checkbox", name="Select row")
+        rows = self.page.locator(table).locator("[data-row-select]")
         row = rows.first
         row.check()
         clear = self.page.get_by_role("button", name="Clear selection")

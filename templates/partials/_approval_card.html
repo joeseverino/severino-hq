@@ -5,6 +5,7 @@
       {% if entry.warnings|length == 1 %}{{ entry.warnings.0 }}{% else %}{% list kind="prose" %}{% for warning in entry.warnings %}<li>{{ warning }}</li>{% endfor %}{% endlist %}{% endif %}
     {% endnotice %}
   {% endif %}
+  {% if entry.offer.withheld %}{% notice tone="warning" %}{{ entry.offer.withheld }}{% endnotice %}{% endif %}
   {% change_table entry.preview %}
 
   {% facts items=entry.facts %}

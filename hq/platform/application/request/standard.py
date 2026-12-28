@@ -26,11 +26,12 @@ from ..checks import Break, Check, Examples, Reading, Standing
 from ..doors import approved_words
 from ..freshness import OUT_OF_DATE, PAGE_VISIT, freshness
 from ..moments import Span, expiry_words, moment
-from ..posture import EDGE, FIREWALL, SIGN_IN, TAILNET_TOOLS
+from ..security_checks import EDGE, FIREWALL, SIGN_IN, TAILNET_TOOLS
 from ..standards import Measurement, measure
 from ..ui import counted, ended
 from .channel import (
     ELSEWHERE_CHANNEL,
+    HERE_CHANNEL,
     LOOPBACK_CHANNEL,
     NETWORK_CHANNEL,
     OPAQUE_CHANNEL,
@@ -161,13 +162,13 @@ class RequestFacts:
 def measure_request(facts: RequestFacts) -> Measurement:
     """``facts`` against the request standard."""
 
-    return measure(facts, REQUEST_STANDARD)
+    return measure(facts, HERE_STANDARD if facts.channel == HERE_CHANNEL else REQUEST_STANDARD)
 
 
 # ----- The checks -----------------------------------------------------------------
 
 
-_TAILNET_LAPSED = Reading.unavailable(OUT_OF_DATE, detail="HQ last read the tailnet too long ago to say.")
+_TAILNET_LAPSED = Reading.unavailable(OUT_OF_DATE, detail="Tailnet reading is out of date.")
 
 
 def _name(facts: RequestFacts) -> Reading:
@@ -181,7 +182,7 @@ def _name(facts: RequestFacts) -> Reading:
             f"{host} resolves to {', '.join(facts.public_answers)}", detail="A public DNS record exists for this name."
         )
     if not facts.name_read:
-        return Reading.unavailable(evidence=host, detail="HQ has not read the public DNS of this name's domain.")
+        return Reading.unavailable(evidence=host, detail="Public DNS for this domain not read yet.")
     return Reading.met(host, detail="No public DNS record exists for this name in any domain HQ reads.")
 
 
@@ -224,7 +225,7 @@ def _may_reach(facts: RequestFacts, source: tailnet.Device | None, target: tailn
         return Reading.unavailable(
             note=f"{capfirst(missing)} not found",
             evidence=f"port {port}",
-            detail=f"{capfirst(missing)} is not on the tailnet HQ read.",
+            detail=f"{capfirst(missing)} not found on the tailnet.",
         )
     if facts.tailnet_lapsed:
         return _TAILNET_LAPSED
@@ -268,7 +269,7 @@ def _device(facts: RequestFacts) -> Reading:
 
     device = facts.device
     if device is None and not facts.known:
-        return Reading.unavailable(detail="HQ has not read the tailnet.")
+        return Reading.unavailable(detail="Tailnet not read yet.")
     if device is None and not facts.tailnet_current:
         # A device that joined or changed address since an old reading is
         # missing from it, which is no disagreement.
@@ -279,7 +280,7 @@ def _device(facts: RequestFacts) -> Reading:
         return _TAILNET_LAPSED
     named = facts.named(device)
     if device.authorized is None:
-        return Reading.unavailable(evidence=named, detail=f"HQ has not read whether {named} has been approved.")
+        return Reading.unavailable(evidence=named, detail=f"Approval status of {named} not read yet.")
     if not device.authorized:
         return Reading.unmet(named, note=f"{named} is on the tailnet but has not been approved.")
     expiry = (
@@ -431,7 +432,7 @@ def _expiry_phrase(stamp: str) -> str:
     """When a node key runs out, in the tense that fits."""
 
     parsed = moment(stamp)
-    return "has an expiry HQ could not read" if parsed is None else expiry_words(parsed)
+    return "has an unreadable expiry" if parsed is None else expiry_words(parsed)
 
 
 def _gate(facts: RequestFacts) -> Reading:
@@ -471,7 +472,7 @@ def _session(_facts: RequestFacts) -> Reading:
         detail=(
             "HTTPS only, hidden from scripts, never sent from another site, and set only by this host."
             if holds
-            else "The session cookie is missing a protection. Check Secure, HttpOnly, SameSite and the __Host- prefix."
+            else "The session cookie is missing a protection. It is held to HTTPS when the address in host.json is https."
         ),
     )
 
@@ -509,33 +510,30 @@ def _browser(_facts: RequestFacts) -> Reading:
 def _canonical(_facts: RequestFacts) -> Reading:
     """Whether plain HTTP is a way in, and whether the browser is told it
     isn't: HQ binds a plain port behind a proxy that terminates TLS, so only
-    refusing plain HTTP and sending HSTS make "HTTPS" a fact about HQ."""
+    refusing plain HTTP makes "HTTPS" a fact about HQ. HSTS it always sends."""
 
     redirected = bool(settings.SECURE_SSL_REDIRECT)
-    hsts = int(settings.SECURE_HSTS_SECONDS or 0)
-    subdomains = bool(settings.SECURE_HSTS_INCLUDE_SUBDOMAINS)
-    holds = redirected and hsts > 0
     return Reading.judged(
-        holds,
+        redirected,
         evidence=dotted(
             "plain HTTP redirected" if redirected else "plain HTTP served",
-            f"HSTS {Span(timedelta(seconds=hsts))}" if hsts else "HSTS not sent",
-            "subdomains included" if hsts and subdomains else "",
+            f"HSTS {Span(timedelta(seconds=settings.SECURE_HSTS_SECONDS))}",
+            "subdomains included" if settings.SECURE_HSTS_INCLUDE_SUBDOMAINS else "",
         ),
         detail=(
             "HQ redirects plain HTTP to HTTPS and tells the browser to use HTTPS only for this name."
-            if holds
-            else "HQ serves plain HTTP on its port."
-            if not redirected
-            else "HQ redirects plain HTTP and sends no HSTS header."
+            if redirected
+            else "HQ serves plain HTTP on its port. It redirects to HTTPS when its address in host.json is https."
         ),
     )
 
 
 def _transport(facts: RequestFacts) -> Reading:
     tls = facts.secure
-    over_tailnet = facts.channel.id == "tailnet"
-    if over_tailnet and tls:
+    over_tailnet, here = facts.channel.id == "tailnet", facts.channel.id == "here"
+    if here:
+        detail = "This request came from the computer HQ runs on and crossed no network."
+    elif over_tailnet and tls:
         detail = "WireGuard encrypts the link, and TLS encrypts the request inside it."
     elif over_tailnet:
         detail = "WireGuard encrypts this request. There is no TLS inside it."
@@ -543,7 +541,7 @@ def _transport(facts: RequestFacts) -> Reading:
         detail = f"TLS encrypts this request.{' The caller is not on the tailnet.' if facts.tailnet_here else ''}"
     else:
         detail = "This request reached HQ without TLS."
-    return Reading.judged(tls or over_tailnet, evidence=encryption(facts.channel, tls), note=detail)
+    return Reading.judged(tls or over_tailnet or here, evidence=encryption(facts.channel, tls), note=detail)
 
 
 GATE = Check(
@@ -592,7 +590,7 @@ FORWARDER = Check(
 # Each check as a request meets it rather than by importance, so reading down
 # is reading the path in: no single one is the reason HQ is not on the
 # internet. A check of every HQ (its hop is HQ's own) says what it stops, which
-# docs/Posture.md lists; one only the connection panel draws says no ``why``.
+# docs/Security-Checks.md lists; one only the connection panel draws says no ``why``.
 REQUEST_STANDARD: tuple[Check, ...] = (
     Check(
         "name",
@@ -614,6 +612,7 @@ REQUEST_STANDARD: tuple[Check, ...] = (
         _channel,
         "",
         None,
+        applies=lambda facts: facts.tailnet_here,
         unmet="The address is not on the tailnet",
         tools=TAILNET_TOOLS,
         hop="network",
@@ -635,7 +634,7 @@ REQUEST_STANDARD: tuple[Check, ...] = (
         _policy,
         "",
         None,
-        applies=lambda facts: not _proxied(facts),
+        applies=lambda facts: facts.tailnet_here and not _proxied(facts),
         unmet="The tailnet policy does not allow this device",
         tools=TAILNET_TOOLS,
         hop="network",
@@ -806,11 +805,11 @@ REQUEST_STANDARD: tuple[Check, ...] = (
         _canonical,
         "a downgrade to plain HTTP",
         None,
-        unmet="Plain HTTP is a way in",
+        unmet="Plain HTTP is allowed",
         hop="hq",
         boundary="Transport",
         mechanism="HTTPS redirect and HSTS",
-        breaks=({"settings": {"SECURE_SSL_REDIRECT": False}}, {"settings": {"SECURE_HSTS_SECONDS": 0}}),
+        breaks=({"settings": {"SECURE_SSL_REDIRECT": False}},),
     ),
     Check(
         "browser",
@@ -831,6 +830,10 @@ REQUEST_STANDARD: tuple[Check, ...] = (
     ),
 )
 
+
+# What is asked of a request from the computer HQ runs on, which crossed no
+# network and holds no HTTPS cookie: who HQ admits, and what its pages allow.
+HERE_STANDARD = tuple(check for check in REQUEST_STANDARD if check.id in ("gate", "transport", "browser"))
 
 _CHANNELS = {
     channel.id: channel

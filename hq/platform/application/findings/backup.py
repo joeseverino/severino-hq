@@ -23,6 +23,7 @@ from ..ui import counted
 from .model import Finding, FindingEstate, FindingRule, Level, LookInto
 from .steps import Do, Yours, on_unit
 from .unit import follows_unit, unit_machine
+lazy from ..connections.credential_mint import credential_fixes
 lazy from ..connections.rows import connection_rows
 lazy from ..derivations import reached
 lazy from ..entity_links import entity_link
@@ -48,7 +49,7 @@ class OffSiteCopy:
     connection_ref: str
     # When a controller first reported the connection.
     set_up_at: datetime
-    # Whether the connection's item lets the controller upload.
+    # Whether the connection lets the controller upload.
     manages: bool
     uploaded_at: datetime | None = None
     copies: int = 0
@@ -121,12 +122,7 @@ def _late(estate: FindingEstate) -> tuple[Finding, ...]:
                     intent="Run backup",
                 )
                 if copy.manages
-                else (
-                    Do(
-                        "Set manages to 1 on the connection's item, so the controller uploads each archive",
-                        label="Set manages to 1",
-                    ),
-                ),
+                else (credential_fixes()[copy.connection_ref].allow_changes,),
                 observed_at=copy.read_at,
                 look_into=LookInto(machine=unit_machine(estate, BACKUP_UNIT), service_unit=BACKUP_UNIT),
             )

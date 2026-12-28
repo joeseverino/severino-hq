@@ -121,7 +121,7 @@ def others_spent(estate: FindingEstate) -> tuple[Finding, ...]:
                 Finding(
                     subject=node.id,
                     part=account,
-                    claim=f"Something besides HQ spent {spent} GitHub requests{on}",
+                    claim=f"{spent} GitHub requests not made by HQ{on}",
                     gist=f"{capfirst(between)}; usually at most {OTHERS_SPENT_ATTENTION:,} an hour.",
                     evidence=(
                         ("Requests", spent),
@@ -198,7 +198,7 @@ def _webhook(record: WebhookRecord, subject: str) -> Finding | None:
             t" for {Code(newest.name)}, {when(newest.delivered_at)}."
         )
         facts += [
-            ("Answer", answer or NoneHeld("answer").words),
+            ("Response", answer or NoneHeld("response").words),
             ("Event", newest.name),
             ("Delivered", when(newest.delivered_at)),
         ]
@@ -216,7 +216,11 @@ def _webhook(record: WebhookRecord, subject: str) -> Finding | None:
         primary=opens("Open events", reverse("control_plane:events")) if missed else app,
         offers=(app,) if missed and app else (),
         steps=(
-            *((Do(f"Tick {events} under Subscribe to events, then save.", label="Tick events"),) if missing else ()),
+            *(
+                (Do(f"Select {events} under Subscribe to events, then save.", label="Select events"),)
+                if missing
+                else ()
+            ),
             *(
                 (
                     Do(
@@ -314,7 +318,7 @@ def unreached(estate: FindingEstate) -> tuple[Finding, ...]:
 RULES: tuple[FindingRule, ...] = (
     FindingRule(
         RULE,
-        "App requests HQ did not make",
+        "Unexpected GitHub App requests",
         (Level(Tone.ATTENTION, "something besides HQ spends the App's requests in an hour"),),
         others_spent,
         gathered=True,

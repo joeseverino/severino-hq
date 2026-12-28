@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -50,6 +51,32 @@ func (f *fakeHost) volumes(t *testing.T) (map[string]string, *age.HybridIdentity
 	return map[string]string{
 		"SEVERINO_BACKUP_AGE_RECIPIENTS": identity.Recipient().String(),
 	}, identity
+}
+
+// The one identity printed opens what the unit is told to encrypt to, and a
+// key that is there is never replaced, since the archives it opens remain.
+func TestSettingBackupsUpPrintsTheKeyThatOpensThem(t *testing.T) {
+	f := newFakeHost(t)
+	file := filepath.Join(t.TempDir(), "backup.env")
+	if err := f.machine.SetUpBackup(t.Context(), file); err != nil {
+		t.Fatal(err)
+	}
+	said := f.out.String()
+	start := strings.Index(said, "AGE-SECRET-KEY-PQ-1")
+	if start < 0 {
+		t.Fatalf("no identity is printed:\n%s", said)
+	}
+	identity, err := age.ParseHybridIdentity(strings.Fields(said[start:])[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	held := text(file)
+	if held != "SEVERINO_BACKUP_AGE_RECIPIENTS="+identity.Recipient().String()+"\n" || !f.called("systemctl start "+BackupUnit) {
+		t.Errorf("the unit is told %q", held)
+	}
+	if err := f.machine.SetUpBackup(t.Context(), file); err == nil || text(file) != held {
+		t.Error("the key was replaced")
+	}
 }
 
 func hybridIdentity(t *testing.T) *age.HybridIdentity {
@@ -193,6 +220,22 @@ func TestAHostWithNoSealingKeyStillBacksUp(t *testing.T) {
 	}
 }
 
+// A signing key the host's vault gave HQ comes back with the vault, so an
+// archive holds the one this host made and no other; a Connect host's
+// connections are its vault's too.
+func TestAnArchiveHoldsTheSigningKeyOnlyThisHostHas(t *testing.T) {
+	f := newFakeHost(t)
+	put(t, f.machine.SecretKey, "made ' here")
+	for env, want := range map[string]map[string][]byte{
+		"DJANGO_SECRET_KEY='made '\\'' here'\n": {}, "DJANGO_SECRET_KEY='another'\n": {archivedKey: []byte("made ' here")}, "": {archivedKey: []byte("made ' here")},
+	} {
+		put(t, f.machine.AppEnv, env)
+		if held, err := f.machine.carried(t.Context()); err != nil || !reflect.DeepEqual(held, want) {
+			t.Errorf("with %q in HQ's environment an archive holds %q, %v", env, held, err)
+		}
+	}
+}
+
 // A file that changes once the backup has opened it keeps the place and size
 // it had at open, so what follows it reads, and is named in a warning; an
 // unchanged tree warns of nothing.
@@ -226,7 +269,7 @@ func TestAFileThatChangesDuringTheBackupKeepsItsPlaceAndIsNamed(t *testing.T) {
 				}
 			}}
 
-			if err := building.write(&archive, filepath.Join(tree, Database), map[string]string{"media": filepath.Join(tree, "media"), "exports": filepath.Join(tree, "exports")}); err != nil {
+			if err := building.write(&archive, filepath.Join(tree, Database), map[string]string{"media": filepath.Join(tree, "media"), "exports": filepath.Join(tree, "exports")}, nil); err != nil {
 				t.Fatalf("the backup failed because a file changed under it: %v", err)
 			}
 

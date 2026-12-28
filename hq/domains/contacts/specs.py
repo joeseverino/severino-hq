@@ -77,7 +77,7 @@ def resources() -> tuple[ResourceSpec, ...]:
     return (
         ResourceSpec(
             "contact.submissions",
-            "Contact submissions",
+            "Messages",
             "The messages sent through the site's contact form, as HQ last read them, each with its review.",
             Capability.MANAGE_CONTACTS,
             listing=ListRead(

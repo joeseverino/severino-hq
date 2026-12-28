@@ -17,7 +17,7 @@ from ..app_update_open import FIX, fixes_due
 from ..app_updates import app_updates, update_state
 from ..capabilities import enveloped, run_capability
 from ..controller import ControllerReport, claim_next_operation, report_operation
-from ..dashboard import readable_queue
+from ..dashboard import readable_notifications
 from ..decisions import decision
 from ..github_estate_testing import check_runs
 from ..instance_rows import REFUSED, THEN
@@ -135,7 +135,7 @@ class ProposedFixTests(TestCase):
             asked = enveloped(run_capability(FIX, payload, principal=AGENT, idempotency_key=key))
             self.assertEqual(asked["status"], "awaiting_approval", asked)
             shown = preview(ApprovalRequest.objects.get())
-            self.assertIn(("Applies", "1 commit"), [(fact.label, fact.said.text) for fact in shown.facts])
+            self.assertIn(("Adds", "1 commit"), [(fact.label, fact.said.text) for fact in shown.facts])
             self.assertTrue(shown.rows)
             transaction.set_rollback(True)
 
@@ -145,7 +145,7 @@ class ProposedFixTests(TestCase):
         self.read(PASSED)
 
         self.assertFalse(self.merges().exists())
-        self.assertIn("commits its approval did not name", self.proposals().get().result[THEN][REFUSED])
+        self.assertIn("New commits since approval", self.proposals().get().result[THEN][REFUSED])
 
     def test_one_press_merges_and_applies_the_commit_hq_made_once_its_checks_pass(self):
         self.propose()
@@ -154,7 +154,7 @@ class ProposedFixTests(TestCase):
 
         # Its checks running, the press stands as its approval and nothing merges yet.
         self.assertFalse(self.merges().exists())
-        self.assertEqual(self.step("Approve").standing.label, "Approved")
+        self.assertEqual(self.step("Change approval").standing.label, "Approved")
 
         self.read(PASSED)
 
@@ -172,7 +172,7 @@ class ProposedFixTests(TestCase):
         self.arrange(privileged=True)
         self.assertTrue(self.propose(check="not-privileged")["ok"])
 
-        (row,) = [item for item in readable_queue(PERSON) if item["instance"] or "app:" in item["title"]]
+        (row,) = [item for item in readable_notifications(PERSON) if item["instance"] or "app:" in item["title"]]
         self.assertIn("Runs privileged", row["title"])
         self.assertTrue(row["asked_by"] and row["under_way"])
         self.assertFalse([press for press in decision(row)["actions"] if press.capability])
@@ -213,10 +213,10 @@ class ProposedFixTests(TestCase):
             (closed, "", ""),
             (cancelled, "", ""),
             (failing, "Checks", "scan"),
-            (restored_from_a_backup, "Approve", restore.RESTORED),
-            (may_no_longer_run_its_playbook, "Approve", ""),
-            (another_commit, "Approve", "Its branch has a commit HQ did not make"),
-            (another_file, "Approve", ""),
+            (restored_from_a_backup, "Change approval", restore.RESTORED),
+            (may_no_longer_run_its_playbook, "Change approval", ""),
+            (another_commit, "Change approval", "Its branch has a newer commit"),
+            (another_file, "Change approval", ""),
         ):
             with self.subTest(ended.__name__), transaction.atomic():
                 self.propose()
@@ -229,7 +229,7 @@ class ProposedFixTests(TestCase):
                 self.assertEqual((work.standing.state, work.cancelled), ("failed", ended is cancelled), work.said)
                 self.assertFalse(self.merges().exists())
                 if step:
-                    self.assertEqual(self.step("Approve").standing.state, "failed")
+                    self.assertEqual(self.step("Change approval").standing.state, "failed")
                     self.assertEqual(self.step(step).standing.state, "failed")
                     self.assertIn(said, self.step(step).line)
                 if ended in (cancelled, failing):

@@ -73,5 +73,5 @@ class InboundEventListView(ListPageMixin, TemplateView):
 
         return (
             Section("Worker", Band(events_worker().facts)) if here((WORKER_KIND,)) else None,
-            Section("What HQ takes", taken_table(taken())),
+            Section("Event types", taken_table(taken())),
         )

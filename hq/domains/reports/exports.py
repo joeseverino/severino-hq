@@ -19,6 +19,7 @@ from hq.domains.expenses.models import Expense
 from hq.domains.projects.models import Project
 from hq.platform.application.absence import UNREPORTED, NoneHeld
 from hq.platform.application.cost_sums import cost_totals, costs_by_category
+from hq.platform.application.domains import is_there, there
 from hq.platform.application.labels import dotted
 from hq.platform.application.money import money
 from hq.platform.application.projection import iso
@@ -165,15 +166,15 @@ def assets_csv(year: int | None = None) -> str:
 
 
 def content_csv() -> str:
-    return _csv_of(ContentItem.objects.all().order_by("title"), CONTENT_COLUMNS)
+    return _csv_of(there(ContentItem.objects).order_by("title"), CONTENT_COLUMNS)
 
 
 def projects_csv() -> str:
-    return _csv_of(Project.objects.all().order_by("name"), PROJECT_COLUMNS)
+    return _csv_of(there(Project.objects).order_by("name"), PROJECT_COLUMNS)
 
 
 def documentation_csv() -> str:
-    return _csv_of(DocumentationRecord.objects.all().order_by("doc_id"), DOCUMENTATION_COLUMNS)
+    return _csv_of(there(DocumentationRecord.objects).order_by("doc_id"), DOCUMENTATION_COLUMNS)
 
 
 # ---------- Year summary -------------------------------------------------------
@@ -258,8 +259,7 @@ def _records(records: Iterable[Any], fields: tuple[Column, ...]) -> list[dict[st
 
 
 def year_summary(year: int, *, documentation: QuerySet[DocumentationRecord] | None = None) -> dict:
-    if documentation is None:
-        documentation = DocumentationRecord.objects.all()
+    documentation = there(DocumentationRecord.objects if documentation is None else documentation)
     expenses = Expense.objects.filter(date__year=year)
     assets = Asset.objects.filter(purchase_date__year=year)
     return {
@@ -269,9 +269,9 @@ def year_summary(year: int, *, documentation: QuerySet[DocumentationRecord] | No
         "totals": _year_totals(expenses, assets),
         "expenses_by_category": _expenses_by_category(expenses),
         "largest_expenses": _largest_expenses(expenses),
-        "projects": _records(Project.objects.all().order_by("name"), PROJECT_FIELDS),
+        "projects": _records(there(Project.objects).order_by("name"), PROJECT_FIELDS),
         "content": _records(
-            ContentItem.objects.all()
+            there(ContentItem.objects)
             .prefetch_related(
                 "related_projects", "related_assets", Prefetch("related_documentation", queryset=documentation)
             )
@@ -442,14 +442,26 @@ def year_summary_markdown(year: int, *, documentation: QuerySet[DocumentationRec
         *_totals_section(data["totals"]),
         *_section("Expenses by category", data["expenses_by_category"], _category_line, no_expenses),
         *_section("Largest expenses", data["largest_expenses"], _expense_line, no_expenses),
-        *_section("Projects", data["projects"], _project_line, "_No projects recorded._"),
-        *_section("Writeups and pages", data["content"], _content_line, "_No writeups or pages recorded._"),
-        *_section(
-            "Documentation index",
-            data["documentation"],
-            _documentation_line,
-            "_No documentation records._",
-            intro=("_Pointers only. Doc bodies stay in the vault._", ""),
+        *(
+            _section("Projects", data["projects"], _project_line, "_No projects recorded._")
+            if is_there(Project)
+            else ()
+        ),
+        *(
+            _section("Writeups and pages", data["content"], _content_line, "_No writeups or pages recorded._")
+            if is_there(ContentItem)
+            else ()
+        ),
+        *(
+            _section(
+                "Documentation index",
+                data["documentation"],
+                _documentation_line,
+                "_No documentation records._",
+                intro=("_Pointers only. Doc bodies stay in the vault._", ""),
+            )
+            if is_there(DocumentationRecord)
+            else ()
         ),
         *_section("Assets purchased this year", data["assets"], _asset_line, "_No assets purchased this year._"),
         *RECORD_HOMES,

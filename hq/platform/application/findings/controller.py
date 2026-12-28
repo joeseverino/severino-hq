@@ -23,7 +23,7 @@ from ..infrastructure import AUTHORED_KINDS, DRIFT_LABEL, enabled_resources
 from ..instances import explained_by
 from ..labels import field_label, lower_first, plural, prose, say
 from ..moments import Span, length, when
-from ..reading_facts import OnEachConnection, refusals
+from ..reading_facts import OnEachConnection, refusals, vault_nodes
 from ..resource_capabilities import UPDATE_CAPABILITY
 from ..tone import Phrase, Tone
 from ..topology_model import TopologyNode, TopologyRecord
@@ -309,7 +309,7 @@ def _kind_never_swept(estate: FindingEstate) -> tuple[Finding, ...]:
         )
     # A kind with no observation at all has no newest to be behind, so the loop
     # above cannot see it. It is claimed once about the kind rather than once
-    # per record, which would bury the queue in copies of one claim.
+    # per record, which would bury Notifications in copies of one claim.
     for kind_key in sorted(estate.declared_kinds - set(estate.latest_by_kind)):
         if unswept(kind_key):
             continue
@@ -389,12 +389,8 @@ def drift_evidence(node: TopologyRecord) -> tuple[tuple[str, str], ...]:
     near = fact_values(node, "drift-near")
     return (
         ("Changed", when(first) if first else since[0]),
-        *(("What else happened around then", item) for item in near),
-        *(
-            (("What else happened around then", "Nothing else was recorded in the six hours before or after."),)
-            if not near
-            else ()
-        ),
+        *(("Other changes nearby", item) for item in near),
+        *((("Other changes nearby", "None within 6 hours"),) if not near else ()),
     )
 
 
@@ -561,7 +557,7 @@ def _reconciled_but_still_wrong(estate: FindingEstate) -> tuple[Finding, ...]:
             if certificate is not None and places_at_fault(certificate)
             else (),
         )
-        for held, claim, explanation in _faults(estate, ("Still differs after HQ applied it", ""))
+        for held, claim, explanation in _faults(estate, ("Still differs after applying", ""))
         for certificate in (certificates.get(held.record.key),)
         if (node := held.record).applied is Applied.CHECKED and not _reports_itself(node)
     )
@@ -605,7 +601,7 @@ def _unchecked(estate: FindingEstate) -> tuple[Finding, ...]:
             **held.placed,
             gist=(say(t"{LAST_READ} {when(node.observed_at)}.") if node.observed_at else "Never read.")
             if node.status_label != NotRead.HEAD
-            else "Its reading reports no state of its own.",
+            else "No status reported.",
             evidence=(_when(LAST_READ, node.observed_at or None),),
         )
         for held in estate.records()
@@ -721,11 +717,16 @@ def _connections_lost(estate: FindingEstate) -> tuple[Finding, ...]:
                         *(("Last reported", node_link(each)) for each in about),
                         ("None since" if whole else "Not reported since", since),
                     ),
-                    # The refresh job reports them, which no read of HQ's starts.
+                    # A vault's refresh job reports them again, which no read of
+                    # HQ's starts. A machine keeps none it does not report.
                     steps=(
-                        *_refresh_steps(node.label),
+                        *(_refresh_steps(node.label) if controller_id in vault_nodes(estate) else ()),
                         *(
-                            Press(FORGET, each.connection_ref, intent=f"Forget {each.label}" if len(about) > 1 else "")
+                            Press(
+                                FORGET,
+                                each.connection_ref,
+                                intent=f"Stop tracking {each.label}" if len(about) > 1 else "",
+                            )
                             for each in about
                         ),
                     ),
@@ -754,7 +755,7 @@ def _report_refused(estate: FindingEstate) -> tuple[Finding, ...]:
         Finding(
             subject=node.id,
             part=refusal.action,
-            claim=f"HQ refuses the controller's {refusal.action} report",
+            claim=f"Controller's {refusal.action} report rejected",
             gist=ended(refusal.detail),
             evidence=(
                 ("Report", refusal.action),
@@ -794,7 +795,7 @@ RULES: tuple[FindingRule, ...] = (
     FindingRule(
         "report-refused",
         "Controller report refused",
-        (Level(Tone.SERIOUS, "HQ refuses the controller's report, so nothing new is read"),),
+        (Level(Tone.SERIOUS, "the controller's report is rejected, so nothing new is read"),),
         _report_refused,
         gathered=True,
         remedy=Yours(
@@ -811,18 +812,18 @@ RULES: tuple[FindingRule, ...] = (
         _connections_lost,
         remedy=Yours(
             Do(
-                f"Check the machine's vault holds the connection items, run the refresh job, then press "
-                f"{CONTROLLER_REFRESH.words()}.",
-                label="Check vault items",
+                f"Check the connection was not removed where its credential is kept, run the refresh job, "
+                f"then press {CONTROLLER_REFRESH.words()}.",
+                label="Check connection",
             )
         ),
     ),
     FindingRule(
         "work-that-keeps-failing",
-        "Work that keeps failing",
+        "Runs keep failing",
         (Level(Tone.ATTENTION, "work through a connection that answers keeps failing"),),
         _WORK_THAT_KEEPS_FAILING,
-        claim="Work through it keeps failing",
+        claim="Runs through it keep failing",
         remedy=Yours(Do("Read the controller's log and fix the error it reports.", label="Read controller log")),
     ),
     FindingRule(
@@ -918,7 +919,7 @@ RULES: tuple[FindingRule, ...] = (
     ),
     FindingRule(
         "fact-not-saved",
-        "Facts not saved",
+        "Details not saved",
         (Level(Tone.SERIOUS, "the controller could not write a fact where its record says to"),),
         _not_saved,
         gathered=True,

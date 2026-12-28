@@ -30,6 +30,7 @@ lazy from hq.platform.application import automation_adoption, derivations, deriv
 lazy from hq.platform.application.pages import authorizes_itself, page_refusal
 lazy from hq.platform.application.projection import projection_scope
 lazy from hq.platform.application.request.identity import signed_in
+lazy from hq.platform.application.routes import urlconf_in_force
 lazy from hq.platform.application.security import API_INTERFACE, API_NAMESPACE, WEB_INTERFACE
 lazy from hq.platform.application.web_writes import scripted
 
@@ -143,6 +144,8 @@ class RequestContextMiddleware:
         # Taken before anything is read, so a page's stream hears every
         # change its reads could have missed (``core.live``).
         request.live_seen = live.now()
+        # What Django resolves the address and every link of its answer by.
+        request.urlconf = urlconf_in_force()
         with (
             request_context.bind(request),
             request_operation(request.path_info, operation_id=request_id),

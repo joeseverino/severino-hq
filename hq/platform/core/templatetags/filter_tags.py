@@ -84,7 +84,7 @@ FILTER_BAR = Part(
     inert copy of the row unfolded, takes the room the row needs, and the choices fold exactly when
     what is left is none, which is where the row would otherwise wrap. The bar asks beside its summary
     only the room of the search and the Filters control, so the summary shares the row where it fits,
-    as the queue's count does at a phone. The panel is drawn as the header's sections are: inline
+    as Notifications' count does at a phone. The panel is drawn as the header's sections are: inline
     while there is room, a popover once there is none (base.css). A bar with no search, or nothing
     after it, keeps its controls in a box of their own, and the button that sends them with Clear is
     one line: beside the controls' last line where the row holds both whole, else under them, so a

@@ -25,11 +25,13 @@ import jwt
 
 from hq.platform.application.http_read import UNREACHABLE
 from tools.task import Usage
-lazy from hq.domains.control_plane.credential_reads import credential_permissions
+lazy from hq.domains.control_plane.credential_reads import permissions_with
 lazy from hq.domains.control_plane.permissions import Tailscale
+lazy from hq.domains.control_plane.provider_adapters import CONNECTIONS
 
-# The secrets the wiring sets, as HQ's posture check names them.
-lazy from hq.platform.application.github_posture import APP_CLIENT_ID, APP_KEY
+# The secrets the wiring sets, as HQ's repo rules name them.
+lazy from hq.platform.application.repo_rules import APP_CLIENT_ID, APP_KEY
+lazy from hq.platform.application.switched_on import EVERY
 lazy from hq.platform.application.web_addresses import https_url
 
 STORED = "Stored in {item} ({vault}); the controller reads it on its next render."
@@ -253,12 +255,18 @@ def mint(provider: Provider, session: Session, onepassword: OnePassword) -> None
     session.say(STORED.format(item=stores[0].item, vault=stores[0].vault))
 
 
-def listed(usage: Usage, flag: str, provider: str, what: str) -> tuple[str, ...]:
+def listed(usage: Usage, flag: str, provider: str, what: str, *, every: bool = False) -> tuple[str, ...]:
     """The entries of the list file ``flag`` names, one per line, comments and
-    blank lines skipped; else what ``provider``'s credential is issued with."""
+    blank lines skipped; else what ``provider``'s credential is issued with,
+    its writes only for a connection that ``--manages``, and what only a
+    section ``--without`` names uses left out unless ``every``."""
 
     if not usage.text(flag):
-        return tuple(name.api for name in credential_permissions(provider))
+        groups, without = CONNECTIONS[provider].sections.keys(), {*usage.repeated("without")}
+        if unknown := without - groups:
+            raise UsageError(f"--without takes {' or '.join(groups)}, not {', '.join(sorted(unknown))}.")
+        on = EVERY if every else frozenset(groups - without)
+        return tuple(name.api for name in permissions_with(on, provider, manages=usage.switch("manages")))
     path = Path(usage.text(flag))
     try:
         lines = path.read_text(encoding="utf-8").splitlines()
@@ -411,12 +419,12 @@ def _policy(policy: Mapping[str, Any]) -> dict[str, Any]:
 
 def cloudflare_extend(session: Session, token: str, groups: Sequence[Mapping[str, Any]]) -> None:
     """Add to an existing token the groups HQ asks for and it lacks, and take
-    back each write group it grants that HQ does not ask for.
+    back each write group it grants that no section of HQ uses.
 
     Update Token replaces the token's definition, so the body is the token as
     Token Details read it: every policy, condition, expiry and status, with
     each group it lacks added to its first allow policy at that group's level,
-    and each write HQ does not ask for gone from its allow policies (a policy
+    and each write no section uses gone from its allow policies (a policy
     left with none, gone). A Read beyond what HQ asks stays.
     The token's secret is neither read nor changed; rolling it is a separate call.
     """
@@ -459,7 +467,8 @@ def cloudflare_extend(session: Session, token: str, groups: Sequence[Mapping[str
         else:
             raise Refused(f"Token {identifier} grants nothing at the {level} level to extend. Mint a new one.")
         added += [f"{names[id_]} ({level})" for id_ in lacking]
-    removed = _unasked_writes(policies, names, set(lines))
+    used = listed(usage, "permissions", "cloudflare_api", "Permission list", every=True)
+    removed = _unasked_writes(policies, names, {*used})
     policies = [policy for policy in policies if policy["permission_groups"]]
     if not (added or removed):
         session.say(f"Token {identifier} holds every permission HQ asks for, and no write it does not.")
@@ -700,7 +709,7 @@ def wire_github_app(usage: Usage, programs: Programs, out: IO[str], send: Send =
     """HQ_APP_KEY and HQ_APP_CLIENT_ID on the host's main-only environments, and the key its CI reads the extensions with.
 
     The client ID is a secret too. A variable is state outside the repository
-    that changes what a build does, which the posture standard rejects, and a
+    that changes what a build does, which the repo rules reject, and a
     secret stays out of public logs.
     """
 

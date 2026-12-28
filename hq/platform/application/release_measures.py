@@ -7,9 +7,10 @@ A measure is named as OpenTelemetry's semantic conventions name it where they
 have one (``container.memory.usage``) and under ``hq.`` where they do not, with
 its unit in UCUM, so an exporter is a mapping later. A testbed is where and how
 a figure was taken: two testbeds never meet on one axis, so a series is one
-measure on one testbed across releases. Only a count or a size, which the same
-code on the same data repeats exactly, is ``judged``: a figure load moves
-(memory, CPU, seconds) is reported, never judged.
+measure on one testbed across releases. Each is reported, never judged: two
+releases are rehearsed on two copies of production's data, so a page's cost is
+judged on fixed data before its change merges (`mise run perf`, the page
+budgets).
 """
 
 from dataclasses import dataclass
@@ -20,13 +21,8 @@ from typing import Self
 
 from pydantic import BaseModel, ConfigDict, model_validator
 
-from .thresholds import Threshold
 from .ui import measured
 
-# How far past the release before's a size moves before it moved. A count is
-# exact, so one more has moved.
-GROWTH = Threshold(0.10, "share")
-EXACT = Threshold(0.0, "share")
 # How long a release's container runs before its production figures are
 # taken: a peak since start and CPU since start grow with uptime, so two
 # releases compare only at the same one. By then every hourly unit has run.
@@ -45,8 +41,6 @@ class Testbed(StrEnum):
         return TESTBEDS[self]
 
 
-# The testbed two releases must share to be judged: HQ's own rehearsal of each.
-JUDGED_ON = Testbed.REHEARSAL
 TESTBEDS = {
     Testbed.REHEARSAL: "Rehearsal on production's copy",
     Testbed.PRODUCTION: "Production once it went live",
@@ -57,8 +51,7 @@ TESTBEDS = {
 @dataclass(frozen=True, slots=True)
 class Measure:
     """One measure: its name and UCUM unit, the label a page heads it with,
-    the unit and scale a page writes it in, how far it moves before it moved
-    (None for a figure load moves), whether its subject is a page and a
+    the unit and scale a page writes it in, whether its subject is a page and a
     release's figure sums its pages, and the chart it is drawn in."""
 
     name: str
@@ -67,7 +60,6 @@ class Measure:
     shown: str = ""
     scale: float = 1
     places: int | None = 0
-    judged: Threshold | None = None
     per_page: bool = False
     summed: bool = True
     chart: str = ""
@@ -91,15 +83,11 @@ class Measure:
         return shown.quantize(Decimal(1).scaleb(-self.places), rounding=ROUND_HALF_UP)
 
 
-QUERIES = Measure("hq.page.queries", "{query}", "Queries", judged=EXACT, per_page=True, chart="Queries")
-REPEATED = Measure(
-    "hq.page.queries.repeated", "{query}", "Repeated queries", judged=EXACT, per_page=True, chart="Queries"
-)
+QUERIES = Measure("hq.page.queries", "{query}", "Queries", per_page=True, chart="Queries")
+REPEATED = Measure("hq.page.queries.repeated", "{query}", "Repeated queries", per_page=True, chart="Queries")
 ROWS = Measure("hq.page.rows", "{row}", "Rows", per_page=True)
-PAGE_HTML = Measure(
-    "hq.page.html.size", "By", "HTML outside rows", "KB", 1024, judged=GROWTH, per_page=True, chart="HTML"
-)
-ROW_HTML = Measure("hq.page.html.row.size", "By", "HTML per row", "B", judged=GROWTH, per_page=True, summed=False)
+PAGE_HTML = Measure("hq.page.html.size", "By", "HTML outside rows", "KB", 1024, per_page=True, chart="HTML")
+ROW_HTML = Measure("hq.page.html.row.size", "By", "HTML per row", "B", per_page=True, summed=False)
 STATUS = Measure("http.response.status_code", "1", "Status", per_page=True, summed=False)
 PAGES = Measure("hq.walk.pages", "{page}", "Pages walked")
 MEMORY = Measure("container.memory.usage", "By", "Memory", "MB", 1_048_576, chart="Memory")

@@ -181,7 +181,7 @@ class WriteLockTests(TransactionTestCase):
 
         with (
             patch.object(problems, "look_due", return_value=True),
-            patch.object(problems.domains, "domain_attention_items", side_effect=derived),
+            patch.object(problems.domains, "domain_notifications", side_effect=derived),
         ):
             sweep._note_open_problems()
         self.assertEqual(seen, ["wrote"])

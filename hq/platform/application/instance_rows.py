@@ -44,13 +44,13 @@ from .tone import Phrase, words_and_tone
 lazy from .agent_access import client_names
 lazy from .approval_review import change_said
 lazy from .automation_manifest import REVISION_INPUT
-lazy from .automation_runs import CHECK
 lazy from .automation_verdict import told as would_change
 lazy from .derivations import as_of
 lazy from .finding_flow import said_of
 lazy from .held_answer import held_in, reads_every_hold, unread_since
 lazy from .host_recap import InSync
 lazy from .moments import as_yesterday_began
+lazy from .run_evidence import CHECK
 lazy from .tables import Cell
 lazy from .work_runs import seen_state
 
@@ -275,6 +275,12 @@ def _then(work: OperationRequest | None, key: str) -> Any:
     return then.get(key) if isinstance(then, dict) else None
 
 
+def released_by(merge: OperationRequest) -> str:
+    """The run that releases what ``merge`` made, by its id, "" before HQ queued it."""
+
+    return str(_then(merge, "run") or "")
+
+
 def left(ended: OperationRequest, work: OperationRequest) -> str:
     """Why HQ queued nothing to follow ``work`` as ``ended`` did; "" where it said nothing."""
 
@@ -351,6 +357,22 @@ def open_rows() -> Mapping[str, Mapping[str, WorkflowInstance]]:
     return found
 
 
+@projected
+def _standing() -> Mapping[str, UUID]:
+    """The one instance each name says now, by its id: the open one, else the last that ended."""
+
+    by_end = sorted(recent_rows(), key=lambda row: (row.ended_at is None, row.ended_at or row.opened_at))
+    return {row.name: row.pk for row in by_end}
+
+
+def ref(row: WorkflowInstance) -> str:
+    """What names ``row`` and no other: its workflow and key while those say
+    it, its id once another was opened under them. What joins a row, a
+    held request and a title is this, never the name two may share."""
+
+    return row.name if _standing().get(row.name, row.pk) == row.pk else str(row.pk)
+
+
 def beside(work: OperationRequest) -> tuple[OperationRequest, ...]:
     """The work of every open instance of the workflow ``work`` is filed in,
     itself among it, so what one needs is read once for all; ``work`` alone where its own is not open."""
@@ -371,12 +393,15 @@ def newest(workflow: str, key: str) -> WorkflowInstance | None:
 
 
 def newest_named(names: Set[str]) -> Mapping[str, WorkflowInstance]:
-    """What ``newest`` answers for each of ``names`` (``<workflow>:<key>``) that has one, in one read of them all."""
+    """What ``newest`` answers for each of ``names`` (``<workflow>:<key>``)
+    that has one, and the instance each other is the id of (``ref``)."""
 
     own = WorkflowInstance.objects.filter(workflow=OuterRef("workflow"), key=OuterRef("key")).order_by(*_STANDING)
-    workflows, keys = ({name.partition(":")[at] for name in names} for at in (0, 2))
-    found = rows().filter(workflow__in=workflows, key__in=keys, pk=Subquery(own.values("pk")[:1]))
-    return {row.name: row for row in found if row.name in names}
+    ids = {name for name in names if ":" not in name}
+    workflows, keys = ({name.partition(":")[at] for name in names - ids} for at in (0, 2))
+    named = Q(workflow__in=workflows, key__in=keys, pk=Subquery(own.values("pk")[:1]))
+    found = {name: row for row in rows().filter(named | Q(pk__in=ids)) for name in (row.name, str(row.pk))}
+    return {name: found[name] for name in names & found.keys()}
 
 
 def open_row(workflow: str, key: str) -> WorkflowInstance | None:
@@ -566,7 +591,7 @@ def _told(step: Step, reader: Principal | None, held: ApprovalRequest | None) ->
 def unended(row: WorkflowInstance) -> tuple[OperationRequest, ...]:
     """The work of ``row`` whose end HQ has not recorded: under way, or
     claimed with a lease that ran out, which the next claim ends or puts back
-    in the queue (``controller.release_lapsed``)."""
+    in the work queue (``claims.release_lapsed``)."""
 
     return tuple(each for each in row.runs if each.completed_at is None)
 

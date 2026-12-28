@@ -25,7 +25,7 @@ from hq.domains.control_plane.provider_adapters.pocket_id import (
 from hq.platform.core import sign_in_key
 
 from .action_links import Press
-from .agent_devices import placement_posture
+from .agent_devices import placement_socket
 from .display_words import Code
 from .findings.pocket_id import PocketIDReading, pocket_id_reading, pocket_id_roles, public_key_step
 from .findings.steps import ByHand, Do, Step, Why
@@ -161,7 +161,7 @@ def agent_steps() -> tuple[Step | Press, ...]:
         Do("Press Grant on its row in Agents.", label="Grant"),
         Do(
             "Give the agent the values in its row."
-            + (" After its first call, approve its device." if placement_posture() else ""),
+            + (" After its first call, approve its device." if placement_socket() else ""),
             label="Connect",
         ),
     )
@@ -229,14 +229,14 @@ def _steps(manager: str, origin: str, public_key: str) -> tuple[Do, ...]:
     # what its API takes.
     return (
         Do(
-            "In Pocket ID, under Administration, Configuration, Features, turn on Federated client credentials and "
+            "In Pocket ID, under Administration, Configuration, Features, enable Federated client credentials and "
             "APIs.",
             label="Features",
         ),
         *_keyed_client(origin, name="Severino HQ manager", client_id=manager),
         public_key_step(public_key),
         Do(
-            "On its Access tab, open Advanced, press Add API, choose Pocket ID, tick these permissions As itself, and "
+            "On its Access tab, open Advanced, press Add API, choose Pocket ID, select these permissions As itself, and "
             "press Save access. Pocket ID asks for your passkey again.",
             value=" ".join(scope.api for scope in MANAGER_SCOPES),
             label="Permissions",

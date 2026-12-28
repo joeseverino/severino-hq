@@ -1,0 +1,96 @@
+- name: HQ is there, and stays
+  hosts: all
+  gather_facts: false
+  vars_files: [vars/person.yml]
+  vars:
+    # What an install makes and starts: host.json, HQ's keys and the release,
+    # each unit, HQ's container and since when it runs.
+    standing: |
+      set -euo pipefail
+      find /etc/severino-hq /etc/systemd/system /opt/apps/severino-hq/secrets/django.key /opt/apps/severino-hq/secrets/seal \
+        /var/lib/severino-hq/release {{ walk.serves }} \
+        -type f -printf '%p %T@ %m %u\n' | sort
+      docker inspect --format '{{ '{{.Id}} {{.State.StartedAt}}' }}' severino-hq
+      systemctl show --property=ActiveEnterTimestamp severino-hq-web.service
+  tasks:
+    - name: Sign in
+      ansible.builtin.include_tasks: tasks/sign-in.yml
+
+    - name: A device on another network is refused, and told what lets it in
+      when: way == 'network'
+      block:
+        - name: Ask for the sign-in page from there
+          ansible.builtin.include_tasks: tasks/visitor.yml
+          vars: {expected: "403"}
+
+        - name: It is told the command
+          ansible.builtin.assert:
+            that: "'sudo hq-host install --network NETWORK' in visited.stdout"
+
+    - name: HQ says it is well
+      ansible.builtin.command:
+        argv: [sudo, hq-host, check]
+      changed_when: false
+
+    - name: Restart the machine
+      ansible.builtin.reboot:
+      become: true
+
+    - name: Sign in again
+      ansible.builtin.include_tasks: tasks/sign-in.yml
+
+    - name: Note what is there
+      ansible.builtin.shell:
+        cmd: "{{ standing }}"
+        executable: /bin/bash
+      become: true
+      register: before
+      changed_when: false
+
+    # It asks nothing, so a question would wait here until this fails.
+    - name: Install the same image again
+      ansible.builtin.expect:
+        command: bash /home/ana/step-2.sh
+        timeout: 900
+        responses: {}
+      changed_when: false
+
+    - name: Read what is there now
+      ansible.builtin.shell:
+        cmd: "{{ standing }}"
+        executable: /bin/bash
+      become: true
+      register: after
+      changed_when: false
+
+    - name: Nothing changed
+      ansible.builtin.assert:
+        that: before.stdout_lines == after.stdout_lines
+        fail_msg: "{{ before.stdout_lines | symmetric_difference(after.stdout_lines) }}"
+
+    - name: Sign in to what is there now
+      ansible.builtin.include_tasks: tasks/sign-in.yml
+
+    - name: Another network is let in
+      when: way == 'network'
+      block:
+        - name: Let it in as the page says
+          ansible.builtin.command:
+            argv: [bash, /home/ana/step-6.sh]
+          changed_when: true
+
+        - name: Open the sign-in page from there
+          ansible.builtin.include_tasks: tasks/visitor.yml
+          vars: {expected: "200"}
+
+        - name: Sign in from the first network still
+          ansible.builtin.include_tasks: tasks/sign-in.yml
+
+        - name: Serve HQ on a certificate of the person's own, as the page says
+          ansible.builtin.command:
+            argv: [bash, /home/ana/step-7.sh]
+          changed_when: true
+
+        - name: Sign in, trusting the authority they made
+          ansible.builtin.include_tasks: tasks/sign-in.yml
+          vars: {trusts: /home/ana/hq-ca.crt}

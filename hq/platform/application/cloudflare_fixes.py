@@ -46,9 +46,7 @@ REMOVE_ACCESS_NAME = "infrastructure.access_name.remove"
 
 WORKER_ACCOUNT = Need(
     "worker-account",
-    lambda worker: (
-        Reading.met() if worker.account_id else Reading.unavailable("HQ has not read which account the Worker runs in.")
-    ),
+    lambda worker: Reading.met() if worker.account_id else Reading.unavailable("The Worker's account is not read yet."),
     "No account runs the Worker",
 )
 CUSTOM_DOMAIN = Need(
@@ -121,7 +119,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
     return (
         CapabilitySpec(
             CLOSE_WORKERS_DEV,
-            "Turn off a Worker's workers.dev address and Preview URLs, so it answers only at its custom domains.",
+            "Disable a Worker's workers.dev address and Preview URLs, so it answers only at its custom domains.",
             Effect.INFRASTRUCTURE_CHANGE,
             Capability.MANAGE_INFRASTRUCTURE,
             OperationCommand,
@@ -133,9 +131,9 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             execution_notes=(
                 "Keep it off workers.dev and Preview URLs, sending only what differs; nothing is deployed.",
             ),
-            label="Turn off a Worker's workers.dev address",
-            verb="Turn off workers.dev",
-            wants="turn off the workers.dev address of {target}",
+            label="Disable a Worker's workers.dev address",
+            verb="Disable workers.dev",
+            wants="disable the workers.dev address of {target}",
         ),
         CapabilitySpec(
             REMOVE_ACCESS_NAME,

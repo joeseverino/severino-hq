@@ -23,9 +23,9 @@ lazy from django.test import override_settings
 from hq.platform.core import seeded_updates
 lazy from hq.config import sandbox
 lazy from hq.domains.content.models import ContentItem
-lazy from hq.platform.application import automation_adoption
-lazy from hq.platform.application.action_items import set_aside
-lazy from hq.platform.application.dashboard import readable_queue
+lazy from hq.platform.application import automation_adoption, section_choice, switched_on
+lazy from hq.platform.application.dashboard import readable_notifications
+lazy from hq.platform.application.notifications import set_dismissed
 lazy from hq.platform.application.plugins import installed_integrations
 lazy from hq.platform.application.projection import projection_scope
 lazy from hq.platform.application.security import web_principal
@@ -33,14 +33,15 @@ lazy from hq.platform.core import bench, example_estate
 lazy from hq.platform.core.attribution import outside_every_door
 lazy from hq.platform.core.audit import stamped
 lazy from hq.platform.core.example_estate import doors, loopback, new_records, small
+lazy from hq.platform.core.models import SectionChoice
 lazy from hq.platform.core.testing import thrown_away
 
 # Where a site published at the edge machine is left, and where that machine stands to its folder in git.
-_SITES = ("going", "waits", "put-back", "done", "moves", "left", "unwritten", "untrusted")
+_SITES = ("going", "waits", "taken-back", "put-back", "done", "moves", "left", "unwritten", "untrusted")
 _SERVERS = ("load-waits", "load-refused", "unreadable")
 _FIREWALLS = (
-    *("done", "added", "removed", "agent-asked", "agent-done", "undone", "rejected", "waits", "two-paths"),
-    *("unapproved", "not-told", "other-machine", "behind", "other-file", "git-moved"),
+    *("done", "added", "removed", "agent-asked", "agent-done", "undone", "rejected", "waits", "waiting"),
+    *("two-paths", "unapproved", "not-told", "other-machine", "behind", "other-file", "git-moved", "taken-back"),
 )
 # The owner of the set whose extension demo is being written, set only while one is.
 _DEMO_OWNER: ContextVar[Any] = ContextVar("hq_seed_demo_owner", default=None)
@@ -308,11 +309,11 @@ def _mail_elsewhere(owner: AbstractBaseUser) -> None:
     example_estate.network.subdomain_mail()
 
 
-def _posture_short(owner: AbstractBaseUser) -> None:
+def _rules_short(owner: AbstractBaseUser) -> None:
     """The example estate with a repository short of the rules it is held
     to, so Repo rules draws a count under its total and the rules it fails."""
 
-    example_estate.work.posture_short()
+    example_estate.work.rules_short()
 
 
 def _readings_aged(owner: AbstractBaseUser) -> None:
@@ -501,8 +502,8 @@ def _told_again(owner: AbstractBaseUser) -> None:
     example_estate.automation.unattended()
     ContentItem.objects.create(title="An example draft", slug="example-draft")
     with projection_scope():
-        queue = readable_queue(web_principal(owner))
-    set_aside(owner, [item["key"] for item in queue if item["notice"]], aside=True, current=queue)
+        notified = readable_notifications(web_principal(owner))
+    set_dismissed(owner, [item["key"] for item in notified if item["notice"]], dismissed=True, current=notified)
     ContentItem.objects.create(title="A second example draft", slug="example-second-draft")
 
 
@@ -530,21 +531,28 @@ def _restarting(stand: str) -> Callable[[Any], None]:
 def _restart_waits(owner: AbstractBaseUser) -> None:
     """The example estate with the machine's restart waiting and none
     scheduled, a playbook that restarts it adopted, and the first item its
-    owner may dismiss dismissed, so Needs you draws the restart's press, a
+    owner may dismiss dismissed, so Notifications draws the restart's press, a
     machine offered a Tailscale update it already runs, and its Dismissed fold."""
 
     example_estate.infra.restart_waiting()
     example_estate.automation.restarts(web_principal(owner))
     with projection_scope():
-        queue = readable_queue(web_principal(owner))
-    dismissed = next(item for item in queue if not item.get("held") and not item["notice"])
-    set_aside(owner, [dismissed["key"]], aside=True, current=queue)
+        notified = readable_notifications(web_principal(owner))
+    dismissed = next(item for item in notified if not item.get("held") and not item["notice"])
+    set_dismissed(owner, [dismissed["key"]], dismissed=True, current=notified)
 
 
 def _small(owner: AbstractBaseUser) -> None:
     """A set-up install without most of the tools HQ reads: no tailnet, no containers, no public DNS, no repositories."""
 
     small.seed(owner)
+
+
+def _sections_off(_owner: AbstractBaseUser) -> None:
+    """Every optional section off, whatever records they hold."""
+
+    SectionChoice.objects.update(on=False)
+    switched_on.catch_up()
 
 
 @contextmanager
@@ -621,7 +629,7 @@ SEEDS: dict[str, Seed] = {
     "unattended": _on_estate(_unattended),
     "unreached": _on_estate(_unreached),
     # A fresh install whose playbook worker stopped reporting: the one serious
-    # item, so the dashboard's Needs you card holds it alone, with its actions.
+    # item, so the dashboard's Notifications card holds it alone, with its actions.
     "playbooks-stopped": Seed(lambda _owner: example_estate.automation.unattended()),
     "told-again": Seed(_told_again),
     "worker-image-missing": _on_estate(_worker_image_missing),
@@ -639,7 +647,8 @@ SEEDS: dict[str, Seed] = {
     "readings-aged": _on_estate(_readings_aged),
     "reading-awaits-adoption": _on_estate(_reading_awaits_adoption),
     "read-changed": _on_estate(_read_changed),
-    "posture-short": _on_estate(_posture_short),
+    "repo-rules-short": _on_estate(_rules_short),
+    "security-check-unmet": _on_estate(lambda _owner: example_estate.network.lock_off(), SEVERINO_POSTURE="advanced"),
     "connections-unused": _on_estate(_connections_unused),
     # HQ's manager client in Pocket ID before the operator registers it, and
     # each way a registered one goes wrong.
@@ -737,6 +746,8 @@ SEEDS: dict[str, Seed] = {
     "head-asked": _on_estate(lambda owner: example_estate.automation.head_asked(web_principal(owner))),
     # A previewed head that changes the machines and HQ's own playbooks: one approval for both.
     "head-change-waits": _on_estate(lambda owner: example_estate.automation.head_change_waits(web_principal(owner))),
+    # A previewed head that changes the machines and a variables file every playbook reads.
+    "head-varies": _on_estate(lambda owner: example_estate.automation.head_varies(web_principal(owner))),
     # That head's preview turned down, and why.
     "head-rejected": _on_estate(lambda owner: example_estate.automation.head_rejected(web_principal(owner))),
     # A previewed head that changes HQ's own playbooks alone, which a person adopts.
@@ -770,8 +781,10 @@ SEEDS: dict[str, Seed] = {
     "app-update-scan-refused": _on_estate(seeded_updates.checks_failed(refused=True)),
     # The open app update in conflict with its base, which GitHub would refuse to merge.
     "app-update-conflicted": _on_estate(seeded_updates.conflicted),
-    # An app update whose release applies a commit its machine's setup has not applied.
-    "app-update-ahead-of-setup": _on_estate(seeded_updates.ahead_of_setup),
+    # App updates on two machines whose setup, one run for both, waits to be applied, failed or was turned down.
+    **{f"app-update-{at}": _on_estate(seeded_updates.ahead_of_setup(at)) for at in seeded_updates.SETUPS},
+    # An open update that changes its machine's setup, which its release follows, its approval held.
+    "app-update-changes-setup": _on_estate(seeded_updates.setup_changing),
     # An app whose default branch changed a setting its release reads, and no image.
     "app-update-settings": _on_estate(seeded_updates.settings_changed),
     # GitHub's events of example/homelab since its read: a push, a run under way and a pull request opened.
@@ -789,7 +802,10 @@ SEEDS: dict[str, Seed] = {
     # The merged app released on its machine by another playbook than the one that applies updates.
     "app-update-released-elsewhere": _on_estate(seeded_updates.released_elsewhere),
     # A fresh install: its one signed-up user, and nothing else.
-    "empty": Seed(lambda _owner: None),
+    # The estate with its optional sections off: what a page draws of them is a defect.
+    "sections-off": _on_estate(_sections_off),
+    # A new install: nothing recorded, and its optional sections yet to be enabled.
+    "empty": Seed(_sections_off),
     "small": Seed(
         _small,
         frozendict(
@@ -828,6 +844,24 @@ def _refuse_held() -> None:
         )
 
 
+def _begin(seed: Seed, owner: AbstractBaseUser) -> None:
+    """What every set starts from in a database that holds none: every section enabled, then its estate."""
+
+    _refuse_held()
+    every_section_on()
+    if seed.on_estate:
+        _estate(owner)
+
+
+def every_section_on() -> None:
+    """Enable every optional section, as nobody's act: how the set's install began."""
+
+    SectionChoice.objects.bulk_create(
+        (SectionChoice(section=group, on=True) for group in section_choice.GROUPS), ignore_conflicts=True
+    )
+    switched_on.catch_up()
+
+
 def _write(seed: Seed, owner: AbstractBaseUser) -> None:
     with example_estate.automation.numbered(_PLANTED):
         seed.plant(owner)
@@ -840,14 +874,12 @@ def plant(name: str, owner: AbstractBaseUser, scale: float | None = None) -> Non
     database that holds a record or a scale the set does not have."""
 
     seed = get(name)
-    _refuse_held()
-    if scale is None:
-        if seed.on_estate:
-            _estate(owner)
-        _write(seed, owner)
-    elif seed.at_scale is None:
+    if scale is not None and seed.at_scale is None:
         raise SeedRefused(f"The {name} set has no scale, so nothing was seeded.")
-    else:
+    _begin(seed, owner)
+    if scale is None:
+        _write(seed, owner)
+    elif seed.at_scale is not None:
         seed.at_scale(owner, scale)
         example_estate.automation.date_instances()
 
@@ -890,9 +922,7 @@ def shared(name: str) -> Iterator[Shared]:
     seed = get(name)
     with override_settings(**seed.settings):
         owner = example_estate.example_owner()
-        _refuse_held()
-        if seed.on_estate:
-            _estate(owner)
+        _begin(seed, owner)
         yield Shared(seed.base, owner)
 
 

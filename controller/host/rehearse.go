@@ -1,7 +1,6 @@
 package host
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	jsonv2 "encoding/json/v2"
@@ -25,7 +24,6 @@ import (
 	"github.com/joeseverino/severino-hq/controller/internal/atomicfile"
 	"github.com/joeseverino/severino-hq/controller/internal/flock"
 	"github.com/joeseverino/severino-hq/controller/runtime"
-	"github.com/joeseverino/severino-hq/controller/secrets/project"
 )
 
 // Rehearsal is where a release rehearses itself before anything live is
@@ -222,10 +220,6 @@ func (d *Deployer) rehearse(ctx context.Context, image, tree string) (string, er
 	if failed := checks.failed(); len(failed) > 0 {
 		fmt.Fprintf(d.Out, "Failed: %s. Nothing live was held, synced or restarted; the private host log says why.\n", strings.Join(failed, ", "))
 	}
-	for _, name := range r.unset {
-		fmt.Fprintf(d.Out, "%s is unset on the application environment. Set it (rehearsal.log names the vault and item): %s, then on this host: sudo systemctl start %s. Then deploy again.\n",
-			name, supplying(name, "<vault>", "<env_item>"), SecretsUnit)
-	}
 	if r.record.Result != runtime.Pass {
 		return "", fmt.Errorf("refusing to deploy %s: it failed its rehearsal on a copy of production's data", image)
 	}
@@ -261,9 +255,6 @@ type rehearsing struct {
 	log                        io.Writer
 	// own is the run every container of the rehearsal is labeled with.
 	own ownRun
-	// unset is each variable the release requires that the live application
-	// environment does not set.
-	unset []string
 	// overlap is what the release phase said of the live web serving through
 	// its migrations.
 	overlap string
@@ -292,7 +283,7 @@ func (r *rehearsing) run(ctx context.Context) (said verdict) {
 	if approved {
 		said.ok(runtime.Sandbox, r.sandboxes(ctx))
 	}
-	said.ok(runtime.Env, r.environment(ctx))
+	said.ok(runtime.Env, r.environment())
 	if !said.ok(runtime.Copy, r.copyDatabase(ctx)) {
 		return said
 	}
@@ -595,7 +586,8 @@ func (r *rehearsing) cgroup(ctx context.Context, file string) map[string]int64 {
 
 // sandboxes starts each program a shipped service runs from the image's tree
 // once, as a dry run, in the sandbox the image's units and drop-ins give that
-// service (sandboxed), and waits for it to end. It is "ok" when every one
+// service (sandboxed), and waits for it to end. One that waits for a file this
+// host does not have is skipped, as systemd skips it. It is "ok" when every one
 // exits 0, else "refused-" and the first service whose dry run failed.
 func (r *rehearsing) sandboxes(ctx context.Context) string {
 	units := filepath.Join(r.tree, "deploy", "systemd")
@@ -605,6 +597,9 @@ func (r *rehearsing) sandboxes(ctx context.Context) string {
 		return "unread"
 	}
 	for _, service := range services {
+		if _, err := os.Stat(service.needs); service.needs != "" && errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
 		args := append([]string{"--wait", "--pipe", "--collect", "--service-type=exec",
 			"--unit=" + dryRunUnit(service.name), "--property=RuntimeMaxSec=1min"}, service.properties...)
 		// After the unit's own, so the dry run yields to the live app whatever it sets.
@@ -620,16 +615,18 @@ func (r *rehearsing) sandboxes(ctx context.Context) string {
 }
 
 // sandboxedService is one service as its sandbox runs it: its name, the
-// program of the tree it runs, and its sandbox as systemd-run's properties.
+// program of the tree it runs, the file it is skipped without ("" for none),
+// and its sandbox as systemd-run's properties.
 type sandboxedService struct {
-	name, program string
-	properties    []string
+	name, program, needs string
+	properties           []string
 }
 
 // sandboxed is each service under units that runs a program of the tree: a
 // template once for each instance the units want, as that instance, and once
 // as itself when they want none. A service that gives an X- key in [Service] is
 // refused whatever it runs: systemd ignores one there, and systemd-run does not.
+// So is one that waits for more than a file, which a rehearsal would not know to skip.
 func sandboxed(units string) ([]sandboxedService, error) {
 	shipped, err := Shipped(units)
 	if err != nil {
@@ -651,6 +648,9 @@ func sandboxed(units string) ([]sandboxedService, error) {
 			}
 			program := ""
 			for _, set := range settings {
+				if set.section == "[Unit]" && strings.HasPrefix(set.key, "Condition") && (set.key != "ConditionPathExists" || !filepath.IsAbs(set.value)) {
+					return nil, fmt.Errorf("%s gives %s=%s, and a rehearsal reads only a ConditionPathExists= of one path", name, set.key, set.value)
+				}
 				if set.section == "[Service]" && strings.HasPrefix(set.key, "X-") {
 					return nil, fmt.Errorf("%s gives %s in [Service], which systemd-run refuses: it belongs in [Unit]", name, set.key)
 				}
@@ -663,7 +663,10 @@ func sandboxed(units string) ([]sandboxedService, error) {
 				}
 			}
 			if program != "" {
-				services = append(services, sandboxedService{name, program, sandboxProperties(settings)})
+				services = append(services, sandboxedService{
+					name: name, program: program, needs: ends(settings, "[Unit]", "ConditionPathExists"),
+					properties: sandboxProperties(settings),
+				})
 			}
 		}
 	}
@@ -693,56 +696,15 @@ func instanceOf(name string) string {
 	return argument
 }
 
-// environment is "ok" when the live application environment sets every
-// variable the release cannot run without, as its own image's registry
-// declares them (hq/config/settings.py REQUIRED_APP_VARIABLES), "unset-" and
-// each it lacks, "unread", or "host-config" for a host.json this release
-// does not read (a field it no longer knows), which each of its readers would
-// fail on from the setup on. So a release that needs a variable nobody set
-// is refused with the command that sets it, before a web of it would not
-// start. The command, with the host's vault and item, goes to the private
-// log alone.
-func (r *rehearsing) environment(ctx context.Context) string {
-	config, err := LoadConfig(r.HostConfig)
-	if err != nil {
+// environment is "ok", or "host-config" for a host.json that is not there or
+// this release does not read (a field it no longer knows), which each of its readers would fail on
+// from the setup on.
+func (r *rehearsing) environment() string {
+	if _, err := RequiredConfig(r.HostConfig); err != nil {
 		fmt.Fprintln(r.log, err)
 		return "host-config"
 	}
-	registry, err := r.fileOf(ctx, r.image, "/app/"+project.RegistryFile)
-	if err != nil {
-		fmt.Fprintln(r.log, err)
-		return "unread"
-	}
-	declared, err := project.ParseRegistry(registry)
-	if err != nil {
-		fmt.Fprintln(r.log, err)
-		return "unread"
-	}
-	rendered, err := os.ReadFile(filepath.Join(r.Rehearsal.SecretDir, "web", hostcore.AppEnvName))
-	if err != nil {
-		fmt.Fprintln(r.log, err)
-		return "unread"
-	}
-	set, err := project.Rendered(rendered)
-	if err != nil {
-		fmt.Fprintln(r.log, err)
-		return "unread"
-	}
-	if r.unset = project.Unset(declared.RequiredAppVariables, set); len(r.unset) == 0 {
-		return "ok"
-	}
-	vault, item := cmp.Or(config.Vault, "<vault>"), cmp.Or(config.EnvItem, "<env_item>")
-	for _, name := range r.unset {
-		fmt.Fprintf(r.log, "%s is not set: %s\n", name, supplying(name, vault, item))
-	}
-	return "unset-" + strings.Join(r.unset, ",")
-}
-
-// supplying is the 1Password command that sets name on the application
-// environment item, for its value to be typed in: the renderer turns each of
-// the item's UPPER_SNAKE fields into a variable.
-func supplying(name, vault, item string) string {
-	return "op item edit --vault " + project.Quoted(vault) + " " + project.Quoted(item) + " " + project.Quoted(name+"[password]=<value>")
+	return "ok"
 }
 
 // dryRunUnit names the transient unit a dry run of unit, or of an instance,
@@ -795,12 +757,11 @@ func (r *rehearsing) copyDatabase(ctx context.Context) string {
 // web is the release's web as the unit runs it, on the copy: no network, the
 // copy's database and bridge, the rehearsal's doorbell, and no public key.
 func (r *rehearsing) web() Web {
-	return Web{Image: r.image, Copy: &Copy{
+	return r.copied(r.image, Copy{
 		Name: rehearsalName, Label: r.own.label(),
 		Volumes: map[string]string{"/data": rehearsalData, filepath.Dir(BridgeSocket): rehearsalBridge},
 		RunDir:  filepath.Join(r.scratch, "bell"),
-		AppEnv:  filepath.Join(r.Rehearsal.SecretDir, "web", hostcore.AppEnvName),
-	}}
+	})
 }
 
 // docker runs docker as a host step does.

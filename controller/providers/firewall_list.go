@@ -255,10 +255,10 @@ func (f firewallFile) read(into any, options ...yaml.Option) error {
 		return err
 	}
 	if len(text) > firewallFileKept {
-		return fmt.Errorf("%s is longer than HQ reads", f.path)
+		return fmt.Errorf("%s is too large", f.path)
 	}
 	if err := yaml.Load([]byte(text), into, options...); err != nil {
-		return fmt.Errorf("%s is not the YAML HQ reads: %w", f.path, err)
+		return fmt.Errorf("%s is not valid YAML: %w", f.path, err)
 	}
 	return nil
 }
@@ -290,16 +290,16 @@ func (e firewallEntry) path(names map[string]firewallFacts) (runtime.FirewallPat
 	}
 	for _, name := range []string{e.Name, e.From, e.To} {
 		if len(name) > firewallNameKept || !firewallName.MatchString(name) {
-			return runtime.FirewallPath{}, errors.New("has a name HQ does not read")
+			return runtime.FirewallPath{}, errors.New("has an invalid name")
 		}
 	}
 	switch {
 	case !e.Port.any && (len(ports) == 0 || len(ports) > firewallPortsKept || slices.ContainsFunc(ports, func(port int) bool { return port < 1 || port > 65535 })):
-		return runtime.FirewallPath{}, fmt.Errorf("(%s) opens no port HQ can read", e.Name)
+		return runtime.FirewallPath{}, fmt.Errorf("(%s) has no valid port", e.Name)
 	case slices.ContainsFunc(protocols, func(protocol string) bool { return protocol != "tcp" && protocol != "udp" }):
-		return runtime.FirewallPath{}, fmt.Errorf("(%s) is over neither tcp nor udp", e.Name)
+		return runtime.FirewallPath{}, fmt.Errorf("(%s) has a protocol other than tcp or udp", e.Name)
 	case !aLine(e.Reason, firewallReasonKept) || e.Reason == "":
-		return runtime.FirewallPath{}, fmt.Errorf("(%s) has no reason of one line", e.Name)
+		return runtime.FirewallPath{}, fmt.Errorf("(%s) needs a one-line reason", e.Name)
 	case !aLine(from.Is, firewallSaidKept) || !aLine(to.Is, firewallSaidKept):
 		return runtime.FirewallPath{}, fmt.Errorf("(%s) leads from or to what %s says in more than a line", e.Name, firewallNamesFile)
 	}

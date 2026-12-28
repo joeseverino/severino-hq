@@ -18,7 +18,7 @@ from .quoted import Quoted
 from .run_outcome import LEFT_OUT, OUTCOME, Ending
 from .run_readings import Reading, worded, wording
 from .tone import UNDER_WAY, Tally, Tone, Toned
-from .ui import agreed, counted
+from .ui import counted
 lazy from .labels import dotted, lower_first
 
 if TYPE_CHECKING:
@@ -102,6 +102,9 @@ class RunProgress(TypedDict, total=False):
     ]
 
 
+# The word of a run's input that makes it a preview, run in Ansible's check
+# mode (the bridge's ``RunInput.check``), written by ``queue_run`` alone.
+CHECK = "check"
 # Where an ended run's result holds its tasks, each a ``RunEvent``, as its
 # lease held them when its claim ended (``OperationLease.events``).
 RUN_EVENTS = "events"
@@ -140,6 +143,8 @@ class RunEvidence:
     # Where it is drawn already names its machines (a machine's page, a
     # Machines column), so it does not name them again.
     machines_said: bool = False
+    # Whether it ran in check mode, so what it says would be done is not yet done.
+    preview: bool = False
 
     def __post_init__(self) -> None:
         # Every way a run's evidence is built reads its tasks through one parser.
@@ -160,7 +165,9 @@ class RunEvidence:
         its page's raw data."""
 
         return tuple(
-            worded(str(each["kind"]), str(each["host"]), each["records"], wording(str(each["kind"])))
+            worded(
+                str(each["kind"]), str(each["host"]), each["records"], wording(str(each["kind"])), preview=self.preview
+            )
             for each in self.stated
         )
 
@@ -211,8 +218,8 @@ class RunEvidence:
 
     @property
     def tallied(self) -> str:
-        """How many of its tasks ended and what they did, in words ("8 tasks;
-        2 changed something", "3 tasks; none changed anything and 1 failed");
+        """How many of its tasks ended and what they did, in words ("8 tasks,
+        2 changed", "3 tasks, no changes, 1 failed"; "will change" in a preview);
         "" with none ended. Each task's outcome is the run's detail."""
 
         tally = Tally(str(event.get("outcome") or "") for event in self.events)
@@ -220,13 +227,9 @@ class RunEvidence:
         if not ended:
             return ""
         changed = tally[TaskOutcome.CHANGED]
-        did = (
-            f"{agreed(ended, 'it', str(changed))} changed something"
-            if changed
-            else agreed(ended, "it changed nothing", "none changed anything")
-        )
+        did = f"{changed} {'will change' if self.preview else 'changed'}" if changed else "no changes"
         amiss = (f"{count} {outcome}" for count, outcome in tally.drawn(TaskOutcome) if outcome.tone == Tone.SERIOUS)
-        return f"{counted(ended, 'task')}; {get_text_list([did, *amiss], 'and')}"
+        return ", ".join([counted(ended, "task"), did, *amiss])
 
     @property
     def affected(self) -> tuple[dict[str, Any], ...]:
@@ -264,10 +267,10 @@ def run_said(result: Mapping[str, Any], evidence: RunEvidence) -> str:
     task, host = found["task"], found["host"]
     match Ending(found["ending"]):
         case Ending.SUCCEEDED:
-            said = evidence.told or message or (f"Ran {evidence.tallied}" if evidence.tallied else "")
+            said = evidence.told or message or evidence.tallied
         case Ending.TASK_FAILED:
             # The task's name in quotes, so the playbook's words read as the name they are beside the State.
-            said = f"At “{task}” on {host}" if host else f"At “{task}”"
+            said = f"Failed at “{task}” on {host}" if host else f"Failed at “{task}”"
         case Ending.UNREACHABLE:
             said = f"{host} could not be reached"
         case Ending.KEY_REFUSED:
@@ -275,17 +278,17 @@ def run_said(result: Mapping[str, Any], evidence: RunEvidence) -> str:
         case Ending.ERRORED | Ending.REFUSED:
             said = message
         case Ending.TIMED_OUT:
-            said = "Ran past its timeout"
+            said = "Timed out"
         case Ending.CANCELLED:
             # Why HQ called it off, where it did (``resource_operations.CALLED_OFF``).
             tallied = evidence.tallied
             said = str(dotted(found["message"], f"Cancelled after {tallied}" if tallied else ""))
         case Ending.PAUSED:
-            said = "Stopped while its asker is paused or blocked"
+            said = "Stopped: the agent is paused or blocked"
         case Ending.LEASE_LOST:
             said = str(dotted("Stopped when its lease could not be renewed", message))
         case Ending.UNKNOWN:
-            said = STOPPED_REPORTING
+            said = message or STOPPED_REPORTING
     return str(dotted(said, result.get(LEFT_OUT) or ""))
 
 

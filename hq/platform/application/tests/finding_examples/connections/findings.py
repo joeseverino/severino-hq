@@ -140,7 +140,7 @@ EXAMPLES = (
                 raises=(
                     Raised(
                         on("Cloudflare API", "Credential refused"),
-                        evidence=(("Error", BLOCKED[0]), ("Said", BLOCKED[1]), ("Last checked", "just now")),
+                        evidence=(("Error", BLOCKED[0]), ("Response", BLOCKED[1]), ("Last checked", "just now")),
                     ),
                 ),
             ),
@@ -148,6 +148,18 @@ EXAMPLES = (
             Example(
                 given=signed_in,
                 raises=(on("AdGuard Home", "The address is not AdGuard Home's API"), LEFT_OUT),
+            ),
+            # A provider with one address of its own is asked for none.
+            Example(
+                given=lambda: connection(
+                    "cloudflare_api", "example-cf", reachable=False, detail="A web page.", failure="address"
+                ),
+                raises=(
+                    Raised(
+                        on("Cloudflare API", "The address is not Cloudflare API's API"),
+                        steps=(Do("Open the connection and fix what its error says.", label="Fix connection"),),
+                    ),
+                ),
             ),
         ),
         quiet=(ssh(reachable=True),),

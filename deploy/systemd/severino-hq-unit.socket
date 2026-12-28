@@ -1,5 +1,5 @@
 [Unit]
-Description=Severino HQ's requests to stop, start or restart a container's unit
+Description=Severino HQ container control socket
 # Each connection starts one severino-hq-unit@.service, which answers one
 # request as root (hq-host unit, whose package doc states what it checks).
 # The directory is the boundary: tmpfiles makes it the controller's account's

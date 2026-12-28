@@ -1,6 +1,6 @@
 # Derived Facts
 
-HQ learns the estate from its connections. An operator adds credentials; HQ
+HQ learns your infrastructure from its connections. An operator adds credentials; HQ
 reads what they can see, joins it, and says where each fact came from. Nothing
 HQ can read is typed in.
 
@@ -52,7 +52,7 @@ read(r, runtime.ResourceKindCloudflareWorker, r.cloudflareWorkers)
 `r.cloudflareWorkers` returns `[]runtime.CloudflareWorkerRecord`, the Go type
 generated from `WorkerRecord` (`mise run fix:derived`), so a new reading is its
 record, its `ObservationSpec`, its reader and an example of it in the example
-estate (`hq/platform/core/example_estate/`), which `test_example_estate` asks of
+homelab (`hq/platform/core/example_estate/`), which `test_example_estate` asks of
 every kind. A member is added in the record alone. `read` refuses, as the controller starts, a reader that returns
 any other type. A resource kind HQ also reads names its record the same way
 (`ProviderSpec(record=…)`), and the registry refuses a kind that a sweep reads
@@ -85,8 +85,8 @@ Rules:
   (`github_repositories.plan`).
 - **A finding over a reading starts from its connection.** A spec's `facts`
   turns each record into `(key, value)` pairs on the node of the connection
-  that read it, and a rule walks them with `connections_carrying(estate, key)`
-  (`findings/model.py`), as `findings/dns.py` does. The estate already holds
+  that read it, and a rule walks them with `connections_carrying`
+  (`findings/model.py`), as `findings/dns.py` does. What a rule reads already holds
   every connection's node, so a new finding of this kind needs no read of its
   own. A fact is one value: a rule that reads several fields of a record
   together is `gathered` and reads the record as a typed row
@@ -98,7 +98,7 @@ Rules:
 - **A partial read says so, as a part.** A reading read in pieces declares them
   in `parts` (`ReadingPart(name, label, requires)`, each `requires` a subset of
   the reading's). A resource kind declares them on its provider
-  (`ProviderSpec.parts`), such as a zone's TLS posture and registration, or the
+  (`ProviderSpec.parts`), such as a zone's TLS settings and registration, or the
   tailnet policy's settings, DNS and services. A reader that cannot read one
   calls `refuse(ctx, part, connectionRef, scope, err)` or `refuseAt(...,
   address, err)` (`controller/providers/provider.go`); the sweep reports the
@@ -197,7 +197,7 @@ Rules:
 
 `adguard.query_summary` is the only reading taken from a log of what people
 do, so the controller reduces it in memory before anything leaves. It keeps one
-record per name AdGuard rewrites (the estate's own names), with the count and
+record per name AdGuard rewrites (your own names), with the count and
 how many were blocked. The record also holds the distinct clients (the busiest
 ten kept), when the name was last seen and the span covered (up to a day,
 bounded by pages read). A rewritten name
@@ -205,7 +205,7 @@ nobody looked up gets a record with a count of zero. No other queried name, no
 per-query time, answer or upstream leaves the controller, and the schema admits
 nothing else. It joins services by name only, never a device by address, so no
 page lists what one device looks up. An anonymized log keeps the counts and
-refuses the `clients` part; a disabled log is a refused read. A posture
+refuses the `clients` part; a disabled log is a refused read. A settings
 endpoint `adguard.dns` cannot read is that part refused (`upstreams`,
 `filtering`, `querylog`, `rewrites`), the rest kept.
 
@@ -318,7 +318,7 @@ the kind. Each record of it is `resource-unchecked` beneath that cause, and
 stands by itself only where no cause does.
 
 `hq/platform/application/findings/unit.py` raises its rules on the same
-node; the Checks page (`/infrastructure/findings/checks/`) lists each with
+node; the Finding rules page (`/infrastructure/findings/rules/`) lists each with
 its bars.
 
 The rules name no unit. `unit-not-installed` judges only the shipped set:
@@ -345,7 +345,7 @@ contract admits a mount only as printable ASCII from a slash, with no bar.
 
 `hq/platform/application/findings/filesystem.py` raises
 `filesystem-nearly-full` on the same node, one finding per machine naming
-each filesystem; the Checks page (`/infrastructure/findings/checks/`) holds
+each filesystem; the Finding rules page (`/infrastructure/findings/rules/`) holds
 its bars.
 
 Both a floor and a share must be crossed: a share alone flags a large disk with
@@ -578,9 +578,9 @@ about (`exposure.status_at`):
 | Serious | serious | attention | information |
 | Attention | attention | attention | information |
 
-This applies to container advisories and container posture failures, and the
+This applies to container advisories and container hardening failures, and the
 item says which container is most exposed and how. Information stays off the
-action queue. The services list gives each name its reach in a few words, with the
+notifications. The services list gives each name its reach in a few words, with the
 route as its title.
 
 ## History
@@ -617,7 +617,7 @@ A read is held to every field of the declaration but those
 each naming the connection HQ reads through, which HQ chooses, so a read through
 another connection is never a drift. Every write of a declaration holds it to
 the last read at once (`inventory.observe_last_read`): keeping the live version
-or adopting settles it on the press, and a record switched on is judged by the
+or adopting settles it on the press, and a record enabled again is judged by the
 read that lists it, never by when it was last seen before it was off.
 
 ## Contradictions
@@ -625,8 +625,8 @@ read that lists it, never by when it was last seen before it was off.
 Each connection reports alone, and each report can be healthy while together
 they describe something that cannot work.
 `hq/platform/application/findings/contradiction.py` reads the walked paths and
-stored readings for its rules, polling nothing; the Checks page
-(`/infrastructure/findings/checks/`) lists each with its bars and what
+stored readings for its rules, polling nothing; the Finding rules page
+(`/infrastructure/findings/rules/`) lists each with its bars and what
 resolves it.
 
 A rule that says something is not there raises it only once each kind the
@@ -688,6 +688,14 @@ the declarations:
   (`machines.served_by`): the proxy that `routes` it and the DNS server that
   `resolves` it. The edge is the name's, since the container behind the name
   runs without either.
+- A domain `records` each record that is in it or names a host under it, and is
+  `secured_by` each certificate for one (`ProviderSpec.hostnames`).
+- A service is `served_with` each certificate that covers it, which is
+  `served_at` each machine a request meets it at (`ServicePath.certified_at`).
+- A container or another machine a firewall's rule leads from or to is
+  `let_through` by the machine whose firewall it is, and the edge is said as
+  its rules (`machine_ports.paths_of`). One that a rule leads from `opens` the
+  one it leads to.
 - HQ's own service `signs_in` through the service at its issuer's name
   (`settings.OIDC_ISSUER`).
 
@@ -697,7 +705,7 @@ trace follows that: `inbound` to what stops when the focus does, which is what
 "Impact" opens, and `outbound` to what the focus stops without. `both` follows
 every edge.
 
-An estate node's last observed time is the newest of what describes it. For a
+A node's last observed time is the newest of what describes it. For a
 domain that is the zone record; for a machine, the device reading, telemetry
 and containers; for every node, its joined readings and the records it holds
 or is served through. A node no sweep or reading can observe says so; one that can but has not
@@ -716,8 +724,11 @@ its path lands (`ServicePath.answers`): the last address a proxy forwards to,
 placed by `whereabouts.locate`, else the machine the walk ends on.
 `service_list.served_from` groups the listed services by that machine and
 container, and the runs-on edges, a machine's and a container's Serves and the
-machine list read that one grouping. A container's answer also says what the
-names it serves are routed, resolved and signed in through. `topology_model.RELATIONS`
+machine list read that one grouping. A relation one step on is said where its
+kind names the step (`RelationKind.said_for`): a container says what the names
+it serves are routed, resolved and signed in through, a DNS record the
+container behind its name, a service its container's firewall rules.
+`topology_model.RELATIONS`
 states each structural edge kind's phrase, inverse and rank once. A reading
 edge takes its phrase from the reading's `relation` and its rank from its facet
 (`READING_RANKS`). So what serves a name comes first, and an overlay with no
@@ -748,7 +759,7 @@ container that runs it, with one step for each compose project
 make raises its update alone, which carries what the move fixes of what runs
 and is as urgent as that is where it reaches more than attention; an advisory
 is raised only where the release that fixes it is no move to make. Every
-door names a finding by its queue key, so two findings a page tells apart never
+door names a finding by its notification key, so two findings a page tells apart never
 share one.
 - `certificate-expiring`: any certificate-facet reading within 21 days of
   expiry, by `expiry.days_until`, on the connection that read it
@@ -760,7 +771,7 @@ share one.
 
 The machine, service, domain and declaration pages render the section, with
 the node's investigations ("Map" and "Impact",
-`action_links.topology_investigation_links`), which a queue row whose title
+`action_links.topology_investigation_links`), which a notification row whose title
 opens the page leaves to it, one "Not readable" line linking to the
 connections page, and each source's raw records under a disclosure.
 
@@ -929,7 +940,7 @@ sweep (`ContainerCount`): the machine page, the machines list, the containers
 page and the dashboard all read it.
 
 The containers page, each container's page and each machine's container table
-show one `ImageStanding`. The action queue holds one item per affected image
+show one `ImageStanding`. Notifications holds one item per affected image
 and version, and one for every image with a newer release.
 
 With a `HEAD` of the manifest, the refresh also resolves the digest each
@@ -1032,7 +1043,7 @@ The glance takes its share the same way, across two samples of each container
 
 `hq.platform.application.containers.standard` holds each container to a
 standard over it (`hq.platform.application.standards`, the primitive the
-GitHub posture uses too):
+repo rules use too):
 
 | Check | Examples | Raised |
 | --- | --- | --- |
@@ -1195,7 +1206,7 @@ scanner calls it, since anyone who reads the code can use it. An alert item
 links to GitHub's list for each part holding alerts (code scanning,
 Dependabot, secret scanning; `ALERT_PAGES`), the worst first.
 
-`hq.platform.application.github_posture` holds every repository to a standard
+`hq.platform.application.repo_rules` holds every repository to a standard
 derived from the same record. Every repository is held to this: only you have
 access, deploy keys read-only and in use, a read-only workflow token that
 approves nothing, actions pinned to a commit, vulnerability alerts on, and no
@@ -1203,7 +1214,7 @@ secret kept in an Actions variable (a name that says it holds a credential and
 not that it is public). A public one is also held to what GitHub gives it besides:
 pull requests required, the default branch protected from force pushes and
 deletion, secret scanning, push protection, code scanning. What a plan does
-not offer is "not available", never a failure. The queue holds one item per
+not offer is "not available", never a failure. Notifications holds one item per
 check not met, naming every repository that misses it.
 
 The `workflow_pins` part reads the `uses:` lines not pinned to a commit, in
@@ -1317,7 +1328,7 @@ the App's registration where no installation grants them.
 
 ## Machine roles
 
-What a machine does for the estate is derived from the tailnet readings by the
+What a machine does is derived from the tailnet readings by the
 rules in `hq.platform.application.machine_roles.ROLES`. An exit node has both
 default routes approved, read from its routes alone by
 `TailnetDeviceRecord.exit_node_approved`, which the machine page's Tailnet card and the
@@ -1325,13 +1336,12 @@ tailnet findings read too. The tailnet DNS server holds an address the
 policy names as a nameserver. The machine list, the machine page's Serves card
 and search read `Machine.roles`.
 
-## The estate at a glance
+## Infrastructure at a glance
 
 `hq.platform.application.estate.estate_reading` reads the machine catalog,
 the service catalog, the zone names, the connection rows and the joined
-readings once per projection. The dashboard's estate card, the estate action
-items (offline machines, managed certificates in their renewal window) and the
-command center's estate results read it. Every derived read is a registered
+readings once per projection. The dashboard's Infrastructure card, the notifications (offline machines, managed certificates in their renewal window) and the
+command center's results read it. Every derived read is a registered
 resource, so the API, MCP, CLI and SDK answer what the page shows
 ([API](API.md#what-each-surface-exposes)).
 
@@ -1438,7 +1448,7 @@ by an operator. A record that names its connection needs that connection to
 manage; one that names none needs every connection of its kind's providers to
 manage. Anything else shows everywhere as observed and is never declared.
 A sweep takes a kind that stands behind access (`requires_approval`) on
-switched off, until a person switches it on
+disabled, until a person enables it
 ([Security](Security.md#what-hq-enforces)).
 
 A swept record is a declaration's when their identities match, or when the

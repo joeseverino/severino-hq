@@ -1,0 +1,23 @@
+# A laptop on the network let in and another device on a network that is not,
+# each a network namespace joined to the server by a cable of its own. A
+# namespace has its own hosts file, where the page has a person add HQ's name.
+# None outlives a reboot, so this runs again after one.
+- name: Put a device on each network
+  ansible.builtin.shell:
+    executable: /bin/bash
+    cmd: |
+      set -euo pipefail
+      if ip netns list | grep --quiet --word-regexp {{ item.name }}; then exit 0; fi
+      ip netns add {{ item.name }}
+      ip link add {{ item.name }} type veth peer name eth0 netns {{ item.name }}
+      ip address add {{ item.network }}.5/24 dev {{ item.name }}
+      ip link set {{ item.name }} up
+      ip --netns {{ item.name }} address add {{ item.network }}.20/24 dev eth0
+      ip --netns {{ item.name }} link set eth0 up
+      mkdir --parents /etc/netns/{{ item.name }}
+      echo '{{ item.network }}.5 hq.example.com' > /etc/netns/{{ item.name }}/hosts
+  loop:
+    - {name: laptop, network: 10.0.0}
+    - {name: visitor, network: 10.0.1}
+  become: true
+  changed_when: false

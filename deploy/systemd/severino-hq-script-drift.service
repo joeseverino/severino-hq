@@ -1,5 +1,5 @@
 [Unit]
-Description=Check the host matches its Severino HQ release
+Description=Severino HQ release check
 Documentation=https://github.com/joeseverino/severino-hq/blob/main/docs/Deployment.md
 
 [Service]

@@ -19,11 +19,11 @@ from hq.domains.receipts.services import REPLACE, UPDATE, UPLOAD
 from hq.platform.application.capabilities import execute_capability
 from hq.platform.application.markup_testing import elements, hrefs, links, select
 from hq.platform.application.plugin_testing import form_keyed
-from hq.platform.application.security import OPERATOR_CAPABILITIES, Capability, Principal, cli_principal
+from hq.platform.application.security import Capability, Principal, cli_principal, host_capabilities
 from hq.platform.core.models import AuditLog, IdempotencyRecord
 from hq.platform.core.testing import operator
 
-GRANTED = frozenset(Capability) | OPERATOR_CAPABILITIES
+GRANTED = frozenset(Capability) | host_capabilities()
 # Tokens granted everything, which a file still never arrives with.
 CREDENTIALS = (
     Principal("example-agent", "mcp", GRANTED, granted=GRANTED),

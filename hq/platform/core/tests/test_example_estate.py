@@ -20,13 +20,11 @@ from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.control_plane.providers import PROVIDERS, STORED_KINDS
 from hq.domains.jobs.views import JobListView
 from hq.platform.application import adoption, approval_review, github_profile, held_answer, roles
-from hq.platform.application.action_items import item_key
-from hq.platform.application.attention import APPROVALS, INFRASTRUCTURE
 from hq.platform.application.automation_adoption import catch_up
 from hq.platform.application.automation_runs import readers, resource_key
 from hq.platform.application.change_flow import CHANGE
 from hq.platform.application.connections.rows import connection_rows
-from hq.platform.application.dashboard import estate_rows, readable_queue
+from hq.platform.application.dashboard import estate_rows, readable_notifications
 from hq.platform.application.facts import part_refusals
 from hq.platform.application.findings.derived import raised_findings
 from hq.platform.application.findings.model import matter_key
@@ -34,6 +32,8 @@ from hq.platform.application.findings.read import findings
 from hq.platform.application.infrastructure import serialize_resource
 from hq.platform.application.linked_accounts import linked_login
 from hq.platform.application.markup_testing import all_elements, elements, select, within
+from hq.platform.application.notification_sources import APPROVALS, INFRASTRUCTURE
+from hq.platform.application.notifications import item_key
 from hq.platform.application.page_reads import pages_reading, readers as connections_reading
 from hq.platform.application.projection import projection_scope
 from hq.platform.application.resource_capabilities import kind_converges, resource_capabilities
@@ -336,11 +336,11 @@ class ExampleEstateTests(TestCase):
         self.assertEqual([live(url) for url in (self.machine, self.procedure)], ["run", "run"])
 
     def test_the_queue_keeps_only_the_urgency_it_is_asked_for(self):
-        every = self.page(reverse("action_items")).context["view"].queue[0]
+        every = self.page(reverse("notifications")).context["view"].notified[0]
         self.assertTrue(every)
         for urgency in (tone.value for tone in Tone if tone.acted_on):
             with self.subTest(urgency):
-                kept = self.page(f"{reverse('action_items')}?severity={urgency}").context["view"].queue[1]
+                kept = self.page(f"{reverse('notifications')}?severity={urgency}").context["view"].notified[1]
                 self.assertEqual(
                     [item["key"] for item in kept], [item["key"] for item in every if item["severity"] == urgency]
                 )
@@ -378,16 +378,16 @@ class LeftToDoTests(TestCase):
 
         with throwaway_media(), as_production(), seeds.built("showcase") as owner, projection_scope():
             (held,) = held_answer.pending(principal=cli_principal())
-            queue = {item["key"]: item["presses"] for item in readable_queue(web_principal(owner))}
-            # What a page draws of its findings, those the queue leaves out included.
+            notified = {item["key"]: item["presses"] for item in readable_notifications(web_principal(owner))}
+            # What a page draws of its findings, those Notifications leaves out included.
             raised = {row["key"] for row in estate_rows(raised_findings(principal=cli_principal()), cli_principal())}
         left = {item_key(INFRASTRUCTURE, matter_key(*finding)) for finding in LEFT_ON_PURPOSE}
 
         self.assertEqual(held.target, REWRITE)
         self.assertEqual(len(left), 2)
         self.assertEqual(raised, left)
-        self.assertEqual(queue.keys(), left | {item_key(APPROVALS, matter_key(CHANGE.name, str(held.pk)))})
-        self.assertEqual([key for key, presses in queue.items() if not presses], [])
+        self.assertEqual(notified.keys(), left | {item_key(APPROVALS, matter_key(CHANGE.name, str(held.pk)))})
+        self.assertEqual([key for key, presses in notified.items() if not presses], [])
 
 
 def _evidence(page) -> list[str]:

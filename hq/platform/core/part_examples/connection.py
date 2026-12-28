@@ -72,8 +72,8 @@ def _connection(
     )
 
 
-def _posture(met: Iterable[bool | None], *, advanced: bool = True) -> Measurement:
-    """The estate's posture, one example check for each reading in ``met``:
+def _security_checks(met: Iterable[bool | None], *, advanced: bool = True) -> Measurement:
+    """HQ's security checks, one example check for each reading in ``met``:
     met, not met, or ``None`` for not read."""
 
     def check(index: int, held: bool | None) -> Check:
@@ -121,9 +121,9 @@ IDENTITY_STATES: dict[str, Example] = {
 
 
 # You, the link and HQ: over the tailnet with every check confirmed and
-# both ends leading to their machines, under Advanced HQ posture.
+# both ends leading to their machines, under advanced security checks.
 CONNECTION_PEERING = Example(
-    context=lambda: {"connection": _connection(), "posture": _posture((True, True))},
+    context=lambda: {"connection": _connection(), "security_checks": _security_checks((True, True))},
 )
 
 
@@ -151,12 +151,12 @@ CONNECTION_PEERING_STATES = {
         lambda: {"connection": _connection(NETWORK_CHANNEL, path="", linked=False)},
     ),
     # Relayed, a check not yet read, neither end a known machine, and a
-    # posture short of one check with another unread.
+    # security checks short of one check with another unread.
     "relayed": Example(
         '{% include "partials/_connection_peering.html" %}',
         lambda: {
             "connection": _connection(path="relayed", held=False, linked=False),
-            "posture": _posture((True, False, None), advanced=False),
+            "security_checks": _security_checks((True, False, None), advanced=False),
         },
     ),
     # Over the tailnet with a check that does not hold, drawn in the tone

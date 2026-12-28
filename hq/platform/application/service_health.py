@@ -153,11 +153,11 @@ def _undeclared(service: Any) -> Health:
     said: list[str | Listed[str]] = [path.observed_line]
     if not path.routes and path.gaps:
         said.append(_dns_state(path.gaps[0]))
-    return Health(None, "Read only", dotted(*said))
+    return Health(None, "Read-only", dotted(*said))
 
 
 def _dns_state(gap: str) -> str:
-    return "DNS not read" if gap.startswith("not read:") else "No DNS record"
+    return "DNS not read" if " not read: " in gap else "No DNS record"
 
 
 def _with_own_findings(found: Health) -> Health:

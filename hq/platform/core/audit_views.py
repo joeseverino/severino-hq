@@ -92,7 +92,7 @@ class AuditLogListView(ListPageMixin, TemplateView):
             actions.append(PageAction("All entries", listing, primary=not awaiting))
             actions.append(
                 PageAction(
-                    str(dotted("Waiting for your approval", waiting)),
+                    str(dotted("Needs your approval", waiting)),
                     f"{listing}?awaiting=1",
                     primary=awaiting,
                 )
@@ -166,7 +166,7 @@ class AuditLogListView(ListPageMixin, TemplateView):
         if self._about():
             empty = f"Nothing has been recorded about {self._about_name}."
         else:
-            empty = "Nothing is waiting for your approval." if self._awaiting() else "Nothing has been recorded yet."
+            empty = "Nothing needs your approval." if self._awaiting() else "Nothing has been recorded yet."
         return {**super().table(), "empty": empty}
 
     def _external_sources(self, asked) -> frozenset[str]:

@@ -413,7 +413,7 @@ def resolved(finding: Finding, principal: Principal) -> Finding:
 # capabilities are that part's read gate: a topology node through the
 # relationships around it, a declared kind through its records, an observed
 # kind through its readings, a rule through its ``read_through``.
-_RECORDS_READ = "infrastructure"
+_RECORDS_READ = "records"
 _READINGS_READ = "readings"
 
 
@@ -535,7 +535,7 @@ def raised_findings(*, principal: Principal, rule: str = "") -> tuple[Any, ...]:
 
 
 @derivation(
-    "estate.findings",
+    "infrastructure.findings",
     reads=FINDINGS_READS,
     vary=lambda principal, rule: (estate_variant(principal), rule, composition()),
 )
@@ -622,7 +622,7 @@ def auto_remediable(*, principal: Principal, limit: int = 10) -> tuple[Repair, .
             Repair(
                 resource_key=node.key,
                 rule=finding.rule,
-                reason=ended(f"Automatic repair of a problem HQ found: {finding.rule}"),
+                reason=ended(f"Automatic fix: {rule.title}"),
             )
         )
         if len(repairs) >= limit:

@@ -1,6 +1,7 @@
 package project
 
 import (
+	"cmp"
 	"encoding/json"
 	jsonv2 "encoding/json/v2"
 	"encoding/pem"
@@ -45,15 +46,10 @@ func registry(t testing.TB) Registry {
 	return parsed
 }
 
-// required is a value for each variable the shipped registry requires.
-func required() []field {
-	return []field{f("DJANGO_ALLOWED_HOSTS", "hq.example.com"), f("DJANGO_SECRET_KEY", secretValue)}
-}
-
-// envItem is an application environment item: every required variable, two
-// optional ones, and extra.
+// envItem is an application environment item: four variables, one of them
+// secret, and extra.
 func envItem(extra ...field) item {
-	fields := append(required(), f("EXAMPLE_A", "value"), f("EXAMPLE_B", "value"))
+	fields := []field{f("DJANGO_TIME_ZONE", "UTC"), f("EXAMPLE_KEY", secretValue), f("EXAMPLE_A", "value"), f("EXAMPLE_B", "value")}
 	return item{ID: id(900), Title: "example env", Fields: append(fields, extra...)}
 }
 
@@ -199,11 +195,12 @@ func TestAnItemDeclaresItsOwnConnection(t *testing.T) {
 	}
 	one := func(want want, i item) row { return row{items: []item{i}, want: want} }
 	rows := map[string]row{
-		"as it stands":         one(nil, apiToken(1, "example", "EXAMPLE")),
-		"a provider named":     one(want{"EXAMPLE_PROVIDER": "portainer"}, apiToken(1, "example", "EXAMPLE", f("provider", "portainer"))),
-		"an empty provider":    one(want{"EXAMPLE_PROVIDER": "example_api"}, apiToken(1, "example", "EXAMPLE_API", f("provider", ""))),
-		"a bootstrap":          one(want{"EXAMPLE_BOOTSTRAP": bootstrap}, apiToken(1, "example", "EXAMPLE", f("bootstrap", bootstrap))),
-		"a hostile credential": one(want{"EXAMPLE_API_TOKEN": hostile}, changed(apiToken(1, "example", "EXAMPLE"), set("credential", hostile))),
+		"as it stands":          one(nil, apiToken(1, "example", "EXAMPLE")),
+		"a provider named":      one(want{"EXAMPLE_PROVIDER": "portainer"}, apiToken(1, "example", "EXAMPLE", f("provider", "portainer"))),
+		"one of HQ's providers": one(want{"EXAMPLE_PROVIDER": "portainer"}, changed(apiToken(1, "example", "EXAMPLE", f("provider", "portainer")), drop("projection"), drop("env_prefix"))),
+		"an empty provider":     one(want{"EXAMPLE_PROVIDER": "example_api"}, apiToken(1, "example", "EXAMPLE_API", f("provider", ""))),
+		"a bootstrap":           one(want{"EXAMPLE_BOOTSTRAP": bootstrap}, apiToken(1, "example", "EXAMPLE", f("bootstrap", bootstrap))),
+		"a hostile credential":  one(want{"EXAMPLE_API_TOKEN": hostile}, changed(apiToken(1, "example", "EXAMPLE"), set("credential", hostile))),
 		"a note of several lines": one(nil, apiToken(1, "example", "EXAMPLE",
 			field{ID: "notesPlain", Type: "STRING", Label: "notesPlain", Purpose: "NOTES", Value: new("line one\nline two")})),
 		"among what is no such": {items: []item{
@@ -250,6 +247,49 @@ func TestAnItemDeclaresItsOwnConnection(t *testing.T) {
 		item{ID: id(2), Fields: []field{f("connection_ref", "other"), f("projection", "service_account"), f("env_prefix", "A_API"), b("credential", secretValue)}},
 		apiToken(3, "third", "A_API_TOKEN_X"))); rendered["OTHER_API_TOKEN"] != secretValue || rendered["THIRD_URL"] == "" {
 		t.Error("two connections with prefixes in one another collided")
+	}
+}
+
+// A connection the host keeps is read as the vault item it would be, whatever
+// its provider: with every setting its shape has, and with those it requires.
+func TestAKeptConnectionIsReadAsItsItemWouldBe(t *testing.T) {
+	parsed, key := registry(t), connecttest.Ed25519Key(t)
+	values := map[string]string{"HOST": "edge.example.com", "PORT": "22", "USER": "deploy", "HOST_KEY": hostKey}
+	for provider, declared := range parsed.Providers {
+		for _, whole := range []bool{true, false} {
+			kept, want := Kept{Provider: provider, Manages: whole, Settings: map[string]string{}}, map[string]string{"KEPT_CONNECTION_REF": "kept", "KEPT_PROVIDER": provider, "KEPT_STORE_VAULT": "", "KEPT_STORE_ITEM": ""}
+			if whole {
+				want["KEPT_MANAGES"] = "true"
+			}
+			for name, entry := range parsed.Projections[declared.Projection] {
+				// A machine and a profile are a runner's alone.
+				if envelope(name) || entry.Optional && (!whole || declared.Projection == "ssh_transport") {
+					continue
+				}
+				value, read := cmp.Or(values[name], "value of "+name), ""
+				if entry.Key {
+					value, read = key.OpenSSH, "key of kept"
+				}
+				kept.Settings[name], want["KEPT_"+name] = value, cmp.Or(read, value)
+			}
+			items, err := kept.Items(parsed, "kept")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if values := rendered(t, Input{Registry: parsed, Items: items}); !maps.Equal(values, want) {
+				t.Errorf("%s rendered %v, wanted %v", provider, slices.Sorted(maps.Keys(values)), slices.Sorted(maps.Keys(want)))
+			}
+		}
+	}
+	for want, kept := range map[string]Kept{
+		"a provider this release does not have": {Provider: "example"},
+		"a setting its provider does not have":  {Provider: "portainer", Settings: map[string]string{"CONNECTION_REF": "other"}},
+		"has no API_TOKEN":                      {Provider: "portainer", Settings: map[string]string{"URL": "https://portainer.example.com"}},
+		"a private key that cannot be read":     {Provider: "github_app", Settings: map[string]string{"APP_ID": "1", "SIGNING_KEY": secretValue}},
+	} {
+		if _, err := kept.Items(parsed, "kept"); !errors.Is(err, ErrContent) || !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), secretValue) {
+			t.Errorf("%q was not refused: %v", want, err)
+		}
 	}
 }
 
@@ -395,17 +435,13 @@ func TestApplicationEnvironment(t *testing.T) {
 		f("lower_case", "skipped"), f("X", "single letters are not variables"), f("EMPTY", ""),
 		{ID: "novalue", Type: "STRING", Label: "NO_VALUE"}, f("notes", "skipped"), f("WITH_1_DIGIT", "kept"),
 	}}
-	env.Fields = append(env.Fields, required()...)
 	in.Items[len(in.Items)-1] = env.Full()
 	out, err := Project(in)
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := "PLAIN='value'\nQUOTED='it'\\''s a \"value\" $HOME `id`'\nMULTI='line one\nline two'\nWITH_1_DIGIT='kept'\n"
-	if !strings.HasPrefix(string(out.AppEnv), want) {
-		t.Fatalf("rendered:\n%s", out.AppEnv)
-	}
-	if out.AppVariables != 6 || strings.Contains(string(out.AppEnv), "skipped") || strings.Contains(string(out.AppEnv), "EMPTY") {
+	if string(out.AppEnv) != want || out.AppVariables != 4 {
 		t.Fatalf("%d variables:\n%s", out.AppVariables, out.AppEnv)
 	}
 
@@ -416,17 +452,12 @@ func TestApplicationEnvironment(t *testing.T) {
 		changed.Items[len(changed.Items)-1] = item{ID: id(900), Title: "example env", Fields: fields}.Full()
 		return changed
 	}
-	without := func(name string) []field { return changed(item{Fields: base}, drop(name)).Fields }
 	for name, c := range map[string]struct {
 		fields []field
 		want   string
 	}{
 		"nothing":                 {nil, "empty render"},
 		"nothing that renders":    {[]field{f("lower", "only")}, "empty render"},
-		"a required one missing":  {without("DJANGO_SECRET_KEY"), "without DJANGO_SECRET_KEY."},
-		"another missing":         {without("DJANGO_ALLOWED_HOSTS"), "without DJANGO_ALLOWED_HOSTS."},
-		"a required one empty":    {append(without("DJANGO_SECRET_KEY"), f("DJANGO_SECRET_KEY", "")), "without DJANGO_SECRET_KEY."},
-		"one under another case":  {[]field{f("EXAMPLE_A", "value"), f("django_secret_key", "x")}, "without DJANGO_ALLOWED_HOSTS, DJANGO_SECRET_KEY."},
 		"an unresolved reference": {with(f("REFERENCE", "op://Example Vault/item/field")), "unresolved reference"},
 		"a NUL":                   {with(f("BINARY", "a\x00b")), "NUL"},
 		// Read back as text, a carriage return would not be the byte that was written.
@@ -443,7 +474,7 @@ func TestApplicationEnvironment(t *testing.T) {
 		count  int
 		holds  string
 	}{
-		"the required variables alone": {required(), 2, ""},
+		"one variable": {[]field{f("EXAMPLE_A", "value")}, 1, ""},
 		// A line that looks like an empty assignment is inside its quotes.
 		"a value of more lines": {with(f("MULTI", "first\nINJECTED=\nlast")), 5, "MULTI='first\nINJECTED=\nlast'\n"},
 		// A repeated label that renders nothing is not a variable set twice.
@@ -459,6 +490,9 @@ func TestApplicationEnvironment(t *testing.T) {
 	refused(t, missing, "exactly one item; found 0")
 	twice := input(t, apiToken(1, "example", "EXAMPLE"), item{ID: id(901), Title: "example env", Fields: base})
 	refused(t, twice, "exactly one item; found 2")
+	both := input(t, apiToken(1, "example", "EXAMPLE"))
+	both.HostSettings = []string{"DJANGO_TIME_ZONE"}
+	refused(t, both, "DJANGO_TIME_ZONE is set in host.json's settings")
 	byID := input(t, apiToken(1, "example", "EXAMPLE"))
 	byID.EnvItem = id(900)
 	if _, err := Project(byID); err != nil {
@@ -585,21 +619,17 @@ func TestASigningKeyRendersAsPKCS8BesideTheIdentities(t *testing.T) {
 
 // good is the least registry that parses, and entryRow its one field's entry.
 const (
-	good     = `{"schema_version":2,"projections":{"p":{"CONNECTION_REF":{"source":"connection_ref"},"URL":{"source":"field","label":"website"}}},"required_app_variables":["EXAMPLE_KEY"]}`
+	good     = `{"schema_version":3,"providers":{"x":{"label":"Example","projection":"p"}},"projections":{"p":{"CONNECTION_REF":{"source":"connection_ref"},"URL":{"source":"field","label":"website"}}}}`
 	entryRow = `{"source":"field","label":"website"}`
 )
 
 // registryRefusals is each edit of good that is refused, as what it replaces
 // and with what.
 var registryRefusals = map[string][2]string{
-	"wrong schema version": {`"schema_version":2`, `"schema_version":1`},
-	"no projections":       {good, `{"schema_version":2,"projections":{},"required_app_variables":["EXAMPLE_KEY"]}`},
-	// An empty list would accept any item; a name no field renders, none.
-	"no required variables":    {`,"required_app_variables":["EXAMPLE_KEY"]`, ``},
-	"empty required variables": {`["EXAMPLE_KEY"]`, `[]`},
-	"lowercase required":       {`["EXAMPLE_KEY"]`, `["example_key"]`},
-	"one-letter required":      {`["EXAMPLE_KEY"]`, `["X"]`},
-	"repeated required":        {`["EXAMPLE_KEY"]`, `["EXAMPLE_KEY","EXAMPLE_KEY"]`},
+	"wrong schema version":     {`"schema_version":3`, `"schema_version":2`},
+	"no projections":           {good, `{"schema_version":3,"projections":{}}`},
+	"a provider of no shape":   {`"projection":"p"`, `"projection":"q"`},
+	"a provider with no label": {`"label":"Example",`, ``},
 	// The vault is the inventory: a registry that lists connections is refused.
 	"a connections key":         {`{"schema_version"`, `{"connections":{},"schema_version"`},
 	"unknown entry key":         {entryRow, `{"source":"field","label":"website","optinal":true}`},

@@ -1,4 +1,4 @@
-"""The face of a queue card, from what its owner emitted. No reads, no new decisions.
+"""The face of a notification card, from what its owner emitted. No reads, no new decisions.
 
 A card says what is wrong, what it means, since when, and what to do, shown as
 what it is: a button for a command HQ runs and for the check that reads again,
@@ -25,8 +25,8 @@ lazy from .workflow_contracts import ActionLink
 
 
 class Doing(StrEnum):
-    """What an action item asks of the person it waits on, the group Needs
-    you lists it under, in that order: `run` a command HQ carries out,
+    """What a notification asks of the person it waits on, the group Notifications
+    lists it under, in that order: `run` a command HQ carries out,
     `approve` a change, `yours` to do outside HQ, or `waiting` on work under
     way or on a time it settles by itself."""
 
@@ -153,21 +153,21 @@ def _facts(facts: Iterable[Mapping[str, Any]], said: str) -> list[dict[str, Any]
 
 
 def item_anchor(key: str) -> str:
-    """Where an item's card is on the queue page, stable while its key is."""
+    """Where an item's card is on the Notifications page, stable while its key is."""
 
     return f"item-{hashlib.sha256(key.encode()).hexdigest()[:12]}"
 
 
 def _own_page(item: Mapping[str, Any], subject: Mapping[str, Any], anchor: str) -> str:
     """The page that shows an item's whole card: the thing it is about, the
-    held request it describes (``Insight.held``), or the queue with its card
+    held request it describes (``Insight.held``), or Notifications with its card
     in view."""
 
     if subject.get("url"):
         return subject["url"]
     if item.get("url") and item.get("held"):
         return item["url"]
-    return f"{reverse('action_items')}#{anchor}"
+    return f"{reverse('notifications')}#{anchor}"
 
 
 def _buttons(item: Any) -> list[ActionLink]:

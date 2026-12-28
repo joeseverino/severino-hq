@@ -28,7 +28,7 @@ from hq.domains.control_plane.models import ProviderConnection
 from hq.domains.control_plane.observations import read_together
 from hq.platform.application.json_schemas import MESSAGE
 from hq.platform.core.attribution import queued_in
-lazy from hq.domains.control_plane.connection_kinds import LOGS_IN
+lazy from hq.domains.control_plane.connection_kinds import LOGS_IN, connection_kinds
 lazy from hq.domains.control_plane.observations.cloudflare import WORKER_KIND
 lazy from hq.domains.control_plane.observations.github import DEPENDENCY_RUN_KIND, FULL_READ_EVERY, REPOSITORY_KIND
 lazy from hq.domains.control_plane.observations.glance import GLANCE_EVERY, PANEL_KINDS
@@ -160,8 +160,15 @@ def clocks() -> dict[str, Clock]:
     uses HQ."""
 
     quick, slow = cadence.quickest_sweep_interval(), cadence.slowest_sweep_interval()
-    found = dict.fromkeys(SweepStep, Clock(slow, quick)) | {kind: Clock(slow, quick) for kind in _swept()}
+    found = dict.fromkeys(_steps(), Clock(slow, quick)) | {kind: Clock(slow, quick) for kind in _swept()}
     return found | {kind: Clock(max(every, slow), every) for kind in _swept() if (every := own_clock(kind))}
+
+
+def _steps() -> tuple[SweepStep, ...]:
+    """The steps a pass may do: the analytics only while a connection is carried for them."""
+
+    carried = {observer.subject_resource for kind in connection_kinds().values() for observer in kind.observes}
+    return tuple(step for step in SweepStep if step != SweepStep.ANALYTICS or step in carried)
 
 
 def _swept() -> tuple[str, ...]:

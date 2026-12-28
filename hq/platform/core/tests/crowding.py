@@ -378,7 +378,7 @@ def _behind():
 
 def _hardening():
     """The frontend, watched, failing every check a compose file can meet: its
-    page carries the whole compose change, and the action items a button each."""
+    page carries the whole compose change, and the notifications a button each."""
 
     declare(
         "crowded-frontend",
@@ -477,7 +477,7 @@ def _glance():
 
 
 def _due_on_opening():
-    """What the dashboard's queue says GitHub holds, old enough to read again,
+    """What the dashboard's notifications say GitHub holds, old enough to read again,
     with the event listener gone silent, so no event keeps it current and the
     dashboard draws the ask it posts once it is shown."""
 
@@ -837,9 +837,9 @@ def _unbroken_words(owner):
     AuditLog.objects.create(
         action=AuditLog.Action.UPDATED,
         user=owner,
-        object_type="action_item",
-        object_repr="An example action item",
-        message="Marked read from https://hq.example.test/action-items/?q=has+not+been+read&severity=&source=",
+        object_type="notification",
+        object_repr="An example notification",
+        message="Marked read from https://hq.example.test/notifications/?q=has+not+been+read&severity=&source=",
     )
     for index in range(3):
         AuditLog.objects.create(

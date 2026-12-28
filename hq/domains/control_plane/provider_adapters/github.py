@@ -12,12 +12,14 @@ from typing import Annotated, Any, Literal, TypedDict, get_args
 from django.utils.text import get_text_list
 from pydantic import Field
 
-from hq.platform.application.deploy_outcomes import ENDED_STATES, PRODUCTION
+from hq.platform.application.command_fields import Choices
+from hq.platform.application.deploy_outcomes import ENDED_STATES, PRODUCTION, state_said
 from hq.platform.application.describe import Describe
 from hq.platform.application.json_schemas import MESSAGE
 from hq.platform.application.labels import capfirst, prose, short_commit
 from hq.platform.application.records.fields import RecordId
 from hq.platform.application.ui import ended
+lazy from hq.platform.application.automation_sources import scan_pushed
 lazy from hq.platform.application.dependency_updates import ring_pushed
 lazy from hq.platform.application.deploy_flow import deploys_from
 
@@ -29,8 +31,18 @@ from ..observations.firewall import FirewallEntry
 from ..observations.github import PROVIDER
 from ..observations.github_pulls import FAILING_CONCLUSIONS
 from ..permissions import GitHub, Permission
-from ..provider_spec import ConnectionKind, ProviderModel, ProviderSpec, ReadoutRow, SharedValue, applies, locked
-from .contracts import GitMerge
+from ..provider_spec import (
+    ConnectionKind,
+    ForSection,
+    ProviderModel,
+    ProviderSpec,
+    ReadoutRow,
+    SharedValue,
+    applies,
+    locked,
+)
+from ..works_with import WorksWith
+from .contracts import GitMerge, Landed
 
 KIND = "github.delivery"
 # Shared values (``SHARED``): the controller reports a sweep's record with the
@@ -222,9 +234,14 @@ class GitHubProposalSpec(ProviderModel):
     title: Annotated[str, Describe(api="The pull request's title, and its commit's message.")] = Field(
         min_length=1, max_length=200, title="Title"
     )
-    body: Annotated[str, Describe(api="The pull request's description: what the change can break.")] = Field(
+    body: Annotated[str, Describe(api="What the change can break, which its pull request says too.")] = Field(
         default="", max_length=4000, title="Description"
     )
+
+
+@MESSAGE
+class ProposeInput(Landed):
+    """What a claimed proposal says of itself; what it changes is its record's spec."""
 
 
 class GitHubProposalStatus(ProviderModel):
@@ -257,6 +274,7 @@ PROPOSAL = ProviderSpec(
     console_label="Open pull requests on GitHub",
     declaration_only=True,
     ends_with=PROPOSE,
+    lands="hq.platform.application.app_update_open:landing",
 )
 
 
@@ -278,13 +296,18 @@ class GitHubFirewallPathSpec(ProviderModel):
 
 
 @MESSAGE
-class SaveInput(TypedDict):
-    """What a claimed save of a server's firewall path changes in git, as it was asked for."""
+class SaveAsked(TypedDict):
+    """What a save of a server's firewall path changes in git, as it was asked for."""
 
     was: FirewallEntry | None
     """The path as whoever asked saw it, each port it opened said; git holding another refuses it. Null for a new one."""
     now: FirewallEntry | None
     """The path as git is to hold it; null takes it out."""
+
+
+@MESSAGE
+class SaveInput(SaveAsked, Landed):
+    """What a claimed save of a server's firewall path changes in git, as it was asked for."""
 
 
 class GitHubFirewallPathStatus(ProviderModel):
@@ -307,11 +330,15 @@ FIREWALL_PATH = ProviderSpec(
     key_hint=lambda spec: f"{spec.get('server', '')}-{spec.get('name', '')}",
     declaration_only=True,
     ends_with=SAVE,
+    lands="hq.platform.application.firewall_change:landing",
 )
 DEPLOYMENT_KIND = "github.deployment"
 # What HQ asks a deployment to say of its apply: under way while the run
 # runs, then how it ended, in GitHub's words for a deployment's state.
-type GitHubDeploymentState = Literal["in_progress", "success", "failure"]
+_DeploymentState = Literal["in_progress", "success", "failure"]
+type GitHubDeploymentState = Annotated[
+    _DeploymentState, Choices((state, state_said(state)[0]) for state in get_args(_DeploymentState))
+]
 
 
 def deployments_page(repository: str, environment: str) -> str:
@@ -334,7 +361,7 @@ class GitHubDeploymentSpec(ProviderModel):
         pattern=r"^[0-9a-f-]{36}$", title="Run"
     )
     state: Annotated[GitHubDeploymentState, Describe(api="The state its newest status is to say.")] = Field(
-        title="State"
+        title="Deployment status"
     )
     log_url: Annotated[str, Describe(api="The run's page, which its status links as the log.")] = Field(
         pattern=r"^https://", max_length=2000, title="Run page"
@@ -348,7 +375,7 @@ DEPLOYMENT = ProviderSpec(
     # Automatic, so a state written while its last ask was under way is asked again.
     actions={"reconcile": applies(automatic=True)},
     reports={"reconcile": None},
-    label="Deployment",
+    label="GitHub deployment",
     name=lambda spec: f"{spec.get('repository', '')} to {spec.get('environment', '')}",
     connection_providers=(PROVIDER,),
     identity=lambda spec: (str(spec["repository"]), str(spec["environment"])),
@@ -396,7 +423,7 @@ SHARED = (
     ),
     SharedValue(
         "GitHubDeploymentState",
-        get_args(GitHubDeploymentState.__value__),
+        get_args(_DeploymentState),
         "The state HQ asks a github.deployment's newest status to say.",
     ),
     SharedValue(
@@ -483,15 +510,17 @@ CONNECTIONS = {
         "scoped",
         GITHUB_APP,
         create=(
-            "A GitHub App on your account; mise run wire-github-app records its ID, stores its key and points"
-            " its webhook at the inbound-events Worker."
+            "A GitHub App on your account, installed there: its settings page gives its App ID,"
+            " and generates its private key, a file you download."
         ),
         create_url="https://github.com/settings/apps/new",
         # What the controller's own tokens write with: a deployment an apply
         # makes and its statuses, an extension's admission check run, a
         # comment on a pull request, and a merge (its contents and the pull request).
         writes=(GitHub.CHECKS_WRITE, GitHub.CONTENTS_WRITE, GitHub.DEPLOYMENTS_WRITE, GitHub.PULL_REQUESTS_WRITE),
-        gives="Repo rules on your repositories, and HQ's deploys waiting for your approval.",
+        gives="HQ's deploys that need your approval.",
+        # What an account starred is read under the App's allowance, with no permission of it.
+        sections={"Projects": ForSection(gives="repo rules on your repositories", kinds=(readings.PROFILE_KIND,))},
         grants=Grants(readings.InstallationRecord, _short, _surplus, _grant, registration=readings.WebhookRecord),
     ),
 }
@@ -565,10 +594,11 @@ def _push_asks(said: Mapping[str, str]) -> bool:
 
 
 def _pushed(repository: str, commit: str, said: Mapping[str, str]) -> None:
-    """A push that moved the default branch may hold what Renovate offers."""
+    """A push that moved the default branch may hold what Renovate offers, or playbooks to scan."""
 
     if said.get("ref") == f"refs/heads/{said.get('default_branch')}":
         ring_pushed(repository, commit)
+        scan_pushed(repository, commit)
 
 
 def _moves_deploy(event: str, repository: str, said: Mapping[str, str]) -> bool:
@@ -1016,6 +1046,21 @@ INBOUND = {
                     "repository": {"full_name": "example/app", "pushed_at": 1768479000, "default_branch": "main"},
                 },
             ),
+        },
+    ),
+}
+
+WORKS_WITH = {
+    "github_app": WorksWith(
+        reads={
+            "repositories": ("github.repository", "github.profile"),
+            "pull requests": ("github.open_pull_request",),
+            "workflows": ("github.workflow_run", "github.dependency_run"),
+            "and more": ("github.delivery", "github.allowance", "github.webhook", "github.installation"),
+        },
+        changes={
+            "pull requests": ("github.pull_request", "github.proposal", "github.firewall_path"),
+            "deploys": ("github.deployment", "github.delivery"),
         },
     ),
 }

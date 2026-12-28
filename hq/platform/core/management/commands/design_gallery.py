@@ -4,6 +4,7 @@ from typing import override
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 
+from hq.platform.application import switched_on
 from hq.platform.core import design_gallery
 
 
@@ -26,5 +27,7 @@ class Command(BaseCommand):
             raise CommandError(
                 "SEVERINO_DESIGN_GALLERY is unset, so this server draws the gallery live; name --output."
             )
+        # Every part is drawn, whatever sections this database enables, and none is opened to ask.
+        switched_on.hold(switched_on.EVERY)
         size = design_gallery.write(path)
         self.stdout.write(f"{path}: {size} bytes")

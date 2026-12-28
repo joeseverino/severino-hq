@@ -277,6 +277,17 @@ class AgentAccess(models.Model):
         return "agents paused" if self.paused else "agents allowed"
 
 
+class SectionChoice(models.Model):
+    """Whether a menu group's optional sections are on, for everyone. No row means off."""
+
+    section = models.CharField(max_length=40, primary_key=True)
+    on = models.BooleanField(default=False)
+
+    @override
+    def __str__(self) -> str:
+        return f"{self.section} {'on' if self.on else 'off'}"
+
+
 class AgentSignIn(models.TextChoices):
     """How an agent's token was signed in."""
 
@@ -436,8 +447,8 @@ class SessionGrant(models.Model):
         return "What a session renews with"
 
 
-class ActionItemRead(models.Model):
-    """An action item a person has seen: which item, and which revision of it."""
+class DismissedNotification(models.Model):
+    """A notification a person dismissed: which one, and which revision of it."""
 
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+")
     key = models.CharField(max_length=200)
@@ -445,11 +456,11 @@ class ActionItemRead(models.Model):
     read_at = models.DateTimeField(default=timezone.now)
 
     class Meta:
-        constraints = [models.UniqueConstraint(fields=("user", "key"), name="unique_action_item_read")]
+        constraints = [models.UniqueConstraint(fields=("user", "key"), name="unique_dismissed_notification")]
 
     @override
     def __str__(self) -> str:
-        return f"{self.key}, seen by {self.user.get_username()}"
+        return f"{self.key}, dismissed by {self.user.get_username()}"
 
 
 class LinkedAccount(models.Model):

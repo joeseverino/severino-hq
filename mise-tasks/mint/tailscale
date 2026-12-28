@@ -1,11 +1,12 @@
 #!/bin/sh
-#MISE description="Mint a Tailscale OAuth client holding the scopes the tailscale connection reads and writes with (docs/Secrets.md)"
+#MISE description="Mint a Tailscale OAuth client holding the scopes the tailscale connection needs (docs/Secrets.md)"
 #MISE extends="django"
 #MISE hide=true
 #USAGE flag "--tailnet <name>" default="-" help="Tailnet (default: -, the credential's own)"
 #USAGE flag "--description <text>" default="hq-observer" help="Client description"
 #USAGE flag "--tag <tag>" var=#true help="Tag the client; repeatable, and needed for devices:core"
-#USAGE flag "--scopes <file>" help="Scope list file (default: what the connection reads and writes with)"
+#USAGE flag "--manages" help="Ask for the writes too, for a connection HQ makes changes through"
+#USAGE flag "--scopes <file>" help="Scope list file (default: what the connection needs)"
 #USAGE flag "--store <ref>" help="Create the client and store its secret at op://<vault>/<item>/<field>"
 #USAGE flag "--store-id <ref>" help="With --store, store the client id at op://<vault>/<item>/<field> (same item)"
 

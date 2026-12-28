@@ -39,7 +39,7 @@ from .record_errors import PolicyError, Sentence, worded
 from .sealing import Sealed, sealer
 from .security import Principal
 lazy from .connections.rows import offered_rows
-lazy from .entity_links import record_name
+lazy from .entity_links import entity_link, record_name
 lazy from .facts import every_snapshot
 lazy from .infrastructure import (
     save_adopted,
@@ -60,8 +60,7 @@ NO_CONNECTION: Final = (
     "No connection for this change has reported, so HQ cannot make it. The Connections page says how to set one up."
 )
 ONLY_READS: Final = (
-    "The connection for this change only lets HQ read: its 1Password item allows no changes. "
-    "The Connections page says how to allow them and which permissions a change needs."
+    "The connection for this change is read-only. Its row on the Connections page has the step that allows changes."
 )
 
 
@@ -75,8 +74,15 @@ class WriteGap:
 
     # What is missing, in words that name no connection.
     refusal: Sentence
-    # The Connections page, at how to set the connection up to make changes.
+    # The Connections page, at the row of the connection that only reads, or
+    # at how to connect one where there is none.
     setup_url: str
+
+    @property
+    def reading(self) -> Reading:
+        """It as what a ``Need`` read."""
+
+        return Reading.unmet(detail=self.refusal, fix_url=self.setup_url)
 
     def refuse(self) -> NoReturn:
         """Refuse the change it holds back, saying what is missing."""
@@ -123,14 +129,15 @@ class _Management:
         (or, unnamed, through every connection of its providers)."""
 
         providers = PROVIDERS[kind].connection_providers
-        found = [
-            provider
+        reads = [
+            ref
             for provider, rows in self._by_provider.items()
-            for ref, _ in rows
-            if (ref == connection_ref if connection_ref else provider in providers)
+            for ref, manages in rows
+            if not manages and (ref == connection_ref if connection_ref else provider in providers)
         ]
-        refusal = worded(ONLY_READS) if found else worded(NO_CONNECTION)
-        return WriteGap(refusal, setup_url(found[0] if found else providers[0]))
+        if not reads:
+            return WriteGap(worded(NO_CONNECTION), setup_url(providers[0]))
+        return WriteGap(worded(ONLY_READS), entity_link("connection", reads[0]).url)
 
     def _every_of_kind_manages(self, kind: str) -> bool:
         provider = PROVIDERS.get(kind)
@@ -508,7 +515,7 @@ FOUND_SERVICE = Addressed(
 SERVICE_MANAGED = Need(
     "service-managed",
     lambda found: not found.observed_only,
-    "HQ reads that name only through connections that only read",
+    "Every connection that reads that name is read-only",
 )
 
 
@@ -559,6 +566,12 @@ FOUND = Addressed(
 )
 
 
+def _writes(found: Unmanaged) -> Reading:
+    if not found.observed_only:
+        return Reading.met()
+    return manages_through().gap(found.kind, found.connection_ref).reading
+
+
 def _taken(found: Unmanaged) -> Reading:
     provider = PROVIDERS[found.kind]
     return Reading.unmet(detail=provider.why_not_adoptable()) if provider.read_only else Reading.met()
@@ -567,12 +580,7 @@ def _taken(found: Unmanaged) -> Reading:
 # What a record found live must be for HQ to manage it.
 ADOPTABLE = (
     Need("kind-taken-on", _taken, "HQ does not manage this type of record"),
-    Need(
-        "read-to-manage",
-        lambda found: not found.observed_only,
-        "This record is read through a connection that only reads. "
-        "Its setup guide says how to let HQ make changes through it, which adopting needs",
-    ),
+    Need("read-to-manage", _writes, ONLY_READS),
 )
 
 
@@ -580,7 +588,7 @@ def adopting(command: Any, found: Unmanaged) -> Change:
     """What managing ``found`` writes down: what is live, so nothing there moves."""
 
     key = getattr(command, "key", "") or found.hostname
-    return Change(kind=found.kind, key=key, before={}, after=found.spec, label="Would be managed")
+    return Change(kind=found.kind, key=key, before={}, after=found.spec, label="Will be managed")
 
 
 def adopting_service(_command: object, found: UnmanagedService) -> Change:

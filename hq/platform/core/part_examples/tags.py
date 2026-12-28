@@ -113,27 +113,27 @@ def _policy(agents: int = 1) -> dict[str, DataTable]:
         Group(
             "Example records",
             (
-                row("example.edit", "Edit an example record", Effect.REMOTE_WRITE, "On", "allow"),
-                row("example.move", "Move an example record", Effect.REMOTE_WRITE, "On", None),
+                row("example.edit", "Edit an example record", Effect.REMOTE_WRITE, "Allow", "allow"),
+                row("example.move", "Move an example record", Effect.REMOTE_WRITE, "Allow", None),
                 row(
                     "example.stop",
                     "Stop an example container",
                     Effect.DESTRUCTIVE,
-                    "Ask me first",
+                    "Ask",
                     "approve",
                 ),
                 row(
                     "example.delete",
                     "Delete an example record",
                     Effect.DESTRUCTIVE,
-                    "Ask me first",
+                    "Ask",
                     "deny",
                 ),
             ),
         ),
         Group(
             "Example hosts",
-            (row("example.read", "Read an example host", Effect.READ, "On", None, "Not granted"),),
+            (row("example.read", "Read an example host", Effect.READ, "Allow", None, "Not granted"),),
         ),
     )
     return {"table": capability_policy.table("Example rules", columns, groups, settable=True)}
@@ -168,10 +168,10 @@ def _approval(
     pending = state == ApprovalRequest.State.PENDING
     shown, applies, applies_url = applies_to(
         settled(
-            compare({}, _RUN_SENDS, label="Asked with")
+            compare({}, _RUN_SENDS, label="Inputs")
             if runs
             else replace(
-                compare({"example_timeout_seconds": 60}, _CHANGED_AFTER, label="Would change"),
+                compare({"example_timeout_seconds": 60}, _CHANGED_AFTER, label="Will change"),
                 more_label="Example changes",
                 more_url="/example/changes/",
             ),
@@ -280,7 +280,7 @@ SELECT = Example(
     context={
         "options": (
             ("", "Default"),
-            ("allow", "On"),
+            ("allow", "Allow"),
             ("good", "Example good"),
             ("attention", "Example attention"),
             ("serious", "Example serious"),
@@ -385,7 +385,7 @@ PAGE_ACTION = Example(
 
 PAGE_ACTION_STATES = {
     # A row's buttons whose labels end in a name, one of them hyphenated, as a
-    # queue row draws a plan for each container behind (`_action_links.html`).
+    # notification row draws a plan for each container behind (`_action_links.html`).
     "in-rows": Example(
         "{% data_table table %}",
         lambda: {
@@ -535,7 +535,7 @@ CHANGE_TABLE_STATES = {
         "{% section preview.label counts=preview.moves %}{% change_table preview %}{% endsection %}",
         lambda: {
             "preview": ChangePreview(
-                label="Would change",
+                label="Will change",
                 rows=changed_words(
                     {
                         "example_notes": "Keep the spare",
@@ -566,12 +566,12 @@ CHANGE_TABLE_STATES = {
     ),
     "empty": Example(
         '{% section "Example request 3" %}{% change_table preview %}{% endsection %}',
-        lambda: {"preview": compare({}, {}, label="Would change")},
+        lambda: {"preview": compare({}, {}, label="Will change")},
     ),
     # What is written where nothing stood, such as a first adoption: one column.
     "first": Example(
         "{% section preview.label counts=preview.moves %}{% change_table preview %}{% endsection %}",
-        lambda: {"preview": compare({}, _CHANGED_AFTER, label="Would be applied")},
+        lambda: {"preview": compare({}, _CHANGED_AFTER, label="Will be applied")},
     ),
     # Many records of one kind, as a catalog's playbooks: what belongs to
     # none, one that moves, one that is new (said by its summary, its fields
@@ -601,7 +601,7 @@ CHANGE_TABLE_STATES = {
                             },
                         },
                     },
-                    label="Would change",
+                    label="Will change",
                 ),
                 lines=tuple(
                     compare(
@@ -620,7 +620,7 @@ CHANGE_TABLE_STATES = {
     # after the insert stay unsaid.
     "list": Example(
         "{% section preview.label counts=preview.moves %}{% change_table preview %}{% endsection %}",
-        lambda: {"preview": compare(*_LIST_INSERT, label="Would change", amends=True)},
+        lambda: {"preview": compare(*_LIST_INSERT, label="Will change", amends=True)},
     ),
 }
 
@@ -1043,14 +1043,14 @@ def _every_kind() -> DataTable:
 
 
 def _queue_kind() -> DataTable:
-    """Rows as the queue reads them: a title, its urgency's mark, which only a
+    """Rows as Notifications reads them: a title, its urgency's mark, which only a
     screen reader hears unless serious, and what it means cut to the line
     until the row opens; open, what was read, what to do and where to look,
     each a declared part."""
 
     from hq.platform.application.decisions import decision
     from hq.platform.application.pieces import Partial
-    from hq.platform.core.included_queue import ICON_LINKS, INSIGHT_FACTS, OPERATOR_STEPS
+    from hq.platform.core.included_notifications import ICON_LINKS, INSIGHT_FACTS, OPERATOR_STEPS
     from hq.platform.core.part_examples.records import ICON_LINKS as LINKS, INSIGHT_FACTS as READ, opened_problems
 
     def piece(part: Part, **given: Any) -> Cell:
@@ -1071,7 +1071,9 @@ def _queue_kind() -> DataTable:
         )
         return tables.Row((title,))
 
-    return DataTable("Example queue", (Field("Item"),), tuple(row(decision(each)) for each in opened_problems()))
+    return DataTable(
+        "Example notifications", (Field("Item"),), tuple(row(decision(each)) for each in opened_problems())
+    )
 
 
 def _identifiers() -> DataTable:

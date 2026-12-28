@@ -233,16 +233,24 @@ func (c *Controller) Connections(ctx context.Context, carry []string) ([]runtime
 		if kept := store(supplied.Store); len(kept) > 0 {
 			connection.Store = kept
 		}
+		failed := func(err error) {
+			reason, cause := runtime.Said(err)
+			connection.OK, connection.Detail, connection.Cause, connection.Failure = false, runtime.ReportText(reason), runtime.ReportText(cause), failureOf(err)
+		}
 		switch {
 		case viaSSH && carried[ref]:
 			connection.Carried, connection.Probed, connection.Detail = true, false, "Not asked again this sweep."
 		case probe == nil:
 			connection.Detail = "No probe for this kind of connection."
+			if provider == runtime.ConnectionProviderCloudflareEvents && supplied.APIToken != nil {
+				if err := runtime.EventsAddress(supplied.APIToken.URL); err != nil {
+					failed(err)
+				}
+			}
 		default:
 			result, err := probe(ctx, ref)
 			if err != nil {
-				reason, cause := runtime.Said(err)
-				connection.OK, connection.Detail, connection.Cause, connection.Failure = false, runtime.ReportText(reason), runtime.ReportText(cause), failureOf(err)
+				failed(err)
 			} else {
 				connection.Detail, connection.Reaches = result.Detail, result.Reaches
 				if result.ExpiresAt != nil {

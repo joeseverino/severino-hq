@@ -16,7 +16,7 @@ from .tables import Cell, DataTable, Field, Piece, Row, Said, quiet
 if TYPE_CHECKING:
     from .findings.told import Told
 
-_DUE = (Field("Day"), Field("Due"), Field("State", kind="status"))
+_DUE = (Field("Day"), Field("Due"), Field("Status", kind="status"))
 _SHARES = (Field("Name"), Field("Count", kind="numeric"))
 
 
@@ -40,10 +40,10 @@ def _ending(cell: Cell) -> Cell:
 
 
 def queued(rows: Iterable[Told]) -> Piece | None:
-    """The queue's own rows a page shows of what waits on its reader; None with none."""
+    """The notification rows a page shows of what waits on its reader; None with none."""
 
     held = tuple(rows)
-    return Piece(Partial.WORK_QUEUE, {"items": held, "grouped": True}, "") if held else None
+    return Piece(Partial.NOTIFICATIONS, {"items": held, "grouped": True}, "") if held else None
 
 
 def due(when: date, title: str, url: str = "", *, detail: str = "", state: Said = None) -> Row:

@@ -81,7 +81,7 @@ READY = manifest(id="example.reboot_readiness", **_READS)
 BACK = manifest(id="example.reboot_verify", readings=("host.boot",), **_READS)
 FREE = manifest(id="example.free_space", inputs={}, fixes=("filesystem-nearly-full",))
 HOST_APPLY = manifest(
-    id="example.host_apply", playbook="playbooks/host.yml", inputs=AT_REVISION, hosts=(MACHINE,), previews_head=True
+    id="example.host_apply", playbook="playbooks/host.yml", inputs=AT_REVISION, hosts=(APP, MACHINE), previews_head=True
 )
 
 

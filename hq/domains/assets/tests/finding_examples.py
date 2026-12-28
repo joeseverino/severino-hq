@@ -16,7 +16,7 @@ def asset(name: str, **fields) -> Callable[[], object]:
 def gone(name: str) -> tuple[str, str]:
     """A server's line where it links to ``name``: led by the asset's name away from its page."""
 
-    return f"A server: Links to {name}, which HQ does not have", f"Links to {name}, which HQ does not have"
+    return f"A server: Links to {name}, which doesn't exist", f"Links to {name}, which doesn't exist"
 
 
 EXAMPLES = (

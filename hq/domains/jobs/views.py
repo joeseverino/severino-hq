@@ -9,7 +9,6 @@ from django.urls import reverse_lazy
 from django.utils.text import Truncator
 from django.views.generic import TemplateView, View
 
-from hq.platform.application.action_links import Press
 from hq.platform.application.asks import AskMixin, declared_word
 from hq.platform.application.command_routes import RouteNamed
 from hq.platform.application.list_pages import ListPageMixin
@@ -23,12 +22,9 @@ from hq.platform.application.tables import Cell, Field, Row
 from hq.platform.application.tone import Tone
 lazy from hq.domains.control_plane.models import OperationRequest
 lazy from hq.platform.application import outbound_work, work_runs
-lazy from hq.platform.application.automation_adoption import operation_registry
 lazy from hq.platform.application.automation_findings import worker_problems
-lazy from hq.platform.application.automation_runs import (
-    AGAIN,
-    preview_actions,
-)
+lazy from hq.platform.application.automation_heads import again
+lazy from hq.platform.application.automation_runs import preview_actions
 lazy from hq.platform.application.labels import Listed, short_run
 lazy from hq.platform.application.moments import moment
 lazy from hq.platform.application.outbound_work import SUBJECT_FIELD
@@ -72,16 +68,16 @@ EVERYTHING = "everything"
 WORKFLOWS = (
     Field("Run", kind="prose", value=_workflow),
     Field(
-        "State",
+        "Status",
         sort="open",
         css="key-col",
         kind="status",
         value=lambda row: Cell.toned(declared_word(row["state_label"], row["tone"]), row["tone"]),
     ),
     Field("Result", kind="prose", value=_result),
-    Field("Asked", sort="opened_at", value=lambda row: Cell(moment=moment(row["opened_at"]))),
-    Field("Took", kind="numeric", value=lambda row: Cell(worked_for(row["duration_seconds"]))),
-    Field("Asked by", kind="prose", value=lambda row: Cell(row["asked_by"] or "HQ")),
+    Field("Requested", sort="opened_at", value=lambda row: Cell(moment=moment(row["opened_at"]))),
+    Field("Duration", kind="numeric", value=lambda row: Cell(worked_for(row["duration_seconds"]))),
+    Field("Requested by", kind="prose", value=lambda row: Cell(row["asked_by"] or "HQ")),
 )
 
 
@@ -101,13 +97,13 @@ class JobListView(ListPageMixin, TemplateView):
     work_columns = (
         Field("Run", sort="title", kind="prose", value=_title),
         Field(
-            "State",
+            "Status",
             sort="failed",
             css="key-col",
             kind="status",
             value=lambda row: Cell.state(run_word(row["state_label"])),
         ),
-        Field("Asked", sort="created_at", value=lambda row: Cell(moment=moment(row["created_at"]))),
+        Field("Requested", sort="created_at", value=lambda row: Cell(moment=moment(row["created_at"]))),
         Field("Duration", kind="numeric", value=lambda row: Cell(worked_for(row["duration_seconds"]))),
         Field("Result", kind="prose", value=lambda row: Cell(row["headline"] or "")),
         Field("Requested by", kind="prose", value=lambda row: Cell(row["by"], cut=bool(row["by"]))),
@@ -193,13 +189,10 @@ class RunView(RecordPageMixin, TemplateView):
     @override
     def get_page_actions(self):
         run = self.record
-        playbook = run["playbook"]
         cancel = cancel_action(run, web_principal(self.request.user))
-        # Its playbook again as it was asked (``automation_verdict.run_again``), once it has ended, while that
-        # playbook is adopted.
-        adopted = not self.live and playbook in operation_registry()
-        again = PageAction.of(Press(run["kind"], given={AGAIN: str(run["id"])}, variant=AGAIN)) if adopted else None
-        return tuple(action for action in (*preview_actions(run, self.work), again, cancel) if action is not None)
+        press = None if self.live else again(self.work)
+        once_more = PageAction.of(press) if press is not None else None
+        return tuple(action for action in (*preview_actions(run, self.work), once_more, cancel) if action is not None)
 
     @cached_property
     def work(self):
@@ -246,7 +239,6 @@ class WorkflowView(RecordPageMixin, TemplateView):
         return workflow_page(self.kwargs["key"], self.record["url"], user=self.request.user)
 
     follows = property(lambda self: self.shown.follows)
-    live = property(lambda self: self.shown.live)
 
     @override
     def body(self):

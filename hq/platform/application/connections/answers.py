@@ -312,7 +312,7 @@ class ConnectionStandingRecord(ConnectionStandingRow):
     changes: Annotated[list[AbilityPart], Describe("What its credential may change.")]
     family_label: Annotated[str, Describe("The connection type's name, in words.")]
     used_for: Annotated[str | None, Describe("The part of HQ that uses it, as the navigation names it; null for none.")]
-    secret_store: Annotated[str | None, Describe("Where its credential is kept; null when its type names no place.")]
+    secret_store: Annotated[str | None, Describe("Where its credential is kept; null when it needs none.")]
     reach: Annotated[ReachPart | None, Describe("How HQ reaches its address; null when that was not worked out.")]
     sight: Annotated[
         CredentialRow | None, Describe("What its credential can read; null when nothing reads through it.")
@@ -347,20 +347,21 @@ class ConnectionCounts(TypedDict):
     oldest: Annotated[OldestReading | None, Describe("The one read longest ago; null when none has been read.")]
 
 
-class PostureStandard(MeasurementPart):
-    """HQ measured against its own security standard."""
+class SecurityChecks(MeasurementPart):
+    """HQ measured against its own security checks."""
 
     advanced: Annotated[
-        bool, Describe("Whether advanced posture is on, which counts a check that is not met as a problem.")
+        bool,
+        Describe("Whether advanced security checks are enabled, which counts a check that is not met as a problem."),
     ]
 
 
-class ConnectionChecks(TypedDict):
-    """What every connection is held to beside `standard`."""
+class CredentialChecks(TypedDict):
+    """What every connection is held to beside `security_checks`."""
 
     checks: Annotated[
         list[CheckPart],
-        Describe("Whether each credential is kept in a vault, and whether every connection has a current reading."),
+        Describe("Where each credential is kept, and whether every connection has a current reading."),
     ]
 
 
@@ -373,8 +374,8 @@ class ConnectionsPage(ResourceCollection):
     """Every connection, beside how they stand together."""
 
     summary: ConnectionCounts
-    standard: PostureStandard
-    posture: ConnectionChecks
+    security_checks: SecurityChecks
+    credential_checks: CredentialChecks
     not_connected: Annotated[
         list[UnconnectedPart],
         Describe("Each type of connection the reader may see that has none; `credentials` says it of each service."),

@@ -7,8 +7,6 @@ import (
 	"net/netip"
 	"slices"
 	"strings"
-
-	"github.com/joeseverino/severino-hq/controller/api"
 )
 
 // A confined container's network is a bridge of its own, so its egress table
@@ -65,10 +63,10 @@ var Unroutable = unroutable()
 
 func unroutable() []string {
 	prefixes := []netip.Prefix{}
-	for _, cidr := range []string{"0.0.0.0/8", "10.0.0.0/8", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12", "192.168.0.0/16", "224.0.0.0/3"} {
+	for _, cidr := range append([]string{"0.0.0.0/8", "127.0.0.0/8", "169.254.0.0/16", "224.0.0.0/3"}, rfc1918...) {
 		prefixes = append(prefixes, netip.MustParsePrefix(cidr))
 	}
-	for _, tailnet := range api.MustPrefixes("TailnetRange", "enum") {
+	for _, tailnet := range tailnetRanges() {
 		if tailnet.Addr().Is4() {
 			prefixes = append(prefixes, tailnet)
 		}

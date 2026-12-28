@@ -61,6 +61,9 @@ Renovate moves that workflow's own action and image too.
   merges itself: a merge to `main` deploys after an approval, and that
   approval is the review.
 
+One pull request per piece of work, with the repository's open dependency
+updates folded in.
+
 The Dependency Dashboard issue lists what is pending, held for age or
 blocked. A release still inside its 7 days is listed under Pending Status
 Checks, each with a box that opens its pull request at once. For a pin

@@ -7,7 +7,7 @@ from unittest import mock
 from django.test import TestCase, override_settings
 from django.urls import NoReverseMatch, reverse
 from django.utils import timezone
-from django.utils.html import strip_tags
+from django.utils.html import escape, strip_tags
 
 from hq.platform.application import cadence, sweep_verdict
 from hq.platform.application.asks import QUEUED
@@ -165,7 +165,7 @@ class PressTests(Estate):
         page = reverse("jobs:run", kwargs={"pk": run.pk})
 
         self.assertIn(page, {step.opens for step in chains_made(run)})
-        (acts_on,) = (fact for fact in self.client.get(page).context["view"].body()[1].body if fact.label == "Acts on")
+        (acts_on,) = (fact for fact in self.client.get(page).context["view"].body()[1].body if fact.label == "Target")
         self.assertEqual(acts_on.value.items[0].url, reverse("control_plane:detail", kwargs={"key": "example-web"}))
 
     def test_the_page_follows_the_read_and_then_offers_start(self):
@@ -277,7 +277,7 @@ class UnitTests(Estate):
         (reason,) = {allowed.reason for allowed in offered.values()}
         self.assertTrue(reason)
         self.assertFalse(any(allowed.enabled for allowed in offered.values()))
-        self.assertIn(reason, self.client.get(self.verb("detail", "there")).content.decode())
+        self.assertContains(self.client.get(self.verb("detail", "there")), escape(reason))
 
         self.press("stop", "there")
         agent = Principal("example-agent", "mcp", frozenset(Capability))

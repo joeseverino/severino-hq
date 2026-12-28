@@ -18,6 +18,7 @@ lazy from hq.platform.application.routes import reverse
 
 from ..observations import calendar as readings
 from ..provider_spec import SAVED_ONLY, ProviderModel, ProviderSpec, ReadoutRow, SharedValue
+from ..works_with import WorksWith
 
 SUBSCRIPTION_KIND = "calendar.subscription"
 # Where the feed's address is sealed on its record; the controller's
@@ -85,3 +86,13 @@ class CalendarFeedsPlan(TypedDict):
     """The calendars the controller reads."""
 
     feeds: list[CalendarFeed]
+
+
+WORKS_WITH = {
+    "ical": WorksWith(
+        name="Calendar feeds",
+        reads={
+            "events": ("calendar.feed",),
+        },
+    ),
+}

@@ -155,14 +155,13 @@ def _deploy_rules(environment: Mapping[str, Any]) -> Fact:
     )
 
 
-def _held(repo: Repository, posture: Measurement | None) -> Iterator[Fact | None]:
-    if posture is not None and posture.measured:
-        address = reverse("posture")
-        shortfalls = posture.shortfalls if posture.unmet else ()
+def _held(repo: Repository, rules: Measurement | None) -> Iterator[Fact | None]:
+    if rules is not None and rules.measured:
+        address = reverse("repo-rules")
+        shortfalls = rules.shortfalls if rules.unmet else ()
         yield Fact(
-            "Repository settings",
-            Answer(posture.passing, each=(*shortfalls, Linked("Repository settings", address)) if shortfalls else ()),
-            f"{'Private' if repo.private else 'Public'} repo rules",
+            "Repo rules",
+            Answer(rules.passing, each=(*shortfalls, Linked("Repo rules", address)) if shortfalls else ()),
             url="" if shortfalls else address,
         )
     yield _released(repo)
@@ -178,7 +177,7 @@ def _held(repo: Repository, posture: Measurement | None) -> Iterator[Fact | None
         )
 
 
-def rule_facts(repo: Repository, posture: Measurement | None) -> tuple[Fact, ...]:
+def rule_facts(repo: Repository, rules: Measurement | None) -> tuple[Fact, ...]:
     """How the repository is set up and what it last released: its settings, what a change and a deploy need, and its runners."""
 
-    return tuple(fact for fact in _held(repo, posture) if fact is not None)
+    return tuple(fact for fact in _held(repo, rules) if fact is not None)

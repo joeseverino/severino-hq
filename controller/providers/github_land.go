@@ -128,12 +128,14 @@ func refusedChange(format string, args ...any) error {
 	return &ProviderError{Message: fmt.Sprintf(format, args...)}
 }
 
-// landing is one change of one file, on its way.
+// landing is one change of one file, on its way. It is written by position,
+// so none is made that leaves out what it says.
 type landing struct {
 	g *githubRepository
 	// tree is what of the repository the change is judged by, and path the file it changes.
 	tree, path string
-	// branch is the one it is merged from, its own.
+	// branch is the one it is merged from, its own, and body what HQ says of it,
+	// in its pull request and in the commit it is merged as alike.
 	branch, title, body string
 	// edited is the file as the change leaves it, nil where that is how the
 	// default branch holds it, or why what it holds is not the change's to touch.
@@ -147,6 +149,9 @@ type landing struct {
 // change's own. A branch that moved under it is read again, once.
 func (l landing) land(ctx context.Context) (merged *runtime.GitMerge, at string, err error) {
 	g, branch := l.g, l.branch
+	if l.body == "" {
+		return nil, "", refusedChange("HQ said nothing of this change, so nothing was written.")
+	}
 	for again := false; ; again = true {
 		held, err := g.headOf(ctx, l.tree, l.path, branch)
 		if err != nil {
@@ -178,7 +183,7 @@ func (l landing) land(ctx context.Context) (merged *runtime.GitMerge, at string,
 			}
 			number, address = open[0].Number, open[0].HTMLURL
 		}
-		made, moved, err := g.merged(ctx, number, commit, base.Target.Oid)
+		made, moved, err := l.merged(ctx, number, commit, base.Target.Oid)
 		if moved && !again {
 			continue
 		}
@@ -197,9 +202,11 @@ func (l landing) land(ctx context.Context) (merged *runtime.GitMerge, at string,
 // own answer for the pull request says what became of it, a merge whose answer
 // was lost included, and a check that failed ends it by its name. moved is a
 // head that is not the pull request's (409), or a base that has moved.
-func (g *githubRepository) merged(ctx context.Context, number int, head, base string) (made string, moved bool, err error) {
+func (l landing) merged(ctx context.Context, number int, head, base string) (made string, moved bool, err error) {
+	g := l.g
 	for ends := time.Now().Add(mergeWait); ; {
-		made, err = g.squashed(ctx, number, head)
+		// Titled as GitHub titles one, and said whole, so it lists no co-author.
+		made, err = g.squashed(ctx, githubapi.PullsMergeJSONRequestBody{Sha: head, CommitTitle: fmt.Sprintf("%s (#%d)", l.title, number), CommitMessage: l.body}, number)
 		status := httpStatus(err)
 		if err == nil || status == http.StatusConflict {
 			return made, err != nil, err
@@ -229,7 +236,7 @@ func (g *githubRepository) merged(ctx context.Context, number int, head, base st
 		if over {
 			return "", false, refusedChange("GitHub did not merge #%d in %s: %v", number, mergeWait, err)
 		}
-		if err := clock.Sleep(ctx, 2*time.Second); err != nil {
+		if err := clock.Sleep(ctx, time.Second); err != nil {
 			return "", false, err
 		}
 	}

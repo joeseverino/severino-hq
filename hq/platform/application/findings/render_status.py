@@ -270,7 +270,7 @@ def _stale_claim(stale: tuple[Rendering, ...]) -> str:
         else (first.rendered_at, "read its credentials in full")
     )
     if since is None:
-        return f"Has never {did}"
+        return "Credentials never refreshed" if first.unconfirmed else "Credentials never fully read"
     return say(t"Has not {Phrase(did)} {since_when(since)}")
 
 
@@ -405,7 +405,7 @@ RULES: tuple[FindingRule, ...] = (
             Level(
                 Tone.SERIOUS,
                 f"nothing has confirmed credentials current for {Span(CONFIRMED_WITHIN)}, "
-                f"or read 1Password in full for {Span(RENDERED_WITHIN)}",
+                f"or read them in full for {Span(RENDERED_WITHIN)}",
             ),
         ),
         _stale,
@@ -425,11 +425,11 @@ RULES: tuple[FindingRule, ...] = (
     ),
     FindingRule(
         "render-status-unread",
-        "Cannot tell whether credentials are fresh",
+        "Credential age unknown",
         (Level(Tone.ATTENTION, "HQ cannot read when credentials were last refreshed"),),
         _unread,
         gathered=True,
-        claim="HQ cannot tell whether its credentials are fresh",
+        claim="Credential age unknown",
         remedy=Yours(Do("Run the refresh job. If HQ still cannot read it, deploy HQ.", label="Run refresh job")),
     ),
 )

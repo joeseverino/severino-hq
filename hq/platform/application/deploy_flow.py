@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any
 
 from django.utils import timezone
 
-from hq.domains.control_plane.models import ManagedResource
+from hq.domains.control_plane.models import ApprovalState, ManagedResource
 from hq.domains.control_plane.observations.github import PROVIDER as GITHUB, Deployment
 from hq.domains.control_plane.observations.host import (
     PROVIDER as HOST,
@@ -31,14 +31,14 @@ from hq.domains.control_plane.provider_adapters.github import KIND
 from . import deploy_outcomes
 from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing
 from .conditions import DEGRADED, REPORTED, held_since
-from .deploy_outcomes import NOT_APPROVED, REVIEWED
+from .deploy_outcomes import NOT_APPROVED
 from .findings.steps import Do, Yours
 from .freshness import record_age
 from .github_estate import WAITING_RULE, WAITING_SERIOUS_AFTER, Repository, repository_for
 from .github_public import repository_key
 from .labels import lower_first, prose, say, short_commit
 from .moments import Span, moment
-from .rehearsal_words import CHECKS, REFUSAL, found
+from .rehearsal_words import APART, CHECKS, REFUSAL, found
 from .sequence_steps import OPEN, UNLESS_STALLED, Step
 from .sequences import Example, Finds, Read, SequenceSpec, StepSpec
 from .ui import counted, ended
@@ -209,7 +209,7 @@ def _approval(deploy: Deploy) -> Read | None:
             0,
         )
         note = f"To {', '.join(environments)}" if environments else ""
-        standing = Standing(QUEUED, note, since=since, word=REVIEWED, url=str(run.get("url") or ""))
+        standing = Standing(QUEUED, note, since=since, word=ApprovalState.PENDING, url=str(run.get("url") or ""))
         return Read(standing, until=since + timedelta(minutes=wait) if since and wait else None)
     stage = deploy.stage or {}
     url = str(stage.get("run_url") or "")
@@ -218,7 +218,9 @@ def _approval(deploy: Deploy) -> Read | None:
         return Read(Standing(IDLE, word="Not approved" if deploy.turned_down else "Not deployed", url=url))
     # The repository unread, only the controller's stage of the delivery says it waits.
     if stage.get("stage_state") == _WAITING:
-        return Read(Standing(QUEUED, str(stage.get("stage", "")), since=deploy.started, word=REVIEWED, url=url))
+        return Read(
+            Standing(QUEUED, str(stage.get("stage", "")), since=deploy.started, word=ApprovalState.PENDING, url=url)
+        )
     return WAITING if deploy.reviewed else None
 
 
@@ -234,11 +236,14 @@ def _signature(deploy: Deploy) -> Read | None:
     return Read(Standing(DONE, word="Verified") if verified else Standing(FAILED, word="Refused"))
 
 
-def _failed_check(rehearsal: HostRehearsalRecord) -> str:
-    """The first check that failed ``rehearsal`` and what it found; "" where its record names none."""
+def _failed_check(rehearsal: HostRehearsalRecord) -> tuple[str, str]:
+    """The first check that failed ``rehearsal`` and what it found, then what sets that ``APART``."""
 
-    failed = next((each for each in rehearsal.checks if not each.held), None)
-    return f"{CHECKS[failed.name].title}: {lower_first(found(failed.outcome))}" if failed else ""
+    for each in rehearsal.checks:
+        if not each.held:
+            said = f"{CHECKS[each.name].title}: {lower_first(found(each.outcome))}"
+            return said, APART.get((each.name, each.outcome), "")
+    return "", ""
 
 
 def _rehearse(deploy: Deploy) -> Read | None:
@@ -263,7 +268,7 @@ def _rehearse(deploy: Deploy) -> Read | None:
     if result == REHEARSAL_RUNNING:
         return Read(Standing(RUNNING, since=release.began or release.created_at), parts)
     if result == REHEARSAL_FAILED:
-        refused = _failed_check(rehearsal)
+        refused, _apart = _failed_check(rehearsal)
         if not rehearsal.whole:
             return Read(Standing(DONE, refused), parts)
         return Read(Standing(FAILED, refused, word="Failed", url=release.url), parts)
@@ -290,7 +295,7 @@ def _deploy(deploy: Deploy) -> Read | None:
 
 def _production(deploy: Deploy) -> Read:
     if deploy.going:
-        return Read(Standing(IDLE, word="Once production runs it"))
+        return Read(Standing(IDLE))
     return Read(Standing(DONE, word="Current", ended=deploy.release.state_at if deploy.release else None))
 
 
@@ -314,12 +319,12 @@ def _mends(step: Step) -> Yours:
 
     if step.title == REHEARSAL.title and step.standing.word == "Failed":
         return Yours(Do("Fix the change that failed the check, then merge it. Production is as it was.", label=OPEN))
-    return Yours(Do("Open it, read where it stopped, then fix that.", label=OPEN))
+    return Yours(Do("See where the deploy failed.", label=OPEN))
 
 
 ON_ITS_WAY = Finds(
     "deploy-running",
-    "Deploys on their way",
+    "Deploys in progress",
     remedy=Yours(UNLESS_STALLED),
     clears="the deploy reaches production",
     under_way="a deploy is on its way to production",
@@ -380,7 +385,8 @@ def refusal_expected(run: Mapping[str, Any]) -> str:
         if release is None or rehearsal is None or (deploy.held or {}).get("id") != run.get("id"):
             continue
         if release.sha == run.get("sha") and rehearsal.result == REHEARSAL_FAILED:
-            return prose("Its rehearsal failed.", ended(_failed_check(rehearsal)), REFUSAL)
+            refused, apart = _failed_check(rehearsal)
+            return prose("Its rehearsal failed.", ended(refused), apart, REFUSAL)
     return ""
 
 

@@ -9,8 +9,8 @@ from hq.platform.application.plugins import (
     PluginManifest,
     card_figures,
     installed_plugins,
-    plugin_attention_items,
     plugin_dashboard_sections,
+    plugin_notifications,
     plugin_overviews,
 )
 
@@ -23,7 +23,7 @@ __all__ = [
     "PluginManifest",
     "card_figures",
     "installed_plugins",
-    "plugin_attention_items",
     "plugin_dashboard_sections",
+    "plugin_notifications",
     "plugin_overviews",
 ]

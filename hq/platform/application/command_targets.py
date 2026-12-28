@@ -18,7 +18,7 @@ from .integration_specs import ON_ITS_PAGE, STALE_WRITE_KEYWORD, ResourceSpec
 from .integrations import held_graph
 from .json_schemas import fields
 from .labels import any_of, one
-from .projection import MAX_PAGE_SIZE
+from .projection import MAX_PAGE_SIZE, shared_until_written
 from .record_errors import RecordNotFound
 from .resources import ResourceError, get_resource, list_resource, resource_registry
 from .security import AuthorizationError, Capability, Principal
@@ -188,7 +188,9 @@ def resource_options(
         # value is typed instead of chosen, rather than the page failing.
         return None
     items = {str(item[key]): item for item in collection["items"] if item.get(key) is not None}
-    options = [_option(item, value, resource.name, key) for value, item in items.items()]
+    # Names are read once for the whole list, on a page and off one.
+    with shared_until_written():
+        options = [_option(item, value, resource.name, key) for value, item in items.items()]
     notes = _notes(resource, key, items)
     called = references.told_apart(
         [

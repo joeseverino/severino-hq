@@ -20,7 +20,7 @@ from ..observations.caddy import (
     decided_per_request,
 )
 from ..provider_spec import ProviderModel, ProviderSpec, ReadoutRow, SharedValue, applies, locked
-from .contracts import GitMerge, ServedCertificate
+from .contracts import GitMerge, Landed, ServedCertificate
 
 CADDY_ROUTE_KIND = "caddy.route"
 OBSERVATIONS = readings.OBSERVATIONS
@@ -36,7 +36,7 @@ def _hands_off_to(upstream: str) -> str:
     """Where a route sends requests, as a sentence fragment for its readout."""
 
     if not upstream:
-        return "Caddy answers this itself"
+        return "nothing, Caddy answers"
     matched = _REQUESTED_HOST.fullmatch(upstream)
     if matched:
         port = matched.group(1)
@@ -80,7 +80,7 @@ class CaddyRouteSpec(ProviderModel):
         default="",
         max_length=253,
         pattern=rf"^(?:|{UPSTREAM[1:-1]})$",
-        title="Hands off to",
+        title="Forwards to",
     )
 
 
@@ -98,8 +98,8 @@ SITE_UPSTREAM = r"^[1-9][0-9]{1,4}$"
 
 
 @MESSAGE
-class PublishInput(TypedDict):
-    """What a claimed publish of a route changes in git, as it was asked for.
+class PublishAsked(TypedDict):
+    """What a publish of a route changes in git, as it was asked for.
     The files are a server's own (``controller/providers/caddy_publish.go``
     says where), so nothing here names a path or a branch."""
 
@@ -117,6 +117,12 @@ class PublishInput(TypedDict):
     """
     approved: str
     """The Caddyfile an operator approved, by its git blob; blank where none was."""
+
+
+@MESSAGE
+class PublishInput(PublishAsked, Landed):
+    """What a claimed publish of a route changes in git, as it was asked for. The files are a server's own, so nothing
+    here names a path or a branch."""
 
 
 def publish_title(server: str, site: str, *, was: object, now: object, renames: str = "") -> str:
@@ -208,6 +214,7 @@ DEFINITION = ProviderSpec(
     # Declared only as what a publish acts on, and gone once that ends.
     declaration_only=True,
     ends_with=PUBLISH,
+    lands="hq.platform.application.site_publish:landing",
     opens_named=True,
     connection_providers=("ssh",),
     facet="proxy",
@@ -230,7 +237,7 @@ DEFINITION = ProviderSpec(
             ("connection_ref",),
         ),
         ReadoutRow(
-            "Hands off to",
+            "Forwards to",
             "",
             _hands_off_to(str(spec.get("upstream", "") or "").strip()),
             ("upstream", "to_requested_host"),

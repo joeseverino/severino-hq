@@ -9,6 +9,7 @@ from ..connection_shapes import S3_BUCKET
 from ..observations import r2 as readings
 from ..permissions import Cloudflare
 from ..provider_spec import ConnectionKind
+from ..works_with import WorksWith
 
 OBSERVATIONS = readings.OBSERVATIONS
 
@@ -18,11 +19,23 @@ CONNECTIONS = {
         "scoped",
         S3_BUCKET,
         create=(
-            "An R2 API token in the Cloudflare dashboard, under R2, Manage API tokens, with Object Read & Write "
-            "on the backup bucket alone: its Access Key ID, Secret Access Key and the account's S3 endpoint."
+            "An R2 API token in the Cloudflare dashboard, under R2, Manage API tokens, on the backup "
+            "bucket alone: its Access Key ID, Secret Access Key and the account's S3 endpoint."
         ),
         create_url="https://developers.cloudflare.com/r2/api/tokens/",
+        address_is="The account's S3 endpoint, https://ACCOUNT_ID.r2.cloudflarestorage.com, with no bucket.",
         writes=(Cloudflare.R2_OBJECT_WRITE,),
         gives="An off-site copy of each nightly backup, in a bucket whose lock refuses overwrite and delete.",
     )
+}
+
+WORKS_WITH = {
+    "r2": WorksWith(
+        reads={
+            "the newest backup copy": ("r2.backup",),
+        },
+        changes={
+            "adds backup copies": ("r2.backup",),
+        },
+    ),
 }

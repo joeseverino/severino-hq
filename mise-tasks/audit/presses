@@ -2,7 +2,7 @@
 #MISE description="Every finding rule by its remedy, every step a press takes, and each press a finding offers pressed and rolled back: what it leaves (an operation queued, a request held, a declaration moved, a read asked) and the workflow that files it, ending with each press that starts work no workflow files; on every example each rule fires on, the data sets named with them, or a copy of a real database it never writes to"
 #MISE hide=true
 #MISE extends="audit"
-#USAGE arg "[seeds]..." var=#true help="Data sets to press on beside the rules' examples, by their names in hq.platform.core.seeds; busy is the stress estate. The examples alone without"
+#USAGE arg "[seeds]..." var=#true help="Data sets to press on beside the rules' examples, by their names in hq.platform.core.seeds; busy is the stress data set. The examples alone without"
 #USAGE flag "--every-seed" help="Press on every data set HQ has beside the examples, each the seed walk builds"
 #USAGE flag "--path <database>" help="A database file to copy and press on, such as Dev HQ's, in place of the examples and the data sets: its copy is migrated to this tree in the temporary directory"
 #USAGE flag "--user <name>" help="Whose presses on --path, by username; the active operator who signed in last without"

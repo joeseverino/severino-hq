@@ -129,7 +129,7 @@ func (a *Automation) Run(ctx context.Context) error {
 	// pulled it, and the container runs it with --pull never, so nothing a
 	// registry answers now can take its place.
 	if _, err := a.inspect(ctx, "image", "{{.Id}}", image); err != nil {
-		return fmt.Errorf("the automation worker does not start: %w; `hq-host deploy` verifies and pulls it", err)
+		return fmt.Errorf("the automation worker does not start: %w; 'sudo hq-host deploy IMAGE' verifies and pulls it", err)
 	}
 	if info, err := os.Lstat(a.Journal); err != nil || !info.IsDir() {
 		return fmt.Errorf("the worker's journal directory %s is not there: systemd-tmpfiles --create makes it", a.Journal)

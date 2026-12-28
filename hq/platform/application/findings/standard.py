@@ -1,5 +1,5 @@
 """How a standard's unmet checks become findings: ``Standard`` raises them on
-Needs you and ``worded`` words each, on the queue and its subject's page alike.
+Notifications and ``worded`` words each, in Notifications and its subject's page alike.
 Apart from ``standards`` so the checks, which much of HQ imports, load no
 finding vocabulary."""
 
@@ -52,7 +52,7 @@ class Help:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Standard:
-    """A standard whose unmet checks are raised on Needs you, by its own rule."""
+    """A standard whose unmet checks are raised in Notifications, by its own rule."""
 
     name: str
     title: str

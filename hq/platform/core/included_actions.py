@@ -24,7 +24,7 @@ ASK = _part(
     the head's menu says nothing until there is something to say, then says it at the menu's inset. The
     head tells the two apart by `stands` (`head`, `menu`), the one way a place restyles an ask. An
     operator's step (`step`) says it after its button, on the same line. Beside a section's heading
-    (a queue's Refresh) it says it on its button's line, before the button.
+    (the notifications' Refresh) it says it on its button's line, before the button.
 
     **A wait ends.** A read asked of the controller waits as long as a read request lives
     (`read_request_lifetime`). Its standing carries that end (`Standing.until`), the control asks for

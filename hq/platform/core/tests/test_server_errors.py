@@ -34,9 +34,9 @@ def waiting(request):
 
 
 def composed(request):
-    """Three sources of one queue that raise: two the same error, one another."""
+    """Three sources of notifications that raise: two the same error, one another."""
 
-    from hq.platform.application.plugins import gather_attention
+    from hq.platform.application.plugins import gather_notifications
 
     def raising(error):
         def provider():
@@ -49,7 +49,7 @@ def composed(request):
         ("example.two", "Example two", raising(ExampleFailure("The example store is gone."))),
         ("example.three", "Example three", raising(ValueError("The example reading has no date."))),
     )
-    gathered = gather_attention((source_id, label, provider, ()) for source_id, label, provider in sources)
+    gathered = gather_notifications((source_id, label, provider, ()) for source_id, label, provider in sources)
     return JsonResponse({entry["finding"].said: entry["finding"].primary.url for entry in gathered})
 
 

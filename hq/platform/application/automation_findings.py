@@ -40,7 +40,7 @@ def worker_problems(principal: Principal) -> tuple[Told, ...]:
     """That one of HQ's playbook workers is absent, as each open problem
     ``principal`` may read, for a page about a playbook's work
     (``partials/_problems.html``). It is about no record with a page, so it is
-    found by its queue item's key (``findings.fold.finding_key``)."""
+    found by its notification's key (``findings.fold.finding_key``)."""
 
     keys = tuple(matter_key(RULE, "", worker.profile) for worker in profile_workers())
     return problems_of(About(keys=keys), principal)

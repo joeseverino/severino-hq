@@ -36,16 +36,20 @@ func refuseConnection(name string, parts ...string) error {
 }
 
 // Vault is the vault being rendered: how the host names it, and what Connect
-// says its identifier and name are.
+// says its identifier and name are. It is empty where the host keeps its
+// connections itself (Kept), and then no connection has a store.
 type Vault struct{ Configured, ID, Name string }
 
 // Input is one consistent read of the vault and what to make of it.
 type Input struct {
 	Registry Registry
 	Vault    Vault
-	// EnvItem is the title or identifier of the application environment item.
+	// EnvItem is the title or identifier of the application environment item,
+	// "" on a host that has none, whose application environment sets nothing.
 	EnvItem string
-	Items   []connectapi.FullItem
+	// HostSettings are the variables host.json sets.
+	HostSettings []string
+	Items        []connectapi.FullItem
 	// HoldsConnections reports whether the installed connections document holds
 	// any, or cannot be shown not to. If so, a read that resolves none keeps them,
 	// so an emptied vault never silently replaces a good inventory.
@@ -124,6 +128,9 @@ var appVariable = regexp.MustCompile(`^[A-Z][A-Z0-9_]+$`)
 // appEnvironment renders the environment item's UPPER_SNAKE fields as
 // shell-quoted KEY='value' lines, the format hq/config/settings.py loads.
 func appEnvironment(input Input) ([]byte, int, error) {
+	if input.EnvItem == "" {
+		return nil, 0, nil
+	}
 	matches := named(input.Items, input.EnvItem)
 	if len(matches) != 1 {
 		return nil, 0, refuse("The application environment item must resolve to exactly one item; found ", strconv.Itoa(len(matches)), ".")
@@ -146,6 +153,9 @@ func appEnvironment(input Input) ([]byte, int, error) {
 			// Which one wins would depend on who reads the file.
 			return nil, 0, refuse("Refusing: an application variable is set twice.")
 		}
+		if slices.Contains(input.HostSettings, label) {
+			return nil, 0, refuse("Refusing: ", label, " is set in host.json's settings and on the application environment item; remove it from the item.")
+		}
 		seen[label] = true
 		// Whatever the field's type, the web reads it as its configuration,
 		// which holds its secrets: no log line of the renderer carries one.
@@ -159,56 +169,13 @@ func appEnvironment(input Input) ([]byte, int, error) {
 	if bytes.Contains(out.Bytes(), []byte("op://")) {
 		return nil, 0, refuse("Refusing: an unresolved reference survived injection.")
 	}
-	if missing := Unset(input.Registry.RequiredAppVariables, seen); len(missing) > 0 {
-		return nil, 0, refuse("Refusing an application environment without ", strings.Join(missing, ", "), ".")
-	}
 	return out.Bytes(), count, nil
-}
-
-// Unset is each required name not rendered, in the registry's order. Names
-// only: they are the registry's, never the item's values.
-func Unset(required []string, rendered map[string]bool) []string {
-	var missing []string
-	for _, name := range required {
-		if !rendered[name] {
-			missing = append(missing, name)
-		}
-	}
-	return missing
 }
 
 // Quoted is value as one single-quoted shell word: the form each value of the
 // application environment takes, and a value in a command HQ prints.
 func Quoted(value string) string {
 	return "'" + strings.ReplaceAll(value, "'", `'\''`) + "'"
-}
-
-// Rendered is each variable an application environment appEnvironment
-// rendered sets, read back from its KEY='value' lines; anything else is
-// refused, naming no value.
-func Rendered(env []byte) (map[string]bool, error) {
-	set := map[string]bool{}
-	for rest := string(env); rest != ""; {
-		name, value, ok := strings.Cut(rest, "='")
-		if !ok || !appVariable.MatchString(name) {
-			return nil, refuse("Refusing: the application environment is not one the renderer wrote.")
-		}
-		// A value ends at a quote that no \'' continues.
-		for rest = value; ; {
-			end := strings.IndexByte(rest, '\'')
-			if end < 0 {
-				return nil, refuse("Refusing: the application environment ends inside a value.")
-			}
-			if rest, ok = strings.CutPrefix(rest[end+1:], `\''`); !ok {
-				break
-			}
-		}
-		if rest, ok = strings.CutPrefix(rest, "\n"); !ok {
-			return nil, refuse("Refusing: the application environment is not one the renderer wrote.")
-		}
-		set[name] = true
-	}
-	return set, nil
 }
 
 // reservedPrefixes are the namespaces of what the launcher and the image set
@@ -290,10 +257,19 @@ func connection(input Input, item connectapi.FullItem, position int) (*projected
 	if err != nil {
 		return nil, err
 	}
-	if name == "" || prefix == "" {
+	provider, err := byLabel(item, ref, "provider")
+	if err != nil {
+		return nil, err
+	}
+	// An item that names one of HQ's providers has said both.
+	declared, known := input.Registry.Providers[provider]
+	if name == "" {
+		name = declared.Projection
+	}
+	if name == "" || prefix == "" && !known {
 		return nil, refuseConnection(ref, " declares no projection or env_prefix.")
 	}
-	if !connections.ValidName(prefix) {
+	if prefix != "" && !connections.ValidName(prefix) {
 		return nil, refuseConnection(ref, " has an invalid env_prefix.")
 	}
 	if reserved(prefix) {
@@ -369,6 +345,9 @@ func connection(input Input, item connectapi.FullItem, position int) (*projected
 		return nil, refuseConnection(ref, " names a projection the controller does not read.")
 	}
 	found = typed
+	if input.Vault == (Vault{}) {
+		return &projected{connection: found, prefix: prefix}, nil
+	}
 	// Where the credential is kept, so HQ can name the item a replacement is
 	// stored into.
 	found.Store = connections.Store{Vault: input.Vault.Configured, Item: Text(item.Id)}
@@ -408,7 +387,7 @@ func inventory(input Input) (connections.Document, error) {
 		if refs[ref] {
 			return connections.Document{}, refuseConnection(ref, " is declared by more than one 1Password item.")
 		}
-		if first, taken := prefixes[found.prefix]; taken {
+		if first, taken := prefixes[found.prefix]; taken && found.prefix != "" {
 			return connections.Document{}, refuseConnection(ref, " declares the env_prefix connection ", first, " declares.")
 		}
 		refs[ref], prefixes[found.prefix] = true, ref

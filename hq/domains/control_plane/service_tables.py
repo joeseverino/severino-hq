@@ -42,7 +42,7 @@ def services_table(
         *(Field(label, drop=len(facets) - at + 2) for at, (_id, label) in enumerate(facets)),
         Field("Runs on", drop=2),
         *((Field("Project", drop=1),) if projects else ()),
-        Field("State", kind="status", css="key-col"),
+        Field("Status", kind="status", css="key-col"),
     )
     shown = [facet_id for facet_id, _label in facets]
     return DataTable(
@@ -161,7 +161,7 @@ def unmanaged_table(unmanaged: Sequence[tuple[Any, tuple[PageAction, ...]]]) -> 
                 (
                     Cell(
                         service.hostname,
-                        lines=() if actions else (Cell("Read only", muted=True),),
+                        lines=() if actions else (Cell("Read-only", muted=True),),
                     ),
                     *(Cell(value, readout=True) for _id, _label, value in service.facets),
                 ),
@@ -185,7 +185,7 @@ ALIAS_COLUMNS = (
     Field("Type", drop=2, value=lambda each: Cell(kind_label(each["kind"]))),
     Field("For", kind="identifier", drop=1, value=lambda each: Cell(each["alias"])),
     Field(
-        "State",
+        "Status",
         kind="status",
         css="key-col",
         value=lambda each: Cell.toned(each["health"]["label"], each["health"]["state"]),

@@ -14,9 +14,9 @@ from django.db import migrations
 lazy from .approval_subjects import fingerprint
 
 # The host migration whose state the operation reads. A migration using the
-# operation depends on it. It never moves once released: Django refuses a
-# history where an applied migration's dependency was applied after it.
-CAPABILITY_ROWS = ("control_plane", "0039_capability_names_follow_the_pattern")
+# operation depends on it. It moves only to a migration that replaces it:
+# Django refuses a history where an applied migration's dependency is not applied.
+CAPABILITY_ROWS = ("control_plane", "0001_squashed_0140_a_firewalls_path_is_saved")
 
 
 def _moving(renamed: Mapping[str, str]) -> Callable[[Any, Any], None]:

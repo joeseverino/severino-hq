@@ -67,7 +67,7 @@ def _signed_in() -> dict[str, Any]:
     """What the page frame reads of a signed-in example operator's request,
     as the context processors hand it to base.html: the sections, a group of
     them among them, the bar's button look, the theme and its choices, the connection's channel and
-    the queue's count."""
+    Notifications' count."""
 
     return {
         "SITE_NAME": "Example HQ",
@@ -82,7 +82,7 @@ def _signed_in() -> dict[str, Any]:
                 "active": False,
                 "items": (
                     {"label": "Example search", "url": "search", "active": False},
-                    {"label": "Example queue", "url": "action_items", "active": False},
+                    {"label": "Example notifications", "url": "notifications", "active": False},
                 ),
             },
         ),
@@ -91,8 +91,8 @@ def _signed_in() -> dict[str, Any]:
         "THEME_CHOICES": THEME_CHOICES,
         "CONNECTION_CHANNEL": {"label": TAILNET_CHANNEL.label, "tone": TAILNET_CHANNEL.tone(tailnet_here=True)},
         "agents_paused": False,
-        "profile_action_count": 3,
-        "show_action_count": True,
+        "notification_count": 3,
+        "show_notification_count": True,
     }
 
 
@@ -144,7 +144,7 @@ def _palette() -> dict[str, Any]:
 
 
 # The page frame's header, as every signed-in page draws it: the sections,
-# the doorway to search, the queue's count and the person's menu, whose
+# the doorway to search, Notifications' count and the person's menu, whose
 # popovers the survey opens. Its long name is cut beside the mark; a short
 # one fits whole on a phone's bar.
 SITE_HEADER = Example(context=_signed_in, address="/example/", frame="before")
@@ -315,13 +315,13 @@ ERROR_PAGE = Example(
 
 ERROR_PAGE_STATES = {
     "request": Example(
-        '{% include "partials/_error_page.html" with code="500" title="Something broke" '
+        '{% include "partials/_error_page.html" with code="500" title="Something went wrong" '
         'body="The example error is in the log. Trying again is safe." request_id=request_id %}',
         {"request_id": "example-0123abcd.4567ef89.0123abcd4567"},
         heads_the_page=True,
     ),
     "linked": Example(
-        '{% include "partials/_error_page.html" with code="500" title="Something broke" '
+        '{% include "partials/_error_page.html" with code="500" title="Something went wrong" '
         'body="The example error is in the log. Trying again is safe." request_id=request_id error_url=error_url %}',
         {"request_id": "example-0123abcd.4567ef89.0123abcd4567", "error_url": "/errors/example-0123abcd/"},
         heads_the_page=True,
@@ -332,11 +332,20 @@ ERROR_PAGE_STATES = {
 # A saved copy's About dialog body: what to try, its own pages as chips,
 # and who made it.
 DEMO_ABOUT = Example(context=lambda: {"saved_copy": DRAWN_AT})
+# As a trial and a seeded scratch server say it, which keep nothing.
+DEMO_ABOUT_STATES = {"running": Example('{% include "partials/_demo_about.html" %}', lambda: {"saved_copy": None})}
 
 
 # A saved copy's footer, which says from the page's corner what it is, and
 # the About dialog its control opens.
 DEMO_FOOT = Example(frame="after", context=lambda: {"HQ_REPOSITORY": source.REPOSITORY, "saved_copy": DRAWN_AT})
+DEMO_FOOT_STATES = {
+    "running": Example(
+        '{% include "partials/_demo_foot.html" %}',
+        lambda: {"HQ_REPOSITORY": source.REPOSITORY, "saved_copy": None},
+        frame="after",
+    )
+}
 
 
 # Command Center's palette as its dialog opens on it, waiting for its
@@ -448,7 +457,7 @@ ASK_STATES: dict[str, Example] = {
             ),
         ),
     ),
-    # Beside a section's heading, as a queue's Refresh is: under way, saying
+    # Beside a section's heading, as the notifications' Refresh is: under way, saying
     # so before its button on the button's line, until its read's wait ends.
     "in-a-section-aside": Example(
         '{% section "Example problems 1" %}<p>Example problem</p>'
@@ -854,7 +863,7 @@ PAGE_SECTIONS_STATES = {
                     (
                         *_stacked(),
                         Section(
-                            "Example record", (Fact("Asked by", Quoted("example-agent")),), folded=True, opened=True
+                            "Example record", (Fact("Requested by", Quoted("example-agent")),), folded=True, opened=True
                         ),
                     ),
                 ),

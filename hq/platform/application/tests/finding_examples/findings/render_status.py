@@ -111,8 +111,8 @@ EXAMPLES = (
                 raises=(
                     Raised(
                         (
-                            HOST + REFUSED + "something in the vault was refused",
-                            REFUSED + "something in the vault was refused",
+                            HOST + REFUSED + "a connection or setting it read was refused",
+                            REFUSED + "a connection or setting it read was refused",
                         ),
                         severity=Tone.ATTENTION,
                     ),
@@ -125,8 +125,11 @@ EXAMPLES = (
                 raises=(
                     Raised(
                         (
-                            HOST + REFUSED + "something in the vault was refused, another refresh was already running",
-                            REFUSED + "something in the vault was refused, another refresh was already running",
+                            HOST
+                            + REFUSED
+                            + "a connection or setting it read was refused, another refresh was already running",
+                            REFUSED
+                            + "a connection or setting it read was refused, another refresh was already running",
                         ),
                         severity=Tone.ATTENTION,
                     ),

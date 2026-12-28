@@ -1,7 +1,7 @@
 """dev:look's pages of a finding rule's examples: ``finding/<rule>/<n>/page`` is
 where the first finding its nth firing example raises is read (its record's
-page, else the findings of its rule), and ``finding/<rule>/<n>/needs-you`` the
-queue holding its row. A name that begins several is all of them. Each is drawn
+page, else the findings of its rule), and ``finding/<rule>/<n>/notifications`` the
+Notifications holding its row. A name that begins several is all of them. Each is drawn
 over the example's own estate as the crowded estate's pages are
 (``render_pages``), at the moment the example is read."""
 
@@ -38,7 +38,7 @@ def _pages() -> dict[str, tuple[str, int]]:
         f"{FINDING}/{rule}/{at}/{where}": (rule, at)
         for rule, fires in firing().items()
         for at in range(1, len(fires) + 1)
-        for where in ("page", "needs-you")
+        for where in ("page", "notifications")
     }
 
 
@@ -69,7 +69,8 @@ def draw_findings(asked: Iterable[str]) -> dict[str, str]:
                 client = Client()
                 sign_in(client, owner)
                 at_page = {
-                    name: _read_at(rule, owner) if name.endswith("/page") else reverse("action_items") for name in names
+                    name: _read_at(rule, owner) if name.endswith("/page") else reverse("notifications")
+                    for name in names
                 }
                 drawn |= render_pages(client, {name: (lambda url=url: url, ExitStack) for name, url in at_page.items()})
     return drawn

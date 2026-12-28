@@ -96,7 +96,7 @@ SECRETS = (
     ("unknown_resource", READER, "list_resource", {"name": SECRET}),
     *(
         ("not_found", READER, "get_resource", {"name": name, "identifier": SECRET})
-        for name in ("projects", "assets", "machines", "infrastructure")
+        for name in ("projects", "assets", "machines", "records")
     ),
     ("not_found", READER, "get_findings", {"rule": SECRET}),
 )

@@ -28,10 +28,10 @@ class ComposeChangeTests(TestCase):
         # The example estate, crowded, whose frontend fails every check a compose file can meet.
         with throwaway_media(), owner_client("crowded") as client:
             for item in containers():
-                hardening = item.hardening
+                fix = item.compose_fix
                 fixed = [
-                    [change for change in hardening.changes if result.check.id in change.checks]
-                    for result in item.posture.unmet
+                    [change for change in fix.changes if result.check.id in change.checks]
+                    for result in item.hardening.unmet
                 ]
                 if not any(fixed):
                     continue
@@ -48,6 +48,6 @@ class ComposeChangeTests(TestCase):
                         self.assertIn(change.key, written)
                         self.assertFalse(meant.keys() & written.keys(), change.key)
                         meant.update(written)
-                    self.assertIn({"services": {hardening.service: meant}}, drawn, item.url)
+                    self.assertIn({"services": {fix.service: meant}}, drawn, item.url)
                     seen += 1
         self.assertTrue(seen, "The set raises no compose change")

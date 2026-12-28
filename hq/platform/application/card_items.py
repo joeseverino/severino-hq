@@ -145,7 +145,7 @@ class Insight:
 
     Provided by the host so a surface needing decision support does not
     restate the card markup or re-map its own status names onto styling. What
-    needs a person goes on the queue as a ``Finding``.
+    needs a person goes in Notifications as a ``Finding``.
     """
 
     status: Tone

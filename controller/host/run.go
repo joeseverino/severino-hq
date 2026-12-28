@@ -74,9 +74,14 @@ type WebRunner struct {
 	// TailscaleRun is the daemon's runtime directory (TailscaleRunDir on a
 	// host), given to HQ on a host with a tailnet.
 	TailscaleRun string
-	// Key is what holds HQ's sign-in key (Web.ClientKey), read as each web
-	// starts.
-	Key            func() (ClientKey, error)
+	// Config is the host's configuration, read as each web starts: HQ's
+	// address, and what holds its sign-in key (Web.ClientKey), whose signer
+	// answers in SignDir (SignWebDir on a host).
+	Config  func() (Config, error)
+	SignDir string
+	// SecretKey is HQ's signing key (SecretKeyFile on a host), which a setup
+	// made before it started the unit.
+	SecretKey      string
 	Stdout, Stderr io.Writer
 	Log            *slog.Logger
 }
@@ -206,8 +211,19 @@ func (r *WebRunner) web(ctx context.Context) (Web, error) {
 	if r.tailnet() {
 		web.TailscaleRun = r.TailscaleRun
 	}
-	web.ClientKey, err = r.Key()
-	return web, err
+	// HQ refuses to start with neither this nor a key in its environment.
+	if _, err := os.Lstat(r.SecretKey); err == nil {
+		if err := websOwn(r.SecretKey, r.WebUID); err != nil {
+			return Web{}, fmt.Errorf("HQ's signing key: %w", err)
+		}
+		web.SecretKey = r.SecretKey
+	}
+	config, err := r.Config()
+	if err != nil {
+		return Web{}, err
+	}
+	web.Address, web.Settings, web.ClientKey = config.Address, config.Settings, ClientKeyOf(config, r.SignDir)
+	return web, nil
 }
 
 // migrate runs web's release phase.

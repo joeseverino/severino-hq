@@ -5,6 +5,7 @@ from datetime import date, timedelta
 from django.test import TestCase, tag
 
 from hq.domains.control_plane.observations.github import REPOSITORY_KIND
+from hq.domains.projects import dashboard as projects_dashboard
 from hq.platform.application import deploy_outcomes
 from hq.platform.application.derivation_testing import frozen, uncached
 from hq.platform.application.derivations import counting, forget
@@ -91,15 +92,16 @@ class ToldRepositoryTests(TestCase):
         reader = web_principal(owner)
         with projection_scope():
             return {
-                "estate.findings": estate_findings(principal=reader),
-                "estate.relations": relation_graph(principal=reader),
-                "estate.machines": machine_catalog(),
-                "estate.listed_services": service_list._listed(),
-                "attention.by_subject": _by_subject(),
-                "attention.readable": dashboard.readable_queue(reader),
+                "infrastructure.findings": estate_findings(principal=reader),
+                "infrastructure.relations": relation_graph(principal=reader),
+                "infrastructure.machines": machine_catalog(),
+                "infrastructure.listed_services": service_list._listed(),
+                "notifications.by_subject": _by_subject(),
+                "notifications.readable": dashboard.readable_notifications(reader),
                 "dashboard.sections": domains.domain_dashboard_sections(reader),
                 "dashboard.highlights": dashboard.dashboard_highlights(reader),
                 "dashboard.snapshot": dashboard._operating_snapshot(reader),
+                "dashboard.projects": projects_dashboard._active(),
                 "releases.readings": release_snapshots.charted(),
                 "calendar.deploys": deploy_events(date(2026, 1, 1), date(2027, 12, 31)),
             }
@@ -118,8 +120,8 @@ class ToldRepositoryTests(TestCase):
                     served = self._read(owner)
                 with uncached():
                     anew = self._read(owner)
-                fails = [each for each in served["estate.findings"] if (each.rule, each.part) == (FAILING, HQ)]
+                fails = [each for each in served["infrastructure.findings"] if (each.rule, each.part) == (FAILING, HQ)]
                 with self.subTest(step=step, event=event):
                     self.assertEqual([name for name in anew if served[name] != anew[name]], [])
-                    self.assertEqual((ran["estate.findings"] > 0) + (ran["estate.topology"] > 0), draws)
+                    self.assertEqual((ran["infrastructure.findings"] > 0) + (ran["infrastructure.topology"] > 0), draws)
                     self.assertEqual(bool(fails), failing)

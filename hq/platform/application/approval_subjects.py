@@ -20,7 +20,7 @@ if TYPE_CHECKING:
     from .record_errors import Refused
     from .sequence_steps import Flow
 
-DECLARATIONS = "infrastructure"
+DECLARATIONS = "records"
 
 
 def fingerprint(capability: str, target: Any, payload: dict[str, Any], baseline: dict[str, Any]) -> str:
@@ -99,7 +99,7 @@ class Change:
     # schema words them.
     before: Mapping[str, Any] | None = None
     after: Mapping[str, Any] | None = None
-    label: str = "Would change"
+    label: str = "Will change"
     worded_by: str = ""
     # What it reaches that a person should weigh, a sentence each.
     warnings: tuple[str, ...] = ()
@@ -164,7 +164,7 @@ def every_call(_command: Any) -> bool:
 
 
 # What each such command says of itself, for an agent to read before it asks.
-WAITS_FOR_APPROVAL = "When an agent asks, the call waits for an operator's approval."
+WAITS_FOR_APPROVAL = "Agents need approval for this."
 
 
 def no_rule_allows(spec) -> bool:

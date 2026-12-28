@@ -1,7 +1,8 @@
-// Package secrets is the root renderer: it reads one 1Password vault through
-// the Connect server on this machine and installs what the host's consumers
-// read. It holds the only reader token; no application and no container
-// talks to Connect.
+// Package secrets is the root renderer: it reads the host's connections and
+// installs what the host's consumers read. They come from one of two places,
+// never both: a 1Password vault, through the Connect server on this machine,
+// or the files systemd decrypted for this unit (project.Kept). It holds the
+// only reader token; no application and no container talks to Connect.
 package secrets
 
 import (
@@ -16,6 +17,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/joeseverino/severino-hq/controller/connections"
@@ -28,11 +30,14 @@ import (
 	"github.com/joeseverino/severino-hq/controller/secretstatus"
 )
 
-// Config is the host's configuration, from the unit and its drop-in.
+// Config is the host's configuration, from the unit and its drop-in. One that
+// names no part of a vault is a host's that keeps its connections itself.
 type Config struct {
 	// Vault is the vault's name or identifier; EnvItem the application
 	// environment item's title or identifier. Both are host configuration.
 	Vault, EnvItem string
+	// HostSettings are the variables host.json sets, which the item may not.
+	HostSettings []string
 	// Endpoint is Connect, on IPv4 loopback.
 	Endpoint string
 	// CredentialsDir is systemd's CREDENTIALS_DIRECTORY; ConnectCredential the
@@ -40,12 +45,17 @@ type Config struct {
 	CredentialsDir, ConnectCredential string
 	Layout                            install.Layout
 	// RegistryPath is hq/config/controller-connections.json in the root-owned
-	// tree. It also names the application variables the render requires.
+	// tree.
 	RegistryPath string
 	// ConnectTimeout bounds readiness and the whole read of the vault.
 	ConnectTimeout time.Duration
 	// FullEvery is the longest an unchanged vault goes without a full read.
 	FullEvery time.Duration
+}
+
+// connects is whether the host reads its connections from a vault.
+func (c Config) connects() bool {
+	return c.Vault != "" || c.EnvItem != "" || c.Endpoint != "" || c.ConnectCredential != ""
 }
 
 // ErrConfig is a configuration the renderer refuses; ErrUnhealthy a web
@@ -162,7 +172,7 @@ func (r *Runner) privileged() error {
 	return nil
 }
 
-var credentialName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$`)
+var credentialName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,254}$`)
 
 // credential reads one of the unit's credentials. Its bytes never leave this
 // process by argument, environment, log line or error.
@@ -184,10 +194,10 @@ func (r *Runner) credential(name string) ([]byte, error) {
 func (r *Runner) validate() error {
 	config := r.Config
 	switch {
+	case !config.connects():
+		return nil
 	case config.Vault == "":
 		return RefuseConfig("SEVERINO_SECRETS_VAULT is required")
-	case config.EnvItem == "":
-		return RefuseConfig("SEVERINO_ENV_ITEM is required")
 	case config.ConnectCredential == "":
 		return RefuseConfig("SEVERINO_CONNECT_CREDENTIAL is required")
 	case r.open == nil && connect.CheckEndpoint(config.Endpoint) != nil:
@@ -272,11 +282,11 @@ func learnConcealed(item connectapi.FullItem) {
 func (r *Runner) inputs(salt string, registry []byte) string {
 	config := r.Config
 	// The document's version is an input: a renderer that writes another
-	// format never takes an older render for a current one. The registry,
-	// which names the required variables, is one too.
+	// format never takes an older render for a current one. The registry is one
+	// too.
 	return digest(salt, []byte("hq-secrets/1"), registry, []byte(config.Vault), []byte(config.EnvItem),
 		[]byte(config.Layout.RuntimeDir), []byte(config.Layout.WebDir),
-		[]byte(strconv.Itoa(connections.SchemaVersion)))
+		[]byte(strconv.Itoa(connections.SchemaVersion)), []byte(strings.Join(config.HostSettings, " ")))
 }
 
 // Run renders once. It returns after the lock is released and the staging
@@ -285,7 +295,7 @@ func (r *Runner) Run(ctx context.Context) (Result, error) {
 	if err := r.validate(); err != nil {
 		return Result{}, err
 	}
-	if r.open == nil {
+	if r.open == nil && r.Config.connects() {
 		if err := r.privileged(); err != nil {
 			return Result{}, err
 		}
@@ -326,23 +336,66 @@ func (r *Runner) Run(ctx context.Context) (Result, error) {
 	return result, err
 }
 
-func (r *Runner) render(ctx context.Context, tree *install.Tree, status *secretstatus.Status) (Result, error) {
+// source is what one run read to render from.
+type source struct {
+	items []connectapi.FullItem
+	// vault is as Connect described it when it was read, nil on a host that
+	// keeps its connections itself.
+	vault *connectapi.Vault
+	// current is whether nothing changed since the last render, so no item was
+	// read.
+	current bool
+}
+
+// fromHost reads the connections this host keeps, which systemd decrypted into
+// the unit's credentials: each one, or none where any does not read. The
+// directory is whole, since systemd starts no renderer whose file does not
+// decrypt, so one that is empty says the host keeps none.
+func (r *Runner) fromHost(registry project.Registry) (source, error) {
+	if r.Config.CredentialsDir == "" {
+		return source{}, nil
+	}
+	entries, err := os.ReadDir(r.Config.CredentialsDir)
+	if err != nil {
+		return source{}, RefuseConfig("the unit's credentials could not be read")
+	}
+	var found source
+	for _, entry := range entries {
+		ref, ok := project.KeptRef(entry.Name())
+		if !ok {
+			continue
+		}
+		data, err := r.credential(entry.Name())
+		if err != nil {
+			return source{}, err
+		}
+		kept, err := project.ReadKept(ref, data)
+		if err != nil {
+			return source{}, err
+		}
+		items, err := kept.Items(registry, ref)
+		if err != nil {
+			return source{}, err
+		}
+		for _, item := range items {
+			learnConcealed(item)
+		}
+		found.items = append(found.items, items...)
+	}
+	return found, nil
+}
+
+// fromVault reads the vault through Connect, unless it and every installed
+// file are as the last full read left them.
+func (r *Runner) fromVault(ctx context.Context, tree *install.Tree, status *secretstatus.Status, registryBytes []byte) (source, error) {
 	config := r.Config
-	registryBytes, err := os.ReadFile(config.RegistryPath)
-	if err != nil {
-		return Result{}, RefuseConfig("the connection registry could not be read")
-	}
-	registry, err := project.ParseRegistry(registryBytes)
-	if err != nil {
-		return Result{}, err
-	}
 	raw, err := r.credential(config.ConnectCredential)
 	if err != nil {
-		return Result{}, err
+		return source{}, err
 	}
 	token, err := connect.NewToken(raw)
 	if err != nil {
-		return Result{}, RefuseConfig(err.Error())
+		return source{}, RefuseConfig(err.Error())
 	}
 	open := connect.New
 	if r.open != nil {
@@ -350,7 +403,7 @@ func (r *Runner) render(ctx context.Context, tree *install.Tree, status *secrets
 	}
 	client, err := open(config.Endpoint, token)
 	if err != nil {
-		return Result{}, err
+		return source{}, err
 	}
 	client.Sleep = r.Sleep
 
@@ -362,14 +415,14 @@ func (r *Runner) render(ctx context.Context, tree *install.Tree, status *secrets
 		status.Connect = connectStatus(health, r.Now().UTC())
 	}
 	if err != nil {
-		return Result{}, err
+		return source{}, err
 	}
 	if attempts > 1 {
 		r.Log.Info("Connect answered after retries", slog.String("event", "secrets.connect.ready"), slog.Int("attempts", attempts))
 	}
 	vault, err := resolve(vaults, config.Vault)
 	if err != nil {
-		return Result{}, err
+		return source{}, err
 	}
 
 	// An unchanged vault is not re-read item by item every hour, as long as
@@ -384,17 +437,43 @@ func (r *Runner) render(ctx context.Context, tree *install.Tree, status *secrets
 			AttributeVersion: vault.AttributeVersion, Counts: last.Counts}
 		r.Log.Info("Severino HQ secrets are current.", slog.String("event", "secrets.render.current"),
 			slog.Int("content_version", *vault.ContentVersion))
-		return Result{Outcome: secretstatus.OutcomeCurrent}, nil
+		return source{current: true}, nil
 	}
 	read, items, err := r.read(connectCtx, client, *vault.Id)
+	read.Id = vault.Id
+	return source{items: items, vault: &read}, err
+}
+
+func (r *Runner) render(ctx context.Context, tree *install.Tree, status *secretstatus.Status) (Result, error) {
+	config := r.Config
+	registryBytes, err := os.ReadFile(config.RegistryPath)
+	if err != nil {
+		return Result{}, RefuseConfig("the connection registry could not be read")
+	}
+	registry, err := project.ParseRegistry(registryBytes)
 	if err != nil {
 		return Result{}, err
 	}
-	out, err := project.Project(project.Input{
-		Registry: registry, EnvItem: config.EnvItem, Items: items,
-		HoldsConnections: holdsConnections(tree, config.Layout.RootUID),
-		Vault:            project.Vault{Configured: config.Vault, ID: *vault.Id, Name: project.Text(vault.Name)},
-	})
+	input := project.Input{Registry: registry, EnvItem: config.EnvItem, HostSettings: config.HostSettings}
+	var from source
+	if config.connects() {
+		from, err = r.fromVault(ctx, tree, status, registryBytes)
+	} else {
+		status.Connect = nil
+		from, err = r.fromHost(registry)
+	}
+	if err != nil {
+		return Result{}, err
+	}
+	if from.current {
+		return Result{Outcome: secretstatus.OutcomeCurrent}, nil
+	}
+	input.Items = from.items
+	if from.vault != nil {
+		input.HoldsConnections = holdsConnections(tree, config.Layout.RootUID)
+		input.Vault = project.Vault{Configured: config.Vault, ID: *from.vault.Id, Name: project.Text(from.vault.Name)}
+	}
+	out, err := project.Project(input)
 	if err != nil {
 		return Result{}, err
 	}
@@ -467,9 +546,8 @@ func (r *Runner) render(ctx context.Context, tree *install.Tree, status *secrets
 	// Read every installed file back: the state records what is there, not
 	// what was meant to be.
 	salt := rand.Text()
-	next := state{SchemaVersion: stateSchemaVersion, RenderedAt: r.Now().UTC(), VaultID: *vault.Id,
-		AttributeVersion: read.AttributeVersion, Salt: salt, Inputs: r.inputs(salt, registryBytes),
-		Counts: secretstatus.Counts{ItemsRead: len(items), Connections: len(out.Document.Connections), AppVariables: out.AppVariables,
+	next := state{SchemaVersion: stateSchemaVersion, RenderedAt: r.Now().UTC(), Salt: salt, Inputs: r.inputs(salt, registryBytes),
+		Counts: secretstatus.Counts{ItemsRead: len(from.items), Connections: len(out.Document.Connections), AppVariables: out.AppVariables,
 			Identities: out.Identities, SigningKeys: out.SigningKeys}}
 	type target struct {
 		dir, name string
@@ -487,8 +565,12 @@ func (r *Runner) render(ctx context.Context, tree *install.Tree, status *secrets
 		}
 		next.Files = append(next.Files, recorded)
 	}
-	if read.ContentVersion != nil {
-		next.ContentVersion = *read.ContentVersion
+	success := &secretstatus.Success{At: next.RenderedAt, RenderedAt: next.RenderedAt, Counts: next.Counts}
+	if read := from.vault; read != nil {
+		success.ContentVersion, success.AttributeVersion = read.ContentVersion, read.AttributeVersion
+	}
+	if success.ContentVersion != nil {
+		next.VaultID, next.ContentVersion, next.AttributeVersion = *from.vault.Id, *success.ContentVersion, success.AttributeVersion
 		if err := r.saveState(tree, next); err != nil {
 			return result, err
 		}
@@ -496,8 +578,7 @@ func (r *Runner) render(ctx context.Context, tree *install.Tree, status *secrets
 	if err := r.at("state"); err != nil {
 		return result, err
 	}
-	status.LastSuccess = &secretstatus.Success{At: next.RenderedAt, RenderedAt: next.RenderedAt, ContentVersion: read.ContentVersion,
-		AttributeVersion: read.AttributeVersion, Counts: next.Counts}
+	status.LastSuccess = success
 	r.Log.Info("Severino HQ secrets rendered.", slog.String("event", "secrets.render.installed"),
 		slog.Bool("changed", result.Changed), slog.Bool("web_changed", result.WebChanged),
 		slog.Int("items_read", next.Counts.ItemsRead), slog.Int("connections", next.Counts.Connections),

@@ -2,7 +2,7 @@
 goes through in order (``SequenceSpec``): each step read from the one record
 that holds its state, and moved on by the person or by a provider HQ admits,
 named by its key. A declaration turns its subject into a ``Sequence``, the
-one value the card, the queue, a finding, the API and MCP read (``read``,
+one value the card, Notifications, a finding, the API and MCP read (``read``,
 ``answer``), and the ``steps`` part draws. Each step stands as asked-for work
 does (``asks.Standing``), so a step done, under way, failed or waiting reads
 and colors the same wherever one is drawn. A step keeps no state of its own:
@@ -158,6 +158,15 @@ type Found = Finds | str
 
 
 @dataclass(frozen=True, slots=True)
+class HeldBack:
+    """Work that nothing began to apply, so it can be taken back, and the run
+    HQ queued to apply it, which is called off with it; None for none."""
+
+    work: OperationRequest
+    queued: OperationRequest | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class Then:
     """What a step's work starts: the action of the operation that work is,
     and what HQ queues after it, handed the operation as a worker begins it
@@ -178,9 +187,8 @@ class StepSpec[Subject]:
     # None where the subject's way does not pass through the step.
     reads: Callable[[Subject], Read | None]
     by: str
-    # What it waits for while it stands at it idle with no word, where its
-    # place in the order does not say it (``Once it is due``); "" for none.
-    waiting: str = ""
+    # What leads the moment it waits for (``Read.until``).
+    until_said: str = "Until"
     # The press that takes it, so it is the person's only while the subject
     # offers that press (``SequenceSpec.press``); "" for a step no press takes.
     takes: str = ""
@@ -222,7 +230,7 @@ class StepSpec[Subject]:
             read.until if read.until is not None and not read.reached(read.until) else None,
         )
         if until is not None:
-            standing = replace(standing, state=IDLE, word=f"Until {when_at(until)}")
+            standing = replace(standing, state=IDLE, word=f"{self.until_said} {when_at(until)}")
         elif (
             self.stalls_after
             and standing.state in _UNDER_WAY
@@ -231,8 +239,6 @@ class StepSpec[Subject]:
         ):
             stood = f"{standing.label} for more than {Span(self.stalls_after)}"
             standing = replace(standing, state=FAILED, word=STALLED, note=str(dotted(stood, standing.note)))
-        if standing.state == IDLE and not standing.word and self.waiting:
-            standing = replace(standing, word=self.waiting)
         yours = read.yours and self.takes == press
         mover = PERSON if yours else read.by or self.by
         retried = self.retried or standing.word == STALLED
@@ -259,14 +265,14 @@ class Example:
     filed under, once that work moved the subject on), and the step it stands at
     with the state it stands in there; no step once every step is done; and
     the step whose press its pages offer there (``Sequence.yours``), None for
-    none; and where its row is on Needs you."""
+    none; and where its row is in Notifications."""
 
     seed: str
     key: str
     at: StepSpec[Any] | None = None
     state: str = ""
     yours: StepSpec[Any] | None = None
-    # The group of Needs you its one row stands under there (``decisions.Doing``), "" where it has none.
+    # The group of Notifications its one row stands under there (``decisions.Doing``), "" where it has none.
     row: str = ""
     # What that step, or its last once all are done, says of why it stands so, where the example is of that.
     says: str = ""
@@ -364,7 +370,7 @@ class SequenceSpec[Subject]:
     press: Callable[[Subject], Press | None] = field(default=_no_press)
     # The press beside that one, which turns down what it approves; None for a workflow with none.
     rejects: Callable[[Subject], Press | None] | None = None
-    # The read set (``core.live``) a page asks again on while a step is under way.
+    # The read set (``core.live``) a page asks again on while its way may move (``Sequence.moves``).
     follows: str = "estate"
     # The kind of record each subject is, by its key, where one is: its page
     # draws the subject's way, its health reads under way while that is,
@@ -400,6 +406,8 @@ class SequenceSpec[Subject]:
     explains: frozenset[str] = frozenset()
     # The press an instance's page offers once it ended: what takes it back, or asks for it again; None for none.
     once_ended: Callable[[WorkflowInstance], Press | None] | None = None
+    # What an open one did that nothing began to apply, which that press takes back then too; None once something did.
+    takes_back: Callable[[WorkflowInstance], HeldBack | None] | None = None
     # The workflow the runs of its later steps are filed in, so it ends as one of those does; "" for none.
     beside: str = ""
     # What it has HQ queue as a preview of a head ends, where that waits for no one; {} for nothing.
@@ -455,11 +463,14 @@ class SequenceSpec[Subject]:
             unread = _unread(
                 steps, [age.observed_at for age in ages if age is not None and age.stale and age.observed_at]
             )
-        live = any(step.live for step in unread or steps)
-        follows = self.follows if live else ""
-        found = Sequence(f"{self.name}:{key}", self.about(subject), unread or steps, follows, unread=bool(unread))
+        found = self._followed(
+            Sequence(f"{self.name}:{key}", self.about(subject), unread or steps, unread=bool(unread))
+        )
         yours = found.yours
         return replace(found, steps=tuple(step.awaited if step is yours else step for step in found.steps))
+
+    def _followed(self, way: Sequence) -> Sequence:
+        return replace(way, follows=self.follows if way.moves else "")
 
     def now(self, reader: Principal | None = None) -> Mapping[str, Subject]:
         """Each subject by its key, as ``reader`` may read it: with the held
@@ -586,7 +597,7 @@ class SequenceSpec[Subject]:
         asked = (Step(self.steps[0].title, approval_of(held), held=str(held.pk)) for held in row.requests[:1])
         newest = next(iter((*row.runs, *row.requests)), "")
         about = row.title or (self.called(row) if self.called is not None else "") or str(newest)
-        return Sequence(row.name, about, tuple(work) or tuple(asked))
+        return self._followed(Sequence(row.name, about, tuple(work) or tuple(asked)))
 
     def open(self) -> Mapping[str, WorkflowInstance]:
         """Each open instance of this workflow, by its key."""
@@ -748,9 +759,11 @@ class SequenceSpec[Subject]:
         weighs = [(bool(each.tone), each.answer.beside(each.label)) for each in now.weighed] if now else []
         leads, rest = ([said for toned, said in weighs if toned is first] for first in (True, False))
         lead = self.opens(self.instance(key, subject))
+        mends = finds.mends(at) if finds.mends and lines.failed else None
+        remedy = mends or finds.remedy
         # A press decided on a page of its own (a preview's) leads there, by the control its remedy names.
-        if press and at.standing.url and isinstance(finds.remedy, Yours):
-            lead = finding_model.opens(finds.remedy.step.label, at.standing.url)
+        if press and at.standing.url and isinstance(remedy, Yours):
+            lead = finding_model.opens(remedy.step.label, at.standing.url)
         return finding_model.Finding(
             **held.placed,
             claim=lines.claim,
@@ -766,7 +779,7 @@ class SequenceSpec[Subject]:
             else (),
             since=since,
             instance=f"{self.name}:{self.instance(key, subject)}",
-            remedy=finds.mends(at) if finds.mends and lines.failed else None,
+            remedy=mends,
             notice=finding_model.Notice(finds.notice(subject)) if finds.notice and not lines.failed else None,
         )
 
@@ -834,17 +847,24 @@ class SequenceSpec[Subject]:
         return self.now().get(resource.key) if reasons and reasons <= self.explains else None
 
 
-def one_at_a_time(workflow: str, key: str) -> None:
+def one_at_a_time(
+    workflow: str, key: str, *, reverses: Callable[[OperationRequest], bool] | None = None
+) -> HeldBack | None:
     """Refuse a change of what ``key`` names while another of it is under
-    way or waits on a decision: each names what it replaces, which the one before has yet to settle."""
+    way or waits on a decision: each names what it replaces, which the one before has yet to settle.
+    One that ``reverses`` work nothing began to apply is let through, and answered what it takes back."""
 
     row, spec = open_rows().get(workflow, {}).get(key), named(workflow)
     if row is None or not row.runs or spec is None:
-        return
+        return None
+    back = spec.takes_back(row) if spec.takes_back is not None else None
+    if back is not None and reverses is not None and reverses(back.work):
+        return back
     way = spec.live(row)
     if way.at is not None and not way.stopped:
         first = {"change": [way.about], "stands": [way.said], "workflow": [spec.url(row)]}
         raise PolicyError("Another change of it is not over. Ask again once it is.", details=first)
+    return None
 
 
 def _ids(holds: Holds) -> str:

@@ -7,9 +7,13 @@ from contextlib import contextmanager
 from dataclasses import replace
 from datetime import datetime, timedelta
 from typing import Any
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.db import transaction
+from django.db.migrations.loader import MigrationLoader
+from django.db.migrations.migration import Migration
+from django.db.migrations.operations.base import Operation
 from django.template import Context, Engine
 from django.test import Client, TestCase, override_settings
 from django.utils import timezone
@@ -22,7 +26,7 @@ from hq.domains.control_plane.models import (
     OperationState,
     ProviderConnection,
 )
-from hq.platform.application import automation_adoption, readings, roles
+from hq.platform.application import automation_adoption, readings, roles, switched_on
 from hq.platform.application.inbound_events import CHANNEL_EVERY, channel
 from hq.platform.application.markup_testing import elements
 from hq.platform.application.role_choices import Role
@@ -171,13 +175,35 @@ def thrown_away(*, keep: bool = False) -> Iterator[None]:
     own, so the code it runs reads as holding the write lock only in a
     transaction of its own (``outbound``)."""
 
+    enabled = switched_on.held()
     block = transaction.atomic()
     block._from_testcase = True  # type: ignore[attr-defined]  # Django sets it, the stub leaves it out
     with block:
         yield
         transaction.set_rollback(not keep)
-    # This process may have read a catalog of playbooks the rollback undid.
+    # This process may have read a catalog of playbooks, or a choice of sections, the rollback undid.
     automation_adoption.catch_up()
+    if not keep:
+        switched_on.hold(enabled)
+
+
+@contextmanager
+def shipping(app: str, *operations: Operation, replaces: tuple[str, ...] = ()) -> Iterator[tuple[str, str]]:
+    """This release with one more migration of ``app``, by its key: one no database has applied."""
+
+    key = (app, "9999_example")
+    load_disk = MigrationLoader.load_disk
+
+    def with_one_more(loader: MigrationLoader) -> None:
+        load_disk(loader)
+        latest = max(name for label, name in loader.disk_migrations if label == app)
+        migration = Migration(key[1], app)
+        migration.dependencies, migration.operations = [(app, latest)], list(operations)
+        migration.replaces = [(app, name) for name in replaces]
+        loader.disk_migrations[key] = migration
+
+    with patch.object(MigrationLoader, "load_disk", with_one_more):
+        yield key
 
 
 def render(source: str, **context: Any) -> str:

@@ -110,7 +110,7 @@ class ReleaseListView(ListPageMixin, TemplateView):
     table_empty_remedy = False
     table_columns = (
         Field("Release", kind="prose", value=_release),
-        Field("Since the release before", kind="prose", css="key-col", value=_verdict),
+        Field("Since last release", kind="prose", css="key-col", value=_verdict),
         *STANDS,
     )
 
@@ -165,7 +165,7 @@ class ReleaseView(RecordPageMixin, TemplateView):
         band = (
             *facts(record, *STANDS),
             Fact(
-                "Since the release before",
+                "Since last release",
                 Phrase(verdict["said"], verdict["tone"]),
                 Commit(compared, previous["url"]) if verdict["said"] and compared else None,
             ),
@@ -186,11 +186,10 @@ class ReleaseView(RecordPageMixin, TemplateView):
         )
         unread = Cell("Not read while it ran" if record["replaced"] else unswept()) if record["live_from"] else Cell()
         testbeds = list(dict.fromkeys(Testbed(each["testbed"]) for each in record["figures"]))
-        still, unsettled = release_verdicts.table(record), release_verdicts.unsettled_table(record)
-        pages: tuple[DataTable | Section, ...] = (
-            release_verdicts.moved_table(record),
+        every, unsettled = release_verdicts.table(record), release_verdicts.unsettled_table(record)
+        pages = (
             *((Section(unsettled.label, unsettled),) if unsettled.rows else ()),
-            Section(still.label, still, folded=True),
+            Section(every.label, every, folded=True),
         )
         # Who else may read an error reads it in the log, so only they are told of these.
         audited = web_principal(self.request.user).permits(Capability.READ_AUDIT_LOG)

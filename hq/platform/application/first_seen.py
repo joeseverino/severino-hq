@@ -1,4 +1,4 @@
-"""When each open item of the queue was first seen.
+"""When each open item of Notifications was first seen.
 
 An item is derived from what holds now, so on its own it never says since
 when. A controller report is followed, at most once a cadence of

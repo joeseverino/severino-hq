@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"os"
 	"os/exec"
@@ -23,9 +24,8 @@ const source Source = "joeseverino/severino-hq"
 
 const next = "ghcr.io/joeseverino/severino-hq/composition@sha256:fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"
 
-// appEnv is a rendered application environment holding every variable the
-// shipped registry requires.
-const appEnv = "DJANGO_ALLOWED_HOSTS='hq.example.com'\nDJANGO_SECRET_KEY='example-key'\n"
+// appEnv is a rendered application environment.
+const appEnv = "DJANGO_TIME_ZONE='UTC'\nDJANGO_SECRET_KEY='example-key'\n"
 
 func newDeployer(f *fakeHost) *Deployer {
 	secrets := filepath.Join(f.root, "run", "severino-hq-secrets")
@@ -47,7 +47,7 @@ func newDeployer(f *fakeHost) *Deployer {
 	}
 }
 
-// What root runs is a digest of the source's own image: a composition to
+// What root runs is a digest of the source's own image: a release to
 // deploy, a runner for a release to pin. A fork's are its own, and a build
 // that names no repository has none.
 func TestOnlyTheSourcesOwnImageByDigestIsTaken(t *testing.T) {
@@ -62,7 +62,11 @@ func TestOnlyTheSourcesOwnImageByDigestIsTaken(t *testing.T) {
 	}{
 		{source, deploys, next, true},
 		{source, deploys, "ghcr.io/joeseverino/severino-hq/composition:latest", false},
-		{source, deploys, "ghcr.io/joeseverino/severino-hq" + digest, false},
+		{source, deploys, "ghcr.io/joeseverino/severino-hq" + digest, true},
+		{source, deploys, "ghcr.io/joeseverino/severino-hq:latest", false},
+		{source, deploys, "ghcr.io/joeseverino/severino-hq:latest" + digest, false},
+		{source, deploys, runnerImage, false},
+		{source, deploys, "ghcr.io/someone-else/severino-hq" + digest, false},
 		{source, deploys, "ghcr.io/someone-else/severino-hq/composition" + digest, false},
 		{source, deploys, next + "\n--privileged", false},
 		{source, runs, runnerImage, true},
@@ -72,10 +76,10 @@ func TestOnlyTheSourcesOwnImageByDigestIsTaken(t *testing.T) {
 		{source, runs, runnerImage + "\n--privileged", false},
 		{fork, deploys, "ghcr.io/someone-else/hq-fork/composition" + digest, true},
 		{fork, deploys, next, false},
-		{"", deploys, Source("").Composition() + digest, false},
-		{"no-slash", deploys, Source("no-slash").Composition() + digest, false},
-		{"owner/name/extra", deploys, Source("owner/name/extra").Composition() + digest, false},
-		{"owner/na me", deploys, Source("owner/na me").Composition() + digest, false},
+		{"", deploys, "ghcr.io//composition" + digest, false},
+		{"no-slash", deploys, "ghcr.io/no-slash/composition" + digest, false},
+		{"owner/name/extra", deploys, "ghcr.io/owner/name/extra/composition" + digest, false},
+		{"owner/na me", deploys, "ghcr.io/owner/na me/composition" + digest, false},
 	} {
 		if _, err := c.admits(c.source, c.image); (err == nil) != c.taken {
 			t.Errorf("a build of %q asked for %q: %v", c.source, c.image, err)
@@ -83,6 +87,65 @@ func TestOnlyTheSourcesOwnImageByDigestIsTaken(t *testing.T) {
 	}
 	if fork.Signer() != `^https://github\.com/Someone-Else/hq-fork/\.github/workflows/compose\.yml@refs/heads/main$` {
 		t.Errorf("signer %s", fork.Signer())
+	}
+}
+
+// Going back takes a person who named that image, at a terminal or by an
+// approval root can prove. Anything unattended only goes forward, from what
+// runs as it switches: a newer release that landed while it waited refuses it.
+// A build time that does not read is no word that it does.
+func TestOnlyAPersonWhoNamedAnOlderImageGoesBackToIt(t *testing.T) {
+	const older, newer = "2030-01-02T03:04:05Z", "2030-01-02T03:04:07.5Z"
+	unattended, terminal := "example\nexample-token\n", ""
+	approved := unattended + statement(t, signing(t), nil) + "\n"
+	for name, c := range map[string]struct {
+		built, asker, piped string
+		goes                bool
+	}{
+		"older, by a proven approval":      {older, runnerAsks, approved, true},
+		"older, with no approval":          {older, runnerAsks, unattended, false},
+		"older, by a person at a terminal": {older, "operator", terminal, true},
+		"older, by root at a terminal":     {older, "", terminal, true},
+		"older, by the runner's terminal":  {older, runnerAsks, terminal, false},
+		"older, by a unit":                 {older, "", unattended, false},
+		"older, by a person's script":      {older, "operator", unattended, false},
+		"newer, by a unit":                 {newer, "", unattended, true},
+		"the same again, by a unit":        {builtAt, "", unattended, true},
+		"of no known time, by a unit":      {"", "", unattended, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := released(t)
+			f.files = map[string]map[string]string{running: {ExtensionLock: lockOf()}, next: {ExtensionLock: lockOf()}}
+			f.built = map[string]string{next: c.built}
+			var piped io.Reader
+			if c.piped != terminal {
+				piped = strings.NewReader(c.piped)
+			}
+
+			err := newDeployer(f).Deploy(t.Context(), next, c.asker, piped)
+
+			if (err == nil) != c.goes || (f.handed != nil) != c.goes {
+				t.Fatalf("ended %v, handed over: %t", err, f.handed != nil)
+			}
+			if !c.goes {
+				if OutcomeOf(err) != DeployNotDeployed {
+					t.Errorf("ended %s", OutcomeOf(err).Name)
+				}
+				return
+			}
+			os.RemoveAll(filepath.Dir(f.handed.Path))
+			landed := next[:len(next)-1] + "1"
+			f.images[landed], f.built[landed] = true, "2030-01-02T03:04:08Z"
+			if err := f.machine.Record(landed); err != nil {
+				t.Fatal(err)
+			}
+			d := newDeployer(f)
+			d.Forward = slices.Contains(f.handed.Args, "--forward")
+			err = d.Release(t.Context(), next)
+			if refused := strings.Contains(fmt.Sprint(err), "to go back"); refused != (c.piped == unattended) {
+				t.Errorf("after a newer release landed, ended %v", err)
+			}
+		})
 	}
 }
 
@@ -264,12 +327,13 @@ func (r *release) deploy() error {
 	}
 	stage := filepath.Dir(r.f.handed.Path)
 	defer os.RemoveAll(stage)
-	if want := []string{r.f.handed.Path, "release", "--stage", stage, next}; !slices.Equal(r.f.handed.Args, want) {
+	if want := []string{r.f.handed.Path, "release", "--forward", "--stage", stage, next}; !slices.Equal(r.f.handed.Args, want) {
 		r.f.t.Errorf("handed over as %q, not %q", r.f.handed.Args, want)
 	}
 	if config := filepath.Join(stage, "docker"); !slices.Contains(r.f.handed.Env, "DOCKER_CONFIG="+config) || !strings.Contains(text(filepath.Join(config, "config.json")), `"ghcr.io"`) {
 		r.f.t.Errorf("the release is not handed the registry credential in the stage it removes: %q", r.f.handed.Env)
 	}
+	r.d.Forward = true
 	return r.d.Release(context.Background(), next)
 }
 
@@ -434,6 +498,9 @@ func testEveryStep(t *testing.T, overlaps bool) {
 					}
 					if strings.Contains(r.f.out.String(), "secret-token") {
 						t.Error("the token reached the public log")
+					}
+					if said := text(filepath.Join(r.f.machine.LogDir, SetupLog+".log")); !unhealthy && strings.HasPrefix(r.failed, setupCall) && said != "example failure" {
+						t.Errorf("the log of the setup that failed says %q", said)
 					}
 					stands, image, runner := before, running, keptRunner
 					switch outcome.Production {
@@ -712,4 +779,21 @@ func (f *fakeHost) data() string {
 		f.t.Fatal(err)
 	}
 	return dir
+}
+
+// A release refuses a host whose host.json names no address, which HQ would
+// serve with every browser refused, before anything there changes.
+func TestAReleaseRefusesAHostThatNamesNoAddress(t *testing.T) {
+	f := released(t)
+	const at = `"origin": "https://hq.example.com", `
+	put(t, f.machine.HostConfig, strings.Replace(hostJSON, at, "", 1))
+
+	err := newDeployer(f).Release(t.Context(), next)
+
+	if err == nil || !strings.Contains(err.Error(), `add "address": "https://hq.example.com"`) || !strings.Contains(err.Error(), "docs/Install.md") {
+		t.Errorf("it ended %v", err)
+	}
+	if len(f.Lines()) != 0 {
+		t.Errorf("it went on:\n%s", strings.Join(f.Lines(), "\n"))
+	}
 }

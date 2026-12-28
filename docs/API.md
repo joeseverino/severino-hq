@@ -54,7 +54,7 @@ is refused by.
 A capability held only by a person (an upload, an approval, adopting
 playbooks) is out of any token's reach, whatever its grant. So neither the
 catalog nor the OpenAPI
-document lists it for one. A person's own settings, pins and set-asides are a
+document lists it for one. A person's own settings, pins and dismissals are a
 token's only where a person signed it in, so the catalog lists them to that
 token and never to a machine's own.
 
@@ -65,7 +65,7 @@ token and never to a machine's own.
 | `SEVERINO_API_RESOURCE` | The Pocket ID API resource URI. **Empty disables the surface.** |
 | `SEVERINO_API_LEEWAY_SECONDS` | Clock-skew allowance: 30 seconds. |
 
-Empty turns the surface off because without a resource to check `aud`
+Empty disables the surface because without a resource to check `aud`
 against, a token minted for any other API on the same Pocket ID instance
 would verify here on its signature alone.
 
@@ -80,7 +80,7 @@ that only the controller holds. Once, in Pocket ID:
 1. Register HQ's manager client, which proves itself with a key the
    controller holds and no secret, with the values and steps the Connections
    page shows.
-2. In **Administration → Configuration → Features**, turn on **Claim
+2. In **Administration → Configuration → Features**, enable **Claim
    mappings**. Then in **Administration → Claim mappings**, duplicate the
    built-in policy and, in the copy, mark **Access token** on the `groups`
    mapping, leaving it released with its own scope (`groups`). Make the copy
@@ -265,7 +265,7 @@ dotted snake_case:
   set the verb acts on whole (`dashboard.panels.refresh`).
 - A resource is `[<owner>.]<noun>`: plural for records read one by one
   (`projects`, `contact.submissions`), a mass or singular noun for a whole
-  read at once (`tailnet`, `infrastructure`). The owner comes first only
+  read at once (`tailnet`, `records`). The owner comes first only
   where the noun alone would not say whose records they are, and no resource
   is named `resources`: the path it is served at says so.
 
@@ -422,7 +422,7 @@ parameter for each subject; a GET is refused.
 
 A finding names the read its check rests on as `read_now`, where one is
 involved. A page asks the reads of every finding it shows from one Refresh at
-the top of the queue, and MCP's `get_findings` gives each finding's `check` calls:
+the top of Notifications, and MCP's `get_findings` gives each finding's `check` calls:
 that read and the rule's check after it.
 
 ### What each surface exposes
@@ -445,7 +445,7 @@ is the scheduled `registry.refresh` job (`manage.py refresh_public_registry
 --force` by hand). It runs when what it reads is due and when a sweep finds
 an image it has not read, and no caller triggers it.
 
-`connections` returns the estate half of the connections page. How the
+`connections` returns the infrastructure half of the connections page. How the
 request being answered reached HQ (network admission, transport, proxy
 identity and the caller's first hop) is Your connection's, which
 `request.path` reads.
@@ -625,7 +625,7 @@ do now" links come from the subject node's canonical actions, rather than a
 second workflow registry.
 
 A finding is told in one shape, `Told` (`hq/platform/application/findings/told.py`),
-at every door: a page's row, the queue, this API and MCP. A door that says less
+at every door: a page's row, Notifications, this API and MCP. A door that says less
 names the fields it leaves out (`Leaving`).
 
 It carries its help in two lists. `presses` are the registered capabilities the
@@ -693,7 +693,7 @@ names one the caller could not list. For a resource name HQ does not serve
 (`unknown_resource`, the same refusal on both doors), it is the
 `describe_resources` of each resource named near it. A type of managed record
 sent as a resource's name (`cloudflare.dns_record`) is answered with
-`details.next` the `infrastructure` list narrowed by that `kind`, and a type of
+`details.next` the `records` list narrowed by that `kind`, and a type of
 reading (`adguard.client`) its read from `readings`. `details.field` is the
 argument to send (`Idempotency-Key` on the API, `payload.idempotency_key` over
 MCP, `target`). `details.scope` is the
@@ -911,7 +911,7 @@ as its `format`, which the suite draws from that document's own examples; a
 rule between two fields is listed under `x-hq-rules`, and a valid case leaves
 those fields at their defaults.
 
-`manage.py test tests.fuzz.api_links` runs that walk over the example estate,
+`manage.py test tests.fuzz.api_links` runs that walk over the example homelab,
 with read authority and the writes of the records that live in HQ's database,
 each scenario rolled back. Besides conformance it fails a next page that
 repeats a record of the page before it, a read an answer named that finds
@@ -947,7 +947,7 @@ from the paths the mask is checked against. Beside it is `paging`, the schema of
 the `limit` and `page` the list takes. Those are `list_resource`'s own
 arguments, which it refuses inside `filters`, and the machine API's query
 parameters beside the filters. A filter that takes only some values (a status,
-a dimension, a resource kind, an action item's source) declares them as a
+a dimension, a resource kind, a notification's source) declares them as a
 `Literal` read from where they are declared, a model's choices or a registry.
 The schema then lists them as its enum. `paging`'s `limit` declares the most a
 page may ask for (`MAX_PAGE_SIZE`, unless its kind declares another). A value
@@ -1009,16 +1009,16 @@ answers it. The definitions the entries' `input_schema`s share are held once in
 the answer's root `$defs`, which each `#/$defs/<name>` there points to. The API
 answers every entry in full with each schema whole, since its readers index one
 entry's schema alone and its document and recorded examples hold that shape.
-The `dashboard` resource answers what needs doing: a page of the queue,
+The `dashboard` resource answers what needs doing: a page of Notifications,
 most urgent first, with `total` counting it whole, beside the figures and the
 cards. For each other list the page shows (the recent activity, the active
 projects, the draft and published content), its `lists` names the resource and
 filters that read it, and leaves out one the caller may not read. The
 `health` resource answers each record domain's count, which only a database
 that answers can give. Every domain, an extension's too,
-raises items into the queue, so `list_resource` answers `action_items`, and
-`dashboard` at either door, a page of `dashboard_reads.ACTION_ITEMS_PAGE` when no
-`limit` is sent, `next` reading the rest; the API's page of `action_items` is every list's default, since what an absent
+raises items into Notifications, so `list_resource` answers `notifications`, and
+`dashboard` at either door, a page of `dashboard_reads.NOTIFICATIONS_PAGE` when no
+`limit` is sent, `next` reading the rest; the API's page of `notifications` is every list's default, since what an absent
 `limit` means is each door's own. `ok` is the door's own: the API wraps each
 answer in `Ok`, and a tool's answer is the type alone, its refusal saying `ok:
 false` beside `error`. A capability's result is its runner's answer, so
@@ -1127,7 +1127,7 @@ handlers, over HQ's registries (`hq/platform/mcp/prompts.py`,
 
 | Prompt | Asks for |
 |---|---|
-| `needs-me` | the action queue (`action_items`), every page of it |
+| `notifications` | every page of `notifications` |
 | `status-brief` | HQ itself (`hq`), its `health`, and the open findings at `attention` or worse, ten at most |
 | `held-requests` | every change waiting for a person (`approvals`) |
 
@@ -1137,7 +1137,7 @@ arrive as tool results ([Security](Security.md#outside-text)).
 
 | Resource | Reads |
 |---|---|
-| `hq://action_items` | the whole action queue, every page of it |
+| `hq://notifications` | every notification, whole |
 | `hq://approvals` | the held requests |
 | `hq://hq` | the `hq` resource's list |
 | `hq://<kind>/{identifier}`, a template per kind | one record, through `get_resource` |
@@ -1170,8 +1170,8 @@ Security properties:
   It is `-32602` for invalid input or a record not found, `-32603` for a
   failure, whose text stays in the log, and `-32600` otherwise. The lists are
   not braked, as the tool list is not, so a paused agent keeps its connection.
-- The held requests are the caller's own, or every one for a person, as the
-  action queue carries them to that caller, with the request's fields and not
+- The held requests are the caller's own, or every one for a person, as
+  Notifications carries them to that caller, with the request's fields and not
   its payload.
 
 ### Calls as MCP tasks

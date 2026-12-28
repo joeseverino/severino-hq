@@ -1,0 +1,78 @@
+#!/bin/sh
+#MISE description="A new server walks docs/Install.md (deploy/ansible/molecule/install): in a VM of DISTRO, debian or ubuntu, the page's own blocks install IMAGE, a signed public image by its digest, HQ answers and signs its person in, again after a reboot, and a second install changes nothing. WAY is the way in walked: tailscale, which alone is faked, or network, docs/Install-Without-Tailscale.md's, opened from a laptop on the network let in and refused from another"
+#MISE timeout="45m"
+#MISE hide=true
+# It boots the image the distribution publishes for a cloud, checked against the
+# list published beside it. A VM, since the walk restarts the machine and a
+# server that ran nothing before is what a person has.
+set -eu
+image="${IMAGE:?IMAGE names the public image, by its digest}"
+case "${DISTRO:?DISTRO is debian or ubuntu}" in
+    debian) from=https://cloud.debian.org/images/cloud/trixie/latest disk=debian-13-genericcloud-amd64.qcow2 sums=SHA512SUMS check=sha512sum ;;
+    ubuntu) from=https://cloud-images.ubuntu.com/releases/26.04/release disk=ubuntu-26.04-server-cloudimg-amd64.img sums=SHA256SUMS check=sha256sum ;;
+    *) echo "DISTRO is debian or ubuntu, not ${DISTRO}" >&2; exit 2 ;;
+esac
+way="${WAY:?WAY is tailscale or network}"
+if [ "${CI:-}" != true ]; then
+    echo "The walk runs on GitHub alone: it installs qemu and boots a server." >&2
+    exit 2
+fi
+
+HQ_WALK="$(mktemp -d)"
+export HQ_WALK
+finish() {
+    status=$?
+    if [ "${status}" -ne 0 ] && [ -f "${HQ_WALK}/key" ]; then
+        # The machine is thrown away, so what it says is read now.
+        ssh -F "${HQ_WALK}/ssh" box 'sudo journalctl --no-pager --lines=200; sudo tail --lines=100 /var/log/severino-hq/*' || tail -n 100 "${HQ_WALK}/console" || true
+    fi
+    [ ! -f "${HQ_WALK}/pid" ] || sudo kill "$(sudo cat "${HQ_WALK}/pid")" || true
+    sudo rm -rf "${HQ_WALK}"
+}
+trap finish EXIT
+
+python3 -m tools.pipeline.install_blocks "${image}" --repository "${GITHUB_REPOSITORY}" --walk "${way}" --into "${HQ_WALK}"
+
+sudo apt-get update --quiet
+sudo apt-get install --quiet --yes --no-install-recommends qemu-system-x86 qemu-utils cloud-image-utils
+curl --fail --silent --show-error --location --output "${HQ_WALK}/${disk}" "${from}/${disk}"
+curl --fail --silent --show-error --location --output "${HQ_WALK}/${sums}" "${from}/${sums}"
+(cd "${HQ_WALK}" && grep "[ *]${disk}\$" "${sums}" | "${check}" --check --strict -)
+qemu-img create -q -f qcow2 -F qcow2 -b "${disk}" "${HQ_WALK}/box.qcow2" 24G
+
+ssh-keygen -q -t ed25519 -N '' -f "${HQ_WALK}/key"
+cat > "${HQ_WALK}/ssh" <<EOF
+Host box
+    HostName 127.0.0.1
+    Port 2222
+    User ana
+    IdentityFile ${HQ_WALK}/key
+    StrictHostKeyChecking no
+    UserKnownHostsFile /dev/null
+    LogLevel ERROR
+EOF
+cat > "${HQ_WALK}/inventory.yml" <<EOF
+all:
+  hosts:
+    box:
+      ansible_ssh_common_args: -F ${HQ_WALK}/ssh
+      ansible_python_interpreter: /usr/bin/python3
+EOF
+cat > "${HQ_WALK}/user-data" <<EOF
+#cloud-config
+hostname: box
+users:
+  - name: ana
+    shell: /bin/bash
+    sudo: ALL=(ALL) NOPASSWD:ALL
+    ssh_authorized_keys: ["$(cat "${HQ_WALK}/key.pub")"]
+EOF
+cloud-localds "${HQ_WALK}/seed.img" "${HQ_WALK}/user-data"
+
+sudo qemu-system-x86_64 -enable-kvm -cpu host -smp 2 -m 6G -display none \
+    -drive "file=${HQ_WALK}/box.qcow2,if=virtio" -drive "file=${HQ_WALK}/seed.img,if=virtio,format=raw" \
+    -nic user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:2222-:22 \
+    -serial "file:${HQ_WALK}/console" -pidfile "${HQ_WALK}/pid" -daemonize
+
+cd deploy/ansible
+MOLECULE_EPHEMERAL_DIRECTORY="${HQ_WALK}/molecule" uv run --group molecule molecule test --scenario-name install

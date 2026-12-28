@@ -23,8 +23,7 @@ from hq.platform.application.security import cli_principal
 from hq.platform.application.tests.consent import consented
 from hq.platform.core.testing import declare, managing_everything
 
-from ..connection_kinds import CONNECTION_KINDS
-from ..credential_reads import observer_permissions
+from ..credential_reads import credential_permissions
 from ..desired_state import advance_dependents
 from ..models import ManagedResource
 from ..provider_adapters import INBOUND
@@ -142,8 +141,7 @@ class EveryProviderTests(SimpleTestCase):
         declared, levels = apps["hq"]["permissions"], ("read", "write")
         provider = "github_app"
         for name in (
-            *observer_permissions(provider),
-            *CONNECTION_KINDS[provider].writes,
+            *credential_permissions(provider, manages=True),
             *INBOUND[provider].requires,
         ):
             with self.subTest(name=name):

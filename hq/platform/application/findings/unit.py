@@ -18,6 +18,7 @@ from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.domains.control_plane.observations.host import (
     PROVIDER as HOST,
     RENDER_STATUS_KIND,
+    SECRETS_UNIT,
     UNIT_KIND,
     HostUnitRecord,
     SystemdName,
@@ -32,7 +33,7 @@ from ..freshness import behind, last_read
 from ..labels import capfirst, dotted, prose, say
 from ..moments import Span, moment, when
 from ..quoted import Quoted
-from ..reading_facts import OnEachMachine, ReadingRow, placed, read, stated, unjudged
+from ..reading_facts import OnEachMachine, ReadingRow, placed, read, stated, unjudged, vault_nodes
 from ..security import Capability
 from ..tone import Phrase, Tone
 from ..topology_model import TopologyNode, TopologyRecord
@@ -189,7 +190,7 @@ class UnitState(ReadingRow):
         if not self.installed:
             return "Not installed"
         if self.file_state in NOT_ENABLED:
-            return "Switched off"
+            return "Disabled"
         if self.kept_active and self.active not in ("active", "failed"):
             return "Not started"
         return ""
@@ -330,6 +331,17 @@ def _starts_again(unit: SystemdName, *, shipped: bool = False) -> bool:
 _READ_RUN = Do("Read the run's log on the machine, then clear its failure.", label="Read run log")
 
 
+def _kept(estate: FindingEstate, node: TopologyNode, unit: UnitState) -> tuple[Advice, ...]:
+    """How to find the file that keeps the credentials refresh from starting
+    on a machine that keeps its own: starting it again changes nothing until
+    that connection is given again or removed."""
+
+    if unit.unit != SECRETS_UNIT or node.id in vault_nodes(estate):
+        return ()
+    note = "It names each connection that does not open, and the command that repairs it."
+    return (ByHand("Check the connections HQ's machine keeps", "sudo hq-host connect", Why.SUDO, notes=(note,)),)
+
+
 _STAYS_DOWN = Level(Tone.SERIOUS, "a job failed that nothing is known to start again on its own")
 _RUNS_AGAIN = Level(
     Tone.ATTENTION, "a scheduled job failed, which its timer runs again, or one run of a template failed"
@@ -360,10 +372,10 @@ def _failed(estate: FindingEstate) -> tuple[Finding, ...]:
                 gist=_why(unit) if unit.status else _not_run_since(node.label, unit),
                 evidence=(
                     ("Job", unit.unit.said),
-                    ("How it ended", _ended(unit)),
+                    ("Exit status", _ended(unit)),
                     ("Failed", _failed_when(node.label, unit)),
                 ),
-                steps=on_unit("infrastructure.resource.start", unit.unit, node.label)
+                steps=(*_kept(estate, node, unit), *on_unit("infrastructure.resource.start", unit.unit, node.label))
                 if again
                 else (_READ_RUN, *on_unit("infrastructure.resource.reset_failed", unit.unit, node.label)),
                 look_into=LookInto(service_unit=unit.unit),
@@ -465,9 +477,9 @@ SETUP = {
     INSTALLED_BY_RELEASE: Setup(
         "Installing HQ's release sets {it} up.", "Install HQ's release", lambda _unit: f"{HQ_HOST} install", ()
     ),
-    "Switched off": Setup(
-        "Turning {it} on sets {it} up.",
-        "Turn on",
+    "Disabled": Setup(
+        "Enabling {it} sets {it} up.",
+        "Enable",
         lambda unit: f"systemctl enable --now {shlex.quote(unit.unit)}",
         ("infrastructure.resource.enable", "infrastructure.resource.start"),
     ),
@@ -539,7 +551,7 @@ def _absent(estate: FindingEstate) -> tuple[Finding, ...]:
                     else f"{counted(len(group), 'HQ unit', 'HQ units')} are not set up",
                     gist=sentence,
                     evidence=tuple(
-                        item for unit in group for item in (("Job", unit.unit.said), ("State", unit.absent))
+                        item for unit in group for item in (("Job", unit.unit.said), ("Status", unit.absent))
                     ),
                     steps=steps,
                 )
@@ -611,7 +623,7 @@ def _stalled_finding(node: TopologyNode, stalled: tuple[tuple[UnitWay, str], ...
             for (way, why), timer in zip(stalled, timers, strict=True)
             for item in (
                 ("Timer", timer.unit.said),
-                *((("Why", why),) if len(stalled) > 1 else ()),
+                *((("Reason", why),) if len(stalled) > 1 else ()),
                 ("Last ran", when(timer.last_trigger_at)),
             )
         ),
@@ -646,7 +658,7 @@ _restarting = OnEachMachine(
     evidence=lambda unit: (
         ("Service", unit.unit.said),
         ("Restarted", f"{counted(int(unit.restarts), 'time')} since it was last started"),
-        ("How it last ended", _ended(unit)),
+        ("Last exit status", _ended(unit)),
     ),
     fixes=lambda node, unit: on_unit(
         "infrastructure.resource.reset_failed", unit.unit, node.label, intent="Clear restart count"
@@ -727,7 +739,7 @@ RULES: tuple[FindingRule, ...] = (
     FindingRule(
         NOT_INSTALLED,
         "HQ unit not set up",
-        (Level(Tone.SERIOUS, "a job HQ needs is not installed or not turned on"),),
+        (Level(Tone.SERIOUS, "a job HQ needs is not installed or not enabled"),),
         _absent,
         gathered=True,
         reads=UNIT_KIND,

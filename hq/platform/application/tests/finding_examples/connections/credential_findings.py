@@ -32,7 +32,7 @@ def connected(
     expires = {} if expires_in is None else {"expires_at": AT + timedelta(days=expires_in)}
     return Example(
         readings=readings,
-        given=lambda: connection("cloudflare_api", "example-api", store=store, **expires),
+        given=lambda: connection("cloudflare_api", "example-api", manages=True, store=store, **expires),
         raises=raises,
     )
 
@@ -42,10 +42,10 @@ def installed(*grants: dict[str, str], raises: tuple[Says, ...] = ()) -> Example
     ``grants``, on accounts example, other and so on, each granting what HQ
     asks of the App, with its grant over that; a permission it grants "" it lacks."""
 
-    asked = granting(credential_permissions("github_app"))
+    asked = granting(credential_permissions("github_app", manages=True))
 
     def given() -> None:
-        connection("github_app", "example-app")
+        connection("github_app", "example-app", manages=True)
         records = [
             {
                 "connection_ref": "example-app",
@@ -67,7 +67,7 @@ def installed(*grants: dict[str, str], raises: tuple[Says, ...] = ()) -> Example
 def held(*lacking: str) -> dict:
     """The Cloudflare token's own reading: every permission HQ asks of it but ``lacking``."""
 
-    granted = [name.api for name in credential_permissions("cloudflare_api") if name.api not in lacking]
+    granted = [name.api for name in credential_permissions("cloudflare_api", manages=True) if name.api not in lacking]
     return READ | {TOKEN: ({"connection_ref": "example-api", "id": TOKEN_ID, "granted": granted},)}
 
 
@@ -128,7 +128,7 @@ BOOTSTRAP = "CLOUDFLARE_BOOTSTRAP_TOKEN='op://Operator Vault/Cloudflare bootstra
 # The step that adds what the token lacks to it, on the operator's Mac.
 ADDS = ByHand(
     "Add permissions on your Mac",
-    f"{BOOTSTRAP} mise run mint:cloudflare --token {TOKEN_ID} --apply",
+    f"{BOOTSTRAP} mise run mint:cloudflare --manages --token {TOKEN_ID} --apply",
     Why.TOUCH_ID,
 )
 
@@ -157,11 +157,14 @@ def client(
     HQ asks of it but ``lacking``, and ``beyond`` it, tagged ``tags``, beside
     ``readings`` taken through it."""
 
-    scopes = [*(name.api for name in credential_permissions("tailscale") if name.api not in lacking), *beyond]
+    scopes = [
+        *(name.api for name in credential_permissions("tailscale", manages=True) if name.api not in lacking),
+        *beyond,
+    ]
     key = {"connection_ref": "example-tailnet", "id": "kExample1CNTRL", "key_type": "client", "scopes": scopes}
     return Example(
         readings={"tailscale.oauth_client": ({**key, "tags": list(tags)},), **(readings or {})},
-        given=lambda: connection("tailscale", "example-tailnet", store=store),
+        given=lambda: connection("tailscale", "example-tailnet", manages=True, store=store),
         raises=raises,
     )
 
@@ -185,7 +188,7 @@ BY_HAND_CLIENT = "Or by hand: An OAuth client in the Tailscale admin console, un
 MINT_CLIENT = (
     "TAILSCALE_BOOTSTRAP_CLIENT_ID='op://Operator Vault/Tailscale bootstrap/username' "
     "TAILSCALE_BOOTSTRAP_CLIENT_SECRET='op://Operator Vault/Tailscale bootstrap/credential' op run -- "
-    "mise run mint:tailscale --store 'op://Example Vault/exampleitem02/credential' "
+    "mise run mint:tailscale --manages --store 'op://Example Vault/exampleitem02/credential' "
     "--store-id 'op://Example Vault/exampleitem02/username'"
 )
 
@@ -199,7 +202,7 @@ EXAMPLES = (
                 tags=("tag:example",),
                 raises=(
                     Raised(
-                        on("Tailscale", "Its token is missing 1 permission"),
+                        on("Tailscale", "Missing 1 permission"),
                         evidence=(("Missing", "devices:core"),),
                         steps=(
                             ByHand(
@@ -219,7 +222,7 @@ EXAMPLES = (
                 store={"vault": "Example Vault", "item": "exampleitem02"},
                 raises=(
                     Raised(
-                        on("Tailscale", "Its token is missing 1 permission"),
+                        on("Tailscale", "Missing 1 permission"),
                         steps=(
                             Do(
                                 "Set TAILSCALE_BOOTSTRAP_CLIENT_ID and TAILSCALE_BOOTSTRAP_CLIENT_SECRET to the "
@@ -233,7 +236,7 @@ EXAMPLES = (
                             ),
                             ByHand(
                                 "Make a new token on your Mac",
-                                "mise run mint:tailscale --store 'op://Example Vault/exampleitem02/credential' "
+                                "mise run mint:tailscale --manages --store 'op://Example Vault/exampleitem02/credential' "
                                 "--store-id 'op://Example Vault/exampleitem02/username' --tag \"$TAILSCALE_TAG\"",
                                 Why.TOUCH_ID,
                                 notes=(f"{BY_HAND_CLIENT}, adding devices:core.",),
@@ -247,12 +250,12 @@ EXAMPLES = (
                 GRANTS_A_WRITE,
                 raises=(
                     Raised(
-                        on("Cloudflare API", "Its token holds 1 write HQ does not use"),
+                        on("Cloudflare API", "1 unused write permission"),
                         evidence=(("Not used", "Page Rules Write (zone)"),),
                         steps=(
                             ByHand(
                                 "Remove unused writes on your Mac",
-                                f"{BOOTSTRAP} mise run mint:cloudflare --token {TOKEN_ID} --apply",
+                                f"{BOOTSTRAP} mise run mint:cloudflare --manages --token {TOKEN_ID} --apply",
                                 Why.TOUCH_ID,
                             ),
                         ),
@@ -265,7 +268,7 @@ EXAMPLES = (
                 store={"vault": "Example Vault", "item": "exampleitem01"},
                 raises=(
                     Raised(
-                        on("Cloudflare API", "Its token holds 1 write HQ does not use"),
+                        on("Cloudflare API", "1 unused write permission"),
                         steps=(
                             Do(
                                 "On the token under My Profile, API Tokens, remove Page Rules Write from a Zone policy, then save.",
@@ -282,7 +285,7 @@ EXAMPLES = (
                 tags=("tag:example",),
                 raises=(
                     Raised(
-                        on("Tailscale", "Its token holds 1 write HQ does not use"),
+                        on("Tailscale", "1 unused write permission"),
                         evidence=(("Not used", "auth_keys"),),
                         steps=(
                             ByHand(
@@ -295,13 +298,13 @@ EXAMPLES = (
                     ),
                 ),
             ),
-            connected(SOME_REFUSED, raises=(on("Cloudflare API", "Its token is missing 11 permissions"),)),
+            connected(SOME_REFUSED, raises=(on("Cloudflare API", "Missing 11 permissions"),)),
             # Its own policies lack a write HQ asks for, added to the token it has by the command.
             connected(
                 held("D1 Write (account)"),
                 raises=(
                     Raised(
-                        on("Cloudflare API", "Its token is missing 1 permission"),
+                        on("Cloudflare API", "Missing 1 permission"),
                         evidence=(("Missing", "D1 Edit (account; API: D1 Write)"),),
                         steps=(ADDS,),
                     ),
@@ -313,7 +316,7 @@ EXAMPLES = (
                 store={"vault": "Example Vault", "item": "exampleitem01"},
                 raises=(
                     Raised(
-                        on("Cloudflare API", "Its token is missing 1 permission"),
+                        on("Cloudflare API", "Missing 1 permission"),
                         steps=(
                             Do(
                                 "On the token under My Profile, API Tokens, add DNS Write in a Zone policy, then save.",
@@ -329,7 +332,7 @@ EXAMPLES = (
                 VERIFIED,
                 raises=(
                     Raised(
-                        on("Cloudflare API", "Its token is missing 1 permission"),
+                        on("Cloudflare API", "Missing 1 permission"),
                         evidence=(("Missing", "API Tokens Read (user)"),),
                         steps=(ADDS,),
                     ),
@@ -340,7 +343,7 @@ EXAMPLES = (
                 READ | {TOKEN: REFUSED},
                 raises=(
                     Raised(
-                        on("Cloudflare API", "Its token is missing 1 permission"),
+                        on("Cloudflare API", "Missing 1 permission"),
                         steps=(
                             Do(
                                 "On the token under My Profile, API Tokens, add API Tokens Read in a User policy, then save.",
@@ -358,7 +361,7 @@ EXAMPLES = (
                 {},
                 raises=(
                     Raised(
-                        on(APP, "Its token is missing 1 permission"),
+                        on(APP, "Missing 1 permission"),
                         steps=(Do(f"Accept {ACCEPT}", label=GRANT),),
                         primary=("Open the installation's settings", f"{INSTALLATIONS}/0"),
                     ),
@@ -369,7 +372,7 @@ EXAMPLES = (
                 {"deployments": "read"},
                 raises=(
                     Raised(
-                        on(APP, "Its token is missing 1 permission"),
+                        on(APP, "Missing 1 permission"),
                         evidence=(("Missing", "Deployments: Read & write"),),
                         steps=(
                             Do(
@@ -393,13 +396,13 @@ EXAMPLES = (
             client(beyond=("logs:network:read", "all:read")),
             # Its key lists only the writes, and every read it lacks is proven held by answering.
             client(
-                *(name.api for name in credential_permissions("tailscale") if name.api.endswith(":read")),
+                *(name.api for name in credential_permissions("tailscale", manages=True) if name.api.endswith(":read")),
                 readings=TAILNET_READ,
             ),
             # Its key's scopes were not read, and every read answered.
             Example(
                 readings=TAILNET_READ | UNREAD_KEY,
-                given=lambda: connection("tailscale", "example-tailnet", store=TAILNET_STORE),
+                given=lambda: connection("tailscale", "example-tailnet", manages=True, store=TAILNET_STORE),
             ),
         ),
         # The key's own list lacks the scope, which only a read that answered disproves.
@@ -412,6 +415,27 @@ EXAMPLES = (
             connected(
                 expires_in=-1,
                 raises=(Raised(on("Cloudflare API", "Its token expired yesterday"), severity=Tone.SERIOUS),),
+            ),
+            # Its machine keeps it, so no item is minted into: it is made by hand and connected again there.
+            connected(
+                expires_in=10,
+                store={},
+                raises=(
+                    Raised(
+                        on("Cloudflare API", "Its token expires in 10\xa0days"),
+                        steps=(
+                            Do(
+                                "A custom API token in the Cloudflare dashboard, under My Profile, API Tokens.",
+                                label="Make a new token",
+                            ),
+                            ByHand(
+                                "Connect it again on HQ's machine",
+                                "sudo hq-host connect cloudflare_api connection_ref=example-api",
+                                Why.SUDO,
+                            ),
+                        ),
+                    ),
+                ),
             ),
         ),
         quiet=(connected(), connected(expires_in=60)),

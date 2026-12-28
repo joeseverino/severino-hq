@@ -11,8 +11,9 @@ from django.db.models import F
 from pydantic import Field
 
 from hq.domains.control_plane.bridge_names import FailureClass
-from hq.domains.control_plane.connection_kinds import CONNECTION_KINDS
+from hq.domains.control_plane.connection_kinds import connection_kinds
 from hq.domains.control_plane.models import ProviderConnection
+from hq.domains.control_plane.observations.host import RENDER_STATUS_KIND, HostRenderStatusRecord
 from hq.platform.application.json_schemas import MESSAGE
 from hq.platform.core.audit import CONNECTION_AUDIT_TYPE, record_event, record_operation
 from hq.platform.core.models import AuditLog
@@ -28,6 +29,7 @@ from ..moments import moment
 from ..projection import projected
 from ..security import Capability, Principal
 lazy from ..entity_links import entity_link
+lazy from ..facts import loaded, snapshots_of
 lazy from ..inventory import read_at
 lazy from ..projection import iso
 lazy from ..references import Kind
@@ -45,6 +47,37 @@ def offered_rows() -> tuple:
     """The connections a press or a menu may act through: each one a controller reports now."""
 
     return tuple(row for row in connection_rows() if row.unreported_at is None)
+
+
+# ----- Where credentials are kept -----
+
+# The one vault HQ reads, as a page names it.
+VAULT = "1Password"
+
+
+@projected
+def from_vault() -> frozenset[str]:
+    """Each controller whose machine reads its credentials from 1Password: one
+    that reports a connection's item, or whose renderer says it asked
+    Connect. Any other's machine keeps its own. One that reports no connection
+    at all is judged by those it last did."""
+
+    reporting = {row.controller_id for row in offered_rows()}
+    return frozenset(
+        (
+            *(
+                row.controller_id
+                for row in connection_rows()
+                if row.store and (row.unreported_at is None or row.controller_id not in reporting)
+            ),
+            *(
+                snapshot.controller_id
+                for snapshot in snapshots_of(RENDER_STATUS_KIND)
+                for record in loaded(snapshot, HostRenderStatusRecord)
+                if record.status and record.status.connect
+            ),
+        )
+    )
 
 
 # ----- What a controller reports -----
@@ -158,7 +191,7 @@ def record_connections(payload: list[dict[str, Any]], *, admitted: Admitted) -> 
     stored = []
     for connection in payload:
         connection_ref = connection["connection_ref"].strip()
-        if not connection_ref or connection["provider"] not in CONNECTION_KINDS:
+        if not connection_ref or connection["provider"] not in connection_kinds():
             continue
         endpoint = connection["endpoint"][:500]
         if endpoint and endpoint_has_private_parts(endpoint):
@@ -275,7 +308,7 @@ class ConnectionForgotten(TypedDict):
     """The connection HQ no longer holds."""
 
     ok: Literal[True]
-    connection: Annotated[str, Describe("The connection the call forgot, by its name.")]
+    connection: Annotated[str, Describe("The connection HQ stopped tracking, by its name.")]
 
 
 def _held(ref: str | int) -> ProviderConnection | None:
@@ -295,7 +328,7 @@ CONNECTION = Target(
 UNREPORTED = Need(
     "connection-gone",
     lambda connection: connection.unreported_at is not None,
-    "A controller still reports this connection. Delete its item from the vault, and forget it once HQ no longer reads it",
+    "A controller still reports this connection. Remove it where its credential is kept, then stop tracking it once HQ no longer reads it",
 )
 
 
@@ -335,7 +368,7 @@ def forget_capability() -> CapabilitySpec:
         needs=(UNREPORTED,),
         execution_notes=(
             "Remove what HQ keeps of the connection; what was read through it ages out with its reading.",
-            "Change nothing in the vault or at the service. A controller that reports it again brings it back.",
+            "Change nothing where its credential is kept or at the service. A controller that reports it again brings it back.",
         ),
         label="Stop tracking a connection",
         verb="Stop tracking",

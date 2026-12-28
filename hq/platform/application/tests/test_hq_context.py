@@ -308,7 +308,7 @@ class PageTests(TestCase):
 
         (timer,) = work().jobs
 
-        self.assertEqual(timer.result, "Waiting")
+        self.assertEqual(timer.result, "Queued")
         self.assertEqual(timer.last_run.isoformat(), stamp(started).replace("Z", "+00:00"))
         self.assertIsNotNone(timer.next_run)
 

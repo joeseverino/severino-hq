@@ -34,7 +34,7 @@ lazy from hq.platform.core.testing import thrown_away
 # to these rules.
 _NOT_HQS_MARKUP = {"api_reference:reference"}
 # Reached from the header on every page rather than from the navigation.
-_HEADER = ("action_items",)
+_HEADER = ("notifications",)
 
 _EMBEDDED = re.compile(r'<img\b[^>]*\ssrc="(/[^"/][^"]*)"')
 _HREF = re.compile(r'\shref="([^"#]+)')

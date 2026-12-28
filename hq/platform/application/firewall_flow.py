@@ -4,7 +4,6 @@ applied. The first is the controller's one action. The others are runs of the
 playbook that sets the machine up, filed on their head's own workflow
 (``automation_heads.HEAD``), where one that waits is approved."""
 
-from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from datetime import timedelta
 from functools import cached_property
@@ -16,33 +15,29 @@ from hq.domains.control_plane.observations.host import PROVIDER as HOST
 
 from .action_links import Press
 from .asks import DONE, FAILED, IDLE, Standing
-from .automation_heads import HEAD, Rejection
+from .automation_heads import HEAD, Rejection, replaced
+from .change_flow import Landed, approval, merged_by, never_started, undone
 from .firewall_change import WORKFLOW, undoing
-from .firewall_setup import Saved, applied_alone, status_of
+from .firewall_setup import Saved, applied_alone
 from .host_recap import InSync
 from .labels import say
 from .quoted import Quoted
 from .sequence_steps import PERSON
-from .sequences import Example, Filed, Read, SequenceSpec, StepSpec, Then
+from .sequences import Example, HeldBack, Read, SequenceSpec, StepSpec, Then
 from .tone import Phrase
-lazy from .automation_verdict import told
+lazy from .automation_sources import scanning
+lazy from .automation_verdict import OUTDATED, outdated, told
 lazy from .cadence import ask
-lazy from .instance_rows import carried, left, named_by
+lazy from .instance_rows import left, named_by
 lazy from .work_runs import run_url, standing
 
 # What a save goes on to, said before its preview has begun.
-_ONLY = "HQ applies it if it shows only this change, else an operator does"
+_REPLACED = "A newer head took its place"
 
 
 @dataclass(frozen=True)
-class Changing:
+class Changing(Landed):
     """One change of one path, as the work filed in its instance says it."""
-
-    filed: Filed
-
-    @cached_property
-    def names(self) -> Mapping[str, str]:
-        return carried(self.filed.row).names if self.filed.row is not None else {}
 
     @property
     def about(self) -> str:
@@ -53,12 +48,14 @@ class Changing:
     def work(self) -> OperationRequest | None:
         """Its save, None while the request that waits asks another change than the last saved."""
 
-        work, held = next(iter(self.filed.runs), None), self.filed.held
+        work, held = next((run for run in self.filed.runs if run != self.undo), None), self.filed.held
         return None if work and held and held.created_at > work.created_at else work
 
     @cached_property
     def saved(self) -> Saved | None:
-        return Saved.of(self.work)
+        """The path as git holds it: as its change left it, or as what took that back did."""
+
+        return Saved.of(self.undo or self.work)
 
     @cached_property
     def runs(self) -> tuple[OperationRequest | None, OperationRequest | None, Rejection | None]:
@@ -66,14 +63,22 @@ class Changing:
 
     @property
     def alone(self) -> bool:
-        """Whether HQ applied it as the save's own next step (``automation_runs.apply_for``),
-        which keeps who asked, who approved and why; a person's own press has its preview's reason."""
+        return self.saved is not None and self.saved.alone
 
-        apply, work = self.runs[1], self.work
-        if apply is None or work is None:
-            return False
-        kept = ("requested_actor", "requested_interface", "approval_id", "reason")
-        return all(getattr(apply, each) == getattr(work, each) for each in kept)
+    @cached_property
+    def held_back(self) -> HeldBack | None:
+        """Until a worker has the run HQ queued for it alone; any other that applies it is a person's own."""
+
+        saved, apply = self.saved, self.runs[1]
+        waits = apply is None or (self.alone and apply.state == OperationRequest.State.QUEUED)
+        return HeldBack(saved.work, apply) if saved is not None and self.undo is None and waits else None
+
+    @cached_property
+    def never_applied(self) -> bool:
+        """There is then nothing to preview, which HQ would not ask for: the list is the one it last read."""
+
+        made = Saved.of(self.work) if self.undo is not None and self.saved is not None else None
+        return made is not None and ((apply := made.runs[1]) is None or never_started(apply))
 
     @cached_property
     def in_sync(self) -> bool:
@@ -84,10 +89,15 @@ class Changing:
             return False
         return isinstance(told(preview), InSync)
 
+    @property
+    def lapsed(self) -> str:
+        """Why nobody can apply what its preview showed, "" while they can:
+        its playbook was adopted anew since, or a newer head took its place."""
 
-def _approval(changing: Changing) -> Read | None:
-    held = changing.work.approval if changing.work is not None else changing.filed.held
-    return Read.asked_of(held) if held is not None else None
+        preview, apply, turned_down = self.runs
+        if preview is None or apply is not None or turned_down is not None or preview.completed_at is None:
+            return ""
+        return OUTDATED if outdated(preview.input or {}) else _REPLACED if replaced(preview) else ""
 
 
 def _unsaid(stands: Standing) -> Standing:
@@ -97,30 +107,33 @@ def _unsaid(stands: Standing) -> Standing:
 
 
 def _saved(changing: Changing) -> Read | None:
-    work = changing.work
-    if work is None:
-        return Read(Standing(IDLE))
-    stands = replace(standing(work), own=True)
-    if (merged := status_of(work).merged) is not None:
-        stands = replace(stands, note=f"#{merged.number}", url=merged.url)
-    return Read(stands)
+    return Read(merged_by(changing.work) if changing.work is not None else Standing(IDLE))
 
 
 def _preview(changing: Changing) -> Read | None:
+    if changing.never_applied:
+        return None
     preview, apply, _no = changing.runs
     if preview is None and apply is None and changing.saved is not None:
-        return Read(Standing(IDLE, since=changing.saved.work.completed_at, word="Waiting", note=_ONLY))
+        # HQ asks for it once a scan has read its commit, and that waits for the worker as any work does.
+        note = standing(scan).note if (scan := scanning()) is not None else ""
+        return Read(Standing(IDLE, since=changing.saved.work.completed_at, word="Waiting for preview", note=note))
     if preview is None:
         return Read(Standing(DONE if apply is not None else IDLE))
+    if lapsed := changing.lapsed:
+        # The next preview says what would change; one that never comes stalls it, so the path is free again.
+        return Read(Standing(IDLE, lapsed, since=preview.completed_at, url=run_url(str(preview.pk))))
     stands = _unsaid(standing(preview))
-    return Read(replace(stands, word="In sync") if changing.in_sync else stands)
+    return Read(replace(stands, word="No changes") if changing.in_sync else stands)
 
 
 def _approve(changing: Changing) -> Read | None:
     """The decision that is a person's where HQ does not apply it by itself, made on the head's own way."""
 
     preview, apply, turned_down = changing.runs
-    if changing.saved is None or preview is None or preview.state != preview.State.SUCCEEDED or changing.in_sync:
+    if changing.saved is None or preview is None or preview.state != preview.State.SUCCEEDED:
+        return None
+    if changing.never_applied or changing.in_sync or changing.lapsed:
         return None
     if apply is not None:
         return None if changing.alone else Read.approved(apply)
@@ -137,13 +150,15 @@ def _filed(run: OperationRequest) -> str:
 
 
 def _applied(changing: Changing) -> Read | None:
+    if changing.never_applied:
+        return None
     preview, apply, _no = changing.runs
     if apply is not None:
         stands = _unsaid(standing(apply))
         # Its head goes on without it once it failed, so that says what is next.
         return Read(stands, within=_filed(apply), alone=changing.alone and stands.state != FAILED)
     if changing.in_sync and preview is not None and changing.saved is not None:
-        why = left(preview, changing.saved.work) or "Nothing to apply"
+        why = left(preview, changing.saved.work) or "Not needed"
         return Read(Standing(DONE, why, ended=preview.completed_at))
     return Read(Standing(IDLE))
 
@@ -157,23 +172,27 @@ def _merged(work: OperationRequest) -> dict[str, Any]:
     return {}
 
 
-def _once_ended(row: WorkflowInstance) -> Press | None:
-    """Undo, while git holds the path as this left it."""
+def _undo(row: WorkflowInstance) -> Press | None:
+    """Undo, while git holds the path as this left it: before anything began
+    to apply it, and again once that ended, but never of what an undo left."""
 
-    changing = Changing(Filed(row.key, row))
-    if changing.work is None or changing.saved is None:
+    changing = Changing.of(row)
+    if changing.saved is None or changing.undo is not None:
         return None
-    asked = changing.work.input or {}
+    asked = changing.saved.work.input or {}
     return undoing(changing.names["machine"], asked.get("was"), asked.get("now"))
 
 
-APPROVAL = StepSpec("Approval", _approval, PERSON)
-SAVED = StepSpec("Saved to git", _saved, GITHUB, asked=PERSON, then=Then(OperationRequest.Action.SAVE, _merged))
+APPROVAL: StepSpec[Changing] = StepSpec(
+    "Change approval", lambda changing: approval(changing.work, changing.filed.held), PERSON
+)
+SAVED = StepSpec("Commit", _saved, GITHUB, asked=PERSON, then=Then(OperationRequest.Action.SAVE, _merged))
+UNDONE: StepSpec[Changing] = StepSpec("Undone", undone, GITHUB, asked=PERSON)
 PREVIEW = StepSpec("Preview", _preview, HOST, asked=SAVED, stalls_after=timedelta(hours=2))
-# Decided on its head's own way, whose row on Needs you has the press.
-APPROVE = StepSpec("Approve", _approve, PERSON)
+# Decided on its head's own way, whose row in Notifications has the press.
+APPROVE = StepSpec("Apply approval", _approve, PERSON)
 APPLIED = StepSpec(
-    "Applied", _applied, HOST, asked=PREVIEW, on=lambda changing: changing.filed.key.partition("/")[0], retried=True
+    "Apply", _applied, HOST, asked=PREVIEW, on=lambda changing: changing.filed.key.partition("/")[0], retried=True
 )
 
 # The example estate's path and its machine (``example_estate.firewall_steps``).
@@ -181,35 +200,47 @@ _KEY = "docker-host-01/photos-answer"
 
 FIREWALL = SequenceSpec(
     WORKFLOW,
-    (APPROVAL, SAVED, PREVIEW, APPROVE, APPLIED),
+    (APPROVAL, SAVED, UNDONE, PREVIEW, APPROVE, APPLIED),
     about=lambda changing: changing.about,
     subject=lambda filed: Changing(filed) if filed.runs or filed.held else None,
     stands_on=None,
     follows="run",
     beside=HEAD.name,
     on_preview=applied_alone,
-    once_ended=_once_ended,
+    once_ended=_undo,
+    takes_back=lambda row: Changing.of(row).held_back,
     needs=lambda changing, _capability: changing.work is None,
     examples={
         "done": Example("firewall-done", _KEY, row="yours"),
         "added": Example("firewall-added", "docker-host-01/nas-immich", row="yours"),
         "removed": Example("firewall-removed", _KEY, row="yours"),
-        "agent-asked": Example("firewall-agent-asked", _KEY, APPROVAL, IDLE, APPROVAL, row="approve"),
+        "agent-asked": Example(
+            "firewall-agent-asked", "docker-host-01/nas-immich", APPROVAL, IDLE, APPROVAL, row="approve"
+        ),
         "agent-done": Example("firewall-agent-done", _KEY, row="yours"),
         "rejected": Example("firewall-rejected", _KEY, APPROVE, FAILED),
-        "undone": Example("firewall-undone", _KEY, row="yours", says="Undone in git"),
+        "waiting": Example(
+            "firewall-waiting",
+            _KEY,
+            PREVIEW,
+            IDLE,
+            row="waiting",
+            says="Runs after “Empty a cache” on edge-01.",
+        ),
+        "taken-back": Example("firewall-taken-back", _KEY, row="yours", says="Never applied"),
+        "undone": Example("firewall-undone", _KEY, row="yours", says="Reverted"),
         # Each waits for the one reason it is named by, the first for a recap that does not say what else changed.
         **{
             at: Example(f"firewall-{at}", _KEY, APPROVE, IDLE, APPROVE, says=why)
             for at, why in {
-                "waits": "More changes than this path",
-                "two-paths": "More changes than this path",
-                "unapproved": "No one approved it in HQ",
-                "not-told": "What changes on edge-01 is not told",
-                "other-machine": "edge-01 changes too",
-                "behind": "The machine does not have the list this changed",
-                "other-file": "Its commits change more than this list",
-                "git-moved": "The list changed in git since",
+                "waits": "Includes other changes",
+                "two-paths": "Includes other changes",
+                "unapproved": "Not approved in HQ",
+                "not-told": "Can't tell what changes on edge-01",
+                "other-machine": "Also changes edge-01",
+                "behind": "The machine's firewall list is out of date",
+                "other-file": "Includes other commits",
+                "git-moved": "Firewall list changed since",
             }.items()
         },
     },

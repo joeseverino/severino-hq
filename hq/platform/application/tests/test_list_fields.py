@@ -1,6 +1,6 @@
 """What a read answers an agent. A list sends each item as its kind lists it:
 the fields declared once on its ResourceSpec, the whole record a detail read
-or ``fields`` away. The dashboard answers a page of the queue, each item with
+or ``fields`` away. The dashboard answers a page of Notifications, each item with
 every command and address its page item carries, and without what only the
 page reads; each other list the page shows, it names the resource that reads it."""
 
@@ -29,7 +29,7 @@ from hq.platform.core import seeds
 from hq.platform.core.example_estate.testing import throwaway_media
 from hq.platform.core.testing import MCP_READER
 
-from ..dashboard_reads import ACTION_ITEMS_PAGE
+from ..dashboard_reads import NOTIFICATIONS_PAGE
 from ..derivation_testing import frozen
 from ..integration_specs import ListRead
 from ..integrations import held_graph
@@ -38,21 +38,21 @@ READER = Principal("example-reader", "mcp", operator_capabilities())
 # Where a page item says what to run or where to go.
 ACTED_ON = frozenset({"url", "capability", "target", "summary", "detail", "action"})
 # What the page alone reads: the revision a person sets an item aside at, the
-# gate the queue was filtered by, and the heading items group under, with what each says beneath it.
+# gate Notifications was filtered by, and the heading items group under, with what each says beneath it.
 PAGE_ONLY = frozenset({"revision", "claim", "family", "in_family"})
-# The page's parts the glance answers itself, beside its page of the queue.
-ANSWERED = frozenset({"generated_at", "upstreams", "year", "kpis", "cards", "unread", "priority"})
-# More than a page of the queue, raised by an extension.
+# The page's parts the glance answers itself, beside its page of Notifications.
+ANSWERED = frozenset({"generated_at", "cards", "unread", "notifications"})
+# More than a page of Notifications, raised by an extension.
 RAISED = tuple(
     Finding(
         rule="alpha",
         part=str(n),
         crossed=Level(Tone.SERIOUS),
-        claim=f"Example {n} needs you",
+        claim=f"Example {n} needs a person",
         gist="Body.",
         steps=(Do("Look at it.", label="Look at it"),),
     )
-    for n in range(ACTION_ITEMS_PAGE + 2)
+    for n in range(NOTIFICATIONS_PAGE + 2)
 )
 
 
@@ -114,7 +114,7 @@ class ReadTests(TestCase):
                     )
 
     def test_each_item_keeps_what_an_agent_acts_on_and_leaves_the_pages_own_parts(self):
-        page = {item["key"]: item for item in operating_snapshot(principal=READER)["priority"]}
+        page = {item["key"]: item for item in operating_snapshot(principal=READER)["notifications"]}
         self.assertTrue(all(item.keys() >= PAGE_ONLY for item in page.values()))
         agent = {item["key"]: item for item in _glance()["items"]}
 
@@ -140,14 +140,14 @@ class ReadTests(TestCase):
 
     def test_a_queue_longer_than_a_page_is_answered_its_first_page_and_counted_whole(self):
         with installed(sibling(findings=(raising("alpha", *RAISED),))):
-            queue = [item["title"] for item in operating_snapshot(principal=READER)["priority"]]
+            notified = [item["title"] for item in operating_snapshot(principal=READER)["notifications"]]
             first = _glance()
             walked = [item["title"] for item in every_item("dashboard", principal=READER)]
 
-        self.assertGreater(len(queue), ACTION_ITEMS_PAGE)
-        self.assertEqual([item["title"] for item in first["items"]], queue[:ACTION_ITEMS_PAGE])
-        self.assertEqual((first["total"], first["truncated"]), (len(queue), True))
-        self.assertEqual(walked, queue)
+        self.assertGreater(len(notified), NOTIFICATIONS_PAGE)
+        self.assertEqual([item["title"] for item in first["items"]], notified[:NOTIFICATIONS_PAGE])
+        self.assertEqual((first["total"], first["truncated"]), (len(notified), True))
+        self.assertEqual(walked, notified)
 
     def test_a_caller_who_may_not_read_the_audit_log_is_not_pointed_at_it(self):
         answer = _glance(principal=MCP_READER)

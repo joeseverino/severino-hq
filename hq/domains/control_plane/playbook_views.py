@@ -29,7 +29,8 @@ from hq.platform.application.quoted import Quoted
 from hq.platform.application.security import web_principal
 from hq.platform.application.tables import Cell, Said
 from hq.platform.core.writes import CommandPress
-lazy from hq.platform.application.asks import FAILED
+lazy from hq.platform.application.asks import FAILED, IDLE
+lazy from hq.platform.application.work_runs import NOT_STARTED
 lazy from hq.platform.core.templatetags.action_tags import MOST_BESIDE
 
 
@@ -77,9 +78,21 @@ class PlaybooksView(PageMixin, TemplateView):
             found = Cell(
                 parts=Listed(Cell.toned(reach.note, reach.tone), read, join="spaced"), data={"scan-failed": ""}
             )
-        elif not sources.scan:
+        elif self.live:
+            # A scan no worker is there to take says what it waits for.
+            found = reach.note if reach.word == NOT_STARTED else "Scanning the playbooks…"
+        elif reach.state == IDLE:
             found = "No scan yet."
         return stands, waits, found
+
+    follows = "run"
+
+    @property
+    @override
+    def live(self) -> bool:
+        """While the first scan has not ended."""
+
+        return self.sources.reach.live
 
     @override
     def problems(self):

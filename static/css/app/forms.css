@@ -43,30 +43,23 @@
    it, and what comes after begins the next, so a third column never takes
    one and leaves the other. On a phone they stack in order. */
 .form > .field.is-pair-start, .form > .field.is-pair-start + .field + * { grid-column-start: 1; }
-/* A lone checkbox sits beside its label, the help under both, rather than
-   alone on a line under its own question. */
-.field:has(> input[type=checkbox]) { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: var(--space-4); }
-.field:has(> input[type=checkbox]) > input { grid-column: 1; grid-row: 1; margin: 0; }
-.field:has(> input[type=checkbox]) > label { grid-column: 2; grid-row: 1; margin: 0; }
-.field:has(> input[type=checkbox]) > :not(label, input) { grid-column: 1 / -1; }
 /* A group of boxes reads across, not one per line. */
 .field > div:not(.choice-cards):has(> div input[type=checkbox], > div input[type=radio]) { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-8); }
 /* Boxes in named groups stand in columns every group shares, each as wide as
    the longest choice asks. */
 /* stylelint-disable-next-line declaration-property-value-disallowed-list -- a form's choices, a column to each group */
 .field > div:not(.choice-cards):has(> div > div input:is([type=checkbox], [type=radio])) { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr)); gap: var(--space-5) var(--space-8); }
-/* A choice's words wrap beside its box, never under it, and stand lighter
-   than the name over them. */
-.field > div:not(.choice-cards) label:has(> :is(input[type=checkbox], input[type=radio])) { display: grid; grid-template-columns: auto minmax(0, 1fr); align-content: center; align-items: baseline; column-gap: var(--space-3); min-block-size: var(--target-min); font-weight: 400; }
-.field > div:not(.choice-cards) label > :is(input[type=checkbox], input[type=radio]) { margin: 0; }
+/* A choice stands lighter than the name over it, on a line tall enough to press. */
+.field > div:not(.choice-cards) label:has(> :is(input[type=checkbox], input[type=radio])) { min-block-size: calc(var(--target-min) + var(--space-2)); font-weight: 400; }
 .field + .field:where(:not(.compact, .form > *)) { margin-block-start: var(--space-7); }
 /* A control inside a table cell or a row, where the gap that separates stacked
    form fields is just a taller row. `.field` has to stay the wrapper: the
    control styling hangs off `.field select`, so dropping it to kill the margin
    drops the border and padding with it and the control falls back to the
    browser's own. Same modifier convention as .btn.compact. */
-.field label { display: block; font-weight: 600; margin-bottom: var(--space-2); font-size: var(--text-sm); }
-.field input, .field select, .field textarea { width: 100%; }
+.field label { font-weight: 600; font-size: var(--text-sm); }
+.field label:not(:has(> input)) { display: block; margin-bottom: var(--space-2); }
+.field input:where(:not([type=checkbox], [type=radio])), .field select, .field textarea { width: 100%; }
 /* A list box is as wide as its field, so a long option wraps inside it
    rather than running under its edge where no one can scroll to it. */
 .field select:is([multiple], [size]) option { white-space: normal; padding-block: var(--space-1); }
@@ -89,18 +82,6 @@ select.toned:not(.tone-neutral) { border-color: currentColor; }
 .form:not(:has([name="app"] option[value="other"]:checked)) [data-when="app=other"] { display: none; }
 .help { color: var(--muted); font-size: var(--text-xs); }
 .field .help { margin: var(--space-2) 0 0; }
-.field .check-row {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-4);
-  margin: 0;
-  line-height: 1.4;
-}
-/* A box to tick, never a field to fill: `.field input` stretches every input
-   to the column, which would make a checkbox the width of its row and push its
-   label past the edge. */
-.field input[type=checkbox], .field input[type=radio] { width: auto; }
-.check-row input { flex: 0 0 auto; margin-top: var(--space-1); }
 .field.has-errors input, .field.has-errors textarea, .field.has-errors select { border-color: var(--tone-mark); }
 /* What was wrong, a form's or a field's (django/forms/errors/list/ul.html). */
 .errorlist {
@@ -121,7 +102,7 @@ select.toned:not(.tone-neutral) { border-color: currentColor; }
 .choice-card { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-1) var(--space-5); align-items: start; align-content: start; padding: var(--space-5) var(--space-6); background: var(--surface); }
 .choice-card:hover { border-color: var(--line-strong); background: var(--surface-2); }
 .choice-card:has(input:checked) { border-color: var(--accent); background: var(--bg-tint); }
-.choice-card > input { grid-row: 1 / span 2; margin: var(--space-1) 0 0; }
+.choice-card > input { grid-row: 1 / span 2; font-size: var(--text-md); }
 .field .choice-card > label { margin: 0; font-size: var(--text-md); cursor: pointer; }
 .choice-card-what { grid-column: 2; margin: 0; color: var(--muted); font-size: var(--text-sm); line-height: 1.45; }
 /* A box its list opens: drawn only while the option that asks for it is
@@ -176,7 +157,9 @@ select:not(:has(option[value="other"]:checked)) + .select-other { display: none;
   padding: 0; background: none;
   opacity: 0; cursor: pointer;
 }
-.dropzone :is(a[href], .check-row) { position: relative; z-index: 1; }
+.dropzone :is(a[href], label:has(> input[type=checkbox])) { position: relative; z-index: 1; }
+/* The zone's input lies under all of it, so the box is a target of its own, not by its words. */
+.dropzone label { --tick-box: var(--target-min); }
 .dropzone > .dropzone-title { margin: 0; color: var(--ink); }
 .dropzone-hint { font-size: var(--text-xs); color: var(--muted); }
 .dropzone-files {
@@ -458,8 +441,7 @@ select:not(:has(option[value="other"]:checked)) + .select-other { display: none;
   display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-6);
   min-width: 0; max-width: 100%; margin: 0; padding: 0;
 }
-.toggle-set label { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--ink-2); font-size: var(--text-xs); white-space: nowrap; /* one control */ }
-.toggle-set input { accent-color: var(--accent); }
+.toggle-set label { color: var(--ink-2); font-size: var(--text-xs); white-space: nowrap; /* one control */ }
 /* What the filter bar currently shows, at its far end. */
 .filter-bar-summary { margin: 0 0 0 auto; align-self: center; color: var(--muted); font-size: var(--text-sm); }
 .filter-bar-summary strong { color: var(--ink); }

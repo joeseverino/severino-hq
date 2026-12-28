@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, NamedTuple
 
 from django.utils.text import get_text_list
 
-from hq.domains.control_plane.connection_kinds import CONNECTION_CREDENTIALS, CONNECTION_LABELS
+from hq.domains.control_plane.connection_kinds import CONNECTION_CREDENTIALS, CONNECTION_LABELS, unread_kinds
 from hq.domains.control_plane.observations import OBSERVATIONS, ObservationRecord
 from hq.domains.control_plane.provider_adapters.contracts import (
     CREDENTIAL_REFUSAL,
@@ -49,7 +49,7 @@ class SightState(TonedChoices):
     UNREADABLE = "unreadable", Tone.SERIOUS, "Could not be read"
     # Read, and listed none of a machine's records it listed before
     # (``emptied``): the listing failed there.
-    EMPTIED = "emptied", Tone.SERIOUS, "Listed none"
+    EMPTIED = "emptied", Tone.SERIOUS, "None found"
     NOT_CONNECTED = "not_connected", Tone.NEUTRAL, "Not connected"
     NEVER_SWEPT = "never_swept", Tone.NEUTRAL, "Never read"
 
@@ -137,9 +137,7 @@ class Sight:
         if self.state == EMPTIED:
             parts = get_text_list([found.part for found in self.emptied if found.part], "and")
             since = max(found.listed_at for found in self.emptied)
-            return say(
-                t"{Phrase(self.label)}: none listed{t' on {Phrase(parts)}' if parts else ''} {since_when(since)}"
-            )
+            return say(t"{Phrase(self.label)}: none found{t' on {Phrase(parts)}' if parts else ''} {since_when(since)}")
         return f"{self.label}: {lower_first(self.error) if self.error else 'could not be read'}"
 
     @property
@@ -575,7 +573,15 @@ def _sight(provider: str, connection_ref: str, inventory: dict[str, ProviderInve
                 key=lambda seen: (seen.source, seen.label),
             )
         ),
-        tuple(sorted({spec.label for spec in PROVIDERS.values() if provider in spec.connection_providers})),
+        tuple(
+            sorted(
+                {
+                    spec.label
+                    for kind, spec in PROVIDERS.items()
+                    if provider in spec.connection_providers and kind not in unread_kinds()
+                }
+            )
+        ),
         *(refused or ()),
     )
 

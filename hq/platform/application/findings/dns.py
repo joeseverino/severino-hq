@@ -64,19 +64,19 @@ RULES: tuple[FindingRule, ...] = (
     FindingRule(
         name="dns-protection-off",
         title="DNS protection is off",
-        levels=(Level(Tone.ATTENTION, "AdGuard's protection is switched off"),),
+        levels=(Level(Tone.ATTENTION, "AdGuard's protection is disabled"),),
         detect=_PROTECTION_OFF,
         claim="Protection is off",
-        remedy=Yours(Do("Turn protection back on in AdGuard.", label="Turn on protection")),
+        remedy=Yours(Do("Enable protection in AdGuard.", label="Enable protection")),
         tools=("adguard",),
     ),
     FindingRule(
         name="dns-filtering-off",
         title="DNS filtering is off",
-        levels=(Level(Tone.ATTENTION, "AdGuard's filtering is switched off"),),
+        levels=(Level(Tone.ATTENTION, "AdGuard's filtering is disabled"),),
         detect=_FILTERING_OFF,
         claim="Filtering is off",
-        remedy=Yours(Do("Turn filtering on under Filters, DNS blocklists in AdGuard.", label="Turn on filtering")),
+        remedy=Yours(Do("Enable filtering under Filters, DNS blocklists in AdGuard.", label="Enable filtering")),
         tools=("adguard",),
     ),
     FindingRule(

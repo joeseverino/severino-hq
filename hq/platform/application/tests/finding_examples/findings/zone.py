@@ -16,8 +16,8 @@ RECORD = "cloudflare.dns_record"
 SPF = record("example.com", "TXT", '"v=spf1 include:_spf.example.net -all"', proxied=False)
 
 
-def zone(name: str = "example.com", **posture: str) -> dict:
-    return {"zone": name, "connection_ref": "example-dns", **({"posture": posture} if posture else {})}
+def zone(name: str = "example.com", **settings: str) -> dict:
+    return {"zone": name, "connection_ref": "example-dns", **({"posture": settings} if settings else {})}
 
 
 def records(*found: dict, raises: tuple[Says, ...] = (), given=None, zones=None) -> Example:
@@ -135,7 +135,7 @@ EXAMPLES = (
         fires=(
             left_over(""),
             left_over(
-                "HQ reads this domain through a connection that only observes, so it deletes nothing there.",
+                "This domain's connection is read-only, so nothing there can be deleted.",
                 manages=False,
             ),
             left_over(
@@ -220,7 +220,7 @@ EXAMPLES = (
                     Raised(
                         on("example.com", "Accepts weaker TLS than example.net"),
                         evidence=(
-                            ("Posture", "Full, TLS 1.0"),
+                            ("Settings", "Full, TLS 1.0"),
                             ("Stronger on", "example.net (Full (strict), TLS 1.2)"),
                         ),
                         steps=(

@@ -1,6 +1,6 @@
 from datetime import timedelta
 
-from hq.platform.core.testing import declare
+from hq.platform.core.testing import connection, declare
 
 from ....findings.steps import ByHand, Do, Why
 from ....tone import Tone
@@ -193,6 +193,30 @@ EXAMPLES = (
         fires=(
             # A failed service nothing starts again is serious, and says how it ended.
             raising(failed(ended_at=ago(hours=5)), raises=(FAILED,)),
+            # A machine that keeps its own credentials, though another controller's reads a vault, has one that does not
+            # open, which a start does not repair.
+            Example(
+                readings={KIND: (failed(SECRETS),)},
+                given=lambda: connection(
+                    "adguard", controller_id="example-second", store={"vault": "Example Vault", "item": "exampleitem01"}
+                ),
+                raises=(
+                    Raised(
+                        on_host(f"{SECRETS} failed"),
+                        steps=(
+                            ByHand(
+                                "Check the connections HQ's machine keeps",
+                                "sudo hq-host connect",
+                                Why.SUDO,
+                                notes=(
+                                    "It names each connection that does not open, and the command that repairs it.",
+                                ),
+                            ),
+                            *ByHand.on("example-controller", "Start", f"systemctl start {SECRETS}", Why.NOT_GRANTED),
+                        ),
+                    ),
+                ),
+            ),
             # Two it declares are each their own, titled by the unit with its own start.
             Example(
                 readings={KIND: (failed(), failed(OTHER))},
@@ -291,7 +315,7 @@ EXAMPLES = (
                         steps=(READ_RUN, *cleared("example-controller")),
                         evidence=(
                             ("Job", PULL),
-                            ("How it ended", "exit-code, status 3"),
+                            ("Exit status", "exit-code, status 3"),
                             ("Failed", "30\N{NO-BREAK SPACE}minutes ago"),
                         ),
                     ),
@@ -475,6 +499,11 @@ EXAMPLES = (
             units(
                 service(condition="no", condition_at="", started_at="", ended_at="", main_code=0),
                 timer(last_trigger_at=""),
+            ),
+            # HQ's backup is skipped until it is set up, which Get started asks for.
+            units(
+                service("severino-hq-backup.service", condition="no", started_at="", ended_at=""),
+                timer("severino-hq-backup.timer", activates="severino-hq-backup.service"),
             ),
             # A monotonic schedule has no next elapse and is not late.
             units(service(), timer(next_elapse_at=""), timer("example-b.timer", sub="running", next_elapse_at="")),

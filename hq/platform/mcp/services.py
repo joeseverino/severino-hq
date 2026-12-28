@@ -13,7 +13,7 @@ from hq.platform.application.connections.reachable import (
     describe_connections as describe_application_connections,
 )
 from hq.platform.application.contracts import effect_glossary
-from hq.platform.application.dashboard_reads import ACTION_ITEMS_PAGE
+from hq.platform.application.dashboard_reads import NOTIFICATIONS_PAGE
 from hq.platform.application.findings.read import FindingsQuery
 from hq.platform.application.held_answer import HeldCall
 from hq.platform.application.input_errors import unknown_field_errors
@@ -39,7 +39,7 @@ from hq.platform.mcp.identity import current_principal
 from hq.platform.mcp.shapes import Budget, tool
 
 # The kind whose first page this tool answers smaller than the kind's own default.
-QUEUE = "action_items"
+NOTIFICATIONS = "notifications"
 
 # A page's size, beside the filters; the kind's own query holds it to its
 # bounds, which differ by kind, so here it is held only to what an integer
@@ -49,7 +49,7 @@ type PageSize = Annotated[
     Field(
         description=(
             f"How many records a page holds: at most {MAX_PAGE_SIZE}, or the lower cap `describe_resources` "
-            f"names for a kind. Without it, the kind's default, or {ACTION_ITEMS_PAGE} for `{QUEUE}`."
+            f"names for a kind. Without it, the kind's default, or {NOTIFICATIONS_PAGE} for `{NOTIFICATIONS}`."
         )
     ),
 ]
@@ -182,7 +182,7 @@ def get_topology(**narrowing: Any) -> TopologyAnswer:
     budget=Budget(1_700),
 )
 def list_resource(
-    name: Annotated[str, Field(examples=[QUEUE])],
+    name: Annotated[str, Field(examples=[NOTIFICATIONS])],
     filters: dict[str, Any] | None = None,
     fields: Annotated[list[str] | None, Field(description=FIELD_MASK)] = None,
     limit: PageSize = None,
@@ -208,9 +208,9 @@ def list_resource(
     if paging := sorted(PAGING & query.keys()):
         # Paging is an argument of its own, as on every tool that pages.
         raise InvalidResourceInput.of(name, unknown_field_errors([f"filters.{field}" for field in paging]))
-    # The queue's page is this tool's own; the kind's query still bounds a limit sent.
-    if limit is None and name == QUEUE:
-        limit = ACTION_ITEMS_PAGE
+    # Notifications' page is this tool's own; the kind's query still bounds a limit sent.
+    if limit is None and name == NOTIFICATIONS:
+        limit = NOTIFICATIONS_PAGE
     query |= {field: value for field, value in (("limit", limit), (PAGE_FIELD, page)) if value is not None}
     return list_application_resource(name, query, principal=current_principal(), strict=True, fields=fields)
 

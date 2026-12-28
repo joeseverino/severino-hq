@@ -1,5 +1,5 @@
 [Unit]
-Description=Probe Severino HQ's %i key when its directory changes
+Description=Severino HQ %i signing key trigger
 
 # hq-host sign --provision and --renew write the key here as the signer's
 # account, after giving up root, so they can start no unit: a change here

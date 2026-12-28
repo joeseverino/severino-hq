@@ -48,6 +48,7 @@ from .security import Capability
 from .ui import counted, ended
 lazy from . import cadence
 lazy from .app_release_runs import (
+    SETUPS,
     applier,
     applier_for,
     binding,
@@ -56,6 +57,7 @@ lazy from .app_release_runs import (
     pulls,
     release_after,
     run_input,
+    setups_of,
     still_approved,
     under_way,
 )
@@ -63,6 +65,7 @@ lazy from .app_update_flow import UPDATE as SEQUENCE, again
 lazy from .app_updates import (
     Approval,
     AppUpdate,
+    Hold,
     Managed,
     app_updates,
     brought,
@@ -77,11 +80,12 @@ lazy from .app_updates import (
 )
 lazy from .approval_review import ChangePreview, asked_with
 lazy from .approval_subjects import Change, every_call
-lazy from .automation_adoption import ADOPTION, adopts_said
-lazy from .automation_heads import ahead_of_setup
+lazy from .automation_adoption import ADOPTION, adopts_said, playbook_titles
+lazy from .automation_heads import setup_ahead
 lazy from .automation_procedures import AdoptedProcedure
-lazy from .automation_runs import queue_run
-lazy from .automation_verdict import runnable
+lazy from .automation_runs import queue_run, run_title
+lazy from .automation_sources import being_scanned, scan_pushed
+lazy from .automation_verdict import CHANGED, runnable
 lazy from .capabilities import Consented, consent
 lazy from .card_items import Answer
 lazy from .containers.running import Container
@@ -146,7 +150,7 @@ def _approving(command: ApproveUpdateCommand | None, updates: tuple[AppUpdate, .
             if (held := approval_of(update).held) is not None:
                 return held
         manifest = applier()
-        then, beside = binding(manifest, applied_on(manifest, items)), releasing(items)
+        then, beside = binding(manifest, applied_on(manifest, items)), releasing(items, first.files or ())
     # The open pull request, by the `owner/name#number` its reading is titled.
     return Change(
         kind=OPEN_PULL_REQUEST,
@@ -177,17 +181,17 @@ def _approving(command: ApproveUpdateCommand | None, updates: tuple[AppUpdate, .
 FILES = "Files changed"
 
 
-# What an apply interrupts while a container restarts, by what the container
-# does for each name (``machines.Serving``), as a page labels it, and the
-# label of the other apps its pull releases.
-_INTERRUPTS = {"serves": "Interrupts serving", "resolves": "Interrupts resolving", "routes": "Interrupts routing"}
+# Each name an apply takes down while a container restarts, and the other apps its pull releases.
+DOWNTIME = "Downtime"
 ALSO = "Also releases"
 # The files of the apps it applies where their default branch moves no image.
 EDITS = "Edits"
 # What a setup goes on to, and the most apps it names on a machine before it counts them.
 THEN_RELEASES = "Then releases"
 _NAMED: Final = 3
-REACHES = (ALSO, *CARRIED, EDITS, *_INTERRUPTS.values())
+# The setups an update changes, whose apply its release follows (``app_release_runs.setups_of``).
+AFTER = "Released after"
+REACHES = (AFTER, ALSO, *CARRIED.values(), EDITS, DOWNTIME)
 
 
 def also_released(items: tuple[Container, ...]) -> tuple[Container, ...]:
@@ -225,9 +229,9 @@ def carried_said(
 ) -> tuple[tuple[str, Answer], ...]:
     """What ``carried_by`` found, as facts say it: each commit by its subject,
     linked, beside its app, said where a release of ``items`` applies it
-    ``ahead_of_setup``, and each app HQ cannot tell of, with why."""
+    ahead of its setup (``setup_ahead``), and each app HQ cannot tell of, with why."""
 
-    ahead = set[str]().union(*(ahead_of_setup(normalized_hostname(item.machine.name)) for item in items))
+    ahead = set[str]().union(*(setup_ahead(normalized_hostname(item.machine.name)).commits for item in items))
     said = []
     for label in (APPLIES, UNDOES):
         each = tuple(
@@ -240,11 +244,11 @@ def carried_said(
             short = counted(len(pages), "commit")
             if waits := len(pages.intersection(ahead)):
                 short = f"{short}, {counted(waits, 'setup not applied', 'setups not applied')}"
-            said.append((label, Answer(short, each=each)))
+            said.append((CARRIED[label], Answer(short, each=each)))
     if untold := carried.get(UNKNOWN):
         apps, why = tuple(map(Quoted, untold)), dotted(*dict.fromkeys(untold.values()))
         short = apps[0] if len(apps) == 1 else counted(len(apps), "app")
-        said.append((UNKNOWN, Answer(short, (why,), each=apps[1:] and apps)))
+        said.append((CARRIED[UNKNOWN], Answer(short, (why,), each=apps[1:] and apps)))
     return tuple(said)
 
 
@@ -254,31 +258,41 @@ def reach_fact(label: str, answer: Answer) -> Fact:
     interrupts, what an adoption lets a run do over how many playbooks change, and
     any other answer as it is."""
 
-    if label in _INTERRUPTS.values() and answer.each:
+    if label == DOWNTIME and answer.each:
         return Fact(label, answer.each[0] if len(answer.each) == 1 else Listed(*answer.each))
     if label == THEN_RELEASES:
         return Fact(label, answer.each)
     if label == ADOPTION and answer.tone:
         return Fact(label, tuple(Phrase(str(gain), answer.tone) for gain in answer.each), answer.short)
-    counted_out = label in (APPLIES, UNDOES, EDITS, ADOPTION)
+    counted_out = label in (CARRIED[APPLIES], CARRIED[UNDOES], EDITS, ADOPTION)
     return Fact(label, answer.short, answer.each) if counted_out else Fact(label, answer)
 
 
-def releasing(items: tuple[Container, ...]) -> dict[str, Any]:
+def releasing(items: tuple[Container, ...], changes: Iterable[str] = ()) -> dict[str, Any]:
     """What a release of ``items`` at their default branch's head moves beside
     them, as a request binds it: each other app it releases (``releases_of``),
-    each commit it applies (``carried_by``) and each file those that move no
-    image bring (``brought``)."""
+    each commit it applies (``carried_by``), each file those that move no
+    image bring (``brought``), and each setup it waits for, where a pull
+    request that ``changes`` files is merged first (``setups_of``)."""
 
     managed = managed_by(items[0]) if items else None
     hosts = sorted({normalized_hostname(item.machine.name) for item in items})
     commits = carries(hosts, head_of(managed.repository) if managed else "")
     files = sorted({path for item in items if not merged_as(item)[0] for path in brought(item).files})
+    setups = setups_of(managed.repository, changes) if managed else []
     return {
         "also": releases_of(also_released(items)),
         "commits": commits,
         **({"files": files} if files else {}),
+        **({SETUPS: setups} if setups else {}),
     }
+
+
+def _after_said(bound: Mapping[str, Any]) -> str:
+    """The setups a release ``bound`` waits for, by their playbooks' titles; "" for none."""
+
+    titles = playbook_titles()
+    return Quoted(get_text_list([run_title(setup, titles) for setup in bound.get(SETUPS) or ()], "and"))
 
 
 def beside_said(items: tuple[Container, ...], bound: Mapping[str, Any]) -> str:
@@ -288,16 +302,17 @@ def beside_said(items: tuple[Container, ...], bound: Mapping[str, Any]) -> str:
     also = f"also releases {get_text_list(list(bound['also']), 'and')}" if bound.get("also") else ""
     carried = bound.get("commits") or {}
     said = carried_said(carried, items)
-    commits = (lower_first(f"{label} {answer.short}") for label, answer in said if label != UNKNOWN)
-    return str(dotted(also, *commits, "some commits unknown" if carried.get(UNKNOWN) else ""))
+    commits = (lower_first(f"{label} {answer.short}") for label, answer in said if label != CARRIED[UNKNOWN])
+    after = f"released after {_after_said(bound)}" if bound.get(SETUPS) else ""
+    return str(dotted(after, also, *commits, "some commits unknown" if carried.get(UNKNOWN) else ""))
 
 
 def reached(
     items: tuple[Container, ...], bound: Mapping[str, Any] | None = None, *, edits: Iterable[str] = ()
 ) -> tuple[tuple[str, Answer], ...]:
     """What a run that applies ``items`` does beside moving them, by its label
-    (``REACHES``), the one rule every place it is pressed says it by: the other
-    apps it releases, the commits it applies and the files they change, as a
+    (``REACHES``), the one rule every place it is pressed says it by: the
+    setups it waits for, the other apps it releases, the commits it applies and the files they change, as a
     request ``bound`` them or as they stand now, beside those an open pull
     request ``edits``, and each name it interrupts while a container restarts."""
 
@@ -310,6 +325,7 @@ def reached(
         for image in [ImageRef.parse(to)]
     ]
     return (
+        *(((AFTER, Answer(_after_said(bound))),) if bound.get(SETUPS) else ()),
         *(((ALSO, Answer(Quoted(get_text_list(released, "and")))),) if released else ()),
         *carried_said(bound.get("commits") or {}, items),
         *(((EDITS, Answer(counted(len(files), "file"), each=files)),) if files else ()),
@@ -335,7 +351,7 @@ def release_said(release: Mapping[str, Any]) -> tuple[tuple[str, Answer], ...]:
     lines = tuple(
         dotted(
             Quoted(f"{app.removesuffix(f' on {host}')} on {host}"),
-            lower_first(label) if label == UNDOES else None,
+            lower_first(CARRIED[label]) if label == UNDOES else None,
             *((found,) if label == UNKNOWN else (declared_link(said, page) for page, said in found.items())),
         )
         for host, each in commits.items()
@@ -363,24 +379,16 @@ def applies_said(
 
 
 def interrupts(items: Iterable[Container]) -> tuple[tuple[str, Answer], ...]:
-    """Each name ``items`` answer for, which their restart interrupts, by what they do for it."""
+    """Each name ``items`` answer for, which their restart takes down."""
 
-    serving, found = served_by(), dict[str, set[str]]()
+    serving, found = served_by(), set[str]()
     for item in items:
-        held = serving.get((item.machine.name, item.running.name))
-        for does, names in (("serves", held.names), *held.through) if held else ():
-            found.setdefault(_INTERRUPTS[does], set()).update(names)
-    stops = ((label, tuple(sorted(names))) for label, names in sorted(found.items()) if names)
-    return tuple(
-        (
-            label,
-            Answer(
-                Quoted(names[0]) if len(names) == 1 else counted(len(names), "name"),
-                each=tuple(entity_link(Kind.SERVICE, name) for name in names),
-            ),
-        )
-        for label, names in stops
-    )
+        if held := serving.get((item.machine.name, item.running.name)):
+            found.update(held.names, *(names for _does, names in held.through))
+    if not (names := sorted(found)):
+        return ()
+    said = Quoted(names[0]) if len(names) == 1 else counted(len(names), "name")
+    return ((DOWNTIME, Answer(said, each=tuple(entity_link(Kind.SERVICE, name) for name in names))),)
 
 
 def reaching(shown: ChangePreview, held: Any, items: tuple[Container, ...]) -> ChangePreview:
@@ -405,7 +413,7 @@ def _shown(held: Any) -> ChangePreview:
     updates = of_pull(held.resource_key)
     pull = web_url(updates[0].url) if updates else ""
     shown = ChangePreview(
-        label="Would change",
+        label="Will change",
         rows=moved,
         lines=(),
         more_label=FILES if pull else "",
@@ -478,10 +486,12 @@ def _merges(row: WorkflowInstance) -> list[OperationRequest]:
 def made_in(row: WorkflowInstance) -> str:
     """The commit the newest merge in ``row`` made, "" before one did."""
 
-    return next((sha for each in _merges(row) if (sha := _merge_commit(each))), "")
+    return next((sha for each in _merges(row) if (sha := made_by(each))), "")
 
 
-def _merge_commit(merge: OperationRequest) -> str:
+def made_by(merge: OperationRequest) -> str:
+    """The commit ``merge`` made, "" before it did and for any other work."""
+
     return str(((merge.result or {}).get("status") or {}).get("merge_sha") or "")
 
 
@@ -504,8 +514,7 @@ def approve_update(
     items = _moved(current)
     if (repeated := _at_work(items)) is not None:
         return repeated
-    hands = applies_on(items, consented=consented)
-
+    hands = applies_on(items, current[0].files or (), consented=consented)
     save = partial(save_carried, principal=consent(consented).principal)
     pull, carries, flow = _merging(current, command.head_sha, hands, save)
     return request_step(pull, OperationRequest.Action.MERGE, consented=consented, carries=carries, flow=flow)
@@ -516,7 +525,7 @@ def _merging(
 ) -> tuple[ManagedResource, dict[str, Any], Flow]:
     """The merge of ``updates`` at ``head``: the pull request's record at
     that head, written by ``save``, what it carries, and the instance it is a
-    step of, handed the apply after it (``applies_on``)."""
+    step of, handed what follows it (``applies_on``)."""
 
     repository, number, pull_request = updates[0].repository, updates[0].number, updates[0].pull_request
     spec = {"repository": repository, "number": number, "head_sha": head}
@@ -546,21 +555,23 @@ def merge_fix(asked: OperationRequest, *, head: str) -> dict[str, Any]:
         # Only a reading taken since says so.
         if read_at is None or asked.completed_at is None or read_at < asked.completed_at:
             return {}
-        raise PolicyError("Its branch has a commit HQ did not make." if updates else "GitHub lists it as open no more.")
+        raise PolicyError("Its branch has a newer commit." if updates else "Its pull request is closed.")
     if _at_work(_moved(updates)) is not None:
         return {}
     for update in updates:
         # The one file HQ committed, and nothing beside it.
         if not update.whole or update.files != (fixed.get("path"),):
-            raise PolicyError("It changes more than the one file HQ committed. Review it on GitHub.")
+            raise PolicyError("Its branch has other changes. Review it on GitHub.")
         # A press is carried through one conclusion of its checks: a running
         # or unread one waits, and a failure ends it, never resumed on a pass.
         if update.checks.state in ("", "pending"):
             return {}
         if update.checks.state != "success":
-            raise PolicyError("Its checks failed. Run them again, then press Fix again.")
+            raise PolicyError("Its checks failed. Rerun them, then fix it again.")
         if reason := _unreviewed(update):
             raise PolicyError(reason)
+    if setups_of(updates[0].repository, updates[0].files or ()) != fixed.get(SETUPS, []):
+        raise PolicyError(CHANGED)
     runnable(*still_approved(asked, head_of(updates[0].repository)))
     acting = acting_for(asked)
     save = partial(save_carried, principal=acting)
@@ -571,14 +582,17 @@ def merge_fix(asked: OperationRequest, *, head: str) -> dict[str, Any]:
     return {"merge": str(merge.pk)}
 
 
-def applies_on(items: tuple[Container, ...], *, consented: Consented) -> dict[str, Any]:
-    """The playbook that would apply a change to ``items``, the machines it
-    runs on and the commits it applies there, as a press fixes them for the
-    steps after it (``merge_fix``, ``apply_merged``)."""
+def applies_on(items: tuple[Container, ...], changes: Iterable[str], *, consented: Consented) -> dict[str, Any]:
+    """The playbook that would apply a pull request that ``changes`` files of
+    ``items``, the machines it runs on, the commits it applies there and each
+    setup it waits for, as a press fixes them for the steps after it
+    (``merge_fix``, ``apply_merged``)."""
 
     manifest, managed = applier_for(consented), managed_by(items[0]) if items else None
     hosts = applied_on(manifest, items)
-    return {**binding(manifest, hosts), "commits": named_on(hosts, head_of(managed.repository) if managed else "")}
+    repository = managed.repository if managed else ""
+    commits, setups = named_on(hosts, head_of(repository)), setups_of(repository, changes)
+    return {**binding(manifest, hosts), "commits": commits, SETUPS: setups}
 
 
 def _at_work(items: tuple[Container, ...]) -> OperationAsked | None:
@@ -604,14 +618,14 @@ def applied_on(manifest: AdoptedProcedure, items: tuple[Container, ...]) -> tupl
 
     hosts = tuple(sorted({normalized_hostname(item.machine.name) for item in items}))
     if not hosts:
-        raise PolicyError("HQ reads no container of the app, so it has no machine to apply it on.")
+        raise PolicyError("No machine runs this app.")
     if not all(manifest.admits(MACHINE_KIND, host) for host in hosts):
-        raise PolicyError("The playbook that applies it does not run on every machine the app runs on.")
+        raise PolicyError("Its playbook does not run on every machine the app runs on.")
     releases = pulls().releases
     for item in items:
         host, managed = normalized_hostname(item.machine.name), managed_by(item)
         if managed is not None and managed.app not in releases.get(host, (managed.app,)):
-            raise ReleasedElsewhere("The playbook that applies it does not release it on the machine it runs on.")
+            raise ReleasedElsewhere("Another playbook releases it.")
     return hosts
 
 
@@ -659,10 +673,10 @@ def _applying(command: ApplyUpdateCommand | None, items: tuple[Container, ...]) 
     it stands (``apply_update``)."""
 
     if (managed := managed_by(items[0])) is None:
-        raise StaleRecord("HQ no longer reads the repository that holds its Compose files. Look again.")
+        raise StaleRecord("Its repository is no longer read. Reload and try again.")
     head, then, beside = head_of(managed.repository), None, {}
     if command is not None and head != command.head_sha:
-        raise StaleRecord("Its default branch has a new head since you looked. Look again.")
+        raise StaleRecord("It changed since you opened it. Reload and try again.")
     if _at_work(items) is None:
         if (held := apply_of(managed.repository, head, items).held) is not None:
             return held
@@ -700,14 +714,24 @@ def releasing_now(item: Container) -> bool:
 
 
 def apply_merged(merge: OperationRequest) -> dict[str, str]:
-    """Queue the run that applies the commit a merge made, once it landed."""
+    """Queue the run that applies the commit a merge made, once it landed, but
+    where that commit changes a setup, which goes on to it (``after_setup``)."""
 
     if merge.state != OperationRequest.State.SUCCEEDED:
         return {}
     # GitHub is read again now, so the pull request reads merged before its apply ends.
     cadence.ask(reads=REPOSITORY_KINDS, subject=named_by(merge).get("repository", ""))
+    if handed(merge).get(SETUPS):
+        scan_pushed(named_by(merge).get("repository", ""), made_by(merge))
+        return {}
+    return release_merged(merge)
+
+
+def release_merged(merge: OperationRequest) -> dict[str, str]:
+    """Queue the release ``merge`` hands on, at the commit it made."""
+
     # GitHub's sha is the one value the approval did not fix.
-    sha = _merge_commit(merge)
+    sha = made_by(merge)
     # What landed before the merge, since GitHub squashes it onto the branch as it stands.
     onto = str(((merge.result or {}).get("status") or {}).get("onto") or "")
     once = f"{handed(merge).get('operation', '')}:{sha}"
@@ -716,6 +740,11 @@ def apply_merged(merge: OperationRequest) -> dict[str, str]:
 
 # What each command that ends in a run of that playbook asks of its caller.
 RUNS_ITS_PLAYBOOK = "Refuse unless you may run the one adopted playbook that applies app updates."
+# What each that merges first does where the merge changes a setup (``setups_of``).
+WAITS_FOR_SETUP = (
+    "Where the pull request changes a file that the apps' setup playbook reads, that run waits for that setup: applying "
+    "it, which is approved on its own, releases the app, and a preview of it with nothing to change queues the run."
+)
 
 
 def capabilities() -> tuple[CapabilitySpec, ...]:
@@ -740,7 +769,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
                 (
                     "Queue the merge at that head; once GitHub makes the merge commit, queue one run of the "
                     "playbook with the commit as its revision on the machines the app runs on. Each runs as you, "
-                    "a step of the update."
+                    f"a step of the update. {WAITS_FOR_SETUP}"
                 ),
             ),
             label="Approve update",
@@ -779,27 +808,24 @@ def _unreviewed(update: AppUpdate) -> Sentence:
     """Why ``update`` is a person's to review on GitHub before it is approved there, "" where it is not."""
 
     if not update.renovates:
-        return worded("HQ did not open it from this repository. Review it on GitHub.")
+        return worded("Not opened by HQ. Review it on GitHub.")
     if not update.onto_default:
-        return worded("It merges into a branch other than its default. Review it on GitHub.")
+        return worded("It does not merge into the default branch. Review it on GitHub.")
     if not update.whole:
-        return worded("HQ could not read every file it changes. Review it on GitHub.")
+        return worded("Its changed files were not all read. Review it on GitHub.")
     if not update.within_apps:
         return worded("It changes files outside the apps it updates. Review it on GitHub.")
     if not update.readable:
-        return worded("HQ could not read the images this update moves from its Compose files. Review it on GitHub.")
+        return worded("Its images were not read. Review it on GitHub.")
     return worded("")
 
 
-# Why an approval waits where GitHub would refuse its merge, and what clears it.
+# Why an approval waits where GitHub would refuse its merge, and what clears it, by its ``Hold``.
 _UNMERGEABLE: Mapping[str, tuple[Refused, str]] = {
-    "conflicts": (
-        Refused("It conflicts with its base branch, so GitHub would refuse the merge."),
-        "Resolve its conflict",
-    ),
-    "draft": (Refused("It is a draft, which GitHub does not merge."), "Mark it ready for review"),
-    "review": (Refused("GitHub merges it only with an approving review."), "Review it on GitHub"),
-    "blocked": (Refused("A rule of its repository blocks its merge on GitHub."), "Clear the rule on GitHub"),
+    "conflicts": (Refused("It has merge conflicts."), "Resolve its conflicts"),
+    "draft": (Refused("It is a draft."), "Mark it ready for review"),
+    "review": (Refused("It needs an approving review."), "Review it on GitHub"),
+    "blocked": (Refused("A repository rule blocks its merge."), "Clear the rule on GitHub"),
 }
 
 
@@ -807,20 +833,22 @@ def _unapprovable(update: AppUpdate) -> Approval | None:
     """What holds approving ``update`` back as it stands, None where nothing does."""
 
     if said := _unreviewed(update):
-        return Approval(Refused(said), clears="Review it on GitHub")
+        return Approval(Refused(said), clears="Review it on GitHub", stands=Hold.REVIEW)
     if update.unmergeable:
         refused, clears = _UNMERGEABLE[update.unmergeable]
-        return Approval(refused, clears=clears, run=opens("Open pull request", update.url))
+        return Approval(
+            refused, clears=clears, stands=Hold[update.unmergeable.upper()], run=opens("Open pull request", update.url)
+        )
     if (checks := update.checks.state) == "pending":
-        running = Refused("Its checks are running. Approve it once they pass.", settles=True)
+        running = Refused("Its checks are running.", settles=True)
         return Approval(running, clears="Wait for its checks")
     if checks != "success":
         failed = update.checks_said.run
         # A refusal that waits on someone outside clears once a newer head passes, with nothing to open now.
         if (known := update.checks_said.refused) is not None and known.waits:
-            return Approval(Refused(known.waits, settles=True), clears=known.waits.removesuffix("."), waits=True)
+            return Approval(Refused(known.waits, settles=True), clears=known.waits.removesuffix("."), stands=Hold.FIX)
         return Approval(
-            Refused("Its checks are not passing. Approve it once they pass."),
+            Refused("Its checks are not passing."),
             clears="Open its checks",
             run=opens("Open failing check", failed) if failed else None,
         )
@@ -829,12 +857,12 @@ def _unapprovable(update: AppUpdate) -> Approval | None:
 
 # Why GitHub refused a merge (``github.GitHubMergeRefusal``), as the update says it.
 REFUSED = {
-    "head_moved": ("Merge refused", "GitHub says the head moved after the approval"),
-    "not_mergeable": ("Merge refused", "GitHub says it cannot merge it as it stands"),
-    "checks_failing": ("Merge refused", "GitHub says its checks fail"),
-    "checks_pending": ("Merge held", "Its checks have not all passed"),
+    "head_moved": ("Merge refused", "Its branch changed after the approval"),
+    "not_mergeable": ("Merge refused", "GitHub cannot merge it"),
+    "checks_failing": ("Merge refused", "Its checks failed"),
+    "checks_pending": ("Merge blocked", "Its checks have not finished"),
     "not_installed": ("Merge refused", "HQ's GitHub App is not installed on its repository"),
-    "not_default_branch": ("Merge refused", "GitHub says it merges into a branch other than its default"),
+    "not_default_branch": ("Merge refused", "It does not merge into the default branch"),
 }
 
 
@@ -842,8 +870,8 @@ def approval_of(update: AppUpdate) -> Approval:
     """How approving ``update`` stands now. The applier is resolved as the
     approval resolves it (``applier``), so no surface offers a press it refuses."""
 
-    does = f"Merges {update.label} and applies its merge commit"
-    return _approval(_moved(of_pull(update.pull_request)), does, _unapprovable(update))
+    items = _moved(of_pull(update.pull_request))
+    return _approval(items, f"Merges {update.label} and applies it", _unapprovable(update), changes=update.files or ())
 
 
 def held_back(items: tuple[Container, ...]) -> Refused | None:
@@ -856,28 +884,36 @@ def held_back(items: tuple[Container, ...]) -> Refused | None:
 def apply_of(repository: str, head: str, items: tuple[Container, ...]) -> Approval:
     """How applying ``repository``'s default branch at ``head`` where ``items`` run stands now."""
 
-    return _approval(items, f"Applies {repository} at {short_commit(head)}")
+    scanned = Approval(Refused("Its commit is being scanned.", settles=True), stands=Hold.SCAN)
+    return _approval(items, f"Applies {repository} at {short_commit(head)}", scanned if being_scanned(head) else None)
 
 
-def _approval(items: tuple[Container, ...], does: str, refused: Approval | None = None) -> Approval:
-    """Its press held back while no one playbook applies it, it is
+def _approval(
+    items: tuple[Container, ...], does: str, refused: Approval | None = None, *, changes: Iterable[str] = ()
+) -> Approval:
+    """What it does, a pull request that ``changes`` files merged first, and its press held back while no one playbook applies it, it is
     ``refused`` already, that playbook does not run where
-    ``items`` run, or a run of it could not be asked (``runnable``)."""
+    ``items`` run, a machine there waits for its setup (``setup_ahead``), or
+    a run of it could not be asked (``runnable``)."""
 
     try:
         manifest = applier()
     except PolicyError as refusal:
-        return Approval(Refused(str(refusal)), clears="Adopt its playbook", adopt=True)
+        return Approval(Refused(str(refusal)), clears="Adopt its playbook", stands=Hold.PLAYBOOK)
     if refused is not None:
         return refused
     try:
         hosts = applied_on(manifest, items)
+        if (first := next((setup for host in hosts if (setup := setup_ahead(host)).url), None)) is not None:
+            after = Refused("Apply its machine's setup first.", settles=first.applying)
+            page = opens("Open setup", first.url)
+            return Approval(after, run=page, stands=Hold.SETUP)
         runnable(manifest, hosts)
     except ReleasedElsewhere as refusal:
-        return Approval(Refused(str(refusal)), clears="Released by another playbook")
+        return Approval(Refused(str(refusal)), clears="Open its playbook", stands=Hold.ELSEWHERE)
     except LoginRefused as refusal:
-        return Approval(Refused(str(refusal)), clears="Authorize its run's login", login=True)
+        return Approval(Refused(str(refusal)), clears="Authorize its run's login", stands=Hold.LOGIN)
     except HostRefusal as refusal:
-        return Approval(Refused(str(refusal)), clears="Check its playbook")
-    reaches = (f"{label} {answer.short}" for label, answer in reached(items))
+        return Approval(Refused(str(refusal)), clears="Check its playbook", stands=Hold.CANNOT_RUN)
+    reaches = (f"{label}: {answer.short}" for label, answer in reached(items, releasing(items, changes)))
     return Approval(said=" ".join(map(ended, (f"{does} on {get_text_list(list(hosts), 'and')}", *reaches))))

@@ -43,7 +43,7 @@ from hq.platform.application.pages import PageAction, PageBadge, PageMixin
 from hq.platform.application.pieces import Partial
 from hq.platform.application.quoted import Quoted
 from hq.platform.application.record_pages import RecordPageMixin
-from hq.platform.application.references import Kind
+from hq.platform.application.references import Kind, referenced_by_row
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import web_principal
 from hq.platform.application.short_lists import short_list
@@ -53,19 +53,19 @@ from hq.platform.application.ui import counted
 from hq.platform.application.url_query import with_query
 from hq.platform.application.web_addresses import web_url
 from hq.platform.application.where_it_runs import where_it_runs
-from hq.platform.core import queue_table
+from hq.platform.core import notification_table
 from hq.platform.core.writes import RecordDeleteMixin, RecordFormMixin, deletes
-lazy from hq.platform.application.attention import raised, standings_of
 lazy from hq.platform.application.cadence import ControllerSweepCommand
 lazy from hq.platform.application.connections.setup import docs_url
 lazy from hq.platform.application.dashboard import finding_rows, offered_rows
 lazy from hq.platform.application.findings.derived import resolved
-lazy from hq.platform.application.findings.repository import POSTURE, PROJECTS
+lazy from hq.platform.application.findings.repository import REPO_RULES
 lazy from hq.platform.application.freshness import never_read
 lazy from hq.platform.application.github_estate import check_state, repositories, repository_for
-lazy from hq.platform.application.github_posture import STANDARD, features_of, posture_of, postures
 lazy from hq.platform.application.linked_accounts import linked_login
+lazy from hq.platform.application.notification_sources import INFRASTRUCTURE, raised, standings_of
 lazy from hq.platform.application.page_reads import Remedy
+lazy from hq.platform.application.repo_rules import STANDARD, features_of, measurements, rules_of
 lazy from hq.platform.core.models import LinkedAccount
 
 from .models import PROJECT_CATEGORY_CHOICES, Project
@@ -239,6 +239,7 @@ class ProjectDetailView(RecordPageMixin, TemplateView):
                 related.expenses(project.expenses.all()),
                 *documents.groups,
                 related.links("Related projects", documents.projects),
+                *referenced_by_row(project, principal=web_principal(self.request.user)),
             ),
         )
 
@@ -256,7 +257,7 @@ class ProjectDetailView(RecordPageMixin, TemplateView):
                     Band(standing_facts(repo)),
                     (
                         updates_fact(repo, self.updated_by, run, opted_in=opted_in, asked=self.run_asked),
-                        *rule_facts(repo, posture_of(repo)),
+                        *rule_facts(repo, rules_of(repo)),
                     ),
                 ),
                 aside=Listed(Linked(repo.name, repo.url), "private" if repo.private else None, read),
@@ -433,7 +434,9 @@ class WatchingView(PageMixin, TemplateView):
     @override
     def body(self):
         if not self.login:
-            claim = Remedy("Add your GitHub login to your sign-in", docs_url("Install.md", "your-github-account"))
+            claim = Remedy(
+                "Add your GitHub login to your sign-in", docs_url("Single-Sign-On.md", "your-github-account")
+            )
             return (Empty("No GitHub account is linked to your sign-in.", remedy=claim),)
         if not (read := profile(self.login)):
             return (Empty("Not read from GitHub yet."),)
@@ -547,7 +550,7 @@ def _visibility(repo) -> str:
 def _linked(row) -> Cell:
     """A repository's name, leading to its project where it has one."""
 
-    subject = row["posture"].subject
+    subject = row["rules"].subject
     if row["project"] is not None:
         return Cell.of(replace(record_link(row["project"]), label=subject.short))
     return Cell(subject.short, web_url(subject.url), external=True)
@@ -558,9 +561,9 @@ def _checked(row) -> Cell:
     segment per check it is held to, so one check stands in the same place
     on every row."""
 
-    posture, subject = row["posture"], row["posture"].subject
+    held, subject = row["rules"], row["rules"].subject
     shown = Cell(_visibility(subject), muted=True)
-    return replace(_linked(row), lines=(shown, Cell.meter(posture.results, posture.summary)))
+    return replace(_linked(row), lines=(shown, Cell.meter(held.results, held.summary)))
 
 
 def _access(subject) -> Cell:
@@ -590,17 +593,17 @@ def _access(subject) -> Cell:
     return replace(reach, muted=True, parts=Listed(*(replace(part, muted=True) for part in parts)))
 
 
-def _met(posture) -> Cell:
+def _met(held) -> Cell:
     """How many checks a repository passes of those read, over each it does not meet."""
 
-    unmet = tuple(Cell(result.check.unmet, muted=True) for result in posture.unmet)
-    return replace(Cell.toned(f"{posture.met} of {posture.measured}", posture.tone), lines=unmet, sort=str(posture.met))
+    unmet = tuple(Cell(result.check.unmet, muted=True) for result in held.unmet)
+    return replace(Cell.toned(f"{held.met} of {held.measured}", held.tone), lines=unmet, sort=str(held.met))
 
 
-_POSTURE_COLUMNS = (
+_RULE_COLUMNS = (
     Field("Repository", kind="identifier", css="key-col", value=_checked),
-    Field("Met", kind="numeric", drop=2, value=lambda row: _met(row["posture"])),
-    Field("Access", drop=1, value=lambda row: _access(row["posture"].subject)),
+    Field("Met", kind="numeric", drop=2, value=lambda row: _met(row["rules"])),
+    Field("Access", drop=1, value=lambda row: _access(row["rules"].subject)),
 )
 
 
@@ -608,7 +611,7 @@ def _settings(row, access) -> Cell:
     """What GitHub says of a repository that no check judges: whose actions it
     may use, and its security features by how each stands."""
 
-    features = features_of(row["posture"].subject, access)
+    features = features_of(row["rules"].subject, access)
     lacks = "" if features else "No security features available"
     return replace(
         _linked(row).beside(str(dotted(lacks, access.actions_said))),
@@ -616,8 +619,8 @@ def _settings(row, access) -> Cell:
     )
 
 
-class PostureView(PageMixin, TemplateView):
-    """Every repository the GitHub App reads, against the standard it is held to.
+class RepoRulesView(PageMixin, TemplateView):
+    """Every repository the GitHub App reads, against the rules it is held to.
 
     Led by what is not met, because that is what the page is for; a check met
     everywhere is one line at the end, and a repository is one row however
@@ -629,11 +632,11 @@ class PostureView(PageMixin, TemplateView):
 
     @override
     def body(self):
-        found = sorted(postures(), key=lambda item: (not item.unmet, item.subject.private, item.subject.name))
+        found = sorted(measurements(), key=lambda item: (not item.unmet, item.subject.private, item.subject.name))
         if not found:
             return (Empty(never_read(self.page_reads[0])),)
         projects = by_repository()
-        rows = [{"posture": item, "project": projects.get(repository_key(item.subject.name))} for item in found]
+        rows = [{"rules": item, "project": projects.get(repository_key(item.subject.name))} for item in found]
         settings = [
             (_settings(row, access),)
             for item, row in zip(found, rows, strict=True)
@@ -648,20 +651,20 @@ class PostureView(PageMixin, TemplateView):
         ]
         return (
             self._failing(),
-            Section("By repository", DataTable.of("Repositories", _POSTURE_COLUMNS, rows)),
+            Section("By repository", DataTable.of("Repositories", _RULE_COLUMNS, rows)),
             Section("Passing everywhere", Cell(parts=Listed(*everywhere), fit=True), folded=True),
             Section("Other settings", short_list("Other settings", settings), folded=True),
         )
 
     def _failing(self) -> Section | None:
         principal = web_principal(self.request.user)
-        unmet = (resolved(finding, principal) for finding in raised(PROJECTS) if finding.rule == POSTURE)
+        unmet = (resolved(finding, principal) for finding in raised(INFRASTRUCTURE) if finding.rule == REPO_RULES)
         ranked = sorted(unmet, key=lambda finding: finding.severity.rank)
         rows = offered_rows(finding_rows("standards", "Standards", ranked, standings_of(ranked)), principal)
         if not rows:
             return None
         return Section(
             "Failing",
-            Piece(Partial.WORK_QUEUE, {"items": rows, "grouped": True, "here": True}, "Failing"),
-            presses=(queue_table.refresh(rows, principal, self.request.get_full_path()),),
+            Piece(Partial.NOTIFICATIONS, {"items": rows, "grouped": True, "here": True}, "Failing"),
+            presses=(notification_table.refresh(rows, principal, self.request.get_full_path()),),
         )

@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, NamedTuple
 from hq.config.networks import is_loopback
 from hq.domains.control_plane.observations.firewall import FirewallEnd, FirewallList, FirewallPath
 lazy from hq.config.serve import LISTENS_AT
-lazy from hq.domains.control_plane.connection_kinds import CONNECTION_KINDS
+lazy from hq.domains.control_plane.connection_kinds import connection_kinds
 lazy from hq.domains.control_plane.observations.portainer import RuntimeRecord
 lazy from hq.domains.control_plane.provider_adapters.declarations import MACHINE_KIND
 lazy from hq.platform.core.network import host_of, split_endpoint
@@ -187,7 +187,7 @@ class _Evidence:
     def __init__(self):
         rows = connection_rows()
         self.shells = [row for row in rows if points_at_host(row.endpoint)]
-        self.services = [row for row in rows if row.provider in CONNECTION_KINDS and not points_at_host(row.endpoint)]
+        self.services = [row for row in rows if row.provider in connection_kinds() and not points_at_host(row.endpoint)]
 
     def logins(self, machine) -> set[int]:
         """The ports HQ's connections open a shell on it at."""
@@ -260,9 +260,9 @@ class PortState(Toned):
     """Where a port's binding, its machine's firewall and the tailnet together leave it."""
 
     OPEN = "open", Tone.NEUTRAL
-    REFUSED = "refused", Tone.NEUTRAL
+    BLOCKED = "blocked", Tone.NEUTRAL
     # The tailnet lets a device in and the machine's firewall does not.
-    FIREWALL_REFUSES = "firewall refuses", Tone.NEUTRAL
+    FIREWALL_BLOCKS = "blocked by firewall", Tone.NEUTRAL
     HERE = "this machine only", Tone.NEUTRAL
 
 
@@ -316,7 +316,7 @@ def applied(machine: str) -> Said:
             newer = there is not None and any(there.get(each["path"]) != each["object"] for each in held["files"])
             at = Commit(commit, f"{repositories()[repository].url}/commit/{commit}")
             return Listed(
-                Cell("Newer in git, not applied yet", name=True) if newer else None,
+                Cell("Changes not applied", name=True) if newer else None,
                 Listed("Applied at", at, join="spaced"),
             )
     return None
@@ -357,9 +357,9 @@ def _state(port: Port, paths: list[FirewallPathPart], *, listed: bool) -> PortSt
     if not listed or port.label == provider_label("ssh"):
         return PortState.OPEN
     if port.open_to:
-        return PortState.FIREWALL_REFUSES
+        return PortState.FIREWALL_BLOCKS
     # Only programs here open it, wherever it is bound.
-    return PortState.HERE if paths else PortState.REFUSED
+    return PortState.HERE if paths else PortState.BLOCKED
 
 
 def _listeners(port: Port, opened: list[FirewallPathPart]) -> list[tuple[Port, list[FirewallPathPart]]]:
@@ -376,11 +376,27 @@ def _listeners(port: Port, opened: list[FirewallPathPart]) -> list[tuple[Port, l
     ]
 
 
-def ports_and_ways_out(machine: Machine) -> Ports:
+def paths_of(machine: Machine) -> list[FirewallPathPart]:
+    """Each path ``machine``'s firewall lets through, its ends as what they are there."""
+
     held = firewall_of(machine.name)
     said = held["paths"] if held is not None else []
     names = _Names(machine, said)
-    paths = [names.path(path) for path in said]
+    return [names.path(path) for path in said]
+
+
+def apps_of(machine: Machine, end: PathEndPart) -> tuple[str, ...]:
+    """The containers of ``machine`` a path leads from: the one its end is, and each of its app or of every app."""
+
+    return tuple(
+        each.name
+        for each in machine.containers
+        if each.name == end["container"] or end["name"] in (each.stack, EVERY_APP)
+    )
+
+
+def ports_and_ways_out(machine: Machine) -> Ports:
+    held, paths = firewall_of(machine.name), paths_of(machine)
     ways_in: dict[int, list[FirewallPathPart]] = {}
     for path in paths:
         if path["leads"] != "out":
@@ -420,12 +436,7 @@ def of_container(machine: Machine, name: str) -> Ports:
     """The ports of ``machine`` its container ``name`` holds, and each path
     from it: to another place, or to another program there."""
 
-    stack = next((each.stack for each in machine.containers if each.name == name), "")
     ports, ways_out = ports_and_ways_out(machine)
     between = {path["name"]: path for port in ports for path in port["paths"] if path["leads"] == "between"}
-    from_it = [
-        path
-        for path in (*between.values(), *ways_out)
-        if path["source"]["container"] == name or path["source"]["name"] in {stack, EVERY_APP} - {""}
-    ]
+    from_it = [path for path in (*between.values(), *ways_out) if name in apps_of(machine, path["source"])]
     return Ports([port for port in ports if name in port["containers"]], from_it)

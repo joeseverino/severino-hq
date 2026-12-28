@@ -22,6 +22,8 @@ bar() {
     case "${name}" in
         severino-hq-automation.service) echo 19 ;;
         severino-hq-backup.service) echo 12 ;;
+        severino-hq-connect-api.service) echo 12 ;;
+        severino-hq-connect-sync.service) echo 12 ;;
         severino-hq-controller.service) echo 19 ;;
         severino-hq-events.service) echo 7 ;;
         severino-hq-glance.service) echo 12 ;;

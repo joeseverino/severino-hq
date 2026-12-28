@@ -17,7 +17,7 @@ from django.shortcuts import redirect
 from django.utils import timezone
 from django.views.decorators.http import require_safe
 
-from .network import client_ip, parse_ip, socket_peer
+from .network import client_ip, socket_peer, within
 from .write_bounds import Bound, writes
 
 SALT = "hq.platform.core.dev_sign_in"
@@ -89,10 +89,9 @@ def _last(at) -> str:
     return at.isoformat() if at else ""
 
 
-def _on_loopback(request: HttpRequest) -> bool:
+def _from_here(request: HttpRequest) -> bool:
     return all(
-        (ip := parse_ip(address)) is not None and ip.is_loopback
-        for address in (socket_peer(request), client_ip(request))
+        within(address, settings.SEVERINO_SCRATCH_CALLERS) for address in (socket_peer(request), client_ip(request))
     )
 
 
@@ -102,10 +101,10 @@ def _on_loopback(request: HttpRequest) -> bool:
 def scratch_sign_in(request: HttpRequest, token: str) -> HttpResponse:
     """Sign the scratch account in from the link the server printed, and land on the dashboard."""
 
-    if not settings.SEVERINO_SCRATCH_ACCOUNT or not _on_loopback(request):
+    if not settings.SEVERINO_SCRATCH_ACCOUNT or not _from_here(request):
         raise Http404
     user = redeem(token)
     if user is None:
-        return HttpResponseForbidden("This sign-in link is spent or expired. Restart the scratch server for a new one.")
+        return HttpResponseForbidden("This sign-in link is spent or expired. Restart HQ for a new one.")
     start_session(request, user)
     return redirect("dashboard")

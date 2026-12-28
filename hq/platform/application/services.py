@@ -12,7 +12,7 @@ from functools import cached_property
 from operator import itemgetter
 
 from hq.domains.control_plane.models import ManagedResource
-from hq.domains.control_plane.names import certificate_covers, in_zone, normalized_hostname
+from hq.domains.control_plane.names import in_zone, normalized_hostname
 from hq.domains.control_plane.providers import PROVIDERS, operator_label, registry_label, resource_home, service_facets
 from hq.platform.core.network import host_of
 
@@ -235,13 +235,13 @@ def alias_summary(aliases: Sequence[str]) -> str:
 
 
 def fault_rows(hostname: str, faults: Sequence[str], reader: Principal) -> list[Told]:
-    """A service's faults as the queue's row, in the words of the finding they raise."""
+    """A service's faults as a notification row, in the words of the finding they raise."""
 
     found = contradiction_findings.wiring_incomplete(hostname, tuple(faults))
     return dashboard.estate_rows(contradiction_findings.WIRING_INCOMPLETE.says((found,)), reader)
 
 
-@derivation("estate.services", reads=ESTATE_READS, vary=estate_variant)
+@derivation("infrastructure.services", reads=ESTATE_READS, vary=estate_variant)
 def _service_catalog() -> tuple[Service, ...]:
     """Every hostname HQ declares, assembled from the resources that name it."""
 
@@ -324,37 +324,6 @@ def served_here(origin: Origin | None, readings: Iterable[Joined] = ()) -> bool:
     """
 
     return (origin is None or not origin.external) and not any(item.spec.fronted_as for item in readings)
-
-
-def certificates_serving(hostname: str) -> tuple[str, ...]:
-    """The declared certificates a name is served with, by key. Read once per projection."""
-
-    wanted = normalized_hostname(hostname)
-    service = find_service(wanted)
-    if service is not None and not service.served_here:
-        return ()
-    return declared_names().covering(wanted)
-
-
-@dataclass(frozen=True, slots=True)
-class CertificateUse:
-    """A certificate from the side of what it serves: the services served
-    with it, and the names on it that no service is served under."""
-
-    used_by: tuple[str, ...] = ()
-    unused: tuple[str, ...] = ()
-
-
-def certificate_use(key: str, names: Iterable[str]) -> CertificateUse:
-    """The reverse of ``certificates_serving``, for the certificate's own page."""
-
-    used_by = tuple(
-        sorted(service.hostname for service in service_catalog() if key in certificates_serving(service.hostname))
-    )
-    return CertificateUse(
-        used_by,
-        tuple(name for name in names if not any(certificate_covers(hostname, {name}) for hostname in used_by)),
-    )
 
 
 @projected
@@ -449,7 +418,7 @@ def _faults(facets: tuple[ServiceFacet, ...], origin: Origin | None, hostname: s
 
     Deliberately not a health report. Whether a declared resource reconciled is
     already reported per resource, and repeating it here would put one problem
-    in the operator's queue twice under two names. Everything below is invisible
+    in the operator's notifications twice under two names. Everything below is invisible
     to any single resource, because it is a statement about how two of them
     relate.
     """

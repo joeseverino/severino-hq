@@ -32,6 +32,7 @@ from .projection import projected
 from .refusal_codes import Code
 from .tone import Tone
 lazy from . import entity_links
+lazy from .domains import is_there
 lazy from .entity_links import NODE_KINDS, entity_link, kind_label, node_name, page_url
 lazy from .findings.model import Finding, FindingEstate, FindingRule, Level, opens
 lazy from .findings.steps import Do, Yours
@@ -284,7 +285,7 @@ class ReferenceField(models.CharField):
 
 
 def _reader() -> Principal:
-    """Who reads when no viewer does: the reader the queue derives the estate
+    """Who reads when no viewer does: the reader Notifications derives the estate
     for, so one stored topology answers both."""
 
     return cli_principal()
@@ -348,6 +349,10 @@ def _certificate_kinds() -> tuple[str, ...]:
 
 
 def _may_name(target: Target, principal: Principal) -> bool:
+    """Whether ``principal`` may be told of ``target``'s rows: no one, while its section is disabled."""
+
+    if not is_there(target.model):
+        return False
     return not target.declared.requires or principal.permits(target.declared.requires)
 
 
@@ -553,7 +558,7 @@ def authored(value: object, *, principal: Principal) -> str:
     A person names a kind by its noun: ``domain:example.com`` for a zone, and
     ``certificate:<key>`` for whichever certificate kind holds that key. Text
     that reads as no reference is kept as written, so a page can show it and
-    the queue can report it.
+    Notifications can report it.
     """
 
     reference = Reference.parse(value)
@@ -860,8 +865,8 @@ def links_to_nothing(
 
     return FindingRule(
         name,
-        "Links to nothing",
-        (Level(Tone.ATTENTION, "a record links to something HQ no longer has"),),
+        "Broken links",
+        (Level(Tone.ATTENTION, "a record links to something that no longer exists"),),
         detect,
         remedy=Yours(Do("Choose something else for the link, or clear it.", label="Edit link")),
     )
@@ -891,7 +896,7 @@ def _dangling(field: ReferenceField, row: models.Model, source: Callable[[models
     name = Quoted(getattr(row, field.name_attname) or getattr(row, field.attname))
     about = reference_to(row) if _keys_of(field.model) else None
     return Dangling(
-        title=say(t"{t'Links' if about else t'{Quoted(source(row))} links'} to {name}, which HQ does not have"),
+        title=say(t"{t'Links' if about else t'{Quoted(source(row))} links'} to {name}, which doesn't exist"),
         url=entity_links.page_of(row),
         kind=str(field.model._meta.verbose_name),
         key=f"reference:{field.model._meta.label_lower}:{row.pk}:{field.attname}",

@@ -171,6 +171,14 @@
   },
   "customManagers": [
     {
+      "description": "The images the shipped units and the install's own commands run, by version and digest.",
+      "customType": "regex",
+      "managerFilePatterns": ["/^deploy/systemd/.+\\.service$/", "/^docs/Install\\.md$/"],
+      "matchStrings": ["(?<depName>(?:1password|ghcr\\.io/sigstore/cosign)/[a-z-]+):(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[0-9a-f]{64})"],
+      "datasourceTemplate": "docker",
+      "versioningTemplate": "docker"
+    },
+    {
       "description": "The commit of the extensions this tree composes (docs/Plugins.md, Composition).",
       "customType": "regex",
       "managerFilePatterns": ["/^composition/extensions\\.json$/"],

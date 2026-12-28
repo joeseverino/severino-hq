@@ -5,7 +5,8 @@ from hq.domains.control_plane.observations.r2 import BACKUP_KIND
 from hq.platform.core.testing import connection
 
 from ....findings.backup import BACKUP_UNIT
-from .. import AT, Example, Examples, ago, on
+from ....findings.steps import ByHand, Why
+from .. import AT, Example, Examples, Raised, Says, ago, on
 from .unit import KIND as UNITS, failed, off
 
 REF = "example-backups"
@@ -17,14 +18,15 @@ def bucket(
     *,
     set_up: timedelta = timedelta(days=30),
     units: tuple[dict, ...] = (),
-    raises: tuple[str, ...] = (),
+    raises: tuple[Says, ...] = (),
+    manages: bool = True,
 ) -> Example:
     """A backup connection first reported ``set_up`` ago, whose bucket's
     newest archive arrived ``uploaded`` ago, or holds none, on a machine
     whose ``units`` were read."""
 
     def given() -> None:
-        found = connection("r2", REF, manages=True)
+        found = connection("r2", REF, manages=manages)
         ProviderConnection.objects.filter(pk=found.pk).update(created_at=AT - set_up)
 
     record = {
@@ -48,6 +50,23 @@ EXAMPLES = (
             bucket(timedelta(days=3), units=(failed(BACKUP_UNIT),), raises=(LATE,)),
             bucket(timedelta(days=3), units=(off(BACKUP_UNIT),), raises=(LATE,)),
             bucket(None, raises=(on("Cloudflare R2 backups", "No off-site backup yet"),)),
+            # Read only: the machine that keeps it is told it may upload, its secret left as it is.
+            bucket(
+                timedelta(days=3),
+                manages=False,
+                raises=(
+                    Raised(
+                        LATE,
+                        steps=(
+                            ByHand(
+                                "Allow changes on HQ's machine",
+                                f"sudo hq-host connect r2 connection_ref={REF} manages=yes",
+                                Why.SUDO,
+                            ),
+                        ),
+                    ),
+                ),
+            ),
         ),
         # Last night's copy, and a connection set up today whose first copy is still to come.
         quiet=(bucket(timedelta(hours=9)), bucket(None, set_up=timedelta(hours=6))),

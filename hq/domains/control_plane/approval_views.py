@@ -20,12 +20,12 @@ from hq.platform.application.run_pages import run_diffs, workflow_for
 from hq.platform.application.security import Capability, web_principal
 from hq.platform.application.tables import Piece
 from hq.platform.application.work_runs import run_url
-from hq.platform.core.action_item_views import ActionItemsView
+from hq.platform.core.notification_views import NotificationsView
 from hq.platform.core.writes import CommandPress
 lazy from hq.platform.application.held_answer import request_url
 
 # Where a held request is reached from, and where a reader with nowhere else to go returns.
-NEEDS_YOU = (ActionItemsView.page_title, reverse_lazy("action_items"))
+NOTIFICATIONS = (NotificationsView.page_title, reverse_lazy("notifications"))
 
 
 class HeldRequestView(PageMixin, TemplateView):
@@ -37,7 +37,7 @@ class HeldRequestView(PageMixin, TemplateView):
     """
 
     required_capability = Capability.READ_AUDIT_LOG
-    page_trail = (NEEDS_YOU,)
+    page_trail = (NOTIFICATIONS,)
 
     held: ApprovalRequest
 
@@ -49,7 +49,7 @@ class HeldRequestView(PageMixin, TemplateView):
     def get(self, request, *args, **kwargs):
         held = ApprovalRequest.objects.filter(pk=kwargs["approval_id"]).first()
         if held is None:
-            return redirect(NEEDS_YOU[1])
+            return redirect(NOTIFICATIONS[1])
         self.held = held
         return super().get(request, *args, **kwargs)
 
@@ -101,7 +101,7 @@ class ApprovalDecisionView(CommandPress):
     forget to. Pressed on a list, it stays there, where the row moves.
     """
 
-    success_url_name = "action_items"
+    success_url_name = "notifications"
 
     @override
     def went_to(self, answer: dict[str, Any]) -> str:

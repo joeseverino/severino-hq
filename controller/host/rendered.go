@@ -19,13 +19,18 @@ func Rendered(dir string, rootUID, webUID int) error {
 	if uid, _, ok := hostcore.Ownership(info); !ok || !info.IsDir() || uid != rootUID || info.Mode().Perm() != 0o700 {
 		return fmt.Errorf("%s is not a directory only root can enter", dir)
 	}
-	file := filepath.Join(dir, hostcore.AppEnvName)
-	info, err = os.Lstat(file)
+	return websOwn(filepath.Join(dir, hostcore.AppEnvName), webUID)
+}
+
+// websOwn refuses a path that is not one regular file of the web account's
+// with no other name.
+func websOwn(file string, webUID int) error {
+	info, err := os.Lstat(file)
 	if err != nil {
-		return fmt.Errorf("%s is not rendered yet", file)
+		return fmt.Errorf("%s is not there yet", file)
 	}
 	if uid, links, ok := hostcore.Ownership(info); !ok || !info.Mode().IsRegular() || uid != webUID || links != 1 {
-		return fmt.Errorf("%s is not the file the renderer installs", file)
+		return fmt.Errorf("%s is not a file of the web account's alone", file)
 	}
 	return nil
 }

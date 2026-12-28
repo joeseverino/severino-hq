@@ -180,6 +180,7 @@ _CARRIED = {
 _CHANNELS = {
     "tailnet": "over the tailnet",
     "network": f"from the {NETWORKS['network'].lower()}",
+    "here": "from HQ's own machine",
     "loopback": "from HQ's own machine",
 }
 

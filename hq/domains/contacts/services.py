@@ -196,7 +196,7 @@ def _room(_subject: Any) -> bool:
 
 # What HQ must hold for a message to be changed.
 CHANGEABLE = (
-    Need("inbox-writes", _through, "The connection for this change only lets HQ read", applies=_acts),
+    Need("inbox-writes", _through, "The connection for this change is read-only", applies=_acts),
     Need(
         "backlog-room",
         _room,
@@ -274,7 +274,7 @@ def execute_contact_review(
     _declare(
         _change(inbox.current(), review),
         consented=consented,
-        said=f"Asked for contact submission #{identifier} to be reviewed.",
+        said=ended(f"Review requested for message #{identifier}"),
     )
     marked = status != review_of(current)["status"]
     done = f"marked {ended(SubmissionStatus(status).label.lower())}" if marked else "saved."
@@ -323,7 +323,7 @@ def execute_contact_delete(
     _declare(
         _change(held, {"delete": current}),
         consented=consented,
-        said=f"Asked for contact submission #{current} to be deleted.",
+        said=ended(f"Delete requested for message #{current}"),
     )
     return {
         "ok": True,

@@ -17,7 +17,7 @@ from playwright.sync_api import Browser, Page, expect, sync_playwright
 
 from demo.examples import examples, own
 from demo.serve import serving
-from hq.platform.core.source import REPOSITORY, in_repository
+from hq.platform.core.source import REPOSITORY
 from tools import demo_pages
 from tools.browser.uncaught import Uncaught
 from tools.browser.widths import PHONE_SCREEN, WIDTHS
@@ -33,17 +33,17 @@ _ADDRESS = re.compile(r'(?:href|src|data-[\w-]+-url)="(/[^"#?]*)')
 # since its scripts answer the press, but they never reach an example's.
 _SENDS = re.compile(r'\s(?:action|formaction)="(/[^"#?]*)')
 # The main pages, including the one with cards to dismiss.
-_VISITED = ("/", "/hq/", "/infrastructure/findings/", "/action-items/", "/infrastructure/", "/connection/")
+_VISITED = ("/", "/hq/", "/infrastructure/findings/", "/notifications/", "/infrastructure/records/", "/connection/")
 # What a healthy homelab never says on its dashboard.
 _ALARMS = ("No reading yet", "Not configured", "not fully set up", "not answering", " failed", "not confirmed")
-# Each thing the demo leaves to do on purpose, its queue key by where it is on
-# Needs you, as demo/first_glance.py declares them and demo/build.py saves them.
+# Each thing the demo leaves to do on purpose, its notification key by where it is on
+# Notifications, as demo/first_glance.py declares them and demo/build.py saves them.
 _ON_PURPOSE = OUT / "__fragments__" / "on-purpose.json"
 # Everything the estate raises, by the same anchors, as demo/build.py saves it.
 _RAISED = OUT / "__fragments__" / "raised.json"
-# The one row the dashboard's Needs you holds: the agent's held change to this name.
+# The one row the dashboard's Notifications holds: the agent's held change to this name.
 _DNS_CHANGE = "photos.example.com"
-_ROW_TITLE = re.compile(r"<a\b[^>]*\sdata-attention-title\b[^>]*>(.*?)</a>", re.DOTALL)
+_ROW_TITLE = re.compile(r"<a\b[^>]*\sdata-notification-title\b[^>]*>(.*?)</a>", re.DOTALL)
 
 
 _MARK = re.compile(r'\sclass="([^"]*)"|\s(data-[\w-]+)')
@@ -227,27 +227,27 @@ class DemoSiteTests(unittest.TestCase):
                 self.assertNotIn(alarm, dashboard)
         on_purpose = json.loads(_ON_PURPOSE.read_text(encoding="utf-8"))
         self.assertTrue(on_purpose, "the demo leaves something to do on purpose")
-        queue = (OUT / "action-items" / "index.html").read_text(encoding="utf-8")
-        self.assertEqual(sorted(demo_pages.open_items(queue)), sorted(on_purpose))
+        notified = (OUT / "notifications" / "index.html").read_text(encoding="utf-8")
+        self.assertEqual(sorted(demo_pages.open_items(notified)), sorted(on_purpose))
         # Settled by its facts: nothing is dismissed that another page would show live.
-        self.assertNotIn("data-set-aside", queue)
+        self.assertNotIn("data-dismissed", notified)
         connection = (OUT / "connection" / "index.html").read_text(encoding="utf-8")
         self.assertEqual(set(re.findall(r'\sdata-state="([\w-]+)"', connection)), {"met"}, "every control passes")
 
     def test_the_dashboard_waits_on_the_agent_s_dns_change_alone(self):
-        # Needs you may list more; what the dashboard opens with is this one row.
+        # Notifications may list more; what the dashboard opens with is this one row.
         dashboard = (OUT / "index.html").read_text(encoding="utf-8")
         rows = [" ".join(demo_pages.lines(title)) for title in _ROW_TITLE.findall(dashboard)]
         self.assertTrue(
             len(rows) == len(demo_pages.open_items(dashboard)) == 1 and _DNS_CHANGE in rows[0],
-            f"The dashboard's Needs you holds one row, the agent's change to {_DNS_CHANGE}, but drew {rows}: "
+            f"The dashboard's Notifications holds one row, the agent's change to {_DNS_CHANGE}, but drew {rows}: "
             "settle each other in demo/first_glance.py; a row kept beside it is the maintainer's call alone.",
         )
 
     def test_every_page_shows_only_what_is_left_on_purpose(self):
         # Each thing the estate raises that any saved page draws open, by the
         # anchor its key gives it, is one the demo leaves to do, so no page
-        # shows live what Needs you does not. The component catalog draws its
+        # shows live what Notifications does not. The component catalog draws its
         # own examples.
         kept = set(json.loads(_ON_PURPOSE.read_text(encoding="utf-8")))
         raised = set(json.loads(_RAISED.read_text(encoding="utf-8")))
@@ -419,22 +419,22 @@ class DemoSiteTests(unittest.TestCase):
                 self.assertFalse([line for line in lines if line.startswith("No receipts.")])
 
     def test_each_thing_to_do_offers_a_way_to_do_it(self):
-        queue = (OUT / "action-items" / "index.html").read_text(encoding="utf-8")
-        open_items = set(demo_pages.open_items(queue))
+        notified = (OUT / "notifications" / "index.html").read_text(encoding="utf-8")
+        open_items = set(demo_pages.open_items(notified))
         rows = [
             row
-            for row in re.split(r"<tr\b", queue)
-            if (said := re.match(r'[^>]*\sid="([^"]+)"[^>]*data-attention-item', row)) and said.group(1) in open_items
+            for row in re.split(r"<tr\b", notified)
+            if (said := re.match(r'[^>]*\sid="([^"]+)"[^>]*data-notification-row', row)) and said.group(1) in open_items
         ]
         self.assertEqual(len(rows), len(open_items))
         # One of them is the change the example agent asked for, held for a person: its
         # title opens the request's own page, which the demo holds, drawn as its card.
-        titles = [re.search(r"<a\b([^>]*\sdata-attention-title\b[^>]*)>", row) for row in rows]
+        titles = [re.search(r"<a\b([^>]*\sdata-notification-title\b[^>]*)>", row) for row in rows]
         opened = [re.search(r'\shref="(/[^"#?]*)', title.group(1)) for title in titles if title]
         pages = [OUT / found.group(1).strip("/") / "index.html" for found in opened if found]
         held = [page for page in pages if page.is_file() and "data-approval=" in page.read_text(encoding="utf-8")]
         self.assertEqual(len(held), 1, pages)
-        self.assertEqual(demo_pages.dead_ends(queue), [])
+        self.assertEqual(demo_pages.dead_ends(notified), [])
 
     def test_what_describes_the_reader_says_it_is_an_example(self):
         connection = (OUT / "connection" / "index.html").read_text(encoding="utf-8")
@@ -553,8 +553,8 @@ class DemoSiteTests(unittest.TestCase):
                     path = urlsplit(link).path
                     self.assertTrue((OUT / path.lstrip("/") / "index.html").is_file(), f"{path} is a page of the demo")
                     continue
-                self.assertTrue(link.startswith(in_repository("")), link)
-                file = link.removeprefix(in_repository("")).partition("#")[0]
+                self.assertTrue(link.startswith(f"{REPOSITORY}/blob/main/"), link)
+                file = link.removeprefix(f"{REPOSITORY}/blob/main/").partition("#")[0]
                 self.assertTrue((_ROOT / file).is_file(), f"{file} is in the repository")
         # The day it was saved, written the way HQ writes a day.
         self.assertRegex(about.group(0) if about else "", r'saved <time datetime="[^"]+" title="[^"]+">[^<]+</time>')
@@ -583,7 +583,7 @@ class DemoSiteTests(unittest.TestCase):
         # list's tick boxes and pages, the dashboard's calendar.
         for width in _WIDTHS:
             page, _ = self._visiting(viewport={"width": width, "height": 700})
-            for path in ("/", "/infrastructure/containers/", "/action-items/"):
+            for path in ("/", "/infrastructure/containers/", "/notifications/"):
                 page.goto(self.origin + path, wait_until="load")
                 with self.subTest(path=path, width=width):
                     end = page.evaluate(_ABOUT_AT_THE_END)
@@ -666,7 +666,7 @@ class DemoSiteTests(unittest.TestCase):
         # copy for it before it draws or asks for anything, so no request of
         # its own is cut off as it is left.
         page, waiting = self._visiting(viewport={"width": 1360, "height": 800})
-        for start in ("/reports/", "/action-items/"):
+        for start in ("/reports/", "/notifications/"):
             with self.subTest(start=start):
                 waiting.goto(self.origin + start)
                 asked: list[str] = []
@@ -819,32 +819,32 @@ class DemoSiteTests(unittest.TestCase):
 
     def test_a_dismissal_is_kept_until_the_demo_is_reset(self):
         page, _ = self._visiting()
-        page.goto(self.origin + "/action-items/", wait_until="load")
-        waiting = int(page.locator("[data-action-count]").first.text_content())
-        # A queue row's own Dismiss (action_tags.triage), pressed as a
+        page.goto(self.origin + "/notifications/", wait_until="load")
+        waiting = int(page.locator("[data-notification-count]").first.text_content())
+        # A notification row's own Dismiss (action_tags.triage), pressed as a
         # reader finds it; a row HQ is acting on offers none until that ends.
         dismiss = page.get_by_role("button", name="Dismiss", exact=True)
-        row = page.locator("[data-queue] [data-attention-item]").filter(has=dismiss).first
+        row = page.locator("[data-notifications] [data-notification-row]").filter(has=dismiss).first
         key = row.get_by_role("button", name="Dismiss", exact=True).get_attribute("value")
         row.get_by_role("button", name="Dismiss", exact=True).click()
         # Drawn as HQ draws it, at once and after a reload: under the
         # Dismissed fold, with Restore.
-        kept = page.locator(f'[data-set-aside] [data-attention-item] button[value="{key}"]')
+        kept = page.locator(f'[data-dismissed] [data-notification-row] button[value="{key}"]')
         expect(kept).to_have_text("Restore")
         page.reload(wait_until="load")
         expect(kept).to_have_text("Restore")
-        expect(page.locator(f'[data-queue] button[value="{key}"]')).to_have_count(0)
-        expect(page.locator("[data-action-count]").first).to_have_text(str(waiting - 1))
-        # Every other page counts the queue less it, the dashboard's line too.
+        expect(page.locator(f'[data-notifications] button[value="{key}"]')).to_have_count(0)
+        expect(page.locator("[data-notification-count]").first).to_have_text(str(waiting - 1))
+        # Every other page counts Notifications less it, the dashboard's line too.
         page.goto(self.origin + "/", wait_until="load")
-        expect(page.locator("[data-action-count]").first).to_have_text(str(waiting - 1))
+        expect(page.locator("[data-notification-count]").first).to_have_text(str(waiting - 1))
         expect(page.locator(".page-facts").first).to_contain_text(str(waiting - 1))
         # Dismiss all dismisses each row it stands over, kept as one row's is.
-        page.goto(self.origin + "/action-items/", wait_until="load")
+        page.goto(self.origin + "/notifications/", wait_until="load")
         page.get_by_role("button", name="Dismiss all").click()
         page.reload(wait_until="load")
-        expect(page.locator('[data-attention-item] button[formaction*="set-aside"]')).to_have_count(0)
+        expect(page.locator('[data-notification-row] button[formaction*="dismiss"]')).to_have_count(0)
         with page.expect_navigation(wait_until="load"):
             page.evaluate("document.querySelector('.demo-reset').click()")
-        page.goto(self.origin + "/action-items/", wait_until="load")
-        expect(page.locator(f'[data-attention-item] button[value="{key}"]')).to_have_text("Dismiss")
+        page.goto(self.origin + "/notifications/", wait_until="load")
+        expect(page.locator(f'[data-notification-row] button[value="{key}"]')).to_have_text("Dismiss")

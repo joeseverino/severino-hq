@@ -265,18 +265,18 @@ class Hop:
 
     @property
     def marks(self) -> set[Standing]:
-        """What its checks mark it with: an unmet one marks it only where it is a fault."""
+        """What its checks mark it with, the request's own among them: an
+        unmet one of a standard marks it only where it is a fault."""
 
-        return {result.reading.standing for result in self.checks if result.enforced or result.state != Standing.UNMET}
+        marks = {result.reading.standing for result in self.checks if result.enforced or result.state != Standing.UNMET}
+        return marks if self.check is None else marks | {self.check.state}
 
     @property
     def standing(self) -> str:
-        """How the stop stands on a route: as its check does, else as the
-        worst of its checks, else of its states, unavailable where HQ could not
-        read it, and "" where nothing says how it stands."""
+        """How the stop stands on a route: as the worst of its checks, else of
+        its states, unavailable where HQ could not read it, and "" where
+        nothing says how it stands."""
 
-        if self.check is not None:
-            return self.check.state
         if found := self.marks:
             return next(state for state in (Standing.UNMET, Standing.UNAVAILABLE, Standing.MET) if state in found)
         worst = Tone.worst((state.tone for state in self.states if state.tone), Tone.NEUTRAL)
@@ -469,6 +469,21 @@ class ServicePath:
     observed: tuple[Hop, ...] = ()
     # Where the proxy that holds the name would send it, for one no DNS record leads to.
     unled: tuple[Route, ...] = ()
+
+    @property
+    def certified_at(self) -> frozenset[tuple[str, str]]:
+        """``(machine, certificate)``: each certificate HQ holds that a request
+        meets on the way, by the machine it had reached there."""
+
+        found = set()
+        for route in (*self.routes, *self.unled):
+            machine = ""
+            for hop in route.hops:
+                if hop.step == "machine":
+                    machine = hop.name
+                if machine and hop.certificate is not None and hop.certificate.record and not hop.certificate.unread:
+                    found.add((machine, hop.certificate.record))
+        return frozenset(found)
 
     @property
     def observed_line(self) -> Listed[str]:

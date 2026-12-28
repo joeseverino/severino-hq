@@ -1,14 +1,19 @@
 # Development
 
-Setup, the gates, and where things live. Read [`AGENTS.md`](../AGENTS.md)
-first: it is the engineering contract, with the architecture map, placement
-rules, the host/extension boundary and the definition of done.
-How agents work on HQ through these gates: [AI](AI.md).
+Setup, the gates, and where things live.
 
 ## Setup
 
-Install [mise](https://mise.jdx.dev) and a `python3`; `mise install` brings uv
-with the other tools `fast` and `check` run.
+Install [mise](https://mise.jdx.dev) and a `python3`, then run README's lines
+under [Working on it](../README.md#working-on-it): `mise install` brings uv
+with the other tools `fast` and `check` run, and `dev:scratch` serves this
+checkout, its log ending on an `Open:` link that signs a browser in as the
+throwaway account.
+
+Before a change, read [`AGENTS.md`](../AGENTS.md): it is the engineering
+contract, with the architecture map, placement rules, the host/extension
+boundary and the definition of done. How agents work on HQ through these gates
+is in [AI](AI.md).
 
 A tool only a heavier gate needs (Scorecard, age) is `lazy` in `mise.toml`: its
 first use installs it, checked against `mise.lock` like the rest. The audit
@@ -20,17 +25,7 @@ Go is the one tool `mise.toml` does not pin itself. It reads the release from
 `go.mod`'s `toolchain` line, which Renovate moves, so mise loads
 `mise.toml` only beside that file.
 
-```sh
-git clone https://github.com/joeseverino/severino-hq.git
-cd severino-hq
-mise install
-mise run dev:scratch --seed showcase
-```
-
-The log ends on an `Open:` link at `http://localhost:<port>`, which signs a
-browser in as the throwaway account; without `--seed`, the line before it
-says the database is empty. Nothing reads a `.env` file:
-production's configuration is in [Deployment](Deployment.md#configuration).
+Nothing reads a `.env` file: production's configuration is in [Deployment](Deployment.md#configuration).
 
 ## Tasks
 
@@ -95,11 +90,13 @@ database it opens; `tools/dev/dev.sh` refuses what env cannot express.
 
 | Server | For |
 | --- | --- |
-| `dev:scratch` | a throwaway server on this checkout's scratch database, loopback only |
+| `dev:scratch` | a throwaway server on this checkout's scratch database, loopback only, on port 8020 |
+| `dev:scratch --port 0` | one beside a server of another checkout, on any free port |
+| `dev:scratch --fresh --seed <seed>` | one on a new database filled with that set, the last one deleted; without `--fresh`, each start opens the database as the last one left it |
 | `dev:scratch --no-reload` | one that only needs to answer: one process instead of three |
 | `dev:scratch --runner` | one with the automation worker beside it, to walk Playbooks end to end ([The automation worker beside a development server](#the-automation-worker-beside-a-development-server)) |
 | `dev` | the long-lived server behind a TLS proxy, configured by the gitignored `dev.local.toml` (copy `tools/dev/dev.local.example.toml`), with the automation worker always beside it |
-| `dev --sign-in-key` | prints the Issuer, Subject, Audience and public key `dev`'s sign-in client registers at the identity provider ([Single sign-on](Install.md#single-sign-on)), its key kept beside `dev`'s database |
+| `dev --sign-in-key` | prints the Issuer, Subject, Audience and public key `dev`'s sign-in client registers at the identity provider ([Single sign-on](Single-Sign-On.md)), its key kept beside `dev`'s database |
 
 Every one collects versioned assets and runs Uvicorn with reload on the
 production ASGI path, through `tools/dev/serve.py`, which answers a loopback
@@ -122,16 +119,23 @@ until a controller answers it.
 
 Only `dev` reads `dev.local.toml`, and a new worktree does not copy it, so the
 others never take its bind or database. Each checkout has its own scratch
-database, so servers in different worktrees run side by side; a second server
-on one database is refused. `dev` refuses a linked worktree and a bind past
+database, so servers in different worktrees run side by side, each on a port of
+its own; a second server on one database is refused, and so is a port that is
+taken. `dev` refuses a linked worktree and a bind past
 loopback and the tailnet range; scratch refuses anything but loopback.
 
 The scratch server's `Open:` link signs in its throwaway account
 (`hq/platform/core/dev_sign_in.py`, as Jupyter's token URL does). It works
-once and expires after its `LIFETIME`, and each worker a reload starts
-prints a new one. The account's password is in the log above, for a second
-browser. The link is routed only on a scratch server with DEBUG on and bound
-to loopback, and answers a caller on loopback alone.
+once and expires after its `LIFETIME`, and each start, a reload's included,
+prints a new one. The account has no password. From the environment, the link
+is routed only on a scratch server with DEBUG on and bound to loopback, and
+answers a caller on loopback alone.
+
+`hq/config/trial.py` makes the scratch database, its key and its account, and
+is what the image runs as `hq-trial`, README's line to try HQ
+([The trial](Security.md#the-trial)). Every page of either says from its
+corner that its data is an example, unless the set is `empty`. `image:verify:trial`, one of the checks `mise run build` runs, reads
+that line from README and runs it on the image just built.
 
 Every loopback server shares the browser's cookies for one host name whatever
 the port, so signing in to a second one at `localhost` signs the first out:
@@ -149,13 +153,13 @@ A workflow is walked to its end on a fresh install, the `empty` set
 worker as it starts, which no seed can hold: the commit of the local
 playbooks, and the machine this server runs on. The showcase's catalog names
 a commit no repository holds, and its two machines stand busy on purpose.
-`mise run dev:scratch --runner`, then:
+`mise run dev:scratch --fresh --runner`, then:
 
 1. Playbooks shows the local commit waiting for adoption: press Adopt all.
 2. Report a mount's use: choose `scratch-host` and press it. Its run page
    goes from Running, claimed by `dev-worker`, to Done with its tasks and
    what it found.
-3. Ask for a change as an agent, with `hq_call` (below). Needs you holds
+3. Ask for a change as an agent, with `hq_call` (below). Notifications holds
    example-claude's ask to run "Write a note": press Approve. The row stays,
    Running, until the run ends, then shows it done for 15 minutes, with
    Dismiss.
@@ -461,7 +465,7 @@ literals it cannot read. `uv run python -m hq.platform.core.plain_words
 attributes; `vale --output=line` alone sees only the text.
 
 A finding names its rule and what to say instead. A word that must stand in
-one file is turned off for that file in that `.vale.ini`, with the reason
+one file is disabled for that file in that `.vale.ini`, with the reason
 beside it.
 
 ### Derived files
@@ -469,8 +473,9 @@ beside it.
 A file generated from a source is declared once, by the `lint:drift-*` gate
 that holds it, in `mise-tasks/lint.toml`: the gate is tagged `derived`, and its
 `vars.writes` names each file its fix mode writes whole. `mise tasks -x
---hidden --tag derived` lists them. Adding
-one is its writer and that gate; everything else reads the declaration:
+--hidden --tag derived` lists them. README.md is written by hand around the one
+table `connections_reference` writes into it, so no gate names it. Adding one is
+its writer and that gate; everything else reads the declaration:
 
 - `mise run fix` (`fix:derived`) runs every derived gate's fix mode, then
   `go generate` for the Go types the controller's contracts feed, which
@@ -573,7 +578,9 @@ path.
 reaches, its entry point, and `mise run smoke:runner --image <tag>`, the real
 playbook run inside it under the worker's confinement. The checks read the
 host image from `IMAGE` and the worker's from `RUNNER_IMAGE`; a host image
-handed over needs its worker image handed over beside it.
+handed over needs its worker image handed over beside it. The worker's image is
+built first, and `--push-runner`, which CI passes, pushes it so the host image
+pins its digest. An image built without it pins none, and `hq-host` refuses it.
 
 `--cache <ref>` reads a registry layer cache, and the worker's build reads its
 own beside it at `<ref>-runner` as well as the host's. `--cache-write` writes
@@ -630,7 +637,7 @@ each pin lives. Beyond those:
 `mise run browser` installs the WebKit the locked Playwright pins (HQ is read
 in Safari) and runs the package `tools.browser`. It renders
 the dashboard, service, connections, machine, topology and project pages over
-a synthetic `example.*` estate at phone through desktop widths, with
+a synthetic `example.*` homelab at phone through desktop widths, with
 JavaScript off and on.
 
 It checks what a reader would lose:
@@ -703,9 +710,9 @@ Reproduce it by taking the reader's steps back to back, which opens the race
 where CPU load does not, and wait on the state the page reaches when it
 settles, never on a longer timer.
 
-#### The two estates
+#### The two homelabs
 
-The crowded estate is the example estate with crowding laid on top
+The crowded homelab is the example homelab with crowding laid on top
 (`crowd()` in `hq/platform/core/tests/crowding.py`): long names, many rows,
 held requests and long histories, added in the test tree so the demo never
 loads them. Its pages are `PAGES` in
@@ -718,11 +725,11 @@ field at its length, money at the largest a household records, and the
 longest label of every choice. So a new list or field is measured at its worst
 the day it exists (`dev:look derived/<app>/<name>` shows one).
 
-The example estate (`hq/platform/core/example_estate/`, the homelab the demo
+The example homelab (`hq/platform/core/example_estate/`, which the demo
 and `manage.py seed showcase` show) is read by
 `tools.browser.estate` on every page the navigation declares, a record's page
 of each kind it lists, and one record's page of each route those lead to
-(`estate_pages.each_route`), the walk dev:look names an estate page from. Each
+(`estate_pages.each_route`), the walk dev:look names a page from. Each
 page is judged by the reader `dev:look --rule every_layout_check_holds` uses
 (`BrowserGate.findings`), so the two never disagree on a page both draw.
 It is read with script on and deferred parts loaded, at 402, 820 and 1360
@@ -741,9 +748,9 @@ moved. A finding names its check and the first width it was found at.
 `WIDE_TABLES` is read from the stylesheet: the narrowest window where a
 table's region, on the page and in a card, has passed the breakpoint its wide
 rules need. So the columns that keep their line are measured with the least
-room; the crowded estate is held there too.
+room; the crowded homelab is held there too.
 
-The example estate's values have the shapes and lengths real providers give
+The example homelab's values have the shapes and lengths real providers give
 (both tailnet addresses and a MagicDNS name per device, long image tags, a
 zone with many records), so a layout that holds there holds on real data.
 Each is invented or shared by every network:
@@ -754,7 +761,7 @@ examples and shared by every network, and on a private host name.
 
 | To run | Command |
 | --- | --- |
-| both estates in another engine | `HQ_BROWSER_ENGINE=chromium` |
+| both homelabs in another engine | `HQ_BROWSER_ENGINE=chromium` |
 | the legs named | `mise run browser <leg>...` (`webkit`, `catalog`, `demo`) |
 | one CI share of a leg | `HQ_SHARD=2/4 mise run browser:webkit` |
 | one browser test | `mise run test <label>`, which installs the engine first |
@@ -762,7 +769,7 @@ examples and shared by every network, and on a private host name.
 `browser:webkit` runs every browser test but the catalog's walks in WebKit,
 which judges, since HQ is read in Safari. Chromium is a second opinion,
 `browser:chromium`, which `mise run browser` leaves to CI: the catalog of
-shared parts as the server drew it, the example estate at a phone and a
+shared parts as the server drew it, the example homelab at a phone and a
 laptop, and the layout shifts only Chromium records.
 
 An engine draws in its system's fonts, and macOS's monospace face is wider
@@ -796,7 +803,7 @@ API reference its own derived policy, and a page a test puts together HQ's.
 A policy refusal, a console error or an uncaught script error fails the test,
 naming the page: a refusal its directive and what it refused, an uncaught
 error the width, its message and the frame it was thrown from. The example
-estate fails page by page, every other gate at the end of its test.
+homelab fails page by page, every other gate at the end of its test.
 
 A test that stalls fails and says where. Each test process (every parallel
 worker) watches for progress: a test, a class fixture or a subtest starting, a
@@ -833,22 +840,22 @@ its task's timeout or its job's `timeout-minutes`.
 gating. `mise run dev:look --help` gives its pages, its flags and the commands
 to copy. What follows is how a look behaves, which the help does not say.
 
-A record's page is found in the estate the seed builds, and a record's address
+A record's page is found in the data the seed builds, and a record's address
 that seed does not hold is refused with the ones it does. Composed, the
 showcase and standard seeds hold each extension's demo too, and `all` reads
 the record pages it names ([Plugins](Plugins.md#demo-data)). A bare word is the
-one page of the estate whose path it ends (`contacts`), and the run's lines name that
+one page whose path it ends (`contacts`), and the run's lines name that
 page as `estate/<path>`; a word that ends several paths or none is refused with
-the nearest. An unknown page, rule, probe or seed is refused in seconds, before the estate
+the nearest. An unknown page, rule, probe or seed is refused in seconds, before a page
 is drawn; a record's page, named by its route or a template,
-is checked once the run has built the estate. Either refusal exits 64 and
+is checked once the run has built its data. Either refusal exits 64 and
 ends on the command that runs the look again with each refused name swapped
 for its nearest, the flags as given. Without `--composed`, a
 template no host directory holds, or a route under a namespace the host lacks,
 is refused as an extension's page, with the flag that loads them. A
 page that answers anything but 200 fails the run. A query rides on the page's name as it does on an address
 (`'search/?q=docker'`, `'control_plane:containers?q=hq'`), on any page the
-server answers, so a page drawn from its query (Command Center's results, a
+server answers, so a page drawn from its query (Search's results, a
 filtered list) is a name like any other.
 
 A page named `demo/<path>` is the saved demo's: the task builds the seed's demo
@@ -860,9 +867,9 @@ looks at each page `browser:demo` loads.
 
 A page named `finding/<rule>` is each example that raises the rule
 (`hq/platform/application/tests/finding_examples/`), drawn on that example's
-own estate at the moment the examples are read: the page of the record it is
+own data at the moment the examples are read: the page of the record it is
 about, or the findings of its rule where it is about none, and its row on
-Needs you. `finding/<rule>/<n>` is the nth alone, the number a failing
+Notifications. `finding/<rule>/<n>` is the nth alone, the number a failing
 `test_finding_examples` names. No data set is written to see a finding, and
 no gate draws these pages.
 
@@ -878,7 +885,7 @@ draws the family's. Each entry stands in a region named for it, its part in a
 shadow root of its own, so no entry reaches another. A checkout's server
 draws them from the catalog it runs on each request, and the image reads its
 build's copy. An entry is answered from memory as a gate page is, with no
-server or estate behind it, so a look at one entry is the quick way to see a
+server or data behind it, so a look at one entry is the quick way to see a
 change to a shared part, ahead of the catalog's whole browser class. A name that begins entries
 (`part/notice`, `table`) is each of them, in the catalog's order. An
 entry's page loads HQ's scripts as base.html does (`scripts/page.html`), and
@@ -891,10 +898,10 @@ for `all` or a name no other page is: a `--base` whose parts' constructors this
 checkout's catalog does not fit still looks at every other page.
 
 A form's refused state is looked at by name, `post:<name>`, one of `POSTS` in
-`tools/look/posts.py`: the estate's owner sends that form to
-the seed's estate once, as its page sends it, and the page is what the refusal
+`tools/look/posts.py`: the seed's owner sends that form
+once, as its page sends it, and the page is what the refusal
 answers, its errors drawn. What it sends is written there or read from the
-estate, never typed, and the page must answer the refusal's status: one the
+seed's data, never typed, and the page must answer the refusal's status: one the
 form accepts fails the run, as does a page that answers anything but 200. A new
 refused state to look at is one entry there.
 
@@ -930,7 +937,7 @@ With `--expand` an open row holds the columns at the widths they had before it
 opened (`tables.js`). `--dialog` presses a control that opens the dialog,
 after any menu holding it, so the page's own wiring opens it. A dialog fills
 itself from its region's own request (`X-Fragment`), which only a server
-answers, so `--dialog` signs in to the seed's estate behind any page, a gate
+answers, so `--dialog` signs in to the seed's data behind any page, a gate
 page answered from memory too, and a region of another page is asked of it.
 
 `--rule survey` runs every check the gates hold (`BrowserGate.findings`), so
@@ -969,7 +976,7 @@ still not import, every probe is the base's own; the closing line names them.
 A base that cannot be looked at even so (its look does not import or does not
 finish) is said in one line, and the run judges without a base, every finding
 counting. A page or catalog entry the base cannot
-draw, such as one added here or a record its estate lacks or does not answer, is said there,
+draw, such as one added here or a record its data lacks or does not answer, is said there,
 judged here alone, every finding on it new, and named in the closing line. The base's
 screenshots are kept in
 `base/` inside the run's folder, under the same names as this checkout's
@@ -986,7 +993,7 @@ so that list is the whole report. Both sides start their clock when the base was
 committed, so one base draws the same pictures in every look.
 
 The Browser changes job (`browser:changes`) runs it on every pull request:
-every catalog entry and estate page at 390, 1000 and 1435, here and at the
+every catalog entry and page at 390, 1000 and 1435, here and at the
 branch it merges into. The table lands in the job summary, and the pairs in
 the `layout-changes` artifact the summary links. Nothing waits for it, and a
 shot that differs fails nothing, since a change may mean to move a layout. A
@@ -1112,20 +1119,6 @@ names, its output kept in `<run>.<side>.log`.
 With `--base`, one page takes about 40 s and every page about two and a half
 minutes.
 
-### Debug toolbar
-
-The Django Debug Toolbar is in the `dev` group and never in the image. It is on
-when `DJANGO_DEBUG` is on and `SEVERINO_DEBUG_TOOLBAR=1`:
-
-```sh
-SEVERINO_DEBUG_TOOLBAR=1 mise run dev:scratch
-```
-
-It shows to loopback clients, or the addresses in
-`SEVERINO_DEBUG_TOOLBAR_IPS`. While it is on, the two Trusted Types
-directives are dropped from the CSP, because its panels use `innerHTML`
-(`hq/config/devtools.py`).
-
 ### Tracing
 
 A request, the capability it runs and an automation worker's pass can be
@@ -1161,7 +1154,7 @@ its own module.
 
 ```text
 hq/
-  config/                 settings, URLs and ASGI/WSGI entrypoints
+  config/                 settings, URLs and the ASGI entrypoint
   platform/
     application/          use cases, authorization and integration contracts
     core/                 platform persistence, rendering and authentication
@@ -1192,7 +1185,8 @@ namespaces and capability names are independent of package paths:
 
 Django never guesses a database or a signing key: with DEBUG or without, it
 refuses to start without `SEVERINO_DATABASE_PATH` and `DJANGO_SECRET_KEY`.
-Every mise task that runs Django sets the key and names the database: the
+`dev` also needs `SEVERINO_ADDRESS`, the address its proxy serves, in
+`dev.local.toml`. Every mise task that runs Django sets the key and names the database: the
 scratch tasks this checkout's `var/dev/scratch/`, and each gate
 `SEVERINO_SANDBOX` in place of a path, so each process it runs makes a run
 folder of its own, as a test run does (`hq/config/sandbox.py`), with a new

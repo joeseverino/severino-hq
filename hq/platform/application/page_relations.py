@@ -70,6 +70,7 @@ def for_service(service: Any, sections: Iterable[Any], *, principal: Principal) 
         RELATIONS["served_through"].phrase,
         RELATIONS["runs_in"].phrase,
         RELATIONS["contains"].inverse,
+        *((RELATIONS["served_with"].phrase,) if "certificate" in on_the_path else ()),
         *(spec.relation for spec in OBSERVATIONS.values() if spec.facet in on_the_path and spec.relation),
         *(OBSERVATIONS[kind].relation for section in sections for kind in section.renders if kind in OBSERVATIONS),
     ]
@@ -91,21 +92,26 @@ def for_machine(machine: Any, sections: Iterable[Any], *, principal: Principal) 
         RELATIONS["runs"].phrase,
         RELATIONS["runs_on"].inverse,
         RELATIONS["reaches"].inverse,
+        RELATIONS["let_through"].inverse,
+        # "Names it answers" says each one's certificate.
+        *((RELATIONS["served_at"].inverse,) if whole.group(RELATIONS["runs_on"].inverse) else ()),
         *(OBSERVATIONS[kind].relation for kind in rendered if kind in OBSERVATIONS),
     )
     return whole, shown
 
 
-def for_container(found: Relationships) -> Relationships:
+def for_container(found: Relationships, *, running: bool) -> Relationships:
     """Less what its band says (the machine, the image), "Answers for" the
-    names, and Runtime names its compose file, mounts and how it is run; and
-    less the container platform, which every container is read through."""
+    names, Runtime its compose file, mounts and how it is run, and a ``running``
+    one's Ports its firewall rules; and less the container platform, which
+    every container is read through."""
 
     shown = (OBSERVATIONS[kind] for kind in (IMAGE_KIND, RUNTIME_KIND, STACK_KIND, VOLUME_KIND))
     return found.without(
         RELATIONS["runs_on"].phrase,
         RELATIONS["runs_in"].inverse,
         RELATIONS["used_by"].inverse,
+        *((RELATIONS["let_through"].phrase, RELATIONS["opens"].phrase, RELATIONS["opens"].inverse) if running else ()),
         *(spec.relation_to("containers") for spec in shown),
     )
 

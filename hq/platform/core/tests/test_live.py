@@ -28,7 +28,7 @@ class StreamTests(SignedInTestCase):
     def setUp(self):
         super().setUp()
         # Signed in once, before the keeper's first pass: a sign-in writes the
-        # person's row, which the queue's words read.
+        # person's row, which Notifications' words read.
         async_to_sync(self.async_client.aforce_login)(self.user)
         self.keeper = ahead.Keeper()
         self.keeper.turn()

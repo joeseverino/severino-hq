@@ -23,7 +23,7 @@ from hq.domains.control_plane.providers import (
     spec_withheld,
 )
 
-from .adoption import manages_through, observes_only, write_gap
+from .adoption import ONLY_READS, manages_through, observes_only, write_gap
 from .approval_subjects import Declaration
 from .checks import Need, Reading
 from .derived_inputs import removals_pending
@@ -31,6 +31,7 @@ from .inventory import record_identity
 from .projection import read_once
 from .security import Principal, is_interactive
 lazy from .connections.rows import offered_rows
+lazy from .connections.setup import docs_url
 lazy from .hq_self import hq_hostnames, sign_in_hostname
 lazy from .infrastructure import AUTHORED_KINDS
 lazy from .machines import supervision
@@ -55,7 +56,7 @@ def writable(kind: str, spec: Mapping[str, Any]) -> Mapping[str, Any]:
 
 def _connection(record) -> Reading:
     gap = write_gap(record.kind, record.spec, _manages())
-    return Reading.met() if gap is None else Reading.unmet(detail=gap.refusal, fix_url=gap.setup_url)
+    return Reading.met() if gap is None else gap.reading
 
 
 def _seen_by_the_public(record) -> bool:
@@ -75,14 +76,22 @@ def _as_its_source_wrote(each: Declaration) -> bool:
     return was is not None and (each.kind, each.key, each.spec) == (was.kind, was.key, was.spec)
 
 
-WRITABLE = Need("connection-writes", _connection, "The connection for this change only lets HQ read")
+WRITABLE = Need("connection-writes", _connection, ONLY_READS)
+
+
+def _public_dns(_record) -> Reading:
+    if settings.SEVERINO_INFRASTRUCTURE_ENABLE_PUBLIC_DNS:
+        return Reading.met()
+    return Reading.unmet(fix_url=docs_url("Deployment.md", "configuration"))
+
+
 PUBLIC_DNS = Need(
     "public-dns",
-    lambda _record: settings.SEVERINO_INFRASTRUCTURE_ENABLE_PUBLIC_DNS,
-    "Public DNS changes are off on this server",
+    _public_dns,
+    "Public DNS changes are disabled on this server",
     applies=_seen_by_the_public,
 )
-SWITCHED_ON = Need("switched-on", lambda record: record.enabled, "It is switched off in HQ")
+SWITCHED_ON = Need("switched-on", lambda record: record.enabled, "It is disabled in HQ")
 
 
 def _stays(record: ManagedResource | Declaration) -> Reading:
@@ -95,17 +104,13 @@ STAYS = Need(
     "A removal is in progress",
 )
 # The controller asks a unit only through root's socket on its own machine.
-UNIT_IN_REACH = Need(
-    "unit-in-reach", _reachable, "A systemd unit runs this container, and HQ asks a unit only on the machine HQ runs on"
-)
-EDITED_HERE = Need(
-    "edited-here", lambda record: not spec_withheld(record.kind), "This record is changed from its own page, not here"
-)
+UNIT_IN_REACH = Need("unit-in-reach", _reachable, "HQ can't control a systemd unit on another machine")
+EDITED_HERE = Need("edited-here", lambda record: not spec_withheld(record.kind), "Edit this on its own page")
 # A record only its source writes keeps what that source wrote.
 OF_ITS_SOURCE = Need(
     "of-its-source",
     _as_its_source_wrote,
-    "HQ writes this record itself. Here it is only switched off or on",
+    "Managed by HQ. You can only enable or disable it",
     applies=lambda each: (
         not each.anchors and not {each.kind, each.was.kind if each.was else each.kind} <= {*AUTHORED_KINDS}
     ),
@@ -144,9 +149,7 @@ def _same_record(each: Declaration) -> bool:
     )
 
 
-SAME_RECORD = Need(
-    "same-record", _same_record, "That would make it another record. Add the new one, then remove this one"
-)
+SAME_RECORD = Need("same-record", _same_record, "This can't be changed. Add a new record, then remove this one")
 # Whoever moves one of these names receives every session and sign-in sent to it.
 OWN_NAMES = Need(
     "own-names",

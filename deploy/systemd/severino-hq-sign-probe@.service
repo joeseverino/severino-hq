@@ -1,5 +1,5 @@
 [Unit]
-Description=Prove this host's TPM signs and loads Severino HQ's %i key
+Description=Severino HQ %i signing key check
 Documentation=https://github.com/joeseverino/severino-hq/blob/main/docs/Security.md#tpm
 
 [Service]

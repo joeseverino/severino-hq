@@ -30,7 +30,7 @@ lazy from hq.domains.control_plane.provider_adapters import INBOUND
 lazy from hq.domains.control_plane.providers import observed
 
 from . import readings, workers
-from .cadence import WorkerStanding, WorkerState, heard
+from .cadence import WorkerStanding, WorkerState, controller_possible, heard
 from .card_items import Answer
 from .entity_links import provider_label
 from .json_schemas import Int64
@@ -147,16 +147,17 @@ def unheard(source: InboundSource) -> WorkerState:
 
 
 # Where setting up each listener and the Worker it hears is written down.
-_SET_UP = {InboundSource.WORKER: "12-hear-providers-events", InboundSource.LOCAL: "senders-on-this-host"}
+_SET_UP = {InboundSource.WORKER: "setting-it-up", InboundSource.LOCAL: "senders-on-this-host"}
 
 
 def setup_guide(source: InboundSource, standing: WorkerStanding) -> str:
     """Where setting up ``source``'s listener and the Worker it hears is
-    written down, for a channel not set up; "" for any other."""
+    written down, for a channel not set up; "" for any other, and on an HQ
+    no controller can reach, which holds the listener."""
 
-    if standing.state is not WorkerState.NOT_CONFIGURED or source not in _SET_UP:
+    if standing.state is not WorkerState.NOT_CONFIGURED or source not in _SET_UP or not controller_possible():
         return ""
-    return docs_url("Install.md", _SET_UP[source])
+    return docs_url("Provider-Events.md", _SET_UP[source])
 
 
 def channel(source: InboundSource) -> str:
@@ -387,7 +388,7 @@ class EventsWorker:
 
         standing, partial = self.standing, self.standing.state == PARTIAL
         first, *rest = workers.facts(self.record) if self.record else (None,)
-        routed = Phrase("Behind", Tone.ATTENTION) if self.behind else Phrase("Current", Tone.GOOD)
+        routed = Phrase("Out of date", Tone.ATTENTION) if self.behind else Phrase("Up to date", Tone.GOOD)
         taken = standing.age.observed_at
         why = (Cell(capfirst(line), muted=True, tip=cause) for line, cause in standing.sight.why)
         return (

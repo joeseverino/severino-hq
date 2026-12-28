@@ -1,10 +1,13 @@
 from django.urls import path
+from django.views.generic import RedirectView
 
 from hq.platform.application.adoption import ADOPT
 from hq.platform.application.app_update_approval import APPLY, APPROVE
 from hq.platform.application.app_update_open import FIX, OPEN
 from hq.platform.application.approvals import APPROVE as APPROVE_HELD, REJECT as REJECT_HELD
-from hq.platform.application.firewall_change import ADD as ADD_PATH, REMOVE as REMOVE_PATH
+from hq.platform.application.change_flow import UNDO
+from hq.platform.application.firewall_change import REMOVE as REMOVE_PATH
+from hq.platform.application.integration_specs import ADD as ADD_PATH
 from hq.platform.application.resource_capabilities import CREATE_CAPABILITY, UPDATE_CAPABILITY
 from hq.platform.application.site_publish import (
     AGAIN,
@@ -13,7 +16,6 @@ from hq.platform.application.site_publish import (
     PUBLISH,
     REMOVE,
     REVIEW,
-    UNDO,
 )
 from hq.platform.core.writes import CommandPress
 
@@ -41,9 +43,16 @@ from .models import OperationRequest
 app_name = "control_plane"
 
 urlpatterns = [
-    path("", views.InfrastructureListView.as_view(), name="list"),
+    # Django's redirect answers a POST too, and a page here takes one only for a command it names.
+    path(
+        "",
+        RedirectView.as_view(pattern_name="control_plane:list", query_string=True, http_method_names=["get", "head"]),
+        name="index",
+    ),
+    # Before <slug:key>, which would otherwise swallow "records" as a resource key.
+    path("records/", views.InfrastructureListView.as_view(), name="list"),
     path("findings/", finding_views.FindingsView.as_view(), name="findings"),
-    path("findings/checks/", finding_views.ChecksView.as_view(), name="checks"),
+    path("findings/rules/", finding_views.FindingRulesView.as_view(), name="finding-rules"),
     path("topology/", topology_views.TopologyView.as_view(), name="topology"),
     path("topology/node/<path:node>/", topology_views.TopologyNodeView.as_view(), name="topology_node"),
     path("providers.json", views.ProviderSchemaView.as_view(), name="providers"),
@@ -133,7 +142,7 @@ urlpatterns = [
             of="server",
             variants=("", REVIEW),
             asks="Approve {}'s Caddyfile?",
-            note="To say no, revert it in git.",
+            note="To reject it, revert the commit.",
         ),
         name="caddyfile_approve",
     ),

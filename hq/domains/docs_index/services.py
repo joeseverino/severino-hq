@@ -33,7 +33,7 @@ from hq.platform.application.integration_specs import StoredRead
 from hq.platform.application.labels import plural
 from hq.platform.application.record_errors import HostRefusal, InputError, Refused
 from hq.platform.application.records.fields import Notes, OneOf, PublishedAt, RecordId
-from hq.platform.application.records.links import slugs
+from hq.platform.application.records.links import recorded_expenses, slugs
 from hq.platform.application.records.saves import linked_saver, row
 from hq.platform.application.references import Kind, Mention, Mentions
 from hq.platform.application.refusal_codes import Code
@@ -370,7 +370,7 @@ def serialize_documentation(record: DocumentationRecord, *, principal: Principal
         "relationships": {
             "projects": slugs(record.related_projects),
             "assets": slugs(record.related_assets),
-            "expense_ids": list(record.related_expenses.order_by("id").values_list("id", flat=True)),
+            "expense_ids": recorded_expenses(record.related_expenses),
         },
     }
 

@@ -44,7 +44,6 @@ from .release_measures import (
     ANONYMOUS,
     CPU,
     FILE_CACHE,
-    JUDGED_ON,
     MEMORY,
     PAGE_HTML,
     PAGES,
@@ -133,7 +132,7 @@ class ReleaseReading:
     """What a kept release is read for, in plain values, which a cache hands
     back for a fraction of what loading its every figure costs."""
 
-    # Whether HQ's own rehearsal measured it, which it is judged on.
+    # Whether HQ's own rehearsal measured it.
     rehearsed: bool
     read_live: bool
     failed: tuple[str, ...]
@@ -149,16 +148,16 @@ class ReleaseReading:
 
 def _reading(kept: KeptRelease) -> ReleaseReading:
     pages: dict[str, dict[str, float]] = {}
-    judged = [each for each in kept.measurements if each.testbed == JUDGED_ON]
-    for each in judged:
+    rehearsed = [each for each in kept.measurements if each.testbed == Testbed.REHEARSAL]
+    for each in rehearsed:
         if each.of.per_page and each.subject:
             pages.setdefault(each.subject, {})[each.measure] = each.value
     whole = totals(kept.measurements)
     for measure in (QUERIES, REPEATED) if kept.unsettled else ():
         # A sum short of a page is no figure of the release.
-        whole.pop((JUDGED_ON, measure.name, ""), None)
+        whole.pop((Testbed.REHEARSAL, measure.name, ""), None)
     return ReleaseReading(
-        rehearsed=bool(judged),
+        rehearsed=bool(rehearsed),
         read_live=kept.read_live,
         failed=kept.failed,
         extensions=tuple((each.id, each.version) for each in kept.extensions),

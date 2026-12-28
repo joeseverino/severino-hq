@@ -4,7 +4,13 @@ registered; the template contract reads both (``template_contract.parts``)."""
 
 from hq.platform.application.pieces import Partial
 from hq.platform.core.included_actions import APPROVAL_CARD, ASK, PAGE_ACTION, RUN_EVIDENCE
-from hq.platform.core.included_queue import ICON_LINKS, INSIGHT_FACTS, OPERATOR_STEPS, ORIGIN_PANEL, WORK_QUEUE
+from hq.platform.core.included_notifications import (
+    ICON_LINKS,
+    INSIGHT_FACTS,
+    NOTIFICATIONS,
+    OPERATOR_STEPS,
+    ORIGIN_PANEL,
+)
 from hq.platform.core.part_examples import charts, connection, forms, graph, pages, records, tags
 from hq.platform.core.template_parts import Part, Purpose, included as _part
 from hq.platform.core.templatetags.table_tags import ROW_ACTIONS, ROW_GROUP, ROW_SELECT, ROW_TOGGLE, TABLE_HEADING
@@ -105,7 +111,7 @@ PAGE_HEAD = _part(
     dashboard) names it with `page_dateline`, drawn over the title where a trail stands. A head with
     an aside and a line of facts (`page_facts`) stacks its words in a column of their own: the trail
     or day, the title, the facts. The aside stands beside the whole column, as the dashboard's
-    readings stand beside its greeting and what needs you. The facts about it at a glance are a band
+    readings stand beside its greeting and the notifications' count. The facts about it at a glance are a band
     under the head, as a service, a machine and HQ's own page open.
     """,
     example=pages.PAGE_HEAD,
@@ -355,7 +361,7 @@ PARTS = (
     PAGE_HEAD,
     MODAL,
     READING_AGE,
-    WORK_QUEUE,
+    NOTIFICATIONS,
     ORIGIN_PANEL,
     INSIGHT_FACTS,
     OPERATOR_STEPS,
@@ -437,16 +443,18 @@ PARTS = (
     ),
     _part(
         "demo_about",
-        "The About dialog's body on a saved copy of HQ: what it is, the pages to try, what built it.",
+        "The About dialog's body on an HQ of example data, saved or running: what it is, the pages to try, who made it.",
         purpose=Purpose.FRAME,
         draws=(MODAL,),
         example=pages.DEMO_ABOUT,
+        states=pages.DEMO_ABOUT_STATES,
     ),
     _part(
         "demo_foot",
-        "A saved copy's foot, which opens its About dialog.",
+        "The foot of an HQ of example data, saved or running, which says so and opens its About dialog.",
         purpose=Purpose.FRAME,
         example=pages.DEMO_FOOT,
+        states=pages.DEMO_FOOT_STATES,
     ),
     _part(
         "document_picture",
@@ -528,10 +536,11 @@ PARTS = (
         **A form's fields take as many columns as fit.** Fields flow in reading order across as many
         columns as hold a field of 18rem, so a wide frame gains columns rather than stretching each input,
         and a phone's is one. A textarea, a group of choices, a field marked wide, errors, a command's
-        confirmation and the actions take the row. A group of checkboxes reads across. A field marked
+        confirmation and the actions take the row. A group of checkboxes reads across. Every box stands on
+        the middle of the first line of its words, by one rule (`base.css`), so a form sets none. A field marked
         `starts_pair` (a range's start) begins a row and the field after it ends the pair there, so the
         two read across together and a third column never splits them. A command's form is this grid too:
-        `.form` is the one form layout. *Catalog:* `form/page-pairs`.
+        `.form` is the one form layout. *Catalog:* `form/page-pairs`, `form/boxes`.
 
         **Every form a page is about is drawn one way.** A page that is a record's form or a command's
         returns the `Form` it is: one card spanning its column holding this one partial. It draws the
@@ -676,11 +685,11 @@ PARTS = (
     ),
     _part(
         "problems",
-        "The open problems and the work about what a page shows, as the queue's own rows in one card.",
+        "The open problems and the work about what a page shows, as notification rows in one card.",
         purpose=Purpose.PROBLEMS,
         rules="""
-        **The page's cut of the queue.** A thing's page draws the rows Needs you holds about it from this
-        part, in one card, drawn as the dashboard's card draws the queue, each row saying how it stands
+        **The page's cut of Notifications.** A thing's page draws the rows Notifications holds about it from this
+        part, in one card, drawn as the dashboard's card draws Notifications, each row saying how it stands
         by its own mark. On a page made of parts a part's rows sit in that part's card
         (`partials/_problems.html#rest`); one whose part the page does not draw stays in the problems'
         card. The status at the top counts them by urgency ("1
@@ -782,8 +791,8 @@ PARTS = (
         shows: it says only a failure, and the offer of a newer reading it could not draw in place
         (`asks.SHOW_NEWER`). It asks the line for no size, so the trail beside it keeps its words and
         never moves whatever the note says; a failure's sentence longer than its room is cut, whole in its
-        title. The dashboard names itself only when a reading its queue is drawn from is due
-        (`visit_refresh.PAGES`), and the connection panel only when the tailnet, container or posture
+        title. The dashboard names itself only when a reading its notifications are drawn from is due
+        (`visit_refresh.PAGES`), and the connection panel only when the tailnet, container or security check
         readings it shows are due. The panel asks once its dialog is open, and names itself as the part
         to refresh. A region that carries its own address (`data-fragment`) is fetched from there, so the
         panel fills in place on whatever page the dialog opened over.

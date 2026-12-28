@@ -1,0 +1,7 @@
+# Rendered by hq-host install where /etc/severino-hq/host.json names no connect.
+# Each connection the host keeps, decrypted into the renderer's credentials.
+# One that does not decrypt starts no renderer. systemd does not say which one
+# it was, so hq-host does as the unit stops, outside the unit's sandbox.
+[Service]
+LoadCredentialEncrypted={{ kept_load }}
+ExecStopPost=+{{ host_program }} connect

@@ -352,7 +352,7 @@ def a_demo() -> None:
     plugin.PluginIntegration(demo_pages=("/examples/notes/first/",))  # type: ignore[arg-type]
 
 
-def a_finding_on_the_queue() -> None:
+def a_finding_in_notifications() -> None:
     findings.Finding(rule="example", subject="", crossed="urgent", claim="Example", gist="")  # type: ignore[arg-type]
 
 

@@ -9,6 +9,7 @@ from django.template import Context
 
 from hq.domains.control_plane.names import normalized_hostname
 from hq.platform.application.asks import read_ask
+from hq.platform.application.connections.contracts import kept
 from hq.platform.application.connections.lifecycle import Lifecycle
 from hq.platform.application.connections.setup import ProviderSetup, documentation
 from hq.platform.application.display_words import Code, Quoted
@@ -21,6 +22,7 @@ from hq.platform.application.pieces import Partial
 from hq.platform.application.routes import reverse
 from hq.platform.application.tables import Below, Cell, DataTable, Field, Group, Piece, Row
 from hq.platform.application.ui import counted
+from hq.platform.application.workflow_contracts import ActionLink
 from hq.platform.core.templatetags.value_tags import is_this_page
 
 
@@ -45,6 +47,18 @@ def setup_fields(setup: ProviderSetup) -> DataTable:
     return DataTable.of(f"{setup.label} fields", FIELD_COLUMNS, setup.fields)
 
 
+SETTING_COLUMNS = (
+    Field("Setting", kind="identifier", value=lambda setting: Cell(Code(setting.name), readout=True)),
+    Field("Description", value=lambda setting: Cell(setting.note, muted=True)),
+)
+
+
+def setup_settings(setup: ProviderSetup) -> DataTable:
+    """What a provider's connection command takes and asks for."""
+
+    return DataTable.of(f"{setup.label} settings", SETTING_COLUMNS, setup.settings)
+
+
 def connections_table(found: Any, request: Any) -> DataTable:
     """Every connection HQ has, a group for each part of HQ that uses some
     (``connections.purposes``), each part's heading only where there are
@@ -65,7 +79,7 @@ CONNECTION_COLUMNS = (
     Field("Connection", kind="identifier"),
     Field("Reads", drop=3),
     Field("Reaches", css="optional-col", drop=1),
-    Field("State", kind="status", css="key-col"),
+    Field("Status", kind="status", css="key-col"),
 )
 
 
@@ -76,7 +90,7 @@ def _connection_rows(rows: Iterable[Any], request: Any) -> Iterable[Row]:
     starts = None
     for row in rows:
         group, instance = row.group, row.connection.instance
-        start = (group.spec.label, group.spec.secret_store, instance.keyless)
+        start = (group.spec.label, instance.secret_store, instance.keyless)
         yield _connection_row(row, request, starts=start != starts)
         starts = start
 
@@ -87,7 +101,7 @@ def _connection_row(row: Any, request: Any, *, starts: bool) -> Row:
     actions = tuple(
         action
         for link in (*filter(None, (connection.recommended_action,)), *connection.row_actions)
-        for action in (PageAction.of(link),)
+        for action in (_action(link, row),)
         if (action.method == "post" or not is_this_page(Context({"request": request}), action.url))
         and offered_now(action.url)
     )
@@ -119,6 +133,13 @@ def _connection_row(row: Any, request: Any, *, starts: bool) -> Row:
     )
 
 
+def _action(link: ActionLink, row: Any) -> PageAction:
+    """``link`` as a control, the way to the connection's links saying how many it leads to."""
+
+    action = PageAction.of(link)
+    return replace(action, label=counted(row.links, "link")) if link.name == "relationships" else action
+
+
 def _name(row: Any, *, starts: bool) -> Cell:
     """The connection, its endpoint, where its group starts, how HQ reaches
     it, a refusal, what its last sweep saw, and what its credential lacks."""
@@ -130,7 +151,7 @@ def _name(row: Any, *, starts: bool) -> Cell:
     if starts:
         head, *rest = Listed(
             Cell(spec.label) if spec.label != instance.label else None,
-            Cell("No key needed" if instance.keyless else f"Secrets in {spec.secret_store}"),
+            Cell("No key needed" if instance.keyless else f"Secrets {kept(instance.secret_store)}"),
             Cell("Docs", url) if (url := documentation(spec)) else None,
             Cell("Manage", reverse(spec.management_route)) if spec.management_route else None,
         )
@@ -171,15 +192,21 @@ def _reached(row: Any) -> Cell | None:
 
 
 def _name_below(row: Any) -> tuple[Below, ...]:
-    """What its provider said refusing the credential, what else it would see, and the steps of its fix."""
+    """What its provider said refusing the credential, what else it
+    would see, the steps of its fix, and the one that lets HQ change things through it."""
 
     said = row.sight.credential_refusal_detail if row.sight else ""
     return (
-        *((Below("Said", (Cell(Quoted(said)),)),) if said else ()),
-        *((Below("Also sees", tuple(Cell(line) for line in row.more_scope)),) if row.more_scope else ()),
+        *((Below("Error", (Cell(Quoted(said)),)),) if said else ()),
+        *((Below("Also has access to", tuple(Cell(line) for line in row.more_scope)),) if row.more_scope else ()),
         *(
             (Below("To fix", (Cell(piece=Piece(Partial.CREDENTIAL_FIX, {"fix": row.fix}, row.fix.words)),)),)
             if row.fix and row.fix.words
+            else ()
+        ),
+        *(
+            (Below("Read-only", (Cell(piece=Piece(Partial.OPERATOR_STEPS, {"steps": (step,)}, step.label)),)),)
+            if (step := row.allow_changes)
             else ()
         ),
     )
@@ -212,7 +239,7 @@ def _state(row: Any) -> Cell:
     instance = connection.instance
     line = None
     if row.read_requested_at:
-        line = Cell(f"Read asked {when(row.read_requested_at)}", muted=True, shows="narrow-more")
+        line = Cell(f"Refresh requested {when(row.read_requested_at)}", muted=True, shows="narrow-more")
     elif said := connection.state_line:
         line = replace(
             Cell.toned(said, "serious", connection.state_url) if connection.says_fault else Cell(said),

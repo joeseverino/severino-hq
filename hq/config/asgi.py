@@ -17,8 +17,9 @@ lazy from starlette.routing import Mount, Route
 lazy from starlette_compress import CompressMiddleware
 
 from hq.config.imports import lazily
+lazy from hq.config.serve import GRACEFUL_SHUTDOWN_SECONDS
 lazy from hq.domains.control_plane import bridge_application
-lazy from hq.platform.application import agent_admission, cadence, host_work, tokens
+lazy from hq.platform.application import agent_admission, cadence, host_work, switched_on, tokens
 lazy from hq.platform.application.security import MCP_INTERFACE, MCP_OPERATION
 lazy from hq.platform.core import sign_in_key, unix_server
 lazy from hq.platform.core.ahead import keeping
@@ -115,7 +116,7 @@ async def mcp_serving():
 
 mcp_on_demand = StartedOnDemand(mcp_serving)
 mcp_gate = TailnetGate(
-    allowed_hosts=settings.SEVERINO_MCP_ALLOWED_HOSTS,
+    allowed_hosts=[settings.SEVERINO_SITE_HOST],
     allowed_networks=settings.SEVERINO_MCP_ALLOWED_NETWORKS,
     allowed_origins=settings.SEVERINO_MCP_ALLOWED_ORIGINS,
 )
@@ -153,7 +154,8 @@ async def bridge_serving():
             (bridge_application.events_application, settings.SEVERINO_EVENTS_BRIDGE_SOCKET),
         ):
             if path:
-                await listening.enter_async_context(unix_server.serving(served, path))
+                server = unix_server.serving(served, path, graceful=GRACEFUL_SHUTDOWN_SECONDS)
+                await listening.enter_async_context(server)
         yield
 
 
@@ -173,7 +175,7 @@ async def lifespan(_app):
             # process's: wherever templates are cached, so a server that
             # reloads on each change does not walk them each time.
             keeping(
-                (cadence.RINGS, host_work.SCHEDULED, host_work.LEFT_BY_START),
+                (switched_on.HEARD, cadence.RINGS, host_work.SCHEDULED, host_work.LEFT_BY_START),
                 visits=settings.TEMPLATE_CACHE,
             ),
             # The identity provider's signing keys, read outside every request.

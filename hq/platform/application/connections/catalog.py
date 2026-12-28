@@ -246,7 +246,7 @@ class ConnectionView:
         name what it left unlisted; "" for any other state."""
 
         parts = [found.part for seen in self.unread for found in seen.emptied if found.part]
-        return with_query(reverse("action_items"), {"about": entity_link("machine", parts[0]).url}) if parts else ""
+        return with_query(reverse("notifications"), {"about": entity_link("machine", parts[0]).url}) if parts else ""
 
     @property
     def says_fault(self) -> bool:
@@ -328,14 +328,14 @@ def _validate_instance(spec: ConnectionSpec, instance: ConnectionInstance) -> Co
     _check_reading(instance)
     _check_grants(instance)
     _check_relations(spec, instance)
-    # The page says where a connection's secret is kept or that it needs none,
-    # so one that holds a credential names its family's store.
-    if not instance.keyless and not spec.secret_store.strip():
+    # The page says where a connection's secret is kept or that it needs none.
+    store = instance.secret_store.strip() or spec.secret_store.strip()
+    if not instance.keyless and not store:
         raise ImproperlyConfigured(
             f"Connection {instance.id!r} holds a {instance.credential_model} credential, "
-            f"so {spec.name!r} must name its secret_store."
+            f"so it or {spec.name!r} must name its secret_store."
         )
-    return instance
+    return replace(instance, secret_store=store)
 
 
 def _check_reading(instance: ConnectionInstance) -> None:
@@ -395,6 +395,13 @@ class ConnectionTotal:
         return self.total - self.built_in
 
 
+def _built_in(spec: ConnectionSpec) -> bool:
+    """Whether HQ ships the family's connections: it names nowhere their
+    credentials are kept, and each of a controller's says its own."""
+
+    return spec.name != CONTROLLER_CONNECTIONS and not spec.secret_store.strip()
+
+
 def connection_added(*, principal: Principal) -> bool:
     """Whether ``principal`` may see a connection someone added. Families are
     asked in the Connections page's order, the controller's first, and the
@@ -406,7 +413,7 @@ def connection_added(*, principal: Principal) -> bool:
     return any(
         connection_rows() if spec.name == CONTROLLER_CONNECTIONS else _connection_instances(spec)
         for spec in _permitted(principal)
-        if spec.secret_store.strip()
+        if not _built_in(spec)
     )
 
 
@@ -417,7 +424,7 @@ def connection_total(*, principal: Principal) -> ConnectionTotal:
     figure leading there counts the same rows, of the same families.
     """
 
-    counts = [(len(_connection_instances(spec)), not spec.secret_store.strip()) for spec in _permitted(principal)]
+    counts = [(len(_connection_instances(spec)), _built_in(spec)) for spec in _permitted(principal)]
     return ConnectionTotal(sum(n for n, _ in counts), sum(n for n, built_in in counts if built_in))
 
 

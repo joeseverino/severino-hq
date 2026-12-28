@@ -7,6 +7,7 @@ from django.test import TestCase
 from django.utils import timezone
 
 from hq.platform.application.capabilities import execute_capability
+from hq.platform.application.claims import TRIES
 from hq.platform.application.controller import claim_next_operation, schedule_automatic_operations
 from hq.platform.application.derivation_testing import frozen
 from hq.platform.application.infrastructure import ManagedResourceCommand, managed, save_managed_resource
@@ -101,7 +102,8 @@ class QueueTests(TestCase):
     def test_an_automatic_reconcile_refused_for_a_limit_is_tried_again_the_next_round(self):
         """A refusal only for an allowance spent ends nothing: the work waits
         for the next round of reads and is claimed again then, under the key
-        it was queued once for."""
+        it was queued once for. However many rounds refuse it, one lapse
+        after them puts it back too."""
 
         now = timezone.now()
         self.served(days=89, behind=1)
@@ -112,18 +114,21 @@ class QueueTests(TestCase):
             "message": "Rate limited until the next round, the last reading is kept.",
             "limited": True,
         }
-        with frozen(now):
+        with frozen(now) as clock:
             schedule_automatic_operations("example-controller")
             queued = str(OperationRequest.objects.get().id)
+            for _round in range(TRIES):
+                self.assertEqual(bridge_client.call("claim", **claim)["operation"]["id"], queued)
+                bridge_client.call("report", limited, controller_id="example-controller", operation=queued)
+                schedule_automatic_operations("example-controller")
+                self.assertIsNone(bridge_client.call("claim", **claim)["operation"])
+                clock.shift(timedelta(minutes=5))
+                ProviderInventory.objects.update_or_create(kind="adguard.rewrite", defaults={"read_at": clock.at})
+                clock.shift(timedelta(minutes=1))
             self.assertEqual(bridge_client.call("claim", **claim)["operation"]["id"], queued)
-            bridge_client.call("report", limited, controller_id="example-controller", operation=queued)
-            schedule_automatic_operations("example-controller")
-            self.assertIsNone(bridge_client.call("claim", **claim)["operation"])
-
-        with frozen(now + timedelta(minutes=5)):
-            ProviderInventory.objects.create(kind="adguard.rewrite")
-            self.assertEqual(bridge_client.call("claim", **claim)["operation"]["id"], queued)
-        self.assertEqual(OperationRequest.objects.count(), 1)
+            clock.shift(timedelta(hours=1))
+            bridge_client.call("claim", **claim)
+        self.assertEqual(OperationRequest.objects.get().state, OperationRequest.State.QUEUED)
 
     def test_a_renewal_asked_twice_is_queued_once(self):
         asked = [

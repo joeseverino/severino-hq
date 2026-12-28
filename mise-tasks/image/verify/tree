@@ -25,11 +25,12 @@ docker run --rm --entrypoint find "${IMAGE:-severino-hq:ci-local}" /app -mindept
 # What a stage builds into /app rather than copying from the checkout, each
 # derived from what builds it, so nothing else can hide behind it:
 # - a program a COPY --from puts under /app (the controller stage's host
-#   programs), named by the Dockerfile's line;
+#   programs), or a COPY writes there itself (the worker's image it pins),
+#   named by the Dockerfile's line;
 # - the bytecode compileall writes beside a module, D/__pycache__/N.*.pyc for a
 #   D/N.py the tree holds.
 set -f
-sed -nE 's|^COPY --from=[^ ]+ (.+) /app/([^ ]*)$|\2 \1|p' Dockerfile | while read -r dest sources; do
+sed -nE 's#^COPY (--from=[^ ]+ (.+)|(<<[^ ]+)) /app/([^ ]*)$#\4 \2\3#p' Dockerfile | while read -r dest sources; do
     for source in ${sources}; do
         case "${source}" in
             --*) ;;
@@ -60,7 +61,7 @@ touch "${work}/left" "${work}/shipped"
 status=0
 missing="$(grep -Fvx -f "${work}/left" "${work}/built" || true)"
 if [ -n "${missing}" ]; then
-    echo "The Dockerfile copies these into /app from another stage, and the image's /app does not hold them:" >&2
+    echo "The Dockerfile puts these in /app beside the checkout's, and the image's /app does not hold them:" >&2
     printf '%s\n' "${missing}" | sed 's/^/  /' >&2
     status=1
 fi

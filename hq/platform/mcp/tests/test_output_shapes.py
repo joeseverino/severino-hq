@@ -31,7 +31,7 @@ from hq.platform.core.example_estate.testing import throwaway_media
 from ..contract import served_resources
 from ..identity import set_principal
 from ..server import mcp
-from ..shapes import answer_type, declared, example_call, omission_schema, whole_schema
+from ..shapes import _schema, _Whole, answer_type, declared, example_call, omission_schema
 
 # An agent holding every grant, an extension's too, so each kind is read rather than refused.
 READER = Principal("example-reader", "mcp", operator_capabilities())
@@ -224,7 +224,8 @@ def _restored(name, value):
     """``name``'s answer ``value`` with each field its type requires and it left out at its default given back."""
 
     kind = answer_type(mcp.tools[name].handler)
-    return _filled(value, whole_schema(kind), omission_schema(kind))
+    # Every part typed as the API document types it, before any default is stated.
+    return _filled(value, _schema(kind, _Whole), omission_schema(kind))
 
 
 class OutputShapeTests(TestCase):

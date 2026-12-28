@@ -140,7 +140,7 @@ func hq(t *testing.T) (*SocketBridge, chan InboundBatch) {
 func listenerFor(t *testing.T, w *hub, bridge *SocketBridge) *Listener {
 	t.Helper()
 	connection := connections.Connection{Ref: "events", Provider: string(ConnectionProviderCloudflareEvents),
-		APIToken: &connections.APIToken{URL: "wss" + strings.TrimPrefix(w.URL, "https"), APIToken: secret.New(socketToken)}}
+		APIToken: &connections.APIToken{URL: "wss" + strings.TrimPrefix(w.URL, "https") + "/socket", APIToken: secret.New(socketToken)}}
 	listener, err := NewListener(connection, w.Client(), bridge, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
@@ -247,7 +247,7 @@ func TestAnUnansweredPingEndsTheConnectionWithNoHeartbeat(t *testing.T) {
 }
 
 func TestTheTokenGoesOnlyToAWSSAddress(t *testing.T) {
-	for _, address := range []string{"ws://events.example.com/socket", "https://events.example.com/socket", "wss:///socket"} {
+	for _, address := range []string{"ws://events.example.com/socket", "https://events.example.com/socket", "wss:///socket", "wss://events.example.com"} {
 		connection := connections.Connection{Provider: string(ConnectionProviderCloudflareEvents),
 			APIToken: &connections.APIToken{URL: address, APIToken: secret.New(socketToken)}}
 		if _, err := NewListener(connection, http.DefaultClient, nil, nil); err == nil {

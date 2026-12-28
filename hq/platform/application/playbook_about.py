@@ -55,9 +55,9 @@ lazy from .work_runs import recent_runs, run_url
 # What a manifest's ``retry`` lets a run that stopped without a known
 # outcome do, in every page's words.
 RETRY_WORDS = {
-    "never": "Never",
-    "observe_first": "Only once the machines are looked at",
-    "safe": "Safe to run again",
+    "never": "No",
+    "observe_first": "After checking the machines",
+    "safe": "Yes",
 }
 
 
@@ -127,7 +127,7 @@ def _held_runs(manifest: AdoptedProcedure, principal: Principal) -> Section | No
         (
             machines_cell([str(host) for host in held.baseline.get("hosts") or ()]),
             Cell.toned(
-                "Waiting for approval",
+                "Needs approval",
                 Tone.ATTENTION,
                 held_answer.request_url(held.id),
             ),
@@ -138,7 +138,7 @@ def _held_runs(manifest: AdoptedProcedure, principal: Principal) -> Section | No
     )
     if not records:
         return None
-    return Section("Waiting for approval", listed(("Machines", "State", "Asked", "By"), records))
+    return Section("Needs approval", listed(("Machines", "Status", "Requested", "By"), records))
 
 
 def about(manifest: AdoptedProcedure, principal: Principal) -> CommandAbout:
@@ -151,7 +151,7 @@ def about(manifest: AdoptedProcedure, principal: Principal) -> CommandAbout:
         # The machines a run of it can be asked on now.
         Fact("Runs on", Listed(*(entity_link("machine", host) for host in reachable(manifest)))),
         *(Fact(field_words(name), in_line(said)) for name, said in terms(manifest).items()),
-        Fact("Previews", "Each new head of its branch, which you approve to apply" if manifest.previews_head else None),
+        Fact("Previews", "Every new commit" if manifest.previews_head else None),
         Fact("Adopted commit", short_commit(manifest.revision)),
         Fact("Playbook file", Quoted(manifest.playbook)),
     )
@@ -212,7 +212,7 @@ def run_preview(held: ApprovalRequest) -> ChangePreview:
         # A run of the commit adopted says it once, as the input it was asked with.
         adopted = None if revision == adopted else adopted
         parameters[REVISION_INPUT] = short_commit(revision)
-    # Its title names the playbook and its machines, so its queue row says the inputs.
+    # Its title names the playbook and its machines, so its notification row says the inputs.
     leads = (
         *changed_words({}, {str(PREVIEW.title): held.baseline.get(CHECK) or None}),
         *changed_words({}, parameters, schema=json_schema(manifest.input_type) if manifest else None),
@@ -232,8 +232,8 @@ def run_preview(held: ApprovalRequest) -> ChangePreview:
     facts = tuple(reach_fact(*said) for said in weighed)
     if (previewed := preview_of({"operation_id": held.baseline.get(PREVIEWED)})) is not None:
         facts = (_previewed(previewed), *facts)
-    beside = str(dotted(*(answer.beside(label) for label, answer in weighed if label not in CARRIED)))
-    return ChangePreview(label="Asked with", rows=rows, lines=(), leads=leads, facts=facts, beside=beside)
+    beside = str(dotted(*(answer.beside(label) for label, answer in weighed if label not in CARRIED.values())))
+    return ChangePreview(label="Inputs", rows=rows, lines=(), leads=leads, facts=facts, beside=beside)
 
 
 def held_title(held: ApprovalRequest) -> str:

@@ -1,16 +1,16 @@
 {% comment %}
-The page's cut of the queue: the rows Needs you holds about the thing a page
+The page's cut of Notifications: the rows Notifications holds about the thing a page
 shows, its open problems and its work under way or just ended, in the order
-Needs you gives them. A page draws those found by its own address with
+Notifications gives them. A page draws those found by its own address with
 `{% open_problems %}`, and a set its view gathered by part with
 `{% include "partials/_problems.html" with problems=... %}`. Under the
 thing's own name a row does not say where it came from, and its title is not
 a link back to the page it is on.
 
-One card of the queue's own rows (`_work_queue.html`), a family folded under
-its name, drawn as the dashboard's card draws the queue: no heading over it,
-each row saying how it stands by its own mark, and a row the reader may set
-aside offering Dismiss as it does there, until they have: work that ended is
+One card of the notification rows (`_notifications.html`), a family folded under
+its name, drawn as the dashboard's card draws Notifications: no heading over it,
+each row saying how it stands by its own mark, and a row the reader may
+dismiss offering Dismiss as it does there, until they have: work that ended is
 then gone, and an open problem stands without it. What the rows rest on is
 read again from the page's head (`action_tags.page_refresh`). A page made of parts
 draws a part's problems in that part's card, as `rest`:
@@ -19,9 +19,9 @@ draws a part's problems in that part's card, as `rest`:
 
 Nothing is drawn when nothing is open.
 {% endcomment %}
-{% partialdef rest %}{% if rest %}{% include "partials/_work_queue.html" with items=rest grouped=True here=True fold=True only %}{% endif %}{% endpartialdef %}
+{% partialdef rest %}{% if rest %}{% include "partials/_notifications.html" with items=rest grouped=True here=True fold=True only %}{% endif %}{% endpartialdef %}
 {% if problems %}
-{% card id="problems-here" label="Needs you" %}
-  {% include "partials/_work_queue.html" with items=problems grouped=True here=True fold=True triage=True only %}
+{% card id="problems-here" label="Notifications" %}
+  {% include "partials/_notifications.html" with items=problems grouped=True here=True fold=True triage=True only %}
 {% endcard %}
 {% endif %}

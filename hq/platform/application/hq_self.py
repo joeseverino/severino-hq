@@ -1,9 +1,8 @@
 """HQ as a service of its own.
 
-Derived, never configured: the names are the site host and the concrete
-allowed hosts, and the machine is the one answering at an address HQ is reached
-at (``hq_machine``). Read-only: HQ's own service is not a declaration and
-nothing reconciles it.
+Derived, never configured: the name is its address's, and the machine is the
+one answering at an address HQ is reached at (``hq_machine``). Read-only: HQ's
+own service is not a declaration and nothing reconciles it.
 """
 
 import os
@@ -41,10 +40,6 @@ def __getattr__(name: str) -> str:
     raise AttributeError(name)
 
 
-# Names a deployment answers to that are not a place anyone reaches it by.
-_NOT_A_SITE = frozenset({"localhost", "testserver"})
-
-
 @dataclass(frozen=True, slots=True)
 class SelfService:
     hostnames: tuple[str, ...]
@@ -67,23 +62,10 @@ def sign_in_hostname() -> str:
 
 
 def hq_hostnames() -> tuple[str, ...]:
-    """The names HQ answers at: the site host first, then the allowed hosts."""
+    """The name others reach HQ at; () for an HQ with no address, or one of its own machine's."""
 
-    found: list[str] = []
-    for candidate in (
-        settings.SEVERINO_SITE_HOST,
-        *settings.ALLOWED_HOSTS,
-    ):
-        text = str(candidate or "").strip()
-        # A wildcard or a leading dot is a pattern, not a name.
-        if not text or "*" in text or text.startswith("."):
-            continue
-        name = normalized_hostname(text)
-        if not name or name in _NOT_A_SITE or "." not in name or is_address(name):
-            continue
-        if name not in found:
-            found.append(name)
-    return tuple(found)
+    name = normalized_hostname(settings.SEVERINO_SITE_HOST)
+    return (name,) if "." in name and not is_address(name) else ()
 
 
 def served_at(request: Any) -> tuple[str, ...]:

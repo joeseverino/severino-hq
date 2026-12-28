@@ -61,7 +61,7 @@ EXAMPLES = (
                 {"key": "in-no-domain", "zone": "typo.example"},
                 raises=(
                     Raised(
-                        on("app.typo.example at 192.0.2.10", "In typo.example, which HQ does not have"),
+                        on("app.typo.example at 192.0.2.10", "In typo.example, which doesn't exist"),
                         presses=("infrastructure.resource.update",),
                     ),
                 ),
@@ -72,7 +72,7 @@ EXAMPLES = (
                 ("on-nothing", "example-edge-2"),
                 raises=(
                     Raised(
-                        on("on-nothing on example-edge-2", "Uses a connection no controller has"),
+                        on("on-nothing on example-edge-2", "Uses a missing connection"),
                         presses=("infrastructure.resource.update",),
                     ),
                 ),
@@ -82,11 +82,11 @@ EXAMPLES = (
                 {"key": "lost", "zone": "typo.example", "connection_ref": "example-other"},
                 raises=(
                     Raised(
-                        on("app.typo.example at 192.0.2.10", "In typo.example, which HQ does not have"),
+                        on("app.typo.example at 192.0.2.10", "In typo.example, which doesn't exist"),
                         presses=("infrastructure.resource.update",),
                     ),
                     Raised(
-                        on("app.typo.example at 192.0.2.10", "Uses a connection no controller has"),
+                        on("app.typo.example at 192.0.2.10", "Uses a missing connection"),
                         presses=("infrastructure.resource.update",),
                     ),
                 ),

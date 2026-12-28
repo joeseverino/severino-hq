@@ -1,5 +1,5 @@
-"""Each workflow instance a person pressed or asked in, as the one row Needs
-you, the dashboard and an agent read of it: from the first press or ask HQ
+"""Each workflow instance a person pressed or asked in, as the one row
+Notifications, the dashboard and an agent read of it: from the first press or ask HQ
 filed in it to its end, then how it ended for ``OUTCOME_SHOWN``.
 
 A finding a domain raises of an instance (``Finding.instance``) is its
@@ -22,8 +22,8 @@ from hq.domains.control_plane.models import (
 )
 
 from .asks import DONE, FAILED, QUEUED, Standing, waits_for_person
-from .derivations import derivation
-from .derived_inputs import QUEUE_READS
+from .derivations import derivation, stored_for_a_page
+from .derived_inputs import NOTIFICATION_READS
 from .findings.model import Finding, FindingEstate, Level, Notice, matter_key, opens
 from .instance_rows import (
     asker,
@@ -33,6 +33,7 @@ from .instance_rows import (
     opened as opened_in,
     over,
     recent_rows,
+    ref,
     under_way,
     unended,
     way as way_of,
@@ -44,7 +45,7 @@ from .moments import rewords
 from .projection import projected, read_once
 from .quoted import Quoted
 from .record_errors import HostRefusal, PolicyError, RecordNotFound
-from .security import AGENT_SURFACES, OPERATOR_INTERFACES, internal_principal
+from .security import AGENT_SURFACES, OPERATOR_INTERFACES, cli_principal, internal_principal
 from .sequence_steps import Flow, Sequence, Step
 from .sequences import Finds, SequenceSpec, declared, lines_of, named, own_flow
 from .tone import Tone
@@ -82,7 +83,9 @@ class Instance:
 
     @property
     def name(self) -> str:
-        return self.row.name
+        """What names it alone (``instance_rows.ref``)."""
+
+        return ref(self.row)
 
     @property
     def key(self) -> str:
@@ -91,9 +94,9 @@ class Instance:
 
 @projected
 def composer() -> Principal:
-    """HQ itself, which composes the one queue every reader's is cut from."""
+    """HQ itself, which composes the one list every reader's is cut from."""
 
-    return internal_principal("action-queue")
+    return internal_principal("notifications")
 
 
 @projected
@@ -103,9 +106,7 @@ def instances() -> dict[str, Instance]:
     ``OUTCOME_SHOWN`` after its work ended."""
 
     asked = [row for row in recent_rows() if row.asked_by or _offers(row)]
-    # What ended first, and what is open last, so an open instance is the one its name finds.
-    asked.sort(key=lambda row: (row.ended_at is None, row.ended_at or row.opened_at))
-    return {row.name: found for row in asked if (found := _listed(row)) is not None}
+    return {found.name: found for row in asked if (found := _listed(row)) is not None}
 
 
 def beside(listed: Mapping[str, Instance]) -> list[tuple[str, Step]]:
@@ -158,7 +159,7 @@ def acting_on(url: str) -> tuple[str, ...]:
     )
 
 
-@derivation("instances.moved", reads=QUEUE_READS)
+@derivation("instances.moved", reads=NOTIFICATION_READS)
 def _moved() -> dict[str, tuple[str, ...]]:
     """The listed instances whose work acts on each machine, by its name, derived once per change."""
 
@@ -194,24 +195,25 @@ class Stands:
     said: str = ""
     # Whether the row's words are that work's own, which nothing in it repeats.
     own_words: bool = False
-    # Why its finding is not on Needs you, "" where nothing holds it back (``attention.held_back``).
+    # Why its finding is not in Notifications, "" where nothing holds it back (``notification_sources.held_back``).
     held_back: str = ""
 
 
 def stands(finding: Finding, *, queued: bool = False) -> Stands:
     """How the instance ``finding`` is the row of stands. ``queued``, it says
     who asked for its work and holds the one request that waits there (each
-    of several is a row of its own, ``asked_row``), which a reader's queue
-    keeps where they may read it (``attention.readable_by``)."""
+    of several is a row of its own, ``asked_row``), which a reader's notifications
+    keeps where they may read it (``notification_sources.readable_by``)."""
 
-    names = names_of(finding)
-    listed = next((each for name in names if (each := instances().get(name)) is not None), None)
-    name = listed.name if listed is not None else next(iter(names), "")
+    names, waiting = names_of(finding), held_in(composer())
+    # One instance is all the row says: the one that waits on a request, else the one listed.
+    name = next((name for among in (waiting, instances()) for name in names if name in among), next(iter(names), ""))
+    listed = instances().get(name)
     # What HQ lists holds a run, which any reader is told of. One that holds only
-    # a request is named where that request is read (``attention.readable_by``).
-    ran = listed is not None or any(row.runs for row in opened_from(finding) if row.name == name)
+    # a request is named where that request is read (``notification_sources.readable_by``).
+    ran = listed is not None or any(row.runs for row in opened_from(finding) if ref(row) == name)
     public = ran or finding.instance == name
-    workflow, _, key = name.partition(":")
+    workflow, _, key = (listed.row.name if listed is not None else name).partition(":")
     spec, own = named(workflow), workflow == finding.rule
     lines = lines_of(finding.instance) if not own else None
     found = Stands(
@@ -222,7 +224,7 @@ def stands(finding: Finding, *, queued: bool = False) -> Stands:
     )
     if not queued and not own:
         return found
-    held = {str(each.pk): each for name in names for each in held_in(composer()).get(name, ())}
+    held = {str(each.pk): each for each in waiting.get(name, ())}
     asks = held.get(finding.part) if own and finding.part else next(iter(held.values())) if len(held) == 1 else None
     if listed is not None and not (own and finding.part):
         found = _at_work(found, finding, listed, own=own)
@@ -318,7 +320,7 @@ def _yields(flow: Flow) -> int:
 def names_of(finding: Finding) -> tuple[str, ...]:
     """The instances ``finding`` is the row of, by name: the one its workflow names, then each opened from it."""
 
-    named = (finding.instance, *(row.name for row in opened_from(finding)))
+    named = (finding.instance, *map(ref, opened_from(finding)))
     return tuple(dict.fromkeys(name for name in named if name))
 
 
@@ -370,11 +372,12 @@ def row(instance: Instance) -> Finding | None:
     rejected = lines.step.turned_down
     return Finding(
         rule=spec.name,
-        subject=instance.key,
+        subject=instance.name.removeprefix(f"{spec.name}:"),
         crossed=Level(Tone.SERIOUS if lines.failed and not rejected else Tone.ATTENTION),
         claim=instance.sequence.about,
         evidence=(*lines.stopped, *lines.facts),
-        steps=spec.offered(instance.key, instance.row),
+        # What its key offers is another's to take once one was opened under it.
+        steps=spec.offered(instance.key, instance.row) if instance.name == instance.row.name else (),
         primary=spec.opens(instance.row),
         since=lines.step.standing.since,
         instance=instance.name,
@@ -574,6 +577,19 @@ def unoffered(capability: str, call: Named, reader: Principal) -> Refused | None
     # A call naming nothing the workflow holds is its command's to answer (a record not there).
     found = spec.refusing(capability, call)
     return found[1] if found is not None else None
+
+
+def unoffered_as_drawn(capability: str, named: Named) -> Refused | None:
+    """``unoffered`` as a page draws the press, whoever reads it (``stored_for_a_page``)."""
+
+    if taken_by(capability) is None:
+        return None
+    return stored_for_a_page(_unoffered, capability, named if isinstance(named, str) else tuple(sorted(named.items())))
+
+
+@derivation("instances.unoffered", reads=NOTIFICATION_READS)
+def _unoffered(capability: str, named: str | tuple[tuple[str, Any], ...]) -> Refused | None:
+    return unoffered(capability, named if isinstance(named, str) else dict(named), cli_principal())
 
 
 def record_way(kind: str) -> SequenceSpec[Any] | None:

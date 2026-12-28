@@ -12,14 +12,14 @@ from django.urls import reverse
 from django.utils import timezone
 
 from hq.domains.control_plane.attribution import unattributed_kinds
-from hq.domains.control_plane.connection_kinds import CONNECTION_KINDS, LOGS_IN
-from hq.domains.control_plane.credential_reads import observer_permissions
+from hq.domains.control_plane.connection_kinds import LOGS_IN, connection_kinds
+from hq.domains.control_plane.credential_reads import credential_permissions
 from hq.domains.control_plane.observations import OBSERVATIONS, ObservationRecord, ObservationSpec, ReadingPart
 from hq.domains.control_plane.observations.contract import registry
 from hq.domains.control_plane.permissions import Cloudflare
 from hq.domains.control_plane.provider_adapters.contracts import CREDENTIAL_REFUSAL, PERMISSION_REFUSAL, REFUSALS
 from hq.domains.control_plane.provider_inventory import ProviderInventory
-from hq.domains.control_plane.providers import PROVIDERS, provider_reads
+from hq.domains.control_plane.providers import PROVIDERS, reads_with
 from hq.domains.control_plane.reading_parts import RefusedPart
 from hq.platform.application.inventory_testing import store
 from hq.platform.application.markup_testing import with_class
@@ -64,11 +64,11 @@ EXAMPLE = ObservationSpec(
 @contextmanager
 def with_example():
     with mock.patch("hq.domains.control_plane.providers.OBSERVATIONS", registry((*OBSERVATIONS.values(), EXAMPLE))):
-        provider_reads.cache_clear()
+        reads_with.cache_clear()
         try:
             yield
         finally:
-            provider_reads.cache_clear()
+            reads_with.cache_clear()
 
 
 class CredentialSightTests(TestCase):
@@ -265,7 +265,7 @@ class MinterTaskTests(SimpleTestCase):
     def test_every_minter_matches_its_task(self):
         tasks = mise_tasks()
         source = (Path(settings.BASE_DIR) / "tools" / "credentials.py").read_text()
-        minters = {provider: kind.minter for provider, kind in CONNECTION_KINDS.items() if kind.minter}
+        minters = {provider: kind.minter for provider, kind in connection_kinds().items() if kind.minter}
         self.assertTrue(minters)
         for provider, minter in minters.items():
             with self.subTest(provider=provider):
@@ -278,7 +278,19 @@ class MinterTaskTests(SimpleTestCase):
                     projection_field(variable)
                 if minter.account_flag:
                     self.assertIn(minter.account_flag, flags)
-                self.assertTrue(observer_permissions(provider))
+                self.assertIn("--manages", flags)
+                self.assertTrue(credential_permissions(provider, manages=False))
+
+    def test_a_connection_that_only_reads_is_asked_for_no_write_and_loses_no_read(self):
+        for provider, kind in connection_kinds().items():
+            if kind.credential != "scoped":
+                continue
+            with self.subTest(provider=provider):
+                asked = credential_permissions(provider, manages=False)
+                self.assertEqual([name for name in asked if not name.reads(name.api)], [])
+                held = {name.api for name in asked}
+                managing = credential_permissions(provider, manages=True)
+                self.assertEqual([name for name in managing if name.reads(name.api) and not name.held(held)], [])
 
 
 class PartReasonTests(SimpleTestCase):

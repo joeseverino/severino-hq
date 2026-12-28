@@ -35,7 +35,7 @@ from .ui import counted, ended
 lazy from .capabilities import Consented
 lazy from .infrastructure import ManagedResourceCommand, managed, save_managed_resource, suggest_key
 lazy from .resource_operations import request_removal
-lazy from .zone_insights import SSL_MODES, stronger_postures, tls_mode, tls_version, zone_postures
+lazy from .zone_insights import SSL_MODES, stronger_settings, tls_mode, tls_version, zone_settings
 lazy from .zones import find_zone
 
 RAISE_TLS = "infrastructure.zone.tls.update"
@@ -49,16 +49,16 @@ def _raised(zone: ManagedResource) -> Change:
     has no valid certificate, so its request warns of it."""
 
     name = normalized_hostname(zone.spec.get("zone"))
-    postures = zone_postures()
-    stronger = stronger_postures(name, postures)
+    settings = zone_settings()
+    stronger = stronger_settings(name, settings)
     if not stronger:
         raise PolicyError("No other domain HQ reads uses stronger TLS settings than this one.")
     _rank, _best, target = max(stronger, key=lambda each: each[0])
-    mine = postures[name]
+    mine = settings[name]
     mode = max(tls_mode(mine), tls_mode(target), key=SSL_MODES.index)
     minimum = max(mine, target, key=tls_version).get("min_tls_version")
     if not minimum:
-        raise PolicyError("HQ has not read the minimum TLS version of either domain.")
+        raise PolicyError("The minimum TLS version of either domain is not read yet.")
     holds = {"zone": name, "ssl": tls_mode(mine), "min_tls_version": mine.get("min_tls_version", "")}
     spec = {"zone": name, "ssl": mode, "min_tls_version": minimum}
     return Change(
@@ -88,7 +88,7 @@ def _left_over(zone: ManagedResource) -> Change:
     if found is None or not found.left_over:
         raise PolicyError("The domain holds no left-over challenge record.")
     if any(record.observed_only for record in found.left_over):
-        raise PolicyError("HQ reads this domain through a connection that only observes, so it deletes nothing there.")
+        raise PolicyError("This domain's connection is read-only, so nothing there can be deleted.")
     if OperationRequest.objects.filter(action=OperationRequest.Action.RENEW, state__in=UNENDED).exists():
         raise PolicyError(
             "A certificate is being issued, and these may be its challenges. Ask again once it ends.", settles=True
@@ -111,7 +111,7 @@ def _left_over(zone: ManagedResource) -> Change:
         key=zone.key,
         before={"Challenge records": [f"{record.name} {record.content}" for record in found.left_over]},
         after={"Challenge records": []},
-        label="Would be removed",
+        label="Will be removed",
         declares=tuple(gone(record) for record in found.left_over),
     )
 

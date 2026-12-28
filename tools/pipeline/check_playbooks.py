@@ -28,7 +28,6 @@ lazy from hq_runner.claim import Refused
 _SETTINGS = {
     "DJANGO_SETTINGS_MODULE": "hq.config.settings",
     "DJANGO_SECRET_KEY": "playbook-check-only-key-not-a-real-secret",
-    "DJANGO_ALLOWED_HOSTS": "localhost",
     "SEVERINO_SANDBOX": "1",
 }
 # The repository a checkout is reported as: the bridge contract asks for one,

@@ -49,7 +49,7 @@ def _checking(*checks: Step) -> dict[str, Sequence]:
     steps = (
         _opened(),
         Step("Checks", standing, checks, by=GITHUB),
-        Step("Approve", Standing(IDLE), by=PERSON),
+        Step("Change approval", Standing(IDLE), by=PERSON),
         *_waiting(*_AFTER, *_LATER),
     )
     return {"sequence": Sequence(_KEY, "example/apps#58", steps)}
@@ -86,7 +86,7 @@ def _ended() -> dict[str, Sequence]:
     steps = (
         _opened(),
         Step("Checks", Standing(DONE, "2 of 2 passed", word="Passed"), passed, by=GITHUB),
-        Step("Approve", Standing(DONE, by="casey", word="Approved", ended=since), by=PERSON),
+        Step("Change approval", Standing(DONE, by="casey", word="Approved", ended=since), by=PERSON),
         Step("Merge", Standing(DONE, "Example pull request merged.", word="Done", url=_PULL, ended=since), by=GITHUB),
         Step(
             "Apply",
@@ -106,7 +106,7 @@ def _at_approve(*after: Step, standing: Standing | None = None) -> dict[str, Seq
     steps = (
         _opened(),
         Step("Checks", Standing(DONE, "1 of 1 passed", word="Passed"), checks, by=GITHUB),
-        Step("Approve", standing or Standing(IDLE), by=PERSON),
+        Step("Change approval", standing or Standing(IDLE), by=PERSON),
         *after,
     )
     return {"sequence": Sequence(_KEY, "example/apps#58", steps)}
@@ -115,7 +115,7 @@ def _at_approve(*after: Step, standing: Standing | None = None) -> dict[str, Seq
 def _failed() -> dict[str, Sequence]:
     """Its merge refused by GitHub, said why, the approval the person's again."""
 
-    refused = "GitHub says it cannot merge it as it stands"
+    refused = "GitHub cannot merge it"
     merge = Step("Merge", Standing(FAILED, refused, word="Merge refused", url=_PULL), by=GITHUB)
     return _at_approve(merge, *_waiting(*_LATER))
 
@@ -131,7 +131,7 @@ def _held() -> dict[str, Sequence]:
 def _stopped() -> dict[str, Sequence]:
     """The person's step stopped, saying why under it."""
 
-    stopped = Standing(FAILED, "Its branch has a commit HQ did not make", word="Stopped")
+    stopped = Standing(FAILED, "Its branch has a newer commit", word="Stopped")
     return _at_approve(*_waiting(*_AFTER, *_LATER), standing=stopped)
 
 
@@ -147,7 +147,7 @@ def _retry() -> dict[str, Sequence]:
             (_check("validate", DONE, "Passed", "58 s"),),
             by=GITHUB,
         ),
-        Step("Approve", Standing(DONE, word="Approved"), by=PERSON),
+        Step("Change approval", Standing(DONE, word="Approved"), by=PERSON),
         Step("Merge", Standing(DONE, word="Done", url=_PULL), by=GITHUB),
         Step("Apply", Standing(FAILED, word="Failed", url="/example/runs/2/"), (deployment,), by=PERSON),
         *_waiting(_LATER[1]),

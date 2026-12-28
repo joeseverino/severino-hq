@@ -114,7 +114,8 @@ def _loopback_finding(node, grants: tuple[LoopbackGrant, ...]) -> Finding:
     entries = {entry.entry for item in grants for entry in item.ports}
     return Finding(
         subject=node.id,
-        claim=f"Its policy opens {entries.pop() if len(entries) == 1 else counted(len(entries), 'port')} to nothing",
+        claim=f"Policy allows {next(iter(entries)) if len(entries) == 1 else counted(len(entries), 'port')}, "
+        f"which only {agreed(len(entries), 'listens', 'listen')} on the machine itself",
         gist=f"{where} {agreed(len(held), 'answers', 'answer')} only on the machine itself.",
         offers=_manages(),
         evidence=tuple(
@@ -173,7 +174,7 @@ RULES: tuple[FindingRule, ...] = (
         _DEVICES_JOIN_WITHOUT_APPROVAL,
         claim="New devices join the tailnet without approval",
         remedy=Yours(
-            Do("In Tailscale's device management settings, turn on Device approval.", label="Turn on Device approval")
+            Do("In Tailscale's device management settings, enable Device approval.", label="Enable Device approval")
         ),
         tools=("tailscale",),
     ),

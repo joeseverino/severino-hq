@@ -77,7 +77,11 @@ def compose(checkout: Path, repository: str, commit: str, wheels: Path, out: Pat
         for package, each in sorted(declared.items(), key=lambda found: found[1]["plugin-id"])
     ]
     digests = stage([built[plugin["distribution"]] for plugin in plugins], out)
-    (out / "plugin-lock.json").write_text(json.dumps({"schema_version": 1, "host": HOST, "plugins": plugins}) + "\n")
+    # One set under two names: HQ's admission reads the first, a deploy the second (controller/host/extensions.go).
+    envelope = {"schema_version": 1, "host": HOST}
+    (out / "plugin-lock.json").write_text(json.dumps({**envelope, "plugins": plugins}) + "\n")
+    extensions = [{"extension" if key == "plugin" else key: value for key, value in each.items()} for each in plugins]
+    (out / "extension-lock.json").write_text(json.dumps({**envelope, "extensions": extensions}) + "\n")
     # Shipped in the image, under its signature: what a deploy may drop from the release it replaces.
     (out / "plugin-retired.json").write_text(json.dumps(sorted(set(retired(checkout)))) + "\n")
     emit(out, ",".join(reference_of(plugin["distribution"]) for plugin in plugins), digests)
@@ -91,7 +95,8 @@ def compose_candidate(wheels: list[Path], out: Path) -> int:
     if len(set(distributions)) != len(distributions):
         print("a distribution appears more than once in the candidate", file=sys.stderr)
         return 1
-    (out / "plugin-lock.json").unlink(missing_ok=True)
+    for lock in ("plugin-lock.json", "extension-lock.json"):
+        (out / lock).unlink(missing_ok=True)
     digests = stage(wheels, out)
     references = ",".join(reference_of(distribution) for distribution in distributions)
     emit(out, references, digests)

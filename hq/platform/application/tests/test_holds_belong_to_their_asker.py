@@ -25,7 +25,7 @@ from ..approval_review import asked
 from ..approvals import lapse_expired
 from ..automation_runs import capability_name
 from ..capabilities import IDEMPOTENCY_FIELD, enveloped, run_capability
-from ..dashboard import readable_queue
+from ..dashboard import readable_notifications
 from ..inventory_testing import asked_kinds, nothing_asked
 from ..resource_operations import follow
 from ..resources import list_resource
@@ -153,7 +153,7 @@ class AFindingsAskTests(TestCase):
                     # A restart's finding opens a workflow of its own, which every reader is told.
                     stranger = Principal("other-agent", "mcp", GRANT)
                     for reader, told in ((web_principal(owner), True), (stranger, workflow == "restart")):
-                        named = [item["instance"] for item in readable_queue(reader)]
+                        named = [item["instance"] for item in readable_notifications(reader)]
                         self.assertEqual(row.name in named, told, reader.actor)
                     transaction.set_rollback(True)
 

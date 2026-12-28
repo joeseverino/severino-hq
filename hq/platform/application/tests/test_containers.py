@@ -10,7 +10,6 @@ from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.application.inventory_testing import store
 from hq.platform.core.testing import SignedInTestCase, connection, declare
 
-from ..attention import INFRASTRUCTURE, raised
 from ..containers.findings import ADVISORY, UPDATE
 from ..containers.reads import serialize_container
 from ..containers.running import BEHIND, CURRENT, UNKNOWN, VULNERABLE, containers
@@ -21,6 +20,7 @@ from ..exposure import OPEN, Exposure, RouteExposure
 from ..findings.derived import finding_key
 from ..findings.model import Finding, Level, rule_of
 from ..findings.steps import Do
+from ..notification_sources import INFRASTRUCTURE, raised
 from ..public_registry import wanted_digests, wanted_images
 from ..security import cli_principal
 from ..tone import Tone
@@ -37,7 +37,7 @@ def exposed(level):
 
 
 def queued(rule=""):
-    """The containers' findings as the queue carries them, each keyed by its rule."""
+    """The containers' findings as Notifications carries them, each keyed by its rule."""
 
     with uncached():
         found = [item for item in raised(INFRASTRUCTURE) if rule_of(finding_key(item)) in {ADVISORY, UPDATE}]
@@ -365,7 +365,7 @@ def _needs(response) -> dict[str, list[str]]:
 
 
 class PageTests(SignedInTestCase):
-    def test_the_page_leads_with_what_needs_you(self):
+    def test_the_page_leads_with_what_to_do(self):
         estate(advisories=[HIGH])
 
         response = self.client.get(reverse("control_plane:containers"))
@@ -421,7 +421,7 @@ class PageTests(SignedInTestCase):
 
     def test_a_machine_draws_each_problem_where_its_rule_declares(self):
         from ..machine_context import problem_parts
-        from ..plugins import gather_attention
+        from ..plugins import gather_notifications
         from ..problems import grouped, problems_by_part
 
         machine = entity_link("machine", "example-box")
@@ -435,9 +435,9 @@ class PageTests(SignedInTestCase):
         image = about("container-image-update", part="kuma")
         urgent = about("container-image-update", Tone.SERIOUS, part="db")
         found = (restart, key, image, urgent)
-        entries = gather_attention((("hq.infrastructure", "Infrastructure", lambda: found, ()),))
+        entries = gather_notifications((("hq.records", "Records", lambda: found, ()),))
         record = {"url": machine.url, "containers": [{"name": "kuma", "watcher": ""}], "presence": {}}
-        with mock.patch("hq.platform.application.domains.domain_attention_items", return_value=entries):
+        with mock.patch("hq.platform.application.domains.domain_notifications", return_value=entries):
             drawn = grouped(problems_by_part(problem_parts(record), cli_principal()))
 
         self.assertEqual(

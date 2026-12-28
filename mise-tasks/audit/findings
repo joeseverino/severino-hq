@@ -1,8 +1,8 @@
 #!/bin/sh
-#MISE description="What deriving the estate's findings costs cold: each run's time, the statements one run sends, where its time goes by cumulative time, and each table its read sets declare that it never read; on the stress estate, or on a copy of a real database it never writes to"
+#MISE description="What deriving HQ's findings costs cold: each run's time, the statements one run sends, where its time goes by cumulative time, and each table its read sets declare that it never read; on the stress data set, or on a copy of a real database it never writes to"
 #MISE hide=true
 #MISE extends="audit"
-#USAGE flag "--path <database>" help="A database file to copy and read, such as Dev HQ's: its copy is migrated to this tree in the temporary directory; the stress estate without"
+#USAGE flag "--path <database>" help="A database file to copy and read, such as Dev HQ's: its copy is migrated to this tree in the temporary directory; the stress data set without"
 #USAGE flag "--user <name>" help="Whose findings, by username; the active operator who signed in last without"
 #USAGE flag "--host-alone" help="With no extension composed; without it, the set dev:scratch composes"
 set -eu

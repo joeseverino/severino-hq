@@ -4,7 +4,7 @@ top), asked the way production asks.
 
 Only what no view reads from the database is patched in: the dashboard's
 domain contributors and its outward links, which come from installed
-extensions, and the queue states a page is read in.
+extensions, and Notifications states a page is read in.
 """
 
 import tempfile
@@ -167,7 +167,7 @@ def _signing_in_by_tpm(refused: str = "", command: str = ""):
 
 @contextmanager
 def _urgent_dashboard():
-    """The dashboard with a short urgent queue read in place: a held request
+    """The dashboard with a few urgent notifications read in place: a held request
     and a finding, each with a long line, beside their buttons."""
 
     from dataclasses import asdict
@@ -202,7 +202,7 @@ def _urgent_dashboard():
         [_decision_link(held, decision) for decision in DECISIONS],
         [example_command("renew", "Renew certificate", "remote_write", "/example/renew/", method="POST")],
     )
-    queue = [
+    notified = [
         {**row, "presses": [asdict(action) for action in actions], "dismissed": False}
         for row, actions in zip(
             finding_rows("example.urgent", "Example", (approval, finding), {}), offered, strict=True
@@ -210,14 +210,14 @@ def _urgent_dashboard():
     ]
     with (
         _dashboard(populated=False),
-        mock.patch("hq.platform.application.dashboard.readable_queue", return_value=queue),
+        mock.patch("hq.platform.application.dashboard.readable_notifications", return_value=notified),
     ):
         yield
 
 
 @contextmanager
 def _rechecks():
-    """The queue as a machine's findings fill it: urgent rows whose only remedy
+    """Notifications as a machine's findings fill it: urgent rows whose only remedy
     is one press, beside the reader's Dismiss, each title a
     quoted unit name long enough to wrap. No row holds a third button, so a
     table of them is as narrow as two buttons leave it."""
@@ -239,7 +239,7 @@ def _rechecks():
         Finding(rule="example-recheck", subject=str(place), crossed=Level(Tone.SERIOUS), claim=title, gist=detail)
         for place, (title, detail) in enumerate(titles)
     )
-    queue = [
+    notified = [
         {
             **row,
             "presses": [
@@ -255,7 +255,7 @@ def _rechecks():
     ]
     with (
         _dashboard(populated=False),
-        mock.patch("hq.platform.application.dashboard.readable_queue", return_value=queue),
+        mock.patch("hq.platform.application.dashboard.readable_notifications", return_value=notified),
     ):
         yield
 
@@ -314,11 +314,11 @@ def _audit_event() -> str:
 # the request's own fields])
 PAGES = {
     "dashboard": (lambda: reverse("dashboard"), lambda: _dashboard(populated=True)),
-    # The queue's urgent rows as a machine's findings fill it, each with two
-    # buttons: in place on the dashboard, and on the queue's own page.
+    # Notifications' urgent rows as a machine's findings fill it, each with two
+    # buttons: in place on the dashboard, and in Notifications' own page.
     "dashboard-rechecks": (lambda: reverse("dashboard"), _rechecks),
-    "action-items-rechecks": (lambda: reverse("action_items"), _rechecks),
-    # The urgent part of the queue read on the dashboard, beside its buttons.
+    "notifications-rechecks": (lambda: reverse("notifications"), _rechecks),
+    # The urgent part of Notifications read on the dashboard, beside its buttons.
     "dashboard-urgent": (lambda: reverse("dashboard"), _urgent_dashboard),
     "dashboard-bare": (lambda: reverse("dashboard"), lambda: _dashboard(populated=False)),
     "service": (lambda: reverse("control_plane:service", kwargs={"hostname": crowding.SERVICE}), ExitStack),
@@ -340,7 +340,7 @@ PAGES = {
     "containers": (lambda: reverse("control_plane:containers"), ExitStack),
     "container": (lambda: reverse("control_plane:detail", kwargs={"key": "crowded-frontend"}), ExitStack),
     "resource": (lambda: reverse("control_plane:detail", kwargs={"key": "crowded-wildcard"}), ExitStack),
-    "action-items": (lambda: reverse("action_items"), ExitStack),
+    "notifications": (lambda: reverse("notifications"), ExitStack),
     "projects": (lambda: reverse("projects:list"), ExitStack),
     # A command that changes infrastructure, so the page carries its consent
     # checkbox, which must not stretch across the row like a form field and

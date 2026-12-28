@@ -3,8 +3,9 @@
 preview says of the machines it covers (``would_change``), and what each page
 lists as changed (``changed_on``)."""
 
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from functools import partial
 from os.path import commonpath
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Annotated, Any, Literal, NotRequired, TypedDict
@@ -12,10 +13,13 @@ from typing import TYPE_CHECKING, Annotated, Any, Literal, NotRequired, TypedDic
 from django.utils.text import get_text_list
 from pydantic import Field, TypeAdapter, ValidationError
 
-from .labels import capfirst, dotted, say
+from hq_bridge.protocol import STATED_PART
+
+from .labels import dotted, say
 from .projection import read_once
 from .quoted import Quoted
-from .run_evidence import RUN_EVENTS, TaskOutcome, stated
+from .run_evidence import CHECK, RUN_EVENTS, TaskOutcome, stated
+from .run_outcome import LEFT_OUT
 from .run_preview import MachinePreview, Touch, Verb
 from .run_readings import Stated, StatedKind
 from .tone import Phrase, Tone
@@ -29,7 +33,13 @@ if TYPE_CHECKING:
 RECAP = "host.recap"
 # The key HQ reads a recap with what the run's output says it did there under.
 _DID = "did"
-_VERBS: tuple[Verb, ...] = ("adds", "changes", "removes", "runs")
+# Each verb as a preview says it, then as a run that ran says it.
+_VERBS: Mapping[Verb, tuple[str, str]] = {
+    "adds": ("Will add", "Added"),
+    "changes": ("Will change", "Changed"),
+    "removes": ("Will remove", "Removed"),
+    "runs": ("Will run", "Ran"),
+}
 _NAMED: Mapping[str, Verb] = {"added": "adds", "changed": "changes", "removed": "removes"}
 # The most things a verb names before it counts the rest, as it does the files of one folder.
 _ON_A_PAGE = 8
@@ -46,11 +56,17 @@ class NamedChange(TypedDict):
     said: str
 
 
+# A part of the setup, by the name its playbook gives it.
+type _Part = Annotated[str, Field(min_length=1, max_length=60)]
+
+
 class _Naming(TypedDict):
     # Absent where the playbook compares nothing, empty where nothing it compares changes.
     changes: NotRequired[list[NamedChange]]
     # What ``changes`` are all of, where every task that changed the host is that's; absent where another did.
-    only: NotRequired[Annotated[str, Field(min_length=1, max_length=60)]]
+    only: NotRequired[_Part]
+    # The parts of the setup the run plays, whatever they change: absent where it plays every one, empty for none.
+    plays: NotRequired[list[_Part]]
 
 
 _NAMING = TypeAdapter(_Naming)
@@ -65,14 +81,19 @@ def _changed(record: Mapping[str, Any]) -> int | None:
     return changed if all(isinstance(count, int) for count in counts) and not any(stopped) else None
 
 
+def _naming(record: Mapping[str, Any]) -> _Naming | None:
+    try:
+        return _NAMING.validate_python(record)
+    except ValidationError:
+        return None
+
+
 def _named(record: Mapping[str, Any]) -> list[NamedChange] | None:
     """What ``record``'s playbook says changes; None where HQ refuses its
     list. Only words: whether the host changes is Ansible's count (``_changed``)."""
 
-    try:
-        return _NAMING.validate_python(record).get("changes") or []
-    except ValidationError:
-        return None
+    naming = _naming(record)
+    return naming.get("changes") or [] if naming is not None else None
 
 
 def _did(record: Mapping[str, Any]) -> dict[Verb, list[str]]:
@@ -87,18 +108,21 @@ def _did(record: Mapping[str, Any]) -> dict[Verb, list[str]]:
     return found
 
 
-def _lines(record: Mapping[str, Any]) -> tuple[Line, ...]:
+def _lines(record: Mapping[str, Any], *, preview: bool) -> tuple[Line, ...]:
     """What changes on ``record``'s host: a line for each change its playbook
     names, then one for each verb of the rest."""
 
     named, did = _named(record), _did(record)
+    tense = 0 if preview else 1
     lead = [
-        (say(t"{Phrase(capfirst(_NAMED[each['change']]))} {Quoted(each['name'])}"), Quoted(each["said"]))
+        (say(t"{Phrase(_VERBS[_NAMED[each['change']]][tense])} {Quoted(each['name'])}"), Quoted(each["said"]))
         for each in named or ()
     ]
     if named is None:
-        lead = [(Phrase("What it names as changed could not be read"), Quoted(""))]
-    rest = ((Phrase(capfirst(verb)), Quoted(", ".join(_listed(did[verb])))) for verb in _VERBS if verb in did)
+        lead = [(Phrase("Change list not readable"), Quoted(""))]
+    rest = (
+        (Phrase(words[tense]), Quoted(", ".join(_listed(did[verb])))) for verb, words in _VERBS.items() if verb in did
+    )
     return (*lead, *rest)
 
 
@@ -119,30 +143,33 @@ def _listed(what: list[str]) -> list[str]:
     return [*lines[:_ON_A_PAGE], f"{rest} more"] if rest > 0 else lines
 
 
-def _brief(record: Mapping[str, Any], lines: tuple[Line, ...]) -> str:
+def _brief(record: Mapping[str, Any], lines: tuple[Line, ...], *, preview: bool) -> str:
     """The first of ``lines``, a change its playbook names by that name alone,
     and how many more; how many tasks where nothing names any."""
 
     if not lines:
-        return counted(_changed(record) or 0, "task changes", "tasks change")
+        did = "will change" if preview else "changed"
+        return counted(_changed(record) or 0, f"task {did}", f"tasks {did}")
     (lead, said), *rest = lines
     more = say(t" and {counted(len(rest), 'more change', 'more changes')}") if rest else ""
     return say(t"{lead}{Phrase(more)}") if _named(record) else say(t"{lead} {Quoted(said)}{Phrase(more)}")
 
 
-def _recap(record: Mapping[str, Any]) -> Stated:
-    host, changed, lines = str(record.get("host") or ""), _changed(record), _lines(record)
+def _recap(record: Mapping[str, Any], *, preview: bool = False) -> Stated:
+    host, changed = str(record.get("host") or ""), _changed(record)
+    lines = _lines(record, preview=preview)
     if changed is None:
         if record.get("failed") or record.get("unreachable"):
             return Stated(host, "Failed", Tone.SERIOUS, f"{host}: Failed", lines)
         return Stated(host, "Not stated", Tone.NEUTRAL, f"{host}: Not stated", lines)
     if changed:
-        brief = _brief(record, lines)
-        return Stated(host, "Changes" if lines else brief, Tone.ATTENTION, f"{host}: {brief}", lines)
-    return Stated(host, "In sync", Tone.GOOD, "", lines)
+        brief = _brief(record, lines, preview=preview)
+        said = ("Will change" if preview else "Changed") if lines else brief
+        return Stated(host, said, Tone.ATTENTION, f"{host}: {brief}", lines)
+    return Stated(host, "No changes", Tone.GOOD, "", lines)
 
 
-RECAP_KIND = StatedKind("Recap", _recap)
+RECAP_KIND = StatedKind("Recap", _recap, previews=partial(_recap, preview=True))
 
 
 @dataclass(frozen=True, slots=True)
@@ -243,34 +270,62 @@ def only_moves(run: OperationRequest) -> str:
     return said.pop() if len(said) == 1 else ""
 
 
+def plays(run: OperationRequest) -> tuple[str, ...] | None:
+    """The parts of its playbook ``run`` played, as each machine's recap says them; None where one does not say."""
+
+    said = [_naming(record) for record in _recaps(stated(run.result or {}))]
+    if not said or any(each is None or "plays" not in each for each in said):
+        return None
+    return tuple(dict.fromkeys(part for each in said if each for part in each.get("plays", ())))
+
+
+def parts(run: OperationRequest) -> str:
+    """What alone ``run`` plays, in words; "" where it plays every part or does not say."""
+
+    if (found := plays(run)) is None:
+        return ""
+    return get_text_list([*found], "and") or "No part"
+
+
+def states_all(run: OperationRequest) -> bool:
+    """Whether ``run`` stated a recap and its report left nothing it stated
+    out. A machine that recap does not name was then not played: Ansible's
+    lists every host with a task that ended, however it did."""
+
+    return states_recap(run) and STATED_PART not in str((run.result or {}).get(LEFT_OUT) or "")
+
+
 def changed_on(run: OperationRequest) -> dict[str, tuple[Line, ...]]:
     """What ``run`` changes on each machine it changes, a line each
     (``_lines``): by its recaps and its output, else by the tasks its worker
     saw change something."""
 
+    preview = (run.input or {}).get(CHECK) is True
     recaps = _recaps(recapped(run))
     if recaps:
-        told = {str(each.get("host") or ""): _lines(each) for each in recaps}
+        told = {str(each.get("host") or ""): _lines(each, preview=preview) for each in recaps}
     else:
         did = _touches(_written(run)) or [
             Touch(str(each.get("host") or ""), "runs", str(each.get("task") or ""))
             for each in (run.result or {}).get(RUN_EVENTS) or ()
             if each.get("outcome") == TaskOutcome.CHANGED
         ]
-        told = {machine: _lines({_DID: each}) for machine, each in _by_machine(did).items()}
+        told = {machine: _lines({_DID: each}, preview=preview) for machine, each in _by_machine(did).items()}
     return {machine: lines for machine, lines in told.items() if lines}
 
 
-def would_change(machines: Collection[str], readings: Iterable[StatedReading]) -> InSync | Changes | NotTold:
-    """What a passed preview of ``machines`` says would change, from the
-    ``readings`` it stated. A recap may name a machine beyond them, which its
-    playbook reached: it counts as theirs do, though one missing cannot be told."""
+def would_change(preview: OperationRequest) -> InSync | Changes | NotTold:
+    """What ``preview``, which passed, says would change on the machines it
+    ran on, and on any other its playbook reached, which counts as theirs do.
+    One of its own machines no recap names cannot be told: a run that passed
+    ran a task on each of them (``worker._ended``), so its recap is short of what it did there."""
 
-    recaps = _recaps(readings)
+    machines = (preview.input or {}).get("hosts") or ()
+    recaps = _recaps(recapped(preview))
     told = {str(record.get("host") or "") for record in recaps}
     stopped = [str(record.get("host") or "") for record in recaps if _changed(record) is None]
     unknown = list(dict.fromkeys((*(host for host in machines if host not in told), *stopped)))
-    changes = [RECAP_KIND.says(record).clause for record in recaps if _changed(record)]
+    changes = [_recap(record, preview=True).clause for record in recaps if _changed(record)]
     if unknown:
         return NotTold(str(dotted(f"Not known what would change on {get_text_list(unknown, 'and')}", *changes)))
     return Changes(str(dotted(*changes))) if changes else InSync()

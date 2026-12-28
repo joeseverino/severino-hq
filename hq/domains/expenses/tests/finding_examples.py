@@ -30,8 +30,8 @@ EXAMPLES = (
                     lambda item=item: an_expense(item=item, about="asset:gone"),
                     raises=(
                         (
-                            f"Example Registrar\xa0· {item}: Links to asset:gone, which HQ does not have",
-                            "Links to asset:gone, which HQ does not have",
+                            f"Example Registrar\xa0· {item}: Links to asset:gone, which doesn't exist",
+                            "Links to asset:gone, which doesn't exist",
                         ),
                     ),
                 )

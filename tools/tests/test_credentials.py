@@ -221,7 +221,7 @@ class MintTests(SimpleTestCase):
             "a secret with no field for its id": lambda: tailscale(store_id=""),
             "an id and a secret on two items": lambda: tailscale(store_id="op://Other/item-2/username"),
             # Tailscale refuses a client granted devices:core without one.
-            "devices:core without a tag": lambda: tailscale(tag=""),
+            "devices:core without a tag": lambda: tailscale(tag="", manages="true"),
         }
         for case, ran in (lacks | unasked).items():
             with self.subTest(case):
@@ -263,20 +263,21 @@ class MintTests(SimpleTestCase):
         )
 
     def test_a_client_takes_the_writes_its_connection_declares_and_both_its_fields_are_stored(self):
-        from hq.domains.control_plane.connection_kinds import CONNECTION_KINDS
+        from hq.domains.control_plane.provider_adapters import CONNECTIONS
 
         client = {"TAILSCALE_BOOTSTRAP_CLIENT_ID": "boot-id", "TAILSCALE_BOOTSTRAP_CLIENT_SECRET": BOOTSTRAP}
         for environ, token in ((None, BOOTSTRAP), (client, EXCHANGED)):
             with self.subTest(token=token):
-                run = tailscale(environ, tag="'tag:example' 'tag:other'")
+                run = tailscale(environ, manages="true", tag="'tag:example' 'tag:other'")
 
                 self.assertEqual(run.stored(), {"username": "client-1", "credential": MINTED, "c": "example-api"})
                 self.assertEqual(run.api.calls[-1].token, token)
                 created = run.sent("POST")
-                writes = {name.api for name in CONNECTION_KINDS["tailscale"].writes}
+                writes = {name.api for name in CONNECTIONS["tailscale"].writes}
                 self.assertTrue(writes)
                 self.assertLessEqual(writes, set(created["scopes"]))
                 self.assertEqual(created["tags"], ["tag:example", "tag:other"])
+                self.assertFalse(writes & set(tailscale(environ).sent("POST")["scopes"]))
 
 
 @tag("source")

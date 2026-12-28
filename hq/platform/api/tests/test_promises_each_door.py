@@ -657,7 +657,7 @@ class WithheldTests(TestCase):
                         whole,
                         # A mask names every key the record has, so nothing can come from outside the redacted one.
                         door("get_resource", **reading, fields=[key for key in whole if key != "ok"]),
-                        door("get_resource", name="infrastructure", identifier="sentinel-rewrite"),
+                        door("get_resource", name="records", identifier="sentinel-rewrite"),
                         door("describe_connections"),
                         door("get_findings"),
                         door("get_topology", focus=f"resource:{sentinel.RESOURCE}", depth=5),
@@ -834,6 +834,6 @@ class WithheldTests(TestCase):
             for kind, kept in (("machine", ["example-machine"]), ("caddy.route", [])):
                 with door:
                     both = {"kind": kind, "kinds": "machine,network"}
-                    listed = door("list_resource", name="infrastructure", filters=both)
+                    listed = door("list_resource", name="records", filters=both)
                     self.assertNotIn("error", listed)
                     self.assertEqual([each["key"] for each in listed.get("items", [])], kept)

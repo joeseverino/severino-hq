@@ -20,7 +20,7 @@ lazy from .findings.derived import resolved
 lazy from .findings.model import Finding, Level
 lazy from .findings.standard import worded
 lazy from .findings.told import Told
-lazy from .posture import asked, faulted
+lazy from .security_checks import asked, faulted
 
 if TYPE_CHECKING:
     from .security import Principal
@@ -75,7 +75,7 @@ class CheckResult:
 class Measurement:
     subject: Any
     results: tuple[CheckResult, ...]
-    # Whether an unmet check is a fault (Advanced HQ posture, for HQ's own).
+    # Whether an unmet check is a fault (with advanced security checks, for HQ's own).
     enforced: bool = True
     # What a finding about one check offers (``findings.standard.Help``), for
     # a standard whose subject has its fix written for it.
@@ -162,10 +162,10 @@ class Measurement:
         return "\n".join(result.check.unmet for result in self.unmet if result.check.serious)
 
     def notes(self, principal: Principal, drawn: Iterable[str] = ()) -> list[Told]:
-        """The rows its subject's page draws beside the queue's own, whose
+        """The rows its subject's page draws beside Notifications' own, whose
         rules are ``drawn``: each check it does not meet that none of them
-        raises (``Check.raised_by``), serious first, as a note, since only the
-        queue's row asks someone to act, its steps what ``principal`` is shown
+        raises (``Check.raised_by``), serious first, as a note, since only a
+        notification row asks someone to act, its steps what ``principal`` is shown
         as on any finding (``resolved``); then each it fails by design, with why."""
 
         unmet = sorted(

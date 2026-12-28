@@ -14,6 +14,7 @@ from hq.platform.application.asks import Ask, AskMixin, read_ask
 from hq.platform.application.capabilities import capability_words
 from hq.platform.application.connections.context import connections_context
 from hq.platform.application.connections.contracts import ConnectionSpec
+from hq.platform.application.connections.rows import from_vault
 from hq.platform.application.connections.setup import GUIDE, docs_url, documentation
 from hq.platform.application.entity_links import connection_anchor
 from hq.platform.application.findings.pocket_id import pocket_id_reading
@@ -35,7 +36,7 @@ from hq.platform.application.ui import counted
 lazy from hq.platform.application.asks import WAITING
 lazy from hq.platform.application.findings.derived import offered
 
-from .connection_tables import connections_table, setup_fields
+from .connection_tables import connections_table, setup_fields, setup_settings
 from .models import Applied, OperationRequest
 
 READ_VAULT = "Read vault"
@@ -44,9 +45,9 @@ READ_VAULT = "Read vault"
 class ConnectionListView(PageMixin, TemplateView):
     """What HQ can reach, as the controllers last found it.
 
-    Read-only by construction. Every row here started as a 1Password item, and
-    the only way to change one is to change that item, so this page reports
-    and never edits, which is what keeps it from becoming a second inventory.
+    Read-only by construction. Every row here is a connection HQ's machine
+    keeps or a 1Password item, changed only there, so this page reports and
+    never edits, which is what keeps it from becoming a second inventory.
     """
 
     page_title = "Connections"
@@ -107,17 +108,19 @@ class ConnectionListView(PageMixin, TemplateView):
     @override
     def body(self):
         found = self._connections
-        checks = found.estate_posture.checks
+        checks = found.credentials.checks
         table = connections_table(found, self.request) if found.groups else Empty("No connection types installed.")
-        every = bool(found.groups) and not found.to_connect
+        every = bool(found.groups and found.again) and not found.to_connect
         return (
             table,
-            self._setup("Add a connection", found.setups, found.unconfigured) if found.groups else None,
+            self._setup("Add a connection", found.setups, found.unconfigured)
+            if found.groups and (found.to_connect or found.again)
+            else None,
             self._manager_client(),
             self._sign_in_client(),
             self._pocket_id(),
-            # The connections standard: how each connection's credential is kept and scoped.
-            Section("Security checks", Checks(tuple(checks.results)), folded=True, aside=checks.count_line),
+            # How each connection's credential is kept and scoped.
+            Section("Credential checks", Checks(tuple(checks.results)), folded=True, aside=checks.count_line),
             # Once every provider has a connection, how to connect a second account closes the page.
             self._setup("Add another account", found.again, again=True) if every else None,
         )
@@ -127,9 +130,11 @@ class ConnectionListView(PageMixin, TemplateView):
         them, and each connection family set up on its own page (``others``),
         so everything not yet connected is in one place."""
 
-        # Reading the vault now is starting the refresh unit.
-        fixes = on_unit("infrastructure.resource.start", SECRETS_UNIT, None, intent=READ_VAULT)
-        read_vault = offered(fixes, web_principal(self.request.user))
+        vault = {}
+        if from_vault():
+            # Reading the vault now is starting the refresh unit.
+            fixes = on_unit("infrastructure.resource.start", SECRETS_UNIT, None, intent=READ_VAULT)
+            vault = {"read_vault": offered(fixes, web_principal(self.request.user))}
         guide = docs_url(*GUIDE)
         return Section(
             heading,
@@ -139,7 +144,13 @@ class ConnectionListView(PageMixin, TemplateView):
                         setup.label,
                         Piece(
                             Partial.CONNECTION_SETUP,
-                            {"setup": setup, "fields": setup_fields(setup), "read_vault": read_vault},
+                            {"setup": setup, **vault, "fields": setup_fields(setup)}
+                            if vault
+                            else {
+                                "setup": setup,
+                                "connect": setup.connect_another if again else setup.connect,
+                                "settings": setup_settings(setup),
+                            },
                             setup.label,
                         ),
                         id=setup_part(setup.provider),
@@ -169,14 +180,14 @@ class ConnectionListView(PageMixin, TemplateView):
             return None
         shown: tuple[Body, ...]
         if held.unusable:
-            shown = (Notice("HQ's manager key cannot be used", held.unusable, tone="error"), *_steps(held.fix))
+            shown = (Notice("HQ's manager key doesn't work", held.unusable, tone="error"), *_steps(held.fix))
         elif held.refused:
-            refused = "Your sign-in refuses HQ's manager key, which it took before"
+            refused = "Pocket ID rejected HQ's manager key"
             shown = (Notice(refused, None, tone="error"), *_steps(held.steps))
         elif held.registered:
             shown = (held.facts,)
         else:
-            shown = _steps(held.steps) or (Cell("HQ's controller makes its key at its next apply."),)
+            shown = _steps(held.steps) or (Cell("The key is created at the next apply."),)
         # Checking is applying it: Pocket ID takes the manager's assertion or
         # refuses it. It leads only while its last change is not yet applied.
         check = PageAction.of(

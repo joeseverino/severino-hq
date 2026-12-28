@@ -79,7 +79,7 @@ EXAMPLES = (
                 _LOADED,
                 {"waits_for": _HELD["caddyfile"], "judged": _HELD},
                 holds=_BEFORE,
-                title="Its Caddyfile waits for approval",
+                title="Caddyfile needs approval",
                 presses=(APPROVE,),
             ),
             _stood(
@@ -87,26 +87,26 @@ EXAMPLES = (
                 {"judged": _HELD, "refused": _REFUSED},
                 refused="edge refused ccccccc: caddy adapt failed at line 12 of Caddyfile.",
                 holds=_BEFORE,
-                title="It refused its folder in git",
-                claim="Caddy adapt failed at line 12 of Caddyfile. It still serves what it did.",
+                title="Config rejected",
+                claim="Caddy adapt failed at line 12 of Caddyfile. Still running the previous config.",
             ),
             _stood(
                 _LOADED,
                 {"judged": _HELD},
                 refused="GitHub did not answer.",
                 holds=_BEFORE,
-                title="It has not loaded its folder in git",
-                claim="GitHub did not answer. HQ tries again by itself.",
+                title="Not loaded",
+                claim="GitHub did not answer. Retrying automatically.",
             ),
             # Whether or not it holds what git does.
             _stood(_LOADED, says={"running": False}, title="Caddy is not running"),
             _stood(
                 _LOADED,
                 fault=_UNREAD,
-                title="Its folder in git cannot be read",
+                title="Config not readable",
                 claim="Line 3 of sites.caddy is not a site, a comment or empty.",
             ),
-            _stood(says={"outdated": _OLDER}, holds=None, title="Its receiver is out of date", claim=f"I{_OLDER[1:]}."),
+            _stood(says={"outdated": _OLDER}, holds=None, title="Receiver out of date", claim=f"I{_OLDER[1:]}."),
         ),
         quiet=(
             # Whoever put them there: HQ need not have loaded it.

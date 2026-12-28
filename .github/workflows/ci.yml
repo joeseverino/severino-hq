@@ -15,11 +15,10 @@ name: CI
 # (lint, test, browser, build, scan), and `mise run check` runs the same list
 # on a developer's machine. A gate is added there, never here.
 #
-# The file keeps its name: the host and worker images are signed by it, and
-# what verifies that signature (tools/pipeline/proven-on-pr.sh, and an operator
-# who composes on it) pins this path.
+# It signs nothing. compose.yml, called here once per run, signs what the run
+# may sign: on a pull request what a merge promotes, on main the release.
 #
-# Each job that builds, signs, publishes or saves names main or a pull request
+# Each job that builds, publishes or saves names main or a pull request
 # in its `if`. A branch that edits this file still gives no image
 # production takes: a signature names the ref that ran, and a deploy accepts
 # main's alone (Source.Signer, controller/host/deploy.go).
@@ -556,7 +555,7 @@ jobs:
     name: Build
     # On a pull request the image is published as soon as it is built, so its
     # checks and its composition start at once. On main it is checked before
-    # it is published and signed, and only Release composes it.
+    # it is published, and Release makes it one.
     #
     # Same-repository pull requests only: a fork's token cannot write packages,
     # and handing one the ability to push an image under this name is not a
@@ -572,16 +571,11 @@ jobs:
     permissions:
       contents: read
       packages: write
-      # Keyless signing below. The workflow's own OIDC identity is what ends up
-      # in the certificate, which is the whole point: the signature says which
-      # workflow, in which repository, at which commit, produced this image.
-      id-token: write
       # The upgrade drill reads which commit production runs (image:verify:upgrade).
       deployments: read
     # The host image and the automation worker's image (the Dockerfile's
-    # runner stage), built from one tree and published, promoted, signed and
-    # attested together: a release pins the worker image CI built beside its
-    # host image.
+    # runner stage), built from one tree and published and promoted together:
+    # the host image pins the worker image CI built beside it.
     outputs:
       image: ${{ steps.publish.outputs.digest }}
       runner: ${{ steps.publish.outputs.runner }}
@@ -603,14 +597,6 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/toolchain
         if: env.PROVEN == ''
-      # A promotion runs Trivy and cosign, so it installs those rather than
-      # the toolchain the build and its checks need. Both are lazy in
-      # mise.toml, so a build installs them here too.
-      - name: Install the pinned Trivy and cosign
-        uses: ./.github/actions/host-tool
-        with:
-          host: .
-          tool: trivy cosign
       # Before the build too, which reads the layer cache: a package that may be private.
       - name: Log in to GHCR
         env:
@@ -623,7 +609,7 @@ jobs:
           set -euo pipefail
           image="ghcr.io/$GITHUB_REPOSITORY:sha-${HEAD_SHA::12}"
           runner="ghcr.io/$GITHUB_REPOSITORY/runner:sha-${HEAD_SHA::12}"
-          mise run build --tag "$image" --runner-tag "$runner" --revision "$HEAD_SHA" --no-verify --cache "$BUILD_CACHE"
+          mise run build --tag "$image" --runner-tag "$runner" --push-runner --revision "$HEAD_SHA" --no-verify --cache "$BUILD_CACHE"
           echo "image=$image" >> "$GITHUB_OUTPUT"
           echo "runner=$runner" >> "$GITHUB_OUTPUT"
       # On main only: a pull request's images are checked by Build verify,
@@ -639,59 +625,26 @@ jobs:
         run: mise run build
       - name: Publish
         # The images this job built, or the ones its pull request proved: the
-        # same manifest under this commit's tag, so the tag names the digest
-        # that is signed. Only the host image carries `latest`, which follows
-        # main and nothing else. A pull request publishes an image so it can be
-        # checked and composed; it does not get to move the tag that says what
-        # the host currently is.
+        # same manifest under this commit's tag, by which Release and the
+        # upgrade drill (tools/lib/production-images.sh) find it. The tag says
+        # which build this is and no more: a release is what Compose signs.
         id: publish
         env:
           IMAGE: ${{ steps.build.outputs.image }}
-          RUNNER_IMAGE: ${{ steps.build.outputs.runner }}
         run: |
           set -euo pipefail
           if [ -n "$PROVEN" ]; then
             tag="sha-${HEAD_SHA::12}"
             runner=$(tools/pipeline/docker-image.sh promote "${PROVEN_RUNNER:?}" "${PROVEN_RUNNER%@*}:$tag")
-            digest=$(tools/pipeline/docker-image.sh promote "$PROVEN" "${PROVEN%@*}:$tag" "${PROVEN%@*}:latest")
+            digest=$(tools/pipeline/docker-image.sh promote "$PROVEN" "${PROVEN%@*}:$tag")
           else
-            runner=$(tools/pipeline/docker-image.sh push "$RUNNER_IMAGE")
+            # Pushed as it was built, and named by the host image alone.
+            runner=$(docker run --rm --network none --entrypoint cat "$IMAGE" /app/deploy/automation/image)
             digest=$(tools/pipeline/docker-image.sh push "$IMAGE")
-            if [ "$GITHUB_EVENT_NAME" = "push" ]; then
-              docker tag "$IMAGE" "${IMAGE%:*}:latest"
-              tools/pipeline/docker-image.sh push "${IMAGE%:*}:latest"
-            fi
           fi
+          : "${runner:?the host image pins no worker image}"
           echo "runner=$runner" >> "$GITHUB_OUTPUT"
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
-      # Signed by digest, not by tag: a tag is a pointer somebody can move, and
-      # a signature over a pointer proves nothing about what it points at now.
-      - name: Sign
-        # On a promotion too, since the pull request's signature is not main's.
-        env:
-          DIGEST: ${{ steps.publish.outputs.digest }}
-          RUNNER: ${{ steps.publish.outputs.runner }}
-        run: |
-          set -euo pipefail
-          for image in "$RUNNER" "$DIGEST"; do cosign sign --yes "$image"; done
-      # What each image holds, as Trivy reads it (Debian packages, Python
-      # distributions, each Go binary's modules), in CycloneDX, signed by the
-      # same workflow identity as the image and stored beside it in the
-      # registry. Rekor's entry keeps only the envelope's hashes, so the list
-      # is exactly as visible as the image. Trivy needs no vulnerability
-      # database for an SBOM. A pull request's images attest none: main
-      # attests them as it promotes them.
-      - name: Attest the SBOMs
-        if: github.event_name == 'push'
-        env:
-          DIGEST: ${{ steps.publish.outputs.digest }}
-          RUNNER: ${{ steps.publish.outputs.runner }}
-        run: |
-          set -euo pipefail
-          for image in "$RUNNER" "$DIGEST"; do
-            trivy image --quiet --format cyclonedx --output sbom.cdx.json "$image"
-            cosign attest --yes --type cyclonedx --predicate sbom.cdx.json "$image"
-          done
 
   # A pull request's images, checked from the registry while its composition
   # runs: the same gates main runs inside Build before it publishes. IMAGE
@@ -744,10 +697,10 @@ jobs:
   # A pull request's composition: this image plus every extension its tree
   # pins, each extension's tests run inside it (compose.yml), the one run of the
   # composed suite a release gets. What it verified it pushes under a pr- tag
-  # and signs as this pull request's, which no deploy accepts; the release of
-  # the commit it merges as promotes that digest. A fork's pull request has no
-  # image and no secrets, so it is not composed here: main composes it before
-  # anything is published.
+  # and signs, with the two images Build made, as this pull request's, which no
+  # deploy accepts; the release of the commit it merges as promotes those
+  # digests. A fork's pull request has no image and no secrets, so it is not
+  # composed here: main composes it before anything is released.
   compose:
     name: Composition
     needs: build
@@ -810,8 +763,8 @@ jobs:
 
   # On main, HQ is composed from the images this run built or promoted, once
   # every gate has passed or was proven, so what is released is exactly what CI
-  # checked. Nothing else starts it. Scan is not waited for: code scanning
-  # holds a merge, not a release.
+  # checked, the public image and the composition alike. Nothing else starts
+  # it. Scan is not waited for: code scanning holds a merge, not a release.
   release:
     name: Release
     needs: [proven, lint, test, browser, browser-macos, browser-verdict, build]

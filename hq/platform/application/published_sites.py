@@ -5,6 +5,7 @@ from urllib.parse import urlparse
 from hq.domains.control_plane.names import normalized_hostname
 from hq.domains.projects.models import Project
 
+from .domains import there
 from .entity_links import entity_link
 from .projection import projected
 
@@ -39,7 +40,7 @@ def projects_by_hostname() -> dict[str, Project]:
     """
 
     found: dict[str, Project] = {}
-    for project in Project.objects.exclude(public_url=""):
+    for project in there(Project.objects).exclude(public_url=""):
         hostname = urlparse(project.public_url).hostname
         if hostname:
             # Most recently updated wins a contested hostname: the model orders

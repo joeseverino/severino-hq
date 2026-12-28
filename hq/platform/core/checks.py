@@ -25,9 +25,9 @@ def deployment_identity_is_set(app_configs=None, **kwargs):
     if settings.SEVERINO_SITE_HOST == "localhost":
         problems.append(
             checks.Warning(
-                "The site host resolves to localhost.",
-                hint="Set DJANGO_CSRF_TRUSTED_ORIGINS or DJANGO_ALLOWED_HOSTS to the host "
-                "this deployment is reached at, or SEVERINO_SITE_HOST to override.",
+                "HQ has no address set, so only its own machine can open it.",
+                hint="Set address in /etc/severino-hq/host.json to where HQ is reached, "
+                "such as https://hq.example.com.",
                 id="hq.W111",
             )
         )
@@ -51,7 +51,7 @@ def deployment_identity_is_set(app_configs=None, **kwargs):
                 checks.Warning(
                     "HQ has no sign-in key yet, so the identity provider refuses every sign-in.",
                     hint="Run `manage.py sign_in_key` and add the public key it prints to HQ's client at the identity "
-                    "provider as a federated credential (docs/Install.md#single-sign-on).",
+                    "provider as a federated credential (docs/Single-Sign-On.md).",
                     id="hq.W113",
                 )
             )

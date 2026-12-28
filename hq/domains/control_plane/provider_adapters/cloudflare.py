@@ -10,7 +10,7 @@ from pydantic_core import CoreSchema
 from hq.platform.application.command_fields import Choices, Reason, RequiredText, checked
 from hq.platform.application.describe import Describe
 from hq.platform.application.json_schemas import LABELS
-from hq.platform.application.routes import reverse
+from hq.platform.application.routes import reverse_if_there
 from hq.platform.application.tone import Tone, TonedChoices
 
 from ..connection_shapes import API_TOKEN, ConnectionRef
@@ -25,6 +25,7 @@ from ..permissions import Cloudflare, Permission
 from ..provider_spec import (
     SAVED_ONLY,
     ConnectionKind,
+    ForSection,
     NameContext,
     Observes,
     ProviderModel,
@@ -34,6 +35,7 @@ from ..provider_spec import (
     applies,
     named_page,
 )
+from ..works_with import WorksWith
 
 DNS_RECORD_KIND = "cloudflare.dns_record"
 ZONE_KIND = "cloudflare.zone"
@@ -510,7 +512,7 @@ ZONE = ProviderSpec(
     declaration_only=True,
     contains=(DNS_RECORD_KIND, "zone", "zone"),
     parts=(
-        ReadingPart("posture", "Zone TLS posture", (Cloudflare.ZONE_SETTINGS_READ,), "cloudflare_api"),
+        ReadingPart("posture", "Zone TLS settings", (Cloudflare.ZONE_SETTINGS_READ,), "cloudflare_api"),
         ReadingPart("registration", "Domain registration", (Cloudflare.REGISTRAR_DOMAINS_READ,), "cloudflare_api"),
     ),
 )
@@ -585,12 +587,12 @@ CONTACT_INBOX = ProviderSpec(
     ContactInboxSpec,
     actions={"reconcile": applies(automatic=True)},
     reports={"reconcile": ContactInboxStatus},
-    label="Contact inbox",
-    home=lambda _resource: reverse("contacts:list"),
+    label="Messages",
+    home=lambda _resource: reverse_if_there("contacts:list"),
     connection_providers=("cloudflare_api",),
     hostnames=None,
     readout=_contact_inbox_readout,
-    name=lambda _spec: "Contact inbox",
+    name=lambda _spec: "Messages",
     key_hint=lambda _spec: "contact-inbox",
     created_from="contacts",
     removal_gap="Changes to messages are made on Messages.",
@@ -603,7 +605,7 @@ ZONE_TLS_KIND = "cloudflare.zone_tls"
 
 
 class CloudflareZoneTLSSpec(ProviderModel):
-    """The TLS settings HQ holds a domain to."""
+    """TLS settings for a domain."""
 
     zone: Annotated[RequiredText, Describe(api="The domain, e.g. example.com.")] = Field(max_length=253, title="Domain")
     ssl: Annotated[SSLMode, Describe(api="The encryption mode HQ sets.")] = Field(title="Encryption mode")
@@ -621,7 +623,7 @@ class CloudflareZoneTLSStatus(ProviderModel):
 
 ZONE_TLS = ProviderSpec(
     ZONE_TLS_KIND,
-    "The TLS settings HQ holds a domain to.",
+    "TLS settings for a domain.",
     CloudflareZoneTLSSpec,
     actions={"reconcile": applies(automatic=True)},
     reports={"reconcile": CloudflareZoneTLSStatus},
@@ -643,7 +645,7 @@ WORKERS_DEV_KIND = "cloudflare.workers_dev"
 
 
 class CloudflareWorkersDevSpec(ProviderModel):
-    """A Worker HQ keeps off its workers.dev address and Preview URLs, so it
+    """A Worker with its workers.dev address and Preview URLs off, so it
     answers only at its custom domains."""
 
     account_id: Annotated[RequiredText, Describe(api="The Cloudflare account the Worker runs in.")] = Field(
@@ -661,11 +663,11 @@ class CloudflareWorkersDevStatus(ProviderModel):
 
 WORKERS_DEV = ProviderSpec(
     WORKERS_DEV_KIND,
-    "A Worker HQ keeps off workers.dev, so it answers only at its custom domains.",
+    "A Worker off workers.dev, so it answers only at its custom domains.",
     CloudflareWorkersDevSpec,
     actions={"reconcile": applies(automatic=True)},
     reports={"reconcile": CloudflareWorkersDevStatus},
-    label="Worker held to its domains",
+    label="Worker off workers.dev",
     connection_providers=("cloudflare_api",),
     public_effect=True,
     # A second public address of the Worker, so each change waits for a person.
@@ -806,15 +808,14 @@ CONNECTIONS = {
         API_TOKEN,
         create="A custom API token in the Cloudflare dashboard, under My Profile, API Tokens.",
         create_url=_TOKENS,
-        # Changing a contact message's status, notes or presence (the
-        # cloudflare.contact_inbox declaration), a domain's DNS records and
-        # the ACME challenges a certificate order writes there, and a
-        # domain's TLS settings (its cloudflare.zone declaration), a Worker's
-        # workers.dev switches (cloudflare.workers_dev) and the names on an
-        # Access application (cloudflare.access_names).
+        address="https://api.cloudflare.com/client/v4",
+        # Changing a domain's DNS records and the ACME challenges a certificate
+        # order writes there, a domain's TLS settings (its cloudflare.zone
+        # declaration), a Worker's workers.dev switches
+        # (cloudflare.workers_dev) and the names on an Access application
+        # (cloudflare.access_names).
         writes=(
             Cloudflare.ACCESS_APPS_AND_POLICIES_WRITE,
-            Cloudflare.D1_EDIT,
             Cloudflare.DNS_WRITE,
             Cloudflare.WORKERS_SCRIPTS_WRITE,
             Cloudflare.ZONE_READ,
@@ -828,25 +829,33 @@ CONNECTIONS = {
             extender=_EXTENDER,
             identifier=lambda token: token.id,
         ),
-        gives="Your domains and their public DNS records, your site's visits and contact-form messages, its tunnels, Access apps and Workers.",
+        gives="Your domains and their public DNS records, tunnels, Access apps and Workers.",
         minter=Minter(
             task="mint:cloudflare",
             stores=(("--store", "API_TOKEN"),),
             bootstrap=_BOOTSTRAP,
             account_flag="--account",
         ),
-        observes=(
-            Observes(
-                name="analytics.read",
-                label="Site analytics",
-                summary=(
-                    "Reads site traffic (pages, referrers, countries, devices, "
-                    "browsers, operating systems) and Core Web Vitals."
+        sections={
+            "Web": ForSection(
+                gives="your site's visits and contact-form messages",
+                kinds=(readings.CONTACT_SUBMISSION_KIND, CONTACT_INBOX_KIND),
+                # Changing a contact message's status, notes or presence.
+                writes=(Cloudflare.D1_EDIT,),
+                observes=(
+                    Observes(
+                        name="analytics.read",
+                        label="Site analytics",
+                        summary=(
+                            "Reads site traffic (pages, referrers, countries, devices, "
+                            "browsers, operating systems) and Core Web Vitals."
+                        ),
+                        subject_resource="analytics",
+                        requires=(Cloudflare.ACCOUNT_ANALYTICS_READ,),
+                    ),
                 ),
-                subject_resource="analytics",
-                requires=(Cloudflare.ACCOUNT_ANALYTICS_READ,),
-            ),
-        ),
+            )
+        },
     ),
     # The host's listener alone is lent it (hq-host controller --events): the
     # Worker's socket address (wss://, ending /socket) and the SOCKET_TOKEN
@@ -857,6 +866,7 @@ CONNECTIONS = {
         API_TOKEN,
         create="A random token, set as the inbound-events Worker's SOCKET_TOKEN secret by its deploy.",
         create_url="https://developers.cloudflare.com/workers/configuration/secrets/",
+        address_is="The Worker's socket, wss://NAME/socket, by the name on your zone it answers on.",
         gives="Your providers' events as they happen, so what changed is read in seconds.",
         observes=(
             Observes(
@@ -891,5 +901,34 @@ INBOUND = {
         secret_binding="CLOUDFLARE_WEBHOOK_SECRET",  # noqa: S106 - the Worker secret's name, never its value
         # Cloudflare states no cap; a notification is a few kilobytes.
         max_body_bytes=1024 * 1024,
+    ),
+}
+
+WORKS_WITH = {
+    "cloudflare_api": WorksWith(
+        reads={
+            "domains": ("cloudflare.zone", "cloudflare.edge_certificate", "cloudflare.redirect"),
+            "DNS": ("cloudflare.dns_record",),
+            "visits": ("analytics.read",),
+            "tunnels": ("cloudflare.tunnel",),
+            "Workers": ("cloudflare.worker", "cloudflare.d1_database"),
+            "and more": (
+                "cloudflare.access_app",
+                "cloudflare.access_service_token",
+                "cloudflare.alert",
+                "cloudflare.api_token",
+                "cloudflare.contact_submission",
+            ),
+        },
+        changes={
+            "DNS": ("cloudflare.dns_record", "tls.certificate"),
+            "TLS": ("cloudflare.zone_tls",),
+            "and more": ("cloudflare.access_names", "cloudflare.contact_inbox", "cloudflare.workers_dev"),
+        },
+    ),
+    "cloudflare_events": WorksWith(
+        reads={
+            "other providers' events": ("inbound_events.hear",),
+        },
     ),
 }

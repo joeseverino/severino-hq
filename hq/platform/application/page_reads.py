@@ -14,17 +14,18 @@ from collections.abc import Iterable, Mapping
 from dataclasses import KW_ONLY, dataclass
 from typing import Any
 
-from django.urls import URLResolver, get_resolver, get_urlconf, resolve
+from django.urls import URLResolver, resolve
 
 from hq.platform.application.url_query import with_query
-lazy from hq.domains.control_plane.connection_kinds import CONNECTION_KINDS, CONNECTION_LABELS
+lazy from hq.domains.control_plane.connection_kinds import CONNECTION_LABELS, connection_kinds
 lazy from hq.domains.control_plane.models import ProviderConnection
 lazy from hq.domains.control_plane.observations import OBSERVATIONS
 lazy from hq.domains.control_plane.providers import PROVIDERS
 
 from .derivations import derivation
 from .process_caches import kept
-from .routes import reverse, routed
+from .routes import resolver_in_force, reverse, routed
+lazy from .cadence import controller_possible
 lazy from .connections.rows import connection_rows
 lazy from .entity_links import NODE_KINDS
 lazy from .facts import stored_snapshots
@@ -46,7 +47,7 @@ def readers(names: Iterable[str]) -> tuple[str, ...]:
     for name in names:
         declared, reading = PROVIDERS.get(name), OBSERVATIONS.get(name)
         found += [name, *(declared.connection_providers if declared else ()), *((reading.provider,) if reading else ())]
-    return tuple(provider for provider in dict.fromkeys(found) if provider in CONNECTION_KINDS)
+    return tuple(provider for provider in dict.fromkeys(found) if provider in connection_kinds())
 
 
 @derivation(
@@ -82,7 +83,7 @@ def here(names: Iterable[str]) -> bool:
     what HQ says and never who it lets in: admission stays on its settings."""
 
     asked = frozenset(names)
-    if unknown := {name for name in asked - CONNECTION_KINDS.keys() - OBSERVATIONS.keys() if name not in PROVIDERS}:
+    if unknown := {name for name in asked - connection_kinds().keys() - OBSERVATIONS.keys() if name not in PROVIDERS}:
         raise LookupError(f"no connection is or reads a {', '.join(sorted(unknown))}")
     return not asked or not asked.union(readers(asked)).isdisjoint(_held())
 
@@ -112,7 +113,8 @@ def remedy(names: Iterable[str]) -> Remedy | None:
     """The connection that would fill a page made of ``names``.
 
     The first that is already connected, at its row, since its state there says
-    why nothing arrived; else how to connect the first that reads them.
+    why nothing arrived; else how to connect the first that reads them, where
+    this HQ can be given a connection.
     """
 
     providers = readers(names)
@@ -127,6 +129,8 @@ def remedy(names: Iterable[str]) -> Remedy | None:
     for provider in providers:
         if provider in connected and page is not None:
             return Remedy(f"{CONNECTION_LABELS[provider]} connection", page(connected[provider]))
+    if not controller_possible():
+        return None
     return Remedy(f"Connect {CONNECTION_LABELS[providers[0]]}", setup_url(providers[0]))
 
 
@@ -144,14 +148,14 @@ def page_here(route: str) -> bool:
     """Whether the page ``route`` names shows a thing of HQ's own, or one a
     tool of this install reads; true of one that names nothing it reads."""
 
-    view = _pages(get_resolver(get_urlconf())).get(route)
+    view = _pages(resolver_in_force()).get(route)
     return view is None or here(view.page_reads)
 
 
 def pages_reading() -> tuple[Any, ...]:
     """Every routed page that names what it reads, once each."""
 
-    return tuple(dict.fromkeys(_pages(get_resolver(get_urlconf())).values()))
+    return tuple(dict.fromkeys(_pages(resolver_in_force()).values()))
 
 
 def need() -> dict[str, tuple[bool, int]]:

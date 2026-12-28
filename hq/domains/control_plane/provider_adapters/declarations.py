@@ -31,6 +31,7 @@ from ..provider_spec import (
     locked,
     named_page,
 )
+from ..works_with import WorksWith
 
 NETWORK_KIND = "network"
 AUTHORITY_KIND = "pki.authority"
@@ -43,7 +44,7 @@ _CIDR = rf"^(?:{IPV4}(?:/(?:3[0-2]|[12]?[0-9]))?|{IPV6}(?:/(?:12[0-8]|1[01][0-9]
 
 
 class NetworkSpec(ProviderModel):
-    """A range of addresses this estate is built on, and what it means.
+    """A range of addresses your machines use, and what it means.
 
     Declared, because nothing sweeps a network. HQ learns addresses from the
     things that answer at them (a container's published port, a device's
@@ -78,7 +79,7 @@ _EXPIRES_ON = Reason("expires_on_day", "must be an ISO date, such as 2036-05-02,
 
 
 class CertificateAuthoritySpec(ProviderModel):
-    """A certificate authority this estate trusts, and where its key lives.
+    """A certificate authority your machines trust, and where its key lives.
 
     Not `tls.certificate`: that is a certificate HQ renews and installs. This is
     the authority a certificate was issued *by*, including one HQ can never
@@ -187,7 +188,7 @@ class TLSDeliveryTargetSpec(ProviderModel):
     )
     # A certificate record's key, so a page names the record in its place.
     certificate_resource: Annotated[
-        str, Names("infrastructure"), Describe(api="The certificate that uses the name above. Blank if none.")
+        str, Names("records"), Describe(api="The certificate that uses the name above. Blank if none.")
     ] = Field(
         default="",
         max_length=160,
@@ -496,7 +497,7 @@ CONNECTIONS = {
         SERVICE_ACCOUNT,
         create=(
             "A 1Password service account that can write only to the vault certificates are published to. "
-            "HQ reads its own secrets through Connect, not this."
+            "HQ never reads its own credentials with it."
         ),
         create_url="https://developer.1password.com/docs/service-accounts/get-started/",
         gives="Renewed certificates published to a vault, for machines that fetch their own.",
@@ -506,11 +507,34 @@ CONNECTIONS = {
         "coarse",
         SSH_TRANSPORT,
         create=(
-            "An SSH key made in 1Password for HQ alone, its public half in the machine's authorized_keys. "
+            "An SSH key made for HQ alone, its public half in the machine's authorized_keys. "
             "A server HQ gives certificates or sites takes it as its forced-command line, never as a plain key."
         ),
-        create_url="https://developer.1password.com/docs/ssh/manage-keys/",
+        create_url="https://man.openbsd.org/ssh-keygen",
         gives="Proxy hosts and certificates on your machines, and which of their ports answer.",
         logs_in=True,
+    ),
+}
+
+WORKS_WITH = {
+    "onepassword": WorksWith(
+        reads={
+            "credentials kept there": (),
+        },
+        changes={
+            "certificates": ("tls.delivery_target",),
+        },
+    ),
+    "ssh": WorksWith(
+        reads={
+            "Caddy sites": ("caddy.route", "caddy.server"),
+            "open ports": ("host.perimeter",),
+            "logins": ("automation.login",),
+            "restarts due": ("host.edge_reboot",),
+        },
+        changes={
+            "Caddy sites": ("caddy.route",),
+            "certificates": ("tls.certificate", "tls.delivery_target"),
+        },
     ),
 }

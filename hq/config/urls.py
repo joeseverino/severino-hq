@@ -7,24 +7,14 @@ from django.contrib.auth.decorators import login_not_required
 from django.urls import URLPattern, include, path  # noqa: TID251 - the one module that mounts what each declares
 from mozilla_django_oidc.views import OIDCLogoutView
 
-# Development only (config/devtools.py): the image has no toolbar, so the name
-# is bound lazily and imported only when the setting below calls it.
-lazy from debug_toolbar.toolbar import debug_toolbar_urls
-
-from hq.domains.projects.views import PostureView, WatchingView
-from hq.platform.application.action_items import PRESS_EACH, RESTORE, SET_ASIDE
 from hq.platform.application.agent_access import SET_AGENT_ACCESS, SET_AGENT_BLOCK
 from hq.platform.application.agent_devices import APPROVE_AGENT_DEVICE, BLOCK_AGENT_DEVICE
 from hq.platform.application.appearance import SET_THEME
 from hq.platform.application.denials import REFUSED_CREDENTIALS
 from hq.platform.application.host_sections import HOST_DOMAINS
+from hq.platform.application.notifications import DISMISS, PRESS_EACH, RESTORE
 from hq.platform.application.plugins import installed_plugins
-from hq.platform.core.action_item_views import (
-    ActionItemAsideView,
-    ActionItemCountView,
-    ActionItemOriginView,
-    ActionItemsView,
-)
+from hq.platform.application.section_choice import SET_SECTION
 from hq.platform.core.agent_guide import AddAgentView
 from hq.platform.core.command_views import CommandView, commands
 from hq.platform.core.csp_views import csp_report
@@ -39,6 +29,12 @@ from hq.platform.core.demo_mode import stored_values
 from hq.platform.core.dev_sign_in import scratch_sign_in
 from hq.platform.core.health_views import health_live, health_ready
 from hq.platform.core.live import stream as live_stream
+from hq.platform.core.notification_views import (
+    NotificationCountView,
+    NotificationDismissalView,
+    NotificationOriginView,
+    NotificationsView,
+)
 from hq.platform.core.oidc import HANDSHAKE
 from hq.platform.core.oidc_logout import backchannel_logout
 from hq.platform.core.speculation import rules_document
@@ -77,6 +73,10 @@ def public(urlconf: str, first: Bound, *rest: Bound):
     return include(module)
 
 
+# The prefix of each mount that leaves with its menu group's switch, by that
+# group (``routes.urlconf_in_force``).
+SWITCHED = {mount.prefix: each.switch for each in HOST_DOMAINS if each.switch for mount in each.mounts}
+
 urlpatterns = [
     path("health/live/", health_live, name="health_live"),
     path("health/ready/", health_ready, name="health_ready"),
@@ -108,19 +108,19 @@ urlpatterns = [
     path("apple-touch-icon.png", root_icon("img/apple-touch-icon.png")),
     path("apple-touch-icon-precomposed.png", root_icon("img/apple-touch-icon.png")),
     path("", DashboardView.as_view(), name="dashboard"),
-    path("action-items/", ActionItemsView.as_view(), name="action_items"),
-    path("action-items/count/", ActionItemCountView.as_view(), name="action_item_count"),
-    path("action-items/origin/", ActionItemOriginView.as_view(), name="action_item_origin"),
+    path("notifications/", NotificationsView.as_view(), name="notifications"),
+    path("notifications/count/", NotificationCountView.as_view(), name="notification_count"),
+    path("notifications/origin/", NotificationOriginView.as_view(), name="notification_origin"),
     path(
-        "action-items/set-aside/",
-        ActionItemAsideView.as_view(submits=SET_ASIDE),
-        name="action_items_set_aside",
+        "notifications/dismiss/",
+        NotificationDismissalView.as_view(submits=DISMISS),
+        name="notifications_dismiss",
     ),
-    path("action-items/press-each/<str:name>/", PressEach.as_view(), name=PRESS_EACH),
+    path("notifications/press-each/<str:name>/", PressEach.as_view(), name=PRESS_EACH),
     path(
-        "action-items/bring-back/",
-        ActionItemAsideView.as_view(submits=RESTORE),
-        name="action_items_bring_back",
+        "notifications/restore/",
+        NotificationDismissalView.as_view(submits=RESTORE),
+        name="notifications_restore",
     ),
     path("demo/", DemoModeView.as_view(), name="demo_mode"),
     path(
@@ -150,6 +150,7 @@ urlpatterns = [
     ),
     path("connection/", ConnectionPageView.as_view(), name="connection"),
     path("hq/", HQView.as_view(), name="hq_self"),
+    path("hq/sections/", CommandPress.as_view(submits=SET_SECTION, success_url_name="hq_self"), name="hq_sections"),
     path("design/", DesignView.as_view(), name="design"),
     path("design/<path:shelf>/", DesignView.as_view(), name="design"),
     path(
@@ -178,8 +179,6 @@ urlpatterns = [
     path("search/", SearchView.as_view(), name="search"),
     path("commands/", commands, name="commands"),
     path("commands/<str:name>/", CommandView.as_view(), name="command"),
-    path("watching/", WatchingView.as_view(), name="watching"),
-    path("posture/", PostureView.as_view(), name="posture"),
     path("api/", public("hq.platform.api.urls", REFUSED_CREDENTIALS)),
     # Every host domain's own URL configuration, where its declaration mounts it.
     *(path(mount.prefix, include(mount.urlconf)) for descriptor in HOST_DOMAINS for mount in descriptor.mounts),
@@ -190,9 +189,6 @@ urlpatterns = [
 # Not routed at all off the scratch server (config/devtools.py).
 if settings.SEVERINO_SCRATCH_ACCOUNT:
     urlpatterns.append(path("dev/sign-in/<str:token>/", scratch_sign_in, name="scratch_sign_in"))
-
-if settings.SEVERINO_DEBUG_TOOLBAR:
-    urlpatterns.extend(debug_toolbar_urls())
 
 handler403 = "hq.platform.core.error_views.permission_denied"
 handler404 = "hq.platform.core.error_views.page_not_found"

@@ -266,7 +266,7 @@ def look_up_name(command: NameCommand, *, asked: NameLookedUp) -> NameLookedUp:
 # as HQ's own ranges allow.
 _UNROUTED = {
     "tailnet": "This is a tailnet address. Only devices on the tailnet can reach it.",
-    "network": "This is a private address. Nothing on the public internet knows it.",
+    "network": "This is a private address.",
     "loopback": "This is a loopback address. It always points to the machine using it.",
 }
 

@@ -113,7 +113,7 @@ class UnreadableRuleTests(TestCase):
         self.assertIn("example-stray", str(raised.exception))
 
     def test_two_items_under_one_key_are_one_the_worst_and_the_rest_of_the_source_stays(self):
-        # Two certificates for one name, read under one key: the queue knows an
+        # Two certificates for one name, read under one key: Notifications knows an
         # item by its key, so it keeps the worse and says why the other went.
         later = Finding(
             rule="example-certificate",
@@ -129,7 +129,7 @@ class UnreadableRuleTests(TestCase):
             installed(sibling(identifier="example.broken", findings=(GOOD_RULE, certificates))),
             self.assertLogs(LOGGER, "ERROR") as logs,
         ):
-            gathered = plugins.plugin_attention_items("example.broken", reader=operator())
+            gathered = plugins.plugin_notifications("example.broken", reader=operator())
 
         self.assertEqual(sorted(row["title"] for row in gathered), ["Good source item", "Lapsed"])
         (record,) = logs.records

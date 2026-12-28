@@ -21,7 +21,7 @@ run = [
 # would run twice. The catalog's two walks (tagged `catalog`) are
 # browser:catalog's and browser:chromium's.
 ["browser:webkit"]
-description = "Every real-browser test but the catalog walk, over the stress estate and the example estate, in WebKit"
+description = "Every real-browser test but the catalog walk, over the stress data set and the example homelab, in WebKit"
 hide = true
 extends = "django-browser"
 vars.labels = "tools.browser --pattern '[!_]*.py' --exclude-tag catalog"
@@ -69,7 +69,7 @@ vars.labels = "tools.browser.catalog_layout.ScriptedCatalogLayoutTests"
 # change may mean to move a layout, and a page the look could not draw is said
 # in its log and judged by the other legs.
 ["browser:changes"]
-description = "Every catalog entry and estate page shot here and at CHECK_BASE, listing each shot that draws differently: the Browser changes job's report"
+description = "Every catalog entry and page of HQ shot here and at CHECK_BASE, listing each shot that draws differently: the Browser changes job's report"
 hide = true
 usage = 'flag "--yes" help="Run it here: outside CI it stops before it begins, since GitHub runs it on the push"'
 run = 'uv run python -m hq.platform.core.heavy every catalog entry and estate page shot here and at the base && base=${CHECK_BASE:-$(uv run python -m tools.gate.forks)} && mise run dev:look --base "$base" --only-shots --widths 390,1000,1435 catalog/all estate/all'

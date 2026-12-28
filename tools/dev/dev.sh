@@ -9,7 +9,8 @@ unset CDPATH
 
 root=$(cd -- "$(dirname -- "$0")/../.." && pwd)
 cd "$root"
-# The extension set this tree can load, said first.
+# The extension set this tree can load, said first where one is named.
+[ -n "${HQ_LOCAL_PLUGINS:-}" ] || export HQ_EXTENSIONS_SAID=1
 # shellcheck source=tools/lib/extension-set.sh
 . ./tools/lib/extension-set.sh
 compose_extensions
@@ -37,13 +38,13 @@ case "$profile" in
     secure)
         [ "$(reach "$host")" != wide ] || die "Refusing to listen on '$host': it reaches past loopback and the tailnet."
         [ "${DJANGO_DEBUG:-}" = 0 ] || die "The proxied server never runs with DEBUG."
-        [ "${DJANGO_BEHIND_TLS_PROXY:-}" = 1 ] || die "The proxied server runs behind its TLS proxy."
+        [ "${SEVERINO_ADDRESS#https://}" != "${SEVERINO_ADDRESS:-}" ] || die "SEVERINO_ADDRESS is the https address its proxy serves."
         [ "${SEVERINO_OIDC_ENABLED:-}" = 1 ] || die "The proxied server signs in through single sign-on."
         ;;
     scratch)
         [ "$(reach "$host")" = loopback ] || die "A scratch server listens on loopback only, not '$host'."
         [ "${DJANGO_DEBUG:-}" = 1 ] || die "A scratch server runs with DEBUG on."
-        # Its directory is removed at each start, so it is this one by name,
+        # Its directory is removed by --fresh, so it is this one by name,
         # never a path that only begins with it.
         [ "$(dirname -- "$database")" = "$root/var/dev/scratch" ] \
             || die "A scratch database lives in this checkout's var/dev/scratch, not $database."
@@ -75,7 +76,7 @@ if [ "${usage_demo:-false}" = true ]; then
             SEVERINO_INFRASTRUCTURE_ENABLE_PUBLIC_DNS DJANGO_SECRET_KEY
         mise run demo:build "$seed"
     )
-    exec uv run python -u -m http.server --bind "$host" --directory "$site" "$port"
+    exec uv run python -u -m http.server --bind "$host" --directory "$site" "${usage_port:-0}"
 fi
 
 # The list of watched folders is split on spaces, so a path with one is refused
@@ -118,8 +119,7 @@ if [ "$profile" = secure ] \
     die "The proxied server runs from the main checkout, never a linked worktree. Use mise run dev:scratch."
 fi
 
-# A server already on this database would lose it to --fresh or a new scratch
-# run, and two servers on one database answer as one estate that is two.
+# A server already on this database would lose it to --fresh, and two servers on one database answer as one estate that is two.
 # The system hands a stopped server's number to another program, so the number
 # counts only while the program that holds it is the server.
 pidfile="$database.pid"
@@ -128,8 +128,14 @@ if [ -f "$pidfile" ] && ps -o command= -p "$(cat "$pidfile")" | grep -q 'tools[.
 fi
 
 state=$(dirname -- "$database")
-if [ "$profile" = scratch ] && [ "${usage_keep:-false}" != true ]; then
-    rm -rf -- "$state"
+# The set a kept scratch database was filled with, "" where none is whole
+# (hq/config/trial.py writes seed.env last).
+kept=
+if [ "$profile" = scratch ]; then
+    [ "${usage_fresh:-false}" = true ] || kept=$(sed -n 's/^HQ_DEV_SEED=//p' "$state/seed.env" 2>/dev/null) || kept=
+    [ -z "$kept" ] || [ "${usage_seed:-$kept}" = "$kept" ] \
+        || die "The scratch database already holds the $kept set. --fresh deletes it, and --seed fills the new one."
+    [ -n "$kept" ] || rm -rf -- "$state"
 elif [ "${usage_fresh:-false}" = true ]; then
     rm -f -- "$database" "$database-wal" "$database-shm"
 fi
@@ -141,37 +147,24 @@ if [ "$profile" = secure ]; then
     # shellcheck disable=SC2086
     DJANGO_SECRET_KEY=$($HQ_DEV_OP read "${HQ_DEV_SECRET_REF:?}")
     export DJANGO_SECRET_KEY
-elif [ ! -f "$state/secret.env" ]; then
-    # A throwaway key in the file the scratch tasks load, so a session
-    # `mise run dev:session` mints validates here. Worth nothing past this database.
-    (umask 077 && printf 'DJANGO_SECRET_KEY=%s\n' "$(openssl rand -hex 32)" > "$state/secret.env")
-    DJANGO_SECRET_KEY=$(sed -n 's/^DJANGO_SECRET_KEY=//p' "$state/secret.env")
-    export DJANGO_SECRET_KEY
 fi
 
-if [ "$profile" = scratch ] && [ ! -f "$state/login" ]; then
-    # A new database: migrated, its operator signed up and the data set
-    # written in one process, with the settings the set is shown under.
-    password=$(openssl rand -hex 12)
-    DJANGO_SUPERUSER_PASSWORD=$password uv run python manage.py seed "${usage_seed:-empty}" \
-        --owner "${HQ_DEV_ACCOUNT:?}" --env-file "$state/seed.env" --verbosity 0
-    (umask 077 && echo "$HQ_DEV_ACCOUNT $password" > "$state/login")
-    echo "${usage_seed:-empty}" > "$state/seed"
+if [ "$profile" = scratch ] && [ -z "$kept" ]; then
+    echo "Making a scratch database with the ${usage_seed:-empty} set." >&2
+    # The trial the image runs, on this checkout's database.
+    uv run python -m hq.config.trial make "$state" "${usage_seed:-empty}" --owner "${HQ_DEV_ACCOUNT:?}"
 else
-    [ -z "${usage_seed:-}" ] || die "--seed fills a new database, and --keep keeps the last one as it was seeded."
+    [ -z "$kept" ] || echo "Opening the scratch database as the last start left it (--fresh deletes it for a new one)." >&2
     uv run python manage.py migrate --noinput --verbosity 0
 fi
 if [ "$profile" = scratch ]; then
     set -a
-    # Written by `manage.py seed` at the first start, so there is nothing to follow here.
+    # Written as the database was made (hq/config/trial.py), so there is nothing to follow here.
+    # shellcheck source=/dev/null
+    . "$state/secret.env"
     # shellcheck source=/dev/null
     . "$state/seed.env"
     set +a
-    echo "Sign in as: $(cat "$state/login")" >&2
-    # The data set, which the server's closing lines name when it is empty;
-    # unknown for a database kept from before it was recorded.
-    HQ_DEV_SEED=$(cat "$state/seed" 2>/dev/null || :)
-    export HQ_DEV_SEED
 fi
 
 # Uvicorn watches with watchfiles (the dev group), the reloader that reads --reload-dir.

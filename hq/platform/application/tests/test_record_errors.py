@@ -100,7 +100,7 @@ from hq.platform.application.ui import agreed, counted, ended
 from hq.platform.application.card_items import Counted
 from hq.platform.application.page_parts import SectionPart
 
-OFF: Final = "It is switched off."
+OFF: Final = "It is disabled."
 
 
 @dataclass(frozen=True)

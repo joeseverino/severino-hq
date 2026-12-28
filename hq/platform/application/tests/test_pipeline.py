@@ -349,7 +349,8 @@ class ReleaseTests(SimpleTestCase):
                 ]
                 with self.subTest(workflow=name, job=job_id, step=label(sign)):
                     self.assertTrue(attests)
-        self.assertLessEqual({"ci.yml", "compose.yml"}, signers)
+        # Compose signs after every gate, and nothing signs an image before it.
+        self.assertEqual(signers, {"compose.yml"})
 
         # One command per line, its continuation lines joined to it.
         scan = re.sub(r"\\\n\s*", " ", code((ROOT / "mise-tasks" / "image" / "trivy").read_text()))

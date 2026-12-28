@@ -36,6 +36,7 @@ from hq.domains.control_plane.models import (
 from hq.domains.control_plane.provider_adapters.automation import OPERATION_KIND, SOURCE_KIND
 from hq.platform.core.duties import Duty, earliest
 lazy from hq.domains.control_plane.bridge_contract import declared_names
+lazy from hq.domains.control_plane.connection_kinds import unread_kinds
 lazy from hq.domains.control_plane.observations import OBSERVATIONS
 lazy from hq.domains.control_plane.observations.github import REPOSITORY_KIND
 lazy from hq.domains.control_plane.provider_adapters.github import KIND as GITHUB_KIND
@@ -276,10 +277,10 @@ class WorkerStanding:
 
     def cannot(self, doing: Sentence) -> Sentence:
         """Why work asked of it now would wait for nothing, as the sentence
-        a refusal says ("Cannot refresh: no controller reports to this HQ."),
+        a refusal says ("Cannot refresh: no controller connected."),
         or, with ``doing`` empty, what work already queued for it waits for:
         nothing expires a queued run, so it starts once one reports ("Starts
-        when a playbook worker reports; 3 hours since one last did."). "" while it
+        when a playbook worker reports; last seen 3 hours ago."). "" while it
         reports. The one wording of an absent or late worker, whichever
         worker it is."""
 
@@ -288,13 +289,13 @@ class WorkerStanding:
         named = self.named
         if self.seen_at is None:
             if not doing:
-                return worded(say(t"Starts when a {named} reports; none ever has."))
-            return worded(say(t"Cannot {doing}: no {named} reports to this HQ."))
+                return worded(say(t"Starts when a {named} connects."))
+            return worded(say(t"Cannot {doing}: no {named} connected."))
         # Kept as the moment it was, worded as an age wherever it is drawn.
         late = Age("length", self.seen_at)
         if not doing:
-            return worded(say(t"Starts when a {named} reports; {late} since one last did."))
-        return worded(say(t"Cannot {doing}: {late} since a {named} last reported."))
+            return worded(say(t"Starts when a {named} reports; last seen {late} ago."))
+        return worded(say(t"Cannot {doing}: {named} last seen {late} ago."))
 
 
 def controller_standing() -> WorkerStanding:
@@ -305,6 +306,14 @@ def controller_standing() -> WorkerStanding:
 
     beat = heard(_CONTROLLER)
     return WorkerStanding(seen_at=None, silent=False) if beat is None else WorkerStanding.beat(beat)
+
+
+def controller_possible() -> bool:
+    """Whether a controller can ever reach this HQ. None can reach a trial or a
+    scratch server, whose machine is given none, so neither offers to start one
+    or to connect a provider, whose credential only a controller holds."""
+
+    return not settings.SEVERINO_SCRATCH_ACCOUNT
 
 
 def heard(name: str) -> readings.Heard | None:
@@ -330,7 +339,7 @@ def silent_after(name: str) -> timedelta:
 
 
 # HQ's playbook workers' arrivals, one per privilege profile, each a reading
-# rather than a file beside the controller's: the findings and the queue that
+# rather than a file beside the controller's: the findings and Notifications that
 # say one is absent are derived from rows (``derivations``), so a row is what
 # moves them when it arrives.
 AUTOMATION = "automation"
@@ -487,9 +496,12 @@ def swept(kind: str) -> bool:
     """Whether the controller's sweep is what reads ``kind``.
 
     The one place that says so: the sweep's own clock and a page asking for a
-    reading both go by it. A kind nothing declares is not swept.
+    reading both go by it. A kind nothing declares is not swept, nor one only a
+    disabled section shows.
     """
 
+    if kind in unread_kinds():
+        return False
     reading = OBSERVATIONS.get(kind)
     if reading is not None:
         return reading.read_by == "controller" and not reading.on_open
@@ -754,7 +766,7 @@ def ask(
             action=AuditLog.Action.OBSERVED,
             type_label=READ_REQUEST_AUDIT_TYPE,
             name=f"Read {named} now",
-            message=" ".join(filter(None, (f"Asked to read {named}", subject))),
+            message=" ".join(filter(None, (f"Requested a refresh of {named}", subject))),
             connection=refs[0] if len(refs) == 1 else "",
         )
     for kind, subject_of in panels or {}:
@@ -765,7 +777,7 @@ def ask(
 
 
 class ControllerSweepRequested(AskedAnswer):
-    """The controller, woken to read the estate, and what it has to read."""
+    """The controller, woken to read, and what it has to read."""
 
     due: Annotated[
         bool, Describe("Whether the controller has anything to read now, what this call asked for included.")

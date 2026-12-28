@@ -35,8 +35,8 @@ lazy from .tailnet import TAILNET_KIND, Device, devices, policy, route_words
 lazy from .tailnet_signers import signers
 lazy from .topology_estate import machine_node, stood_for
 
-# A node key lasts 180 days here, so a warning at 75 would sit in the queue for
-# more of the cycle than not, and a queue that is always non-empty is one nobody
+# A node key lasts 180 days here, so a warning at 75 would sit in Notifications for
+# more of the cycle than not, and a list that is never empty is one nobody
 # reads. Forty-five days is several unhurried weekends; fourteen is the point at
 # which it stops being a plan and starts being a date.
 KEY_EXPIRY_ATTENTION_DAYS = Threshold(45, "days")
@@ -210,14 +210,14 @@ def _key_expiring(estate: FindingEstate) -> tuple[Finding, ...]:
             evidence=(("Key expires" if days > 0 else "Key expired", when_day(expires)),),
             steps=(
                 Do(
-                    f"{again}, or turn off key expiry for it in the Tailscale admin console."
+                    f"{again}, or disable key expiry for it in the Tailscale admin console."
                     if days > 0 and not declared
                     else ended(again),
                     notes=() if declared else _console(row),
                     label="Sign in again",
                 ),
             ),
-            offers=(Press(UPDATE_CAPABILITY, declared, {"key_expiry_disabled": "true"}, intent="Turn off key expiry"),)
+            offers=(Press(UPDATE_CAPABILITY, declared, {"key_expiry_disabled": "true"}, intent="Disable key expiry"),)
             if declared
             else (),
         )
@@ -401,7 +401,7 @@ RULES: tuple[FindingRule, ...] = (
         _key_expiring,
         gathered=True,
         remedy=Yours(
-            Do("Sign in to Tailscale again on the machine, or turn off its key expiry.", label="Sign in again")
+            Do("Sign in to Tailscale again on the machine, or disable its key expiry.", label="Sign in again")
         ),
         card=TAILNET_CARD,
         clears=f"the key runs more than {KEY_EXPIRY_ATTENTION_DAYS} out, or key expiry is off",
@@ -420,7 +420,7 @@ RULES: tuple[FindingRule, ...] = (
     ),
     FindingRule(
         "tailnet-device-unapproved",
-        "Waiting for tailnet approval",
+        "Needs tailnet approval",
         (Level(Tone.SERIOUS, "a device waits for approval to join the tailnet"),),
         _unauthorized,
         gathered=True,

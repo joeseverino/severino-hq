@@ -63,7 +63,7 @@ def _asks(at: str) -> tuple[str, dict[str, Any], list[dict[str, Any]]]:
     named = {"server": MACHINE, "name": PATH}
     if at == "removed":
         return REMOVE, named, [each for each in paths if each is not was]
-    if at == "added":
+    if at in ("added", "agent-asked"):
         ends = {each["name"]: {name: each[name] for name in ("name", "said", "app")} for each in FIREWALL["names"]}
         reason = "The storage box backs up the photos."
         new = {**was, "name": _ADDED, "source": ends["nas"], "ports": [2283], "reason": reason}
@@ -78,7 +78,12 @@ def _asks(at: str) -> tuple[str, dict[str, Any], list[dict[str, Any]]]:
 def _recap(at: str, host: str = MACHINE) -> dict[str, Any]:
     recap = {"host": host, "revision": automation.NEWEST_HEAD, "ok": 40, "changed": 2, "unreachable": 0, "failed": 0}
     name, change, words = _said(at)
-    return {**recap, "changes": [{"change": change, "name": name, "said": words}], "only": "Firewall"}
+    return {
+        **recap,
+        "changes": [{"change": change, "name": name, "said": words}],
+        "only": "Firewall",
+        "plays": ["Firewall"],
+    }
 
 
 def _lands(head: str, subject: str, *recaps: dict[str, Any], ago: int, **files: str) -> None:
@@ -92,6 +97,27 @@ def _listed(file: str, paths: list[dict[str, Any]]) -> None:
     files = [{**each, "object": file} if each["path"] == _LIST else each for each in FIREWALL["files"]]
     held = {**FIREWALL, "files": files, "paths": paths}
     amend(REPOSITORY_KIND, change={"firewalls": [held]}, repository=automation.SOURCE_REPOSITORY)
+
+
+def _taken_back(person: Any) -> None:
+    """The change undone in HQ before a preview of it came."""
+
+    was = next(each for each in FIREWALL["paths"] if each["name"] == PATH)
+    ends = {"source": was["source"]["name"], "target": was["target"]["name"], "reason": was["reason"]}
+    sends = {"server": MACHINE, "name": PATH, **ends, "ports": was["ports"], "protocols": was["protocols"]}
+    with frozen(timezone.now() - timedelta(minutes=8)) as clock:
+        automation.pressed(SET, sends, person=person, key="example-path-undone")
+        clock.shift(timedelta(seconds=9))
+        _merges(_BY_HAND, _NUMBER + 1)
+    _listed(next(each["object"] for each in FIREWALL["files"] if each["path"] == _LIST), FIREWALL["paths"])
+
+
+def _merges(commit: str, number: int) -> None:
+    """The controller's report of the save that waits, merged as pull request ``number``."""
+
+    url = f"https://github.com/{automation.SOURCE_REPOSITORY}/pull/{number}"
+    merged = {"at": timezone.now().isoformat(), "number": number, "url": url, "commit": commit}
+    doors.settled(("github.firewall_path", "save"), {"merged": merged, "commit": commit})
 
 
 def changed(owner: Any, at: str) -> None:
@@ -121,14 +147,12 @@ def changed(owner: Any, at: str) -> None:
         else:
             automation.pressed(command, asked, person=person, key="example-path")
         clock.shift(timedelta(seconds=9))
-        url = f"https://github.com/{automation.SOURCE_REPOSITORY}/pull/{_NUMBER}"
-        merged = {"at": timezone.now().isoformat(), "number": _NUMBER, "url": url, "commit": _HEAD}
-        doors.settled(("github.firewall_path", "save"), {"merged": merged, "commit": _HEAD})
+        _merges(_HEAD, _NUMBER)
     file = hexed(_LIST, "changed", length=40)
     _listed(file, paths)
     recaps = [_recap(at)]
     if at in ("waits", "git-moved", "rejected", "undone"):
-        del recaps[0]["only"]
+        del recaps[0]["only"], recaps[0]["plays"]
     if at == "two-paths":
         name, change, words = _said("added")
         recaps[0]["changes"].append({"change": change, "name": name, "said": words})
@@ -140,6 +164,12 @@ def changed(owner: Any, at: str) -> None:
     does = {"added": "Add", "removed": "Remove"}.get(at, "Change")
     into = {"added": "to", "removed": "from"}.get(at, "in")
     subject = f"{does} {_said(at)[0]} {into} {MACHINE}'s firewall (#{_NUMBER})"
+    if at == "waiting":
+        automation.scan_waits(owner, _HEAD, subject)
+        return
+    if at == "taken-back":
+        _taken_back(person)
+        return
     _lands(_HEAD, subject, *recaps, ago=10, **{_LIST: file, **also})
     if at == "git-moved":
         # The path again, by hand: the preview names it alone, and it is no change of the person's.

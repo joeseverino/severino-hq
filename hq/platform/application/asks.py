@@ -75,12 +75,12 @@ BLOCKED = "Blocked"
 # it could not draw in place.
 REFRESHED = "Refreshed just now."
 # What it says where the pass had nothing newer than what HQ holds.
-UNCHANGED = "Nothing new."
-SHOW_NEWER = "Show the newer reading"
+UNCHANGED = "No changes."
+SHOW_NEWER = "Show latest"
 # What work whose author said nothing of how it ended states.
 UNSTATED = Quoted("")
 # What a saved change says of when it reaches the live system.
-APPLIES_SHORTLY = "HQ applies it shortly."
+APPLIES_SHORTLY = "Applying shortly."
 # Where a read nobody took is looked into: the controller's own page.
 CONTROLLER_PAGE = "control_plane:controller"
 

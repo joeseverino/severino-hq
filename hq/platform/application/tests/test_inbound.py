@@ -254,7 +254,7 @@ class ApplyEventsTests(TestCase):
         with audit_operation(operation="example.read", principal=web_principal(operator())):
             cadence.ask(reads=("github.repository",), subject=PUSH["subject"])
 
-        self.assertEqual(rows.get().message, "Asked to read GitHub repository example/app")
+        self.assertEqual(rows.get().message, "Requested a refresh of GitHub repository example/app")
 
     def test_a_replayed_delivery_asks_nothing(self):
 

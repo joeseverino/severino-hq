@@ -47,7 +47,7 @@ plugin = PluginManifest(
 
 `description` says what the domain holds and each `NavigationGroup` what a
 group the extension's items add is for, as a host section and the host's own
-groups (`NAVIGATION_GROUPS` in `hq/platform/application/host_sections.py`) say
+groups (`NAVIGATION_GROUPS` in `hq/platform/application/section_declarations.py`) say
 theirs. The API document reads both under each tag.
 
 Locally, set `SEVERINO_HQ_PLUGINS=example_notes.plugin:plugin`, install the
@@ -287,7 +287,8 @@ HQ requires `SEVERINO_HQ_PLUGIN_LOCK`, the lock the composition wrote inside the
 image. Its inventory must equal the enabled manifests exactly, and every entry
 binds the extension's id, distribution, installed version, host API version,
 repository, commit and wheel SHA-256. `SEVERINO_HQ_PLUGINS` is derived from the
-same packages, so the enabled and locked sets cannot drift apart.
+same packages, so the enabled and locked sets cannot drift apart. The host image
+carries a lock that admits none, which a composition replaces.
 
 The lock says what the image carries. Who made it is the image's signature,
 which root verifies before it runs one
@@ -332,7 +333,7 @@ the host changes with it. That pull request opens in one of two ways.
    | --- | --- |
    | Extensions | fetches the commit (`tools/pipeline/pinned_extensions.py`), runs `check-plugin.sh` on each package, scans its whole history for secrets, and audits each lock where the pin moved |
    | Build HQ | builds each wheel from it in a container without credentials, writes the lock, installs the wheels by their digests onto the host image, then runs Django's checks and the whole suite in the assembled image, boots it and scans it |
-   | Sign | once both passed, signs the image as this pull request's. It alone holds the signing identity, and it runs no extension code |
+   | Sign | once both passed, signs the composition, and the host and worker images it is built on, as this pull request's. It alone holds the signing identity, and it runs no extension code |
 
 3. Merge it. The merge promotes the image it verified
    ([Checked once](Deployment.md#checked-once)), and its deploy waits for
@@ -445,16 +446,16 @@ rarely to lead.
 `FindingRule` (`hq_sdk.findings`) declared in `PluginIntegration.findings`,
 each with its `name`, `title`, `detect`, its `remedy` and each `Level` its
 findings stand at. HQ raises each rule under the extension, so its
-findings reach the findings page, `get_findings`, `/api/v2/findings/`, the
-queue and every page that counts findings, each with its rule's name, and are
+findings reach the findings page, `get_findings`, `/api/v2/findings/`,
+Notifications and every page that counts findings, each with its rule's name, and are
 told only to a reader of what the extension declares. A finding about one of
 its records names it in `about`, the row's reference
 (`hq_sdk.references.reference_to(row)`, for a model that declares
-`referable`), and leaves `subject` empty; `subject` is an estate node. HQ
+`referable`), and leaves `subject` empty; `subject` is a node of the map. HQ
 links the finding's title to the record's page, which draws it
 (`hq_sdk.pages.RecordPageMixin`), and leads its line elsewhere with the record's name.
 It tells the finding only to a reader the record is named to: one without the
-`requires` of its `Referable` is told nothing of it, and the queue holds it to
+`requires` of its `Referable` is told nothing of it, and Notifications holds it to
 that capability too. `part` tells apart several findings of one rule about one
 record.
 
@@ -502,18 +503,18 @@ refuses a command HQ does not have and one that is destructive. A rule emits `se
 `attention` only for a decision that needs the operator, and `neutral` or
 `good` for observations. A finding whose only remedy does not exist yet (an
 advisory no release fixes) sets `awaiting_fix=True`, read from the source's
-own field, and the queue leaves it out while its own page still shows it. The
+own field, and Notifications leaves it out while its own page still shows it. The
 title states what is wrong, with its count where it stands for several; the
-gist says what was read. Needs you groups items by what each asks of its
+gist says what was read. Notifications groups items by what each asks of its
 reader, never by domain. A page of its own draws
-the rows of its reader's queue, less what they dismissed on Needs you, that
-`plugin_attention_items(reader=request.user)` answers, its own alone as
-`plugin_attention_items(plugin.id, reader=request.user)`:
-`{% include "partials/_work_queue.html" with items=rows only %}`.
+the rows of its reader's notifications, less what they dismissed in Notifications, that
+`plugin_notifications(reader=request.user)` answers, its own alone as
+`plugin_notifications(plugin.id, reader=request.user)`:
+`{% include "partials/_notifications.html" with items=rows only %}`.
 A test reads what its rules raise, as every door reads it, with
 `hq_sdk.testing.raised_by(plugin.id)`.
 
-A finding's rule, what it is `about` and its `part` are what the queue knows
+A finding's rule, what it is `about` and its `part` are what Notifications knows
 it by: its row and its dismissal. Two findings of one rule about one record
 under one part are one item: HQ keeps the more urgent.
 
@@ -521,12 +522,12 @@ A finding that is the consequence of another says so on its own rule, and
 nowhere else: `follows=(Follows(<the cause's rule>, <how the two are joined>),)`.
 The join is `Joined.SAME_RECORD` (both are about one record and part),
 `Joined.ITS_KIND` (the cause's `scope` is the kind of the record) or a function
-of the finding and the estate that answers the causes' keys, each built with
+of the finding and what rules read that answers the causes' keys, each built with
 `matter_key`. While the cause stands, the finding is beneath it and has no row
 of its own, HQ repairs nothing about it unattended, and the cause stands at the
 worst severity of the two. The cause's panel gives it a line, unless
 `quiet=True` says it only repeats its cause for one record. Where the cause
-leaves the queue (held back, dismissed, or not its reader's to read), it stands
+leaves Notifications (held back, dismissed, or not its reader's to read), it stands
 by itself again, but a quiet one no more severe than the cause goes with a
 dismissal. A cause no rule is, or rules that follow each other, are refused
 where the rules are composed.
@@ -548,7 +549,7 @@ same way (`read_source` in `hq/platform/application/plugins.py`), and
 the plugin check, which asks each provider over the records the extension's
 `demo_seed` plants, fails on each refused answer.
 
-Supply the help the shared card shows (`partials/_work_queue.html` in
+Supply the help the shared card shows (`partials/_notifications.html` in
 [Shared UI](Shared-UI.md#each-parts-rules)):
 
 | Field | For |
@@ -556,14 +557,14 @@ Supply the help the shared card shows (`partials/_work_queue.html` in
 | `Finding.gist` | what was read of this one, in a short sentence that answers its title: its numbers, versions, dates, the error it got ("Runs 1.102.3; 1.102.4 is out."). Never why it matters (its level's bar says that), a restatement of its claim or how HQ works; empty where the title says it all |
 | `Finding.steps` | what to do about it, in order: a `Press` names an HQ command, which HQ offers to a reader who may run it and says in words, as an operator's, to one who may not, and a `Do` says a step in words |
 | `Finding.primary` | the page the work is done on, as `opens(label, url)` |
-| `Finding.read_now` | the read its check rests on, which the queue's one Refresh asks for (derivation sets it) |
+| `Finding.read_now` | the read its check rests on, which Notifications' one Refresh asks for (derivation sets it) |
 | `Finding.since` | the moment it began, when that is known |
-| `Level.bar` | what makes it this urgent, a clause the panel says as a sentence after the gist and the Checks page after "urgent once". It says what the gist leaves unsaid, never its rating |
+| `Level.bar` | what makes it this urgent, a clause the panel says as a sentence after the gist and the Finding rules page after "urgent once". It says what the gist leaves unsaid, never its rating |
 | `FindingRule.clears` | what clears a finding a threshold raises, worded from that same threshold as a clause after "Clears once" ("a balance newer than 3 days arrives"); the API and MCP answer it with the item. A `Level` one thing clears and its rule's others another says its own `clears` |
 
-An item the queue shows with none of a fix, a step, a remedy, a page or a
+An item Notifications shows with none of a fix, a step, a remedy, a page or a
 held request's decision is refused when its source is read
-(`checked_attention` in `hq/platform/application/plugins.py`), so the source
+(`judged_notifications` in `hq/platform/application/plugins.py`), so the source
 reads as unreadable.
 
 **Capabilities.** HQ validates every `CapabilitySpec` before describing or
@@ -628,7 +629,7 @@ reference lists on each operation (`Code` in
 `hq/platform/application/refusal_codes.py`); any other code is answered as
 `operation_failed`.
 
-Fields that shape the Command Center form:
+Fields that shape the command's form in Search:
 
 - `subject_resource` names the `ResourceSpec` the operation acts on, which
   joins it to its domain in machine discovery and the operator UI. It is the
@@ -703,7 +704,7 @@ may say the same words. A composition where they do fails at startup
 (`connection.repeated_words`).
 
 A command whose one field is a yes or no is a switch. Declaring its `on` and
-`off` variants, `variants=(("on", "Turn on updates"), ("off", "Turn off
+`off` variants, `variants=(("on", "Enable updates"), ("off", "Disable
 updates"))`, presses it as those two words. A page opened for one record says
 where it stands and offers only the word that changes it. Without both, it is
 a checkbox pressed by its name.
@@ -715,7 +716,7 @@ example-note". It is read from the same declaration (`spec.wanted()`):
 | Command | Reads as |
 | --- | --- |
 | Any | the command's `label` mid-sentence with the record after it, its "a" read as "the" ("Delete a note" says "delete the note example-note") |
-| A switch | the variant it sets ("turn off updates for example-project") |
+| A switch | the variant it sets ("disable updates for example-project") |
 | A change of one short value | that change ("change the status of example-note from draft to done") |
 
 Where a name does not read that way, `wants` says it, with `{target}` where the
@@ -752,7 +753,7 @@ record both come from it, with the identifier, its type and the refusal of a
 name nothing has, so the spec declares no `detail` or `identifier`. `record=`
 is the function a read of one answers with where it says more than its row,
 `example=` a key for the API document, and `read=` what reads the rows at each
-read, for a caller, where they turn on who asks or on something stored (a
+read, for a caller, where they depend on who asks or on something stored (a
 setting): `rows` itself is made once, when the package loads.
 
 A list or a record the package derives is a function of its own: the `ListRead`
@@ -779,7 +780,7 @@ declarations, each a query field the API document says.
 | `listing` | to its `ListRead`, whose handler is annotated with `ResourceCollection`, or with a TypedDict extending it where the list answers keys of its own; a list that answers a key its type does not name fails when it is read |
 | `detail` | for a record the package derives, to its `DetailRead`: the handler that reads one, annotated with the TypedDict it answers, and, for the API document, an `example` identifier |
 | `pass_principal=True` | when the answer depends on what the caller may see; both handlers then also receive `principal=` |
-| `web_route` | to the page the resource is read on, which must reverse without arguments; the Command Center finds that page by the resource's words |
+| `web_route` | to the page the resource is read on, which must reverse without arguments; Search finds that page by the resource's words |
 
 Extensions read through the authorized `list_resource` and `get_resource`; the raw
 registry and handlers are not exported.
@@ -792,7 +793,7 @@ registered capability or resource. Import the contracts from
 Each spec names a family, its abilities and provider scopes, the capability
 needed to inspect it, and a zero-argument provider of cached
 `ConnectionInstance` observations. HQ derives the Connections workspace,
-Command Center entry, API catalog, MCP tools and topology from it. The provider
+Search entry, API catalog, MCP tools and topology from it. The provider
 runs under a principal its spec permits, or in HQ's own derivation, whose
 results each reader sees only as far as `readable_by` allows. It reads local
 state, and never makes a network request because someone opened discovery.
@@ -841,7 +842,7 @@ ready, unauthorized, stale, revoked), stale by the cadence of the instance's
 
 An ability may set `subject_resource` to the resource it governs and list its
 provider kinds in `governs_kinds`. An ability that runs one command sets
-`capability` to that `CapabilitySpec`'s name, and Command Center shows the
+`capability` to that `CapabilitySpec`'s name, and Search shows the
 command running through it. Search finds a command by its own words, never by
 an ability's. Composition refuses unknown resource and capability references.
 
@@ -1614,7 +1615,7 @@ field is asked within `stored_values`, which also wraps a function.
 - **The audit log reads the same declaration.** A record's history keeps its
   real words outside a demo, and in one hides only the private fields.
 - **One walk holds it.** A test plants a value in every private field of every
-  installed model and reads each page of the example estate in a demo, so an
+  installed model and reads each page of the example homelab in a demo, so an
   extension's demo data is all its pages need
   (`hq/platform/application/tests/test_private_fields.py`).
 
@@ -1622,7 +1623,7 @@ field is asked within `stored_values`, which also wraps a function.
 
 An extension's pages are worth looking at only with records in them, so it
 ships a demo the host's showcase and standard data sets write beside the
-example estate (`hq/platform/core/seeds.py`). A composed `mise run dev:scratch
+example homelab (`hq/platform/core/seeds.py`). A composed `mise run dev:scratch
 --seed showcase`, `mise run dev:look --composed` and the layout gate then draw
 its pages with data, its record pages included.
 
@@ -1659,7 +1660,7 @@ A demo is code, not a Django fixture (`loaddata` and an app's `fixtures/`):
   its extension audits is refused unless it is written inside
   `hq_sdk.audit.seeded_by_hand(path, at=...)`. The event is then the set's
   owner's, in the browser, one request for the page at `path`, at the moment
-  `at`, as each of the example estate's events is. Outside a demo being
+  `at`, as each of the example homelab's events is. Outside a demo being
   written it is refused, since writing an event as somebody at a past moment
   is a seed's power alone.
 

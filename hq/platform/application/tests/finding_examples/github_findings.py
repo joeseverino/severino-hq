@@ -28,7 +28,7 @@ def swept(*sweeps: tuple[int, int, int], resets=(), raises: tuple[Says, ...] = (
     the sweep started, what GitHub counted, and what the sweep itself spent."""
 
     def given() -> None:
-        connection("github_app", "example-app")
+        connection("github_app", "example-app", manages=True)
         for index, (minute, used, spent) in enumerate(sweeps):
             record = {
                 "connection_ref": "example-app",
@@ -74,7 +74,7 @@ def hooked(raises: tuple[Says, ...] = (), *, stored: tuple[str, ...] = (), **sai
     ``stored`` guids."""
 
     def given() -> None:
-        connection("github_app", "example-app")
+        connection("github_app", "example-app", manages=True)
         for guid in stored:
             InboundEvent.objects.create(
                 provider="github_app",
@@ -106,7 +106,7 @@ def installed(deploys: str = "example/hq", *, raises: tuple[Says, ...] = (), **s
     ``said`` over that."""
 
     def given() -> None:
-        connection("github_app", "example-app")
+        connection("github_app", "example-app", manages=True)
         declare("delivery", "github.delivery", {"repository": deploys})
         record = {
             "connection_ref": "example-app",
@@ -115,7 +115,7 @@ def installed(deploys: str = "example/hq", *, raises: tuple[Says, ...] = (), **s
             "app": "example-hq",
             "url": INSTALLATION_URL,
             "repositories": ["example/hq", "example/web"],
-            "permissions": granting(credential_permissions("github_app")),
+            "permissions": granting(credential_permissions("github_app", manages=True)),
             **said,
         }
         record_inventory({"github.installation": {"ok": True, "records": [record]}})
@@ -132,7 +132,7 @@ EXAMPLES = (
                 (0, 100, 40),
                 (5, 140 + 700, 40),
                 (10, 880 + 400, 40),
-                raises=(on("GitHub App", "Something besides HQ spent 1,100 GitHub requests on example"),),
+                raises=(on("GitHub App", "1,100 GitHub requests not made by HQ on example"),),
             ),
         ),
         quiet=(
@@ -153,7 +153,7 @@ EXAMPLES = (
                     Raised(
                         on("GitHub App", "1 webhook delivery never reached HQ"),
                         evidence=(
-                            ("Answer", "401 Unauthorized"),
+                            ("Response", "401 Unauthorized"),
                             ("Event", "push"),
                             ("Delivered", "10\xa0minutes ago"),
                         ),
@@ -186,8 +186,8 @@ EXAMPLES = (
                         on("GitHub App", "The GitHub App does not send deployment_review"),
                         steps=(
                             Do(
-                                "Tick deployment_review under Subscribe to events, then save.",
-                                label="Tick events",
+                                "Select deployment_review under Subscribe to events, then save.",
+                                label="Select events",
                             ),
                         ),
                     ),

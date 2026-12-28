@@ -35,7 +35,7 @@ func TestTheSetupAppliesOnTheHostAndChecksWithoutIt(t *testing.T) {
 	vault := "{{ 7 * 7 }} Vault"
 	put(t, f.machine.HostConfig, strings.Replace(hostJSON, "Example Vault", vault, 1))
 
-	if err := f.machine.Setup(context.Background(), runnerImage, f.machine.Lib); err != nil {
+	if err := f.machine.Setup(context.Background(), runnerImage, f.machine.Lib, SetupLog); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.machine.SetupDrift(context.Background(), f.machine.Lib); err != nil {
@@ -65,7 +65,7 @@ func TestTheSetupAppliesOnTheHostAndChecksWithoutIt(t *testing.T) {
 func TestASetupNeedsAValidHostConfiguration(t *testing.T) {
 	for name, change := range map[string]func(path string) error{
 		"missing": os.Remove,
-		"invalid": func(path string) error { return os.WriteFile(path, []byte(`{"vault": ""}`), 0o600) },
+		"invalid": func(path string) error { return os.WriteFile(path, []byte(`{"vault": "Example Vault"}`), 0o600) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := synced(t)
@@ -73,7 +73,7 @@ func TestASetupNeedsAValidHostConfiguration(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			if err := f.machine.Setup(context.Background(), runnerImage, f.machine.Lib); err == nil {
+			if err := f.machine.Setup(context.Background(), runnerImage, f.machine.Lib, SetupLog); err == nil {
 				t.Fatal("set up with no valid host configuration")
 			}
 			if slices.ContainsFunc(f.Lines(), isSetup) {
@@ -136,6 +136,22 @@ func TestAConfigurationIsInstalledOnlyOnceThisReleaseReadsIt(t *testing.T) {
 	}
 	if !slices.ContainsFunc(f.Lines(), isSetup) {
 		t.Error("the host was not set up on its configuration")
+	}
+
+	// The web is told its settings as it starts, so a change of one restarts it.
+	const restarts = "systemctl restart severino-hq-web.service"
+	if f.called(restarts) {
+		t.Error("another vault restarted the web")
+	}
+	put(t, candidate, strings.Replace(read, "{", `{"settings": {"SEVERINO_SITE_NAME": "Example HQ"},`, 1))
+	if err := d.Configure(context.Background(), candidate); err != nil {
+		t.Fatalf("%v\n%s", err, f.out.String())
+	}
+	if !f.called(restarts) {
+		t.Error("the web was left running on its former settings")
+	}
+	if args := f.machine.copied(next, Copy{}).Args(); !slices.Contains(args, "SEVERINO_SITE_NAME=Example HQ") {
+		t.Errorf("a web is not told the host's setting: %q", args)
 	}
 }
 
@@ -241,7 +257,7 @@ func TestASetupRestartsARunningServiceWhoseStartChanged(t *testing.T) {
 		put(t, path, "changed")
 	}
 	setup := func() {
-		if err := f.machine.Setup(context.Background(), runnerImage, f.machine.Lib); err != nil {
+		if err := f.machine.Setup(context.Background(), runnerImage, f.machine.Lib, SetupLog); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -279,5 +295,89 @@ func TestASetupRestartsARunningServiceWhoseStartChanged(t *testing.T) {
 	}
 	if got := count("systemctl restart severino-hq-idle.socket"); got != 0 {
 		t.Errorf("a socket not running was restarted %d times", got)
+	}
+}
+
+// A host needs its address alone: the playbook is given no store and no
+// runner to render, and one of HQ's own repository's is found where the host
+// has it. No other's is taken for it, since the setup lets it deploy as root.
+func TestAHostWithItsAddressAloneIsSetUp(t *testing.T) {
+	defer func(source string) { BuildSource = source }(BuildSource)
+	BuildSource = "example-owner/severino-hq"
+	const ours = "actions.runner.Example-Owner-severino-hq.example-host.service"
+	for name, c := range map[string]struct {
+		runners []string
+		user    string
+		given   string
+		refused bool
+	}{
+		"no runner":                    {given: `"runner":null`},
+		"HQ's own":                     {runners: []string{ours}, user: "hqrunner", given: `"runner":{"unit":"` + ours + `","user":"hqrunner"}`},
+		"another repository's":         {runners: []string{"actions.runner.example-notes.example-host.service"}, user: "other", given: `"runner":null`},
+		"HQ's own, which runs as root": {runners: []string{ours}, refused: true},
+		"two of HQ's":                  {runners: []string{ours, strings.Replace(ours, "example-host", "example-other", 1)}, user: "hqrunner", refused: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := synced(t)
+			put(t, f.machine.HostConfig, `{"address": "https://hq.example.com"}`)
+			f.runners, f.runnerUser = c.runners, c.user
+
+			vars, err := f.machine.SetupVariables(t.Context(), f.machine.Lib)
+
+			if (err != nil) != c.refused || !strings.Contains(string(vars), c.given) || err == nil && !strings.Contains(string(vars), `"connect":null`) {
+				t.Errorf("%v\n%s", err, vars)
+			}
+			if len(c.runners) == 0 {
+				if drift := f.machine.runnerRules(t.Context()); len(drift) > 0 {
+					t.Errorf("a host with no runner drifts by one: %q", drift)
+				}
+			}
+		})
+	}
+}
+
+// Every setup leaves the host its signing key, made once and never printed: the one its
+// environment gave HQ, whatever a shell quote did to it, so no session ends,
+// and else one of its own. The web and a copy are lent the file, and told its
+// path and never its value.
+func TestAHostHoldsItsOwnSigningKey(t *testing.T) {
+	for name, c := range map[string]struct{ env, key string }{
+		"the environment's":      {appEnv, "example-key"},
+		"one with a quote":       {`DJANGO_SECRET_KEY='it'\''s'` + "\n", "it's"},
+		"no environment":         {},
+		"an environment without": {env: "EXAMPLE='1'\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := synced(t)
+			if c.env != "" {
+				put(t, f.machine.AppEnv, c.env)
+			}
+			if err := f.machine.Setup(t.Context(), runnerImage, f.machine.Lib, SetupLog); err != nil {
+				t.Fatal(err)
+			}
+			made := text(f.machine.SecretKey)
+			if c.key != "" && made != c.key || len(made) < 4 || c.key == "" && len(made) < 50 {
+				t.Fatalf("the host signs with %q", made)
+			}
+			if info, err := os.Stat(f.machine.SecretKey); err != nil || info.Mode().Perm() != 0o400 {
+				t.Errorf("the key's file is %v, %v", info, err)
+			}
+			put(t, f.machine.AppEnv, "DJANGO_SECRET_KEY='another'\n")
+			if err := f.machine.Setup(t.Context(), runnerImage, f.machine.Lib, SetupLog); err != nil {
+				t.Fatal(err)
+			}
+			if again := text(f.machine.SecretKey); again != made {
+				t.Errorf("a second setup replaced the key with %q", again)
+			}
+			lent := strings.Join(f.machine.copied(next, Copy{Name: "example"}).Args(), " ")
+			for _, want := range []string{"DJANGO_SECRET_KEY_FILE=/run/secrets/", "source=" + f.machine.SecretKey, "SEVERINO_ADDRESS=https://hq.example.com"} {
+				if !strings.Contains(lent, want) {
+					t.Errorf("a web is not given %s: %s", want, lent)
+				}
+			}
+			if strings.Contains(lent+f.out.String()+strings.Join(f.Lines(), " "), made) {
+				t.Error("the key's value left its file")
+			}
+		})
 	}
 }

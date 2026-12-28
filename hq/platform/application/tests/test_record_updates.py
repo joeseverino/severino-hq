@@ -17,10 +17,10 @@ from ..integration_specs import SENT_KEYWORD, capability_schema, command_schema
 from ..markup_testing import select
 from ..plugin_testing import form_keyed
 from ..records.commands import KEPT
-from ..security import OPERATOR_CAPABILITIES, Principal
+from ..security import Principal, host_capabilities
 
 DRAWN_FIELD = "__drawn_holding"
-OPERATOR = Principal("operator", "cli", OPERATOR_CAPABILITIES)
+OPERATOR = Principal("operator", "cli", host_capabilities())
 
 
 def _run(name, payload, target=None):

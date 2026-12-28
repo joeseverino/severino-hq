@@ -74,7 +74,7 @@ class ChangeAnswer(TypedDict):
     """What a held request does, as its card in HQ shows it."""
 
     title: Annotated[str, Describe("What it is and where, as its page is titled.")]
-    label: Annotated[str, Describe("What its rows are, such as `Would change` or `Asked with`.")]
+    label: Annotated[str, Describe("What its rows are, such as `Will change` or `Inputs`.")]
     rows: Annotated[list[CardRow], Describe("Each value it moves or sends, in the card's order.")]
     records: Annotated[list[CardRecord], Describe("Each record that changes, where it changes some of many.")]
     unchanged: Annotated[list[str], Describe("The records of the many that stay as they are.")]

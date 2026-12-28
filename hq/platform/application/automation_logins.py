@@ -49,13 +49,14 @@ from .security import Principal
 from .tone import Tone
 from .ui import ended
 lazy from .automation_adoption import operation_registry, playbook_titles
-lazy from .automation_runs import CHECK, manifest_of, run_profile
+lazy from .automation_runs import manifest_of, run_profile
 lazy from .automation_verdict import adopted_record
 lazy from .cadence import ask, automation_standing
 lazy from .facts import records_of
 lazy from .inventory import keep
 lazy from .playbook_reach import login_profile, logins
 lazy from .resource_operations import asked_fields, enqueue
+lazy from .run_evidence import CHECK
 
 if TYPE_CHECKING:
     from .refusal_pointers import RefusedLogin
@@ -70,7 +71,7 @@ UNTIL_LET_IN = timedelta(hours=1)
 # The longest a run asked before a try waits its turn and still ends since it.
 WAITED = timedelta(days=1)
 # Why a run is refused before it starts while a machine it logs in to refuses its login.
-LOGIN_REFUSED = worded("A machine this runs on refuses the login it plays as. Authorize its key there first.")
+LOGIN_REFUSED = worded("A machine this runs on rejects its login. Authorize its key there first.")
 
 
 @MESSAGE
@@ -286,7 +287,7 @@ def _evidence(row: LoginRow) -> tuple[tuple[str, str], ...]:
     return (
         ("Login", f"{row.login} ({row.profile})" if row.user else row.profile),
         ("Blocks", ", ".join(row.blocks)),
-        *((("Said", row.said),) if row.said else ()),
+        *((("Error", row.said),) if row.said else ()),
     )
 
 

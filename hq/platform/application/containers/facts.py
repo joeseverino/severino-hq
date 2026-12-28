@@ -76,7 +76,7 @@ def container_band(
     checked = capfirst(running.check.said) if running.check else None
     state = Phrase(running.state.label, running.state.tone)
     known = (
-        Fact("State", state, (up, Listed(checked, where)), icon="activity"),
+        Fact("Status", state, (up, Listed(checked, where)), icon="activity"),
         Fact(
             "Version",
             Code(standing.tag) if standing.tag else "No version tag",
@@ -159,7 +159,7 @@ def upgrade_facts(standing: ImageStanding, plan: Any) -> tuple[Fact, ...]:
         Fact("To", target, Listed(exact, _dated("released", release and release.published_at)), icon="deploy"),
         Fact("Fixes", plan.fixes_said if standing.known_vulnerabilities else None, icon="shield"),
         Fact("Data", plan.data_said, icon="layers"),
-        Fact("Checks after", plan.verified_said, icon="check-circle"),
+        Fact("Health check", plan.verified_said, icon="check-circle"),
     )
 
 
@@ -201,7 +201,7 @@ def source_facts(item: Container, managed: Any, edit: PageAction | None) -> tupl
         Fact("Packages", standing.packages, checked)
         if standing.packages
         else Fact("Packages", "None listed by its publisher" if unlisted else None),
-        Fact("Known in them", _known_said(standing) if standing.findings else None),
+        Fact("Vulnerabilities", _known_said(standing) if standing.findings else None),
     )
 
 
@@ -231,18 +231,16 @@ def _known(finding: VulnerabilityFinding) -> Listed[Said]:
 def runtime_facts(item: Container) -> tuple[Fact, ...]:
     """Where it is defined, what it mounts, and what it uses beside its limits."""
 
-    running, usage, posture = item.running, item.usage, item.posture
+    running, usage, hardening = item.running, item.usage, item.hardening
     shared = item.shared_mounts
-    unread = [str(each.check.label) for each in posture.results if each.state == "unavailable"]
+    unread = [str(each.check.label) for each in hardening.results if each.state == "unavailable"]
     return (
         Fact("Defined in", Listed(Quoted(running.stack) if running.stack else None, *map(Code, item.compose_files))),
         _serves(item.serves),
         Fact("Mounts", tuple(_mount(mount, shared.get(mount.source, ())) for mount in item.mounts or ())),
         *(_usage(usage) if usage else ()),
-        Fact(
-            "Checks not read", replace(Cell.saying(posture.unread), tip="\n".join(unread)), "Until its runtime is read"
-        )
-        if posture.measured < len(posture.results)
+        Fact("Checks not read", replace(Cell.saying(hardening.unread), tip="\n".join(unread)))
+        if hardening.measured < len(hardening.results)
         else Fact("Checks not read"),
     )
 
@@ -271,7 +269,7 @@ def _usage(usage: Usage) -> tuple[Fact, Fact]:
             "CPU",
             "Not measured yet" if taken is None else f"{measured(taken, '%', -1)} of one core",
             (
-                "Measured once HQ has read it twice" if taken is None else None,
+                "Available after the next read" if taken is None else None,
                 f"Limit {measured(usage.cpu_limit, 'CPUs', -2)}" if usage.cpu_limit else "No limit",
             ),
         ),
@@ -285,7 +283,7 @@ def declared_facts(container: WatchedContainer) -> tuple[Fact, ...]:
     role = Cell(machine.role, muted=True) if machine and machine.role else None
     return (
         Fact("Runs on", Listed(machine.link, role, join="spaced") if machine and not standing else None),
-        *(_last_read(running, standing) if running else (Fact("State", "Not read yet"),)),
+        *(_last_read(running, standing) if running else (Fact("Status", "Not read yet"),)),
         _serves(container.serves),
     )
 
@@ -293,7 +291,7 @@ def declared_facts(container: WatchedContainer) -> tuple[Fact, ...]:
 def _last_read(running: Any, standing: ImageStanding | None) -> tuple[Fact, ...]:
     said = Cell(running.status, muted=True) if running.status else None
     return (
-        Fact("State", None if standing else Listed(Cell.state(running.state), said, join="spaced")),
+        Fact("Status", None if standing else Listed(Cell.state(running.state), said, join="spaced")),
         Fact("Image", None if standing else Cell(running.image_label, readout=True)),
         Fact("Reading", Cell.reading(at=running.observed_at)),
         Fact(

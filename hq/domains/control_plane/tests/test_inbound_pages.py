@@ -18,7 +18,7 @@ from hq.platform.application.resources import list_resource
 from hq.platform.application.security import web_principal
 from hq.platform.core.testing import channel_heard, operator
 
-GUIDE = "docs/Install.md#12-hear-providers-events"
+GUIDE = "docs/Provider-Events.md#setting-it-up"
 
 
 def told(minutes: int, provider: str, event: str, *, outcome=InboundOutcome.APPLIED) -> None:

@@ -56,7 +56,8 @@ from .run_reads import OperationItem, work_item
 from .security import CONTROLLER_INTERFACE, Principal
 from .ui import counted, ended
 lazy from .approvals import baseline_of
-lazy from .automation_runs import read_moved
+lazy from .automation_runs import playing, read_moved
+lazy from .automation_sources import scan_ended
 lazy from .capabilities import Consent, Consented, capability_words, consent
 lazy from .doors import is_hq
 lazy from .entity_links import record_name
@@ -67,9 +68,9 @@ lazy from .instances import file_in, flow_of
 lazy from .integration_specs import requested
 lazy from .inventory import read_after, record_identity
 lazy from .labels import dotted
-lazy from .projection import read_once
+lazy from .projection import read_once, shared_until_written
 lazy from .record_needs import LIFECYCLE_VERBS, acting, forgotten
-lazy from .run_evidence import RUN_EVENTS, STATED, RunEvidence, run_said
+lazy from .run_evidence import CHECK, RUN_EVENTS, STATED, RunEvidence, run_said
 lazy from .sequence_steps import Flow
 lazy from .sequences import after, own_flow
 lazy from .work_runs import WorkRun, run_rows, shown_result, standing_of
@@ -77,7 +78,7 @@ lazy from .work_runs import WorkRun, run_rows, shown_result, standing_of
 logger = logging.getLogger("severino.operations")
 
 # What a step says where an error of HQ's own kept what follows it from starting.
-BROKE = "HQ met an error as it started this. System's Errors holds it."
+BROKE = "HQ failed to start this. See Errors."
 
 type AskReason = Annotated[str, Describe(api="Why it is done, kept with the operation it queues.")]
 
@@ -85,7 +86,7 @@ type AskReason = Annotated[str, Describe(api="Why it is done, kept with the oper
 @stored_in(OperationRequest)
 @dataclass(frozen=True, slots=True)
 class OperationCommand:
-    reason: Annotated[AskReason, Field(title="Why")] = ""
+    reason: Annotated[AskReason, Field(title="Reason")] = ""
 
 
 # The reconcile a save queues, which every answer built on a save carries.
@@ -355,7 +356,7 @@ def switched_off(operation: OperationRequest) -> bool:
 
 # How work its record's switch-off called off ends, waiting or claimed; its
 # row names the record, and a run reads as cancelled for it.
-_SWITCHED_OFF = "Switched off"
+_SWITCHED_OFF = "Disabled"
 CALLED_OFF = {
     "ok": False,
     "message": _SWITCHED_OFF,
@@ -388,7 +389,7 @@ def end(
     It ended now, or when its lease ran out, where it ``lapsed``. Its ending row
     (``work_ended``), under the binding in force, says how, so its record is
     written past its audit signal. Then what a run may have moved is asked for
-    (``read_moved``), its workflow goes on (``follow``) and closes where this
+    (``read_moved``, ``scan_ended``), its workflow goes on (``follow``) and closes where this
     was its last step, and the next run is rung, none of which a failure of
     another, or of its own, takes the end back for (``_apart``). A claim
     ``given_back`` is let go whole, so the work reads as never started
@@ -424,13 +425,20 @@ def end(
     drop_leases(operation.lease_id)
     for name, value in fields.items():
         setattr(operation, name, value)
+    if (title := playing(operation.title, operation)) != operation.title:
+        operation.title = title
+        OperationRequest.objects.filter(pk=operation.pk).update(title=title)
     word = operation.get_state_display()
     # That it was cancelled and why, else what a run did, else what the
     # controller said, else the state it ended in.
     if cancelled:
         message = str(dotted(word, outcome["message"]))
     else:
-        evidence = RunEvidence(events=tuple(result.get(RUN_EVENTS) or ()), stated=recapped(operation))
+        evidence = RunEvidence(
+            events=tuple(result.get(RUN_EVENTS) or ()),
+            stated=recapped(operation),
+            preview=(operation.input or {}).get(CHECK) is True,
+        )
         message = (run_said(result, evidence) if outcome else str(result.get("message") or "")) or word
     failure = Failure(message=message[:400], kind=str(outcome.get("ending") or result.get("reason") or state))
     seconds = (ended_at - operation.claimed_at).total_seconds() if operation.claimed_at else None
@@ -439,7 +447,7 @@ def end(
     work_ended(operation, Outcome(message=message, seconds=seconds, ok=ok, routine=routine, facets=facets))
     # One cancelled before any worker took it began no step to go on from.
     if operation.attempt_count or not cancelled:
-        _apart(operation, read_moved, follow)
+        _apart(operation, read_moved, scan_ended, follow)
     _apart(operation, close_ended, ring_next_run)
 
 
@@ -463,12 +471,19 @@ def ring_next_run(ended: OperationRequest) -> None:
 
 
 def requeue(operation: OperationRequest, result: dict[str, Any]) -> None:
-    """Return work its worker could not perform, respecting a switch-off during the claim."""
+    """Return work its worker could not perform, respecting a switch-off during
+    the claim. That claim is no attempt, since its worker reported: only one
+    that stopped reporting counts to the work's end (``claims.TRIES``)."""
 
     if switched_off(operation):
         call_off(operation)
         return
-    fields = {**RELEASED, "state": OperationRequest.State.QUEUED, "result": result}
+    fields = {
+        **RELEASED,
+        "state": OperationRequest.State.QUEUED,
+        "result": result,
+        "attempt_count": operation.attempt_count - 1,
+    }
     lease = operation.lease_id
     for name, value in fields.items():
         setattr(operation, name, value)
@@ -477,10 +492,10 @@ def requeue(operation: OperationRequest, result: dict[str, Any]) -> None:
 
 
 # What queued work an ask for its record as it stands replaced says it ended as.
-SUPERSEDED = {OUTCOME: ended_as(Ending.CANCELLED, message="Asked again for its record's newer settings.")}
+SUPERSEDED = {OUTCOME: ended_as(Ending.CANCELLED, message="Replaced by a newer run.")}
 
 
-RUN_SUPERSEDED = {OUTCOME: ended_as(Ending.CANCELLED, message="HQ asked for this again and runs the newer one.")}
+RUN_SUPERSEDED = {OUTCOME: ended_as(Ending.CANCELLED, message="Replaced by a newer run.")}
 
 
 def _supersede(asked: QuerySet[OperationRequest], ending: dict[str, Any]) -> None:
@@ -956,7 +971,7 @@ def carry_on(operation: OperationRequest, starts: Callable[[OperationRequest], M
     which takes back only what it began."""
 
     try:
-        with transaction.atomic():
+        with shared_until_written(), transaction.atomic():
             said = starts(operation)
     except HostRefusal as refused:
         said = {REFUSED: str(refused)}

@@ -7,20 +7,20 @@ from django.urls import reverse_lazy
 from django.views.generic import TemplateView
 
 from hq.platform.application import agent_activity
-from hq.platform.application.agent_devices import placement_posture
+from hq.platform.application.agent_devices import placement_socket
+from hq.platform.application.connections.setup import docs_url
 from hq.platform.application.findings.steps import ByHand
 from hq.platform.application.page_body import Empty, Section
 from hq.platform.application.pages import PageDialog, PageMixin
 from hq.platform.application.pieces import Partial
 from hq.platform.application.security import web_principal
 from hq.platform.application.tables import Cell, Piece
-from hq.platform.application.web_addresses import web_url
 lazy from hq.platform.application import pocket_id_manager
 lazy from hq.platform.application.findings.derived import offered
 lazy from hq.platform.mcp import address as mcp_address
 
 TITLE = "Add an agent"
-OFF = "Off: agents cannot connect until HQ's settings name the address their tokens are issued for."
+OFF = "Agent access is off. Set the token address in HQ's settings."
 
 
 def lede() -> str:
@@ -28,7 +28,7 @@ def lede() -> str:
 
     if not mcp_address():
         return ""
-    return "Approve its device in Agents unless it is one you own." if placement_posture() else ""
+    return "Approve its device in Agents unless it is one you own." if placement_socket() else ""
 
 
 def _signed_in(address: str) -> Iterator[Section]:
@@ -45,7 +45,7 @@ def _signed_in(address: str) -> Iterator[Section]:
         "Another agent",
         _code(address),
         lede="Pocket ID must allow the agent's metadata document.",
-        aside=Cell("Caller guide", web_url(agent_activity.CLIENT_SETUP), external=True),
+        aside=Cell("Caller guide", docs_url(*agent_activity.CLIENT_SETUP), external=True),
     )
 
 
@@ -63,7 +63,7 @@ def guide(user: Any) -> tuple[Section | Empty, ...]:
     address = mcp_address()
     if not address:
         return (Empty(OFF),)
-    alone = "One that signs in as itself"
+    alone = "Service agent"
     itself = offered(pocket_id_manager.agent_steps(), web_principal(user))
     steps = _steps(alone, itself) if itself else Cell("Register HQ's manager client", pocket_id_manager.manager_url())
     return *_signed_in(address), Section(alone, steps, id="add-itself", folded=True, lede="A nightly job, a bot")

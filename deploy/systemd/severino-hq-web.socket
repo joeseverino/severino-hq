@@ -1,5 +1,5 @@
 [Unit]
-Description=Severino HQ's port
+Description=Severino HQ web socket
 Documentation=https://github.com/joeseverino/severino-hq/blob/main/docs/Deployment.md
 
 [Socket]

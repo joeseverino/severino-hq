@@ -107,7 +107,7 @@ def _of(running: list[Container], subject: str) -> Iterator[tuple[str, Finding]]
     if state is not None and has_update(lead) and not state.settings:
         if not state.workflow:
             yield from _offered(running, subject)
-    elif standing.state == VULNERABLE and needs_you(running):
+    elif standing.state == VULNERABLE and asks_you(running):
         yield ADVISORY, _advisory(running, subject, plan)
     if by_tag := [item for item in running if _unpinned(item.standing)]:
         yield UNPINNED, _unpinned_finding(by_tag, subject)
@@ -119,8 +119,8 @@ def _offered(running: list[Container], subject: str) -> Iterator[tuple[str, Find
     lead = _lead(running)
     if (state := update_state(lead)) is None:
         return
-    # One that waits on someone outside asks nothing of anyone here: its
-    # pages say why. One whose work a person set going is under way is its
+    # One that waits on someone outside, or on its machine's setup, asks nothing
+    # of anyone here: its pages say why. One whose work a person set going is under way is its
     # workflow instance's row until that work ends, and a fix HQ proposed is
     # the row of the finding it was pressed on. One read too long ago waits
     # on HQ's next read, which its machine's own finding asks for. One that a
@@ -181,7 +181,8 @@ def _update(running: list[Container], subject: str, state: UpdateState) -> Findi
     asked = lines is not None and (state.flow.at_work or lines.failed)
     # The row holds the press, so it says what else that press releases too, which opening a pull request does not.
     releases = state.offered is not None and state.offered.capability != OPENS_PULL
-    also = beside_said(tuple(running), releasing(tuple(running))) if releases else ""
+    changes = state.update.files or () if state.update is not None else ()
+    also = beside_said(tuple(running), releasing(tuple(running), changes)) if releases else ""
     said = (
         prose(_way_said(state), ended(capfirst(also)))
         if asked and state.working is None
@@ -238,7 +239,7 @@ def _held_on_github(item: Container, state: UpdateState) -> bool:
     return bool(head) and any(run.get("sha") == head for run in item.standing.repository.waiting or ())
 
 
-def needs_you(running: list[Container]) -> bool:
+def asks_you(running: list[Container]) -> bool:
     """Whether a vulnerable version no update moves asks something of you:
     the internet may reach it. Otherwise its page says what is known and
     there is nothing to do yet."""
@@ -346,7 +347,11 @@ def _upgrade(running: list[Container], plan: Plan | None, state: UpdateState | N
         return {"primary": primary, "steps": (press.remedy,), "evidence": evidence}
     if held:
         # What holds it back is what to clear, so it is the one step, said once.
-        return {"primary": primary, "remedy": Yours(Do(held.said, label=state.approval.clears)), "evidence": evidence}
+        return {
+            "primary": primary,
+            "remedy": Yours(Do(held.said, label=state.approval.clears or state.approval.stands or held.said)),
+            "evidence": evidence,
+        }
     if (offered := state.offered) is None:
         # No press of the person's moves it now: where its way stands is the one step.
         said = Do(_way_said(state), label=state.lines.claim if state.lines else "")
@@ -507,7 +512,7 @@ def _on_machines(estate: FindingEstate) -> Iterator[Measured]:
         # How a container is run is a fault of one that runs.
         if item.running.seen.state.running and (node := Kind.MACHINE.of(item.machine.name)) in machines:
             yield Measured(
-                measurement=item.posture,
+                measurement=item.hardening,
                 name=item.running.name,
                 node=node,
                 part=item.running.name,
@@ -532,7 +537,7 @@ def _reach(running: list[Container]) -> tuple[Exposed, str]:
     return exposure.level, ended(exposure.sentence)
 
 
-def _posture_help(check: Check, subjects: tuple[Measured, ...]) -> Help:
+def _hardening_help(check: Check, subjects: tuple[Measured, ...]) -> Help:
     helps = [help_for(about.measurement.subject, check) for about in subjects]
     return Help(fixes=tuple(fix for help in helps for fix in help.fixes))
 
@@ -551,7 +556,7 @@ HARDENING_STANDARD = Standard(
     raises=Per.SUBJECT,
     remedy=Yours(Do("Make the compose change on the container's page.", label="Edit compose file")),
     primary=_containers,
-    helps=_posture_help,
+    helps=_hardening_help,
 )
 
 # The rules this module raises, beside the detectors that decide them.

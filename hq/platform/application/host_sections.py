@@ -1,143 +1,28 @@
-"""The host's own sections, each declared once as an extension is by its manifest.
+"""Every section the host declares, each once, as an extension is by its manifest.
 
-``domains`` composes them with the installed extensions; nothing else keeps a
-list of them.
+What is there is what a person has enabled of these: ``plugins.composition``
+composes the ones that are, with the installed extensions, and every reader
+takes them from ``domains``. This whole roster is read only where a section
+that is off still counts (lint:imports names each place): its apps' tables,
+its routes before they are filtered, and the switches themselves.
 """
-
-from collections.abc import Callable
-from dataclasses import dataclass
-from functools import partial
-from typing import Any, NamedTuple
-
-from django.core.exceptions import ImproperlyConfigured
-from django.utils.module_loading import import_string
 
 from .plugins import NavigationItem, PluginIntegration
 from .records.declaration import Records
-lazy from .security import Principal
-
-# Order bands. Below HOST_ORDER_FLOOR is reserved for extension-supplied
-# domains, so an installed extension leads the bar ahead of the host's own
-# sections: the surfaces an operator opens daily are the ones a private
-# extension provides, and the host's registries sit behind them. The host does
-# not know which extensions exist, only that they sort first.
-HOST_ORDER_FLOOR = 100
-# Machinery, not work. Anything an operator consults only when something has
-# already gone wrong sorts after every section that holds actual work,
-# including sections added later by an extension.
-HOST_ORDER_MACHINERY = 900
-
-
-class Mount(NamedTuple):
-    """Where a domain's URL configuration hangs off the root."""
-
-    prefix: str
-    urlconf: str
-
-
-@dataclass(frozen=True, slots=True)
-class DomainDescriptor:
-    """A host section's whole declaration.
-
-    ``id`` is stable and dotted so it can key attribution on surfaces that
-    compose host and extension domains together, matching the shape a
-    ``PluginManifest`` id already has. ``apps`` reach ``INSTALLED_APPS`` and
-    ``mounts`` the root URL configuration; neither file lists a domain itself.
-    """
-
-    id: str
-    label: str
-    # What the section is for, in a sentence a reader of HQ's machine contract
-    # reads under its name (the API document's tag).
-    description: str = ""
-    navigation: tuple[NavigationItem, ...] = ()
-    integration: PluginIntegration = PluginIntegration()
-    apps: tuple[str, ...] = ()
-    mounts: tuple[Mount, ...] = ()
-    records: Records | None = None
-    # What each host it measures served, as a ``module:attribute`` taking the
-    # hostnames and ``days``: the machine, service and topology pages ask it
-    # through ``domains.host_traffic``.
-    traffic: str = ""
-    # What it derives from a sweep just stored, as a ``module:attribute``
-    # taking the reading kinds the sweep held and the principal it ran as.
-    swept: str = ""
-    # What it hands a controller in the registry's answer, each a key of
-    # ``ControllerRegistry`` and the ``module:attribute`` that answers it.
-    registry: tuple[tuple[str, str], ...] = ()
-
-    def __post_init__(self) -> None:
-        # The band below the floor is the extensions', which this repository
-        # cannot see; an ungrouped item renders inline and may lead.
-        for item in self.navigation:
-            if item.group and item.order < HOST_ORDER_FLOOR:
-                raise ImproperlyConfigured(
-                    f"{self.id}'s {item.route!r} is ordered {item.order}, in the extensions' band below "
-                    f"{HOST_ORDER_FLOOR}."
-                )
-
-
-def load(reference: str) -> Any:
-    """What a ``module:attribute`` reference in a declaration names."""
-
-    module, separator, attribute = reference.partition(":")
-    if not separator:
-        raise ValueError(f"Reference {reference!r} must use module:attribute.")
-    return import_string(f"{module}.{attribute}")
-
-
-def _provider(reference: str) -> Callable[[], Any]:
-    """Keep host declarations import-lazy while storing typed callables."""
-
-    if ":" not in reference:
-        raise ValueError(f"Provider {reference!r} must use module:attribute.")
-
-    def provide() -> Any:
-        return load(reference)()
-
-    return provide
-
-
-def _declared(reference: str) -> partial[Any]:
-    """What a ``module:attribute`` reference names, loaded once it is asked."""
-
-    return partial(load, reference)
-
-
-@dataclass(frozen=True, slots=True)
-class Viewed:
-    """A host provider whose answer depends on what its reader may read.
-
-    Its function takes the reader as ``principal``. Asked with none, it
-    refuses rather than answer for no one, so a figure the reader may not see
-    is never run on their behalf.
-    """
-
-    reference: str
-
-    def __call__(self) -> Any:
-        raise ImproperlyConfigured(f"{self.reference} answers for a reader; ask it through provided().")
-
-    def viewed(self, principal: Principal) -> Any:
-        return load(self.reference)(principal=principal)
-
+from .section_declarations import (
+    HOST_ORDER_MACHINERY,
+    DomainDescriptor,
+    Mount,
+    Viewed,
+    declared as _declared,
+    provider as _provider,
+)
 
 # ----- Host sections ---------------------------------------------------------
 #
 # Grouped by what the operator is doing, not by who owns the data: everything
 # in HQ is the operator's, so ownership cannot discriminate. Each group's
 # purpose is ``NAVIGATION_GROUPS``.
-
-# What each nav group is for, by the name its items give it; a group an
-# extension adds says so in its manifest (``PluginManifest.navigation_groups``).
-NAVIGATION_GROUPS = {
-    "Projects": "What gets made: the projects, their documentation and the repositories behind them.",
-    "Web": "The public site and what it publishes, the messages it receives and how it is read.",
-    "Business": "The company ledger: expenses, receipts, assets and the reports drawn from them.",
-    "Infrastructure": "What HQ expects of the live systems and keeps them to, and the machines and services they run on.",
-    "System": "HQ's own machinery: its connections and the controller that reads them, its runs, its audit log, its "
-    "agents, this API and HQ itself.",
-}
 
 HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
     DomainDescriptor(
@@ -174,6 +59,7 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
     DomainDescriptor(
         id="hq.projects",
         label="Projects",
+        optional=True,
         description="The projects being built, their repositories and what GitHub says of them.",
         navigation=(NavigationItem("projects:list", 100, "Projects"),),
         # No finding rule for it, deliberately. "Active work with nothing
@@ -198,31 +84,39 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
             repository="repository_url",
         ),
         swept="hq.domains.projects.services:swept",
+        panel="hq.domains.projects.dashboard:panel",
     ),
     DomainDescriptor(
         id="hq.watching",
         label="Starred repos",
+        optional=True,
         description="Repositories starred on GitHub, and what changed in them.",
         navigation=(NavigationItem("watching", 102, "Projects"),),
         integration=PluginIntegration(
             dashboard=_provider("hq.platform.application.sections:watching"),
         ),
+        mounts=(Mount("watching/", "hq.domains.projects.watching_urls"),),
     ),
     DomainDescriptor(
-        id="hq.posture",
+        id="hq.repo-rules",
         label="Repo rules",
-        description="Each repository's settings, checked against the standard HQ holds them to.",
-        navigation=(NavigationItem("posture", 103, "Projects"),),
+        optional=True,
+        description="Each repository's settings, checked against HQ's rules.",
+        navigation=(NavigationItem("repo-rules", 103, "Projects"),),
+        mounts=(Mount("repo-rules/", "hq.domains.projects.repo_rules_urls"),),
     ),
     DomainDescriptor(
         id="hq.docs",
         label="Docs",
+        optional=True,
         description="Pointers to the documentation of each system and project, kept by sensitivity.",
         navigation=(NavigationItem("docs_index:list", 101, "Projects"),),
         integration=PluginIntegration(
             capabilities=_provider("hq.domains.docs_index.specs:capabilities"),
             resources=_provider("hq.domains.docs_index.specs:resources"),
         ),
+        # Reading a sensitive doc whole is not one: the audit log names docs too.
+        permissions=("sync_documentation", "prune_documentation"),
         apps=("hq.domains.docs_index",),
         mounts=(Mount("docs/", "hq.domains.docs_index.urls"),),
         records=Records(
@@ -243,6 +137,7 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
         # an operator reads.
         id="hq.content",
         label="Writeups",
+        optional=True,
         description="The writeups the public site publishes, and where each stands.",
         # The published work, and the section this group exists for. Its
         # queues and card are declared here rather than on the sibling below
@@ -260,6 +155,7 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
         ),
         apps=("hq.domains.content",),
         mounts=(Mount("content/", "hq.domains.content.urls"),),
+        panel="hq.domains.content.dashboard:panel",
         records=Records(
             noun="content",
             resource="content",
@@ -280,6 +176,7 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
     DomainDescriptor(
         id="hq.pages",
         label="Pages",
+        optional=True,
         description="The public site's structural pages.",
         # The structural pages: the ones that make the site navigable rather
         # than worth visiting. Same registry, same table, different half.
@@ -287,7 +184,8 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
     ),
     DomainDescriptor(
         id="hq.contacts",
-        label="Contacts",
+        label="Messages",
+        optional=True,
         description="The messages sent through the public site's contact form, and their review.",
         navigation=(NavigationItem("contacts:list", 112, "Web"),),
         integration=PluginIntegration(
@@ -295,8 +193,10 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
             resources=_provider("hq.domains.contacts.specs:resources"),
             findings=_declared("hq.domains.contacts.findings:RULES"),
         ),
+        permissions=("manage_contacts",),
         apps=("hq.domains.contacts",),
         mounts=(Mount("contacts/", "hq.domains.contacts.urls"),),
+        panel="hq.domains.contacts.dashboard:panel",
     ),
     DomainDescriptor(
         id="hq.zones",
@@ -317,6 +217,7 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
     DomainDescriptor(
         id="hq.analytics",
         label="Analytics",
+        optional=True,
         description="What visitors asked the public site for, by each breakdown HQ records.",
         # Last in Web, because it is the section that reports on the others.
         # Reading it is what you do after publishing, not before.
@@ -329,6 +230,7 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
     DomainDescriptor(
         id="hq.expenses",
         label="Expenses",
+        optional=True,
         description="The business's expenses, and how much of each is for the business.",
         navigation=(NavigationItem("expenses:list", 120, "Business"),),
         integration=PluginIntegration(
@@ -351,6 +253,7 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
     DomainDescriptor(
         id="hq.receipts",
         label="Receipts",
+        optional=True,
         description="Receipts, matched to the expense or asset each paid for.",
         navigation=(NavigationItem("receipts:list", 121, "Business"),),
         integration=PluginIntegration(
@@ -358,6 +261,7 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
             resources=_provider("hq.domains.receipts.specs:resources"),
             findings=_declared("hq.domains.receipts.findings:RULES"),
         ),
+        permissions=("upload_receipt",),
         apps=("hq.domains.receipts",),
         mounts=(Mount("receipts/", "hq.domains.receipts.urls"),),
         # Receipts arrive as uploads, so there is no create command.
@@ -382,6 +286,7 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
     DomainDescriptor(
         id="hq.assets",
         label="Assets",
+        optional=True,
         description="What the business owns, what it cost and what it serves.",
         navigation=(NavigationItem("assets:list", 122, "Business"),),
         integration=PluginIntegration(
@@ -403,6 +308,7 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
     DomainDescriptor(
         id="hq.reports",
         label="Reports",
+        optional=True,
         description="The year's figures, drawn from expenses, receipts and assets.",
         navigation=(NavigationItem("reports:dashboard", 123, "Business"),),
         integration=PluginIntegration(capabilities=_provider("hq.domains.reports.specs:capabilities")),
@@ -412,7 +318,7 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
     DomainDescriptor(
         id="hq.findings",
         label="Findings",
-        description="What HQ finds wrong across the estate, with the evidence and a remedy.",
+        description="What HQ finds wrong, with the evidence and a remedy.",
         # Checks, the rules every finding comes from, opens from the Findings
         # page's own action rather than an entry of its own.
         navigation=(NavigationItem("control_plane:findings", 133, "Infrastructure"),),
@@ -457,9 +363,9 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
         ),
     ),
     DomainDescriptor(
-        id="hq.estate",
-        label="Estate",
-        description="Machines, services, domains, renewals and connections, counted as one estate.",
+        id="hq.infrastructure",
+        label="Infrastructure",
+        description="How many machines, services, domains and connections you have, and what renews next.",
         # No page of its own. Its card is machines, services, domains and
         # connections at once, each figure linking to the page that lists it.
         integration=PluginIntegration(
@@ -471,8 +377,8 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
         ),
     ),
     DomainDescriptor(
-        id="hq.infrastructure",
-        label="Infrastructure",
+        id="hq.records",
+        label="Records",
         description="Every record HQ manages: what HQ expects of each and what is live.",
         navigation=(NavigationItem("control_plane:list", 137, "Infrastructure"),),
         integration=PluginIntegration(
@@ -498,7 +404,7 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
     DomainDescriptor(
         id="hq.machines",
         label="Machines",
-        description="The machines the estate runs on, as the services and agents on them report them.",
+        description="Your machines, as the services and agents on them report them.",
         navigation=(NavigationItem("control_plane:machines", 132, "Infrastructure"),),
         integration=PluginIntegration(
             resources=_provider("hq.platform.application.machines:resources"),
@@ -594,7 +500,7 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
         label="Approvals",
         description="Changes held until an operator decides them, and the work each approval started.",
         # No page in the navigation: a held change is decided on its own
-        # page, which its row on Needs you opens.
+        # page, which its row in Notifications opens.
         mounts=(Mount("approvals/", "hq.domains.control_plane.approval_urls"),),
         integration=PluginIntegration(
             capabilities=_provider("hq.platform.application.held_reads:capabilities"),
@@ -622,7 +528,10 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
         label="HQ",
         description="How HQ itself is doing, read as its own page shows it.",
         navigation=(NavigationItem("hq_self", HOST_ORDER_MACHINERY + 1, "System"),),
-        integration=PluginIntegration(resources=_provider("hq.platform.application.hq_context:resources")),
+        integration=PluginIntegration(
+            capabilities=_provider("hq.platform.application.section_choice:capabilities"),
+            resources=_provider("hq.platform.application.hq_context:resources"),
+        ),
         mounts=(Mount("hq/releases/", "hq.platform.core.release_urls"),),
     ),
     DomainDescriptor(
@@ -656,3 +565,10 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
         mounts=(Mount("api/docs/", "hq.platform.api.web_urls"),),
     ),
 )
+
+
+def host_apps() -> list[str]:
+    """The Django apps the host's sections own, for ``INSTALLED_APPS``: every
+    one, since a section that is off keeps its tables."""
+
+    return list(dict.fromkeys(app for descriptor in HOST_DOMAINS for app in descriptor.apps))

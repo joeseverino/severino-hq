@@ -26,6 +26,7 @@ from django.core.management.base import BaseCommand, CommandError, CommandParser
 from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
 from django.db.migrations.migration import Migration
+from django.utils.text import get_text_list
 
 from hq.platform.core import schema_overlap
 lazy from hq.platform.application import restore
@@ -33,11 +34,21 @@ lazy from hq.platform.application import restore
 
 def pending() -> list[Migration]:
     """What this release changes a schema that exists by: a database with
-    nothing applied yet has nothing a previous release could run on."""
+    nothing applied yet has nothing a previous release could run on.
+
+    A database that holds part of what one migration replaces is refused.
+    Django leaves such a migration out of its graph and says nothing, so its
+    app would keep the schema it stopped at and take the next change on it."""
 
     executor = MigrationExecutor(connection)
     if not executor.loader.applied_migrations:
         return []
+    if left_out := sorted(executor.loader.replacements.keys() - executor.loader.graph.nodes.keys()):
+        named = get_text_list([".".join(key) for key in left_out], "and")
+        raise CommandError(
+            f"This database has only some of the migrations that {named} replaces. "
+            "Run the last release that ships them all, then this one."
+        )
     return [migration for migration, _ in executor.migration_plan(executor.loader.graph.leaf_nodes())]
 
 
@@ -55,10 +66,11 @@ def keep(target: Path) -> None:
 
 def unknown() -> list[str]:
     """What a later release applied, which Django passes over: a migration
-    this one lacks, of an app it has."""
+    this one lacks, of an app it has, and that none of its own replaces."""
 
     loader = MigrationExecutor(connection).loader
-    applied = set(loader.applied_migrations) - set(loader.disk_migrations)
+    replaced = {key for migration in loader.replacements.values() for key in migration.replaces}
+    applied = set(loader.applied_migrations) - set(loader.disk_migrations) - replaced
     return sorted(f"{app}.{name}" for app, name in applied if app in loader.migrated_apps)
 
 

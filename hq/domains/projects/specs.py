@@ -7,7 +7,7 @@ from hq.domains.docs_index.models import DocumentationRecord
 from hq.domains.projects import services as projects
 from hq.platform.application import dependency_updates, pull_requests, registry_import
 from hq.platform.application.contracts import Effect
-from hq.platform.application.domains import records_of
+from hq.platform.application.domains import is_on
 from hq.platform.application.integration_specs import (
     CapabilitySpec,
     ListFilter,
@@ -16,6 +16,7 @@ from hq.platform.application.integration_specs import (
     ListToggle,
     ResourceSpec,
 )
+from hq.platform.application.plugins import records_of
 from hq.platform.application.records.commands import acts_on
 from hq.platform.application.search_contracts import SearchDefinition
 from hq.platform.application.security import Capability
@@ -23,7 +24,11 @@ from hq.platform.application.security import Capability
 from .models import PROJECT_CATEGORY_CHOICES, Project
 
 
-def capabilities() -> tuple[CapabilitySpec, ...]:
+def _imports() -> tuple[CapabilitySpec, ...]:
+    """The one import of projects and assets, there while both are."""
+
+    if not is_on("hq.assets"):
+        return ()
     return (
         CapabilitySpec(
             "hq.import",
@@ -42,9 +47,15 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             ),
             label="Import projects and assets",
         ),
+    )
+
+
+def capabilities() -> tuple[CapabilitySpec, ...]:
+    return (
+        *_imports(),
         CapabilitySpec(
             dependency_updates.DEPENDENCY_UPDATES,
-            "Turn HQ's dependency update pull requests on or off for a project's repository, from the next run.",
+            "Enable or disable HQ's dependency update pull requests for a project's repository, from the next run.",
             Effect.REMOTE_WRITE,
             records_of("projects").write,
             projects.DependencyUpdatesCommand,
@@ -53,13 +64,13 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             needs=(projects.NAMES_REPOSITORY,),
             change=projects.switched,
             execution_notes=(
-                "Turn updates on only while the repository passes its vulnerability-alerts check.",
+                "Enable updates only while the repository passes its vulnerability-alerts check.",
                 "Record the switch and who set it; the next update run reads it.",
             ),
             target_initial_fields=("dependency_updates",),
-            label="Turn dependency updates on or off",
-            variants=(("on", "Turn on updates"), ("off", "Turn off updates")),
-            wants="turn dependency updates on or off for {target}",
+            label="Enable or disable dependency updates",
+            variants=(("on", "Enable updates"), ("off", "Disable updates")),
+            wants="enable or disable dependency updates for {target}",
             tools=("github_app",),
         ),
         CapabilitySpec(

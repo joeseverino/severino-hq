@@ -19,8 +19,9 @@ lazy from .agent_registry import identity_of
 lazy from .domains import host_records
 lazy from .doors import is_hq
 lazy from .linked_accounts import signed_in_as
-lazy from .plugins import plugin_capabilities
+lazy from .plugins import composition, declared_records, plugin_capabilities
 lazy from .record_errors import Refused
+lazy from .records.declaration import Records
 
 if TYPE_CHECKING:
     from .roles import Resolution
@@ -66,16 +67,19 @@ class Capability(StrEnum):
     DECIDE_APPROVALS = "decide_approvals"
     GOVERN_AGENTS = "govern_agents"
     # A person's own view (their theme and calendar choices), pins and
-    # set-aside action items. Held by a principal with a person behind it
+    # dismissed notifications. Held by a principal with a person behind it
     # (``NEEDS_A_PERSON``): a machine's token is nobody's, so it has none of
     # them to keep. A viewer holds ``SET_PREFERENCES``, since what it changes
     # reaches no one else's pages.
     SET_PREFERENCES = "set_preferences"
     PIN_FAVORITES = "pin_favorites"
-    SET_ASIDE_ACTION_ITEMS = "set_aside_action_items"
+    DISMISS_NOTIFICATIONS = "dismiss_notifications"
     # The dashboard everyone's pages share: its weather point, panel names and
     # machine tiles. An operator's, and decided by a person (``NEEDS_A_PERSON``).
     ARRANGE_DASHBOARD = "arrange_dashboard"
+    # Which of HQ's optional sections are on, for everyone. An operator's, and
+    # decided by a person (``NEEDS_A_PERSON``).
+    ARRANGE_SECTIONS = "arrange_sections"
     # Ends a person's sessions when the identity provider signs them out. Held
     # only by HQ itself (``HELD_ONLY_AT``): the provider's signed logout token
     # is its credential, so no person or token signs anyone out through it.
@@ -173,8 +177,9 @@ NEEDS_A_PERSON: frozenset[str] = frozenset(
     {
         Capability.SET_PREFERENCES,
         Capability.PIN_FAVORITES,
-        Capability.SET_ASIDE_ACTION_ITEMS,
+        Capability.DISMISS_NOTIFICATIONS,
         Capability.ARRANGE_DASHBOARD,
+        Capability.ARRANGE_SECTIONS,
     }
 )
 
@@ -247,19 +252,29 @@ class PolicyDenied(AuthorizationError):
 def record_permissions(kind: str) -> frozenset[str]:
     """Every record domain's ``write`` or ``delete`` permission, by declaration."""
 
-    return frozenset(getattr(records, kind) for records in host_records())
+    return _permissions(host_records(), kind)
+
+
+def _permissions(declared: Iterable[Records], *kinds: str) -> frozenset[str]:
+    return frozenset(getattr(records, kind) for records in declared for kind in kinds)
 
 
 def host_capabilities() -> frozenset[Capability | str]:
-    """Everything the host can grant: its own capabilities and every record domain's."""
+    """Everything the host can grant now: its own capabilities and every record domain's.
 
-    return frozenset(Capability) | record_permissions("write") | record_permissions("delete")
+    A principal meant to hold every grant, extensions' included, takes
+    ``operator_capabilities()``.
+    """
+
+    off = {name for each in composition().off for name in each.permissions}
+    return (frozenset(Capability) - off) | _permissions(host_records(), "write", "delete")
 
 
-# The host's grants alone, for callers constructing explicit principals that
-# exercise host behavior. A principal meant to hold every grant, extensions'
-# included, takes ``operator_capabilities()``.
-OPERATOR_CAPABILITIES = host_capabilities()
+def declared_capabilities() -> frozenset[Capability | str]:
+    """Everything the host could grant, with every section on: names no
+    extension may take, whatever is off."""
+
+    return frozenset(Capability) | _permissions(declared_records(), "write", "delete")
 
 
 @dataclass(frozen=True, slots=True)
@@ -281,7 +296,7 @@ class Principal:
     # The sign-in key (``linked_accounts.sign_in_subject``) of the person a
     # token was signed in by, on a grant a person allowed; empty for a
     # machine's own token and for principals HQ constructs itself. It names
-    # the person (``person_of``) whose own settings, pins and set-asides the
+    # the person (``person_of``) whose own settings, pins and dismissals the
     # token acts on, a device's or an agent's alike.
     person_key: str = ""
     # What the token lacks that a new sign-in could add: each permission a

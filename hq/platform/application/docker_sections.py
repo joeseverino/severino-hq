@@ -201,7 +201,7 @@ def _images(machine) -> Section | None:
     return Section(
         "Images",
         listed(
-            ("Image", "Created", "Size", "State"),
+            ("Image", "Created", "Size", "Status"),
             (
                 (
                     Cell(image_title(record)),

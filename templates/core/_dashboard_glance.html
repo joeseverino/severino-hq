@@ -21,17 +21,17 @@ with the strip, found by its id.
   {% if dashboard_due %}<form method="post" action="{% url 'dashboard_glance_stale' %}" data-fragment-target data-fragment-auto hidden>{% write_token %}</form>{% endif %}
   {% facts layout="band" size="glance" label="At a glance" items=glance %}
 </div>
-{% partialdef status %}<span id="needs-you-count"{% live_region "queue" queue_moving at="" %}>
-{% url 'action_items' as queue_url %}{% if action_queue_count %}
-  <a{{ queue_url|href }}><strong>{{ action_queue_count|counted:"thing needs you,things need you" }}</strong></a>{% if notice_count %}{% dot %}{{ notice_count|counted:"notice,notices" }}{% endif %}
+{% partialdef status %}<span id="notifications-count"{% live_region "notifications" notifications_moving at="" %}>
+{% url 'notifications' as notifications_url %}{% if notification_count %}
+  <a{{ notifications_url|href }}><strong>{{ notification_count|counted:"notification,notifications" }}</strong></a>{% if notice_count %}{% dot %}{{ notice_count|counted:"more needs no action,more need no action" }}{% endif %}
 {% elif notice_count %}
-  Nothing needs you. <a{{ queue_url|href }}>{{ notice_count|counted:"notice,notices" }}</a>
-{% elif aside_count %}
-  Nothing needs you. <a{{ queue_url|href }}>{{ aside_count|measured:"dismissed" }}</a>
-{% elif not controller.known %}
-  {% comment %}An empty queue the controller never filled is not a clear one.{% endcomment %}
-  HQ has read nothing yet.
+  <a{{ notifications_url|href }}>{{ notice_count|counted:"notification needs no action,notifications need no action" }}</a>
+{% elif dismissed_count %}
+  Nothing to do. <a{{ notifications_url|href }}>{{ dismissed_count|measured:"dismissed" }}</a>
+{% elif not last_read %}
+  {% comment %}An empty list over nothing read is not a clear one.{% endcomment %}
+  Nothing read yet.
 {% else %}
-  Nothing needs you.
+  Nothing to do.
 {% endif %}</span>
 {% endpartialdef %}

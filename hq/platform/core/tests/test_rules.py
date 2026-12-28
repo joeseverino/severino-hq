@@ -12,7 +12,7 @@ from django.apps import apps
 from django.core.exceptions import ValidationError
 from django.core.management import CommandError, call_command
 from django.db import connection, models
-from django.db.migrations.operations import AddConstraint
+from django.db.migrations.operations import AddConstraint, RunSQL
 from django.db.models.functions import Lower
 from django.test import TestCase, TransactionTestCase
 
@@ -21,6 +21,7 @@ from hq.domains.docs_index.models import DocumentationRecord
 from hq.platform.core import database_copy, revisions
 from hq.platform.core.management.commands import constraint_preflight
 from hq.platform.core.rules import Rule, UniqueRule
+from hq.platform.core.testing import shipping
 
 DAY = date(2026, 10, 1)
 
@@ -89,23 +90,22 @@ def _apart(*args, **kwargs) -> UniqueRule:
     return UniqueRule(*args, name="example_apart", violation_error_message="That is already listed.", **kwargs)
 
 
-def _rules() -> set[str]:
-    """Every rule the host's models declare, by name."""
-
-    return {
-        constraint.name
-        for model in apps.get_models()
-        if model.__module__.startswith("hq.")
-        for constraint in model._meta.constraints
-        if isinstance(constraint, Rule | UniqueRule)
-    }
-
-
 class PreflightTests(TestCase):
     """The count, on a migrated copy, of the rows each pending constraint refuses
     at the point in the plan where it is added."""
 
-    BEFORE = ("docs_index", "0009_doc_type_queue_report")
+    # One that deletes the reports, then refuses a service named retired.
+    PENDING = (
+        RunSQL("DELETE FROM docs_index_documentationrecord WHERE doc_type = 'report'"),
+        AddConstraint(
+            "documentationrecord",
+            Rule(
+                condition=~models.Q(system_service="retired"),
+                name="example_service_stands",
+                violation_error_message="That service is retired.",
+            ),
+        ),
+    )
 
     @classmethod
     def setUpClass(cls):
@@ -115,19 +115,15 @@ class PreflightTests(TestCase):
         cls.base = folder / "base.sqlite3"
         with database_copy.connected(cls.base):
             call_command("migrate", verbosity=0)
-            call_command("migrate", *cls.BEFORE, verbosity=0)
 
     def database(self, *rows: dict[str, str]) -> Path:
-        """A copy of the base, migrated to ``BEFORE``, holding ``rows``, which
-        are written past the checks the table already has."""
+        """A copy of the base, holding ``rows``."""
 
         folder = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, folder)
         path = folder / "copy.sqlite3"
         shutil.copyfile(self.base, path)
         with database_copy.connected(path):
-            with connection.cursor() as cursor:
-                cursor.execute("PRAGMA ignore_check_constraints = ON")
             for index, row in enumerate(rows):
                 DocumentationRecord.objects.create(doc_id=f"rb-{index}", title=f"Doc {index}", **row)
         return path
@@ -135,30 +131,31 @@ class PreflightTests(TestCase):
     def run_on(self, path: Path) -> str:
         out = StringIO()
         try:
-            call_command("constraint_preflight", path=str(path), stdout=out)
+            with shipping("docs_index", *self.PENDING):
+                call_command("constraint_preflight", path=str(path), stdout=out)
         except CommandError as refused:
             return f"{out.getvalue()}{refused}"
         return out.getvalue()
 
     def test_a_row_an_earlier_operation_deletes_is_not_counted(self):
-        path = self.database({"doc_type": "task", "status": "open"})
+        path = self.database({"doc_type": "report", "system_service": "retired"})
         before = hashlib.sha256(path.read_bytes()).hexdigest()
 
         report = self.run_on(path)
 
-        self.assertIn("docs_index.0011_task_retired (pending)", report)
-        self.assertIn("documentation_status_is_a_doc_status: 0 of docs_index_documentationrecord refused", report)
+        self.assertIn("docs_index.9999_example (pending)", report)
+        self.assertIn("example_service_stands: 0 of docs_index_documentationrecord refused", report)
         self.assertNotIn("would be refused", report)
         # Reading a WAL database opens its shared-memory index; the data is the file.
         self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(), before)
         with database_copy.connected(path):
-            self.assertTrue(DocumentationRecord.objects.filter(doc_type="task").exists())
+            self.assertTrue(DocumentationRecord.objects.filter(doc_type="report").exists())
 
     def test_a_row_nothing_deletes_is_counted_and_fails_the_run(self):
-        report = self.run_on(self.database({"doc_type": "runbook", "status": "open"}))
+        report = self.run_on(self.database({"doc_type": "runbook", "system_service": "retired"}))
 
         self.assertIn(
-            "documentation_status_is_a_doc_status: 1 of docs_index_documentationrecord refused (for example id ",
+            "example_service_stands: 1 of docs_index_documentationrecord refused (for example id ",
             report,
         )
         self.assertIn("1 pending constraint would be refused by a stored row.", report)
@@ -178,7 +175,7 @@ class PreflightTests(TestCase):
             with self.subTest(constraint), database_copy.connected(path), connection.cursor() as cursor:
                 adding = AddConstraint("documentationrecord", constraint)
                 check = constraint_preflight._check(
-                    "docs_index", "0010", 1, adding, DocumentationRecord, connection.schema_editor()
+                    "docs_index", "9999_example", 1, adding, DocumentationRecord, connection.schema_editor()
                 )
                 cursor.execute(check.counting)
                 self.assertEqual(cursor.fetchone(), (refused,))

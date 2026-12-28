@@ -58,7 +58,7 @@ from hq.platform.application.resource_operations import (
     changes,
     history_runs,
 )
-from hq.platform.application.resource_refusals import INFRASTRUCTURE
+from hq.platform.application.resource_refusals import RECORDS
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import safe_next, web_principal
 from hq.platform.application.service_context import change_table, operation_history
@@ -274,7 +274,7 @@ class ResourceRemoveView(CommandPress):
 
 
 class InfrastructureListView(RecordListMixin, TemplateView):
-    resource = INFRASTRUCTURE
+    resource = RECORDS
     records: list[ManagedResourceListed]
     fields = ("key", "kind", "name", "summary", "standing", "origin_machine", "last_observed_at")
     page_title = "All records"
@@ -327,7 +327,7 @@ class InfrastructureListView(RecordListMixin, TemplateView):
 
 RECORD_COLUMNS = (
     Field("Name", kind="identifier"),
-    Field("State", kind="status", css="key-col"),
+    Field("Status", kind="status", css="key-col"),
     Field("Reading", kind="status", css="date-col", drop=1),
 )
 
@@ -364,7 +364,7 @@ def _waits(way: WayHere) -> tuple[Fact, ...]:
 
 
 class InfrastructureDetailView(RecordPageMixin, TemplateView):
-    resource = INFRASTRUCTURE
+    resource = RECORDS
     visits = "resource"
 
     @cached_property
@@ -402,7 +402,7 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
 
         found = self.all_relationships
         if self.record["kind"] == CONTAINER_KIND:
-            return for_container(found)
+            return for_container(found, running=self.container is not None and self.container.running is not None)
         return found
 
     @cached_property
@@ -486,6 +486,7 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
             Fact("Expiry", None if way.listed else expiry_phrase(expires) if expires else "Not read yet"),
             *((Fact("Renews", Cell(moment=until, form="day")),) if until else _waits(way) if expires else ()),
             Fact("Names", codes(self.record["certificate"]["domains"])),
+            Fact("Not served", codes(self.record["unused_names"])),
         )
 
     @cached_property
@@ -593,7 +594,7 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
         asked = asked_by(ApprovalRequest, held)
         names = get_text_list([str(asked.get(str(item.pk), NOBODY).words) for item in held], "and")
         return Notice(
-            counted(len(held), "change waiting for your approval", "changes waiting for your approval"),
+            counted(len(held), "change needs your approval", "changes need your approval"),
             say(t"Requested by {Phrase(names)}."),
             (PageAction("Review and decide", with_query(reverse("core:audit_list"), {"awaiting": 1}), primary=True),),
         )
@@ -633,7 +634,7 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
     def _certificate(self, places: RelationGroup | None) -> tuple[Section, ...]:
         """What the certificate is, then where it is installed: each place and the names
         checked there, why it is nowhere, the places whose Caddy is not running and those the
-        last check could not read; then what uses it."""
+        last check could not read."""
 
         checked = {
             entity_link("connection", ref).url: names for ref, names in (self.record.get("checked") or {}).items()
@@ -663,22 +664,6 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
                     Section("Not serving yet", tuple(Fact(name, "Caddy is not running") for name in waiting)),
                     Section("Not checked", missed),
                 ),
-            ),
-            self._used_by(),
-        )
-
-    def _used_by(self) -> Section:
-        """A certificate from the side of what it serves, and the names on it nothing is served under."""
-
-        used = tuple(entity_link("service", each) for each in self.record["used_by"])
-        unused = self.record.get("unused_names") or ()
-        if not used:
-            return Section("Used by", Cell("No service uses this certificate."))
-        return Section(
-            "Used by",
-            (
-                Cell(parts=Listed(*map(Cell.of, used)), fit=True),
-                (Fact("Not served", codes(unused)),) if unused else (),
             ),
         )
 

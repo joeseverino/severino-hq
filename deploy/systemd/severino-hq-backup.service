@@ -1,14 +1,16 @@
 [Unit]
-Description=Create and verify a Severino HQ backup
+Description=Severino HQ backup
 Documentation=https://github.com/joeseverino/severino-hq/blob/main/docs/Backup.md
 After=local-fs.target
+# Skipped, which is no failure, until `hq-host backup --key` sets it up.
+ConditionPathExists=/etc/severino-hq/backup.env
 
 [Service]
 Type=oneshot
 User=root
 Group=root
 UMask=0077
-EnvironmentFile=-/etc/severino-hq/backup.env
+EnvironmentFile=/etc/severino-hq/backup.env
 Environment=SEVERINO_BACKUP_RETENTION_DAYS=30
 # Over HQ's volumes, where docker says they are. A missing database fails the
 # run, and the failure is reported, rather than the run being skipped.

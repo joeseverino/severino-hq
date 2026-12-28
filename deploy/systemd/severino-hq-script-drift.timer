@@ -1,5 +1,5 @@
 [Unit]
-Description=Daily check for stale root-owned Severino HQ scripts
+Description=Severino HQ release check
 
 [Timer]
 OnBootSec=10min

@@ -14,7 +14,6 @@ set -eu
 # run used, and that reads a module-level import as unused.
 docker run --rm -i \
     --env DJANGO_SECRET_KEY=ci-only-container-key-0123456789abcdef0123456789abcdef \
-    --env DJANGO_ALLOWED_HOSTS=127.0.0.1 \
     --entrypoint python "${IMAGE:-severino-hq:ci-local}" - <<'PROBE'
 import importlib
 import pkgutil

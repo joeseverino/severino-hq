@@ -43,6 +43,7 @@ lazy from .app_updates import managed_by
 lazy from .cadence import ask
 lazy from .capabilities import command_spec
 lazy from .containers.running import containers
+lazy from .domains import there
 lazy from .facts import loaded, stored_snapshot
 lazy from .github_estate import repositories
 lazy from .public_registry import listed_tags
@@ -75,11 +76,12 @@ _REPOSITORY = re.compile(REPOSITORY)
 def owners() -> dict[str, list[RepositoryKey]]:
     """Each opted-in repository as ``owner/name``, by its owner, both sorted.
 
-    A project whose repository is not a GitHub repository is not covered.
+    A project whose repository is not a GitHub repository is not covered, and
+    none is while Projects is disabled.
     """
 
     found: dict[str, set[RepositoryKey]] = {}
-    for url in Project.objects.filter(dependency_updates=True).values_list("repository_url", flat=True):
+    for url in there(Project.objects).filter(dependency_updates=True).values_list("repository_url", flat=True):
         if matched := _REPOSITORY.match(key := repository_key(url)):
             found.setdefault(matched[1], set()).add(key)
     return {owner: sorted(found[owner]) for owner in sorted(found)}
@@ -380,7 +382,7 @@ def _ring(repository: RepositoryKey, news: str, **metadata: Any) -> bool:
     if asked_at(repository) is not None:
         return False
     ask(reads=(KIND,), subject=repository)
-    record_operation(RUN_NOW, f"Asked Renovate in {repository} to look at {news}", metadata=metadata)
+    record_operation(RUN_NOW, f"Requested a Renovate run for {repository}: {news}", metadata=metadata)
     return True
 
 

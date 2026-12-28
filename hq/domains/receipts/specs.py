@@ -7,7 +7,6 @@ from django.db.models import Q
 from hq.domains.expenses.models import Expense
 from hq.domains.receipts import services as receipts
 from hq.platform.application.contracts import Effect
-from hq.platform.application.domains import records_of
 from hq.platform.application.integration_specs import (
     CapabilitySpec,
     Kept,
@@ -17,6 +16,7 @@ from hq.platform.application.integration_specs import (
     ResourceSpec,
 )
 from hq.platform.application.labels import adding
+from hq.platform.application.plugins import records_of
 from hq.platform.application.records.commands import acts_on
 from hq.platform.application.records.saves import as_sent
 from hq.platform.application.search_contracts import SearchDefinition

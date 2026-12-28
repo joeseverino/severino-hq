@@ -59,7 +59,7 @@ from .security import (
 )
 lazy from . import agent_registry, automation_runs
 lazy from .cadence import ringing
-lazy from .instances import filed_for, taken_by, unoffered
+lazy from .instances import filed_for, taken_by, unoffered, unoffered_as_drawn
 lazy from .private_fields import NAME, Kind, private_in
 lazy from .record_needs import declaring
 lazy from .records.saves import read_at
@@ -145,7 +145,7 @@ def refused_now(
     return (
         would_store_stand_ins(spec, named)
         or unmet(spec, named, None if drawn else asker, command, drawn=drawn)
-        or unoffered(spec.name, named, asker)
+        or (unoffered_as_drawn(spec.name, named) if drawn else unoffered(spec.name, named, asker))
     )
 
 
@@ -162,7 +162,7 @@ def would_store_stand_ins(spec: CapabilitySpec, named: Named) -> Refused | None:
         spec.keeps.read(*(() if spec.target is None else (spec.target.record(str(named)),)))
     if demo is None or not demo.told:
         return None
-    return Refused("Demo data is on, which hides what this record holds. Turn it off to edit it.")
+    return Refused("Demo data is enabled, which hides what this record holds. Disable it to edit it.")
 
 
 def unmet(
@@ -483,7 +483,7 @@ def run_call(
         if isinstance(ran, Refused):
             note(**{"hq.ok": False, "error.type": ran.code})
             told = demo is not None and demo.told
-            return Refused("HQ refused this. Turn demo data off to read why.", code=ran.code) if told else ran
+            return Refused("HQ refused this. Disable demo data to read why.", code=ran.code) if told else ran
         note(**{"hq.ok": True, "hq.replayed": ran.replayed})
         if demo is not None and (demo.told or ran.replayed) and ran.answer.get("message"):
             return ran._replace(answer={**ran.answer, "message": capability_title(name)})

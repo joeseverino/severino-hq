@@ -12,6 +12,7 @@ from pydantic import BaseModel
 from hq.platform.application.json_schemas import json_schema
 from hq.platform.application.labels import human_label
 from hq.platform.application.record_errors import Sentence, worded
+from hq.platform.application.switched_on import SwitchedOn, held
 from hq.platform.core.digests import digest
 lazy from hq.platform.application.default_hold import needs_approval
 lazy from hq.platform.application.entity_links import page_url
@@ -19,7 +20,7 @@ lazy from hq.platform.application.plugins import import_reference
 lazy from hq.platform.application.references import Kind
 
 from .attribution import logging_in, unattributed_kinds
-from .connection_kinds import CONNECTION_CREDENTIALS, CONNECTION_LABELS
+from .connection_kinds import CONNECTION_CREDENTIALS, CONNECTION_LABELS, unread_with
 from .observations import OBSERVATIONS
 from .observations.contract import ObservationRecord, Reader, ReadingPart, member_names
 from .permissions import Permission
@@ -272,19 +273,28 @@ class Read:
     part: str = ""
 
 
-@cache
 def provider_reads() -> Mapping[str, tuple[Read, ...]]:
-    """Everything each provider reads, by provider: the one index of what
-    reads what, from the declarations alone."""
+    """Everything each provider reads, by provider, for the sections enabled now."""
 
+    return reads_with(held())
+
+
+@cache
+def reads_with(on: SwitchedOn) -> Mapping[str, tuple[Read, ...]]:
+    """Everything each provider reads, by provider, with the menu groups ``on``
+    enabled: the one index of what reads what, from the declarations alone."""
+
+    unread = unread_with(on)
     found: dict[str, list[Read]] = {}
     for kind, reading in OBSERVATIONS.items():
-        if reading.provider is None:
+        if reading.provider is None or kind in unread:
             continue
         found.setdefault(reading.provider, []).append(
             Read(kind, reading.label, "reading", reading.read_by, tuple(reading.requires))
         )
     for kind, spec in PROVIDERS.items():
+        if kind in unread:
+            continue
         # A part names its credential when it is not the kind's own.
         by_provider: dict[str, list[ReadingPart]] = {provider: [] for provider in spec.connection_providers}
         for part in spec.parts:
@@ -301,7 +311,6 @@ def provider_reads() -> Mapping[str, tuple[Read, ...]]:
     return frozendict({provider: tuple(reads) for provider, reads in found.items()})
 
 
-@cache
 def keyless_reads() -> Mapping[str, tuple[Read, ...]]:
     """Each connection HQ reaches with no credential, and what comes through
     it: the readings taken on HQ's clock or when a page opens, never a sweep."""

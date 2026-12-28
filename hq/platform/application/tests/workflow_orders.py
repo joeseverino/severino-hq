@@ -8,7 +8,7 @@ from hashlib import sha1
 from hq.domains.control_plane.models import OperationRequest
 
 from ..github_estate_testing import check_runs
-from .procedures import BACK, HOST_APPLY, MACHINE, READY
+from .procedures import APP as ELSEWHERE, BACK, HOST_APPLY, MACHINE, READY
 from .test_app_update_approval import APPLY, receipt
 
 HEAD, MOVED, MERGED = "f" * 40, "e" * 40, "c" * 40
@@ -25,6 +25,9 @@ ROOT = "d" * 40
 PATH = "app-door"
 _LIST = f"firewall/{MACHINE}/paths.yml"
 _ENDS = {"tailnet": (True, False, []), "app": (False, True, [8080])}
+
+# The one name the machine's Caddy may serve, and the server's Caddyfile as each walk opens.
+SITE = "app.example.com"
 
 # A held request's decisions, which a row offers beside each other as its one next action.
 DECISIONS = ("approval.approve", "approval.reject")
@@ -48,13 +51,11 @@ def _boot(now, long_ago: bool) -> dict:
 
 
 def recap(changed: int) -> dict:
-    """What a play states it changed on the machine, or would in check mode."""
+    """What a play states it changed on the machine, or would in check mode, and nothing on the other."""
 
-    return {
-        "readings": {
-            MACHINE: {"host.recap": [{"host": MACHINE, "ok": 9, "changed": changed, "unreachable": 0, "failed": 0}]}
-        }
-    }
+    ran = {"ok": 9, "unreachable": 0, "failed": 0}
+    here, there = {"host": MACHINE, "changed": changed}, {"host": ELSEWHERE, "changed": 0, "changes": []}
+    return {"readings": {MACHINE: {"host.recap": [here | ran, there | ran]}}}
 
 
 class Git:
@@ -70,6 +71,8 @@ class Git:
             "reason": "People open it.",
         }
         self.commits, self.tip = {}, ""
+        # The folder the machine's Caddy takes its sites from.
+        self.caddyfile, self.sites = "1" * 40, {}
         for sha in (*HEADS, ROOT):
             self.tip = ""
             self.lands({PATH: {"name": PATH, **held}}, sha, sha)
@@ -84,6 +87,13 @@ class Git:
         self.commits[sha] = (self.tip, files, paths)
         self.tip = sha
         return sha
+
+    @property
+    def folder(self) -> dict[str, str]:
+        """The folder's two files, by the name git gives their content."""
+
+        sites = sha1(json.dumps(self.sites).encode(), usedforsecurity=False).hexdigest()
+        return {"caddyfile": self.caddyfile, "sites": sites}
 
     def before(self, sha: str) -> str:
         return self.commits[sha][0]
@@ -115,9 +125,12 @@ class Git:
         left = {each: path for each, path in self.paths(sha).items() if each != name}
         return left | ({name: change["now"]} if change["now"] else {})
 
-    def recap(self, had: str, sha: str) -> dict:
-        """What the playbook states of the machine at ``had`` as it is run at ``sha``."""
+    def recap(self, had: str, sha: str, ending: str) -> dict:
+        """What the playbook states of the machine at ``had`` as it is run at
+        ``sha``: of an update's merge nothing ``otherwise``, which may change the setup and not the machine."""
 
+        if ending == "otherwise" and sha == MERGED and self.paths(had) == self.paths(sha):
+            return recap(0)
         moved = {path for path, named in self.files(sha).items() if self.files(had)[path] != named}
         was, now = self.paths(had), self.paths(sha)
         does = {
@@ -127,9 +140,12 @@ class Git:
         named = [
             {"name": each, "change": does[each], "said": "A path."} for each in does if was.get(each) != now.get(each)
         ]
-        stated = recap(len(moved))["readings"][MACHINE]["host.recap"][0] | {"revision": had, "changes": named}
-        only = {"only": "Firewall"} if moved == {_LIST} else {}
-        return {"readings": {MACHINE: {"host.recap": [stated | only]}}}
+        here, there = recap(len(moved))["readings"][MACHINE]["host.recap"]
+        here |= {"revision": had, "changes": named}
+        only = {"only": "Firewall", "plays": ["Firewall"]} if moved == {_LIST} else {}
+        # It leaves out what the machine has.
+        only |= {} if _LIST in moved else {"plays": ["Apps"]}
+        return {"readings": {MACHINE: {"host.recap": [here | only, there]}}}
 
     @property
     def record(self) -> dict:
@@ -146,10 +162,23 @@ class Git:
         ]
         return {
             "history": [
-                {"sha": sha, "parents": [before] if before else [], "apps": ["app"] if sha in HEADS else []}
+                {"sha": sha, "parents": [before] if before else [], "apps": ["app"] if sha in (*HEADS, MERGED) else []}
                 for sha, (before, *_) in reversed(self.commits.items())
             ],
-            "firewalls": [{**listed, "paths": paths, "names": names}],
+            # Another machine's list is there too, which no run of this one's plays or tells of.
+            "firewalls": [
+                {**listed, "paths": paths, "names": names},
+                {"server": "example-other", "fault": "", "files": [], "paths": [], "names": []},
+            ],
+            "caddy_folders": [
+                {
+                    "server": MACHINE,
+                    "files": self.folder,
+                    "snippets": ["app"],
+                    "sites": [*self.sites.values()],
+                    "fault": None,
+                }
+            ],
         }
 
 
@@ -224,11 +253,105 @@ _IN_SYNC = (
 _SAVED = (*_IN_SYNC, ("path_is_changed", "person", "port"), ("controller_saves_the_path", True))
 # Its commit previewed.
 _PREVIEWED = (("worker_scans_the_head",), ("worker_arrives",), ("worker_reports_a_run", "succeeded"))
+# Its apply failed and the path taken out since, which waits for a person: the machine has neither list.
+_NOT_ALONE = (
+    *_SAVED,
+    *_PREVIEWED,
+    ("worker_arrives",),
+    ("worker_reports_a_run", "task_failed"),
+    ("path_is_changed", "agent", "remove"),
+    ("person_decides", DECISIONS[1]),
+    ("path_is_changed", "person", "remove"),
+    ("controller_saves_the_path", True),
+    *_PREVIEWED,
+)
+
+
+# A site published while its server's Caddyfile changed too, which waits for approval.
+_PUBLISHED = (
+    ("a_caddyfile_lands",),
+    ("site_is_changed", "person", "publish"),
+    # The server's own load of the Caddyfile, asked as it landed, then the site's.
+    ("controller_publishes", "loads"),
+    ("controller_publishes", "loads"),
+)
+# That site approved, its name written, then taken out.
+_TAKEN_OUT = (
+    *_PUBLISHED,
+    ("person_presses_the_first", "site:"),
+    ("controller_publishes", "loads"),
+    ("controller_settles_a_name",),
+    ("site_is_changed", "person", "undo"),
+    ("controller_publishes", "loads"),
+    ("controller_settles_a_name",),
+)
 
 # Where an example opens: events of the walk's own, each with what it is given, in
 # an order the walk alone seldom takes, so each promise is asked where it could break.
 OPENINGS = {
     "nothing asked": (),
+    "a site approved, its name written, then taken out": _TAKEN_OUT,
+    "a site approved and taken out, whose server's next load is cancelled": (
+        *_TAKEN_OUT,
+        ("a_caddyfile_lands",),
+        ("person_cancels_the_publish",),
+    ),
+    "a site undone while its server's Caddyfile waits, and published again": (
+        *_PUBLISHED,
+        ("time_passes", 6 * 60),
+        ("site_is_changed", "person", "undo"),
+        ("controller_publishes", "loads"),
+        ("controller_publishes", "loads"),
+        ("person_presses_the_first", "site:"),
+        ("controller_publishes", "loads"),
+        ("site_is_changed", "person", "publish"),
+    ),
+    "a site undone once its Caddyfile was approved, before a worker loads it": (
+        *_PUBLISHED,
+        ("person_presses_the_first", "site:"),
+        ("site_is_changed", "person", "undo"),
+        ("controller_publishes", "unreachable"),
+        ("time_passes", 16),
+        ("controller_publishes", "loads"),
+    ),
+    "a site undone once its server's Caddyfile was put back in git": (
+        *_PUBLISHED,
+        ("the_caddyfile_goes_back", False),
+        ("site_is_changed", "person", "undo"),
+        ("controller_publishes", "loads"),
+    ),
+    "a site served, taken out while the Caddyfile waits, and put back once that was": (
+        ("site_is_changed", "person", "publish"),
+        ("controller_publishes", "loads"),
+        ("controller_settles_a_name",),
+        ("a_caddyfile_lands",),
+        ("site_is_changed", "person", "remove"),
+        ("controller_publishes", "loads"),
+        ("controller_publishes", "loads"),
+        ("the_caddyfile_goes_back", False),
+        ("site_is_changed", "person", "undo"),
+        ("controller_publishes", "loads"),
+    ),
+    "a load cancelled while its server's Caddyfile still waits for approval": (
+        ("a_caddyfile_lands",),
+        ("controller_publishes", "loads"),
+        ("a_caddyfile_lands",),
+        ("person_cancels_the_publish",),
+    ),
+    "a site whose approved load is cancelled": (
+        *_PUBLISHED,
+        ("person_presses_the_first", "site:"),
+        ("person_cancels_the_publish",),
+        ("time_passes", 6 * 60),
+        ("site_is_changed", "agent", "undo"),
+        ("person_decides", DECISIONS[0]),
+        ("controller_publishes", "loads"),
+    ),
+    "a site served, whose DNS work HQ never queued": (
+        ("site_is_changed", "person", "publish"),
+        ("controller_publishes", "forgets"),
+        ("time_passes", 6 * 60),
+    ),
     "a path changed by an agent, approved, applied by HQ, then rolled back and previewed again": (
         *_IN_SYNC,
         ("path_is_changed", "agent", "port"),
@@ -240,6 +363,37 @@ OPENINGS = {
         *_PREVIEWED[1:],
         ("person_previews_the_head",),
         *_PREVIEWED[1:],
+    ),
+    "a path whose head was run on another machine alone": (
+        *_SAVED,
+        ("worker_scans_the_head",),
+        ("person_runs_the_head", (ELSEWHERE,)),
+        ("worker_arrives",),
+        ("worker_reports_a_run", "succeeded"),
+        ("worker_arrives",),
+        ("worker_reports_a_run", "succeeded"),
+        ("time_passes", 6 * 60),
+    ),
+    "a path applied, whose report HQ refuses, then its next head applied, which leaves out what the machine has": (
+        *_SAVED,
+        *_PREVIEWED,
+        ("worker_arrives",),
+        ("worker_reports_what_hq_refuses",),
+        ("a_commit_lands", "more"),
+        *_PREVIEWED,
+        ("person_applies_the_preview",),
+        *_PREVIEWED[1:],
+    ),
+    "a path saved, whose report HQ refuses": (
+        *_IN_SYNC,
+        ("path_is_changed", "person", "port"),
+        ("controller_saves_the_path", True, "refuses"),
+        ("path_is_changed", "person", "undo"),
+    ),
+    "a path HQ cannot put in words for git": (
+        *_IN_SYNC,
+        ("path_is_changed", "person", "port"),
+        ("controller_saves_the_path", True, "breaks"),
     ),
     "a path whose apply is cancelled, its head then previewed again": (
         *_SAVED,
@@ -261,18 +415,51 @@ OPENINGS = {
         ("person_previews_the_head",),
         *_PREVIEWED[1:],
     ),
-    "a path whose apply fails, then taken out": (
+    "a path undone while its preview runs": (
         *_SAVED,
-        *_PREVIEWED,
-        ("worker_arrives",),
-        ("worker_reports_a_run", "task_failed"),
-        ("path_is_changed", "agent", "remove"),
-        ("person_decides", DECISIONS[1]),
-        ("path_is_changed", "person", "remove"),
+        *_PREVIEWED[:2],
+        ("path_is_changed", "person", "undo"),
+        *_PREVIEWED[2:],
         ("controller_saves_the_path", True),
         *_PREVIEWED,
     ),
-    "a path saved, whose preview never comes": (*_SAVED, ("time_passes", 6 * 60)),
+    "a path undone while its apply waits its turn": (
+        *_SAVED,
+        *_PREVIEWED,
+        ("path_is_changed", "person", "undo"),
+        ("controller_saves_the_path", True),
+        *_PREVIEWED,
+    ),
+    "a path previewed, its playbook then adopted anew and previewed no more": (
+        *_NOT_ALONE,
+        ("playbook_adopted_anew", HOST_APPLY.id),
+        ("time_passes", 6 * 60),
+    ),
+    "a path previewed, a head without it then asked for and withdrawn": (
+        *_NOT_ALONE,
+        ("github_reads_the_playbooks_head", HEADS[1]),
+        ("agent_asks_to_run_the_head",),
+        ("worker_scans_the_head",),
+        ("agent_withdraws",),
+        ("time_passes", 6 * 60),
+    ),
+    "a path taken out and applied, then asked for again by an agent while that is still shown": (
+        *_IN_SYNC,
+        ("path_is_changed", "person", "remove"),
+        ("controller_saves_the_path", True),
+        *_PREVIEWED,
+        *_PREVIEWED[1:],
+        ("path_is_changed", "agent", "port"),
+    ),
+    "a path saved, whose preview comes late, and its playbook adopted anew before that starts": (
+        *_SAVED,
+        ("time_passes", 6 * 60),
+        ("worker_scans_the_head",),
+        ("person_runs_the_head",),
+        ("playbook_adopted_anew", HOST_APPLY.id),
+        ("time_passes", 25 * 60),
+        ("worker_arrives",),
+    ),
     "an agent's apply of a head and its run of the playbook there, applied by a person": (
         ("github_reads_the_playbooks_head", HEADS[0]),
         ("worker_scans_the_head",),
@@ -367,6 +554,35 @@ OPENINGS = {
         ("controller_reports_the_merge", True),
         ("worker_arrives",),
         ("worker_reports_a_run", "succeeded"),
+    ),
+    "an update that changes its machine's setup, released once that is applied": (
+        *_IN_SYNC,
+        ("github_reads_the_pull_request", "passing", HEAD),
+        ("person_presses_the_first", "app_update:"),
+        ("controller_claims_the_merge",),
+        ("controller_reports_the_merge", True),
+        ("github_reads_the_merge_on_main",),
+        ("github_reads_the_playbooks_head", MERGED),
+        *_PREVIEWED,
+        ("person_presses_the_first", "head_apply:"),
+        *_PREVIEWED[1:],
+        # What the adoption has read again, then the release.
+        *_PREVIEWED[1:],
+        *_PREVIEWED[1:],
+        ("portainer_reads_the_container", "new"),
+    ),
+    "an update that changes its machine's setup, which changes nothing there": (
+        *_IN_SYNC,
+        ("github_reads_the_pull_request", "passing", HEAD),
+        ("person_presses_the_first", "app_update:"),
+        ("controller_claims_the_merge",),
+        ("controller_reports_the_merge", True),
+        ("github_reads_the_merge_on_main",),
+        ("github_reads_the_playbooks_head", MERGED),
+        *_PREVIEWED[:-1],
+        ("worker_reports_a_run", "otherwise"),
+        *_PREVIEWED[1:],
+        ("portainer_reads_the_container", "new"),
     ),
     "an agent's merge whose apply an error of HQ's own keeps from starting": (
         ("agent_asks_to_approve", "agent", HEAD),

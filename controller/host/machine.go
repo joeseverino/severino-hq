@@ -26,6 +26,12 @@ type Machine struct {
 	// Seal holds the controller's sealing keys (SealDir on a host), and
 	// SealPublic the public half the web seals with (SealPublicKey).
 	Seal, SealPublic string
+	// SecretKey is HQ's signing key (SecretKeyFile on a host), and AppEnv the
+	// application environment the renderer wrote.
+	SecretKey, AppEnv string
+	// KeptDir holds the connections of a host that keeps them itself
+	// (project.KeptDir on a host).
+	KeptDir string
 	// Runtime is /run, where the deploy stages what it must not leave behind.
 	Runtime string
 	// Backups holds the backup archives (BackupDir on a host); the newest is
@@ -119,7 +125,7 @@ func (m *Machine) private(ctx context.Context, label, log, name string, args ...
 		return err
 	}
 	if runErr != nil {
-		fmt.Fprintf(m.Out, "%s failed; inspect the private host log.\n", label)
+		fmt.Fprintf(m.Out, "%s failed; 'sudo less %s' says why.\n", label, filepath.Join(m.LogDir, log+".log"))
 		return fmt.Errorf("%s failed: %w", label, runErr)
 	}
 	fmt.Fprintf(m.Out, "%s passed.\n", label)

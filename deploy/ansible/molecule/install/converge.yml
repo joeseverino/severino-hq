@@ -1,0 +1,44 @@
+# A person pastes the page's blocks and answers what they are asked.
+- name: Install HQ as the page says
+  hosts: all
+  gather_facts: false
+  vars_files: [vars/person.yml]
+  tasks:
+    - name: Copy the page's blocks
+      ansible.builtin.copy:
+        src: "{{ lookup('ansible.builtin.env', 'HQ_WALK') }}/step-{{ item }}.sh"
+        dest: "/home/ana/step-{{ item }}.sh"
+        mode: "0644"
+      loop: "{{ ['1'] + walk.steps }}"
+
+    - name: Check the signature and take the installer out
+      ansible.builtin.command:
+        argv: [bash, /home/ana/step-1.sh]
+      changed_when: true
+
+    - name: Install, answering its questions
+      ansible.builtin.expect:
+        command: bash /home/ana/step-2.sh
+        timeout: 1500
+        responses: "{{ walk.answers | combine(asked) }}"
+      vars:
+        asked:
+          "Your name in HQ: ": "{{ person.name }}"
+          "Password: ": "{{ person.password }}"
+          "Password again: ": "{{ person.password }}"
+      register: installed
+      changed_when: true
+
+    - name: It ends by naming the address, and prints no password
+      ansible.builtin.assert:
+        that:
+          - "('HQ is healthy. Open ' ~ walk.address) in installed.stdout"
+          - person.password not in installed.stdout
+
+    # The second reads the certificate the first has only just had Caddy make.
+    - name: Serve HQ, and take the certificate to trust it by
+      ansible.builtin.command:
+        argv: [bash, "/home/ana/step-{{ item }}.sh"]
+      loop: ["3", "4"]
+      when: item in walk.steps
+      changed_when: true

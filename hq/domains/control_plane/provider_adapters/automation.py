@@ -27,6 +27,7 @@ lazy from hq.platform.application.routes import reverse
 
 from ..observations import automation as readings
 from ..provider_spec import ProviderModel, ProviderSpec, ReadoutRow, locked
+from ..works_with import WorksWith
 
 OPERATION_KIND = "automation.operation"
 SOURCE_KIND = "automation.source"
@@ -117,7 +118,7 @@ OPERATION = ProviderSpec(
     name=_title,
     # It arrives with its adopted catalog, so nobody adds one from the picker.
     created_from="automation",
-    removal_note=lambda _spec: "The next read records it again while it is adopted.",
+    removal_note=lambda _spec: "It comes back on the next read while it is adopted.",
 )
 
 
@@ -150,9 +151,21 @@ SOURCE = ProviderSpec(
     # scan, so no person edits or removes it by hand.
     sourced=lambda resource: resource.spec.get("named_by") == "host",
     created_from="automation",
-    removal_note=lambda _spec: "The next scan records its results again.",
+    removal_note=lambda _spec: "Its results come back on the next scan.",
 )
 
 DEFINITIONS = (OPERATION, SOURCE)
 # The readings module's declarations, which admitting this adapter admits.
 OBSERVATIONS = readings.OBSERVATIONS
+
+WORKS_WITH = {
+    "ansible": WorksWith(
+        name="Ansible",
+        reads={
+            "playbooks and their runs": (),
+        },
+        changes={
+            "what a playbook changes": (),
+        },
+    ),
+}

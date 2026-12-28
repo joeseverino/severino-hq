@@ -103,19 +103,19 @@ class FirewallPathPart(TypedDict):
         Literal["in", "out", "between"],
         Describe("Whether it leads in from elsewhere, out to another place, or between two programs here."),
     ]
-    source: Annotated[PathEndPart, Describe("Who may open it.")]
-    target: Annotated[PathEndPart, Describe("What is opened.")]
+    source: Annotated[PathEndPart, Describe("Where it is allowed from.")]
+    target: Annotated[PathEndPart, Describe("Where it goes.")]
     ports: Annotated[list[int], Describe("Each port it opens; empty for every port.")]
     protocols: Annotated[list[str], Describe("Over what, `tcp` or `udp`; empty for any.")]
-    reason: Annotated[str, Describe("Why it is open, as the list says it.")]
-    fixed: Annotated[bool, Describe("Whether HQ needs it to work or to be reached.")]
+    reason: Annotated[str, Describe("Its reason, as the list says it.")]
+    fixed: Annotated[bool, Describe("Whether HQ requires it.")]
 
 
 class PortPart(TypedDict):
-    port: Annotated[int, Describe("A port open or held on it.")]
+    port: Annotated[int, Describe("A port open or in use on it.")]
     protocols: Annotated[list[str], Describe("Over what its firewall opens it; empty where it does not.")]
-    serves: Annotated[str, Describe("What serves it there, by its own name; empty when HQ knows of nothing.")]
-    containers: Annotated[list[str], Describe("The containers that hold it; empty for none HQ knows.")]
+    serves: Annotated[str, Describe("What serves it, by name; empty when unknown.")]
+    containers: Annotated[list[str], Describe("The containers that use it; empty when unknown.")]
     bound_at: Annotated[list[str], Describe("The addresses it is bound at there, as HQ read them; empty when unknown.")]
     paths: Annotated[
         list[FirewallPathPart],
@@ -123,12 +123,12 @@ class PortPart(TypedDict):
     ]
     tailnet: Annotated[
         list[str],
-        Describe("Who the tailnet policy lets in at it: a machine by its name, a user or tag as written."),
+        Describe("Who the tailnet policy allows to it: a machine by its name, a user or tag as written."),
     ]
     state: Annotated[
         str,
         Describe(
-            "Where that leaves it: `open`, `refused`, `firewall refuses` where the tailnet lets a device in and its "
+            "Its status: `open`, `blocked`, `blocked by firewall` where the tailnet allows a device and its "
             "firewall does not, or `this machine only`."
         ),
     ]

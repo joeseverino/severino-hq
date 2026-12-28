@@ -1,0 +1,8 @@
+# Rendered by hq-host install where /etc/severino-hq/host.json names no connect.
+# The backup opens each connection the host keeps, with the TPM where systemd
+# sealed it to one: that device and nothing wider, as a signer has it
+# (severino-hq-sign-.service.d/30-tpm.conf).
+[Service]
+PrivateDevices=no
+DevicePolicy=closed
+DeviceAllow=/dev/tpmrm0 rw

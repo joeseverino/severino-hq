@@ -33,6 +33,7 @@ def _audit_people_and_agents() -> None:
         LinkedAccount,
         PersonRole,
         ReleaseSnapshot,
+        SectionChoice,
     )
 
     register_audit(Appearance, "Appearance")
@@ -47,6 +48,7 @@ def _audit_people_and_agents() -> None:
         observation=("image", "fetched_at", "source", "content_type"),
     )
     register_audit(AgentAccess, "Agent access")
+    register_audit(SectionChoice, "Sections")
     # What a call shows of its agent and device as it arrives is HQ looking;
     # a grant, a person, an approval or a block is the event.
     register_audit(AgentIdentity, "Agent identity", observation=("last_seen", "interfaces"))

@@ -89,7 +89,7 @@ def _section() -> Part:
         `nouns` its plural, which a noun of more than one word is written with (`noun="key set" nouns="key sets"`).
 
         `more_label` and `more_url` end the aside with the quiet link to the whole of what the section
-        shows part of ("View Estate", "All runs"), after a dot when the aside says something too, never a
+        shows part of ("All records", "All runs"), after a dot when the aside says something too, never a
         foot under the list. With no address the link is left out, so a page passes the one it has. A
         line that dates or sources a section goes beside its heading, not loose under it. A section whose
         rows are the latest of more names the rest as its `more_label` and `more_url`.

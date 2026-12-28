@@ -66,7 +66,7 @@ func (f serverFolder) blobs() runtime.CaddyFiles {
 func (f serverFolder) text(name string) (string, error) {
 	file, kept := f[name]
 	if !kept {
-		return "", &ProviderError{Message: "its folder keeps no " + name}
+		return "", &ProviderError{Message: name + " is missing from its folder"}
 	}
 	return file.whole(name)
 }
@@ -209,7 +209,7 @@ func (p *publishing) run(ctx context.Context, r *Registry, asked runtime.Publish
 	p.name = site.Name
 	for _, each := range []*edge.Site{was, now} {
 		if each != nil && !each.Holds() {
-			return false, "", refusedChange("%q is not a site %s takes.", strings.Join(each.Lines(), "\n"), sitesFile(p.server))
+			return false, "", refusedChange("%q is not a valid site for %s.", strings.Join(each.Lines(), "\n"), sitesFile(p.server))
 		}
 	}
 	verb, title := "put", "Serve "+p.name+" on "+p.server
@@ -222,7 +222,7 @@ func (p *publishing) run(ctx context.Context, r *Registry, asked runtime.Publish
 	if err := g.writesAs(ctx, githubMergeWrite); err != nil {
 		return false, "", err
 	}
-	merged, at, err := p.landing(verb, title, "", was, now).land(ctx)
+	merged, at, err := p.landing(verb, title, asked.Body, was, now).land(ctx)
 	if err != nil {
 		return false, "", err
 	}
@@ -231,7 +231,7 @@ func (p *publishing) run(ctx context.Context, r *Registry, asked runtime.Publish
 	answer, err := p.serve(ctx, asked, at)
 	if err != nil {
 		if merged != nil && answer.Outcome == edge.SitesRefused {
-			err = p.putBack(ctx, merged.Commit, title, now, was, err)
+			err = p.putBack(ctx, merged.Commit, title, asked.Body, now, was, err)
 		}
 		return false, "", err
 	}
@@ -278,10 +278,10 @@ func (p *publishing) edited(files serverFolders, was, now *edge.Site) (*string, 
 		return nil, nil
 	}
 	if renames && taken != nil {
-		return nil, refusedChange("%s is on %s already.", now.Name, p.server)
+		return nil, refusedChange("%s is already on %s.", now.Name, p.server)
 	}
 	if !same(stands, was) {
-		return nil, refusedChange("%s holds %s another way than this change replaces. Look at it again, then ask for the change once more.", sitesFile(p.server), cmp.Or(was, now).Name)
+		return nil, refusedChange("%s changed since you opened it. Reload and try again.", cmp.Or(was, now).Name)
 	}
 	for _, server := range files.Object.Entries {
 		other := files.folder(server.Name)
@@ -290,10 +290,10 @@ func (p *publishing) edited(files serverFolders, was, now *edge.Site) (*string, 
 		}
 		others, _, err := other.sites()
 		if err != nil {
-			return nil, refusedChange("%s could already hold %s: %v.", sitesFile(server.Name), now.Name, err)
+			return nil, refusedChange("%s may already list %s: %v.", sitesFile(server.Name), now.Name, err)
 		}
 		if siteNamed(others, now.Name) != nil {
-			return nil, refusedChange("%s is on %s already.", now.Name, server.Name)
+			return nil, refusedChange("%s is already on %s.", now.Name, server.Name)
 		}
 	}
 	return new(withSite(text, stands, now)), nil
@@ -356,10 +356,10 @@ func (p *publishing) serve(ctx context.Context, asked runtime.PublishInput, at s
 	}
 	if answer.Outcome == edge.SitesRefused {
 		p.status.Refused = faultOf(answer.Fault)
-		return answer, refusedChange("%s refused %s: %s.", p.server, short(answer.Commit, 7), answer.Fault.Said)
+		return answer, refusedChange("%s rejected %s: %s.", p.server, short(answer.Commit, 7), answer.Fault.Said)
 	}
 	if runtime.CaddyFiles(answer.Judged) != *p.status.Judged {
-		return answer, refusedChange("%s does not serve %s: the folder its own file names is another.", p.server, sitesFile(p.server))
+		return answer, refusedChange("%s does not serve %s: its own config names another folder.", p.server, sitesFile(p.server))
 	}
 	if answer.Outcome == edge.SitesWait {
 		// What an approval is given to is read before anything waits for one.
@@ -394,8 +394,9 @@ func (p *publishing) changes(ctx context.Context, files serverFolder, stood edge
 
 // putBack undoes in git the change merged as commit, which the server refused,
 // by landing the site as it was before it. A file changed since is left alone:
-// the server's refusal may be of that change.
-func (p *publishing) putBack(ctx context.Context, commit, title string, now, was *edge.Site, refusal error) error {
+// the server's refusal may be of that change. It says what the change it undoes
+// said, whose workflow in HQ holds the refusal.
+func (p *publishing) putBack(ctx context.Context, commit, title, body string, now, was *edge.Site, refusal error) error {
 	runtime.Reached(ctx, p.status)
 	var merged *runtime.GitMerge
 	held, err := p.front(ctx)
@@ -403,15 +404,15 @@ func (p *publishing) putBack(ctx context.Context, commit, title string, now, was
 		if last := held.DefaultBranchRef.Target.History.Nodes; len(last) == 0 || last[0].Oid != commit {
 			err = &ProviderError{Message: sitesFile(p.server) + " changed again since"}
 		} else {
-			merged, _, err = p.landing(putBackVerb, "Put back: "+title, refusal.Error(), now, was).land(ctx)
+			merged, _, err = p.landing(putBackVerb, "Put back: "+title, body, now, was).land(ctx)
 		}
 	}
 	if err != nil {
 		return &ProviderError{Message: refusal.Error() + " The change is still in git.", Err: err}
 	}
 	if merged == nil {
-		return &ProviderError{Message: refusal.Error() + " The change was in git no longer."}
+		return &ProviderError{Message: refusal.Error() + " The change is no longer in git."}
 	}
 	p.status.PutBack = merged
-	return &ProviderError{Message: fmt.Sprintf("%v It was put back in git as #%d.", refusal, merged.Number)}
+	return &ProviderError{Message: fmt.Sprintf("%v Reverted in git as #%d.", refusal, merged.Number)}
 }

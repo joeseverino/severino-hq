@@ -1,0 +1,31 @@
+# The person opens HQ's address from their own device, signs in and reads the
+# dashboard.
+- name: Put the devices on their networks
+  ansible.builtin.include_tasks: tasks/devices.yml
+  when: walk.device | length > 0
+
+- name: Sign in at the address
+  ansible.builtin.shell:
+    executable: /bin/bash
+    cmd: |
+      set -euo pipefail
+      kept=$(mktemp -d)
+      trap 'rm -rf "$kept"' EXIT
+      ask() { {{ walk.device | join(' ') }} curl --fail --silent --show-error --location --cacert "$TRUSTS" \
+        --cookie "$kept/jar" --cookie-jar "$kept/jar" "$@"; }
+      ask "$AT/" > "$kept/login"
+      token=$(sed -n 's/.*name="csrfmiddlewaretoken" value="\([^"]*\)".*/\1/p' "$kept/login" | head -n 1)
+      ask --referer "$AT/accounts/login/" --data-urlencode "csrfmiddlewaretoken=${token:?no sign-in form at $AT}" \
+        --data-urlencode "username=$NAME" --data-urlencode "password=$PASSWORD" "$AT/accounts/login/" > "$kept/dashboard"
+      grep --quiet 'Get started' "$kept/dashboard"
+  environment:
+    AT: "{{ walk.address }}"
+    TRUSTS: "{{ trusts | default(walk.trusts) }}"
+    NAME: "{{ person.name }}"
+    PASSWORD: "{{ person.password }}"
+  register: signed_in
+  changed_when: false
+  # HQ starts again after a reboot, in its own time.
+  until: signed_in is succeeded
+  retries: 30
+  delay: 10

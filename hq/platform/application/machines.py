@@ -204,7 +204,7 @@ def _own(address: str) -> bool:
 
 
 # Asked where a run is let through, so never served while refreshed (``ahead``).
-@derivation("estate.machines", reads=CATALOG_READS, vary=estate_variant, ahead=0)
+@derivation("infrastructure.machines", reads=CATALOG_READS, vary=estate_variant, ahead=0)
 def machine_catalog() -> tuple[Machine, ...]:
     """Every machine anything has reported, with what ties to it."""
 
@@ -561,7 +561,7 @@ class Serving:
     through: tuple[tuple[str, tuple[str, ...]], ...] = ()
 
 
-@derivation("estate.served_by", reads=ESTATE_READS, vary=estate_variant)
+@derivation("infrastructure.served_by", reads=ESTATE_READS, vary=estate_variant)
 def served_by() -> dict[tuple[str, str], Serving]:
     """``{(machine, container): Serving}``: which names each container answers
     for (``service_list.served_from``) and which it resolves or routes. Kept,

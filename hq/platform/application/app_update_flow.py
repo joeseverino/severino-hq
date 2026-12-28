@@ -19,12 +19,13 @@ from hq.domains.control_plane.observations.github import PROVIDER as GITHUB
 from hq.domains.control_plane.observations.host import PROVIDER as HOST
 from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
 
-from .app_release_runs import after_apply, deployed
+from .app_release_runs import SETUPS, after_apply, deployed
 from .app_update_approval import APPLY as APPLY_PRESS, APPROVE as APPROVE_PRESS, apply_merged
 from .app_update_open import OPEN as OPEN_PRESS, fix_in, proposed
 from .app_updates import (
     BRINGS,
     AppUpdate,
+    Hold,
     Managed,
     UpdateKind,
     UpdateState,
@@ -47,7 +48,7 @@ from .facts import snapshots_of
 from .failure_causes import NO_CAUSE
 from .freshness import Freshness, freshness
 from .github_estate import check_state, check_step, repository_for
-from .instance_rows import Carried, Move, Place, Said, Weighed, beside, carried, refusal
+from .instance_rows import Carried, Move, Place, Said, Weighed, beside, carried, handed, refusal, released_by
 from .labels import capfirst, dotted, lower_first
 from .projection import projected, read_once
 from .quoted import Quoted
@@ -64,6 +65,7 @@ lazy from .app_update_approval import (
     made_in,
     moves_in,
     reached,
+    releasing,
     rows_naming,
 )
 lazy from .history import asked_by
@@ -74,7 +76,7 @@ if TYPE_CHECKING:
     from .upgrades import Plan
     from .work_runs import WorkRun
 
-# A step waiting on the steps before it, said in the words its declaration gives.
+# A step waiting on the steps before it.
 WAITING = Read(Standing(IDLE))
 
 
@@ -131,6 +133,9 @@ def _of(row: WorkflowInstance, head: str, *, listed: bool) -> _Asked:
         return _Asked()
     runs = (each for each in asked if each.action == "run")
     apply = next((each for each in runs if not merge or each.created_at >= merge.created_at), None)
+    if apply is None and merge is not None and (run := released_by(merge)):
+        # The release its machine's setup went on to, filed as a step of that.
+        apply = OperationRequest.objects.select_related("approval", "resource").filter(pk=run).first()
     proposal = next((each for each in asked if each.action == "propose"), None)
     found = [each for each in (merge, apply, proposal) if each is not None]
     if not found:
@@ -182,8 +187,8 @@ def _proposed(state: UpdateState, proposal: OperationRequest, stands: Standing) 
     repository = repository_for(state.managed.repository) if state.managed else None
     read_at = repository.observed_at if repository is not None else None
     if (ended := proposal.completed_at) and (read_at is None or read_at < ended):
-        return Read(Standing(RUNNING, since=ended, word="Waiting on a reading", url=stands.url, run=stands.run))
-    return Read(Standing(FAILED, "GitHub lists it as open no more", word="Closed", url=stands.url, run=stands.run))
+        return Read(Standing(RUNNING, since=ended, word="Checking…", url=stands.url, run=stands.run))
+    return Read(Standing(FAILED, word="Closed", url=stands.url, run=stands.run))
 
 
 def _checks(state: UpdateState) -> Read:
@@ -240,7 +245,7 @@ def _fixed(state: UpdateState) -> Read | None:
 
 
 # Why a fix's press merges nothing more, once its branch moved.
-MOVED = "Its branch has a commit HQ did not make"
+MOVED = "Its branch has a newer commit"
 
 
 def _held(state: UpdateState) -> Read:
@@ -251,13 +256,13 @@ def _held(state: UpdateState) -> Read:
     request's checks have not passed, which its Checks step says."""
 
     approval, update = state.approval, state.update
-    if approval.adopt:
+    if approval.stands is Hold.PLAYBOOK:
         playbooks = reverse("control_plane:playbooks")
-        return Read(Standing(IDLE, state.unoffered, word="Needs a playbook", url=playbooks), yours=True)
-    if approval.login:
-        return Read(Standing(FAILED, state.unoffered, word="Login refused"), yours=True)
+        return Read(Standing(IDLE, state.unoffered, word=approval.stands, url=playbooks), yours=True)
+    if approval.stands is Hold.LOGIN:
+        return Read(Standing(FAILED, state.unoffered, word=approval.stands), yours=True)
     checking = update is not None and update.checks.state != "success"
-    word = "" if not approval.held or checking else approval.clears
+    word = "" if checking else approval.stands or ""
     url = approval.run.url if approval.held and approval.run else ""
     return Read(Standing(IDLE, approval.said, word=word, url=url), yours=True)
 
@@ -285,7 +290,11 @@ def _apply(state: UpdateState) -> Read | None:
     if asked.apply is None:
         if (refused := refusal(asked.merge)) is not None:
             return Read(refused, yours=True)
-        return _held(state) if state.action is not None and state.kind == UpdateKind.MERGED else WAITING
+        if state.action is not None and state.kind == UpdateKind.MERGED:
+            return _held(state)
+        merged = asked.merge if asked.merge is not None and handed(asked.merge).get(SETUPS) else None
+        ended = merged.completed_at if merged is not None else None
+        return Read(Standing(QUEUED, since=ended, word=Hold.SETUP)) if ended else WAITING
     apply = asked.apply
     run = asked.run(apply)
     # Each machine's deployment on GitHub, as GitHub says it stands.
@@ -368,16 +377,16 @@ def _health(state: UpdateState) -> Read | None:
     if (apply := asked.apply) is None:
         # Its merge is applied by a press, offered once a read holds the merge.
         unread = asked.merge if state.update is not None and refusal(asked.merge) is not None else None
-        return Read(Standing(QUEUED, since=unread.completed_at, word="Once HQ reads the merge")) if unread else WAITING
+        return Read(Standing(QUEUED, since=unread.completed_at, word="Checking…")) if unread else WAITING
     if apply.state in UNENDED:
         return WAITING
     items = _scope(state).items
     if not items and _listed_since(apply):
-        return Read(Standing(FAILED, "HQ reads no container of it", word="Not found"))
+        return Read(Standing(FAILED, word="Container not found"))
     read = _read_since(items, apply)
     if not read or len(read) < len(items):
         # Waiting its turn on HQ's next read: work under way, which its row follows, never yet the person's.
-        return Read(Standing(QUEUED, since=apply.completed_at, word="Once HQ reads it after the apply"))
+        return Read(Standing(QUEUED, since=apply.completed_at, word="Checking…"))
     released = [item for item in read if not state.behind(item)]
     if not released:
         return WAITING
@@ -403,7 +412,7 @@ def _health(state: UpdateState) -> Read | None:
 
 
 # How the step stands where no container the update moves declares a health check.
-NO_CHECK = Standing(DONE, "No check declared")
+NO_CHECK = Standing(DONE, "No health check")
 
 
 def _judged(word: HealthCheck | ContainerState) -> str:
@@ -433,7 +442,7 @@ def again(state: UpdateState) -> OperationAsked | None:
         return None
     step = lines.step
     said = str(dotted(step.said, step.detail))
-    message = ended(f"Already asked. {said}" if step.live else said)
+    message = ended(f"Already requested. {said}" if step.live else said)
     return operation_asked(operation, queued=False, standing=step.standing, message=message, run=asked.run(operation))
 
 
@@ -532,12 +541,13 @@ def _weighed(state: UpdateState) -> tuple[Weighed, ...]:
         (BRINGS, {each.app: each.brings_said for each in scope.pulls}),
         ("Upgrade", {app: Answer(plan.change_label, (plan.risk_said,)) for app, plan in plans.items()}),
         ("Data", {app: plan.data_said for app, plan in plans.items()}),
-        ("Checks after", {app: plan.verified_said for app, plan in plans.items()}),
+        ("Health check", {app: plan.verified_said for app, plan in plans.items()}),
     )
     # A pull request that moves no version is said by the files it edits.
     edits = {path for each in scope.pulls if each.settings for path in each.files or ()}
     known = ((label, _together(answers)) for label, answers in found if answers)
-    weighed = (*known, *reached(scope.items, edits=edits))
+    changes = [path for each in scope.pulls for path in each.files or ()]
+    weighed = (*known, *reached(scope.items, releasing(scope.items, changes), edits=edits))
     return tuple(Weighed.of(label, answer) for label, answer in weighed)
 
 
@@ -619,7 +629,7 @@ PULL_REQUEST = StepSpec(
     then=Then(OperationRequest.Action.PROPOSE, proposed),
 )
 CHECKS = StepSpec("Checks", _checks, GITHUB, applies=_opening, asked=PULL_REQUEST)
-APPROVE = StepSpec("Approve", _approve, PERSON, takes=APPROVE_PRESS, applies=_opening)
+APPROVE = StepSpec("Change approval", _approve, PERSON, takes=APPROVE_PRESS, applies=_opening)
 MERGE = StepSpec(
     "Merge",
     _merge,
@@ -660,9 +670,35 @@ UPDATE = SequenceSpec(
         # Its branch conflicts with its base, so GitHub would refuse the merge its approval asks.
         "conflicted": Example("app-update-conflicted", _UPDATED, APPROVE, IDLE, APPROVE, row="yours"),
         "to-approve": Example("app-updates", _UPDATED, APPROVE, IDLE, APPROVE, row="approve"),
-        # Its release applies a commit whose setup its machine has not applied, which it says and waits for nothing on.
-        "ahead-of-setup": Example(
-            "app-update-ahead-of-setup", "example/playbooks#58", APPROVE, IDLE, APPROVE, row="approve"
+        # Open while its machine waits for a setup, which its release would come before: nothing is asked of it yet.
+        "ahead-of-setup": Example("app-update-ahead-of-setup", "example/playbooks#58", APPROVE, IDLE, APPROVE),
+        # One that changes that setup itself is approved, and says what its release follows.
+        "changes-setup": Example(
+            "app-update-changes-setup",
+            "example/playbooks#58",
+            APPROVE,
+            IDLE,
+            APPROVE,
+            row="approve",
+            says="Released after: Apply host.yml at a commit",
+        ),
+        # Merged with that setup, on the machine it runs on and on another it sets up: the setup's row is the one for both.
+        "after-setup": Example("app-update-ahead-of-setup", "example/playbooks:forgejo", APPLY, IDLE, APPLY),
+        "after-setup-elsewhere": Example(
+            "app-update-ahead-of-setup", "example/playbooks:uptime-kuma", APPLY, IDLE, APPLY
+        ),
+        # Merged since that setup, whose release is not of it.
+        "after-setup-since": Example("app-update-ahead-of-setup", "example/playbooks:jellyfin", APPLY, IDLE, APPLY),
+        # That setup's apply failed, so its apps still wait for it; turned down, they wait no more and say so.
+        "setup-failed": Example("app-update-setup-failed", "example/playbooks:forgejo", APPLY, IDLE, APPLY),
+        "setup-rejected": Example(
+            "app-update-setup-rejected",
+            "example/playbooks:uptime-kuma",
+            APPLY,
+            IDLE,
+            APPLY,
+            row="run",
+            says="1 setup not applied",
         ),
         # A change to the sources its host builds its image from is approved as a pin's is.
         "source-to-approve": Example("app-update-source", _SOURCE, APPROVE, IDLE, APPROVE, row="approve"),

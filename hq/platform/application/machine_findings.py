@@ -71,7 +71,7 @@ RULES: tuple[FindingRule, ...] = (
         claim="Offline",
         remedy=Yours(Do("Bring it back at the machine: power, network, then Tailscale.", label="Restore machine")),
         clears="Tailscale sees the machine again",
-        domain="hq.estate",
+        domain="hq.infrastructure",
         gathered=True,
         tools=("tailscale",),
     ),

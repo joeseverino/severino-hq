@@ -445,11 +445,16 @@ _MINUTE = timedelta(minutes=1)
 # Up to this many days a length of time is said in days: "46 days" is what a
 # deadline is counted in. Past it a count of days means nothing at a glance.
 DAYS_SAID_AS_DAYS = 90
-# Each unit a length is said in under a day, with its length; past a day it is
-# days, then calendar months and years.
-_UNDER_A_DAY = (("hour", timedelta(hours=1)), ("minute", _MINUTE), ("second", timedelta(seconds=1)))
-# Where calendar months are counted from, as Django's ``timesince`` counts them.
-_COUNTED_FROM = datetime(2000, 1, 1, tzinfo=UTC)
+# Each unit a length is said in, with its length. A length starts on no date, so
+# a year is 365 days and a month 30, as one is given in a setting or a header: a
+# calendar's own would say 365 days, begun in a leap year, as 11 months.
+_LONG_UNITS = (("year", timedelta(days=365)), ("month", timedelta(days=30)))
+_UNITS = (
+    ("day", timedelta(days=1)),
+    ("hour", timedelta(hours=1)),
+    ("minute", _MINUTE),
+    ("second", timedelta(seconds=1)),
+)
 
 
 class Span(Figure):
@@ -496,13 +501,8 @@ def _uncounted(length: timedelta) -> str:
 
 
 def _rung(length: timedelta) -> tuple[int, str]:
-    if length.days > DAYS_SAID_AS_DAYS:
-        end = _COUNTED_FROM + length
-        months = (end.year - _COUNTED_FROM.year) * 12 + end.month - _COUNTED_FROM.month
-        return (months // 12, "year") if months >= 12 else (months, "month")
-    if length.days:
-        return length.days, "day"
-    return next(((length // size, unit) for unit, size in _UNDER_A_DAY if length >= size), (0, "second"))
+    units = _LONG_UNITS if length.days > DAYS_SAID_AS_DAYS else _UNITS
+    return next(((length // size, unit) for unit, size in units if length >= size), (0, "second"))
 
 
 def span(days: int) -> str:

@@ -1,24 +1,106 @@
 # Secrets
 
-HQ reads every credential from one 1Password vault, through a 1Password
-Connect server on the host's loopback. `hq-secrets` renders two things from it
-onto a root-only tmpfs: the web container's application environment, and the
-controller's connections document. Neither the web container nor the
-controller talks to Connect, and neither holds the other's secrets.
+A host reads its provider credentials from one of two places, and never both:
+
+| `host.json` | Where they are kept | How one is added |
+|---|---|---|
+| names no `connect` | encrypted [on this machine](#kept-on-this-machine) | `sudo hq-host connect PROVIDER` |
+| names `connect` | one 1Password vault, read through a 1Password Connect server on the host's loopback | an item in the vault |
+
+HQ's own signing key is made on the host ([Security](Security.md#signing-key)).
+`hq-secrets` renders two things onto a root-only tmpfs: the web container's
+application environment, and the controller's connections document. Neither the
+web container nor the controller can read where the credentials are kept, and
+neither holds the other's secrets.
+
+## Kept on this machine
+
+`sudo hq-host connect PROVIDER [NAME=VALUE ...]` keeps one connection. It asks
+for each setting not given, and for the credential with no echo, or reads the
+credential alone from a pipe. It asks the provider before it keeps anything, so
+a refused credential changes nothing. Then it restarts the renderer. With no
+provider it lists what this machine keeps. Running it again for a connection
+replaces its credential and leaves each setting that is not given.
+
+A connection is named for its provider unless `connection_ref=NAME` names it.
+A second server or account of one provider needs a name of its own: without
+one, a setting that differs from what the kept connection holds is refused, and
+`connection_ref` with that connection's name changes it.
+
+`sudo hq-host disconnect NAME` removes one. The credential still works at its
+provider, and is in every archive made while it was kept, until it is revoked
+there. HQ goes on listing the connection as no longer reported until someone
+presses **Stop tracking** on it in Notifications.
+
+Each connection is one file in `/etc/severino-hq/secrets`, encrypted by
+`systemd-creds` for this machine alone. The renderer's unit has systemd decrypt
+them (`LoadCredentialEncrypted=`, in the drop-in the host's setup writes only
+where `host.json` names no `connect`), so the renderer reads them from its
+credentials directory and never decrypts one itself. What this protects against
+and what it does not is stated on `controller/host/connect.go`.
+
+systemd does not start the renderer when one file does not decrypt, so HQ goes
+on with what it last rendered, a connection removed since included. The unit
+fails, and `sudo hq-host connect` names the file. Give that connection its
+credential again, or remove it.
+
+The nightly [backup](Backup.md) carries the connections, and a restore encrypts
+them for the machine it runs on.
+
+## Read from 1Password
 
 Connect is a local read path for secrets already intended for the host. It is
 not a new ingress for applications, a replacement for disk encryption, or a
 boundary against host root. The certificate publisher uses a separate cloud
 service account because Connect's file API does not support uploads.
 
-## Bootstrap and ownership
+### Setting up 1Password Connect
 
-The steps for a new host are in [Install](Install.md); this section is the
-rules they keep.
+1. Follow 1Password's guide, [Get started with a 1Password Connect
+   server](https://www.1password.dev/connect/get-started), as far as its first
+   step: create the Secrets Automation workflow, its
+   `1password-credentials.json` and a token that can read only HQ's vault. Keep
+   recovery copies in a vault this Connect cannot read. HQ runs the server
+   itself, so skip the rest of the guide.
+2. Encrypt both from standard input, so neither reaches a command line or
+   shell history. Paste the file, then the token, each ended with Enter and
+   Ctrl-D:
 
-The host's own values live in `/etc/severino-hq/host.json`, field by field in
-[Install](Install.md#5-install-the-runner-and-write-hostjson).
-The host's setup ([Host setup](Deployment.md#host-setup)) renders them into
+   ```sh
+   sudo install -d -m 0700 /etc/credstore.encrypted && sudo systemd-creds encrypt --name=op_connect_server - /etc/credstore.encrypted/op_connect_server
+   ```
+
+   ```sh
+   sudo systemd-creds encrypt --name=op_connect_token - /etc/credstore.encrypted/op_connect_token
+   ```
+
+3. In a copy of `/etc/severino-hq/host.json`, beside `address`, add the
+   vault's name and an empty `connect`, then `sudo hq-host install --config`
+   that copy:
+
+   ```json
+   "vault": "Example Vault",
+   "connect": {}
+   ```
+
+HQ then runs Connect (`severino-hq-connect-api.service` and
+`severino-hq-connect-sync.service`) from 1Password's images, pinned by digest,
+on `127.0.0.1:880`. To have HQ read a Connect you run yourself instead, name
+its service `unit`, its loopback `url` and the `credential` its token is
+encrypted under in `connect`; its port must be below 1024
+([why](#network-and-execution-boundaries)).
+
+An extension that reads its settings from the environment takes them from one
+item more, named by `env_item`: a field's label is the variable's name, in
+UPPER_SNAKE_CASE, and its value the value. A variable that `settings` in
+`host.json` names too is refused.
+
+`sudo hq-host check` says whether it rendered. Each connection is then an item
+in the vault ([Connections](#connections)).
+
+### Bootstrap and ownership
+
+The host's own values live in `/etc/severino-hq/host.json`. The host's setup ([Host setup](Deployment.md#host-setup)) renders them into
 drop-ins for `severino-hq-secrets.service` (`10-estate.conf`,
 `20-connect.conf`). `hq-host` refuses a value systemd would read as something
 else, or a Connect that is not on `127.0.0.1`. The tmpfs is `deploy/systemd/run-severino\x2dhq\x2dsecrets.mount`,
@@ -55,7 +137,7 @@ vault, delivered one way. Credentials that can mint other credentials are the
 exception and stay out of that vault; see
 [Minting observer credentials](#minting-observer-credentials).
 
-## Network and execution boundaries
+### Network and execution boundaries
 
 - Connect binds only to IPv4 loopback. Do not publish it through a reverse proxy,
   Tailscale Serve/Funnel, LAN listener, or a tailnet address.
@@ -105,8 +187,10 @@ per consumer and an emergency local shutdown procedure.
 `hq-secrets` (`controller/cmd/hq-secrets`) is a static Go binary. Root runs the
 copy in the root-owned tree, `/usr/local/lib/severino-hq/deploy/bin/hq-secrets`,
 which the image build compiles and `hq-host sync` installs. It holds no
-provider code. It reads through Connect and nothing else: there is no
-service-account read path and no fallback.
+provider code. Where a connection comes from is a reader: Connect, or the
+credentials systemd decrypted for the unit. What an item has to be to become a
+connection is one function for both (`project.Project`). There is no
+service-account read path, and neither reader falls back to the other.
 
 Connect is read over its REST API with types generated from 1Password's
 published OpenAPI document (`controller/api/vendor/onepassword-connect`). The
@@ -151,12 +235,13 @@ inventory.
 An item that names no provider is for the one its `env_prefix` spells, except
 an SSH transport, which is for `ssh`.
 
-An empty application environment, or one without a variable HQ cannot run
-without, is refused, and the refusal names each one missing. Which variables
-those are is declared once, as `REQUIRED_APP_VARIABLES` in
-`hq/config/settings.py`. `manage.py bridge_contract` writes them into the
-registry as `required_app_variables`: `DJANGO_ALLOWED_HOSTS` and
-`DJANGO_SECRET_KEY`. Any other variable is optional.
+An empty application environment is refused where `host.json` names an item
+for it. No variable on the item is required.
+
+On a host whose `host.json` names no Connect, `hq-secrets` installs an empty
+application environment and the connections this machine keeps. With none kept
+it installs an empty connections document and reports success, so HQ and the
+controller start with no provider connection.
 
 A vault that resolves no connection renders an empty connections document
 where none is installed, or where the installed one is empty. A new host, or
@@ -368,8 +453,8 @@ The document is reported to HQ as data and decides nothing there. The worst a
 forged one can do is raise or hide the findings below.
 
 `hq/platform/application/findings/render_status.py` raises its rules on the
-machine the controller runs on; the Checks page
-(`/infrastructure/findings/checks/`) lists each with its bars.
+machine the controller runs on; the Finding rules page
+(`/infrastructure/findings/rules/`) lists each with its bars.
 
 The allowance is three runs at their latest, derived from the timer's interval
 and randomized delay (`deploy/systemd/severino-hq-secrets.timer`). So a
@@ -389,9 +474,10 @@ HQ knows (`RENDERER_UNITS`).
 
 ## Connections
 
-A connection is a vault item and nothing else. `connection_ref`, `projection`
-and `env_prefix` on the item are what make it one, and the renderer reads them.
-So no file in this repository names a connection. A kind that signs with a key
+A connection is a vault item, or a file `hq-host connect` wrote, and nothing
+else, so no file in this repository names one. On an item, `connection_ref`
+and `provider` make it one. An item may name its shape (`projection`) and spell
+its provider in `env_prefix` instead of naming it. A kind that signs with a key
 its controller holds (`ProviderSpec.enrolled`) needs no connection and no
 secret ([Pocket ID](Security.md#pocket-id)).
 
@@ -402,11 +488,9 @@ derives each connection's settings from it. Built-in 1Password fields may be
 selected by stable ID; custom fields by their unique label, since 1Password
 assigns an opaque ID per item.
 
-The provider comes from the env prefix (`ADGUARD_*` is AdGuard), unless the
-item carries a `provider` field, which lets two of a kind coexist
-(`PORTAINER_HOME` and `PORTAINER_CLOUD`). A connection only observes unless
-the item carries `manages` set to `1`; HQ adopts what a sweep finds only
-through a connection that manages ([Derived Facts](Derived-Facts.md#adoption)).
+Two of a kind coexist under two refs. A connection only observes unless its
+item carries `manages` set to `1`, or it was connected with `manages=yes`; HQ
+adopts what a sweep finds only through a connection that manages ([Derived Facts](Derived-Facts.md#adoption)).
 
 On each pass the controller probes every connection it was handed and reports
 what answered and what it can act on: the machines behind a Portainer, the
@@ -485,6 +569,9 @@ CLOUDFLARE_BOOTSTRAP_TOKEN='op://Example Bootstrap/cloudflare/credential' \
   --store 'op://Example Vault/exampleitem01/credential'
 ```
 
+A connection kept on the machine has no item to write to, so HQ says where to
+create the credential, and the `hq-host connect` command that keeps it.
+
 `op run` resolves the bootstrap reference (Touch ID); the task checks the
 connection item carries the field, mints a token with every permission its readings need, and pipes the secret into
 `op item edit` as the item's JSON template. The secret reaches no argument,
@@ -505,10 +592,13 @@ create nothing: a secret goes into 1Password and nowhere else.
   and creates a user-owned token with an expiry and optional client IP ranges.
   A user permission (API Tokens Read) is granted on the bootstrap token's own
   user, which its policies name.
-  `--list-groups` prints the current names.
+  `--list-groups` prints the current names. `--without Web` leaves out what
+  only that optional section uses. HQ's own commands name each section that is
+  disabled, since the task runs in a checkout that cannot know. A token that
+  already holds such a permission keeps it.
 - `mise run mint:cloudflare --token <id>` adds to the connection's existing
-  token what HQ asks and it lacks, and takes back each write group HQ does not
-  ask for, in place: the same bootstrap reads the token's details, adds each
+  token what HQ asks and it lacks, and takes back each write group no section
+  of HQ uses, in place: the same bootstrap reads the token's details, adds each
   missing permission group to the token's first allow policy at its level
   (user, account or zone), removes each write group no line names from its
   allow policies (a Read beyond what HQ asks stays), and writes the token back
@@ -536,7 +626,7 @@ create nothing: a secret goes into 1Password and nowhere else.
 Both lists are `credential_permissions` in
 `hq.domains.control_plane.credential_reads`: the `requires` of every reading
 for that provider, the reads that are not readings yet, and the `writes` its
-connection kind declares (D1 Edit for the contact inbox, `devices:core`,
+connection kind declares (D1 Edit for the contact inbox while Web is enabled, `devices:core`,
 `devices:routes` and `policy_file` for the tailnet), the same list the
 setup card and a credential fix name. Each task is its connection kind's
 `minter`. `--permissions` and

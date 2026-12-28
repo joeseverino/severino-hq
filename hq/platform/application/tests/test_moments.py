@@ -193,8 +193,10 @@ class SpanTests(SimpleTestCase):
             timedelta(days=12, hours=5): "12\xa0days",
             timedelta(days=90): "90\xa0days",
             timedelta(days=91): "3\xa0months",
-            timedelta(days=180): "5\xa0months",
-            timedelta(days=1443): "3\xa0years",
+            timedelta(days=180): "6\xa0months",
+            timedelta(days=365): "1\xa0year",
+            timedelta(days=4 * 365): "4\xa0years",
+            timedelta(days=4 * 365 - 1): "3\xa0years",
             -timedelta(seconds=5): "0\xa0seconds",
         }
         for lasting, said in ladder.items():
@@ -208,7 +210,7 @@ class SpanTests(SimpleTestCase):
     def test_a_count_of_days_is_a_length_overdue_or_away_with_its_near_days_named(self):
         from ..moments import days_away, span
 
-        self.assertEqual((span(-3), span(301)), ("3\xa0days overdue", "9\xa0months"))
+        self.assertEqual((span(-3), span(301)), ("3\xa0days overdue", "10\xa0months"))
         self.assertEqual(
             [days_away(days) for days in (12, 1, 0, -1, -3)],
             ["in 12\xa0days", "tomorrow", "today", "yesterday", "3\xa0days ago"],

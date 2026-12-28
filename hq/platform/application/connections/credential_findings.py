@@ -30,8 +30,10 @@ lazy from ..moments import expiry_words, when_day
 
 if TYPE_CHECKING:
     from ..topology_model import TopologyRecord
+lazy from hq.domains.control_plane.connection_kinds import connection_kinds
+
 from ..labels import say
-lazy from .credential_mint import CredentialFix, address_fields, credential_fixes
+lazy from .credential_mint import ADDRESS_VARIABLE, CredentialFix, address_fields, credential_fixes
 
 # Fact keys a connection node carries; ``topology`` writes them.
 FAILURE = "connection-failure"
@@ -80,6 +82,11 @@ def answer_steps(node: Any) -> tuple[ByHand | Do, ...]:
 
     failure = failure_of_node(node)
     endpoint = next(iter(fact_values(node, ENDPOINT)), "")
+    fix = credential_fixes().get(node.connection_ref)
+    if failure == ADDRESS_FAILURE and fix and fix.kept:
+        # A provider with one address of its own takes none to put right.
+        stated = any(setting.name == ADDRESS_VARIABLE for setting in connection_kinds()[fix.provider].stated)
+        return (fix.connect({ADDRESS_VARIABLE.lower(): ADDRESS_VARIABLE}),) if stated else ()
     if failure == ADDRESS_FAILURE:
         return (
             Do(
@@ -96,7 +103,9 @@ def answer_steps(node: Any) -> tuple[ByHand | Do, ...]:
         return (Do(f"Check that {where} is up and the controller can reach it", label="Check service"),)
     if failure in REFUSALS:
         return mint_steps(node) or (
-            Do("Replace the credential in the connection's 1Password item", label="Replace credential"),
+            fix.reconnect
+            if fix and fix.kept
+            else Do("Replace the credential in the connection's 1Password item", label="Replace credential"),
         )
     return ()
 
@@ -108,7 +117,7 @@ def service_of(node: Any) -> str:
 
 
 # The finding a credential short of a permission, or holding a write HQ
-# does not use, raises, which HQ's standard points at rather than raising its own.
+# does not use, raises, which HQ's security checks point at rather than raising its own.
 MISSING_PERMISSIONS, MISSING_PERMISSIONS_TITLE = "credential-missing-permissions", "Token permissions to change"
 
 
@@ -127,9 +136,9 @@ def missing_permissions(estate: FindingEstate) -> tuple[Finding, ...]:
         found.append(
             Finding(
                 subject=node.id,
-                claim=f"Its token is missing {counted(len(missing), 'permission')}"
+                claim=f"Missing {counted(len(missing), 'permission')}"
                 if missing
-                else f"Its token holds {counted(len(surplus), 'write')} HQ does not use",
+                else counted(len(surplus), "unused write permission", "unused write permissions"),
                 gist=ended(f"Missing {get_text_list(list(missing), 'and')}") if missing else unused,
                 evidence=(
                     *(("Missing", name) for name in missing),
@@ -180,7 +189,7 @@ RULES: tuple[FindingRule, ...] = (
         gathered=True,
         remedy=Outside(
             Do(
-                "Grant the missing permissions, or take back what HQ does not use, by the step on the connection's page.",
+                "Add the missing permissions or remove the unused ones.",
                 label="Fix permissions",
             ),
             _granted_on,

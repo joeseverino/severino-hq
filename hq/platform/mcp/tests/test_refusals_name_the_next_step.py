@@ -90,7 +90,7 @@ class NamedNextTests(TestCase):
                     self._followed(self._refused("unknown_resource", tool, {"name": kind} | more)["next"])
         record_type = self._refused("unknown_resource", "describe_resources", {"name": "cloudflare.dns_record"})
         self.assertEqual(
-            record_type["next"]["arguments"], {"name": "infrastructure", "filters": {"kind": "cloudflare.dns_record"}}
+            record_type["next"]["arguments"], {"name": "records", "filters": {"kind": "cloudflare.dns_record"}}
         )
         near = self._refused("unknown_resource", "list_resource", {"name": "project"})["closest"]
         self.assertIn("projects", [each["arguments"]["name"] for each in near])
@@ -142,7 +142,7 @@ class NamedNextTests(TestCase):
             ("get_resource", {"kind": "projects", "identifier": "hq"}, "send it as name"),
             ("list_resource", {"name": "machines", "fields": ["name", "hostname"]}, "nearest: hostnames"),
             ("list_resource", {"name": "readings", "filters": {"provider": "cloudflair"}}, "nearest: cloudflare"),
-            ("list_resource", {"name": "infrastructure", "filters": {"kinds": ["a", "b"]}}, "comma-separated"),
+            ("list_resource", {"name": "records", "filters": {"kinds": ["a", "b"]}}, "comma-separated"),
         ):
             with self.subTest(said):
                 self.assertIn(said, _call(tool, arguments)["error"]["message"])

@@ -159,7 +159,7 @@ class ContactListView(RecordListMixin, TemplateView):
         current = inbox.current()
         if current.state == inbox.NOT_READ:
             return (Empty(never_read(self.page_reads[0])),)
-        aged = ended(f"Showing contacts as of {when_at(current.observed_at)}") if current.observed_at else None
+        aged = ended(f"Showing messages as of {when_at(current.observed_at)}") if current.observed_at else None
         waiting = _waiting_note(current)
         return (
             Notice("", Listed(ended(current.problem), aged, join="spaced")) if current.problem else None,

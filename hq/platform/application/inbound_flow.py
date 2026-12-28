@@ -62,7 +62,7 @@ def _asked(arrived: Arrived) -> Read | None:
     if not arrived.reads:
         return None
     kinds = get_text_list([kind_label(kind) for kind in arrived.reads], "and")
-    return Read(Standing(DONE, kinds, word="Asked", ended=arrived.applied_at))
+    return Read(Standing(DONE, kinds, word="Requested", ended=arrived.applied_at))
 
 
 def _landed(arrived: Arrived) -> Read | None:
@@ -85,7 +85,7 @@ def _landed(arrived: Arrived) -> Read | None:
     note = f"{done} of {len(parts)} read" if len(parts) > 1 else ""
     if lapsed:
         return Read(Standing(FAILED, note, word="Not read", url=url), parts)
-    return Read(Standing(QUEUED, note, since=arrived.applied_at, word="Waiting", url=url), parts)
+    return Read(Standing(QUEUED, note, since=arrived.applied_at, url=url), parts)
 
 
 def _part(kind: str, asked: datetime, read: datetime | None, lapsed: bool) -> Step:
@@ -94,9 +94,7 @@ def _part(kind: str, asked: datetime, read: datetime | None, lapsed: bool) -> St
     by = (spec.provider if spec is not None else None) or HOST
     if read is not None and read > asked:
         return Step(kind_label(kind), Standing(DONE, word="Read", ended=read), by=by)
-    return Step(
-        kind_label(kind), Standing(FAILED if lapsed else QUEUED, word="Not read" if lapsed else "Waiting"), by=by
-    )
+    return Step(kind_label(kind), Standing(FAILED if lapsed else QUEUED, word="Not read" if lapsed else ""), by=by)
 
 
 def _events(filed: Filed | None) -> dict[str, InboundEvent]:
@@ -128,8 +126,8 @@ def _events(filed: Filed | None) -> dict[str, InboundEvent]:
 # done as HQ stores it, and stand under way no longer than this.
 _STORED_WITHIN = timedelta(hours=1)
 RECEIVED = StepSpec("Received", _received, HOST, stalls_after=_STORED_WITHIN)
-ASKED = StepSpec("Read asked", _asked, HOST, stalls_after=_STORED_WITHIN)
-LANDED = StepSpec("Read landed", _landed, HOST, waiting="Once it is asked", asked=ASKED)
+ASKED = StepSpec("Refresh requested", _asked, HOST, stalls_after=_STORED_WITHIN)
+LANDED = StepSpec("Refreshed", _landed, HOST, asked=ASKED)
 
 # The example estate's events by id (``example_estate.events.unread``): a
 # push not read yet, and a unit's failure never.

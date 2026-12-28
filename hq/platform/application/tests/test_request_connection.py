@@ -38,6 +38,28 @@ class ReadFromTheEstateTests(TestCase):
         results = connection(request or a_request()).checks.results
         return next((result for result in results if result.check.id == layer_id), None)
 
+    def test_a_network_the_operator_named_is_the_private_way_in_whatever_hq_reads(self):
+        from ..checks import Reading
+        from ..tone import Tone
+
+        by_tailnet = {"channel", "policy", "edge", "host-firewall"}
+        # Advanced security checks ask everything of an install, a tailnet among it.
+        for named, tone, asked in (
+            (["10.0.0.0/24"], Tone.GOOD, False),
+            (["10.0.0.0/24", "100.64.0.0/10"], Tone.ATTENTION, True),
+        ):
+            with (
+                self.subTest(named=named),
+                override_settings(SEVERINO_TRUSTED_NETWORKS=named, SEVERINO_POSTURE="advanced"),
+            ):
+                found = connection(
+                    a_request(A_LAN_ADDRESS), edge=Reading.unmet("Any address"), firewall=Reading.unmet("By address")
+                )
+
+                self.assertEqual(found.channel.tone(tailnet_here=found.facts.tailnet_here), tone)
+                held = {result.check.id for result in found.checks.results}
+                self.assertEqual(by_tailnet & held, by_tailnet if asked else set())
+
     def test_a_published_name_is_not_treated_as_a_defense(self):
         published = {"zone": "example.test", "name": "hq.example.test", "record_type": "A", "content": "203.0.113.7"}
         self.assertIsNone(self.layer("name"), "nothing here reads public DNS")
@@ -55,6 +77,13 @@ class ReadFromTheEstateTests(TestCase):
 
         policed = [layer for layer in found.checks.results if layer.check.boundary == "Zero trust policy"]
         self.assertEqual(len(policed), 1)
+
+    def test_only_an_hq_of_this_computer_alone_takes_a_caller_on_loopback_as_crossing_no_network(self):
+        # What a proxy that passes on neither the caller nor the name hands HQ.
+        unnamed = a_request("127.0.0.1", host="localhost:8000", secure=False)
+        for address, judged in (("localhost", True), ("hq.example.test", False)):
+            with self.subTest(address), override_settings(SEVERINO_SITE_HOST=address, ALLOWED_HOSTS=["localhost"]):
+                self.assertIs(self.layer("transport", unnamed).met, judged)
 
     def test_the_lock_is_judged_only_from_a_reading_of_it_or_of_the_device(self):
         # No reading is not a reading of "off".
@@ -209,7 +238,7 @@ class VerdictTests(SimpleTestCase):
 
     def connection(self, *layers, quiet=(), **facts):
         """``layers`` as (holds, conclusive) pairs; each index in ``quiet`` a
-        check of HQ's standard, left open quietly."""
+        security check, left open quietly."""
 
         from ..checks import Check, Reading
         from ..request.channel import TAILNET_CHANNEL
@@ -238,12 +267,19 @@ class VerdictTests(SimpleTestCase):
 
     def test_a_stop_is_marked_only_by_a_check_that_is_a_fault(self):
         from ..checks import Standing
-        from ..path_model import Hop
+        from ..path_model import Hop, HopCheck
 
-        for quiet, standing in (((0,), Standing.MET), ((), Standing.UNMET)):
-            with self.subTest(quiet=quiet):
+        agrees, unread = HopCheck(Standing.MET, "Agrees."), HopCheck(Standing.UNAVAILABLE, "Not read.")
+        for quiet, own, standing in (
+            ((0,), None, Standing.MET),
+            ((), None, Standing.UNMET),
+            ((0,), agrees, Standing.MET),
+            ((), agrees, Standing.UNMET),
+            ((0,), unread, Standing.UNAVAILABLE),
+        ):
+            with self.subTest(quiet=quiet, own=own):
                 checks = self.connection((False, True), (True, True), quiet=quiet).checks.results
-                self.assertEqual(Hop("hq", "HQ", "HQ", checks=checks).standing, standing)
+                self.assertEqual(Hop("hq", "HQ", "HQ", check=own, checks=checks).standing, standing)
 
     def test_the_home_network_is_one_to_notice_only_beside_a_tailnet(self):
         from ..request.channel import NETWORK_CHANNEL

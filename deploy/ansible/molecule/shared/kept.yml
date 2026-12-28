@@ -1,0 +1,218 @@
+# The connections of a host with no 1Password, on this machine's own systemd:
+# a credential refused by its provider, one kept, changed and damaged, the
+# backup that is written all the same, and that backup restored once this
+# machine's credential key is another's. A connection for the events Worker is
+# one HQ cannot ask first, so it needs no provider here.
+- name: Refuse a credential its provider does not take
+  ansible.builtin.command:
+    argv: [hq-host, connect, portainer, url=https://127.0.0.1:9]
+    stdin: drill-refused
+  register: refused
+  changed_when: false
+  failed_when: refused.rc != 1
+
+- name: Look for a file it left
+  ansible.builtin.find:
+    paths: "{{ kept }}"
+    hidden: true
+  register: refused_files
+
+- name: The provider was asked and nothing was kept
+  ansible.builtin.assert:
+    that:
+      - "'Portainer did not take it' in refused.stderr"
+      - refused_files.matched == 0
+    fail_msg: "{{ refused.stdout }}{{ refused.stderr }}"
+
+- name: Connect one, and then change its secret
+  ansible.builtin.command:
+    argv: [hq-host, connect, cloudflare_events, connection_ref=drill, url=wss://events.example.com/socket]
+    stdin: "{{ item }}"
+  loop: [drill-token-one, drill-token-two]
+  changed_when: true
+
+- name: Read its file
+  ansible.builtin.stat:
+    path: "{{ kept }}/drill"
+  register: file
+
+- name: Look for the secret in it
+  ansible.builtin.command:
+    argv: [grep, --count, drill-token, "{{ kept }}/drill"]
+  register: clear
+  changed_when: false
+  failed_when: clear.rc > 1
+
+- name: Read what the renderer gave the controller
+  ansible.builtin.slurp:
+    src: "{{ document }}"
+  register: rendered
+
+- name: The file is root's and encrypted, and the changed secret is rendered
+  ansible.builtin.assert:
+    that:
+      - file.stat.uid == 0 and file.stat.mode == '0600'
+      - clear.stdout == '0'
+      - rendered.content | b64decode | regex_findall('drill-token-\w+') == ['drill-token-two']
+
+- name: Make the key the archives are encrypted to
+  ansible.builtin.command:
+    argv: [mise, x, age, --, age-keygen, -pq]
+  delegate_to: localhost
+  register: identity
+  changed_when: false
+  no_log: true
+
+- name: Keep it on this side
+  ansible.builtin.copy:
+    content: "{{ identity.stdout }}\n"
+    dest: "{{ work }}/drill.key"
+    mode: "0600"
+  delegate_to: localhost
+  no_log: true
+
+- name: Name it to the backup
+  ansible.builtin.copy:
+    content: "SEVERINO_BACKUP_AGE_RECIPIENTS={{ identity.stdout | regex_search('age1pq1[0-9a-z]+') }}\n"
+    dest: /etc/severino-hq/backup.env
+    mode: "0600"
+
+- name: Damage a second connection's file
+  ansible.builtin.copy:
+    content: "not what systemd wrote"
+    dest: "{{ kept }}/damaged"
+    mode: "0600"
+
+- name: Note when
+  ansible.builtin.command:
+    argv: [date, "+%Y-%m-%d %H:%M:%S"]
+  register: since
+  changed_when: false
+
+- name: Start the renderer and the backup on it
+  ansible.builtin.command:
+    argv: [systemctl, start, "{{ item }}"]
+  loop: ["{{ setup.secrets_unit }}", severino-hq-backup.service]
+  register: damaged
+  changed_when: true
+  failed_when: damaged.rc == 0
+
+- name: Read what each said
+  ansible.builtin.command:
+    argv: [journalctl, --no-pager, --output=cat, "--since={{ since.stdout }}", "--unit={{ item }}"]
+  loop: ["{{ setup.secrets_unit }}", severino-hq-backup.service]
+  register: journal
+  changed_when: false
+
+- name: Read what the renderer had given the controller
+  ansible.builtin.slurp:
+    src: "{{ document }}"
+  register: undisturbed
+
+- name: Find the archive
+  ansible.builtin.find:
+    paths: /srv/severino-hq/backups
+    patterns: "severino-hq-*.tar.gz.age"
+  register: archives
+
+- name: Each names the damaged file, what was rendered stays, and the archive is written
+  ansible.builtin.assert:
+    that:
+      - "'secrets/damaged does not open on this machine' in journal.results[0].stdout"
+      - "'secrets/damaged does not open on this machine' in journal.results[1].stdout"
+      - "'secrets/drill' not in journal.results[1].stdout"
+      - undisturbed.content == rendered.content
+      - archives.matched == 1
+    fail_msg: "{{ journal.results | map(attribute='stdout') | join('\n') }}"
+
+- name: Read HQ's signing key
+  ansible.builtin.slurp:
+    src: /opt/apps/severino-hq/secrets/django.key
+  register: signing
+  no_log: true
+
+- name: Take the archive to where its key is
+  ansible.builtin.fetch:
+    src: "{{ archives.files[0].path }}"
+    dest: "{{ work }}/drill.tar.gz.age"
+    flat: true
+
+- name: Decrypt it there
+  ansible.builtin.command:
+    argv: [mise, x, age, --, age, --decrypt, "--identity={{ work }}/drill.key", "--output={{ work }}/drill.tar.gz", "{{ work }}/drill.tar.gz.age"]
+  delegate_to: localhost
+  changed_when: true
+
+# Another machine: its systemd has a key of its own, and it holds none of what
+# this one kept. The key is this machine's again at the end, whatever fails.
+- name: Restore it as another machine would
+  block:
+    - name: Set this machine's key aside
+      ansible.builtin.command:
+        argv: [mv, /var/lib/systemd/credential.secret, /var/lib/systemd/credential.secret.drill]
+      changed_when: true
+
+    - name: No file opens on it
+      ansible.builtin.command:
+        argv: [hq-host, connect]
+      register: another
+      changed_when: false
+      failed_when: "another.rc != 1 or 'secrets/drill does not open on this machine' not in another.stderr"
+
+    - name: Empty the host of what it kept
+      ansible.builtin.command:
+        argv: [rm, "{{ kept }}/drill", "{{ kept }}/damaged", /opt/apps/severino-hq/secrets/django.key]
+      changed_when: true
+
+    # A controller pass may be under way, which a restore never cuts off.
+    - name: Restore the archive
+      ansible.builtin.command:
+        argv: [hq-host, restore, "{{ work }}/drill.tar.gz"]
+        stdin: restore
+      register: restored
+      changed_when: true
+      until: restored.rc == 0
+      retries: 12
+      delay: 10
+
+    - name: Render from it
+      ansible.builtin.systemd_service:
+        name: "{{ setup.secrets_unit }}"
+        state: restarted
+
+    - name: Read what the renderer gives the controller now
+      ansible.builtin.slurp:
+        src: "{{ document }}"
+      register: again
+
+    - name: Read HQ's signing key now
+      ansible.builtin.slurp:
+        src: /opt/apps/severino-hq/secrets/django.key
+      register: signing_again
+      no_log: true
+
+    - name: The connection opens on it and HQ signs with the key it had
+      ansible.builtin.assert:
+        that:
+          - again.content == rendered.content
+          - signing_again.content == signing.content
+
+    - name: Disconnect it
+      ansible.builtin.command:
+        argv: [hq-host, disconnect, drill]
+      changed_when: true
+
+    - name: Read what is left
+      ansible.builtin.command:
+        argv: [hq-host, connect]
+      register: left
+      changed_when: false
+
+    - name: The host keeps none
+      ansible.builtin.assert:
+        that: "'This host keeps no connection' in left.stdout"
+  always:
+    - name: Put this machine's key back
+      ansible.builtin.command:
+        argv: [mv, --force, /var/lib/systemd/credential.secret.drill, /var/lib/systemd/credential.secret]
+        removes: /var/lib/systemd/credential.secret.drill

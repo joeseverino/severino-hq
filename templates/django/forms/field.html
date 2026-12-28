@@ -11,8 +11,8 @@ without it and with it; nothing in this template knows which fields those are.
 A file field is drawn as the dropzone.
 {% endcomment %}
 {% if field.field.widget.input_type == "file" %}{% include "partials/_dropzone.html" with field=field only %}{% else %}<div class="field{% if field.errors %} has-errors tone-serious{% endif %}{% if field.field.wide %} is-wide{% endif %}{% if field.field.starts_pair %} is-pair-start{% endif %}{% if field.field.confirms %} command-confirm{% if not field.errors %} tone-attention{% endif %}{% endif %}"{% if field.field.change_effect %} data-change-effect="{{ field.field.change_effect }}"{% endif %}{% if field.field.confirms %} data-confirms{% if not field.field.required %} hidden{% endif %}{% endif %}{% if field.field.previews %} data-change-words="{{ field.field.previews.0 }}" data-preview-words="{{ field.field.previews.1 }}"{% endif %}>
-  {% if field.widget_type == "checkbox" %}
-    <label class="check-row">{{ field }} <span>{{ field.label }}{% if field.field.required %}&nbsp;*{% endif %}</span></label>
+  {% if field.field.widget.input_type == "checkbox" and not field.field.widget.allow_multiple_selected %}
+    <label>{{ field }} <span>{{ field.label }}{% if field.field.required %}&nbsp;*{% endif %}</span></label>
   {% else %}
     <label{% if field.id_for_label %} for="{{ field.id_for_label }}"{% endif %}{% if field.auto_id %} id="{{ field.auto_id }}_label"{% endif %}>{{ field.label }}{% if field.field.required %}&nbsp;*{% endif %}</label>
     {{ field }}

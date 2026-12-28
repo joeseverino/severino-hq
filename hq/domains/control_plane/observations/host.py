@@ -113,7 +113,7 @@ FAILURE_CLASSES = {
     "connect_unavailable": "1Password Connect did not answer in time, or the vault kept changing",
     "connect_denied": "1Password Connect refused the token",
     "connect_response": "1Password Connect gave an answer HQ could not use",
-    "content": "something in the vault was refused",
+    "content": "a connection or setting it read was refused",
     "web_unhealthy": "the web container did not come back after its settings changed",
     "internal": UNKNOWN_FAILURE,
 }
@@ -651,7 +651,7 @@ OBSERVATIONS = (
         "Host firewall",
         HostFirewallRecord,
         title=lambda record: record.interface,
-        relation="Firewall on interface",
+        relation="Firewall",
         credential="none",
     ),
     ObservationSpec(
@@ -660,7 +660,7 @@ OBSERVATIONS = (
         "Open-port test",
         HostPerimeterRecord,
         title=lambda record: record.connection_ref,
-        relation="Open-port test through",
+        relation="Open-port test",
     ),
     ObservationSpec(
         RENDER_STATUS_KIND,
@@ -668,7 +668,7 @@ OBSERVATIONS = (
         "Credentials refresh",
         HostRenderStatusRecord,
         title=lambda record: record.renderer,
-        relation="Credentials refreshed by",
+        relation="Credentials refresh",
         credential="none",
     ),
     ObservationSpec(
@@ -677,7 +677,7 @@ OBSERVATIONS = (
         "HQ units",
         HostUnitRecord,
         title=lambda record: str(record.title or SystemdName(record.unit).said),
-        relation="HQ units on",
+        relation="HQ units",
         credential="none",
     ),
     ObservationSpec(
@@ -686,7 +686,7 @@ OBSERVATIONS = (
         "Tailnet lock",
         HostTailnetLockRecord,
         title=lambda record: "On" if record.enabled else "Off",
-        relation="Tailnet lock seen from",
+        relation="Tailnet lock",
         relations=frozendict({"keys": "Signs for tailnet lock"}),
         credential="none",
     ),
@@ -697,7 +697,7 @@ OBSERVATIONS = (
         HostFilesystemRecord,
         title=lambda record: record.mount,
         describe=lambda record: f"{human_bytes(record.free_bytes)} free of {human_bytes(record.total_bytes)}",
-        relation="Disk space on",
+        relation="Disk space",
         credential="none",
     ),
     ObservationSpec(
@@ -705,8 +705,8 @@ OBSERVATIONS = (
         PROVIDER,
         "Pending restart",
         HostRebootRecord,
-        title=lambda record: "Waiting on a restart" if record.pending else "No restart waiting",
-        relation="Restart state of",
+        title=lambda record: "Needs a restart" if record.pending else "No restart needed",
+        relation="Restart",
         credential="none",
     ),
     ObservationSpec(
@@ -714,8 +714,8 @@ OBSERVATIONS = (
         "ssh",
         "Pending restart on a server",
         HostEdgeRebootRecord,
-        title=lambda record: "Waiting on a restart" if record.pending else "No restart waiting",
-        relation="Restart state of",
+        title=lambda record: "Needs a restart" if record.pending else "No restart needed",
+        relation="Restart",
     ),
     ObservationSpec(
         REHEARSAL_KIND,
@@ -723,7 +723,7 @@ OBSERVATIONS = (
         "Release rehearsal",
         HostRehearsalRecord,
         title=lambda record: short_commit(record.revision),
-        relation="Release rehearsed on",
+        relation="Release rehearsal",
         credential="none",
     ),
     ObservationSpec(
@@ -732,9 +732,11 @@ OBSERVATIONS = (
         None,
         "Host health",
         HostHealthRecord,
-        title=lambda record: f"{counted(record.upgrades_waiting, 'upgrade')} waiting",
-        describe=lambda record: f"{record.security_upgrades:,} security",
-        relation="Health of",
+        title=lambda record: (
+            f"{counted(record.upgrades_waiting, 'upgrade')} waiting" if record.upgrades_waiting else "Up to date"
+        ),
+        describe=lambda record: f"{record.security_upgrades:,} security" if record.security_upgrades else "",
+        relation="Updates",
         read_by="run",
         # A playbook whose sidecar names it states it, and HQ runs that playbook each day (``automation_runs.READS``).
         every=timedelta(days=1),
@@ -747,7 +749,7 @@ OBSERVATIONS = (
         "Restart check",
         HostBootRecord,
         title=lambda record: "Came back" if record.came_back else record.system_state,
-        relation="Restart check of",
+        relation="Restart check",
         read_by="run",
         every=timedelta(days=1),
     ),

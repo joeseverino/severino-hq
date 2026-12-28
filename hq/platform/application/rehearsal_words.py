@@ -22,7 +22,7 @@ class Check(NamedTuple):
 
 CHECKS: Mapping[str, Check] = {
     "sandbox": Check("Host services", "A program the release runs on the host did not start in its sandbox."),
-    "env": Check("Required settings", "A setting the release needs is unset, or the host's settings were not read."),
+    "env": Check("Host settings", "The release cannot read host.json."),
     "copy": Check("Copy of production's data", "The database was not copied, so the checks that need it did not run."),
     "migrate": Check("Database migration", "The copy was not migrated, so the checks that need it did not run."),
     "ready": Check("HQ's start", "HQ did not start on the migrated copy, so the checks that need it did not run."),
@@ -35,13 +35,21 @@ CHECKS: Mapping[str, Check] = {
     "pages": Check("Pages", "A page answered with an error, or none was read."),
     "live": Check("Live HQ", "Production's HQ restarted during the rehearsal."),
 }
+# What a failure means by what the check found, where its ``Check`` says otherwise. Before the approval the
+# release installed runs the check, by its own reading of what the new one ships.
+APART: Mapping[tuple[str, str], str] = {
+    ("env", "unread"): (
+        "The installed release ran this check and could not read what the new one ships. "
+        "The deploy runs it with the new release's own code."
+    ),
+}
 # What approving a release that failed its rehearsal comes to.
-REFUSAL = "Expect it to be refused and production left as it is: the deploy rehearses it again first."
+REFUSAL = "The deploy repeats this check and stops if it fails."
 # What a check found, where its outcome's own words do not say it.
 _FOUND = {
     "ok": "Passed",
     "host-config": "The release cannot read host.json",
-    "no-operator": "None read: nobody to sign in as",
+    "no-operator": "Skipped: no user to sign in as",
     "timeout": "Ran out of time",
 }
 
@@ -49,8 +57,6 @@ _FOUND = {
 def found(outcome: str) -> str:
     """What a check found, in words: ``ok,7,overlap=yes`` is "Passed in 7 seconds"."""
 
-    if outcome.startswith("unset-"):
-        return f"Unset: {outcome.removeprefix('unset-').replace(',', ', ')}"
     state = outcome.partition(",")[0]
     word = _FOUND.get(state) or state[:1].upper() + state[1:].replace("-", " ")
     took = lasted(outcome)

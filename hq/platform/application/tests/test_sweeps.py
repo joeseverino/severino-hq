@@ -29,7 +29,7 @@ class SweepTests(TestCase):
     every page here.
     """
 
-    PAGES = ("action_item_count", "dashboard", "action_items")
+    PAGES = ("notification_count", "dashboard", "notifications")
 
     @classmethod
     def setUpTestData(cls):
@@ -76,7 +76,7 @@ class SweepTests(TestCase):
                 self.assertEqual(dict(ran), {})
 
     def test_the_count_is_still_not_modified_after_a_sweep_that_changed_nothing(self):
-        url = reverse("action_item_count")
+        url = reverse("notification_count")
         held = self.client.get(url).headers["ETag"]
 
         self._swept()
@@ -92,9 +92,9 @@ class SweepTests(TestCase):
             return waiting(web_principal(self.seeded.user))
 
     def test_a_real_change_is_seen_by_the_very_next_request(self):
-        url = reverse("action_item_count")
+        url = reverse("notification_count")
         first = self.client.get(url)
-        # One nothing waits on yet, by name: a key is random, and a record already on Needs you moves no count.
+        # One nothing waits on yet, by name: a key is random, and a record already in Notifications moves no count.
         record = ManagedResource.objects.filter(kind="machine").earliest("key")
         fault = [{"type": "Degraded", "status": True, "reason": "Failed", "message": "The provider refused it."}]
 
@@ -108,9 +108,9 @@ class SweepTests(TestCase):
                 again = self.client.get(url, headers={"if-none-match": held})
 
                 self.assertEqual(again.status_code, 200)
-                self.assertEqual(again.context["profile_action_count"], self._fresh_count())
+                self.assertEqual(again.context["notification_count"], self._fresh_count())
                 self.assertNotEqual(again.headers["ETag"], held)
-        self.assertEqual(again.context["profile_action_count"], first.context["profile_action_count"])
+        self.assertEqual(again.context["notification_count"], first.context["notification_count"])
 
     def test_a_reading_that_changed_in_a_sweep_is_seen_by_the_very_next_request(self):
         self._load()

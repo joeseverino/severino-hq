@@ -613,11 +613,14 @@ _STALE = uuid5(NAMESPACE_URL, "https://example.com/stale-preview")
 RELEASED = "compose/photos/compose.yaml"
 # What the setup renders into the folder of another, so it sets up what the apps stand on.
 RENDERED = "compose/forgejo/app.ini.j2"
+# The variables file every playbook of the repository reads.
+APPS_VARIABLES = "playbooks/group_vars/all.yml"
 HOST_ROLE = "roles/host/tasks/main.yml"
 SETUP_ROLE = "roles/journal/tasks/main.yml"
 APPS_ROLE = "roles/apps/tasks/main.yml"
 # The apps the newest head changes where the playbooks' repository holds them, one on each machine.
 CHANGED_APPS = ("forgejo", EDGE_CONTAINER)
+_COMPOSED = {f"compose/{app}/compose.yaml": "changed" for app in CHANGED_APPS}
 # One HQ knows no release of.
 UNREAD_APP = "relay"
 _SETUP = {SETUP_ROLE: "changed"}
@@ -656,7 +659,7 @@ def _host_catalog(revision: str, *also: dict[str, Any], **changed: str) -> dict[
         _host_apply((MACHINE,)),
         *also,
     )
-    moved = {RELEASED: "", RENDERED: "", **changed}
+    moved = {RELEASED: "", RENDERED: "", APPS_VARIABLES: "", **changed}
     named = {path: hexed("playbooks", path, name, length=40) for path, name in moved.items()}
     return catalog(
         procedures, revision, moved={**{each["path"]: each["object"] for each in FIREWALL["files"]}, **named}
@@ -725,15 +728,18 @@ def _heads_previewed(
     *,
     releases: bool = False,
     unread: tuple[str, ...] = (),
+    composed: bool = False,
     settings: bool = False,
     adopts: bool = False,
+    varies: bool = False,
 ) -> None:
     """The procedure HQ previews at each head adopted by ``person`` on the
     server, and HQ's own preview ended as ``ended`` at the head before the
     newest and again at the newest, which changed what its unit sets up and
-    asked for no adoption; given ``releases``, apps of both machines too (``CHANGED_APPS``), beside those ``unread``; given
-    ``settings``, the two change an app's setting and then its words instead (``SETTING``); given
-    ``adopts``, the newest changes HQ's playbooks too: its own role, and what the cache flush escalates to."""
+    asked for no adoption; given ``releases``, apps of both machines too (``CHANGED_APPS``), beside those ``unread``,
+    and given ``composed``, by their Compose files; given ``settings``, the two change an app's setting and then its words instead (``SETTING``); given
+    ``adopts``, the newest changes HQ's playbooks too: its own role, and what the cache flush escalates to; given
+    ``varies``, a variables file every playbook reads."""
 
     also = (_apply((MACHINE, EDGE)),) if releases else ()
     found = _host_catalog(HOST_REVISION, *also)
@@ -745,9 +751,10 @@ def _heads_previewed(
     previews = OperationRequest.objects.filter(
         resource__key=resource_key(HOST_APPLY), state=OperationRequest.State.QUEUED
     )
+    setup = {**_SETUP, **_COMPOSED} if composed else _SETUP
     heads: tuple[tuple[str, str, timedelta, dict[str, str], tuple[str, ...]], ...] = (
         (EARLIER_HEAD, "Keep the journal for 30 days (#41)", timedelta(hours=6), {}, ()),
-        (NEWEST_HEAD, _SETUP_CHANGED, timedelta(hours=3), _SETUP, CHANGED_APPS if releases else ()),
+        (NEWEST_HEAD, _SETUP_CHANGED, timedelta(hours=3), setup, CHANGED_APPS if releases else ()),
     )
     if settings:
         app = (SETTING_APP,)
@@ -758,14 +765,17 @@ def _heads_previewed(
     for head, subject, ago, changed, brought in heads:
         _head_read(head, subject, *brought)
         widens = adopts and head == NEWEST_HEAD
-        found = _host_catalog(head, *also, **changed, **({HOST_ROLE: "changed"} if widens else {}))
+        moved = (
+            {HOST_ROLE: "changed"} if widens else {APPS_VARIABLES: "changed"} if varies and head == NEWEST_HEAD else {}
+        )
+        found = _host_catalog(head, *also, **changed, **moved)
         if widens:
             flush = {CACHE_FLUSH: {"privilege": "cache_admin"}}
             found["procedures"] = [
                 _moved(each, declared=flush.get(each["declaration"]["id"])) for each in found["procedures"]
             ]
         scan = _scanned(f"example-scan-{head}", found, "Read the playbooks.", ago)
-        if bool(judged(scan.result["proposal"]).changes) != widens:
+        if bool(judged(scan.result["proposal"]).changes) != bool(moved):
             raise RuntimeError("A commit waits to be adopted only where it changes what HQ's worker reads.")
         for run in previews.order_by("created_at"):
             OperationRequest.objects.filter(pk=run.pk).update(created_at=scan.created_at, updated_at=scan.created_at)
@@ -804,6 +814,18 @@ def head_lands(head: str, subject: str, ended: Ended, *, ago: timedelta, files: 
             at = OperationRequest.objects.get(pk=run.pk).completed_at or at
 
 
+def scan_waits(owner, head: str, subject: str) -> None:
+    """A commit landed on the playbooks' repository while their worker is at
+    a run ``owner`` asked for on another machine (``working``), so its scan waits for that to end."""
+
+    working(owner, EDGE)
+    _head_read(head, subject)
+    hq = internal_principal(doors.CONTROLLER)
+    with doors.controller("sweep"), bindings.audit_operation(operation=SCAN, principal=hq):
+        if queue_scan(principal=hq, once=f"example-scan-{head}") is None:
+            raise RuntimeError("The estate's scan was not queued.")
+
+
 def head_applying(person: Principal, stand: str) -> None:
     """HQ's preview of the newest head passed with changes
     (``_heads_previewed``), and the apply ``person`` pressed from it four
@@ -826,12 +848,14 @@ def head_applying(person: Principal, stand: str) -> None:
     refuses = {
         "release-readopted": lambda: _releaser_moved(person),
         "release-replaced": lambda: _releaser_moved(person),
-        "release-unnamed": lambda: _edge_released(person, HOST_REVISION, timedelta(minutes=3), UNREAD_APP),
     }
     with numbered(_APPLYING_HEAD):
         _heads_previewed(person, HOST_CHANGES, releases=stand != "applying")
         run = _applied_from(_previews().latest("created_at"), person)
         at, began = run.created_at, _working(((HOST_TASK, "started", ""),))
+        if stand == "release-unnamed":
+            # The worker does one run at a time, so this one, asked first, ends before the apply starts.
+            _edge_released(person, HOST_REVISION, timedelta(minutes=5), UNREAD_APP)
         if stand in refuses:
             _carry_out(run, at, began)
             refuses[stand]()
@@ -877,6 +901,15 @@ def _applied_from(preview: OperationRequest, person: Principal) -> OperationRequ
     return OperationRequest.objects.get(pk=answer["operation"]["id"])
 
 
+def apply_failed(person: Principal) -> None:
+    """The apply ``person`` pressed from HQ's newest preview, failed."""
+
+    # What ran before that preview is dated first, or it reads as run since and settles the failure.
+    date_instances()
+    run = _applied_from(_previews().latest("created_at"), person)
+    _carry_out(run, run.created_at, _reported(HOST_FAILED))
+
+
 def _releaser_moved(person: Principal) -> None:
     """The playbook that releases apps adopted anew, at a commit that changes its role alone."""
 
@@ -899,20 +932,30 @@ def head_barred(person: Principal) -> None:
         _carry_out(run, run.created_at, _reported(HOST_APPLIED))
 
 
-def head_asked(person: Principal) -> None:
+def head_asked(person: Principal, *, composed: bool = False) -> None:
     """HQ's preview of the newest head passed with changes
     (``_heads_previewed``) since ``person`` last applied the playbook, and the
     agent's apply of it, with the release of the apps it changes, is held."""
 
     agent = token_principal(CLAIMS, MCP_INTERFACE)
     with numbered(_ASKED_HEAD):
-        _heads_previewed(person, HOST_CHANGES, releases=True)
+        _heads_previewed(person, BOTH_CHANGE if composed else HOST_CHANGES, releases=True, composed=composed)
         manifest, ago, at = operation_registry()[HOST_APPLY], timedelta(hours=20), {"revision": HOST_REVISION}
         _asked(manifest, MACHINE, person, ago, _reported(DONE), approver=None, parameters=at)
         with doors.mcp():
             observe(agent)
             asked = {"operation_id": str(_previews().latest("created_at").pk)}
             doors.held(run_capability(APPLY_PREVIEW, asked, principal=agent, idempotency_key="example-apply-head"))
+
+
+def app_ahead_of_setup(person: Principal) -> None:
+    """The newest head changes what sets both machines up and an app of each
+    (``head_asked``), and a head since, which no playbook reads, a third app."""
+
+    head_asked(person, composed=True)
+    _head_read(PINNED_HEAD, "Mount Jellyfin's library read-only (#43)", SETTING_APP)
+    found = _host_catalog(PINNED_HEAD, _apply((MACHINE, EDGE)), **_SETUP, **_COMPOSED, **SETTING)
+    _scanned("example-scan-pinned", found, "Read the playbooks.", timedelta(minutes=30))
 
 
 def head_unread(person: Principal) -> None:
@@ -981,6 +1024,14 @@ def head_change_waits(person: Principal) -> None:
 
     with numbered(_STALE):
         _heads_previewed(person, HOST_CHANGES, releases=True, adopts=True)
+
+
+def head_varies(person: Principal) -> None:
+    """The newest head changes the machines, their apps and a variables file
+    every playbook reads, and HQ's preview of it passed."""
+
+    with numbered(_STALE):
+        _heads_previewed(person, HOST_CHANGES, releases=True, varies=True)
 
 
 def head_rejected(person: Principal) -> None:
@@ -1468,6 +1519,16 @@ HOST_CHANGES = Ended(
     readings={
         "host.recap": [
             {"host": MACHINE, "ok": 37, "changed": 3, "unreachable": 0, "failed": 0, "changes": HOST_NAMED},
+        ]
+    },
+)
+# The same of a head that changes the edge machine too, from the server its playbook runs on.
+BOTH_CHANGE = replace(
+    HOST_CHANGES,
+    readings={
+        "host.recap": [
+            *(HOST_CHANGES.readings or {})["host.recap"],
+            {"host": EDGE, "ok": 21, "changed": 1, "unreachable": 0, "failed": 0},
         ]
     },
 )

@@ -1,10 +1,11 @@
 # Security
 
-## Posture
+## Who can reach it
 
 - An internal app for its operator and the few people they let in, each
   holding a role ([Roles](#roles)).
-- Reachable over Tailscale only, with no path from the public internet.
+- Reachable over Tailscale only, or from [a network its operator
+  names](#a-network-let-in), with no path from the public internet.
 - HQ states the tailnet-only rule itself as well as inheriting it from the
   network. The shipped `SEVERINO_TRUSTED_NETWORKS` default is Tailscale's IPv4
   and IPv6 ranges plus loopback, and leaves out RFC 1918 on purpose. A LAN
@@ -28,6 +29,49 @@
   nothing; what a person may do is their role. A superuser the host's shell
   creates holds `operator` until a sign-in resolves its role.
 
+## A network let in
+
+An operator without a tailnet, or beside one, lets a network in by naming it
+(`hq-host install --network`, kept as `SEVERINO_TRUSTED_NETWORKS` in
+`host.json`). It takes the place of the tailnet as the boundary, so every device
+on it, a guest's among them, is one that may try to sign in.
+
+- **What it opens is the sign-in.** Before it signs in, an admitted device
+  reaches only `PUBLIC_SURFACE` ([Who can reach it](#who-can-reach-it)) and `/static/`: the sign-in
+  form, or the way to the identity provider, whether HQ is healthy, and files the
+  public image holds. It reads no record. The machine API still asks for a token,
+  and MCP answers its own networks alone (`SEVERINO_MCP_ALLOWED_NETWORKS`,
+  Tailscale's by default), which letting a network in does not widen. Once signed
+  in, a person holds their role, on that network as on any.
+- **What limits guessing there is the account and the address.** Five failed
+  sign-ins within 15 minutes, for one name or from one address, bar that name
+  from everywhere and that address for every name, until 15 minutes after the
+  last failure (`hq/platform/core/throttle.py`). More devices win no more guesses
+  at one account. A barred attempt is refused before its password is checked. A
+  password holds 12 characters or more, and is not a common one, all digits or
+  close to its account's name. Each failure is audited with its address.
+- **What is left to an admitted device** is to keep a name it knows barred, by
+  failing on purpose. [Single Sign-On](Single-Sign-On.md) ends that, and guessing at
+  HQ, since the password form is then off.
+- **No range can hold the internet.** `hq-host` refuses a network with any address
+  that is not private wherever it is written: an option, an answer or an edit of
+  `host.json`. An address that opens HQ from elsewhere is refused before any page,
+  query or audit row.
+- **A refused device learns nothing of this HQ.** One at a private address is told
+  the command that lets a network in, in the same words everywhere: no
+  network let in, no address, no name. One at a public address gets `Forbidden.`.
+- **The proxy says who calls.** HQ listens on loopback alone and believes
+  `X-Forwarded-For` from loopback alone, so the network's devices reach it only
+  through the proxy on its machine. A proxy that sends no such header has every
+  device count as the server, and one that passes on a header its client sent lets
+  a device choose its address. Caddy sets it itself and ignores the client's.
+- **A certificate Caddy signed itself** is trusted because each laptop was told to
+  trust that Caddy's authority, whose key is on the server. Whoever holds the server
+  can then sign for any site to those laptops. A certificate whose authority's key
+  is kept elsewhere avoids that: one
+  [you make](Install-Without-Tailscale.md#7-use-a-certificate-of-your-own), or one your
+  own authority issued.
+
 ## Roles
 
 A person holds one role, `PersonRole`, and its capabilities are the most they
@@ -47,7 +91,7 @@ What each subject holds, with `HELD_ONLY_AT` and `NEEDS_A_PERSON` applied on top
 | A person in the browser | their role's capabilities, as resolved at their last sign-in or renewal |
 | An agent a person signed in (a token naming them in `sub`) | its grant, within that person's role as its token's `groups` resolve it |
 | A person's own device (its client holds `own_device`) | its grant, within that person's role as its token's `groups` resolve it |
-| A machine's own token (its subject `client-<client_id>`) | its grant, less a person's own settings, pins and set-asides |
+| A machine's own token (its subject `client-<client_id>`) | its grant, less a person's own settings, pins and dismissals |
 | A person with no role, or a token naming one | nothing: a token is refused with 403 at either door |
 | Any other token naming no person (its subject its client, or none) | nothing: refused with 403 at either door |
 
@@ -103,7 +147,7 @@ What each subject holds, with `HELD_ONLY_AT` and `NEEDS_A_PERSON` applied on top
 
 Every page reads under `read`, and under the one capability it declares
 beside it, and a signed-in person opens it only while their role holds both.
-`read` is never replaced, since every page reads the estate HQ draws around
+`read` is never replaced, since every page reads the records HQ draws around
 it. A viewer opens every page that declares nothing, which is most of HQ, and
 is refused the audit log (`read_audit_log`) and the calendar
 (`read_calendar`).
@@ -154,15 +198,29 @@ is refused the audit log (`read_audit_log`) and the calendar
 
 ## What HQ enforces
 
-- `DEBUG=False` enforced when `DJANGO_SECRET_KEY` is set; missing key in
-  production raises a startup error.
-- `ALLOWED_HOSTS`, `CSRF_TRUSTED_ORIGINS` come from environment variables, and
-  any other host name is answered 400. HQ admits `127.0.0.1` itself, where it
-  asks its own health. That opens nothing: a page under another name sends
-  that name, so DNS rebinding is still refused, and a request that names
-  `127.0.0.1` still passes the network and sign-in checks.
-- `SESSION_COOKIE_SECURE` and `CSRF_COOKIE_SECURE` default ON in production,
-  and where they are on the cookies are named `__Host-sessionid` and
+- <a id="signing-key"></a>The key that signs sessions and each request held
+  for approval is made on the host, of 256 random bits, by its first setup
+  (`controller/host/secretkey.go`). Its file is the web's account's alone, in
+  a directory only root enters, lent read-only to HQ's own web and to a
+  rehearsal's or a restore's. The controller is never lent it, and hq-host puts
+  it in no environment, process list or log line, and in a backup only inside its
+  encryption ([Backup](Backup.md#the-backup)). A host whose
+  application environment holds `DJANGO_SECRET_KEY` keeps that key, which the
+  web's environment holds until the item no longer does. A new key,
+  as on a new host, signs everyone out and makes every request that waits for
+  approval stale. HQ does not start without one.
+- <a id="address"></a>What HQ trusts follows from one value, `address` in
+  `host.json` (`SEVERINO_ADDRESS`), so no two settings can disagree. HQ
+  answers that name alone, for pages, the API and MCP, and any other is
+  answered 400. The address is the only origin a form may be sent from. A host
+  accepts only an `https` name, with no port or path, and refuses a
+  `host.json` that names none. HQ's health is asked at that name, so an HQ that
+  refuses it is not healthy and no deploy of one stands. HQ admits `127.0.0.1`
+  too, for its own machine. That opens nothing: a page
+  under another name sends that name, so DNS rebinding is still refused, and a
+  request that names `127.0.0.1` still passes the network and sign-in checks.
+- With an `https` address `SESSION_COOKIE_SECURE` and `CSRF_COOKIE_SECURE` are
+  on, and the cookies are named `__Host-sessionid` and
   `__Host-csrftoken`. The browser enforces the prefix: no other host or path
   under the domain can set a cookie of that name, so a session cannot be
   planted by a neighbor for HQ to read back.
@@ -185,7 +243,7 @@ is refused the audit log (`read_audit_log`) and the calendar
   first hop that is not one. The network gate, the sign-in lockout, the audit
   log and `request.is_secure()` all read that result; from any other peer the
   headers change nothing. The server itself reads none (`proxy_headers=False` in `hq/config/serve.py`).
-- `DJANGO_BEHIND_TLS_PROXY=1` turns on the redirect that keeps the plain port
+- An `https` address also turns on the redirect that keeps the plain port
   HQ binds from being a second front door: a request a trusted proxy did not
   forward as HTTPS is sent to the canonical name. Only the healthcheck path is
   exempt, because it deliberately probes that port from inside the
@@ -247,7 +305,7 @@ is refused the audit log (`read_audit_log`) and the calendar
   that a directive enforced in someone else's browser has stopped holding.
 - HQ keeps Django's default `SIGNED_COOKIE_LEGACY_SALT_FALLBACK = False`, so a
   signed cookie made with the older, ambiguous salt derivation is refused.
-- HSTS on by default for a year, including subdomains. Preload stays opt-in:
+- HSTS is always sent, for a year, including subdomains. Preload is off:
   it is slow to undo and meaningless for a name the public internet cannot
   resolve.
 - Django's `LoginRequiredMiddleware` (`hq.platform.core.middleware` adds extensions'
@@ -609,8 +667,8 @@ is refused the audit log (`read_audit_log`) and the calendar
     a new key, then replace the public key on the client. HQ reads the file
     at each sign-in, so nothing restarts. A restore from backup makes a new
     key the same way, since no backup holds it.
-- With SSO on, password sign-in is off. An operator with host access can turn
-  it back on (`SEVERINO_PASSWORD_LOGIN_ENABLED`) as the break-glass path.
+- With SSO on, password sign-in is off. An operator with host access can enable
+  it again (`SEVERINO_PASSWORD_LOGIN_ENABLED`) as the break-glass path.
 - The `/api/mcp/` Streamable HTTP endpoint is a separate security boundary,
   reached through the TLS proxy like every page. Uvicorn binds loopback only,
   and the caller is the address the proxy saw, as the forwarded-header
@@ -685,7 +743,7 @@ is refused the audit log (`read_audit_log`) and the calendar
   (`test_agent_access.py`). An audit row names the client, so a client's
   recent activity is the same on each of its rows.
 - Held requests are read by their client, interface and person together,
-  including MCP tasks and the action queue. Queued operations keep the same
+  including MCP tasks and the notifications. Queued operations keep the same
   person key, so blocking one person's agent holds its approvals and work
   without stopping another person's use of that client. An operation with
   no recorded person has a null key: a block on any identity
@@ -803,8 +861,8 @@ is refused the audit log (`read_audit_log`) and the calendar
       controller keeps it only where an administrator gave it. The API's
       record is written only from HQ's catalog and the grant command
       (`agent.grant.set`): the record commands make or change no record of a
-      kind its source writes (`ProviderSpec.sourced`), and only switch one off
-      or on. It cannot touch the grants of Pocket ID's own API
+      kind its source writes (`ProviderSpec.sourced`), and only disable or
+      enable one. It cannot touch the grants of Pocket ID's own API
       (`protectBuiltInAPI`), so it cannot make any client an administrator,
       itself included, and Pocket ID refuses any change to it without
       `admin-access:write` (`RequireAdminAccessForClients`), so it cannot
@@ -816,7 +874,7 @@ is refused the audit log (`read_audit_log`) and the calendar
   code or device grant) is that agent's. Its client is the actor, and its
   grant is the client's own user-delegated grant, capped and paused as every
   agent's is. It acts for its person without standing as them: what it keeps
-  (`set_preferences`, `pin_favorites`, `set_aside_action_items`, the
+  (`set_preferences`, `pin_favorites`, `dismiss_notifications`, the
   `NEEDS_A_PERSON` capabilities in `security.py`) is that person's, found by
   the token's subject as `person_of` finds a device's, and its every act names
   its client. It is still an agent, so it is held where a hold applies and
@@ -826,7 +884,9 @@ is refused the audit log (`read_audit_log`) and the calendar
   `arrange_dashboard`, the dashboard's shared settings (its weather point,
   panel names and machine tiles), is held only with a person behind it too:
   an operator's, so an agent its operator signed in may change them as that
-  operator may, and a viewer's agent may not.
+  operator may, and a viewer's agent may not. `arrange_sections` works the same
+  way: an agent granted it may enable or disable one of HQ's optional sections
+  without an approval, recorded in the audit log and undone by one press.
 - A held request keeps the person its token named (`requested_person_key`),
   so an approved personal write replays as that person's.
 - <a id="agents-named-by-a-metadata-document"></a>An agent named by a Client
@@ -1058,8 +1118,8 @@ is refused the audit log (`read_audit_log`) and the calendar
   handler writes it. The controller's report is evidence of what exists,
   never consent to act on it: the sweep writes down what it found with no
   consent (`save_adopted`, which takes only a read of the stored sweep), so
-  it takes a `requires_approval` kind on switched off, inert until a person
-  switches it on, and keeping what is live over HQ's copy
+  it takes a `requires_approval` kind on disabled, inert until a person
+  enables it, and keeping what is live over HQ's copy
   (`accept_observed`) asks the consent of the kind it writes. A fabricated
   report therefore never yields an enabled declaration of such a kind. A
   person in the browser, or on their own device, is never held. An agent's
@@ -1067,7 +1127,7 @@ is refused the audit log (`read_audit_log`) and the calendar
   as such
   (`Decision.overrides_a_hold`).
 - A held request writes and queues nothing. It is decided on its audit entry
-  (`/audit/?awaiting=1`), or from its action item, against a fingerprinted
+  (`/audit/?awaiting=1`), or from its notification, against a fingerprinted
   field-by-field diff. So a record that changes meanwhile supersedes the
   request: its press settles it stale, and no page offers its Approve, the
   card saying it changed in that place (`approvals.offers`, measured by
@@ -1109,13 +1169,44 @@ is refused the audit log (`read_audit_log`) and the calendar
   sets the actor, interface and capability name for whatever the handler
   records (`_run` in `hq/platform/application/capabilities.py`).
 
+## The trial
+
+`docker run ... ghcr.io/joeseverino/severino-hq hq-trial` (`hq/config/trial.py`)
+serves an HQ of example data to the person who ran it. It is no way to install
+HQ, and cannot be opened to others by mistake:
+
+- **It holds nothing worth reaching.** Its key, its account and its database
+  are made for the run, in a temporary directory on the container's own disk
+  that goes as it ends. It has no controller and no provider credential, so
+  a change or a read it asks of a provider is never sent.
+- **It cannot become an install.** It refuses to start with anything mounted
+  where an install keeps its data or its sockets, and with any `DJANGO_` or
+  `SEVERINO_` variable the image does not set itself, and it never opens the
+  image's own database path.
+- **It answers one name.** A request whose `Host` is not `localhost` is
+  refused before HQ sees it, static files included. A browser on another
+  computer names this one's address or name, so publishing the port to every
+  address (`-p 8000:8000`, without `127.0.0.1:`) still opens it to nobody
+  else's browser, and DNS rebinding is refused with it.
+- **One link signs in, once.** It is printed in the terminal that ran the
+  container and expires after ten minutes. The account has no password, so
+  someone on the network who forges the `Host` of a port published to every
+  address reaches a sign-in form that admits nobody.
+- **It trusts private addresses, and it alone does.** A request to a published
+  port arrives from the container runtime's gateway, at an address each
+  runtime chooses in a private range, so the trial admits those ranges beside
+  loopback. It sets those, and the sign-in link, in its own process as it
+  starts, so an install keeps the shipped default ([Who can reach it](#who-can-reach-it)).
+
+`image:verify:trial` holds each refusal on the image itself.
+
 ## The inbound-events Worker
 
 Providers' webhooks reach a Cloudflare Worker (`worker/`), never HQ. HQ's
 listener dials out to it and holds the socket, so HQ itself still has no
 path from the public internet. A sender on HQ's own host reaches the same
 Worker run on the host ([below](#the-worker-on-hqs-host)). Setting it up is
-[Install step 12](Install.md#12-hear-providers-events).
+[Provider Events](Provider-Events.md).
 
 - It answers on a name of the operator's own zone, a Workers custom domain.
   Its `workers.dev` address, which names the Cloudflare account, is off
@@ -1257,7 +1348,7 @@ code unchanged, runs on the host in workerd (`severino-hq-workerd.service`),
 from the binary `worker/package-lock.json` locks with wrangler, configured by
 `deploy/workerd/hq-events.capnp`, which `manage.py inbound_worker` writes
 beside `wrangler.jsonc` from the same declarations and the drift gate holds.
-Setting it up is [Senders on this host](Install.md#senders-on-this-host).
+Setting it up is [Senders on this host](Provider-Events.md#senders-on-this-host).
 
 - Each copy serves only its own senders' routes, by the `SENDERS` each is
   given, so a host route is never answered from the internet, and Cloudflare's
@@ -1373,6 +1464,38 @@ a setting changed outside `wrangler.jsonc` is declared there or undone before
 the next deploy. Each deploy turns off the workers.dev address and preview
 URLs, which are public and name the account.
 
+## What a host installs
+
+Root runs an image only where its signature says the release's gates passed: Lint,
+Test, Browser, Build and Compose's own, on `main` or on the pull request that
+proved the same tree. Code scanning holds the merge before them. Compose's
+Sign job on `main` is the one signer of a release, the public image and the
+composition alike. It runs after the gates, and it builds and runs nothing.
+`hq-host` holds an image to that signer and to the names a release has
+(`signer` and `images` in `deploy/outcomes.json`), for one repository, compiled
+into it (`controller/host/deploy.go`).
+
+| What could be offered | What stops it |
+| --- | --- |
+| Another repository's image | the image's name, and the certificate's workflow and repository, must be the source's |
+| A pull request's or a branch's image | the certificate's workflow ref and its run's ref must both be `refs/heads/main` |
+| An image of a commit whose gates failed | only Sign holds an identity to sign with, and on `main` it waits for those gates |
+| A tag moved between the check and the run | root takes a digest, never a tag, and starts containers with `--pull never` |
+| Another worker image | its digest is in the signed image, and its own signature is checked before it is pulled |
+| An older release, whose faults a later one fixed | the creation time in the image's configuration, which its digest covers, may not be before the running release's |
+
+Going back takes a person who named that image, at a terminal or by an approval
+root can prove. The approval is GitHub's record for the run whose signed
+statement names that digest (`controller/host/approval.go`). Anything
+unattended is refused an older image: a unit's standard input is no terminal,
+and a time that does not read refuses. `deploy` judges it before any of the
+image's code runs. The release judges it again under the lock every release
+holds to its end, so an image that waited behind a newer one is refused. A
+release from before that check refuses to start unattended.
+
+A pull request's images are signed too, as that pull request's, so a merge can
+promote what it proved. A host accepts none of them.
+
 ## A leaked GitHub App credential
 
 The controller holds the GitHub App's private key and mints installation
@@ -1412,10 +1535,8 @@ nothing leaked.
 
 ## Production checklist
 
-- [ ] Generated a strong `DJANGO_SECRET_KEY` (50 random bytes or more).
-- [ ] `DJANGO_DEBUG=0`.
-- [ ] `DJANGO_ALLOWED_HOSTS` contains only your Tailnet hostname.
-- [ ] `DJANGO_CSRF_TRUSTED_ORIGINS` matches the full origin you actually serve.
+- [ ] `address` in `host.json` is the `https` address your proxy serves HQ at,
+      and `hq-host check` finds the running web at it.
 - [ ] systemd holds `127.0.0.1:8000` (`severino-hq-web.socket`), so port 8000
       answers only loopback, every caller, browser or MCP client, comes through
       the reverse proxy, and no other process can bind it while HQ restarts. No
@@ -1424,20 +1545,15 @@ nothing leaked.
       directory of root's (`controller/host/handover.go`).
 - [ ] Caddy or Tailscale Serve terminates TLS.
 - [ ] A co-located proxy is the only member of `SEVERINO_TRUSTED_PROXIES`
-      (`127.0.0.1/32,::1/128`). `SEVERINO_TRUSTED_NETWORKS` contains loopback
-      and Tailscale's IPv4/IPv6 ranges, with no RFC 1918 blanket allowance.
+      (`127.0.0.1/32,::1/128`). `SEVERINO_TRUSTED_NETWORKS` is unset,
+      for Tailscale's IPv4/IPv6 ranges, or names only the networks people sign in
+      from, with no RFC 1918 blanket allowance.
 - [ ] If the Tailnet login and OIDC principal use different namespaces,
       the Pocket ID user has a `tailscale_principal` custom claim and the
       connection page reports `SSO-signed principal link` as its evidence.
 - [ ] HQ's site in the Caddyfile answers 403 to every address outside the two
       Tailnet ranges and the server itself, and the connection page reads it as
       "Tailnet only".
-- [ ] `DJANGO_BEHIND_TLS_PROXY=1`, `DJANGO_SESSION_COOKIE_SECURE=1`,
-      `DJANGO_CSRF_COOKIE_SECURE=1`.
-- [ ] `DJANGO_HSTS_SECONDS` is **not** left at `0`. The connection page's
-      "HTTPS only" layer reads the live setting
-      and says so when it is off; left at zero, it keeps telling browsers that
-      plain HTTP is worth trying, indefinitely.
 - [ ] Every container `hq-host` makes runs read-only, with
       `no-new-privileges`, every capability dropped, a pids limit and a memory
       limit (`controller/host/container.go`), except that a setup's apply is
@@ -1445,10 +1561,10 @@ nothing leaked.
       to give its volume away. Outside its volumes the web writes only its
       `/tmp`, its own spool volume and `/run/hq-web`, the directory it is
       handed HQ's port through.
-- [ ] The host image and the composed image are cosign-signed by this
-      repository's own workflows, the composition verifies the host image
-      before building on it, and the deploy verifies the composition before
-      recreating the container.
+- [ ] The public image and the composition are cosign-signed by this
+      repository's Compose workflow on `main`, the composition is built on the
+      host image its own run built, by digest, and the deploy verifies the image
+      before recreating the container.
 - [ ] `SEVERINO_DATABASE_PATH`, `SEVERINO_MEDIA_ROOT`, `SEVERINO_EXPORTS_ROOT`
       live outside the app code directory and are writable only by the service
       user (`chmod 750`).
@@ -1524,8 +1640,6 @@ nothing leaked.
       succeeded. Refresh validates every output before installation and restarts
       HQ when web secrets change. Existing bind mounts use in-place writes;
       rotation is not a multi-file transaction ([Secrets](Secrets.md)).
-- [ ] `SEVERINO_MCP_ALLOWED_HOSTS` contains only the host name the proxy serves
-      HQ at.
 - [ ] The MCP client connects to `https://<hq-host>/api/mcp/`, and the proxy
       forwards `/api/mcp/` and `/.well-known/oauth-protected-resource/api` to HQ behind
       the tailnet access list.

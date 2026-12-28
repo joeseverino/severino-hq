@@ -11,6 +11,7 @@ from typing import Any, Final
 
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db.models import Exists, F, OuterRef, Q, QuerySet, Subquery
+from django.db.models.functions import Coalesce
 from django.utils.text import get_text_list
 
 lazy from hq.domains.control_plane.models import (
@@ -24,7 +25,7 @@ lazy from hq.domains.control_plane.provider_adapters.automation import OPERATION
 
 from .checks import Need
 from .effects import Effect
-from .host_recap import Changes, InSync, NotTold, recapped, would_change
+from .host_recap import Changes, InSync, NotTold, would_change
 from .projection import projected
 from .record_errors import PolicyError, worded
 from .security import asker_now
@@ -33,26 +34,27 @@ lazy from .automation_heads import acted, rejection, replaced
 lazy from .automation_procedures import AdoptedProcedure
 lazy from .automation_runs import (
     AGAIN,
-    CHECK,
     capability_name,
     claimant,
     manifest_of,
     pinned,
     resource_key,
 )
-lazy from .cadence import automation_standing
+lazy from .cadence import AUTOMATION_WORK, automation_standing
 lazy from .capabilities import command_spec
 lazy from .capability_policy import standing
+lazy from .claims import QUEUE_ORDER, before_it
 lazy from .display_words import Code
 lazy from .labels import say
 lazy from .playbook_reach import reached, resolved_hosts
 lazy from .quoted import Quoted
 lazy from .resource_operations import acting_for
+lazy from .run_evidence import CHECK
 
 # Said where a playbook's record no longer pins the playbook adopted now.
-CHANGED = worded("The playbook changed since this was asked for. Ask again.")
+CHANGED = worded("The playbook changed since this was requested. Request it again.")
 # Said of a preview whose playbook was adopted at another revision since it ran.
-OUTDATED = worded("The playbook changed after this preview, so it is not applied.")
+OUTDATED = worded("The playbook changed. Preview it again.")
 
 
 def runnable(manifest: AdoptedProcedure, hosts: Iterable[str]) -> None:
@@ -74,7 +76,7 @@ def startable(manifest: AdoptedProcedure) -> None:
     if untaken := automation_standing(claimant(manifest.privilege)).cannot("run"):
         raise PolicyError(untaken)
     if not record.enabled:
-        raise PolicyError("This playbook is switched off in HQ.")
+        raise PolicyError("This playbook is disabled in HQ.")
 
 
 def adopted_record(manifest: AdoptedProcedure) -> ManagedResource:
@@ -121,10 +123,24 @@ def waits_its_turn(stopped: Q) -> Q:
     return Q(action__in=TAKES_ITS_TURN) & Q(Exists(_ahead(stopped)))
 
 
-def next_ahead(stopped: Q) -> Subquery:
-    """The run each waiting one is behind: the one under way, else the oldest."""
+def _at_worker() -> QuerySet[OperationRequest]:
+    return OperationRequest.objects.filter(action=OperationRequest.Action.RUN, state=OperationState.CLAIMED)
 
-    return Subquery(_ahead(stopped).order_by(F("claimed_at").asc(nulls_last=True), "created_at", "pk").values("pk")[:1])
+
+def waits_for_worker() -> Q:
+    """The playbook worker's queued work while a run is under way: it works
+    each profile's queue in turn, one operation at a time, so a claim takes
+    any of it only once that run ends."""
+
+    return Q(action__in=AUTOMATION_WORK) & Q(Exists(_at_worker()))
+
+
+def next_ahead(stopped: Q) -> Coalesce:
+    """The run each waiting one is behind: of those it waits its turn for, the
+    one under way, else the one a claim takes next (``QUEUE_ORDER``); else the one its worker is at."""
+
+    turn = _ahead(stopped).order_by(F("claimed_at").asc(nulls_last=True), *QUEUE_ORDER)
+    return Coalesce(*(Subquery(each.values("pk")[:1]) for each in (turn, _at_worker().order_by("claimed_at", "pk"))))
 
 
 def behind(run: OperationRequest) -> str:
@@ -143,7 +159,7 @@ def changes_its_machines() -> Q:
 
 def _ahead(stopped: Q) -> QuerySet[OperationRequest]:
     """The runs the outer queued run waits for: each that shares its playbook
-    or a machine, claimed or asked before it. An older one that waits counts,
+    or a machine, claimed or before it in the queue. One that waits counts,
     or later runs would pass a run of several machines for ever; one whose
     asker is ``stopped`` does not, since nothing says when it runs. A server's
     publish and a run wait for each other only where both change the machine."""
@@ -151,8 +167,7 @@ def _ahead(stopped: Q) -> QuerySet[OperationRequest]:
     # Two levels out is the run that waits. One is the run ahead, which shares its own machines with itself.
     mine = OperationHost.objects.filter(operation=OuterRef(OuterRef("pk"))).values("host")
     shares = Q(resource=OuterRef("resource")) | Q(hosts__host__in=mine)
-    older = Q(created_at__lt=OuterRef("created_at")) | Q(created_at=OuterRef("created_at"), pk__lt=OuterRef("pk"))
-    ahead = Q(state=OperationState.CLAIMED) | (Q(state=OperationState.QUEUED) & older & ~stopped)
+    ahead = Q(state=OperationState.CLAIMED) | (Q(state=OperationState.QUEUED) & before_it() & ~stopped)
     changes = changes_its_machines()
     waits = OperationRequest.objects.filter(changes, pk=OuterRef(OuterRef("pk")))
     clash = Q(action=OuterRef("action")) | (changes & Q(Exists(waits)))
@@ -171,7 +186,7 @@ def run_overtaken(operation: OperationRequest) -> str:
         return CHANGED
     asker = asker_now(acting_for(operation))
     if standing(command_spec(capability_name(manifest.id)), asker, None) is None:
-        return "Whoever asked for this may no longer run this playbook."
+        return "The requester can no longer run this playbook."
     return ""
 
 
@@ -199,7 +214,7 @@ def outdated(asked: Mapping[str, Any]) -> bool:
 def told(preview: OperationRequest) -> InSync | Changes | NotTold:
     """What ``preview``, which passed, says would change."""
 
-    return would_change((preview.input or {}).get("hosts") or (), recapped(preview))
+    return would_change(preview)
 
 
 # What a preview must be to be applied, in the order it is refused; whether
@@ -240,7 +255,7 @@ def run_again(capability: str, run_id: str) -> dict[str, Any]:
         run = OperationRequest.objects.filter(pk=run_id, action=OperationRequest.Action.RUN).first()
         asked = (run.input or {}) if run is not None else {}
         if asked and automation_runs.capability_name(str(asked.get("operation", ""))) == capability:
-            parameters = {} if automation_runs.CHECK in asked else asked.get("parameters") or {}
+            parameters = {} if CHECK in asked else asked.get("parameters") or {}
             return {
                 "hosts": list(asked.get("hosts") or ()),
                 **{f"parameters.{name}": value for name, value in parameters.items()},

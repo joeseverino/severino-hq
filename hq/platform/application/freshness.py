@@ -14,7 +14,6 @@ failed.
 from collections.abc import Callable, Mapping
 from dataclasses import KW_ONLY, dataclass, replace
 from datetime import datetime, timedelta
-from functools import cache
 from typing import TYPE_CHECKING, Final
 
 lazy from django.core.exceptions import ImproperlyConfigured
@@ -156,7 +155,7 @@ def reading_age(
 # Cadence names for readings that are not observation kinds.
 SSH_PROBE = "connection.ssh_probe"
 PAGE_VISIT = "page.visit"
-FIRST_SEEN = "attention.first-seen"
+FIRST_SEEN = "notifications.first-seen"
 AVATAR = "auth.avatar"
 CONTROLLER = "controller.heartbeat"
 
@@ -218,7 +217,7 @@ def on_open(every: timedelta) -> ReadCadence:
 _NAMED: Mapping[str, Callable[[], ReadCadence]] = {
     PAGE_VISIT: lambda: on_open(VISIT_EVERY),
     SSH_PROBE: lambda: missed(ssh_probe_interval(), 2),
-    # A look at what is open derives the whole queue, so a report is followed
+    # A look at what is open derives every notification, so a report is followed
     # by one at most this often. A new item is dated by a look only while the
     # look before it is current, which it is while each read in use comes; past
     # that it began somewhere in a gap.
@@ -290,10 +289,10 @@ def cadence(kind: str = "") -> ReadCadence:
         # A clock the controller keeps waits for its next sweep, however long that is while HQ is idle.
         slowest = slowest_sweep_interval() if spec.read_by == "controller" else spec.every
         return ReadCadence(spec.every, max(spec.every, slowest) * 2)
-    if spec is None and (read := _read_through().get(kind)):
+    if spec is None and (read := keyless_reads().get(kind)):
         # A connection HQ reaches itself is judged by the readings through it:
         # by the slowest it reads on a clock, else by one asked for on open.
-        return max((cadence(item) for item in read), key=lambda found: (not found.on_open, found.stale_after))
+        return max((cadence(item.kind) for item in read), key=lambda found: (not found.on_open, found.stale_after))
     if spec is None and kind and (declared := _extension_cadence(kind)) is not None:
         return declared
     if (provider := PROVIDERS.get(kind)) is not None and not provider.sweeps:
@@ -306,13 +305,6 @@ def cadence(kind: str = "") -> ReadCadence:
     # A controller reads on the sweep, whose slowest interval is the idle one;
     # a reading is stale once it has missed a whole sweep, not when one is due.
     return missed(slowest_sweep_interval(), 2)
-
-
-@cache
-def _read_through() -> dict[str, tuple[str, ...]]:
-    """The kinds of reading through each connection HQ reaches with no credential."""
-
-    return {provider: tuple(read.kind for read in reads) for provider, reads in keyless_reads().items()}
 
 
 def stale_after(kind: str = "") -> timedelta:
@@ -378,7 +370,7 @@ class Freshness:
     def label(self) -> str:
         if self.absent is not None:
             return self.absent.head
-        return {CURRENT: "Current", DUE: "Current", STALE: OUT_OF_DATE}[self.state]
+        return {CURRENT: "Up to date", DUE: "Up to date", STALE: OUT_OF_DATE}[self.state]
 
 
 def reader(kind: str) -> str:

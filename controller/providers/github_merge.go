@@ -115,7 +115,7 @@ func (r *Registry) githubMerge(ctx context.Context, spec runtime.GitHubPullReque
 	if err := of.writesAs(ctx, githubMergeWrite); err != nil {
 		return Result{}, err
 	}
-	merged, err := of.squashed(ctx, spec.Number, spec.HeadSha)
+	merged, err := of.squashed(ctx, githubapi.PullsMergeJSONRequestBody{Sha: spec.HeadSha}, spec.Number)
 	switch httpStatus(err) {
 	case http.StatusConflict:
 		return Result{}, moved
@@ -128,11 +128,12 @@ func (r *Registry) githubMerge(ctx context.Context, spec runtime.GitHubPullReque
 	return Result{Changed: true, Status: of.mergedAs(ctx, merged), Message: "Merged " + which + " as " + short(merged, 7) + "."}, nil
 }
 
-// squashed merges a pull request as one commit, only while head heads it, and
+// squashed merges a pull request as one commit, only while the as named heads
+// it, saying what as says or, where that is nothing, what GitHub writes, and
 // is the commit made. It judges nothing: what may merge is its caller's to say.
-func (g *githubRepository) squashed(ctx context.Context, number int, head string) (string, error) {
-	body := githubapi.PullsMergeJSONRequestBody{MergeMethod: githubapi.PullsMergeJSONBodyMergeMethodSquash, Sha: head}
-	merged, err := json200(g.api.PullsMergeWithResponse(ctx, g.owner, g.repo, strconv.Itoa(number), body))
+func (g *githubRepository) squashed(ctx context.Context, as githubapi.PullsMergeJSONRequestBody, number int) (string, error) {
+	as.MergeMethod = githubapi.PullsMergeJSONBodyMergeMethodSquash
+	merged, err := json200(g.api.PullsMergeWithResponse(ctx, g.owner, g.repo, strconv.Itoa(number), as))
 	if err == nil && (!merged.Merged || merged.Sha == "") {
 		err = &ProviderError{Message: "GitHub did not merge " + g.name + "#" + strconv.Itoa(number) + "."}
 	}

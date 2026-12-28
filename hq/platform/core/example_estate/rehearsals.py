@@ -3,8 +3,8 @@ each page cost in each one's rehearsal: the release production runs, as the
 controller last read it, and every one before it, as its snapshot kept them.
 
 Each release moves what its own row says and keeps what the releases before
-it moved, so each draws one verdict beside the one before: worse, better,
-nothing moved, and a commit deployed again.
+it moved, so each draws one verdict beside the one before: a unit failing or
+recovered, nothing moved, and a commit deployed again.
 """
 
 from dataclasses import dataclass
@@ -121,7 +121,15 @@ RELEASES = (
         21.4,
         unsettled=((2, "core_auditlog"), (4, "")),
     ),
-    Release("issuers", "Show each certificate's issuer", 259, 25.9, memory_mb=85, changes=((7, ROWS),)),
+    Release(
+        "issuers",
+        "Show each certificate's issuer",
+        259,
+        25.9,
+        memory_mb=85,
+        failed=("severino-hq-backup.service",),
+        changes=((7, ROWS),),
+    ),
     Release("registrars", "Group the domain list by registrar", 255, 30.7, memory_mb=83),
 )
 RUNNING = RELEASES[0]
@@ -198,7 +206,7 @@ def pages(release: Release) -> tuple[RehearsedPage, ...]:
     return tuple(
         RehearsedPage.model_validate(
             _drawn(page, frozenset(change for place, change in made if place == index))
-            | ({"unsettled": "estate.findings", "moved": again[index]} if index in again else {})
+            | ({"unsettled": "infrastructure.findings", "moved": again[index]} if index in again else {})
         )
         for index, page in enumerate(listed)
     )

@@ -202,3 +202,20 @@ class PlanTests(TestCase):
         )
 
         self.assertEqual([entry["repository"] for entry in plan()["held"]], ["example/beta"])
+
+    def test_compose_files_held_in_a_form_no_longer_handed_back_are_due_at_once(self):
+        # Its fingerprint stands until someone commits, so nothing else would have them read again.
+        wall = {"server": "docker-host-01", "files": [], "paths": [], "names": [], "fault": ""}
+        apps = {"compose": ["compose/web/compose.yaml"], "compose_images": [], "caddy_folders": [], "history": []}
+
+        def due():
+            (held,) = plan()["held"]
+            return held["due"], held["apps"] is None
+
+        sweep({**read("example/alpha"), **apps, "firewalls": [wall]})
+        self.assertEqual(due(), (False, False))
+        stored = ProviderInventory.objects.get(kind=REPOSITORY_KIND)
+        # As a release that kept no names stored it.
+        del stored.records[0]["firewalls"][0]["names"]
+        stored.save()
+        self.assertEqual(due(), (True, True))

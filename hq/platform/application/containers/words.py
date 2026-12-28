@@ -91,7 +91,7 @@ class ImageStandingWords(ImageFindings):
             them = "them" if len(self.urgent) == len(self.known_vulnerabilities) else f"{len(self.urgent)} of them"
             return ended(f"Critical or high. {self.latest} fixes {them}")
         if self.awaiting_read:
-            return self.unread or "HQ has not read its source's advisories yet."
+            return self.unread or "Advisories not read yet."
         if not self.checkable and self.built_here:
             return "Built on its host, with no package list to check."
         if not self.checkable and self.checked is not None:
@@ -184,7 +184,7 @@ class ImageStandingWords(ImageFindings):
         if (aim := self.aim) is None:
             return ""
         _fixes, introduces = weigh(self, aim.tag, aim.advisories, aim.checked)
-        return f"the update to {self.latest} has a known vulnerability of its own" if introduces else ""
+        return f"the update to {self.latest} has a known vulnerability" if introduces else ""
 
     @property
     def update_state(self) -> str:

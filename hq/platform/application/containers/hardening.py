@@ -32,7 +32,7 @@ from ..standards import INTENDED
 from ..ui import ended
 from .standard import (
     POWERFUL_CAPABILITIES,
-    ROOT_POSTURE,
+    ROOT_HARDENING,
     door_ports,
     holds_socket,
     host_ports,
@@ -119,7 +119,7 @@ class Unwritten:
 
 
 @dataclass(frozen=True, slots=True)
-class Hardening:
+class ComposeFix:
     container: Any
     service: str
     changes: tuple[Change, ...] = ()
@@ -169,10 +169,10 @@ class Hardening:
         return self.edit(check_id) is not None
 
 
-def hardening_of(container: Any) -> Hardening:
+def compose_fix_of(container: Any) -> ComposeFix:
     """The compose change for every unmet check of ``container`` that one meets."""
 
-    unmet = {result.check.id for result in container.posture.results if result.state == Standing.UNMET}
+    unmet = {result.check.id for result in container.hardening.results if result.state == Standing.UNMET}
     # A check no runtime was read for is unread, never unmet, so no builder of one reads it.
     runtime = container.runtime
     service = (runtime.service if runtime is not None else "") or container.running.name
@@ -187,7 +187,7 @@ def hardening_of(container: Any) -> Hardening:
                 removals.append(found)
             else:
                 unwritten.append(found)
-    return Hardening(container, service, tuple(changes), tuple(removals), tuple(unwritten))
+    return ComposeFix(container, service, tuple(changes), tuple(removals), tuple(unwritten))
 
 
 def _indent(text: str, width: int) -> str:
@@ -422,7 +422,7 @@ def _user(container, runtime, unmet):
         yield Change(
             ("not-root", *({"no-powerful-capability"} & unmet)),
             "cap_drop",
-            ROOT_POSTURE,
+            ROOT_HARDENING,
             "Anything else it did as root then fails, such as changing file owners.",
         )
         return
@@ -461,7 +461,7 @@ def _user(container, runtime, unmet):
 
 
 def _must_be_root(container) -> bool:
-    return bool(root_ports(container, waived=container.posture.state_of("no-new-privileges") == INTENDED))
+    return bool(root_ports(container, waived=container.hardening.state_of("no-new-privileges") == INTENDED))
 
 
 def _socket(_container, _runtime, unmet):
@@ -497,13 +497,13 @@ def adopts(token: str) -> Press:
 
 def help_for(item: Container, check: Check) -> Help:
     """What a finding that ``item`` fails ``check`` offers, on its page and on
-    Needs you alike: the compose change that meets it, and the update that
+    Notifications alike: the compose change that meets it, and the update that
     adopts it or marks the check as one its job requires (``_intended``)."""
 
     from ..app_update_open import fix_press
 
     remedies = (_intended(item, check),) if item.running.watcher else (adopts(item.running.token),)
-    step = item.hardening.step(check)
+    step = item.compose_fix.step(check)
     # Fixing it comes before marking it intended, where HQ can fix it.
     fix = fix_press(item, check.id)
     fixes = (*((fix,) if fix else ()), *remedies)

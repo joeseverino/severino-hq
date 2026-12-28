@@ -12,6 +12,8 @@ from dataclasses import dataclass, field
 from functools import partial
 from typing import Any, Protocol
 
+from hq_bridge.protocol import STATED_PART
+
 from . import contract, logins, tracing
 from .bridge import BridgeError, BridgeRefused
 from .claim import (
@@ -116,6 +118,8 @@ class Outcome:
 
     operation: str
     report: dict[str, Any]
+    # Why HQ refused the report, which ended the operation; empty once it took it.
+    refused: str = ""
 
 
 class _Hold:
@@ -278,7 +282,7 @@ def _finish(
 
 
 # What a part left out of a report is, one and many.
-_STATED_PARTS = ("part of what the playbook stated", "parts of what the playbook stated")
+_STATED_PARTS = (f"part {STATED_PART}", f"parts {STATED_PART}")
 _PREVIEW_PARTS = ("file of what the playbook changes", "files of what the playbook changes")
 
 
@@ -477,6 +481,11 @@ def _pass(
             report, hold = run_claimed(bridge, controller_id, run, runner, clock, secrets)
             journal.finished(entry, report)
             _until_heard(hold.told, clock, sleep, again=True)
-    _until_heard(partial(bridge.report, controller_id, claim.operation, report), clock, sleep)
+    refusal = ""
+    try:
+        _until_heard(partial(bridge.report, controller_id, claim.operation, report), clock, sleep)
+    except BridgeRefused as refused:
+        # HQ ended this one with why, so the next is claimed.
+        refusal = strike(str(refused), secrets)
     journal.clear()
-    return Outcome(claim.operation, report)
+    return Outcome(claim.operation, report, refusal)

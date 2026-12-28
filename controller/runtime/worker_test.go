@@ -231,12 +231,13 @@ func TestAGlancePassReadsWhileHQWaitsOnAPanel(t *testing.T) {
 }
 
 // A pass sweeps after its work whatever became of it, stops its queue at the
-// first operation that failed, and exits as the work did. What it reports is
+// first operation a provider refused, and exits as the work did. One whose
+// report HQ refused has ended, so it holds none of the rest. What it reports is
 // cut to what HQ takes.
 func TestAPassSweepsWhateverBecameOfItsWork(t *testing.T) {
 	sweep := []string{"sweep-due", "connections", "inventory", "analytics", "schedule"}
 	two := []Pending{pending("first"), pending("second")}
-	unavailable := error(&BridgeRefusal{BridgeError{"report refused"}})
+	refusal := error(&BridgeRefusal{BridgeError{"report refused"}})
 	long := func(text string) bool { return utf8.RuneCountInString(text) > ReportTextLimit }
 	for name, tc := range map[string]struct {
 		pending           []Pending
@@ -246,13 +247,13 @@ func TestAPassSweepsWhateverBecameOfItsWork(t *testing.T) {
 	}{
 		"nothing to do":      {nil, nil, nil, 0, []string{"claim"}, []string{"claim", "steps"}},
 		"a provider refused": {two, &ProviderError{Message: strings.Repeat("é", ReportTextLimit+50), Status: Object{"partial": true}}, nil, 1, []string{"claim", "report"}, []string{"steps"}},
-		"a report not taken": {two, nil, unavailable, 1, []string{"claim", "report"}, []string{"steps"}},
+		"a report refused":   {two, nil, refusal, 0, []string{"claim", "report", "claim", "report", "claim"}, []string{"claim", "steps"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w, b, p := newWorker()
 			b.Pending, p.ExecErr, b.Fail["report"] = tc.pending, tc.refused, tc.unheard
 			code, err := w.Run(t.Context())
-			if want := slices.Concat(tc.before, sweep, tc.afterward); code != tc.code || !errors.Is(err, tc.unheard) || !slices.Equal(b.actions(), want) {
+			if want := slices.Concat(tc.before, sweep, tc.afterward); code != tc.code || err != nil || !slices.Equal(b.actions(), want) {
 				t.Fatalf("%d %v %v", code, err, b.actions())
 			}
 			if p.SnapshotOpen {
@@ -415,25 +416,25 @@ func (p slowProviders) Execute(ctx context.Context, resource Resource, action st
 }
 
 // Work longer than its lease stays leased, and its report is sent until HQ
-// answers: one refused at first is the pass's error, and one refused after a
-// try whose answer was lost was taken then.
+// answers: one refused after a try whose answer was lost was taken then, and
+// one refused at first ended that work, so the queue goes on to the next.
 func TestLongWorkStaysLeasedAndItsReportIsSentUntilAnswered(t *testing.T) {
 	refused := &BridgeRefusal{BridgeError{"not claimed"}}
 	for _, c := range []struct {
-		away       int
-		says, want error
-	}{{3, nil, nil}, {1, refused, nil}, {0, refused, refused}} {
+		away int
+		says error
+	}{{3, nil}, {1, refused}, {0, refused}} {
 		synctest.Test(t, func(t *testing.T) {
 			w, b, p := newWorker()
 			w.Providers = slowProviders{p, func() { b.mu.Lock(); b.Away = c.away; b.mu.Unlock() }}
 			b.Pending = []Pending{pending("one")}
 			b.Fail["report"] = c.says
-			_, _, err := w.queue().applyOne(t.Context())
+			applied, stopped, _, err := w.queue().applyQueued(t.Context())
 			sent := map[string]int{}
 			for _, action := range b.actions() {
 				sent[action]++
 			}
-			if !errors.Is(err, c.want) || sent["report"] != c.away+1 || sent["renew"] < 2*ClaimLeaseSeconds/int(RenewEvery/time.Second)-1 {
+			if err != nil || applied != 1 || stopped || sent["claim"] != 2 || sent["report"] != c.away+1 || sent["renew"] < 2*ClaimLeaseSeconds/int(RenewEvery/time.Second)-1 {
 				t.Errorf("away for %d: %v, sent %v", c.away, err, sent)
 			}
 		})

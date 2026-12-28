@@ -7,6 +7,7 @@
 #USAGE flag "--cache <ref>" help="A registry layer cache to read, the worker's beside it (image:build)"
 #USAGE flag "--cache-write" help="Also write the layer caches (image:build)"
 #USAGE flag "--runner-tag <tag>" default="severino-hq-runner:ci-local" help="The name to build the automation worker's image as"
+#USAGE flag "--push-runner" help="Push the worker's image once built, so the host image pins it (image:build)"
 #USAGE flag "--no-verify" help="Build only, as CI does before it publishes a pull request's image"
 
 # IMAGE names a host image already built, which image:build then leaves alone
@@ -17,6 +18,7 @@ mise run image:docker start
 
 set --
 [ "${usage_cache_write:-}" != true ] || set -- --cache-write
+[ "${usage_push_runner:-}" != true ] || set -- "$@" --push-runner
 uv run python -m tools.gate.verdict image:build mise run image:build ${usage_tag:+--tag "${usage_tag}"} ${usage_revision:+--revision "${usage_revision}"} \
     ${usage_cache:+--cache "${usage_cache}"} --runner-tag "${usage_runner_tag:?}" "$@"
 [ "${usage_no_verify:-}" != true ] || exit 0

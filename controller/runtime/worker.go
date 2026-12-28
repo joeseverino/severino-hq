@@ -8,6 +8,8 @@ import (
 	"io"
 	"log/slog"
 	"time"
+
+	"github.com/joeseverino/severino-hq/controller/internal/clock"
 )
 
 const ApplyLimit = 5
@@ -243,7 +245,11 @@ func (q *queue) applyOne(ctx context.Context) (bool, *ProviderError, error) {
 		Limited:            refusal != nil && refusal.Limited,
 	}
 	if err := q.report(func() error { return w.report(ctx, pending.Operation.ID, report) }); err != nil {
-		return true, nil, err
+		if _, refused := errors.AsType[*BridgeRefusal](err); !refused {
+			return true, nil, err
+		}
+		// HQ ended this one with why, so the next is claimed.
+		return true, nil, w.emit(RefusedOperationOutput{OK: false, Operation: pending.Operation.ID, Resource: resource.Key, Message: ReportText(err.Error())})
 	}
 	var output any = AppliedOperationOutput{OK: true, Operation: pending.Operation.ID, Resource: resource.Key, Changed: result.Changed}
 	if refusal != nil {
@@ -267,7 +273,7 @@ func (w *Worker) hold(ctx context.Context, operation string) func() {
 	ended := make(chan struct{})
 	go func() {
 		defer close(ended)
-		for wait := RenewEvery; pause(ctx, wait); {
+		for wait := RenewEvery; clock.Sleep(ctx, wait) == nil; {
 			wait = RenewEvery
 			if w.Bridge.Renew(ctx, w.ID, operation, RunProgress{}) != nil {
 				wait = retryEvery
@@ -287,19 +293,9 @@ func (w *Worker) report(ctx context.Context, operation string, report Controller
 		if refused && again {
 			return nil
 		}
-		if err == nil || refused || time.Now().After(until) || !pause(ctx, retryEvery) {
+		if err == nil || refused || time.Now().After(until) || clock.Sleep(ctx, retryEvery) != nil {
 			return err
 		}
-	}
-}
-
-// pause waits, and is whether ctx still stands after it.
-func pause(ctx context.Context, wait time.Duration) bool {
-	select {
-	case <-ctx.Done():
-		return false
-	case <-time.After(wait):
-		return true
 	}
 }
 

@@ -204,6 +204,9 @@ const (
 	// SealPublicKey is the public half the web seals with, root's, so the
 	// account the web and the controller share cannot replace it.
 	SealPublicKey = StateDir + "/seal/public.key"
+	// SecretKeyFile is the key HQ signs its sessions with (prepareSecretKey),
+	// beside what is the controller's alone and lent to the web alone.
+	SecretKeyFile = "/opt/apps/severino-hq/secrets/django.key" //nolint:gosec // G101: a file's path
 	// SystemdDir is where systemd reads the units the machine's administrator
 	// creates (systemd.unit(5)), HQ's installed ones among them.
 	SystemdDir = "/etc/systemd/system"

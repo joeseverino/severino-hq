@@ -71,7 +71,7 @@ def _connection_not_answering(estate: FindingEstate) -> tuple[Finding, ...]:
                 else "",
                 evidence=(
                     *((("Error", error),) if error else ()),
-                    *(("Said", words) for words in fact_values(node, "credential-refused-said") if words),
+                    *(("Response", words) for words in fact_values(node, "credential-refused-said") if words),
                     *((("Last checked", when(node.observed_at)),) if node.observed_at else ()),
                     *((("Cause", credential_findings.FAILURE_LABELS[failure]),) if failure and not refused else ()),
                 ),
@@ -180,6 +180,6 @@ RULES: tuple[FindingRule, ...] = (
         "Certificate not checked",
         (_UNSEEN, _STILL_SERVED),
         _unreachable_consumer,
-        remedy=Yours(Do("Settle what stops its server, then apply HQ's config again.", label="Fix server")),
+        remedy=Yours(Do("Fix the server, then apply HQ's config.", label="Fix server")),
     ),
 )

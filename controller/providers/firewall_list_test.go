@@ -40,14 +40,14 @@ func TestAFirewallsListIsReadWholeOrSaysWhy(t *testing.T) {
 		"a published one":   {entry("from: notes", "to: agent"), path("between", notes, runtime.FirewallEnd{Name: "agent", App: true}, tcp, 4200), ""},
 		"no name of it":     {entry("from: stranger", "to: notes"), path("between", runtime.FirewallEnd{Name: "stranger"}, notes, tcp, 4100), ""},
 		"none":              {"[]\n", nil, ""},
-		"no port":           {entry("from: tailnet", "to: builds"), nil, "firewall/edge/paths.yml: path 1 (one) opens no port"},
-		"a port too high":   {entry("from: tailnet", "to: notes", "port: 70000"), nil, "opens no port"},
-		"another protocol":  {entry("from: tailnet", "to: notes", "protocol: icmp"), nil, "neither tcp nor udp"},
-		"an unknown key":    {entry("from: tailnet", "to: notes", "until: tomorrow"), nil, "is not the YAML HQ reads"},
-		"markup for a name": {entry("from: <b>", "to: notes"), nil, "a name HQ does not read"},
-		"a long reason":     {strings.Replace(entry("from: tailnet", "to: notes"), "needed", strings.Repeat("n", firewallReasonKept), 1), nil, "no reason of one line"},
+		"no port":           {entry("from: tailnet", "to: builds"), nil, "firewall/edge/paths.yml: path 1 (one) has no valid port"},
+		"a port too high":   {entry("from: tailnet", "to: notes", "port: 70000"), nil, "has no valid port"},
+		"another protocol":  {entry("from: tailnet", "to: notes", "protocol: icmp"), nil, "other than tcp or udp"},
+		"an unknown key":    {entry("from: tailnet", "to: notes", "until: tomorrow"), nil, "is not valid YAML"},
+		"markup for a name": {entry("from: <b>", "to: notes"), nil, "an invalid name"},
+		"a long reason":     {strings.Replace(entry("from: tailnet", "to: notes"), "needed", strings.Repeat("n", firewallReasonKept), 1), nil, "needs a one-line reason"},
 		"too many":          {strings.Repeat(entry("from: tailnet", "to: notes"), firewallPathsKept+1), nil, "more than"},
-		"a file too long":   {strings.Repeat("#", firewallFileKept+1), nil, "longer than HQ reads"},
+		"a file too long":   {strings.Repeat("#", firewallFileKept+1), nil, "is too large"},
 	} {
 		blob := func(name, text string) any {
 			return map[string]any{"name": name, "object": map[string]any{"oid": blobOf(text), "text": text}}

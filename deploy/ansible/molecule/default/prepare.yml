@@ -5,6 +5,7 @@
     host_program: /usr/local/lib/severino-hq/deploy/bin/hq-host
     systemd_dir: /etc/systemd/system
     previous: "{{ lookup('ansible.builtin.env', 'HQ_PREVIOUS_IMAGE') }}"
+    bare: "{{ previous | length == 0 }}"
     absent: "{{ found.results | rejectattr('stat.exists') | map(attribute='item') | list }}"
   tasks:
     - name: Set the host up with the release production runs

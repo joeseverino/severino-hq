@@ -13,7 +13,7 @@ so a change that passes on a laptop passes in CI
 
 | To | Run |
 | --- | --- |
-| Try a change in a browser, beside servers in other checkouts | `mise run dev:scratch`, on loopback with a database of its own ([Development servers](Development.md#development-servers)) |
+| Try a change in a browser, beside servers in other checkouts | `mise run dev:scratch --port 0`, on loopback with a database of its own ([Development servers](Development.md#development-servers)) |
 | See what a page change looks like | `mise run dev:look`, screenshots as the browser gates draw them |
 | Check a change while editing | `mise run fast`, the quick gates and the tests named for what changed |
 | Prove a change | a draft pull request from its branch into the integration branch (`pass/...`) it lands on: CI runs every leg the change reaches |
@@ -67,7 +67,7 @@ attributable, revocable principal, and the token's client is the actor in the
 audit log ([Security](Security.md#agents),
 [API](API.md#setting-up-a-client)).
 
-In the example estate, the operator has blocked the agent from allowing
+In the example homelab, the operator has blocked the agent from allowing
 Tailscale connections. It asked to allow one, and the audit log records the
 refusal under its name, beside the change it asked for next:
 
@@ -86,8 +86,8 @@ pauses every agent and fails closed
 ![The Agents page: agents allowed, a button to pause all agents, three agents each with its person or its own sign-in, its permissions and its last call, their latest entries, each agent's approved device, and the ops agent's three rules: managing a record on, editing a record asks first, and allowing a blocked Tailscale connection off](images/ai/agents.png)
 
 A held call waits in the audit log's approvals queue (`/audit/?awaiting=1`)
-and on the "Needs you" list, where a person approves or rejects it. In the
-example estate, the operator asks to see every record the agent changes
+and on the "Notifications" list, where a person approves or rejects it. In the
+example homelab, the operator asks to see every record the agent changes
 first, and the agent asked to answer the photos library's name with the
 server's tailnet address. The request shows that address beside the one it
 replaces:
@@ -150,7 +150,7 @@ agent's open streams beside its calls and refusals.
 It can do what its token was granted and no more
 ([API](API.md#hq-verifies-it-does-not-issue)). On MCP and the machine API
 alike, a token a person signed in is held within that person's role. What it
-keeps (a theme, calendar choices, pins and set-asides) is that person's, and a
+keeps (a theme, calendar choices, pins and dismissals) is that person's, and a
 machine's own token keeps none ([Security](Security.md#agents),
 [API](API.md#what-each-surface-exposes)).
 

@@ -32,7 +32,7 @@ from hq.platform.core import revisions
 from hq.platform.core.bench import seed
 from hq.platform.core.demo_mode import demo_scope
 from hq.platform.core.derived_cache import CACHE_ALIAS
-from hq.platform.core.models import ActionItemRead, Revision, UpstreamReading
+from hq.platform.core.models import DismissedNotification, Revision, UpstreamReading
 from hq.platform.core.testing import operator
 
 READING = UpstreamReading._meta.db_table
@@ -585,7 +585,7 @@ class ClockTests(SimpleTestCase):
                 self.assertNotEqual(self._held(partial(days_until, when), just_after)[0], days)
 
 
-class ActionItemCountTests(TestCase):
+class NotificationCountTests(TestCase):
     @classmethod
     def setUpTestData(cls):
         cls.seeded = seed(0.05)
@@ -594,28 +594,28 @@ class ActionItemCountTests(TestCase):
         self.client.force_login(self.seeded.user)
         self.enterContext(host_only())
         self.enterContext(frozen())
-        self.url = reverse("action_item_count")
+        self.url = reverse("notification_count")
 
     def test_the_validator_names_the_count_and_whose_it_is(self):
-        from hq.platform.application.dashboard import work_queue
+        from hq.platform.application.dashboard import composed_notifications
 
         def ask(etag):
             return self.client.get(self.url, headers={"if-none-match": etag})
 
         first = self.client.get(self.url)
-        etag, count = first.headers["ETag"], first.context["profile_action_count"]
+        etag, count = first.headers["ETag"], first.context["notification_count"]
         self.assertEqual(first.headers["Cache-Control"], "private, no-cache")
         # A write that leaves the count as it was is still "not modified".
         ManagedResource.objects.update(key=F("key"))
         self.assertEqual(ask(etag).status_code, 304)
 
         with projection_scope():
-            item = work_queue()[0]
-        ActionItemRead.objects.create(
+            item = composed_notifications()[0]
+        DismissedNotification.objects.create(
             user=self.seeded.user, key=item["key"], revision=item["revision"], read_at=timezone.now()
         )
         again = ask(etag)
-        self.assertEqual((again.status_code, again.context["profile_action_count"]), (200, count - 1))
+        self.assertEqual((again.status_code, again.context["notification_count"]), (200, count - 1))
 
         operator(self.client)
         self.assertEqual(ask(again.headers["ETag"]).status_code, 200)

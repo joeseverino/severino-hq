@@ -24,6 +24,7 @@ import (
 	"github.com/joeseverino/severino-hq/controller/secrets/connect/testclient"
 	"github.com/joeseverino/severino-hq/controller/secrets/connecttest"
 	"github.com/joeseverino/severino-hq/controller/secrets/install"
+	"github.com/joeseverino/severino-hq/controller/secrets/project"
 	"github.com/joeseverino/severino-hq/controller/secretstatus"
 )
 
@@ -551,7 +552,7 @@ func TestAFailedRefreshPreservesEveryInstalledFile(t *testing.T) {
 		{"credential name leaves the directory", "config", configured(func(c *Config) { c.ConnectCredential = "../op_connect_example" })},
 		{"remote endpoint", "config", configured(func(c *Config) { c.Endpoint = "https://example.com" })},
 		{"a registry of other labels", "content", registry(strings.ReplaceAll(shipped, `"label": "website"`, `"label": "address"`))},
-		{"a registry naming connections", "config", registry(`{"schema_version":2,"projections":{},"required_app_variables":["EXAMPLE_A"],"connections":{}}`)},
+		{"a registry naming connections", "config", registry(`{"schema_version":2,"projections":{},"connections":{}}`)},
 		{"no registry", "config", configured(func(c *Config) { c.RegistryPath += ".missing" })},
 		{"listing fails", "connect_unavailable", answer(items, 500, `{}`)},
 		{"listing denied", "connect_denied", answer(items, 403, `{}`)},
@@ -662,6 +663,82 @@ func TestAVaultWithNoConnectionsNeverReplacesInstalledOnes(t *testing.T) {
 	os.Remove(filepath.Join(h.layout().RuntimeDir, stateName))
 	h.ok()
 	holds("after a reboot", 0)
+}
+
+// A host that keeps its connections itself asks Connect nothing, and renders
+// each one systemd decrypted for it: what a vault rendered before goes, one
+// changed or removed is followed, and one that does not read leaves every
+// installed file as it was.
+func TestAHostThatKeepsItsConnectionsRendersThoseAlone(t *testing.T) {
+	key := connecttest.Ed25519Key(t)
+	h := newHost(t, apiToken(1, "example", "EXAMPLE"))
+	h.web.installed = true
+	h.ok()
+	asked := len(h.fake.Requests())
+	h.runner.Config.Vault, h.runner.Config.EnvItem, h.runner.Config.Endpoint, h.runner.Config.ConnectCredential = "", "", "", ""
+	hold := func(ref string, kept project.Kept) {
+		data, err := json.Marshal(kept)
+		if err != nil {
+			t.Fatal(err)
+		}
+		h.put(filepath.Join(h.creds, project.KeptName(ref)), string(data), 0o400)
+	}
+	portainer := func(token string) project.Kept {
+		return project.Kept{Provider: "portainer", Settings: map[string]string{"URL": "https://portainer.example.com", "API_TOKEN": token}}
+	}
+	holds := func(why string, refs ...string) {
+		t.Helper()
+		document, err := connections.ReadFile(h.document(), os.Getuid())
+		found := []string{}
+		for _, each := range document.Connections {
+			found = append(found, each.Ref)
+			if each.Store != (connections.Store{}) {
+				t.Errorf("%s: %s says a vault holds it", why, each.Ref)
+			}
+		}
+		if err != nil || !slices.Equal(found, refs) || read(t, h.appEnv()) != "" || h.web.loaded != "" {
+			t.Fatalf("%s: %v installed: %v", why, found, err)
+		}
+		if status := h.status(); status.Connect != nil || status.LastSuccess.ContentVersion != nil || status.LastSuccess.Counts.Connections != len(refs) {
+			t.Fatalf("%s: status %+v", why, status)
+		}
+	}
+	h.ok()
+	holds("a vault given up")
+
+	hold("portainer", portainer(secretToken))
+	hold("edge", project.Kept{Provider: "ssh", Settings: map[string]string{"HOST": "edge.example.com", "PORT": "22", "USER": "deploy", "HOST_KEY": hostKey, "IDENTITY": key.OpenSSH}})
+	h.ok()
+	holds("two kept", "edge", "portainer")
+	if read(t, h.ssh("edge.pub")) != key.Public+"\n" || mode(t, h.ssh("edge")) != 0o400 {
+		t.Fatal("the kept key is not the connection's identity")
+	}
+	before := h.files()
+	if result := h.ok(); result.Changed || len(differing(before, h.files())) != 0 {
+		t.Fatalf("a run on the same files replaced %v", differing(before, h.files()))
+	}
+	for why, body := range map[string]string{
+		"no JSON": "{", "a field of no release": `{"provider":"portainer","settings":{},"token":"x"}`,
+		"no such provider": `{"provider":"example","settings":{}}`, "no secret": `{"provider":"portainer","settings":{"URL":"https://portainer.example.com"}}`,
+	} {
+		h.put(filepath.Join(h.creds, project.KeptName("portainer")), body, 0o400)
+		if _, err := h.run(); Class(err) != RenderFailureContent || !strings.Contains(err.Error(), "Connection portainer ") || len(differing(before, h.files())) != 0 {
+			t.Errorf("%s: %v, having replaced %v", why, err, differing(before, h.files()))
+		}
+	}
+	hold("portainer", portainer(secretWriter))
+	os.Remove(filepath.Join(h.creds, project.KeptName("edge")))
+	h.ok()
+	holds("one changed and one removed", "portainer")
+	if !strings.Contains(read(t, h.document()), secretWriter) {
+		t.Error("the changed secret was not rendered")
+	}
+	if _, err := os.Lstat(h.ssh("edge")); err == nil {
+		t.Error("the removed connection's identity stayed")
+	}
+	if now := len(h.fake.Requests()); now != asked {
+		t.Errorf("Connect was asked %d times", now-asked)
+	}
 }
 
 // A host that is not as the renderer needs it is refused before the

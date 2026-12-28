@@ -31,6 +31,7 @@ from ..automation_heads import HEAD
 from ..automation_runs import READ_PROFILE, capability_name, queue_read, run_profile
 from ..cadence import WORKER_WORK, note_automation
 from ..capabilities import enveloped, run_capability
+from ..claims import QUEUE_ORDER
 from ..controller import claim_next_operation, claimable
 from ..derivation_testing import frozen
 from ..resource_operations import end, enqueue
@@ -217,7 +218,15 @@ if HYPOTHESIS:
             self.sites += 1
             spec = {"connection_ref": server, "domain": f"site-{self.sites}.example.com", "upstream": "8080"}
             route = ManagedResource.objects.create(key=f"site-{self.sites}", kind=PUBLISHES[0], spec=spec)
-            self._acting(lambda: enqueue(PUBLISHES[1], lambda: (route, {"input": {"server": server}})))
+            self._acting(
+                lambda: enqueue(
+                    PUBLISHES[1],
+                    lambda: (
+                        route,
+                        {"input": {"server": server, "generation": route.generation, "was": None, "now": None}},
+                    ),
+                )
+            )
 
         @rule()
         def controller_claims_a_publish(self):
@@ -348,10 +357,10 @@ if HYPOTHESIS:
 
         @staticmethod
         def _runs(state, *actions) -> list[OperationRequest]:
-            """The runs and publishes in ``state``, or those of ``actions``, oldest first."""
+            """The runs and publishes in ``state``, or those of ``actions``, as a claim takes them."""
 
             found = OperationRequest.objects.filter(state=state, action__in=actions or (RUN, PUBLISHES[1]))
-            return list(found.select_related("resource").order_by("created_at", "pk"))
+            return list(found.select_related("resource").order_by(*QUEUE_ORDER))
 
         def _acting(self, act, *, at_once=False):
             """``act``, a moment after the last unless ``at_once``, with the

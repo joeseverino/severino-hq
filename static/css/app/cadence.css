@@ -82,7 +82,9 @@
    state through `:has()`. */
 .chart-tablist { display: flex; flex-wrap: wrap; gap: var(--space-3); margin: 0 0 var(--space-5); }
 .chart-tab-input { position: absolute; inset: 0; margin: 0; opacity: 0; pointer-events: none; }
+/* Its radio is out of sight, so it is words alone, with no column for a box. */
 .chart-tab {
+  display: block;
   position: relative;
   border-radius: var(--radius-pill);
   padding: var(--space-2) var(--space-6);

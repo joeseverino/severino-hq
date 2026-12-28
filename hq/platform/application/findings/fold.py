@@ -3,7 +3,7 @@
 A finding that follows from another that stands, as its rule declares
 (``Follows``), is kept beneath it, as one of its ``consequences``: the cause is
 the one item, at the worst severity of them all, and nothing that follows from
-it stands beside it. Where the cause leaves (held back, set aside, or withheld
+it stands beside it. Where the cause leaves (held back, dismissed, or withheld
 from its reader), what follows from it stands by itself again (``released``).
 One rule saying the same of several things of one kind, settled by one step,
 is one cause, said once for them all with each beneath it (``one_per_cause``).
@@ -26,11 +26,11 @@ lazy from ..finding_flow import FINDING_RUN
 
 # How each consequence is said beneath its cause, and its reason beside it.
 CAUSES = "Causes"
-WHY = "Why"
+WHY = "Reason"
 
 
 def finding_key(finding: Finding) -> str:
-    """What a finding is about, as its item in the queue is keyed."""
+    """What a finding is about, as its item in Notifications is keyed."""
 
     about = finding.subject or finding.scope or (str(finding.about) if finding.about else "")
     return matter_key(finding.rule, about, finding.part)

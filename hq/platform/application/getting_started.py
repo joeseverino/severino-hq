@@ -16,11 +16,13 @@ from .routes import reverse
 from .security import Principal
 lazy from . import cadence
 lazy from .connections.catalog import connection_added
+lazy from .connections.setup import docs_url
 lazy from .findings.pocket_id import pocket_id_reading
 lazy from .glance import dashboard_machines
 lazy from .machines import machine_catalog
 lazy from .pocket_id_manager import manager_url, registration
 lazy from .ui import ended
+lazy from .unit_flow import backup_waits
 
 
 @dataclass(frozen=True, slots=True)
@@ -40,6 +42,7 @@ def steps(principal: Principal) -> tuple[SetupStep, ...]:
 
     machines = bool(machine_catalog())
     manager = registration()
+    controlled = cadence.controller_possible()
     found = (
         SetupStep(
             "controller",
@@ -47,14 +50,18 @@ def steps(principal: Principal) -> tuple[SetupStep, ...]:
             "It reads your machines and services and applies the changes you make in HQ.",
             reverse("control_plane:controller"),
             cadence.controller_standing().known,
-        ),
+        )
+        if controlled
+        else None,
         SetupStep(
             "connection",
             "Add a connection",
             "It brings your domains, containers and repositories into HQ.",
             reverse("control_plane:connections"),
             connection_added(principal=principal),
-        ),
+        )
+        if controlled
+        else None,
         SetupStep(
             "machine",
             "Choose a machine for the dashboard",
@@ -67,11 +74,20 @@ def steps(principal: Principal) -> tuple[SetupStep, ...]:
         SetupStep(
             "pocket-id-manager",
             "Register HQ's manager client in Pocket ID",
-            "HQ then writes its API there: a permission for each command and each agent's grant.",
+            "Lets HQ manage agent permissions.",
             manager_url(),
             manager.registered,
         )
         if manager and manager.key_id
+        else None,
+        SetupStep(
+            "backup",
+            "Set up backups",
+            "Encrypted nightly backups.",
+            docs_url("Backup.md", "enabling-it"),
+            False,
+        )
+        if backup_waits()
         else None,
         *_pocket_id_steps(),
     )

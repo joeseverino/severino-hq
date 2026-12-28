@@ -43,7 +43,7 @@ from ..command_routes import command_url
 from ..plugin_testing import form_keyed
 from ..record_errors import RecordConflict, Refused
 from ..refusal_codes import Code
-from ..security import OPERATOR_CAPABILITIES, Principal
+from ..security import Principal, host_capabilities
 from ..web_writes import RETRY_KEY_FIELD, run_posted
 from .writers import drawn_key
 
@@ -96,7 +96,7 @@ def as_principal(principal: Principal):
 def without_the_grant(capability: str) -> Principal:
     """An operator holding everything but what ``capability`` requires."""
 
-    return Principal("operator", "web", OPERATOR_CAPABILITIES - set(command_spec(capability).required_capabilities))
+    return Principal("operator", "web", host_capabilities() - set(command_spec(capability).required_capabilities))
 
 
 @dataclass(frozen=True)

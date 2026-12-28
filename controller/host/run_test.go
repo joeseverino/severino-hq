@@ -109,10 +109,10 @@ func newWebHost(t *testing.T) *webHost {
 			return h.refuses
 		},
 		Handoffs: WebHandoffs, Asks: Asks(t.TempDir()), Overlaps: filepath.Join(root, "overlaps"),
-		Again: func(Handover) error { return errors.New("example refusal") },
-		Key:   func() (ClientKey, error) { return ClientKey{}, nil },
-		Lock:  filepath.Join(t.TempDir(), "web.lock"),
-		Poll:  WebPoll, Await: time.Minute, Stop: StopBound, Migrate: ReleaseBound,
+		Again:  func(Handover) error { return errors.New("example refusal") },
+		Config: func() (Config, error) { return Config{Address: "https://hq.example.com"}, nil },
+		Lock:   filepath.Join(t.TempDir(), "web.lock"),
+		Poll:   WebPoll, Await: time.Minute, Stop: StopBound, Migrate: ReleaseBound,
 		Stdout: io.Discard, Stderr: io.Discard, Log: slog.New(slog.DiscardHandler),
 	}
 	if err := os.Mkdir(h.runner.SecretDir, 0o700); err != nil {
@@ -384,7 +384,7 @@ func TestAnHQThatCannotServeFailsItsUnit(t *testing.T) {
 		{"its release is a tag", "digest", func(h *webHost) { _ = os.WriteFile(h.runner.Release, []byte("ghcr.io/example/hq:latest\n"), 0o600) }, false, false},
 		{"no environment", ErrNotRendered.Error(), (*webHost).unrender, false, false},
 		{"its host's configuration does not read", "example refusal", func(h *webHost) {
-			h.runner.Key = func() (ClientKey, error) { return ClientKey{}, errors.New("example refusal") }
+			h.runner.Config = func() (Config, error) { return Config{}, errors.New("example refusal") }
 		}, false, false},
 		{"it fails to migrate", "did not migrate: failed", func(h *webHost) { h.release = func(c hosttest.Call) error { return c.Fails("") } }, false, false},
 		{"it is still migrating at its bound", "did not migrate: timeout", func(h *webHost) { h.release = func(c hosttest.Call) error { <-h.gone; return c.Fails("") } }, false, false},

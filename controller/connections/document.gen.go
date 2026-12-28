@@ -9,8 +9,11 @@ import (
 
 // ACME The settings a connection of the acme shape arrives with.
 type ACME struct {
+	// DirectoryURL The authority's ACME directory, such as https://acme-v02.api.letsencrypt.org/directory.
 	DirectoryURL string `json:"directory_url" setting:"DIRECTORY_URL"`
-	Email        string `json:"email" setting:"EMAIL"`
+
+	// Email The address the authority writes to about the account.
+	Email string `json:"email" setting:"EMAIL"`
 }
 
 // APIToken The settings a connection of the api_token shape arrives with.
@@ -60,6 +63,7 @@ type Document struct {
 
 // GitHubApp The settings a connection of the github_app shape arrives with.
 type GitHubApp struct {
+	// AppID The App ID its settings page gives, a number.
 	AppID string `json:"app_id" setting:"APP_ID"`
 
 	// FailureLogIdentity The age identity that opens a failed run's sealed failure logs, and nothing else.
@@ -84,7 +88,9 @@ type OAuthClient struct {
 
 // S3Bucket The settings a connection of the s3_bucket shape arrives with.
 type S3Bucket struct {
-	AccessKeyID     string       `json:"access_key_id" setting:"ACCESS_KEY_ID"`
+	AccessKeyID string `json:"access_key_id" setting:"ACCESS_KEY_ID"`
+
+	// Bucket The bucket's name.
 	Bucket          string       `json:"bucket" setting:"BUCKET"`
 	SecretAccessKey secret.Value `json:"secret_access_key" setting:"SECRET_ACCESS_KEY"`
 	URL             string       `json:"url" setting:"URL"`

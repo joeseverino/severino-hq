@@ -195,7 +195,7 @@ class Check:
     fix: Do | None = None
     # Someone or something gaining reach, rather than a setting drifting.
     serious: bool = False
-    # The rule that raises it on the queue, where one does: its subject's
+    # The rule that raises it in Notifications, where one does: its subject's
     # page draws that rule's row in its place (``Measurement.notes``).
     raised_by: str = field(default="", kw_only=True)
     # Which group of a standard it belongs to, for a page that groups them.
@@ -203,7 +203,7 @@ class Check:
     # Whether it applies to a given subject; every subject when None.
     applies: Callable[[Any], bool] | None = None
     # The tools it is about, each a connection provider's name: where the
-    # install has none of them it is no check of that install (``posture.asked``).
+    # install has none of them it is no check of that install (``security_checks.asked``).
     tools: tuple[str, ...] = field(default=(), kw_only=True)
     # What is wrong when it fails, in a clause a list of failures reads as
     # ("vulnerability alerts are off"); the label says what passing is.

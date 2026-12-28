@@ -179,7 +179,7 @@ def _unread(standing: Any) -> Absent:
     """Why HQ read nothing about the image that runs, in the reading's own words."""
 
     if standing is None:
-        return Unreadable("HQ has read no container running it")
+        return Unreadable("No container found running it")
     return Unreadable(standing.unread) if standing.unread else NotRead("its registry")
 
 
@@ -214,11 +214,7 @@ def release(container: Any) -> Release:
 
 
 def release_tile(release: Release) -> Fact:
-    said = (
-        Answer.of(f"Runs {short_commit(release.commit)}", release.standing)
-        if release.commit
-        else Answer("Not stamped", ("This build does not say which commit it is.",))
-    )
+    said = Answer.of(f"Runs {short_commit(release.commit)}", release.standing) if release.commit else Answer("Unknown")
     return Fact(
         "Release",
         said,

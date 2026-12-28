@@ -87,7 +87,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "$CLOUDFLARE_API_TOKEN$CLOUDFLARE_ACCOUNT_ID$HQ_INBOUND_HOSTNAME" ]; then
-            echo "::notice title=No Worker deployed::The inbound-events Worker is not set up here: docs/Install.md, Hear providers' events."
+            echo "::notice title=No Worker deployed::The inbound-events Worker is not set up here: docs/Provider-Events.md."
             exit 0
           fi
           mise run worker:deploy --if-changed

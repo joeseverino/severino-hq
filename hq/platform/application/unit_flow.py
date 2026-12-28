@@ -19,6 +19,7 @@ from .moments import moment
 from .sequences import Example, Read, SequenceSpec, StepSpec
 lazy from .facts import stored_snapshots
 lazy from .findings import unit as units
+lazy from .findings.backup import BACKUP_UNIT
 lazy from .projection import read_once
 
 if TYPE_CHECKING:
@@ -56,12 +57,27 @@ def _schedule(way: UnitWay) -> Read | None:
     if timer.active != "active":
         return Read(Standing(FAILED, word=timer.absent or "Not active"))
     if timer.sub == "elapsed":
-        return Read(Standing(FAILED, "It has run out and nothing more is scheduled", word="Run out"))
+        return Read(Standing(FAILED, "Nothing more is scheduled", word="Ended"))
     due = moment(timer.next_elapse_at)
     if timer.sub == "waiting" and due is not None:
         return Read(Standing(QUEUED, since=due, word="Due"), until=due, as_of=moment(timer.read_at))
     last = moment(timer.last_trigger_at)
     return Read(Standing(DONE, since=last, word="On schedule", ended=last))
+
+
+def _skipped(unit: UnitState) -> bool:
+    """Whether systemd last skipped the unit's start for a condition it needs.
+    It answers "no" for a unit it has not started since boot too, with no time."""
+
+    return unit.condition == "no" and bool(unit.condition_at)
+
+
+def backup_waits() -> bool:
+    """Whether HQ's backup is skipped until someone sets it up, which is its
+    one condition (docs/Backup.md)."""
+
+    unit = _rows().get(BACKUP_UNIT)
+    return unit is not None and _skipped(unit)
 
 
 def _run(way: UnitWay) -> Read | None:
@@ -70,24 +86,22 @@ def _run(way: UnitWay) -> Read | None:
         return None
     if unit.failed:
         return Read(Standing(FAILED, word="Failed"))
-    # systemd answers "no" for a unit it has not started since boot, with no
-    # time: only a condition it checked was not met.
-    if unit.condition == "no" and unit.condition_at:
-        return Read(
-            Standing(FAILED, f"{unit.named} was skipped because a condition it needs was not met", word="Skipped")
-        )
+    if _skipped(unit) and unit.unit == BACKUP_UNIT:
+        return Read(Standing(IDLE, word="Not set up"))
+    if _skipped(unit):
+        return Read(Standing(FAILED, "A condition it needs was not met", word="Skipped"))
     if unit.active == "activating":
         return Read(Standing(RUNNING, since=moment(unit.started_at), word="Starting"), as_of=moment(unit.read_at))
     if unit.active == "active":
         since = moment(unit.active_at or unit.started_at)
         return Read(Standing(DONE, since=since, word="Active", ended=since))
     if at := moment(unit.ended_at):
-        return Read(Standing(DONE, since=at, word="Ran", ended=at))
-    return Read(Standing(IDLE, word="Not run"))
+        return Read(Standing(DONE, since=at, word="Finished", ended=at))
+    return Read(Standing(IDLE, word="Not started"))
 
 
-SCHEDULE = StepSpec("Schedule", _schedule, HOST, stalls_after=OVERDUE_AFTER)
-RUN = StepSpec("Run", _run, HOST, waiting="Once it is due", stalls_after=STARTING_TOO_LONG)
+SCHEDULE = StepSpec("Schedule", _schedule, HOST, stalls_after=OVERDUE_AFTER, until_said="Next run")
+RUN = StepSpec("Run", _run, HOST, stalls_after=STARTING_TOO_LONG)
 
 
 def _held(snapshots: Iterable[Any]) -> dict[str, UnitState]:

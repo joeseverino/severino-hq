@@ -89,10 +89,10 @@ INSTRUCTIONS = "\n\n".join(
             "took effect before you repeat it, and repeat a change with the same `idempotency_key`."
         ),
         (
-            "For the action queue, use the prompt `needs-me` or the resource `hq://action_items`; for HQ "
+            "For HQ's notifications, use the prompt `notifications` or the resource `hq://notifications`; for HQ "
             "itself, `status-brief` or `hq://hq`; for the changes you asked for that wait for approval, "
             "`held-requests` or `hq://approvals`. The template `hq://<kind>/{identifier}` reads one record, "
-            "as `get_resource` does. The action queue and the held requests list only the held requests you made."
+            "as `get_resource` does. Notifications and the held requests list only the held requests you made."
         ),
         (
             "A client that declares the `io.modelcontextprotocol/tasks` extension gets a held change, or a "

@@ -277,6 +277,9 @@ RUN DJANGO_SECRET_KEY="$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')" \
     && PYTHONHASHSEED=0 python -m compileall -q --invalidation-mode unchecked-hash \
         -x '/tests/' hq hq_sdk
 
+# `docker run IMAGE hq-trial`: the example homelab, for whoever runs it alone.
+RUN printf '#!/bin/sh\nexec python -m hq.config.trial "$@"\n' > /usr/local/bin/hq-trial && chmod 0755 /usr/local/bin/hq-trial
+
 # Mounted volumes; create empty so the container can boot before a host mount.
 # Each socket's directory, and the spool, are this account's alone: a volume first mounted
 # there takes that owner and mode, and HQ refuses to serve from anything wider.
@@ -288,6 +291,33 @@ RUN mkdir -p /data /media /exports /spool /run/hq-web /run/hq-bridge /run/hq-aut
     && if [ -n "$left" ]; then echo "A build step left files in HQ's volumes: $left" >&2; exit 1; fi \
     && chown -R severino:severino /data /media /exports /spool /run/hq-web /run/hq-bridge /run/hq-automation-bridge /run/hq-events-bridge \
     && chmod 0700 /spool /run/hq-web /run/hq-bridge /run/hq-automation-bridge /run/hq-events-bridge
+
+# This image is the composition of no extensions, a release a host installs:
+# admission is on, against a lock that admits none, and nothing was retired. A
+# composition writes its own lock and retired list over these
+# (composition/Dockerfile).
+ENV SEVERINO_HQ_REQUIRE_PLUGIN_ADMISSION=1 \
+    SEVERINO_HQ_PLUGIN_LOCK=/opt/severino/plugin-lock.json
+COPY <<EOF /opt/severino/plugin-lock.json
+{"schema_version": 1, "host": "severino-hq", "plugins": []}
+EOF
+COPY <<EOF /opt/severino/extension-lock.json
+{"schema_version": 1, "host": "severino-hq", "extensions": []}
+EOF
+COPY <<EOF /opt/severino/plugin-retired.json
+[]
+EOF
+# The automation worker's image this release runs, by the digest its push
+# reported (mise-tasks/image/build). It is in the root-owned tree a release
+# installs (AutomationImage, controller/host/layout.go), and a deploy verifies
+# and pulls it before anything live is held. A build that pushed none names
+# none, which hq-host refuses. The last layer, so its digest, which every
+# commit's labels change, rebuilds nothing else, and the image's own creation
+# time, which hq-host orders releases by, is this build's and no cached layer's.
+ARG RUNNER_IMAGE=""
+COPY <<EOF /app/deploy/automation/image
+${RUNNER_IMAGE}
+EOF
 
 USER severino
 EXPOSE 8000

@@ -2,3 +2,4 @@
 [Service]
 Environment="SEVERINO_SECRETS_VAULT={{ host.vault }}"
 Environment="SEVERINO_ENV_ITEM={{ host.env_item }}"
+Environment="SEVERINO_HOST_SETTINGS={{ host.settings | default([], true) | join(' ') }}"

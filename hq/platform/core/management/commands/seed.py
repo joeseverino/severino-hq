@@ -34,8 +34,6 @@ class Command(BaseCommand):
         call_command("migrate", interactive=False, verbosity=0)
         try:
             with transaction.atomic():
-                # The owner's password is DJANGO_SUPERUSER_PASSWORD, which
-                # createsuperuser reads, or none.
                 call_command(
                     "createsuperuser", interactive=False, username=owner, email=f"{owner}@example.invalid", verbosity=0
                 )

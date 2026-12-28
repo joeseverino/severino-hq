@@ -357,7 +357,7 @@ document.addEventListener("change", (event) => {
     tip.style.top = `${above < gap ? clientY + gap : above}px`;
   };
 
-  // A queue row's mark says what a Cmd-click opens only where one can be made.
+  // A notification row's mark says what a Cmd-click opens only where one can be made.
   const textOf = (mark) =>
     mark.matches("[data-origin] .is-mark") && window.matchMedia("(hover: hover)").matches
       ? `${mark.dataset.tip} ⌘-click for more.`
@@ -529,7 +529,7 @@ document.addEventListener("input", (event) => {
 // A block meant to be pasted somewhere else: its button copies it. One
 // listener for the page, so a block drawn later (a fragment, an opened row)
 // copies the same way. The button copies the text it carries
-// (`data-copy="<text>"`, a queue row's Copy command), else the <pre> of the
+// (`data-copy="<text>"`, a notification row's Copy command), else the <pre> of the
 // nearest box around it that holds one, which is plain selectable text too.
 // A no-break space between two words is copied as the space
 // it stands for, as a selection copies it: a shell or a parser reads only that.
@@ -546,7 +546,7 @@ document.addEventListener("click", async (event) => {
   }
 });
 
-// What raised a queue's row: a Cmd- or Ctrl-click on it opens the page's one
+// What raised a notification: a Cmd- or Ctrl-click on it opens the page's one
 // panel (partials/_origin_panel.html), drawn anew for the row, so an answer
 // still on its way to another row's lands nowhere. It is filled with what the
 // row carries, else what the row's address answers while its title says it is
@@ -562,7 +562,7 @@ document.addEventListener("click", async (event) => {
   document.body.append(document.getElementById("origin-panel").content.cloneNode(true));
   const panel = document.getElementById("modal-origin");
   const body = panel.querySelector("[data-fragment-failure]");
-  const title = pressed.querySelector("[data-attention-title]");
+  const title = pressed.querySelector("[data-notification-title]");
   panel.querySelector("h2").textContent = title.textContent;
   if (address) await hqFragment.swap(body, { url: address, inner: true, busy: title }).catch((error) => hqFragment.fail(body, error));
   else body.append(pressed.querySelector("template").content.cloneNode(true));

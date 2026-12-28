@@ -1,10 +1,11 @@
-"""What every workflow's walk holds after each step (``test_workflows``), and how it reads a queue row."""
+"""What every workflow's walk holds after each step (``test_workflows``), and how it reads a notification row."""
 
 import json
 from collections import Counter
 from contextlib import suppress
 from datetime import timedelta
 from itertools import pairwise
+from operator import attrgetter
 from urllib.parse import parse_qs, urlsplit
 
 from django.db.models import F
@@ -12,6 +13,7 @@ from django.db.models import F
 from hq.domains.control_plane.models import (
     ApprovalRequest,
     ApprovalState,
+    ManagedResource,
     OperationRequest,
     WorkflowInstance,
 )
@@ -20,13 +22,16 @@ from hq.platform.core.models import AuditLog
 from hq.platform.core.testing import run_ended
 
 from ..action_links import READ_NOW_CAPABILITY
-from ..automation_runs import APPLY as APPLY_PREVIEW, NEVER_STARTED, applying, resource_key
+from ..automation_heads import replaced
+from ..automation_runs import APPLY as APPLY_PREVIEW, NEVER_STARTED, applying, resource_key, spent
 from ..automation_sources import decisions, standing
+from ..automation_verdict import outdated, told
 from ..controller import renew_operation
-from ..dashboard import readable_queue
+from ..dashboard import readable_notifications
 from ..decisions import Doing, decision, doing
 from ..firewall_change import REMOVE, SET
 from ..held_answer import pending
+from ..host_recap import InSync
 from ..instance_rows import asker, by_id, handed, newest, rows as every_row, under_way, way
 from ..instances import beside, filed_for, opened
 from ..record_errors import HostRefusal, RecordNotFound
@@ -36,7 +41,7 @@ from ..sequence_steps import INSTANCE, PERSON as BY_PERSON, Sequence
 from ..sequences import named as named_spec, one_at_a_time
 from .procedures import HOST_APPLY, MACHINE
 from .test_app_update_approval import APPLY
-from .workflow_orders import DECISIONS, PATH, REJECT_PREVIEW, altered, settled
+from .workflow_orders import DECISIONS, MERGED, PATH, REJECT_PREVIEW, SITE, altered, settled
 
 WORKER = "worker-example"
 
@@ -114,6 +119,32 @@ class Promises:
             if ended:
                 self.answered.add(str(held.pk))
 
+    def _an_app_is_released_by_its_setup(self) -> None:
+        """An update that left its release to its machine's setup reads the one
+        that went on to, and is not asked for again once that setup changes nothing."""
+
+        setups = OperationRequest.objects.filter(input__operation=HOST_APPLY.id, result__then__has_key="run")
+        for row in every_row().filter(workflow="app_update"):
+            merge = next((run for run in row.runs if handed(run).get("setups") and run.completed_at), None)
+            if merge is None or merge != row.runs[0]:
+                continue
+            after = setups.filter(created_at__gt=merge.created_at, input__parameters__revision=MERGED).last()
+            steps = {step.title: step.standing for step in way(named_spec(row.workflow), row, self.test.person).steps}
+            released = after.result["then"]["run"] if after else ""
+            assert steps["Apply"].run == released, f"{row} reads {steps['Apply']}, released by {released}"
+            preview = self._previews()[-1]
+            settles = (
+                preview.created_at > merge.created_at
+                and preview.state == OperationRequest.State.SUCCEEDED
+                and preview.input["parameters"]["revision"] == MERGED
+                and not outdated(preview.input)
+                and "heard_late" not in preview.result
+                and isinstance(told(preview), InSync)
+            )
+            assert released or refused_after(merge) or not settles, (
+                f"{row} was approved, and waits to be asked for again: {steps['Apply']}"
+            )
+
     def _holds_are_their_askers(self, listed) -> None:
         """No workflow, by its list, its record or its row, tells an agent
         of a request another asked for, waiting or decided: neither its
@@ -121,8 +152,8 @@ class Promises:
         Its own asker is told why it was refused."""
 
         other = self.test.other_agent
-        queue = readable_queue(other)
-        told, hidden, own = [queue, list_sequences(principal=other)], set(), set()
+        notified = readable_notifications(other)
+        told, hidden, own = [notified, list_sequences(principal=other)], set(), set()
         for row in every_row().filter(approvals__isnull=False).distinct():
             asked = [held for held in row.requests if held.requested_actor == other.actor]
             own |= {held.decision_note for held in asked}
@@ -156,7 +187,7 @@ class Promises:
         said = json.dumps(told, default=str, ensure_ascii=False)
         leaked = [each for each in hidden - own - {""} if each in said]
         assert not leaked, f"{other.actor} is told {leaked} of requests it did not ask for"
-        for item in queue:
+        for item in notified:
             if (each := listed.get(item["instance"])) is None or not each.row.requests:
                 continue
             first = each.row.requests[-1]
@@ -173,36 +204,41 @@ class Promises:
         pairs = [(name, step.within) for name, step in beside(listed)]
         return dict(pairs) | {within: name for name, within in pairs}
 
-    def _one_row_each(self, reader: Principal, queue, listed) -> set[tuple[str, str]]:
+    def _one_row_each(self, reader: Principal, notified, listed) -> set[tuple[str, str]]:
+        for item in (each for each in notified if each["asked"]):
+            row = ApprovalRequest.objects.get(pk=item["asked"]).instance
+            others = {each.sequence.about for each in listed.values() if each.row.name == row.name and each.row != row}
+            own = (way(named_spec(row.workflow), row, self.test.person) or Sequence("", "", ())).about
+            assert item["title"] not in others - {own}, f"{own} is decided on a row named {item['title']}"
         waits = pending(principal=self.test.person, limit=None)
         among = {name for name, held in Counter(held.instance.name for held in waits).items() if held > 1}
         # Several requests in one instance are a row each; anything else in it is one row.
-        named = [item["instance"] for item in queue if item["instance"]]
-        alone = [item["instance"] for item in queue if not (item["asked"] and item["instance"] in among)]
+        named = [item["instance"] for item in notified if item["instance"]]
+        alone = [item["instance"] for item in notified if not (item["asked"] and item["instance"] in among)]
         twice = sorted({name for name in alone if name and alone.count(name) > 1})
         assert not twice, f"{reader.actor} reads two rows of one instance: {twice}"
-        pairs = [Counter(link.capability for link in pressable(item)).most_common(1) for item in queue]
+        pairs = [Counter(link.capability for link in pressable(item)).most_common(1) for item in notified]
         assert all(count == 1 for pair in pairs for _name, count in pair), f"a row offers one decision twice: {pairs}"
         if reader is self.test.person:
             beside = self._beside(listed)
             rowless = sorted(name for name in listed if not {name, beside.get(name)} & set(named))
-            assert not rowless, f"an instance with no row on Needs you: {rowless}"
+            assert not rowless, f"an instance with no row in Notifications: {rowless}"
             unlisted = sorted(str(work.pk) for work in self._asked_work() if not self._listed(work, listed))
-            assert not unlisted, f"work asked with no instance on Needs you: {unlisted}"
+            assert not unlisted, f"work asked with no instance in Notifications: {unlisted}"
             split = self._filed().exclude(approval=None).exclude(instance=F("approval__instance"))
             # What a path's approval applies is filed on its head.
             split = split.exclude(action="run", approval__instance__workflow="firewall")
             assert not split, f"work filed in another workflow than the request that asked it: {split}"
-        asked = sorted(item["asked"] for item in queue if item["asked"])
+        asked = sorted(item["asked"] for item in notified if item["asked"])
         waiting = sorted(str(held.pk) for held in pending(principal=reader, limit=None))
         if reader is self.test.person:
             assert asked == waiting, f"{reader.actor} reads held requests {asked}, of {waiting} waiting"
         else:
             assert len(asked) == len(set(asked)), f"{reader.actor} reads a held request twice: {asked}"
-        return {(link.capability, link.url) for item in queue for link in pressable(item)}
+        return {(link.capability, link.url) for item in notified for link in pressable(item)}
 
-    def _one_next_action(self, reader: Principal, queue) -> None:
-        for item in queue:
+    def _one_next_action(self, reader: Principal, notified) -> None:
+        for item in notified:
             usable = pressable(item)
             presses = {link.capability for link in usable if link.capability not in (*DECISIONS, REJECT_PREVIEW)}
             assert len(presses) <= 1, f"{item['key']} offers {reader.actor} {sorted(presses)}"
@@ -213,8 +249,8 @@ class Promises:
                     f"{item['key']} offers {reader.actor} {[link.capability for link in usable]} under {group}"
                 )
 
-    def _presses_open_their_instance(self, reader: Principal, queue) -> None:
-        for item in queue:
+    def _presses_open_their_instance(self, reader: Principal, notified) -> None:
+        for item in notified:
             for link in pressable(item):
                 # A read asked for starts no work to file (``derived._filed``).
                 if link.capability in (*DECISIONS, REJECT_PREVIEW, READ_NOW_CAPABILITY):
@@ -233,8 +269,8 @@ class Promises:
                 forged = [
                     (link.capability, call, f"{name.partition(':')[0]}:example-forged"),
                     *((link.capability, each, name) for each in altered(call)),
-                    *((each, call, name) for each in self._other_commands(reader, queue, name)),
-                    *((link.capability, call, each) for each in self._other_instances(queue, link)),
+                    *((each, call, name) for each in self._other_commands(reader, notified, name)),
+                    *((link.capability, call, each) for each in self._other_instances(notified, link)),
                 ]
                 for capability, named, instance in forged:
                     try:
@@ -260,11 +296,15 @@ class Promises:
             setup = release.instance.operations.filter(input__operation=HOST_APPLY.id).exclude(input__has_key="check")
             assert setup.filter(state=OperationRequest.State.SUCCEEDED).exists(), f"{release} follows no setup"
         for preview in self._previews():
-            since = preview.instance.operations.filter(created_at__gt=preview.created_at).exclude(NEVER_STARTED)
-            acted = since.exclude(input__has_key="check").order_by("created_at")
-            assert not acted.filter(idempotency_key=applying(preview))[:1] or acted[0].idempotency_key == applying(
-                preview
-            ), f"{preview} was applied over a run that applied its head"
+            ran = preview.instance.operations.filter(created_at__gt=preview.created_at, input__operation=HOST_APPLY.id)
+            ran = ran.exclude(NEVER_STARTED).exclude(input__has_key="check")
+            # One on some of its machines leaves the rest to be applied.
+            before = ran.filter(input__hosts=preview.input["hosts"])
+            for apply in ran.filter(idempotency_key=applying(preview)):
+                # One that failed leaves its head to be applied again, whatever ran before it.
+                last = before.filter(created_at__lt=apply.created_at).order_by("-created_at").first()
+                over = last is not None and not spent(last)
+                assert not over, f"{preview} was applied over {last}, which applied its head"
 
     def _applied_alone_as_pressed(self, run: OperationRequest, at: str) -> None:
         """What HQ applies by itself is one path's change, as a person pressed
@@ -286,12 +326,18 @@ class Promises:
         assert pressed, f"HQ applied {git.paths(at)} on {git.paths(self.machine)}, which nobody pressed"
         assert len(moved) == 1, f"HQ applied {moved} for a path alone"
         save = pressed[0]
+        back = [
+            each
+            for each in OperationRequest.objects.filter(action="save")
+            if handed(each).get("takes_back") == str(save.pk)
+        ]
+        assert not back, f"HQ applied {save}, which {back} had taken back"
         asked = (run.requested_actor, run.requested_interface, run.approval_id)
         assert asked == (save.requested_actor, save.requested_interface, save.approval_id), f"{run} is not {save}'s"
         assert save.approval_id is None or save.approval.state == ApprovalState.APPROVED, f"nobody approved {save}"
         holding = {"input__parameters__revision__in": git.after(saved[save])}
         runs = OperationRequest.objects.filter(created_at__gt=save.created_at, **holding)
-        twice = self._setups().filter(pk__in=runs).exclude(pk=run.pk)
+        twice = self._setups_here().filter(pk__in=runs).exclude(pk=run.pk)
         assert not twice, f"{run} applies {save} again, after {list(twice)}"
         rejected = ApprovalRequest.objects.filter(capability=APPLY_PREVIEW, state=ApprovalState.REJECTED)
         no = rejected.filter(payload__operation_id__in=[str(pk) for pk in runs.values_list("pk", flat=True)])
@@ -312,13 +358,60 @@ class Promises:
             return
         saved = self.git.after(save.result["status"]["commit"]) if save.state == "succeeded" else ()
         since = runs.filter(created_at__gt=save.created_at, input__parameters__revision__in=saved)
+        since = since.filter(hosts__host=MACHINE)
         if saved and not since.exclude(input__has_key="check").exists():
-            waits = [item["instance"] or "" for item in readable_queue(self.test.person) if pressable(item)]
+            waits = [item["instance"] or "" for item in readable_notifications(self.test.person) if pressable(item)]
             if any(name.startswith("head_apply:") for name in waits):
                 return
-            if not since.exists() and self.clock.at - save.completed_at < timedelta(hours=2):
+            # A preview that has yet to come, or that nobody can apply, is waited for no longer than this.
+            last = since.order_by("-created_at").first()
+            comes = last is None or outdated(last.input) or replaced(last)
+            if comes and self.clock.at - (last or save).completed_at < timedelta(hours=2):
                 return
         one_at_a_time("firewall", f"{MACHINE}/{PATH}")
+
+    def _a_path_is_applied_by_its_own_machine(self) -> None:
+        """A path says a run applied it exactly where one set its machine up at a commit that holds it."""
+
+        spec = named_spec("firewall")
+        for row in filter(attrgetter("runs"), every_row().filter(workflow=spec.name)):
+            save = next((run for run in row.runs if run.state == OperationRequest.State.SUCCEEDED), None)
+            steps = way(spec, row, self.test.person).steps
+            done = [step for step in steps if step.title.startswith("Apply on ") and step.standing.state == "done"]
+            if save is not None:
+                holding = {"input__parameters__revision__in": self.git.after(save.result["status"]["commit"])}
+                took = self._setups_here().filter(state="succeeded", created_at__gt=save.created_at, **holding)
+                reads = any(step.standing.url for step in done)
+                assert reads == took.exists(), f"{row} reads as applied: {reads}, and {list(took)} applied it"
+
+    def _a_name_is_a_served_sites(self) -> None:
+        """The site has the name HQ writes exactly while its server serves it, as HQ was last told."""
+
+        if self.serving is None:
+            return
+        named = ManagedResource.objects.filter(kind="adguard.rewrite", spec__domain=SITE)
+        kept = named.exclude(operations__in=OperationRequest.objects.filter(action="delete", completed_at=None))
+        assert kept.exists() == self.serving, f"served: {self.serving}, and its name is {list(named)}"
+
+    def _a_site_is_never_left_locked(self) -> None:
+        """A site is free to change once its last work ended, unless its page takes that back, or HQ
+        has yet to start what follows; and one said never to have been applied never was."""
+
+        spec = named_spec("site")
+        for row in filter(attrgetter("runs"), every_row().filter(workflow=spec.name, key=SITE)):
+            undone = [step for step in way(spec, row, self.test.person).steps if step.standing.note == "Never applied"]
+            now = row.runs[-1].input["now"]
+            assert not undone or now is None or now["upstream"] not in self.served, f"{row} was applied"
+            if row.ended_at is not None or any(run.completed_at is None for run in row.runs):
+                continue
+            if any(held.state == ApprovalState.PENDING for held in row.requests):
+                continue
+            back = spec.takes_back(row) if spec.takes_back else None
+            if self.clock.at - row.runs[0].completed_at < timedelta(hours=1):
+                assert back is None or spec.once_ended(row) is not None, f"{row} offers no Undo"
+                continue
+            if back is None:
+                one_at_a_time(spec.name, SITE)
 
     def _a_rejected_head_waits_on_nobody(self) -> None:
         """Once a head's preview was turned down, by whoever and however,
@@ -338,9 +431,9 @@ class Promises:
                 assert not applies, f"{preview} was applied after {no} turned it down"
                 assert not self._drawn_applies(preview), f"the page of {preview} offers to apply it"
             name = f"{no.instance.workflow}:{no.instance.key}"
-            offers = [link for item in readable_queue(self.test.person) for link in pressable(item)]
+            offers = [link for item in readable_notifications(self.test.person) for link in pressable(item)]
             again = [link for link in offers if link.capability == APPLY_PREVIEW and instance_named(link.url) == name]
-            assert not again, f"Needs you offers to apply {name}, which {no} turned down"
+            assert not again, f"Notifications offers to apply {name}, which {no} turned down"
 
     def _one_head_waits_for_each_playbook(self) -> None:
         """Of a playbook's heads only the newest previewed is open, but one
@@ -438,28 +531,28 @@ class Promises:
                     raise AssertionError(f"{capability} opens on {instance_named(url)}, which waits on nobody")
 
     @staticmethod
-    def _other_commands(reader: Principal, queue, name: str) -> set[str]:
+    def _other_commands(reader: Principal, notified, name: str) -> set[str]:
         """The commands the rows offer that ``name`` does not."""
 
-        offered = {(link.capability, instance_named(link.url)) for item in queue for link in pressable(item)}
+        offered = {(link.capability, instance_named(link.url)) for item in notified for link in pressable(item)}
         here = {capability for capability, instance in offered if instance == name}
         return {capability for capability, instance in offered if instance} - here
 
     @staticmethod
-    def _other_instances(queue, link) -> set[str]:
+    def _other_instances(notified, link) -> set[str]:
         """The instances the rows offer another press of ``link``'s command, or another command, on."""
 
         offered = {
-            (instance_named(each.url), each.capability, each.target) for item in queue for each in pressable(item)
+            (instance_named(each.url), each.capability, each.target) for item in notified for each in pressable(item)
         }
         same = {name for name, *press in offered if press == [link.capability, link.target]}
         return {name for name, *_press in offered if name} - same
 
-    def _each_says_what_it_waits_on(self, listed, queue) -> None:
+    def _each_says_what_it_waits_on(self, listed, notified) -> None:
         for run in list_instances(principal=self.test.person)["items"]:
             twice = run["asked_by"] and run["asked_by"] in run["said"]
             assert not twice, f"Runs names {run['asked_by']} twice: {run['said']}"
-        rows = {item["instance"]: item for item in queue if item["instance"]}
+        rows = {item["instance"]: item for item in notified if item["instance"]}
         for name, item in rows.items():
             # The page names who started it, whoever pressed since; a held request's own row, who asks that.
             started = asker(listed[name].row, self.test.person) if name in listed and not item["held"] else ""
@@ -469,7 +562,10 @@ class Promises:
             if started:
                 assert started not in item["gist"], f"{name} names {started} twice: {item['gist']}"
             workflow, _, key = name.partition(":")
-            spec = named_spec(workflow)
+            if (spec := named_spec(workflow)) is None:
+                # Named by its id: it ended, and another was opened under its name.
+                assert listed[name].row.ended_at, f"{name} is open, and its row names it by its id"
+                continue
             if item["asked"] or item["rule"] not in {each.name for each in spec.rules()} or not spec.offered(key):
                 continue
             # A row that offers the press says what its reader weighs before it.
@@ -497,9 +593,10 @@ class Promises:
         # subject stands and it has a step left, else until its outcome
         # has been shown, whichever finding its row is. One that stands on a
         # reading out of date waits on HQ's next read alone. Another opened
-        # under its name since is not it.
-        for row in every_row().filter(pk__in=self.listed - {each.row.pk for each in listed.values()}):
+        # under its name since is not it, nor one HQ alone asked in, listed while a press of it waits.
+        gone = every_row().filter(pk__in=self.listed - {each.row.pk for each in listed.values()})
+        for row in gone.exclude(asked_by=""):
             left = way(named_spec(row.workflow), row, self.test.person)
             assert left is None or left.unread or settled(left), (
-                f"{row.name} left Needs you with a step left: {left.at}"
+                f"{row.name} left Notifications with a step left: {left.at}"
             )

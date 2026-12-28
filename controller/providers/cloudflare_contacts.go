@@ -159,8 +159,8 @@ func (r *Registry) contactInboxReconcile(ctx context.Context, spec runtime.Cloud
 		changed += done.Meta.Changes
 	}
 	status := runtime.CloudflareContactInboxStatus{Given: given, Changed: changed}
-	detail := fmt.Sprintf("Changed %d messages; %d were already as declared.", changed, given-changed)
-	message := "Contact messages unchanged."
+	detail := fmt.Sprintf("Changed %d messages; %d already up to date.", changed, given-changed)
+	message := "Up to date."
 	if changed > 0 {
 		message = "Contact messages updated."
 	}

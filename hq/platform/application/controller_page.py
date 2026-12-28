@@ -27,6 +27,7 @@ from .sweep_verdict import reach
 from .tone import Phrase, Tone
 from .work_runs import WorkRun, controllers_waiting
 lazy from . import inbound_findings
+lazy from .facts import last_read
 lazy from .findings.derived import finding_key, raised_findings
 lazy from .findings.told import Told
 lazy from .hq_context.sight_part import HqSight, sight
@@ -37,7 +38,8 @@ lazy from .security import Principal
 @dataclass(frozen=True, slots=True)
 class ControllerPage:
     standing: WorkerStanding
-    swept_at: datetime | None
+    # When HQ last read anything (``facts.last_read``).
+    read_at: datetime | None
     sweep_due: bool
     next_sweep_at: datetime | None
     # How often a sweep runs, in words; a reading on a clock of its own says
@@ -60,7 +62,7 @@ class ControllerPage:
         """How many of the readings every sweep reads, and how often."""
 
         if self.every == len(self.sight.rows):
-            return f"Every reading is read {self.sweep_every}"
+            return f"Reads everything {self.sweep_every}"
         return f"{self.every:,} of {self.sight.sees} are read {self.sweep_every}"
 
     @property
@@ -79,7 +81,7 @@ def controller_page() -> ControllerPage:
     )
     return ControllerPage(
         standing=controller_standing(),
-        swept_at=max((at for _row, at in tried), default=None),
+        read_at=last_read(),
         sweep_due=due,
         next_sweep_at=None if due else due_at,
         sweep_every=every(sweep_interval()),

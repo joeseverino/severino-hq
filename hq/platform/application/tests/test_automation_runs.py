@@ -162,12 +162,12 @@ class AgentAskedRunTests(RunTestCase):
         self.ask(run_payload(), key="example-run-2")
         self.assertNotIn("check", OperationRequest.objects.get(state=OperationRequest.State.QUEUED).input)
 
-    def test_an_approved_card_stands_as_its_run_then_as_its_outcome_which_alone_is_set_aside(self):
-        from ..action_items import sortable
-        from ..attention import rows as queued_rows
+    def test_an_approved_card_stands_as_its_run_then_as_its_outcome_which_alone_is_dismissed(self):
         from ..dashboard import finding_rows
         from ..findings.derived import finding_key
         from ..instances import stands
+        from ..notification_sources import rows as queued_rows
+        from ..notifications import sortable
 
         self.ask(run_payload(APP, DB), principal=AGENT)
         held = ApprovalRequest.objects.get()
@@ -175,19 +175,19 @@ class AgentAskedRunTests(RunTestCase):
         def card():
             return next((item for item in queued_rows() if item.subject == str(held.pk)), None)
 
-        def can_be_set_aside():
+        def can_be_dismissed():
             work = {finding_key(card()): stands(card(), queued=True)}
             (row,) = finding_rows("example.approvals", "Waiting for approval", (card(),), work)
             return sortable(dict(row))
 
-        self.assertFalse(can_be_set_aside())
+        self.assertFalse(can_be_dismissed())
         decided(held)
         self.assertTrue(stands(card()).under_way.live)
-        self.assertFalse(can_be_set_aside())
+        self.assertFalse(can_be_dismissed())
 
         self.ended("failed")
         self.assertEqual((stands(card()).under_way, card().severity), (None, "serious"))
-        self.assertTrue(can_be_set_aside())
+        self.assertTrue(can_be_dismissed())
 
         close_ended()
         WorkflowInstance.objects.update(ended_at=timezone.now() - timedelta(hours=1))
@@ -275,7 +275,7 @@ class RunPageTests(RunTestCase):
 
 
 class FindingInvestigationTests(TestCase):
-    """A queue link opens the adopted command with context from a readable finding."""
+    """A notification's link opens the adopted command with context from a readable finding."""
 
     MACHINE = "docker-host-01"
     SERVICE = "example-upload.service"
@@ -321,12 +321,12 @@ class FindingInvestigationTests(TestCase):
         self.client.force_login(self.owner)
 
     def offered(self, inputs, rule="unit-restarting", **fields):
-        """The queue's links to the playbook adopted to look into ``rule``."""
+        """Notifications' links to the playbook adopted to look into ``rule``."""
 
         terms = fields or {"effect": "read", "investigates": (rule,)}
         self.supply(manifest(id=self.PLAYBOOK, inputs=inputs, **terms))
-        queue = self.client.get(reverse("action_items"))
-        return [href for _, href in links(queue.content) if self.COMMAND in href]
+        notified = self.client.get(reverse("notifications"))
+        return [href for _, href in links(notified.content) if self.COMMAND in href]
 
     def opens_on(self, inputs, rule="unit-restarting"):
         (url,) = self.offered(inputs, rule)

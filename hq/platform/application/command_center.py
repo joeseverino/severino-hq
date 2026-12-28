@@ -15,7 +15,7 @@ from .contracts import route_url
 from .effects import Effect
 from .entity_links import entity_link
 from .facts import in_zone
-from .findings.checks import check_url
+from .findings.rule_table import rule_url
 from .findings.rules import finding_rules
 from .integrations import held_graph
 from .labels import dotted
@@ -129,13 +129,13 @@ def _matching_ability_labels(spec: ConnectionSpec, query: str) -> tuple[str, ...
 
 def _command_item(spec: CapabilitySpec, executors: tuple[str, ...]) -> DiscoveryItem | None:
     """A command as search offers it: its form, or the page a person starts
-    it from (``reached_from``), Needs you for the press of a workflow's step
+    it from (``reached_from``), Notifications for the press of a workflow's step
     (``instances.taken_by``), whose form opens only from an instance;
     ``None`` for one only its own page sends."""
 
     url, destination = command_url(spec.name), ""
     if spec.reached_from or taken_by(spec.name):
-        start = starting_page(spec) if spec.reached_from else page_named("action_items")
+        start = starting_page(spec) if spec.reached_from else page_named("notifications")
         if start is None:
             return None
         destination, url = start
@@ -446,7 +446,7 @@ def _questions(principal: Principal) -> tuple[tuple[DiscoveryItem, ...], tuple[D
             name=rule.name,
             label=rule.title,
             summary="",
-            url=check_url(rule.name),
+            url=rule_url(rule.name),
             destination_label="",
             badges=(rule.severity.urgency,),
         )

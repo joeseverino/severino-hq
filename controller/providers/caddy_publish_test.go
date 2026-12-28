@@ -66,6 +66,10 @@ type repository struct {
 	must string
 }
 
+// landedWords is what HQ says of each change, which GitHub here takes no pull
+// request and no merge without.
+const landedWords = "- Site: `photos.example.com`"
+
 type pull struct {
 	branch, head, merged string
 	number               int
@@ -174,6 +178,8 @@ func (g *repository) writes(at, sent string) *answered {
 		ExpectedHeadOid string
 		FileChanges     struct{ Additions []struct{ Contents []byte } }
 		Approved, Must  string
+		Body            string
+		Message         string `json:"commit_message"`
 	}
 	_ = json.Unmarshal([]byte(sent), &body)
 	refused := says(http.StatusUnprocessableEntity, nil)
@@ -202,7 +208,7 @@ func (g *repository) writes(at, sent string) *answered {
 			}
 		}
 		return says(200, map[string]any{"data": map[string]any{"createCommitOnBranch": map[string]any{"commit": map[string]string{"oid": made}}}})
-	case at == "POST pulls":
+	case at == "POST pulls" && body.Body == landedWords:
 		for _, p := range g.pulls {
 			if p.branch == body.Head && p.merged == "" {
 				return refused
@@ -210,7 +216,7 @@ func (g *repository) writes(at, sent string) *answered {
 		}
 		g.pulls = append(g.pulls, &pull{branch: body.Head, head: g.branches[body.Head], number: len(g.pulls) + 1})
 		return says(201, map[string]any{"number": len(g.pulls)})
-	case strings.HasSuffix(at, "/merge"):
+	case strings.HasSuffix(at, "/merge") && body.Message == landedWords:
 		if g.merging != nil {
 			g.merging()
 			g.merging = nil
@@ -278,7 +284,7 @@ func (g *repository) publishes(was, now *runtime.CaddySite) (status runtime.Cadd
 	g.t.Helper()
 	spec := runtime.CaddyRouteSpec{ConnectionRef: "edge", Domain: "photos.example.com"}
 	var input runtime.Pending_Input
-	if err := input.FromPublishInput(runtime.PublishInput{Repository: "example/app", Server: "edge", Was: was, Now: now, Approved: g.approved}); err != nil {
+	if err := input.FromPublishInput(runtime.PublishInput{Repository: "example/app", Server: "edge", Was: was, Now: now, Approved: g.approved, Body: landedWords}); err != nil {
 		g.t.Fatal(err)
 	}
 	var result Result
@@ -457,14 +463,14 @@ func TestAPublishWritesOnlyWhatItReplaces(t *testing.T) {
 		was, now    *runtime.CaddySite
 		told        string
 	}{
-		"on another server":       {notesLine, albumLine, nil, album("2342"), "on other already"},
-		"signed in since":         {signedInLine, wikiLine, album("2342"), album("2343"), "another way"},
-		"put there since":         {signedInLine, wikiLine, nil, album("2342"), "another way"},
-		"removed, changed since":  {signedInLine, wikiLine, album("2342"), nil, "another way"},
-		"a name another has":      {albumLine + "import app pictures.example.com 1111\n", wikiLine, album("2342"), pictures, "on edge already"},
-		"a name of another's":     {albumLine, "import app pictures.example.com 1111\n", album("2342"), pictures, "on other already"},
-		"a note of two lines":     {notesLine, wikiLine, nil, twoLines, "is not a site"},
-		"another server's unread": {notesLine, "site", nil, album("2342"), "could already hold"},
+		"on another server":       {notesLine, albumLine, nil, album("2342"), "already on other"},
+		"signed in since":         {signedInLine, wikiLine, album("2342"), album("2343"), "changed since you opened it"},
+		"put there since":         {signedInLine, wikiLine, nil, album("2342"), "changed since you opened it"},
+		"removed, changed since":  {signedInLine, wikiLine, album("2342"), nil, "changed since you opened it"},
+		"a name another has":      {albumLine + "import app pictures.example.com 1111\n", wikiLine, album("2342"), pictures, "already on edge"},
+		"a name of another's":     {albumLine, "import app pictures.example.com 1111\n", album("2342"), pictures, "already on other"},
+		"a note of two lines":     {notesLine, wikiLine, nil, twoLines, "is not a valid site"},
+		"another server's unread": {notesLine, "site", nil, album("2342"), "may already list"},
 		"its own file unread":     {"site", wikiLine, nil, album("2342"), "could not be read"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -517,7 +523,7 @@ func TestAServerWhoseSitesCannotBeReadSaysWhy(t *testing.T) {
 	}{
 		"read":     {[]any{file(edge.SitesName, albumLine)}, nil},
 		"unread":   {[]any{file(edge.SitesName, albumLine+"import app Notes.example.com 8080\n")}, &runtime.CaddyFault{File: edge.SitesName, Line: 2, Said: "line 2 of sites.caddy is not a site, a comment or empty"}},
-		"no sites": {nil, &runtime.CaddyFault{Said: "its folder keeps no sites.caddy"}},
+		"no sites": {nil, &runtime.CaddyFault{Said: "sites.caddy is missing from its folder"}},
 	} {
 		said, _ := json.Marshal(map[string]any{"object": map[string]any{"entries": []any{
 			map[string]any{"name": "edge", "object": map[string]any{"entries": append(c.files, file(edge.CaddyfileName, "(app) {\n\t{args[0]} {args[1]}\n}\nimport sites.caddy\n"))}},

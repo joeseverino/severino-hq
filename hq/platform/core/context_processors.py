@@ -6,9 +6,9 @@ lazy from hq.platform.application.agent_access import pause_drawn
 lazy from hq.platform.application.appearance import THEME_CHOICES, theme_for
 lazy from hq.platform.application.domains import page_name
 lazy from hq.platform.application.pages import offering_for
-lazy from hq.platform.application.posture import TAILNET_TOOLS, asked
 lazy from hq.platform.application.request.channel import channel_for_request
 lazy from hq.platform.application.request.identity import signed_in
+lazy from hq.platform.application.security_checks import by_tailnet
 lazy from hq.platform.application.ui import button_classes
 
 
@@ -99,7 +99,7 @@ def connection(request):
 
 def _channel(request) -> dict[str, str]:
     channel = channel_for_request(request)
-    return {"label": channel.label, "tone": channel.tone(tailnet_here=asked(TAILNET_TOOLS))}
+    return {"label": channel.label, "tone": channel.tone(tailnet_here=by_tailnet())}
 
 
 def agent_access(request):

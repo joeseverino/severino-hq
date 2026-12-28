@@ -215,7 +215,8 @@ func (c Connection) validate(index int) error {
 	if c.Provider == "" || !singleLine(c.Provider) {
 		return invalid("connection %d has an empty or multi-line provider", index)
 	}
-	if c.Store.Vault == "" || c.Store.Item == "" || !singleLine(c.Store.Vault+c.Store.Item+c.Store.Bootstrap) {
+	// None where the host keeps the credential itself.
+	if c.Store != (Store{}) && (c.Store.Vault == "" || c.Store.Item == "") || !singleLine(c.Store.Vault+c.Store.Item+c.Store.Bootstrap) {
 		return invalid("connection %d has an empty or multi-line store", index)
 	}
 	found, settings := c.held()

@@ -159,7 +159,7 @@ def _activity(machine) -> Section | None:
     its runs are a section of their own, so the heading says what it covers.
     """
 
-    return recent_changes(record_timeline(*machine.resources), limit=8, label="Changes to its declarations")
+    return recent_changes(record_timeline(*machine.resources), limit=8, label="Recent changes")
 
 
 def latest_runs(name: str, *, principal: Principal | None) -> Section | None:

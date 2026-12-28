@@ -1,6 +1,7 @@
 package host
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"errors"
@@ -11,14 +12,21 @@ import (
 	"strings"
 
 	"github.com/joeseverino/severino-hq/controller/internal/atomicfile"
+	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
 )
 
 // Install sets the host up for the release its tree holds, as a deploy does
 // once HQ is healthy on it: root's verifier and workerd first, since the
 // verifier checks the runner image the tree pins, then that image pulled,
 // which applies the host's playbook (Setup).
-// If the playbook fails, every unit file is put back as it was.
-func (d *Deployer) Install(ctx context.Context) (err error) {
+// It ends with HQ serving on what host.json says. If it fails, every unit file
+// is put back as it was.
+func (d *Deployer) Install(ctx context.Context) error { return d.install(ctx, nil) }
+
+// install is Install with config, where there is one, written as host.json
+// first. One that fails puts back the host.json it found too, and sets the host
+// up on it. What needs the network comes before anything is written.
+func (d *Deployer) install(ctx context.Context, config []byte) error {
 	if err := d.Programs(ctx); err != nil {
 		return err
 	}
@@ -33,8 +41,34 @@ func (d *Deployer) Install(ctx context.Context) (err error) {
 	if err != nil {
 		return err
 	}
-	if err := d.Setup(ctx, runner, d.Lib); err != nil {
-		return errors.Join(err, d.putUnits(units), d.run(context.WithoutCancel(ctx), "systemctl", "daemon-reload"))
+	found, absent := os.ReadFile(d.HostConfig)
+	if absent != nil && !errors.Is(absent, fs.ErrNotExist) {
+		return absent
+	}
+	if config != nil {
+		if err := d.configured(config); err != nil {
+			return err
+		}
+	}
+	apply := func(ctx context.Context, log string) error {
+		if err := d.Setup(ctx, runner, d.Lib, log); err != nil {
+			return err
+		}
+		return d.serveConfigured(ctx)
+	}
+	if err := apply(ctx, SetupLog); err != nil {
+		// What cancelled the install does not cancel this.
+		ctx := context.WithoutCancel(ctx)
+		err = errors.Join(err, d.putUnits(units), d.run(ctx, "systemctl", "daemon-reload"))
+		switch {
+		case config == nil || bytes.Equal(config, found):
+		case absent != nil:
+			err = errors.Join(err, os.Remove(d.HostConfig))
+		default:
+			fmt.Fprintf(d.Out, "Putting %s back as it was, and HQ on it.\n", d.HostConfig)
+			err = errors.Join(err, d.configured(found), apply(ctx, putBackLog))
+		}
+		return err
 	}
 	fmt.Fprintln(d.Out, "Severino HQ installed, preflighted, and enabled.")
 	return d.probed(ctx)
@@ -51,21 +85,63 @@ func (d *Deployer) Configure(ctx context.Context, candidate string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := ReadConfig(data); err != nil {
+	config, err := ReadConfig(data)
+	if err != nil {
 		return fmt.Errorf("%s is left as it is: %s: %w; a field this release does not know is written once the release that adds it is deployed", d.HostConfig, candidate, err)
 	}
-	// The mode the operator gave it, else root's alone.
+	if err := d.unclaimed(config); err != nil {
+		return err
+	}
+	return d.install(ctx, data)
+}
+
+// unclaimed refuses a config that names a setting its 1Password item gives HQ
+// already, as the renderer refuses the two together. The item is known as it
+// was last rendered, so one this host has not read yet is the renderer's to
+// refuse.
+func (d *Deployer) unclaimed(config Config) error {
+	runs, err := LoadConfig(d.HostConfig)
+	if err != nil || config.EnvItem == "" || runs.Vault != config.Vault || runs.EnvItem != config.EnvItem {
+		return nil //nolint:nilerr // a host.json that does not read says no item
+	}
+	held, err := renderedEnv(d.AppEnv)
+	if err != nil {
+		return err
+	}
+	for _, name := range config.Settings.names() {
+		if _, claimed := held[name]; claimed {
+			return fmt.Errorf("nothing was changed: %s is set on the 1Password item %q, and HQ takes a setting from one place: change it there, or remove it there, run 'sudo systemctl start %s' and then this again", name, config.EnvItem, SecretsUnit)
+		}
+	}
+	return nil
+}
+
+// serveConfigured restarts HQ unless it is healthy on the address and settings
+// host.json names, which it is told as it starts. A restart returns once HQ
+// serves, or fails. A signer changed is restarted for by hand, once its key is
+// made.
+func (d *Deployer) serveConfigured(ctx context.Context) error {
+	config, err := LoadConfig(d.HostConfig)
+	if err != nil {
+		return err
+	}
+	if web, err := startedOn(ctx, d.Command); err == nil && web.configured(config) && d.healthy(ctx) {
+		return nil
+	}
+	return d.run(ctx, "systemctl", "restart", hostcore.WebUnit)
+}
+
+// configured writes data, which this release reads, as host.json: with the
+// mode the operator gave the one there, else root's alone.
+func (m *Machine) configured(data []byte) error {
 	mode := fs.FileMode(0o600)
-	if held, err := os.Stat(d.HostConfig); err == nil {
+	if held, err := os.Stat(m.HostConfig); err == nil {
 		mode = held.Mode().Perm()
 	}
-	if err := os.MkdirAll(filepath.Dir(d.HostConfig), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(m.HostConfig), 0o755); err != nil {
 		return err
 	}
-	if err := atomicfile.WriteFile(d.HostConfig, data, mode); err != nil {
-		return err
-	}
-	return d.Install(ctx)
+	return atomicfile.WriteFile(m.HostConfig, data, mode)
 }
 
 // probed waits on each signer's probe, which the setup queued without
@@ -91,7 +167,10 @@ func (d *Deployer) probed(ctx context.Context) error {
 		}
 		errs = append(errs, fmt.Errorf("%s failed: %s", unit, said))
 	}
-	return errors.Join(errs...)
+	if err := errors.Join(errs...); err != nil {
+		return fmt.Errorf("HQ is set up and serves, and a signer cannot do its work: %w", err)
+	}
+	return nil
 }
 
 // Record writes image as the release the web unit runs.

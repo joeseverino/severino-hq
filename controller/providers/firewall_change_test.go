@@ -83,15 +83,15 @@ func TestOneFirewallPathChangesOnItsOwnLines(t *testing.T) {
 		"every port no more":      {travel, func(e *runtime.FirewallEntry) { e.Source, e.Ports, e.Protocols = "album", []int{443}, []string{"tcp"} }, "from: tailnet\n  to: internet\n  port: any", "from: album\n  to: internet\n  port: 443", ""},
 		"its own port, said":      {answer, func(_ *runtime.FirewallEntry) {}, "", "", ""},
 		"its own port, unsaid":    {answer, func(e *runtime.FirewallEntry) { e.Ports = nil }, "", "", ""},
-		"one HQ needs":            {runtime.FirewallEntry{Name: "sites"}, func(_ *runtime.FirewallEntry) {}, "", "", "HQ needs sites"},
+		"one HQ needs":            {runtime.FirewallEntry{Name: "sites"}, func(_ *runtime.FirewallEntry) {}, "", "", "HQ requires this path"},
 		"none of that name":       {runtime.FirewallEntry{Name: "stranger"}, func(_ *runtime.FirewallEntry) {}, "", "", "no path named stranger"},
-		"seen another way":        {runtime.FirewallEntry{Name: "album-answer", Source: "probe", Target: "album", Ports: []int{80}, Protocols: []string{"tcp"}, Reason: answer.Reason}, func(e *runtime.FirewallEntry) { e.Ports = []int{443} }, "", "", "another way than this change replaces"},
+		"seen another way":        {runtime.FirewallEntry{Name: "album-answer", Source: "probe", Target: "album", Ports: []int{80}, Protocols: []string{"tcp"}, Reason: answer.Reason}, func(e *runtime.FirewallEntry) { e.Ports = []int{443} }, "", "", "changed since you opened it"},
 		"from a stranger":         {answer, func(e *runtime.FirewallEntry) { e.Source = "stranger" }, "", "", "No path leads from stranger"},
 		"to what only asks":       {answer, func(e *runtime.FirewallEntry) { e.Target = "builds" }, "", "", "No path leads to builds"},
 		"to what its schema shut": {answer, func(e *runtime.FirewallEntry) { e.Target = "vault" }, "", "", "No path leads to vault"},
-		"a port of no program":    {answer, func(e *runtime.FirewallEntry) { e.Target, e.Ports = "trap", nil }, "", "", "opens no port"},
-		"a port too high":         {answer, func(e *runtime.FirewallEntry) { e.Ports = []int{70000} }, "", "", "opens no port"},
-		"two lines for a reason":  {answer, func(e *runtime.FirewallEntry) { e.Reason = "One.\n- name: two." }, "", "", "no sentence"},
+		"a port of no program":    {answer, func(e *runtime.FirewallEntry) { e.Target, e.Ports = "trap", nil }, "", "", "has no valid port"},
+		"a port too high":         {answer, func(e *runtime.FirewallEntry) { e.Ports = []int{70000} }, "", "", "has no valid port"},
+		"two lines for a reason":  {answer, func(e *runtime.FirewallEntry) { e.Reason = "One.\n- name: two." }, "", "", "must be a sentence"},
 		"some ports of all":       {travel, func(e *runtime.FirewallEntry) { e.Ports = []int{443} }, "", "", "opens every port"},
 	} {
 		now := c.was
@@ -123,8 +123,8 @@ func TestOneFirewallPathChangesOnItsOwnLines(t *testing.T) {
 			"from here.\n", "from here.\n- name: album-tiles\n  from: album\n  to: internet\n  port: 8443\n  reason: Tiles are drawn.\n", ""},
 		"a new one that is there":  {nil, &answer, "", "", ""},
 		"changed by another":       {&runtime.FirewallEntry{Name: "album-answer", Source: "probe", Target: "album", Ports: []int{80}, Protocols: []string{"tcp"}, Reason: answer.Reason}, &answer, "", "", ""},
-		"a taken name, other ends": {nil, &runtime.FirewallEntry{Name: "album-maps", Source: "probe", Target: "album", Reason: "It asks."}, "", "", "already holds"},
-		"one HQ needs, anew":       {nil, &runtime.FirewallEntry{Name: "sites", Source: "probe", Target: "album", Reason: "It asks."}, "", "", "HQ needs sites"},
+		"a taken name, other ends": {nil, &runtime.FirewallEntry{Name: "album-maps", Source: "probe", Target: "album", Reason: "It asks."}, "", "", "already has"},
+		"one HQ needs, anew":       {nil, &runtime.FirewallEntry{Name: "sites", Source: "probe", Target: "album", Reason: "It asks."}, "", "", "HQ requires this path"},
 		"one out, with its comment": {&answer, nil, `- name: album-answer
   from: probe   # the other machine
   # It asks on the port the app answers on.
@@ -134,8 +134,8 @@ func TestOneFirewallPathChangesOnItsOwnLines(t *testing.T) {
 `, "", ""},
 		"the last one out":        {&travel, nil, "- name: travel\n  from: tailnet\n  to: internet\n  port: any\n  reason: A laptop goes online from here.\n", "", ""},
 		"one out that is gone":    {&runtime.FirewallEntry{Name: "stranger"}, nil, "", "", ""},
-		"one HQ needs, out":       {&runtime.FirewallEntry{Name: "sites"}, nil, "", "", "HQ needs sites"},
-		"one out, seen otherwise": {&runtime.FirewallEntry{Name: "album-maps", Source: "probe"}, nil, "", "", "another way than this change replaces"},
+		"one HQ needs, out":       {&runtime.FirewallEntry{Name: "sites"}, nil, "", "", "HQ requires this path"},
+		"one out, seen otherwise": {&runtime.FirewallEntry{Name: "album-maps", Source: "probe"}, nil, "", "", "changed since you opened it"},
 	} {
 		text, err := firewallHeld(firewallText).changed(c.was, c.now)
 		switch {

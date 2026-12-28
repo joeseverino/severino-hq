@@ -37,7 +37,7 @@ lazy from . import (
     agent_access,
     app_update_open,
     automation_adoption,
-    host_sections,
+    plugins,
     problems,
     release_snapshots,
     sweep_verdict,
@@ -47,6 +47,7 @@ lazy from .automation_sources import SCAN, scan_when_due
 lazy from .first_seen import look_due
 lazy from .instance_rows import close_ended
 lazy from .public_registry import list_subjects
+lazy from .section_declarations import load
 
 logger = logging.getLogger("severino.sweep")
 # The capability a sweep's adoption is, run by HQ itself.
@@ -92,9 +93,9 @@ def record_sweep(payload: dict[str, Any], *, admitted: Admitted) -> dict[str, An
         serialized(partial(agent_access.declare, principal=principal))
     # What each host section derives from the readings just stored, and a
     # playbook source whose branch moved is scanned again and previewed.
-    for descriptor in host_sections.HOST_DOMAINS:
+    for descriptor in plugins.composition().sections:
         if descriptor.swept:
-            serialized(partial(host_sections.load(descriptor.swept), payload.keys(), principal=principal))
+            serialized(partial(load(descriptor.swept), payload.keys(), principal=principal))
     if REPOSITORY_KIND in payload:
         # HQ's own act too, so the scan's rows say HQ asked for it.
         with bindings.audit_operation(operation=SCAN, principal=principal):

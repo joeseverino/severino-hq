@@ -38,6 +38,13 @@ func TestTheHostConfigurationIsReadStrictly(t *testing.T) {
 		t.Errorf("HQ's own grant is not first: %+v", grants)
 	}
 	for name, change := range map[string][2]string{
+		"a setting HQ has not":        {`"vault"`, `"settings": {"EXAMPLE": "1"}, "vault"`},
+		"a secret as a setting":       {`"vault"`, `"settings": {"DJANGO_SECRET_KEY": "example"}, "vault"`},
+		"debug as a setting":          {`"vault"`, `"settings": {"DJANGO_DEBUG": "1"}, "vault"`},
+		"the internet let in":         {`"vault"`, `"settings": {"SEVERINO_TRUSTED_NETWORKS": "10.0.0.0/24, 0.0.0.0/0"}, "vault"`},
+		"agents of the internet":      {`"vault"`, `"settings": {"SEVERINO_MCP_ALLOWED_NETWORKS": "::/0"}, "vault"`},
+		"a private range and more":    {`"vault"`, `"settings": {"SEVERINO_TRUSTED_NETWORKS": "192.168.0.0/15"}, "vault"`},
+		"a setting of two lines":      {`"vault"`, `"settings": {"SEVERINO_SITE_NAME": "a\nb"}, "vault"`},
 		"an unknown field":            {`"vault"`, `"extra": 1, "vault"`},
 		"a quote in a value":          {`"Example Vault"`, `"Example \" Vault"`},
 		"a newline in a value":        {`"example env"`, `"example\nenv"`},
@@ -49,7 +56,13 @@ func TestTheHostConfigurationIsReadStrictly(t *testing.T) {
 		"root as the runner":          {`"deployer"`, `"root"`},
 		"an account with spaces":      {`"deployer"`, `"de ployer"`},
 		"a credential with a /":       {`op_connect_example`, `op/connect`},
-		"a signer origin with a path": {`"https://hq.example.com"`, `"https://hq.example.com/hq"`},
+		"an address with a path":      {`"https://hq.example.com"`, `"https://hq.example.com/hq"`},
+		"an address with a port":      {`"https://hq.example.com"`, `"https://hq.example.com:8443"`},
+		"an address over http":        {`"https://hq.example.com"`, `"http://hq.example.com"`},
+		"a signer of another address": {`"vault"`, `"address": "https://other.example.com", "vault"`},
+		"a signer and no address":     {`"origin": "https://hq.example.com", `, ``},
+		"a vault and no Connect":      {`"connect": {"unit": "example-connect.service", "url": "http://127.0.0.1:8080", "credential": "op_connect_example"},`, ``},
+		"Connect and no vault":        {`"vault": "Example Vault",`, ``},
 		"a signer issuer over http":   {`"https://id.example.com"`, `"http://id.example.com"`},
 		"an issuer with a slash":      {`"https://id.example.com"`, `"https://id.example.com/"`},
 		"a signer with no sign-in":    {`"example-sign-in"`, `""`},
@@ -96,6 +109,22 @@ func TestTheHostConfigurationIsReadStrictly(t *testing.T) {
 	if err != nil || len(example.Grants) == 0 || example.Automation == nil || example.Automation.Grant == "" {
 		t.Errorf("deploy/host.example.json declares no worker with a grant: %v", err)
 	}
+	own, err := ReadConfig([]byte(`{"address": "https://hq.example.com", "vault": "Example Vault", "connect": {}}`))
+	if err != nil || *own.Connect != ownConnect {
+		t.Errorf("a host that has HQ run Connect: %+v, %v", own.Connect, err)
+	}
+	// The address is one value wherever a file says it, so a host that names
+	// its signer's origin alone has it, and one that names it alone needs
+	// nothing else.
+	bare, err := ReadConfig([]byte(`{"address": "https://hq.example.com"}`))
+	if err != nil || bare.Connect != nil || bare.Signer != nil {
+		t.Errorf("a host with its address alone: %+v, %v", bare, err)
+	}
+	for name, each := range map[string]Config{"the signer's origin": config, "the example": example, "the address alone": bare} {
+		if each.Address != "https://hq.example.com" || each.Signer != nil && each.Signer.Origin != each.Address {
+			t.Errorf("%s: HQ is at %q, and its signer signs for %+v", name, each.Address, each.Signer)
+		}
+	}
 }
 
 // Only a host with no configuration, or one whose signer is null, keeps its
@@ -110,7 +139,7 @@ func TestOnlyAnAbsentConfigurationOrANullSignerMeansKeyFiles(t *testing.T) {
 	}
 	for name, path := range map[string]string{
 		"no file":       filepath.Join(dir, "absent.json"),
-		"a null signer": write("null.json", strings.Replace(hostJSON, `{"origin": "https://hq.example.com", "issuer": "https://id.example.com", "sign_in": "example-sign-in", "manager": "example-manager"}`, "null", 1)),
+		"a null signer": write("null.json", strings.Replace(strings.Replace(hostJSON, "{", `{"address": "https://hq.example.com",`, 1), `{"origin": "https://hq.example.com", "issuer": "https://id.example.com", "sign_in": "example-sign-in", "manager": "example-manager"}`, "null", 1)),
 	} {
 		if config, err := LoadConfig(path); err != nil || config.Signer != nil {
 			t.Errorf("%s: signer %v, %v", name, config.Signer, err)

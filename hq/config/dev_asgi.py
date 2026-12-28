@@ -6,6 +6,7 @@ server it also logs the sign-in link (core/dev_sign_in.py).
 """
 
 import asyncio
+import logging
 import os
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -30,10 +31,6 @@ def migrate_new() -> None:
         call_command("migrate", interactive=False, verbosity=1)
 
 
-# Said when the scratch server was started without --seed.
-EMPTY = "Empty database: fill it with mise run dev:scratch --seed showcase"
-
-
 def sign_in_link() -> str:
     """The scratch server's sign-in link, or "" where none is routed.
 
@@ -47,30 +44,20 @@ def sign_in_link() -> str:
     return f"http://localhost:{os.environ['UVICORN_PORT']}{reverse('scratch_sign_in', args=[token])}"
 
 
-def closing_lines() -> tuple[str, ...]:
-    """What the scratch server's log ends on: the sign-in link last, after a word on an empty database."""
-
-    link = sign_in_link()
-    if not link:
-        return ()
-    empty = (EMPTY,) if os.environ.get("HQ_DEV_SEED") == "empty" else ()
-    return (*empty, f"Open: {link}")
-
-
-def prepared() -> tuple[str, ...]:
-    """The schema migrated, then the closing lines, on a thread Django did not start, so its connection is its own."""
+def prepared() -> str:
+    """The schema migrated, then the sign-in link, on a thread Django did not start, so its connection is its own."""
 
     with connections_of_its_own():
         migrate_new()
-        return closing_lines()
+        return sign_in_link()
 
 
 class Announced:
-    """An ASGI application that writes ``lines`` to the log once its startup is complete."""
+    """An ASGI application that says the ``link`` that opens it once its startup is complete."""
 
-    def __init__(self, app, lines: tuple[str, ...]):
+    def __init__(self, app, link: str):
         self.app = app
-        self.lines = lines
+        self.link = link
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "lifespan":
@@ -79,9 +66,9 @@ class Announced:
         async def sent(message):
             await send(message)
             if message["type"] == "lifespan.startup.complete":
-                # Queued behind the server's own "Application startup complete",
-                # which the message just released, so these are the last lines.
-                asyncio.get_running_loop().call_soon(lambda: print(*self.lines, sep="\n", file=sys.stderr, flush=True))
+                # Queued behind the server's own start, which the message just
+                # released, so this is the last line.
+                asyncio.get_running_loop().call_soon(lambda: print(f"Open: {self.link}", file=sys.stderr, flush=True))
 
         return await self.app(scope, receive, sent)
 
@@ -97,5 +84,9 @@ def migrated_application():
     # Loaded first, since loading it sets Django up for the query.
     served = application
     with ThreadPoolExecutor(max_workers=1, thread_name_prefix="migrate") as pool:
-        lines = pool.submit(prepared).result()
-    return Announced(served, lines) if lines else served
+        link = pool.submit(prepared).result()
+    if not link:
+        return served
+    # The link stays the last line said: no host program waits for these.
+    logging.getLogger("severino.host").setLevel(logging.WARNING)
+    return Announced(served, link)

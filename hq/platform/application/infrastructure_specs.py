@@ -47,7 +47,7 @@ from .records.commands import EDIT
 from .records.saves import as_sent
 from .references import Reference
 from .resource_capabilities import MACHINE_DETAILS
-from .resource_refusals import INFRASTRUCTURE
+from .resource_refusals import RECORDS
 from .resources import BoundedQuery, one_of
 from .search_contracts import SearchDefinition, search_lines
 from .security import Capability, Principal
@@ -75,7 +75,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             Capability.MANAGE_INFRASTRUCTURE,
             infrastructure.ManagedResourceCommand,
             infrastructure.save_managed_resource,
-            subject_resource="infrastructure",
+            subject_resource="records",
             change=infrastructure.saved,
             label=adding("record"),
             # A machine page's own create: details for a machine the tailnet's
@@ -114,7 +114,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             Capability.MANAGE_INFRASTRUCTURE,
             AdoptServiceCommand,
             adopt_service,
-            subject_resource="infrastructure",
+            subject_resource="records",
             addressed=FOUND_SERVICE,
             needs=(SERVICE_MANAGED,),
             change=adopting_service,
@@ -427,7 +427,7 @@ FIELDS = typed_keys(ManagedResourceRow)
 def resources() -> tuple[ResourceSpec, ...]:
     return (
         ResourceSpec(
-            INFRASTRUCTURE,
+            RECORDS,
             "Records",
             "Everything HQ manages: what HQ expects and what is live.",
             Capability.READ,

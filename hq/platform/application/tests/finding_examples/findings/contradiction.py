@@ -25,9 +25,9 @@ WATCHED = {"connection_ref": "example-portainer"}
 UNPUBLISHED_HERE = "Forwards to an unpublished port on lab-1"
 UNPUBLISHED = (f"app.example.com: {UNPUBLISHED_HERE}", UNPUBLISHED_HERE)
 UNPUBLISHED_ROUTE = {"connection_ref": "lab-1", "domain": "app.example.com", "upstream": "100.64.0.10:8099"}
-STOPPED_HERE = "Leads to shop on edge-1, which is stopped"
+STOPPED_HERE = "Points to shop on edge-1, which is stopped"
 STOPPED = (f"shop.example.com: {STOPPED_HERE}", STOPPED_HERE)
-SPLIT_HERE = "Goes to edge-1 from the internet and lab-1 from home"
+SPLIT_HERE = "Resolves to edge-1 publicly and lab-1 on your network"
 SPLIT_SAID = f"db.example.com: {SPLIT_HERE}"
 
 
@@ -118,7 +118,7 @@ EXAMPLES = (
     ),
     Examples(
         "public-name-served-by-nothing",
-        fires=(on_estate({"cloudflare.dns_record": OLD}, raises=("old.example.com: Leads nowhere",)),),
+        fires=(on_estate({"cloudflare.dns_record": OLD}, raises=("old.example.com: No service behind this name",)),),
         quiet=(
             CONSISTENT,
             # A machine HQ reads no containers on is unknown, not unserved.

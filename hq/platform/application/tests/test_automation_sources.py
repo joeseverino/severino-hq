@@ -14,8 +14,9 @@ from pathlib import Path
 from unittest.mock import call, patch
 
 from django.test import TestCase, tag
+from django.utils import timezone
 
-from hq.domains.control_plane.models import ManagedResource, OperationRequest
+from hq.domains.control_plane.models import ManagedResource, OperationLease, OperationRequest
 from hq.domains.control_plane.observations.github import REPOSITORY_KIND
 from hq.domains.control_plane.tests import bridge_client
 from hq.platform.application.inventory_testing import asked_kinds, nothing_asked
@@ -44,6 +45,9 @@ PUSH = {
     "subject": SOURCE,
     "delivery_id": "72d3162e-cc78-11e3-81ab-4c9367dc0958",
     "received_at": "2026-01-15T12:00:00Z",
+    "about": "1" * 40,
+    "said_at": "2026-01-15T12:00:00Z",
+    "fact": {"ref": "refs/heads/main", "default_branch": "main", "pushed_at": "2026-01-15T12:00:00Z"},
 }
 
 
@@ -70,6 +74,7 @@ class ScanTestCase(TestCase):
             "connection_ref": "example-github",
             "repository": repository,
             "url": f"https://github.com/{repository}",
+            "default_branch": "main",
             "head": {"sha": head},
         }
         with patch(DOORBELL) as self.rung, self.captureOnCommitCallbacks(execute=True):
@@ -107,10 +112,10 @@ class ScanTestCase(TestCase):
 
 
 class ScanDueTests(ScanTestCase):
-    def test_a_push_to_the_source_makes_its_scan_due_and_hq_asks_for_it_itself(self):
+    def test_a_push_to_the_source_is_scanned_as_it_is_told_and_no_reading_of_it_asks_again(self):
         self.scanned(CATALOG)
         nothing_asked()
-        with patch(DOORBELL, return_value=True), self.captureOnCommitCallbacks(execute=True):
+        with patch(DOORBELL, return_value=True) as rung, self.captureOnCommitCallbacks(execute=True):
             bridged("events", {"source": "worker", "events": [PUSH]})
         self.assertIn(REPOSITORY_KIND, asked_kinds())
 
@@ -119,8 +124,38 @@ class ScanDueTests(ScanTestCase):
         _, scan = scans()
         self.assertEqual(scan.state, OperationRequest.State.QUEUED)
         self.assertEqual((scan.requested_interface, scan.requested_actor), ("internal", "controller"))
-        self.assertEqual(self.rung.call_args_list.count(call("automation")), 1)
-        self.assertIsNotNone(self.claim()["operation"])
+        self.assertEqual(rung.call_args_list.count(call("automation")), 1)
+
+        # One told while that scan is claimed is answered with it, and scanned once it ends, on a tip it may not hold.
+        claimed = self.claim()
+        at = timezone.now().isoformat()
+        later = {"delivery_id": "later", "about": "2" * 40, "received_at": at, "said_at": at}
+        bridged("events", {"source": "worker", "events": [PUSH | later]})
+        self.assertEqual(len(scans()), 2)
+        read = {"success": True, "message": "Found.", "catalog": CATALOG | {"revision": "1" * 40}}
+        self.report(claimed["operation"]["id"], claimed["resource"]["generation"], **read)
+        *_, again = scans()
+        self.assertEqual((len(scans()), again.state), (3, OperationRequest.State.QUEUED))
+        self.assertEqual((again.requested_interface, again.requested_actor), ("internal", "controller"))
+
+        # One that fails asks for none, since the head was asked for that day.
+        claimed = self.claim()
+        self.report(claimed["operation"]["id"], claimed["resource"]["generation"], success=False, message="Unread.")
+        self.assertEqual(len(scans()), 3)
+
+    def test_a_scan_that_ends_while_hq_merges_asks_for_no_other(self):
+        self.scanned(CATALOG)
+        self.read("1" * 40)
+        claimed = self.claim()
+        at = timezone.now().isoformat()
+        later = {"about": "2" * 40, "received_at": at, "said_at": at}
+        bridged("events", {"source": "worker", "events": [PUSH | later]})
+        lease = OperationLease.objects.create(expires_at=timezone.now() + timedelta(minutes=5))
+        merging = {"action": OperationRequest.Action.MERGE, "state": OperationRequest.State.CLAIMED}
+        OperationRequest.objects.create(lease=lease, claimed_by="controller", **merging)
+        read = {"success": True, "message": "Found.", "catalog": CATALOG | {"revision": "1" * 40}}
+        self.report(claimed["operation"]["id"], claimed["resource"]["generation"], **read)
+        self.assertEqual([scan.state for scan in scans()], [OperationRequest.State.SUCCEEDED] * 2)
 
     def test_a_head_is_asked_for_once_while_its_scan_waits_and_once_a_day_after_it_failed(self):
         self.scanned(CATALOG)
@@ -177,9 +212,6 @@ class ProposalTests(ScanTestCase):
         self.read("1" * 40)
         claimed = self.claim()
         operation, generation = claimed["operation"]["id"], claimed["resource"]["generation"]
-
-        without = self.report(operation, generation, success=True)
-        self.assertNotEqual(without.status, 200)
         work = OperationRequest.objects.filter(pk=operation)
         work.update(action=OperationRequest.Action.RECONCILE)
         with self.assertRaisesMessage(ValueError, "Only a scan"):
@@ -187,8 +219,7 @@ class ProposalTests(ScanTestCase):
             report_operation(operation, report, controller_id=WORKER)
         self.assertEqual(work.get().state, OperationRequest.State.CLAIMED)
         work.update(action=OperationRequest.Action.SCAN)
-
-        self.assertEqual(self.report(operation, generation, success=False, message="No default branch.").status, 200)
+        self.assertNotEqual(self.report(operation, generation, success=True).status, 200)
         self.assertFalse(proposals().objects.exists())
 
     def test_the_logins_the_newest_scan_reports_are_the_ones_a_run_is_held_to(self):

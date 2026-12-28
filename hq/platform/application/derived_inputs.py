@@ -1,7 +1,7 @@
 """What the estate's derived facts read, declared once.
 
 Every model a derivation queries is named here, so the topology, the findings
-and the action queue agree on what a change to the estate is. A host table a
+and the notifications agree on what a change to the estate is. A host table a
 derivation reads without declaring is refused at that read under test. An installed
 extension's tables cannot be named here: a derivation learns those the first
 time it reads them and keys its answers on them from then on (``derivations``).
@@ -14,8 +14,9 @@ from functools import cache
 from typing import Any
 
 lazy from django.contrib.auth import get_user_model
+lazy from django.db.models import Count, Max
 
-lazy from hq.domains.control_plane.models import UNENDED, OperationLease, OperationRequest
+lazy from hq.domains.control_plane.models import UNENDED, OperationLease, OperationRequest, WorkflowInstance
 lazy from hq.domains.control_plane.observations.github import DEPENDENCY_RUN_KIND
 
 from .derivations import derivation
@@ -24,6 +25,7 @@ from .readings import HEARD, Heard, judged
 lazy from . import agent_access, first_seen, github_estate, github_findings, reading_due
 lazy from .answer_clock import reached
 lazy from .automation_adoption import generation
+lazy from .automation_heads import HEAD
 lazy from .cadence import recently_used, silent_after
 lazy from .dependency_updates import updated_by
 lazy from .domains import composition
@@ -82,7 +84,7 @@ def accounts() -> tuple[Account, ...]:
 # The history every audited write adds to, read near each drift for what
 # likely caused it, so its answer moves only when a change lands near one.
 @derivation(
-    "estate.drift_near",
+    "infrastructure.drift_near",
     reads=(
         "control_plane.ManagedResource",
         "control_plane.ProviderInventory",
@@ -102,7 +104,9 @@ def drift_near() -> tuple[tuple[str, datetime, tuple[tuple[str, datetime], ...]]
 # A repository's events tell of each run and job of every branch, and the map
 # draws the checks of an update alone, so what it draws keys it, not their rows.
 @derivation(
-    "estate.repositories_told", reads=("control_plane.InboundFact", "control_plane.ProviderInventory"), compared=True
+    "infrastructure.repositories_told",
+    reads=("control_plane.InboundFact", "control_plane.ProviderInventory"),
+    compared=True,
 )
 def repositories_told() -> tuple[str, ...]:
     """What the map draws of each repository, as read and told since: its
@@ -115,10 +119,12 @@ def repositories_told() -> tuple[str, ...]:
 
 
 @derivation(
-    "estate.repositories_judged", reads=("control_plane.InboundFact", "control_plane.ProviderInventory"), compared=True
+    "infrastructure.repositories_judged",
+    reads=("control_plane.InboundFact", "control_plane.ProviderInventory"),
+    compared=True,
 )
 def repositories_judged() -> tuple[str, ...]:
-    """What the findings, the queue and the dashboard draw of each repository
+    """What the findings, Notifications and the dashboard draw of each repository
     beside what the map does: what fails its default branch and why, the runs
     that wait on a reviewer, the run production's release came from, what
     updates its dependencies, and its last push."""
@@ -153,7 +159,9 @@ def judgment() -> tuple[Heard, ...]:
 
 # A run asked, claimed or finished moves the map only by the removals among them.
 @derivation(
-    "estate.removals_pending", reads=("control_plane.OperationRequest", "control_plane.ManagedResource"), compared=True
+    "infrastructure.removals_pending",
+    reads=("control_plane.OperationRequest", "control_plane.ManagedResource"),
+    compared=True,
 )
 def removals_pending() -> tuple[str, ...]:
     """The key of each resource with a deletion queued or claimed."""
@@ -164,7 +172,9 @@ def removals_pending() -> tuple[str, ...]:
 
 # A press on a certificate is offered by whether its renewal is under way.
 @derivation(
-    "estate.renewals_pending", reads=("control_plane.OperationRequest", "control_plane.OperationLease"), compared=True
+    "infrastructure.renewals_pending",
+    reads=("control_plane.OperationRequest", "control_plane.OperationLease"),
+    compared=True,
 )
 def renewals_pending() -> tuple[tuple[str, str, bool], ...]:
     """Each certificate renewal queued or claimed, its state, and whether its claim's lease ran out."""
@@ -216,14 +226,14 @@ def blocked() -> Blocked:
     return agent_access.blocks()
 
 
-@derivation("estate.reads_owed", reads=("control_plane.ReadingDue",), compared=True)
+@derivation("infrastructure.reads_owed", reads=("control_plane.ReadingDue",), compared=True)
 def owed() -> tuple[Row, ...]:
     """Every row a read somebody asked for by now is owed of, the oldest ask first."""
 
     return tuple(row for row in reading_due.asked() if row.asked_at and reached(row.asked_at))
 
 
-@derivation("estate.runs_asked", reads=(owed,), compared=True)
+@derivation("infrastructure.runs_asked", reads=(owed,), compared=True)
 def runs_asked() -> tuple[tuple[str, datetime], ...]:
     """What each pending ask of the dependency update run names, oldest
     first, with when it was asked (``dependency_updates.asked_at``)."""
@@ -231,20 +241,31 @@ def runs_asked() -> tuple[tuple[str, datetime], ...]:
     return tuple((row.subject, row.asked_at) for row in owed() if row.kind == DEPENDENCY_RUN_KIND and row.asked_at)
 
 
-@derivation("estate.first_seen", reads=("core.UpstreamReading",), compared=True)
+@derivation("infrastructure.first_seen", reads=("core.UpstreamReading",), compared=True)
 def first_seen_at() -> tuple[tuple[str, datetime], ...]:
-    """When each open item of the queue was first seen, by what it is about (``first_seen``)."""
+    """When each open item of Notifications was first seen, by what it is about (``first_seen``)."""
 
     return tuple(sorted(first_seen.stored_dates().items()))
 
 
 # Which of the attempts each App's delivery log holds HQ stored the event of,
 # which moves far less often than the events stored.
-@derivation("estate.delivered", reads=("control_plane.InboundEvent", "control_plane.ProviderInventory"), compared=True)
+@derivation(
+    "infrastructure.delivered", reads=("control_plane.InboundEvent", "control_plane.ProviderInventory"), compared=True
+)
 def delivered() -> tuple[str, ...]:
     """The guids of the logged attempts HQ stored an event of (``github_findings.stored_deliveries``)."""
 
     return github_findings.stored_deliveries()
+
+
+@derivation("infrastructure.heads_filed", reads=("control_plane.WorkflowInstance",), compared=True)
+def heads_filed() -> tuple[int, int, datetime | None, datetime | None]:
+    """What moves as a head's way (``automation_heads.HEAD``) opens or ends, and as no other workflow does."""
+
+    ways = WorkflowInstance.objects.filter(workflow=HEAD.name)
+    said = ways.aggregate(every=Count("pk"), ended=Count("ended_at"), last=Max("opened_at"), left=Max("ended_at"))
+    return said["every"], said["ended"], said["last"], said["left"]
 
 
 # The findings: the estate, the reads asked, the workers heard, and each
@@ -259,12 +280,13 @@ FINDINGS_READS: tuple[str | Any, ...] = (
     runs_asked,
     first_seen_at,
     delivered,
-    # A held request is on the queue and never on the map, so an ask derives no map again.
+    # A held request is in Notifications and never on the map, so an ask derives no map again.
     "control_plane.ApprovalRequest",
     # The latest scan says which machines a playbook investigation can reach.
     "control_plane.SourceProposal",
     # Each time through a workflow, whose steps raise its findings.
     "control_plane.WorkflowInstance",
+    heads_filed,
     # The releases kept, and the server errors each raised.
     "core.ReleaseSnapshot",
     "core.ServerError",
@@ -284,16 +306,19 @@ FINDINGS_READS: tuple[str | Any, ...] = (
     "receipts.Receipt",
 )
 
-# The composed queue: the findings, whose read set holds each held request's
+# The composed notifications: the findings, whose read set holds each held request's
 # asker too (``history.asked_by``).
-QUEUE_READS: tuple[str | Any, ...] = FINDINGS_READS
+NOTIFICATION_READS: tuple[str | Any, ...] = FINDINGS_READS
+# What the setups that wait are read from (``automation_heads.setup_ahead``): of the workflows
+# a head's alone (``heads_filed``), so work filed in any other derives none again.
+SETUP_READS = tuple(each for each in NOTIFICATION_READS if each != "control_plane.WorkflowInstance")
 
-# The queue as one reader reads it (``attention.readable_by``): the composed
-# queue, whether each held request's asker is paused or blocked, which
+# Notifications as one reader reads it (``notification_sources.readable_by``): the composed
+# notifications, whether each held request's asker is paused or blocked, which
 # decides whether it is offered for approval (``approvals.refusals``), and
 # the person a credential signs in as (``security.person_of``).
-READER_QUEUE_READS: tuple[str | Any, ...] = (
-    *QUEUE_READS,
+READER_NOTIFICATION_READS: tuple[str | Any, ...] = (
+    *NOTIFICATION_READS,
     "core.AgentIdentity",
     "core.AgentDevice",
     "core.LinkedAccount",
@@ -309,13 +334,13 @@ READER_QUEUE_READS: tuple[str | Any, ...] = (
 )
 
 # What each person dismissed of it, and whose a mark is (``security.person_of``).
-MARK_READS = ("core.ActionItemRead", "core.LinkedAccount", "core.PersonRole", "auth.User")
+MARK_READS: tuple[str, ...] = ("core.DismissedNotification", "core.LinkedAccount", "core.PersonRole", "auth.User")
 
 
-# The dashboard's cards and overviews: the queue, whose items about HQ its own
+# The dashboard's cards and overviews: Notifications, whose items about HQ its own
 # service carries in its health, each record domain's headline reading,
 # which the findings read already, and the accounts linked to its reader.
-DASHBOARD_READS: tuple[str | Any, ...] = (*QUEUE_READS, "core.LinkedAccount")
+DASHBOARD_READS: tuple[str | Any, ...] = (*NOTIFICATION_READS, "core.LinkedAccount")
 
 
 def composed_variant() -> tuple[Any, ...]:
@@ -360,7 +385,7 @@ def estate_variant(principal: Principal | None = None) -> tuple[Any, ...]:
 def _reads() -> dict[str, tuple[str, ...]]:
     return {
         "estate": _labels(ESTATE_READS),
-        "queue": _labels(READER_QUEUE_READS),
+        "notifications": _labels(READER_NOTIFICATION_READS),
         "dashboard": _labels(DASHBOARD_READS),
         "run": (
             "jobs.Job",
@@ -368,6 +393,9 @@ def _reads() -> dict[str, tuple[str, ...]]:
             "control_plane.OperationLease",
             "control_plane.OperationHost",
             "control_plane.InboundFact",
+            # A workflow of runs moves as a request in it is decided, and as it ends.
+            "control_plane.ApprovalRequest",
+            "control_plane.WorkflowInstance",
         ),
     }
 

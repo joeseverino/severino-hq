@@ -933,7 +933,7 @@ const hqFragment = (() => {
         return;
       }
       const said = refused || [
-        form.dataset.fragmentFailure || region.dataset.fragmentFailure || "That could not be sent.",
+        form.dataset.fragmentFailure || region.dataset.fragmentFailure || "Couldn't send. Try again.",
       ];
       // A control that says how its own work went takes it (`hq:refused`).
       if (submitter && !submitter.dispatchEvent(refusal(said))) return;

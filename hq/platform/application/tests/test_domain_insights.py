@@ -1,4 +1,4 @@
-"""What HQ notices about a domain: its certificate, its mail, its services, its TLS posture and its registration."""
+"""What HQ notices about a domain: its certificate, its mail, its services, its TLS settings and its registration."""
 
 from django.test import TestCase, override_settings
 from django.urls import reverse
