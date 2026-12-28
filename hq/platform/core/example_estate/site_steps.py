@@ -11,7 +11,6 @@ from django.utils import timezone
 
 from hq.domains.control_plane.bridge_actions import CONTROLLER
 from hq.domains.control_plane.observations.caddy import SERVER_KIND
-from hq.domains.control_plane.observations.forgejo import REPOSITORY_KIND
 from hq.platform.application.derivation_testing import frozen
 
 from . import automation, doors
@@ -24,7 +23,6 @@ from .names import (
     HOME_NAME,
     HOME_PORT,
     LAN,
-    SERVERS,
     SERVERS_URL,
     SSH,
     ZONE,
@@ -206,11 +204,14 @@ def _leads(answer: str) -> None:
 def _edge(change: Callable[[dict[str, Any]], dict[str, Any]]) -> None:
     """The edge machine's folder in git, as ``change`` makes it."""
 
+    from hq.platform.application.site_servers import git_host, site_servers
+
     def changed(record: dict[str, Any]) -> dict[str, Any]:
         held = record["caddy_folders"]
         return {**record, "caddy_folders": [change(each) if each["server"] == EDGE else each for each in held]}
 
-    amend(REPOSITORY_KIND, change=changed, repository=SERVERS)
+    repository = site_servers()[EDGE].repository
+    amend(git_host(repository).reading, change=changed, repository=repository)
 
 
 def _with(site: dict[str, str], folder: dict[str, Any], **files: str) -> dict[str, Any]:
