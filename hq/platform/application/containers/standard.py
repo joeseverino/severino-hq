@@ -174,7 +174,7 @@ def _open_ports(runtime: RuntimeRecord) -> frozenset[str]:
 
 
 def door_ports(container: Any) -> frozenset[str]:
-    """The ports every site of its machine is reached on, for its front door; none for any other."""
+    """The ports every site of its machine is reached on, for its reverse proxy; none for any other."""
 
     door = front_door(container.machine.name) == container.running.name
     return frozenset(map(str, FRONT_DOOR_PORTS)) if door else frozenset()
@@ -359,7 +359,7 @@ def _required(container: Any, declared: Mapping[str, str]) -> dict[str, str]:
     The host network, for a port a role of its machine is reached on, since
     there it answers at the machine's own address and sees each client's, and
     for HQ's own, whose request path judges each caller by its socket peer.
-    That or every interface, for the ports of the machine's front door.
+    That or every interface, for the ports of the machine's reverse proxy.
     And root, for a port under 1024 it binds there under no-new-privileges,
     held with no capability but the one that binds it (``ROOT_HARDENING``).
     """

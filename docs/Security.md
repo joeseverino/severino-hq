@@ -246,7 +246,7 @@ is refused the audit log (`read_audit_log`) and the calendar
   log and `request.is_secure()` all read that result; from any other peer the
   headers change nothing. The server itself reads none (`proxy_headers=False` in `hq/config/serve.py`).
 - An `https` address also turns on the redirect that keeps the plain port
-  HQ binds from being a second front door: a request a trusted proxy did not
+  HQ binds from being a second way in: a request a trusted proxy did not
   forward as HTTPS is sent to the canonical name. Only the healthcheck path is
   exempt, because it deliberately probes that port from inside the
   container's own network namespace.

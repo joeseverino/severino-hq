@@ -67,7 +67,7 @@ SHELL_FREE = SOCKET_PROXY
 HOST_NETWORK = "adguard"
 HOST_NETWORK_PORT = next(port for name, port, _image in CONTAINERS if name == HOST_NETWORK)
 DNS_PORT = 53
-# The front door's ports, which the proxy publishes and AdGuard's image
+# The reverse proxy's ports, which the proxy publishes and AdGuard's image
 # exposes too, though only one process can hold each.
 FRONT_DOOR, FRONT_DOOR_PORTS = "caddy", (80, 443)
 
@@ -214,7 +214,7 @@ def _runtime(name, port):
         **KEPT | ({"network_mode": "host", "user": "", "cap_add": ["NET_BIND_SERVICE", "CHOWN"]} if on_host else {}),
         privileged=False,
         mounts=mounts,
-        # The front door is published on every address, as "80:80" publishes it.
+        # The reverse proxy is published on every address, as "80:80" publishes it.
         port_bindings=[
             {
                 "container_port": f"{each}/tcp",
@@ -406,7 +406,7 @@ def shell_free():
     """``SHELL_FREE``'s image built on a distroless base, as its provenance
     says, and run with no health check, which Docker could not run in it; as
     are the image its host builds, which no package list tells of, and the
-    front door's, whose list names a shell."""
+    reverse proxy's, whose list names a shell."""
 
     _name, _port, image = next(each for each in CONTAINERS if each[0] == SHELL_FREE)
     pinned = f"{image_ref(image).name}@{running_digest(image)}"

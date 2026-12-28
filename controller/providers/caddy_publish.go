@@ -37,7 +37,7 @@ import (
 const sitesBranch = "hq/sites/"
 
 // sitesFile is a server's file of sites.
-func sitesFile(server string) string { return edge.FrontDoor + "/" + server + "/" + edge.SitesName }
+func sitesFile(server string) string { return edge.ReverseProxy + "/" + server + "/" + edge.SitesName }
 
 // blobs is what git names each of the two files.
 func (f serverFolder) blobs() runtime.CaddyFiles {
@@ -254,7 +254,7 @@ func (p *publishing) stands(answer edge.SitesAnswer) string {
 
 // landing is the change of the site from was to now.
 func (p *publishing) landing(under, title, body string, was, now *edge.Site) landing {
-	return landing{p.r, p.git, edge.FrontDoor, sitesFile(p.server), under, title, body, func(files serverFolders) (*string, error) {
+	return landing{p.r, p.git, edge.ReverseProxy, sitesFile(p.server), under, title, body, func(files serverFolders) (*string, error) {
 		return p.edited(files, was, now)
 	}}
 }
@@ -319,7 +319,7 @@ func (p *publishing) serve(ctx context.Context, asked runtime.PublishInput, at s
 		return answer, err
 	}
 	for tries := 1; ; tries++ {
-		now, err := p.git.head(ctx, edge.FrontDoor, sitesFile(p.server))
+		now, err := p.git.head(ctx, edge.ReverseProxy, sitesFile(p.server))
 		if err != nil {
 			return answer, err
 		}
@@ -398,7 +398,7 @@ func (p *publishing) changes(ctx context.Context, files serverFolder, stood edge
 func (p *publishing) putBack(ctx context.Context, commit, title, body string, now, was *edge.Site, refusal error) error {
 	runtime.Reached(ctx, p.status)
 	var merged *runtime.GitMerge
-	held, err := p.git.head(ctx, edge.FrontDoor, sitesFile(p.server))
+	held, err := p.git.head(ctx, edge.ReverseProxy, sitesFile(p.server))
 	if err == nil {
 		if held.Changed != commit {
 			err = &ProviderError{Message: sitesFile(p.server) + " changed again since"}

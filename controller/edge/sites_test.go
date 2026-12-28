@@ -108,7 +108,7 @@ func newServer(t *testing.T) *server {
 func (s *server) hosted() {
 	folder := s.t.TempDir()
 	s.repository, s.home, s.Checkout = filepath.Join(folder, "example", "apps"), filepath.Join(folder, "root"), filepath.Join(folder, "checkout")
-	for _, dir := range []string{filepath.Join(s.repository, "front-door", "example-edge"), s.home} {
+	for _, dir := range []string{filepath.Join(s.repository, "reverse-proxy", "example-edge"), s.home} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			s.t.Fatal(err)
 		}
@@ -138,7 +138,7 @@ func (s *server) hosted() {
 	s.t.Cleanup(forge.Close)
 	s.trusts = filepath.Join(folder, "authority.pem")
 	s.at(s.trusts, string(pemEncode(forge.Certificate().Raw)))
-	s.write("source.json", fmt.Sprintf(`{"repository":"%s/example/apps","folder":"front-door/example-edge"}`, forge.URL))
+	s.write("source.json", fmt.Sprintf(`{"repository":"%s/example/apps","folder":"reverse-proxy/example-edge"}`, forge.URL))
 }
 
 func (s *server) at(path, body string) {
@@ -169,7 +169,7 @@ func (s *server) sshKey(path string) []string {
 // commits is the repository holding what it is to, in one commit more where it
 // does not yet.
 func (s *server) commits() {
-	folder := filepath.Join(s.repository, "front-door", "example-edge")
+	folder := filepath.Join(s.repository, "reverse-proxy", "example-edge")
 	if s.head != "" && s.read(filepath.Join(folder, CaddyfileName)) == s.caddyfile && s.read(filepath.Join(folder, SitesName)) == s.sites {
 		return
 	}
@@ -563,7 +563,7 @@ func TestARunThatReachesNoRulingTouchesNothing(t *testing.T) {
 		"a source others may write": {func(s *server) { _ = os.Chmod(s.SourceFile, 0o666) }, sitesRequest("", ""), "names no repository", false},
 		"a request that names one":  {nil, `{"token":"` + sitesToken + `","repository":"example/other"}`, "Refusing", false},
 		"a source of a name alone": {func(s *server) {
-			s.write("source.json", `{"repository":"example/apps","folder":"front-door/example-edge"}`)
+			s.write("source.json", `{"repository":"example/apps","folder":"reverse-proxy/example-edge"}`)
 		}, sitesRequest("", ""), "https address", false},
 		"a source with a login": {func(s *server) {
 			s.write("source.json", strings.Replace(s.read(s.SourceFile), "https://", "https://person@", 1))
@@ -572,7 +572,7 @@ func TestARunThatReachesNoRulingTouchesNothing(t *testing.T) {
 		"an authority not trusted": {func(s *server) { s.at(s.trusts, issue(s.t, "other.example.test", time.Now().Add(time.Hour)).chain) }, sitesRequest("", ""), "certificate", false},
 		"no such folder": {func(s *server) {
 			s.write("source.json", strings.Replace(s.read(s.SourceFile), "example-edge", "another", 1))
-		}, sitesRequest("", ""), "front-door/another/", true},
+		}, sitesRequest("", ""), "reverse-proxy/another/", true},
 		"a file too large":            {func(s *server) { s.sites = strings.Repeat("#\n", MaxBody) }, sitesRequest("", ""), "could not read", true},
 		"no key file":                 {func(s *server) { _ = os.Remove(s.SSHKeys) }, sitesRequest("", ""), "Put the git host's public key in ", true},
 		"a key file others may write": {func(s *server) { _ = os.Chmod(s.SSHKeys, 0o666) }, sitesRequest("", ""), "Put the git host's public key in ", true},

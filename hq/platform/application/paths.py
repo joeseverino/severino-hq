@@ -348,7 +348,7 @@ def _unled(name: str) -> tuple[Route, ...]:
 @projected
 def crossed() -> dict[tuple[str, str], frozenset[str]]:
     """``{(machine, container): names}``: each container a request for a name
-    meets, a machine's front door on the way among them.
+    meets, a machine's reverse proxy on the way among them.
 
     From the paths themselves, so a route HQ only reads (a line of a
     server's own files) counts as much as one it declares.

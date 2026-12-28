@@ -496,7 +496,7 @@ as stopped. Two that one source names for a port are both said, and neither is
 chosen. A port that an image only exposes is never a holder: `answering` reads
 it for a machine's ports, where nobody holds the port and one running container
 exposes it. The proxy's hop is named for the container that is its machine's
-front door.
+reverse proxy.
 
 A path that ends at a sign-in goes on to the app behind it: the one address in
 its Compose file's `OAUTH2_PROXY_UPSTREAMS`, the only environment value HQ
@@ -567,7 +567,7 @@ says who it admits, worst first:
 
 A container's exposure is the worst of the names routed to it (`serves`) and of
 any port it publishes that the host's perimeter check saw answer publicly. The
-container running at a machine's front door (it holds 80 or 443) also takes the worst of every route entering
+container that is a machine's reverse proxy (it holds 80 or 443) also takes the worst of every route entering
 that machine through an ingress. A route passes through a proxy rather than
 ending at it, so without that rule the one container every public name crosses would read
 as reached by none. A problem is as urgent as the worst exposure of what it is
@@ -1017,7 +1017,7 @@ check. It is built field by field, so the environment, command line and labels
 the inspect document also carries are never stored. HQ's own container on the
 host's network fails "Not on the host network" by design
 (`containers.standard._required`): there each request's socket peer is its
-caller, which the request path judges by. So does its machine's front door,
+caller, which the request path judges by. So does its machine's reverse proxy,
 which every site there is reached through, and which publishes 80 and 443 on
 every interface by design where it has a network of its own.
 
@@ -1135,7 +1135,7 @@ by compose-go, the loader Docker Compose uses, from those files alone, with
 the address its health is asked at and, for a sign-in, the one it forwards to
 (scheme, host and port, never a path). An
 image that needs a variable only the host sets leaves its app unread, never
-blank. With them it holds each server's Caddy folder (`front-door/<server>/`)
+blank. With them it holds each server's Caddy folder (`reverse-proxy/<server>/`)
 and its [firewall](#a-machines-ports). It also holds branch rules,
 environments, runners,
 alert counts by severity, who has access (collaborators,

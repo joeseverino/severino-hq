@@ -321,7 +321,7 @@ def _ports(container, runtime, unmet):
         return
     lines, doors = [], door_ports(container)
     for binding in runtime.port_bindings:
-        inward = "0.0.0.0" if binding.host_port in doors else "127.0.0.1"  # noqa: S104 - a front door's port stays as it is
+        inward = "0.0.0.0" if binding.host_port in doors else "127.0.0.1"  # noqa: S104 - a reverse proxy's port stays as it is
         address = inward if binding.host_ip in ("", "0.0.0.0", "::") else binding.host_ip  # noqa: S104 - read from a binding to narrow it, never bound
         line = f"{address}:{binding.host_port}:{_port(binding)}"
         if line not in lines:

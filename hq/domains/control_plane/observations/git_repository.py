@@ -15,7 +15,7 @@ class HeadCommit(TypedDict, total=False):
 
 
 class CaddyFolder(TypedDict):
-    """A folder ``front-door/<server>/`` of the default branch: the Caddy of the machine it is named for."""
+    """A folder ``reverse-proxy/<server>/`` of the default branch: the Caddy of the machine it is named for."""
 
     server: str
     files: CaddyFiles

@@ -181,8 +181,8 @@ type Receiver struct {
 func Defaults() Receiver {
 	return Receiver{
 		CertDir:    "/opt/apps/caddy/certs",
-		Caddyfile:  "/opt/apps/caddy/front-door/" + CaddyfileName,
-		SitesFile:  "/opt/apps/caddy/front-door/" + SitesName,
+		Caddyfile:  "/opt/apps/caddy/conf/" + CaddyfileName,
+		SitesFile:  "/opt/apps/caddy/conf/" + SitesName,
 		SourceFile: "/etc/severino-hq-edge.json",
 		LockFile:   "/run/severino-hq-edge.lock",
 		SSHKeys:    "/etc/severino-hq-edge.allowed_signers",

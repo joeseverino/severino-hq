@@ -162,7 +162,7 @@ func (g *repository) reads(at string, asks url.Values) *answered {
 		return says(200, o{"data": o{"repository": o{"defaultBranchRef": o{"name": "main", "target": o{"oid": g.main}}, "pullRequest": pull}}})
 	case asks.Has("folder"):
 		servers := []o{}
-		for server, text := range g.commits[strings.TrimSuffix(asks.Get("folder"), ":"+edge.FrontDoor)] {
+		for server, text := range g.commits[strings.TrimSuffix(asks.Get("folder"), ":"+edge.ReverseProxy)] {
 			servers = append(servers, o{"name": server, "object": o{"entries": []o{
 				{"name": edge.SitesName, "object": o{"oid": blobOf(text), "text": text}},
 				{"name": edge.CaddyfileName, "object": o{"oid": caddyfileBlob, "text": "import sites.caddy"}},

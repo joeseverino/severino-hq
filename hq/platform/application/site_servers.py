@@ -1,5 +1,5 @@
 """The servers whose Caddy takes its sites from a repository, and how each
-stands to it. A folder named for the machine (``front-door/<machine>/``) says
+stands to it. A folder named for the machine (``reverse-proxy/<machine>/``) says
 what a server is to serve, and its receiver says what it holds, each file by
 the name git gives its content. HQ compares the two (``Behind``) and keeps no
 copy of a site; a change to one is its line in that folder (``site_publish``)."""
@@ -84,7 +84,7 @@ SERVED = Need("site-server", _served, "Needs a git repository with your server's
 def folder_of(server: str) -> str:
     """Its folder in the repository, as ``controller/providers/caddy_publish.go`` names it."""
 
-    return f"front-door/{server}"
+    return f"reverse-proxy/{server}"
 
 
 def line_of(site: CaddySite | None) -> str:

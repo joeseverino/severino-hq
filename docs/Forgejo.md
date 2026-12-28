@@ -36,7 +36,7 @@ it stops, run it again: it goes on from there.
 | `operator`, your account | Forgejo's one administrator |
 | `hq`, HQ's account | reads and writes the one repository, with a token for each |
 | `operator/servers`, a private repository | its `main` changes only by a pull request, squashed, which you or HQ merge |
-| `front-door/box` in it | the server's `Caddyfile`, and its list of sites, `sites.caddy`, empty at first |
+| `reverse-proxy/box` in it | the server's `Caddyfile`, and its list of sites, `sites.caddy`, empty at first |
 
 Forgejo signs each commit it makes with a key it alone holds. The passwords and
 tokens are files in `/opt/forgejo/secrets`, which only root may read. Move your
@@ -76,7 +76,7 @@ its commits are signed with is the signing key `setup.sh` printed:
 
 ```sh
 echo '* namespaces="git" ssh-ed25519 KEY' | sudo install -o root -g root -m 0644 /dev/stdin /etc/severino-hq-edge.allowed_signers
-echo '{"repository":"https://git.example.com/operator/servers","folder":"front-door/box"}' | sudo install -o root -g root -m 0644 /dev/stdin /etc/severino-hq-edge.json
+echo '{"repository":"https://git.example.com/operator/servers","folder":"reverse-proxy/box"}' | sudo install -o root -g root -m 0644 /dev/stdin /etc/severino-hq-edge.json
 ```
 
 Connect HQ to the server's [receiver](Deployment.md#installing-the-receiver) under the

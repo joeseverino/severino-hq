@@ -134,9 +134,9 @@ func refusal(format string, args ...any) error {
 	return &ruling{outcome: SitesRefused, Fault: &Fault{Said: fmt.Sprintf(format, args...)}}
 }
 
-// FrontDoor is the folder of a repository that holds one for each server, by
+// ReverseProxy is the folder of a repository that holds one for each server, by
 // its machine's name in HQ.
-const FrontDoor = "front-door"
+const ReverseProxy = "reverse-proxy"
 
 // Site is one site of a sites.caddy.
 type Site struct {

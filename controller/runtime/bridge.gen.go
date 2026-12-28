@@ -2352,7 +2352,7 @@ type CaddyFilesChange struct {
 	Was *CaddyFiles `json:"was"`
 }
 
-// CaddyFolder A folder “front-door/<server>/“ of the default branch: the Caddy of the machine it is named for.
+// CaddyFolder A folder “reverse-proxy/<server>/“ of the default branch: the Caddy of the machine it is named for.
 type CaddyFolder struct {
 	Fault *CaddyFault `json:"fault"`
 

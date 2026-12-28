@@ -22,7 +22,7 @@ case $domain in '' | [.-]* | *. | *..* | *[!a-z0-9.-]*) fail "DOMAIN is a domain
 cd "$(dirname "$0")"
 
 person=operator bot=hq name=servers
-host=git.$domain repo=$person/$name folder=front-door/$server
+host=git.$domain repo=$person/$name folder=reverse-proxy/$server
 
 made() { echo "made   $*"; }
 found() { echo "found  $*"; }

@@ -1907,7 +1907,7 @@
       },
       "CaddyFolder": {
         "additionalProperties": false,
-        "description": "A folder ``front-door/<server>/`` of the default branch: the Caddy of the machine it is named for.",
+        "description": "A folder ``reverse-proxy/<server>/`` of the default branch: the Caddy of the machine it is named for.",
         "properties": {
           "server": {
             "type": "string"

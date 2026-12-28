@@ -90,7 +90,7 @@ func (r *Registry) forgejoRepositories(ctx context.Context) ([]runtime.ForgejoRe
 		if err != nil {
 			return nil, err
 		}
-		held, err := f.head(ctx, edge.FrontDoor, "")
+		held, err := f.head(ctx, edge.ReverseProxy, "")
 		return []runtime.ForgejoRepositoryRecord{{
 			ConnectionRef: ref, Repository: f.kept.Repository, URL: f.kept.URL + "/" + f.kept.Repository, DefaultBranch: held.Branch,
 			Head: runtime.HeadCommit{Sha: held.Commit}, CaddyFolders: new(held.Files.servers()), ReadAt: stamp(r.Now()),

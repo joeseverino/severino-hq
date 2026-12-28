@@ -136,7 +136,7 @@ type githubHistory struct {
 // each app's directory, which costs one point of GraphQL's hour for up to 99 apps.
 func (g *githubRepository) history(ctx context.Context, head string, apps []string) ([]runtime.MainCommit, []runtime.CaddyFolder, []runtime.FirewallList, error) {
 	var declares, asks strings.Builder
-	variables := map[string]any{"head": head, "kept": githubHistoryKept, "front": head + ":" + edge.FrontDoor, "firewall": head + ":" + firewallFolder}
+	variables := map[string]any{"head": head, "kept": githubHistoryKept, "front": head + ":" + edge.ReverseProxy, "firewall": head + ":" + firewallFolder}
 	for i, app := range apps {
 		fmt.Fprintf(&declares, ", $p%d: String!", i)
 		fmt.Fprintf(&asks, " a%d: history(first: $kept, path: $p%d) { nodes { oid } }", i, i)

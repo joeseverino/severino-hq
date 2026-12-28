@@ -1243,7 +1243,7 @@ so no deploy can replace the receiver.
 ### Connecting a Caddy server
 
 1. Give its Caddy a Docker container named `caddy`, with two folders of the
-   server mounted: `/opt/apps/caddy/front-door` at `/etc/caddy`, and
+   server mounted: `/opt/apps/caddy/conf` at `/etc/caddy`, and
    `/opt/apps/caddy/certs` where its `Caddyfile` loads `fullchain.pem` and
    `privkey.pem`, if HQ gives it a certificate. It need not have started yet.
 2. [Install the receiver](#installing-the-receiver), its login with it.
@@ -1270,7 +1270,7 @@ started, **Apply HQ's config** on that page checks it at once.
 ### Sites from git
 
 A server can take its Caddy files from a repository. The repository keeps a
-folder for each server, `front-door/<machine>/`, by the machine's name in HQ,
+folder for each server, `reverse-proxy/<machine>/`, by the machine's name in HQ,
 with two files:
 
 - `Caddyfile`, the reviewed text: the snippets, any site that needs more than
@@ -1282,7 +1282,7 @@ with two files:
   port. A comment directly above a
   line is that site's note, and moves and goes with it. Nothing else is
   accepted (`edge.ReadSites`), and the repository's lint asks the same of a
-  folder before it merges: `hq-edge sites:check front-door/<machine>`.
+  folder before it merges: `hq-edge sites:check reverse-proxy/<machine>`.
 
 HQ knows three snippets by name, those any site may use:
 
@@ -1321,7 +1321,7 @@ It is the only way HQ writes a server's Caddy. A server's first load, in order:
    Then name the repository's https address and the server's folder in it:
 
    ```sh
-   echo '{"repository":"https://github.com/example/apps","folder":"front-door/example-edge"}' | sudo install -o root -g root -m 0644 /dev/stdin /etc/severino-hq-edge.json
+   echo '{"repository":"https://github.com/example/apps","folder":"reverse-proxy/example-edge"}' | sudo install -o root -g root -m 0644 /dev/stdin /etc/severino-hq-edge.json
    ```
 
    The server fetches from that address alone and follows no redirect, so a
@@ -1335,7 +1335,7 @@ It is the only way HQ writes a server's Caddy. A server's first load, in order:
    **Review**, which shows what changes in both files, or both whole where no
    commit ever held what the server has, then **Approve Caddyfile**. The server
    loads both files and asks each site.
-5. Delete any file of `/opt/apps/caddy/front-door` the new `Caddyfile` no
+5. Delete any file of `/opt/apps/caddy/conf` the new `Caddyfile` no
    longer imports.
 
 From then on, HQ brings the server to each change of its folder by itself.
@@ -1352,7 +1352,7 @@ line and is given its DNS name, the old DNS record goes once the server serves
 the new name, and pins of it follow. The names HQ and its sign-in are reached at
 are never given up, by a removal or another name.
 
-The server installs both files in `/opt/apps/caddy/front-door`,
+The server installs both files in `/opt/apps/caddy/conf`,
 reloads Caddy and asks every name through it,
 those of the `Caddyfile` as well. A name that stops answering, or the site the
 change is of where it never does, puts the old files back, and HQ then takes the

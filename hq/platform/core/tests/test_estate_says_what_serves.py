@@ -98,7 +98,7 @@ class WhatServesWhatTests(TestCase):
             running = item.running.state.running
             for port in ports_held(*at):
                 held.setdefault((at[0], port), set()).add(at[1])
-            with self.subTest("the machine's front door stays on its network", container=at):
+            with self.subTest("the machine's reverse proxy stays on its network", container=at):
                 if PROXIES[at[0]] == at[1]:
                     self.assertFalse({"own-network", "ports-bound"} & {each.check.id for each in item.hardening.unmet})
             with self.subTest("its state", container=at):
