@@ -52,7 +52,7 @@ docker exec severino-hq python manage.py sign_in_key
 It prints the Issuer, HQ's own address (`https://hq.example.com`); the
 Subject, HQ's client ID; the Audience, the provider's issuer URL; and the
 public key. Each assertion names those three and carries a one-use `jti`. In
-Pocket ID: turn on Federated client credentials (Administration,
+Pocket ID: enable Federated client credentials (Administration,
 Configuration, Features), which shows the section of a client's Credentials
 tab that holds them; there, under Advanced, add a credential with that Issuer,
 Subject and Audience, choose Public keys, paste the key, press Add public key,

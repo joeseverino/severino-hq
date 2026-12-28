@@ -58,7 +58,7 @@ on it, a guest's among them, is one that may try to sign in.
   `host.json`. An address that opens HQ from elsewhere is refused before any page,
   query or audit row.
 - **A refused device learns nothing of this HQ.** One at a private address is told
-  the command that lets a network in, in one sentence the same everywhere: no
+  the command that lets a network in, in the same words everywhere: no
   network let in, no address, no name. One at a public address gets `Forbidden.`.
 - **The proxy says who calls.** HQ listens on loopback alone and believes
   `X-Forwarded-For` from loopback alone, so the network's devices reach it only
@@ -68,8 +68,9 @@ on it, a guest's among them, is one that may try to sign in.
 - **A certificate Caddy signed itself** is trusted because each laptop was told to
   trust that Caddy's authority, whose key is on the server. Whoever holds the server
   can then sign for any site to those laptops. A certificate whose authority's key
-  is kept elsewhere avoids that, one
-  [you made](Lab-Template.md#1-make-the-labs-certificates) or your company's.
+  is kept elsewhere avoids that: one
+  [you make](Install-Without-Tailscale.md#use-a-certificate-of-your-own), or one your
+  own authority issued.
 
 ## Roles
 
@@ -212,9 +213,10 @@ is refused the audit log (`read_audit_log`) and the calendar
   `host.json` (`SEVERINO_ADDRESS`), so no two settings can disagree. HQ
   answers that name alone, for pages, the API and MCP, and any other is
   answered 400. The address is the only origin a form may be sent from. A host
-  accepts only an `https` name, with no port or path. With no address HQ
-  answers its own machine alone, and `hq-host check` says so. HQ admits
-  `127.0.0.1` itself, where it asks its own health. That opens nothing: a page
+  accepts only an `https` name, with no port or path, and refuses a
+  `host.json` that names none. HQ's health is asked at that name, so an HQ that
+  refuses it is not healthy and no deploy of one stands. HQ admits `127.0.0.1`
+  too, for its own machine. That opens nothing: a page
   under another name sends that name, so DNS rebinding is still refused, and a
   request that names `127.0.0.1` still passes the network and sign-in checks.
 - With an `https` address `SESSION_COOKIE_SECURE` and `CSRF_COOKIE_SECURE` are
@@ -665,8 +667,8 @@ is refused the audit log (`read_audit_log`) and the calendar
     a new key, then replace the public key on the client. HQ reads the file
     at each sign-in, so nothing restarts. A restore from backup makes a new
     key the same way, since no backup holds it.
-- With SSO on, password sign-in is off. An operator with host access can turn
-  it back on (`SEVERINO_PASSWORD_LOGIN_ENABLED`) as the break-glass path.
+- With SSO on, password sign-in is off. An operator with host access can enable
+  it again (`SEVERINO_PASSWORD_LOGIN_ENABLED`) as the break-glass path.
 - The `/api/mcp/` Streamable HTTP endpoint is a separate security boundary,
   reached through the TLS proxy like every page. Uvicorn binds loopback only,
   and the caller is the address the proxy saw, as the forwarded-header
@@ -859,8 +861,8 @@ is refused the audit log (`read_audit_log`) and the calendar
       controller keeps it only where an administrator gave it. The API's
       record is written only from HQ's catalog and the grant command
       (`agent.grant.set`): the record commands make or change no record of a
-      kind its source writes (`ProviderSpec.sourced`), and only switch one off
-      or on. It cannot touch the grants of Pocket ID's own API
+      kind its source writes (`ProviderSpec.sourced`), and only disable or
+      enable one. It cannot touch the grants of Pocket ID's own API
       (`protectBuiltInAPI`), so it cannot make any client an administrator,
       itself included, and Pocket ID refuses any change to it without
       `admin-access:write` (`RequireAdminAccessForClients`), so it cannot
@@ -882,7 +884,9 @@ is refused the audit log (`read_audit_log`) and the calendar
   `arrange_dashboard`, the dashboard's shared settings (its weather point,
   panel names and machine tiles), is held only with a person behind it too:
   an operator's, so an agent its operator signed in may change them as that
-  operator may, and a viewer's agent may not.
+  operator may, and a viewer's agent may not. `arrange_sections` works the same
+  way: an agent granted it may enable or disable one of HQ's optional sections
+  without an approval, recorded in the audit log and undone by one press.
 - A held request keeps the person its token named (`requested_person_key`),
   so an approved personal write replays as that person's.
 - <a id="agents-named-by-a-metadata-document"></a>An agent named by a Client
@@ -1114,8 +1118,8 @@ is refused the audit log (`read_audit_log`) and the calendar
   handler writes it. The controller's report is evidence of what exists,
   never consent to act on it: the sweep writes down what it found with no
   consent (`save_adopted`, which takes only a read of the stored sweep), so
-  it takes a `requires_approval` kind on switched off, inert until a person
-  switches it on, and keeping what is live over HQ's copy
+  it takes a `requires_approval` kind on disabled, inert until a person
+  enables it, and keeping what is live over HQ's copy
   (`accept_observed`) asks the consent of the kind it writes. A fabricated
   report therefore never yields an enabled declaration of such a kind. A
   person in the browser, or on their own device, is never held. An agent's
@@ -1531,7 +1535,6 @@ nothing leaked.
 
 ## Production checklist
 
-- [ ] `DJANGO_DEBUG=0`.
 - [ ] `address` in `host.json` is the `https` address your proxy serves HQ at,
       and `hq-host check` finds the running web at it.
 - [ ] systemd holds `127.0.0.1:8000` (`severino-hq-web.socket`), so port 8000

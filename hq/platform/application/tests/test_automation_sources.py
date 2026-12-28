@@ -14,6 +14,7 @@ from pathlib import Path
 from unittest.mock import call, patch
 
 from django.test import TestCase, tag
+from django.utils import timezone
 
 from hq.domains.control_plane.models import ManagedResource, OperationRequest
 from hq.domains.control_plane.observations.github import REPOSITORY_KIND
@@ -73,6 +74,7 @@ class ScanTestCase(TestCase):
             "connection_ref": "example-github",
             "repository": repository,
             "url": f"https://github.com/{repository}",
+            "default_branch": "main",
             "head": {"sha": head},
         }
         with patch(DOORBELL) as self.rung, self.captureOnCommitCallbacks(execute=True):
@@ -123,7 +125,23 @@ class ScanDueTests(ScanTestCase):
         self.assertEqual(scan.state, OperationRequest.State.QUEUED)
         self.assertEqual((scan.requested_interface, scan.requested_actor), ("internal", "controller"))
         self.assertEqual(rung.call_args_list.count(call("automation")), 1)
-        self.assertIsNotNone(self.claim()["operation"])
+
+        # One told while that scan is claimed is answered with it, and scanned once it ends, on a tip it may not hold.
+        claimed = self.claim()
+        at = timezone.now().isoformat()
+        later = {"delivery_id": "later", "about": "2" * 40, "received_at": at, "said_at": at}
+        bridged("events", {"source": "worker", "events": [PUSH | later]})
+        self.assertEqual(len(scans()), 2)
+        read = {"success": True, "message": "Found.", "catalog": CATALOG | {"revision": "1" * 40}}
+        self.report(claimed["operation"]["id"], claimed["resource"]["generation"], **read)
+        *_, again = scans()
+        self.assertEqual((len(scans()), again.state), (3, OperationRequest.State.QUEUED))
+        self.assertEqual((again.requested_interface, again.requested_actor), ("internal", "controller"))
+
+        # One that fails asks for none, since the head was asked for that day.
+        claimed = self.claim()
+        self.report(claimed["operation"]["id"], claimed["resource"]["generation"], success=False, message="Unread.")
+        self.assertEqual(len(scans()), 3)
 
     def test_a_head_is_asked_for_once_while_its_scan_waits_and_once_a_day_after_it_failed(self):
         self.scanned(CATALOG)

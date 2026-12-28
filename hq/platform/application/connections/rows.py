@@ -302,7 +302,7 @@ class ConnectionForgotten(TypedDict):
     """The connection HQ no longer holds."""
 
     ok: Literal[True]
-    connection: Annotated[str, Describe("The connection the call forgot, by its name.")]
+    connection: Annotated[str, Describe("The connection HQ stopped tracking, by its name.")]
 
 
 def _held(ref: str | int) -> ProviderConnection | None:
@@ -322,7 +322,7 @@ CONNECTION = Target(
 UNREPORTED = Need(
     "connection-gone",
     lambda connection: connection.unreported_at is not None,
-    "A controller still reports this connection. Remove it where its credential is kept, and forget it once HQ no longer reads it",
+    "A controller still reports this connection. Remove it where its credential is kept, then stop tracking it once HQ no longer reads it",
 )
 
 

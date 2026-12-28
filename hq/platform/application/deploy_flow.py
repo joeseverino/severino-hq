@@ -38,7 +38,7 @@ from .github_estate import WAITING_RULE, WAITING_SERIOUS_AFTER, Repository, repo
 from .github_public import repository_key
 from .labels import lower_first, prose, say, short_commit
 from .moments import Span, moment
-from .rehearsal_words import CHECKS, REFUSAL, found
+from .rehearsal_words import APART, CHECKS, REFUSAL, found
 from .sequence_steps import OPEN, UNLESS_STALLED, Step
 from .sequences import Example, Finds, Read, SequenceSpec, StepSpec
 from .ui import counted, ended
@@ -382,7 +382,8 @@ def refusal_expected(run: Mapping[str, Any]) -> str:
         if release is None or rehearsal is None or (deploy.held or {}).get("id") != run.get("id"):
             continue
         if release.sha == run.get("sha") and rehearsal.result == REHEARSAL_FAILED:
-            return prose("Its rehearsal failed.", ended(_failed_check(rehearsal)), REFUSAL)
+            apart = next((APART.get((each.name, each.outcome), "") for each in rehearsal.checks if not each.held), "")
+            return prose("Its rehearsal failed.", ended(_failed_check(rehearsal)), apart, REFUSAL)
     return ""
 
 

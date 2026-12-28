@@ -222,10 +222,10 @@ func (r *WebRunner) web(ctx context.Context) (Web, error) {
 	if err != nil {
 		return Web{}, err
 	}
-	if web.Address = config.Address; web.Address == "" {
-		r.Log.Warn("host.json names no address, so HQ answers this host alone.", slog.String("event", "host.web.no-address"))
+	if config.Address == "" {
+		return Web{}, errNoAddress
 	}
-	web.Settings, web.ClientKey = config.Settings, ClientKeyOf(config, r.SignDir)
+	web.Address, web.Settings, web.ClientKey = config.Address, config.Settings, ClientKeyOf(config, r.SignDir)
 	return web, nil
 }
 

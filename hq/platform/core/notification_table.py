@@ -127,7 +127,7 @@ def _family(context: Any, entry: Mapping[str, Any], family: str, away: Any, wher
 def _rows(context: Any, items: Iterable[Told], where: Where, *, folded: str = "") -> Iterable[Row]:
     for entry in items:
         item = decision(entry, here=where.here)
-        # On its own thing's page a dismissed item still says all it says, and is brought back in Notifications'.
+        # On its own thing's page a dismissed item still says all it says, and is brought back in Notifications.
         away = triage(item, sorts=where.triage and not (item["dismissed"] and where.here))
         title = _title(context, item, where)
         if item["dismissed"] and away:

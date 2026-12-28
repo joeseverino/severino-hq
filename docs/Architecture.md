@@ -259,7 +259,7 @@ proves one, while each exact resource and kind fact stays addressable. The
 frontend renders the subject's already-authorized actions as "what HQ can do
 now"; there is no second action catalog. Focus and dependency-trace links come
 from one canonical topology address (`action_links.topology_url`). Contextual
-command links carry a same-origin return path through Command Center's result
+command links carry a same-origin return path through Search's result
 screen.
 
 A stale-controller finding derives the registered controller-refresh
@@ -942,7 +942,7 @@ operation name, effect, required permissions and handler. From it:
 | `describe_capabilities` | deterministic JSON Schemas |
 | `execute_capability` | validates a JSON object and returns one success or error envelope |
 | The API and the MCP endpoint | expose that catalog and executor |
-| The Command Center | an authorized form for every capability, extensions' included, with no capability-specific view |
+| Search | an authorized form for every capability, extensions' included, with no capability-specific view |
 | Management commands | remain an in-process break-glass adapter |
 | Tests | their contract assertions, from the emitted schemas |
 
@@ -956,7 +956,7 @@ strict Pydantic query schema. The API and MCP readers run only registered
 handlers, and the search index derives its definitions from the same specs.
 Managed infrastructure is in that projection, so `tailscale` or `cloudflare`
 finds the stored resources and the connection family that reaches them; a
-Command Center keystroke never calls a provider.
+keystroke in Search never calls a provider.
 
 **Connections.** `ConnectionSpec` says which family exists, the abilities and
 provider scopes it can carry, which principal may inspect it, and how to read
@@ -1007,7 +1007,7 @@ graph. The test runner applies it between fixtures, and isolated composition
 proofs use an explicit graph override. Reversible web routes remain a Django
 startup check, because URL resolution belongs to that adapter.
 
-The Command Center is a projection of that graph:
+Search is a projection of that graph:
 
 | Edge | Declared by |
 |---|---|
@@ -1474,11 +1474,13 @@ lapses, its worker unheard, may have changed machines. So the next claim, or the
 run (`claims.release_lapsed`, the one rule for a lapsed lease), ends it
 `cancelled` with `reason: OutcomeUnknown` instead of queuing it again, unless
 its playbook's `retry` is `safe`. Work claimed `claims.TRIES` times without an end
-ends `failed` when its lease lapses again. A playbook worker does one thing at a
+ends when its lease lapses again: a run the same way, anything else `failed`. A playbook worker does one thing at a
 time and names its claims, so its claim under a new name also lets go of what it
 claimed before, however long that lease had to run. A report HQ refuses, for its
-shape or for what it says, ends its work `failed` with the refusal
-(`claims.refuse_report`), and the worker or the controller claims the next. `observe_first` ends the same way, and the
+shape or for what it says, ends its work with the refusal
+(`claims.refuse_report`): a run as one whose outcome is unknown, since its
+machines may have changed, and anything else `failed`. A worker never sends a
+refused report again, so the claim's name is let go with it, and the worker or the controller claims the next. `observe_first` ends the same way, and the
 observation is the worker's to make. A worker that reports
 `OutcomeUnknown` itself ends its run the same way, so a run that stopped
 reporting reads "Stopped early", its result "Stopped reporting"
@@ -2254,8 +2256,8 @@ holds its lease and reports: [The controller](#the-controller).
 
 Whether a run can be made now is one verdict,
 `automation_verdict.runnable`, asked by the run command's `change`: its
-machines and the logins that reach them, the playbook as adopted and switched
-on, and a worker that will take it. A busy playbook or machine refuses
+machines and the logins that reach them, the playbook as adopted and
+enabled, and a worker that will take it. A busy playbook or machine refuses
 nothing: the run waits its turn, below. Its press asks it as it
 is drawn, its held request as it is asked, its Approve as it is drawn and the
 run as it is queued, under the record's lock, so none offers what the next
@@ -2578,7 +2580,13 @@ for every app there, by the one rule that says whether an apply may be asked
 whose row is the one row for them all. A pull request that changes such a setup
 itself is approved as any is, and its merge queues no release: the setup's apply
 goes on to it, and the update's Apply step then reads that run
-(`app_release_runs.setups_of`). A setup whose apply failed still holds
+(`app_release_runs.setups_of`). Where the setup's preview finds nothing to
+change there is no apply to approve, so once no setup the merge changes is left
+to apply, that preview queues the release the merge's own approval handed on
+(`app_release_runs.after_setup`). The approval says which setups its release
+follows and is bound to them (`app_update_approval.releasing`): one adopted or
+dropped before it is decided stales it, and one that is so between a Fix and
+its merge ends the Fix unmerged. A setup whose apply failed still holds
 them, and one that was turned down holds nothing back: its commit then says
 "setup not applied" beside the app, on the card, the update's page and its row.
 Where a scan or an apply is missing, nothing is said.
@@ -2776,7 +2784,7 @@ as good as the weakest login HQ needs of it (`connections.lifecycle`).
 
 A run through the `read` login never escalates. The worker sets
 `ansible_become` to false as an extra var, after the run's parameters, so no
-parameter can turn it back on (`ansible.extravars`). An extra var is the one
+parameter can enable it again (`ansible.extravars`). An extra var is the one
 place Ansible ranks above everything a project sets. Against the ansible-core
 `uv.lock` pins, a play's, block's, task's or role's `become: true`, `become_user` and
 `become_method`, and `ansible_become` set in a play's or task's `vars`, by
@@ -2953,10 +2961,11 @@ HQ learns which playbooks the worker's repository offers by scanning it each
 time its default branch moves. A push to it is an inbound event that queues the
 scan at once (`automation_sources.scan_pushed`), but while a merge of HQ's own
 is under way, whose apply goes first, and makes the repositories' reading due;
-once that reading is stored, a head of the repository other than the newest scan result's commit, or no scan result that
-names the repository, queues one scan of the `automation.source` record as HQ
-itself and rings the doorbell (`automation_sources.scan_when_due`, from
-`sweep.record_sweep`), with no timer of its own. The scan report names the
+as that reading is stored, and as a scan ends, a head of the repository other
+than the newest scan result's commit, or no scan result that names the
+repository, queues one scan of the `automation.source` record as HQ itself and
+rings the doorbell (`automation_sources.scan_when_due`, from
+`sweep.record_sweep` and `scan_ended`), with no timer of its own. The scan report names the
 repository it read (`SourceCatalog.repository`, from the host's
 configuration), which is how HQ knows a push as this source's. A head is asked
 for once while its scan waits and once a day after one failed, and nothing is

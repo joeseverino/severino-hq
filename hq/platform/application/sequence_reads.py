@@ -460,7 +460,7 @@ def resources() -> tuple[ResourceSpec, ...]:
             SEQUENCES,
             "Workflows",
             "Each workflow that crosses outside systems, such as an app update or a deploy: every step in order, "
-            "with the state its record gives, linked to its run, the held request it waits on, the row it is on "
+            "with the state its record gives, linked to its run, the held request it waits on, its row in "
             "Notifications, and whether its next press is offered. The list answers the subjects under way or waiting "
             "for you or an operator, and a unit on a timer only once it failed, so an empty list says nothing is under way; "
             "`all=true` answers every subject, those at rest too. Read one, at rest or not, by its own key or by "

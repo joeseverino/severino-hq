@@ -24,12 +24,13 @@ from ..action_links import READ_NOW_CAPABILITY
 from ..automation_heads import replaced
 from ..automation_runs import APPLY as APPLY_PREVIEW, NEVER_STARTED, applying, resource_key, spent
 from ..automation_sources import decisions, standing
-from ..automation_verdict import outdated
+from ..automation_verdict import outdated, told
 from ..controller import renew_operation
 from ..dashboard import readable_notifications
 from ..decisions import Doing, decision, doing
 from ..firewall_change import REMOVE, SET
 from ..held_answer import pending
+from ..host_recap import InSync
 from ..instance_rows import asker, by_id, handed, newest, rows as every_row, under_way, way
 from ..instances import beside, filed_for, opened
 from ..record_errors import HostRefusal, RecordNotFound
@@ -118,7 +119,8 @@ class Promises:
                 self.answered.add(str(held.pk))
 
     def _an_app_is_released_by_its_setup(self) -> None:
-        """An update that left its release to its machine's setup reads the one that went on to."""
+        """An update that left its release to its machine's setup reads the one
+        that went on to, and is not asked for again once that setup changes nothing."""
 
         setups = OperationRequest.objects.filter(input__operation=HOST_APPLY.id, result__then__has_key="run")
         for row in every_row().filter(workflow="app_update"):
@@ -129,6 +131,18 @@ class Promises:
             steps = {step.title: step.standing for step in way(named_spec(row.workflow), row, self.test.person).steps}
             released = after.result["then"]["run"] if after else ""
             assert steps["Apply"].run == released, f"{row} reads {steps['Apply']}, released by {released}"
+            preview = self._previews()[-1]
+            settles = (
+                preview.created_at > merge.created_at
+                and preview.state == OperationRequest.State.SUCCEEDED
+                and preview.input["parameters"]["revision"] == MERGED
+                and not outdated(preview.input)
+                and "heard_late" not in preview.result
+                and isinstance(told(preview), InSync)
+            )
+            assert released or refused_after(merge) or not settles, (
+                f"{row} was approved, and waits to be asked for again: {steps['Apply']}"
+            )
 
     def _holds_are_their_askers(self, listed) -> None:
         """No workflow, by its list, its record or its row, tells an agent

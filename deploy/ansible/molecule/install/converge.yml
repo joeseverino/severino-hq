@@ -9,21 +9,16 @@
         src: "{{ lookup('ansible.builtin.env', 'HQ_WALK') }}/step-{{ item }}.sh"
         dest: "/home/ana/step-{{ item }}.sh"
         mode: "0644"
-      loop: "{{ ['tailscale-1'] + walk.steps }}"
+      loop: "{{ ['1'] + walk.steps }}"
 
     - name: Check the signature and take the installer out
       ansible.builtin.command:
-        argv: [bash, /home/ana/step-tailscale-1.sh]
+        argv: [bash, /home/ana/step-1.sh]
       changed_when: true
 
-    - name: Prepare a template, and start a copy of it
-      ansible.builtin.include_tasks: tasks/template.yml
-      when: way == 'template'
-
     - name: Install, answering its questions
-      when: way != 'template'
       ansible.builtin.expect:
-        command: bash /home/ana/step-{{ walk.again }}.sh
+        command: bash /home/ana/step-2.sh
         timeout: 1500
         responses: "{{ walk.answers | combine(asked) }}"
       vars:
@@ -35,7 +30,6 @@
       changed_when: true
 
     - name: It ends by naming the address, and prints no password
-      when: way != 'template'
       ansible.builtin.assert:
         that:
           - "('HQ is healthy. Open ' ~ walk.address) in installed.stdout"
@@ -45,6 +39,6 @@
     - name: Serve HQ, and take the certificate to trust it by
       ansible.builtin.command:
         argv: [bash, "/home/ana/step-{{ item }}.sh"]
-      loop: [network-3, network-4]
+      loop: ["3", "4"]
       when: item in walk.steps
       changed_when: true

@@ -38,7 +38,7 @@ host answers for it, stopped or not.
 | has the tool and does not meet the check, `SEVERINO_POSTURE` unset | A plain fact, in no fault color and in no count of failures, for a check of the second table or one only a tailnet makes possible. |
 | sets `SEVERINO_POSTURE=advanced` | Every check, whatever the install runs, each unmet check a fault. |
 
-A connection a report leaves out still counts as here until a person forgets
+A connection a report leaves out still counts as here until a person stops tracking
 it, so a check never disappears because a read went wrong. This decides what
 HQ says and never who it lets in.
 

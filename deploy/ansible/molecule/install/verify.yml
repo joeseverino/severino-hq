@@ -17,7 +17,7 @@
       ansible.builtin.include_tasks: tasks/sign-in.yml
 
     - name: A device on another network is refused, and told what lets it in
-      when: way != 'tailscale'
+      when: way == 'network'
       block:
         - name: Ask for the sign-in page from there
           ansible.builtin.include_tasks: tasks/visitor.yml
@@ -50,7 +50,7 @@
     # It asks nothing, so a question would wait here until this fails.
     - name: Install the same image again
       ansible.builtin.expect:
-        command: bash /home/ana/step-{{ walk.again }}.sh
+        command: bash /home/ana/step-2.sh
         timeout: 900
         responses: {}
       changed_when: false
@@ -72,11 +72,11 @@
       ansible.builtin.include_tasks: tasks/sign-in.yml
 
     - name: Another network is let in
-      when: way != 'tailscale'
+      when: way == 'network'
       block:
         - name: Let it in as the page says
           ansible.builtin.command:
-            argv: [bash, /home/ana/step-network-6.sh]
+            argv: [bash, /home/ana/step-6.sh]
           changed_when: true
 
         - name: Open the sign-in page from there

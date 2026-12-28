@@ -465,7 +465,7 @@ literals it cannot read. `uv run python -m hq.platform.core.plain_words
 attributes; `vale --output=line` alone sees only the text.
 
 A finding names its rule and what to say instead. A word that must stand in
-one file is turned off for that file in that `.vale.ini`, with the reason
+one file is disabled for that file in that `.vale.ini`, with the reason
 beside it.
 
 ### Derived files
@@ -855,7 +855,7 @@ template no host directory holds, or a route under a namespace the host lacks,
 is refused as an extension's page, with the flag that loads them. A
 page that answers anything but 200 fails the run. A query rides on the page's name as it does on an address
 (`'search/?q=docker'`, `'control_plane:containers?q=hq'`), on any page the
-server answers, so a page drawn from its query (Command Center's results, a
+server answers, so a page drawn from its query (Search's results, a
 filtered list) is a name like any other.
 
 A page named `demo/<path>` is the saved demo's: the task builds the seed's demo

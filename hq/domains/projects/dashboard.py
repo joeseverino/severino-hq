@@ -4,7 +4,7 @@ from typing import Any
 
 from hq.platform.application.card_items import Counted
 from hq.platform.application.derivations import derivation
-from hq.platform.application.derived_inputs import repositories_told
+from hq.platform.application.derived_inputs import repositories_judged
 from hq.platform.application.projection import iso, projected
 from hq.platform.application.routes import reverse
 from hq.platform.application.sections import CALENDAR_ROWS, Card, card
@@ -70,7 +70,7 @@ def _project(project: Project) -> dict[str, Any]:
     }
 
 
-@derivation("dashboard.projects", reads=("projects.Project", repositories_told))
+@derivation("dashboard.projects", reads=("projects.Project", repositories_judged))
 def _active() -> dict[str, Any]:
     """How many projects are active, and those whose repositories were pushed to last, those
     never pushed after, by name; a push is read per project, so every one is read."""

@@ -10964,7 +10964,7 @@
         "description": "The connection HQ no longer holds.",
         "properties": {
           "connection": {
-            "description": "The connection the call forgot, by its name.",
+            "description": "The connection HQ stopped tracking, by its name.",
             "type": "string"
           }
         },
@@ -36144,7 +36144,7 @@
           "cloudflare.access_service_token": "Access service token",
           "cloudflare.alert": "Cloudflare alert",
           "cloudflare.api_token": "Cloudflare API token",
-          "cloudflare.contact_inbox": "Contact inbox",
+          "cloudflare.contact_inbox": "Messages",
           "cloudflare.contact_submission": "Contact message",
           "cloudflare.d1_database": "D1 database",
           "cloudflare.dns_record": "Public DNS record",
@@ -39009,7 +39009,7 @@
             "type": "string"
           },
           "attempts": {
-            "description": "How many times a worker has taken it up.",
+            "description": "How many times a worker took it up, besides those a rate limit gave back.",
             "type": "integer"
           },
           "by": {
@@ -44851,7 +44851,7 @@
     },
     "/api/v2/capabilities/project.dependency_updates.set/": {
       "post": {
-        "description": "Turn HQ's dependency update pull requests on or off for a project's repository, from the next run.",
+        "description": "Enable or disable HQ's dependency update pull requests for a project's repository, from the next run.",
         "operationId": "projectDependencyUpdatesSetV2",
         "parameters": [
           {
@@ -44916,7 +44916,7 @@
             ]
           }
         ],
-        "summary": "Turn dependency updates on or off",
+        "summary": "Enable or disable dependency updates",
         "tags": [
           "hq.projects"
         ],
@@ -47951,7 +47951,7 @@
             ]
           }
         ],
-        "summary": "Contact submissions: the list",
+        "summary": "Messages: the list",
         "tags": [
           "hq.contacts"
         ],
@@ -47960,7 +47960,7 @@
     },
     "/api/v2/resources/contact.submissions/{identifier}/": {
       "get": {
-        "description": "One record of Contact submissions, by its `id`.",
+        "description": "One record of Messages, by its `id`.",
         "operationId": "getContactSubmissionsV2",
         "parameters": [
           {
@@ -48032,7 +48032,7 @@
             ]
           }
         ],
-        "summary": "Contact submissions: one by id",
+        "summary": "Messages: one by id",
         "tags": [
           "hq.contacts"
         ],
@@ -52674,7 +52674,7 @@
     },
     "/api/v2/resources/sequences/": {
       "get": {
-        "description": "Each workflow that crosses outside systems, such as an app update or a deploy: every step in order, with the state its record gives, linked to its run, the held request it waits on, the row it is on Notifications, and whether its next press is offered. The list answers the subjects under way or waiting for you or an operator, and a unit on a timer only once it failed, so an empty list says nothing is under way; `all=true` answers every subject, those at rest too. Read one, at rest or not, by its own key or by its `instance`. Read-only.",
+        "description": "Each workflow that crosses outside systems, such as an app update or a deploy: every step in order, with the state its record gives, linked to its run, the held request it waits on, its row in Notifications, and whether its next press is offered. The list answers the subjects under way or waiting for you or an operator, and a unit on a timer only once it failed, so an empty list says nothing is under way; `all=true` answers every subject, those at rest too. Read one, at rest or not, by its own key or by its `instance`. Read-only.",
         "operationId": "listSequencesV2",
         "parameters": [
           {

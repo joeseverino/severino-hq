@@ -124,13 +124,13 @@ class CleanPageTests(SignedInTestCase):
     def test_no_problems_is_said_only_of_what_was_read_with_what_else_waits(self):
         unread = self.page()
         self.assertContains(unread, NotRead.HEAD)
-        self.assertNotContains(unread, "found no problems")
+        self.assertNotContains(unread, "No problems found.")
 
         declare("example-box", "machine", {"name": "example-box"})
         controller_arrived()
         store("cloudflare.tunnel")
         with mock.patch("hq.domains.control_plane.finding_views.waiting", return_value=3):
             clean = self.page()
-        self.assertContains(clean, "The checks found no problems.")
+        self.assertContains(clean, "No problems found.")
         self.assertIn(f"{len(finding_rules())} checks, 1 machine, 0 services, read", plain(clean.content))
         self.assertIn(("3 other notifications", reverse("notifications")), links(clean))

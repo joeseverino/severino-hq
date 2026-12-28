@@ -57,6 +57,7 @@ from .security import CONTROLLER_INTERFACE, Principal
 from .ui import counted, ended
 lazy from .approvals import baseline_of
 lazy from .automation_runs import playing, read_moved
+lazy from .automation_sources import scan_ended
 lazy from .capabilities import Consent, Consented, capability_words, consent
 lazy from .doors import is_hq
 lazy from .entity_links import record_name
@@ -359,7 +360,7 @@ _SWITCHED_OFF = "Disabled"
 CALLED_OFF = {
     "ok": False,
     "message": _SWITCHED_OFF,
-    "reason": "SwitchedOff",
+    "reason": _SWITCHED_OFF,
     OUTCOME: ended_as(Ending.CANCELLED, message=_SWITCHED_OFF),
 }
 
@@ -388,7 +389,7 @@ def end(
     It ended now, or when its lease ran out, where it ``lapsed``. Its ending row
     (``work_ended``), under the binding in force, says how, so its record is
     written past its audit signal. Then what a run may have moved is asked for
-    (``read_moved``), its workflow goes on (``follow``) and closes where this
+    (``read_moved``, ``scan_ended``), its workflow goes on (``follow``) and closes where this
     was its last step, and the next run is rung, none of which a failure of
     another, or of its own, takes the end back for (``_apart``). A claim
     ``given_back`` is let go whole, so the work reads as never started
@@ -446,7 +447,7 @@ def end(
     work_ended(operation, Outcome(message=message, seconds=seconds, ok=ok, routine=routine, facets=facets))
     # One cancelled before any worker took it began no step to go on from.
     if operation.attempt_count or not cancelled:
-        _apart(operation, read_moved, follow)
+        _apart(operation, read_moved, scan_ended, follow)
     _apart(operation, close_ended, ring_next_run)
 
 
@@ -470,12 +471,19 @@ def ring_next_run(ended: OperationRequest) -> None:
 
 
 def requeue(operation: OperationRequest, result: dict[str, Any]) -> None:
-    """Return work its worker could not perform, respecting a switch-off during the claim."""
+    """Return work its worker could not perform, respecting a switch-off during
+    the claim. That claim is no attempt, since its worker reported: only one
+    that stopped reporting counts to the work's end (``claims.TRIES``)."""
 
     if switched_off(operation):
         call_off(operation)
         return
-    fields = {**RELEASED, "state": OperationRequest.State.QUEUED, "result": result}
+    fields = {
+        **RELEASED,
+        "state": OperationRequest.State.QUEUED,
+        "result": result,
+        "attempt_count": operation.attempt_count - 1,
+    }
     lease = operation.lease_id
     for name, value in fields.items():
         setattr(operation, name, value)

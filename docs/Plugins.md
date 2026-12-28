@@ -446,8 +446,8 @@ rarely to lead.
 `FindingRule` (`hq_sdk.findings`) declared in `PluginIntegration.findings`,
 each with its `name`, `title`, `detect`, its `remedy` and each `Level` its
 findings stand at. HQ raises each rule under the extension, so its
-findings reach the findings page, `get_findings`, `/api/v2/findings/`, the
-queue and every page that counts findings, each with its rule's name, and are
+findings reach the findings page, `get_findings`, `/api/v2/findings/`,
+Notifications and every page that counts findings, each with its rule's name, and are
 told only to a reader of what the extension declares. A finding about one of
 its records names it in `about`, the row's reference
 (`hq_sdk.references.reference_to(row)`, for a model that declares
@@ -629,7 +629,7 @@ reference lists on each operation (`Code` in
 `hq/platform/application/refusal_codes.py`); any other code is answered as
 `operation_failed`.
 
-Fields that shape the Command Center form:
+Fields that shape the command's form in Search:
 
 - `subject_resource` names the `ResourceSpec` the operation acts on, which
   joins it to its domain in machine discovery and the operator UI. It is the
@@ -753,7 +753,7 @@ record both come from it, with the identifier, its type and the refusal of a
 name nothing has, so the spec declares no `detail` or `identifier`. `record=`
 is the function a read of one answers with where it says more than its row,
 `example=` a key for the API document, and `read=` what reads the rows at each
-read, for a caller, where they turn on who asks or on something stored (a
+read, for a caller, where they depend on who asks or on something stored (a
 setting): `rows` itself is made once, when the package loads.
 
 A list or a record the package derives is a function of its own: the `ListRead`
@@ -780,7 +780,7 @@ declarations, each a query field the API document says.
 | `listing` | to its `ListRead`, whose handler is annotated with `ResourceCollection`, or with a TypedDict extending it where the list answers keys of its own; a list that answers a key its type does not name fails when it is read |
 | `detail` | for a record the package derives, to its `DetailRead`: the handler that reads one, annotated with the TypedDict it answers, and, for the API document, an `example` identifier |
 | `pass_principal=True` | when the answer depends on what the caller may see; both handlers then also receive `principal=` |
-| `web_route` | to the page the resource is read on, which must reverse without arguments; the Command Center finds that page by the resource's words |
+| `web_route` | to the page the resource is read on, which must reverse without arguments; Search finds that page by the resource's words |
 
 Extensions read through the authorized `list_resource` and `get_resource`; the raw
 registry and handlers are not exported.
@@ -793,7 +793,7 @@ registered capability or resource. Import the contracts from
 Each spec names a family, its abilities and provider scopes, the capability
 needed to inspect it, and a zero-argument provider of cached
 `ConnectionInstance` observations. HQ derives the Connections workspace,
-Command Center entry, API catalog, MCP tools and topology from it. The provider
+Search entry, API catalog, MCP tools and topology from it. The provider
 runs under a principal its spec permits, or in HQ's own derivation, whose
 results each reader sees only as far as `readable_by` allows. It reads local
 state, and never makes a network request because someone opened discovery.
@@ -842,7 +842,7 @@ ready, unauthorized, stale, revoked), stale by the cadence of the instance's
 
 An ability may set `subject_resource` to the resource it governs and list its
 provider kinds in `governs_kinds`. An ability that runs one command sets
-`capability` to that `CapabilitySpec`'s name, and Command Center shows the
+`capability` to that `CapabilitySpec`'s name, and Search shows the
 command running through it. Search finds a command by its own words, never by
 an ability's. Composition refuses unknown resource and capability references.
 

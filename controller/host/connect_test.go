@@ -255,7 +255,7 @@ func TestAConnectionRefusedChangesNothing(t *testing.T) {
 		"this host reads its connections from its 1Password vault": {provider: "portainer", config: hostJSON},
 	} {
 		if c.config == "" {
-			c.config = "{}"
+			c.config = `{"address": "https://hq.example.com"}`
 		}
 		put(t, k.f.machine.HostConfig, c.config)
 		err := k.controller.Connect(t.Context(), Operator{Piped: strings.NewReader(c.piped)}, c.provider, c.given)

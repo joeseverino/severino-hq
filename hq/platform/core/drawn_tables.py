@@ -111,6 +111,12 @@ class DrawnRow:
     # Its line whole, where it holds no tick-box, actions or open line.
     drawn: SafeString | None = None
 
+    @property
+    def named(self) -> str:
+        """The words that name the row, which name its tick-box."""
+
+        return _words(self.row.cells[0])
+
 
 @dataclass(slots=True)
 class Alike:
@@ -557,8 +563,8 @@ def _line_length(value: Cell) -> int:
     return _length(value) + sum(on_line)
 
 
-def _length(cell: Cell) -> int:
-    """The characters a value shows on its line, spaces collapsed."""
+def _words(cell: Cell) -> str:
+    """What a value shows on its line, spaces collapsed; "" where it says nothing."""
 
     if cell.status is not None:
         words = cell.status.words
@@ -570,7 +576,13 @@ def _length(cell: Cell) -> int:
         words = str(money(cell.amount))
     else:
         words = (cell.link.label if cell.link else str(cell.text) or cell.quoted) + cell.after
-    return 0 if SAYS_NOTHING.fullmatch(words) else len(" ".join(words.split()))
+    return "" if SAYS_NOTHING.fullmatch(words) else " ".join(words.split())
+
+
+def _length(cell: Cell) -> int:
+    """The characters a value shows on its line."""
+
+    return len(_words(cell))
 
 
 def _presses(drawn_row: DrawnRow, drawing: Drawing) -> SafeString:

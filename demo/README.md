@@ -18,7 +18,7 @@ as HQ; no page is made for the demo alone.
 
 | Seed | Built with | What it shows |
 | --- | --- | --- |
-| Showcase (default) | the example homelab | One that has run for months: every reading present and current, every service set up, every expense with its receipt. Every connection lets HQ make changes and public DNS changes are on, so every action is offered. advanced security checks is on. |
+| Showcase (default) | the example homelab | One that has run for months: every reading present and current, every service set up, every expense with its receipt. Every connection lets HQ make changes and public DNS changes are on, so every action is offered. Advanced security checks are on. |
 | Standard | `standard` | The same homelab with its app updates open, merged and held, and advanced security checks off. |
 | Empty | `empty` | A fresh install: one signed-in user and nothing else. What someone sees the first time. |
 
@@ -155,7 +155,7 @@ so Scalar does not offer GitHub Pages as one.
 - Every expense has its receipt.
 - Every place that describes the reader's connection says it is an example.
 - No line ends in a separator with nothing after it.
-- The agents page shows an agent seen recently and a refusal counted, and the
+- The agents page shows an agent seen recently and a refusal counted, and
   Notifications holds the change it asked for.
 - The dashboard keeps its readings once it settles, and no reading's caption
   runs past it at 402 and 1360px.

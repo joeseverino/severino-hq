@@ -141,8 +141,9 @@ def scan_when_due(*, principal: Principal) -> OperationRequest | None:
     its repository yet; once a day for each head, so a scan that failed is
     tried again the next day.
 
-    Asked once a reading of the repositories is stored, which a push to the
-    repository makes due, so a push is scanned with nobody asking.
+    Asked as a reading of the repositories is stored, which a push to the
+    repository makes due, and as a scan ends (``scan_ended``), so a push is
+    scanned with nobody asking.
     """
 
     head = _moved_past(automation_adoption.scan_result())
@@ -170,6 +171,16 @@ def scan_pushed(repository: str, commit: str) -> None:
     if not merging.exists():
         with hqs_own(SCAN):
             queue_scan(principal=internal_principal("controller"), once=_once(commit))
+
+
+def scan_ended(ended: OperationRequest) -> None:
+    """Scan the source again as a scan of it ``ended``, where a push came
+    while it was claimed: the scan under way answered that push's ask, and
+    may have read the commit before it. One called off is not asked again."""
+
+    if ended.action == OperationRequest.Action.SCAN and ended.state != OperationRequest.State.CANCELLED:
+        with hqs_own(SCAN):
+            scan_when_due(principal=internal_principal("controller"))
 
 
 def queue_scan(*, principal: Principal, once: str) -> OperationRequest | None:

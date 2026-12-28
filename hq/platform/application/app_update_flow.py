@@ -65,6 +65,7 @@ lazy from .app_update_approval import (
     made_in,
     moves_in,
     reached,
+    releasing,
     rows_naming,
 )
 lazy from .history import asked_by
@@ -545,7 +546,8 @@ def _weighed(state: UpdateState) -> tuple[Weighed, ...]:
     # A pull request that moves no version is said by the files it edits.
     edits = {path for each in scope.pulls if each.settings for path in each.files or ()}
     known = ((label, _together(answers)) for label, answers in found if answers)
-    weighed = (*known, *reached(scope.items, edits=edits))
+    changes = [path for each in scope.pulls for path in each.files or ()]
+    weighed = (*known, *reached(scope.items, releasing(scope.items, changes), edits=edits))
     return tuple(Weighed.of(label, answer) for label, answer in weighed)
 
 
@@ -670,6 +672,16 @@ UPDATE = SequenceSpec(
         "to-approve": Example("app-updates", _UPDATED, APPROVE, IDLE, APPROVE, row="approve"),
         # Open while its machine waits for a setup, which its release would come before: nothing is asked of it yet.
         "ahead-of-setup": Example("app-update-ahead-of-setup", "example/playbooks#58", APPROVE, IDLE, APPROVE),
+        # One that changes that setup itself is approved, and says what its release follows.
+        "changes-setup": Example(
+            "app-update-changes-setup",
+            "example/playbooks#58",
+            APPROVE,
+            IDLE,
+            APPROVE,
+            row="approve",
+            says="Released after: Apply host.yml at a commit",
+        ),
         # Merged with that setup, on the machine it runs on and on another it sets up: the setup's row is the one for both.
         "after-setup": Example("app-update-ahead-of-setup", "example/playbooks:forgejo", APPLY, IDLE, APPLY),
         "after-setup-elsewhere": Example(

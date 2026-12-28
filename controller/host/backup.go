@@ -168,8 +168,8 @@ func (m *Machine) carried(ctx context.Context) (map[string][]byte, error) {
 	if errors.Is(err, fs.ErrNotExist) {
 		err = nil
 	}
-	given, givenErr := m.vaultKey()
-	if len(key) > 0 && string(key) != given {
+	given, givenErr := renderedEnv(m.AppEnv)
+	if len(key) > 0 && string(key) != given["DJANGO_SECRET_KEY"] {
 		held[archivedKey] = key
 	}
 	config, configErr := LoadConfig(m.HostConfig)

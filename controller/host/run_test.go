@@ -110,7 +110,7 @@ func newWebHost(t *testing.T) *webHost {
 		},
 		Handoffs: WebHandoffs, Asks: Asks(t.TempDir()), Overlaps: filepath.Join(root, "overlaps"),
 		Again:  func(Handover) error { return errors.New("example refusal") },
-		Config: func() (Config, error) { return Config{}, nil },
+		Config: func() (Config, error) { return Config{Address: "https://hq.example.com"}, nil },
 		Lock:   filepath.Join(t.TempDir(), "web.lock"),
 		Poll:   WebPoll, Await: time.Minute, Stop: StopBound, Migrate: ReleaseBound,
 		Stdout: io.Discard, Stderr: io.Discard, Log: slog.New(slog.DiscardHandler),

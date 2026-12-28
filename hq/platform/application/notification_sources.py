@@ -110,7 +110,7 @@ def _raised() -> dict[str, tuple[Finding, ...]]:
 
 
 def raising_section(finding: Finding) -> str:
-    """The domain that raises ``finding``: its rule's, else Records.
+    """The domain that raises ``finding``: its rule's, else Infrastructure.
     Its notification's key starts with it, wherever the finding is drawn."""
 
     rule = rule_for(finding.rule)

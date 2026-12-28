@@ -55,7 +55,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
         *_imports(),
         CapabilitySpec(
             dependency_updates.DEPENDENCY_UPDATES,
-            "Turn HQ's dependency update pull requests on or off for a project's repository, from the next run.",
+            "Enable or disable HQ's dependency update pull requests for a project's repository, from the next run.",
             Effect.REMOTE_WRITE,
             records_of("projects").write,
             projects.DependencyUpdatesCommand,
@@ -64,13 +64,13 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             needs=(projects.NAMES_REPOSITORY,),
             change=projects.switched,
             execution_notes=(
-                "Turn updates on only while the repository passes its vulnerability-alerts check.",
+                "Enable updates only while the repository passes its vulnerability-alerts check.",
                 "Record the switch and who set it; the next update run reads it.",
             ),
             target_initial_fields=("dependency_updates",),
-            label="Turn dependency updates on or off",
+            label="Enable or disable dependency updates",
             variants=(("on", "Enable updates"), ("off", "Disable updates")),
-            wants="turn dependency updates on or off for {target}",
+            wants="enable or disable dependency updates for {target}",
             tools=("github_app",),
         ),
         CapabilitySpec(

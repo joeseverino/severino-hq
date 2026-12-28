@@ -587,11 +587,16 @@ def app_update(name, app=UPDATED_APP, number=58, newer=OPENED):
     }
 
 
-def update_opened(name: str = APPS) -> None:
-    """Renovate's update of ``UPDATED_APP`` open in the repository ``name``, which holds the apps, its checks passing."""
+def update_opened(name: str = APPS, *also: str) -> dict:
+    """Renovate's update of ``UPDATED_APP`` open in the repository ``name``,
+    which holds the apps, its checks passing: it changes ``also`` in the app's folder. Returns it."""
 
+    update = app_update(name)
+    folder = [{"path": f"compose/{UPDATED_APP}/{each}", "app": UPDATED_APP} for each in also]
+    update |= {"files": [*update["files"], *folder], "changed_files": 1 + len(also)}
     amend(REPOSITORY_KIND, change={"updater": UPDATER}, repository=f"example/{name}")
-    amend(PULL_REQUEST_KIND, {"connection_ref": GITHUB, "repository": f"example/{name}"} | app_update(name))
+    amend(PULL_REQUEST_KIND, {"connection_ref": GITHUB, "repository": f"example/{name}"} | update)
+    return update
 
 
 def check_run(name, conclusion, age, *, seconds=0):

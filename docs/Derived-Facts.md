@@ -617,7 +617,7 @@ A read is held to every field of the declaration but those
 each naming the connection HQ reads through, which HQ chooses, so a read through
 another connection is never a drift. Every write of a declaration holds it to
 the last read at once (`inventory.observe_last_read`): keeping the live version
-or adopting settles it on the press, and a record switched on is judged by the
+or adopting settles it on the press, and a record enabled again is judged by the
 read that lists it, never by when it was last seen before it was off.
 
 ## Contradictions
@@ -1448,7 +1448,7 @@ by an operator. A record that names its connection needs that connection to
 manage; one that names none needs every connection of its kind's providers to
 manage. Anything else shows everywhere as observed and is never declared.
 A sweep takes a kind that stands behind access (`requires_approval`) on
-switched off, until a person switches it on
+disabled, until a person enables it
 ([Security](Security.md#what-hq-enforces)).
 
 A swept record is a declaration's when their identities match, or when the

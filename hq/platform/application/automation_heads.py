@@ -9,7 +9,7 @@ reaches its machines, and HQ's playbooks, only through a press. Each step is rea
 "Applying each head".
 """
 
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from functools import cached_property, reduce
@@ -37,7 +37,7 @@ from .app_release_runs import after_setup, carries, named_on, release_of, releas
 from .asks import DONE, FAILED, IDLE, RUNNING, Standing, decided
 from .automation_manifest import REVISION_INPUT as REVISION, selects
 from .automation_runs import AGAIN, APPLY as APPLY_PRESS
-from .automation_sources import commits_between, entry_url, source_head, subject_of
+from .automation_sources import commits_between, entry_url, holds, source_head, subject_of
 from .derivations import derivation
 from .derived_inputs import SETUP_READS
 from .findings.steps import Do, Yours
@@ -581,6 +581,21 @@ def settled_at(manifest: AdoptedProcedure, hosts: Collection[str]) -> str:
     return next(settled, "")
 
 
+def _set_up_on(manifest: AdoptedProcedure, host: str) -> Collection[str]:
+    """The machines ``manifest`` sets ``host`` up by: itself, or, where it does not run there, each it runs on."""
+
+    return (host,) if manifest.admits(MACHINE_KIND, host) else manifest.hosts
+
+
+def set_up_for(setup: str, hosts: Iterable[str], commit: str) -> bool:
+    """Whether the playbook ``setup`` has nothing left to do on ``hosts`` for ``commit`` (``settled_at``)."""
+
+    manifest = operation_registry().get(setup)
+    return manifest is not None and all(
+        holds(settled_at(manifest, _set_up_on(manifest, host)), commit) for host in hosts
+    )
+
+
 @projected
 def _applied() -> Mapping[str, tuple[tuple[datetime, dict[str, Any]], ...]]:
     """When each run that applied a playbook that previews each head was
@@ -644,9 +659,9 @@ def _set_up_by(manifest: AdoptedProcedure, host: str, head: str) -> frozenset[st
 
     released = {page for each in carries((host,), head).get(APPLIES, {}).values() for page in each}
     parents = {each["sha"]: each.get("parents") for held in repositories().values() for each in held.history}
-    # One that does not run on the machine sets it up from each it runs on.
-    on = (host,) if manifest.admits(MACHINE_KIND, host) else manifest.hosts
-    waits = commits_applied(manifest, head, on, in_sync=True).get(APPLIES, {}) if released else {}
+    waits = (
+        commits_applied(manifest, head, _set_up_on(manifest, host), in_sync=True).get(APPLIES, {}) if released else {}
+    )
     return frozenset(
         page
         for each in waits.values()

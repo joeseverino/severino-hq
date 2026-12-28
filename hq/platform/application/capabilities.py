@@ -483,7 +483,7 @@ def run_call(
         if isinstance(ran, Refused):
             note(**{"hq.ok": False, "error.type": ran.code})
             told = demo is not None and demo.told
-            return Refused("HQ refused this. Turn demo data off to read why.", code=ran.code) if told else ran
+            return Refused("HQ refused this. Disable demo data to read why.", code=ran.code) if told else ran
         note(**{"hq.ok": True, "hq.replayed": ran.replayed})
         if demo is not None and (demo.told or ran.replayed) and ran.answer.get("message"):
             return ran._replace(answer={**ran.answer, "message": capability_title(name)})

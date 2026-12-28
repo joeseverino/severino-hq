@@ -6,6 +6,7 @@ update, and stops what comes after it."""
 from datetime import timedelta
 from itertools import pairwise
 from types import SimpleNamespace
+from unittest import mock
 
 from django.db import transaction
 from django.test import TestCase
@@ -686,6 +687,31 @@ class ApproveUpdateTests(TestCase):
                 self.assertEqual(applied_at(APP, "app"), MERGED if result == "ok" else "")
                 self.assertEqual(ManagedResource.objects.get(kind="github.deployment").spec["state"], "failure")
                 transaction.set_rollback(True)
+
+
+class ChangesSetupTests(TestCase):
+    def test_an_approval_that_changes_a_setup_says_its_release_follows_that_and_is_bound_to_it(self):
+        from hq.platform.core import seeds
+        from hq.platform.core.example_estate.automation import HOST_APPLY
+        from hq.platform.core.testing import operator
+
+        from .. import app_release_runs
+        from ..app_update_approval import approval_of
+        from ..app_updates import app_updates
+        from ..approval_review import preview
+        from ..automation_adoption import catch_up, operation_registry
+
+        seeds.plant("app-update-changes-setup", operator(username=PERSON.actor))
+        catch_up()
+        held = ApprovalRequest.objects.get(capability=APPROVE)
+        title = operation_registry()[HOST_APPLY].title
+        self.assertIn(("Released after", title), [(fact.label, fact.said.text) for fact in preview(held).facts])
+        (update,) = app_updates()
+        self.assertIn(f"Released after: {title}", approval_of(update).said)
+        # Without that setup its approval would release the app at once, which nobody read.
+        left = {name: each for name, each in operation_registry().items() if name != HOST_APPLY}
+        with mock.patch.object(app_release_runs, "operation_registry", lambda: left):
+            self.assertEqual(decided(held), ApprovalRequest.State.STALE)
 
 
 class AheadOfSetupTests(TestCase):

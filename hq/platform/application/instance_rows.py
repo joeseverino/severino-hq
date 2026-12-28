@@ -591,7 +591,7 @@ def _told(step: Step, reader: Principal | None, held: ApprovalRequest | None) ->
 def unended(row: WorkflowInstance) -> tuple[OperationRequest, ...]:
     """The work of ``row`` whose end HQ has not recorded: under way, or
     claimed with a lease that ran out, which the next claim ends or puts back
-    in Notifications (``controller.release_lapsed``)."""
+    in the work queue (``claims.release_lapsed``)."""
 
     return tuple(each for each in row.runs if each.completed_at is None)
 

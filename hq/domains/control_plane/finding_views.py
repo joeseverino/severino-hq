@@ -96,7 +96,7 @@ def _none_found(elsewhere: int) -> Empty:
         return Empty(read.absent, remedy=start if controller_possible() else None)
     waits = counted(elsewhere, "other notification", "other notifications")
     return Empty(
-        "The checks found no problems.",
+        "No problems found.",
         why=read.sentence,
         remedy=PageAction(waits, reverse("notifications")) if elsewhere else None,
     )

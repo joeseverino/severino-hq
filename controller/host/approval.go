@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"time"
 
@@ -135,9 +136,10 @@ func (d *Deployer) approved(ctx context.Context, image, asker string, brought gi
 }
 
 // mayBeRunner is whether asker is the runner, or cannot be told from it. Where
-// the host names no runner and systemd knows of none, nobody can be it, so a
-// person at a terminal is one; what asks unattended there is still held to
-// the runner's proof.
+// the host names no runner, it is whom any runner systemd holds runs as: a
+// person at a terminal is another account, and a runner whose account systemd
+// gives by no name could be anyone's. What asks unattended there is still held
+// to the runner's proof.
 func (d *Deployer) mayBeRunner(ctx context.Context, config Config, asker string, terminal bool) (bool, error) {
 	if runner := config.Runner.User; runner != "" {
 		return asker == runner, nil
@@ -145,8 +147,10 @@ func (d *Deployer) mayBeRunner(ctx context.Context, config Config, asker string,
 	if !terminal {
 		return true, nil
 	}
-	units, err := d.Units.Loaded(ctx, runnerUnits)
-	return len(units) > 0, err
+	runners, err := d.runners(ctx)
+	return slices.ContainsFunc(runners, func(runner RunnerConfig) bool {
+		return runner.User == asker || !userNamed.MatchString(runner.User)
+	}), err
 }
 
 // personApproved is nil when GitHub's record says a person approved run, the

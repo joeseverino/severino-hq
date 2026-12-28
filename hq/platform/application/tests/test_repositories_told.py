@@ -5,6 +5,7 @@ from datetime import date, timedelta
 from django.test import TestCase, tag
 
 from hq.domains.control_plane.observations.github import REPOSITORY_KIND
+from hq.domains.projects import dashboard as projects_dashboard
 from hq.platform.application import deploy_outcomes
 from hq.platform.application.derivation_testing import frozen, uncached
 from hq.platform.application.derivations import counting, forget
@@ -100,6 +101,7 @@ class ToldRepositoryTests(TestCase):
                 "dashboard.sections": domains.domain_dashboard_sections(reader),
                 "dashboard.highlights": dashboard.dashboard_highlights(reader),
                 "dashboard.snapshot": dashboard._operating_snapshot(reader),
+                "dashboard.projects": projects_dashboard._active(),
                 "releases.readings": release_snapshots.charted(),
                 "calendar.deploys": deploy_events(date(2026, 1, 1), date(2027, 12, 31)),
             }

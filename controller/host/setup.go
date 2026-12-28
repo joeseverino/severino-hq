@@ -98,11 +98,7 @@ type hostVars struct {
 // reads, and what the playbook's Molecule scenarios apply it with
 // (deploy/ansible/molecule).
 func (m *Machine) SetupVariables(ctx context.Context, tree string) ([]byte, error) {
-	data, err := os.ReadFile(m.HostConfig)
-	if err != nil {
-		return nil, fmt.Errorf("the host configuration is not readable: %w", err)
-	}
-	config, err := ReadConfig(data)
+	config, err := m.config()
 	if err != nil {
 		return nil, err
 	}
@@ -191,7 +187,7 @@ func (m *Machine) Setup(ctx context.Context, image, tree string, tags ...string)
 	if err := m.Programs(ctx); err != nil {
 		return err
 	}
-	if err := m.prepareSecretKey(ctx); err != nil {
+	if err := m.prepareSecretKey(); err != nil {
 		return err
 	}
 	// The renderer's unit does not start without it on a host that keeps its

@@ -56,21 +56,24 @@ class Claiming(NamedTuple):
         return named & ~Q(claim_attempt__in=("", self.attempt)) & ~other_profiles(self.profile)
 
 
-def stopped(operation: OperationRequest, result: dict[str, Any], *, lapsed: bool = False) -> None:
-    """End a run whose lease ``lapsed``, or whose worker stopped before it
-    reported, as one whose outcome is unknown, whatever the worker said."""
+def stopped(operation: OperationRequest, result: dict[str, Any], message: str = "", *, lapsed: bool = False) -> None:
+    """End a run whose lease ``lapsed``, whose worker stopped before it
+    reported, or whose report HQ refused, which ``message`` says, as one whose
+    outcome is unknown, whatever the worker said."""
 
-    said = {**result, OUTCOME: ended_as(Ending.UNKNOWN)}
+    said = {**result, OUTCOME: ended_as(Ending.UNKNOWN, message=message)}
     end(operation, OperationRequest.State.CANCELLED, said, lapsed=lapsed)
 
 
-def _failed(operation: OperationRequest, ending: Ending, message: str, reason: str, *, lapsed: bool = False) -> None:
-    """End work no report ended as failed, saying ``message``: a run as ``ending``, anything else with ``reason``."""
+def _unheard(operation: OperationRequest, message: str = "", reason: str = "", *, lapsed: bool = False) -> None:
+    """End work whose report HQ does not have, saying ``message``: a run, which
+    may have changed its machines, ``stopped``, and anything else failed, with ``reason``."""
 
-    result: dict[str, Any] = {"ok": False, "message": message, "reason": reason}
     if operation.action == OperationRequest.Action.RUN:
-        result = {OUTCOME: ended_as(ending, message=message), RUN_EVENTS: list(run_events(operation))}
-    end(operation, OperationRequest.State.FAILED, result, lapsed=lapsed)
+        stopped(operation, {RUN_EVENTS: list(run_events(operation))}, message, lapsed=lapsed)
+        return
+    failed = {"ok": False, "message": message, "reason": reason}
+    end(operation, OperationRequest.State.FAILED, failed, lapsed=lapsed)
     release_anchor(operation)
 
 
@@ -88,8 +91,8 @@ def release_lapsed(now: datetime, *, claiming: Claiming | None = None) -> None:
     stopped, so running it again could act twice: it ends as one whose outcome
     is unknown, and its playbook's page says what its retry
     (``AdoptedProcedure.retry``) lets it do next (``RETRY_WORDS``). Work for a
-    switched-off record is called off, and work claimed ``TRIES`` times ends as
-    failed. Each ending is saved under its own id.
+    switched-off record is called off, and work claimed ``TRIES`` times ends
+    (``_unheard``). Each ending is saved under its own id.
     """
 
     waits: list[OperationRequest] = []
@@ -98,12 +101,12 @@ def release_lapsed(now: datetime, *, claiming: Claiming | None = None) -> None:
         run = operation.action == OperationRequest.Action.RUN
         with own_operation(operation):
             if run and not _repeats(operation):
-                stopped(operation, {RUN_EVENTS: list(run_events(operation))}, lapsed=True)
+                _unheard(operation, lapsed=True)
             elif switched_off(operation):
                 call_off(operation)
             elif operation.attempt_count >= TRIES:
                 said = f"{STOPPED_REPORTING} on attempt {operation.attempt_count}"
-                _failed(operation, Ending.UNKNOWN, said, "Lapsed", lapsed=True)
+                _unheard(operation, said, "Lapsed", lapsed=True)
             else:
                 waits.append(operation)
                 if run:
@@ -120,8 +123,9 @@ def refuse_report(operation_id: str, refusal: str, *, controller_id: str) -> Non
     """End the work ``controller_id`` holds whose report HQ refused, with why.
 
     The same report is refused however often it is sent, so waiting for its
-    lease to run out would only have the work done again to the same end. Work
-    it does not hold is left as it stands.
+    lease to run out would only have the work done again to the same end. A
+    worker told so clears its journal (``hq_runner.worker``), so no report is
+    to come and the claim's name is let go. Work it does not hold is left as it stands.
     """
 
     held = OperationRequest.objects.select_for_update().select_related("resource")
@@ -129,4 +133,4 @@ def refuse_report(operation_id: str, refusal: str, *, controller_id: str) -> Non
     if operation is not None:
         said = Truncator(f"HQ refused its report: {refusal}").chars(_SAID)
         with own_operation(operation):
-            _failed(operation, Ending.ERRORED, said, "ReportRefused")
+            _unheard(operation, said, "ReportRefused")

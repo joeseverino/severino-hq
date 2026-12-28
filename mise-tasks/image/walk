@@ -1,5 +1,5 @@
 #!/bin/sh
-#MISE description="A new server walks docs/Install.md (deploy/ansible/molecule/install): in a VM of DISTRO, debian or ubuntu, the page's own blocks install IMAGE, a signed public image by its digest, HQ answers and signs its person in, again after a reboot, and a second install changes nothing. WAY is the way in walked: tailscale, which alone is faked, or network, docs/Install-Without-Tailscale.md's, opened from a laptop on the network let in and refused from another, or template, docs/Lab-Template.md's: the machine is prepared, cleaned and shut down, and HQ installs itself as it starts again with no way out"
+#MISE description="A new server walks docs/Install.md (deploy/ansible/molecule/install): in a VM of DISTRO, debian or ubuntu, the page's own blocks install IMAGE, a signed public image by its digest, HQ answers and signs its person in, again after a reboot, and a second install changes nothing. WAY is the way in walked: tailscale, which alone is faked, or network, docs/Install-Without-Tailscale.md's, opened from a laptop on the network let in and refused from another"
 #MISE timeout="45m"
 #MISE hide=true
 # It boots the image the distribution publishes for a cloud, checked against the
@@ -12,13 +12,7 @@ case "${DISTRO:?DISTRO is debian or ubuntu}" in
     ubuntu) from=https://cloud-images.ubuntu.com/releases/26.04/release disk=ubuntu-26.04-server-cloudimg-amd64.img sums=SHA256SUMS check=sha256sum ;;
     *) echo "DISTRO is debian or ubuntu, not ${DISTRO}" >&2; exit 2 ;;
 esac
-case "${WAY:?WAY is tailscale, network or template}" in
-    tailscale) steps='tailscale-2' ;;
-    network) steps='network-2 network-3 network-4 network-6' ;;
-    # An install again, and another network, are the other pages'.
-    template) steps='template-1 template-3 template-4 template-5 template-6 tailscale-2 network-6' ;;
-    *) echo "WAY is tailscale, network or template, not ${WAY}" >&2; exit 2 ;;
-esac
+way="${WAY:?WAY is tailscale or network}"
 if [ "${CI:-}" != true ]; then
     echo "The walk runs on GitHub alone: it installs qemu and boots a server." >&2
     exit 2
@@ -37,10 +31,7 @@ finish() {
 }
 trap finish EXIT
 
-# The first step is the same block for each, on docs/Install.md.
-for step in tailscale-1 ${steps}; do
-    python3 -m tools.pipeline.install_blocks "${image}" --repository "${GITHUB_REPOSITORY}" --way "${step%-*}" --step "${step#*-}" > "${HQ_WALK}/step-${step}.sh"
-done
+python3 -m tools.pipeline.install_blocks "${image}" --repository "${GITHUB_REPOSITORY}" --walk "${way}" --into "${HQ_WALK}"
 
 sudo apt-get update --quiet
 sudo apt-get install --quiet --yes --no-install-recommends qemu-system-x86 qemu-utils cloud-image-utils
@@ -78,15 +69,10 @@ users:
 EOF
 cloud-localds "${HQ_WALK}/seed.img" "${HQ_WALK}/user-data"
 
-# restrict=on leaves the machine its ssh and no other way out
-# (qemu-system(1), -netdev user), as a copy of a template starts.
-cat > "${HQ_WALK}/boot" <<EOF
-exec sudo qemu-system-x86_64 -enable-kvm -cpu host -smp 2 -m 6G -display none \\
-    -drive "file=${HQ_WALK}/box.qcow2,if=virtio" -drive "file=${HQ_WALK}/seed.img,if=virtio,format=raw" \\
-    -nic "user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:2222-:22,restrict=\$1" \\
+sudo qemu-system-x86_64 -enable-kvm -cpu host -smp 2 -m 6G -display none \
+    -drive "file=${HQ_WALK}/box.qcow2,if=virtio" -drive "file=${HQ_WALK}/seed.img,if=virtio,format=raw" \
+    -nic user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:2222-:22 \
     -serial "file:${HQ_WALK}/console" -pidfile "${HQ_WALK}/pid" -daemonize
-EOF
-sh "${HQ_WALK}/boot" off
 
 cd deploy/ansible
 MOLECULE_EPHEMERAL_DIRECTORY="${HQ_WALK}/molecule" uv run --group molecule molecule test --scenario-name install

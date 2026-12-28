@@ -18,8 +18,8 @@ import (
 // deploy/host.example.json shows every field.
 type Config struct {
 	// Address is where HQ is reached, https and a name, by browsers, agents
-	// and the identity provider alike. A host that names none answers itself
-	// alone.
+	// and the identity provider alike. HQ answers no browser at any other, so a
+	// host.json that names none is refused.
 	Address string `json:"address,omitempty"`
 	// Settings are HQ's own that this host chooses, by name.
 	Settings Settings `json:"settings,omitempty"`
@@ -146,6 +146,15 @@ func LoadConfig(path string) (Config, error) {
 	return config, nil
 }
 
+// config is the host's configuration, which must be there.
+func (m *Machine) config() (Config, error) {
+	config, err := LoadConfig(m.HostConfig)
+	if err == nil && config.Address == "" {
+		err = fmt.Errorf("%s: %w", m.HostConfig, errNoAddress)
+	}
+	return config, err
+}
+
 // ReadConfig reads and checks the host's configuration. A field it does
 // not know, a value systemd or sudo would read as something else, or a
 // Connect that is not on loopback is refused.
@@ -185,6 +194,8 @@ func ReadConfig(data []byte) (Config, error) {
 	return config, nil
 }
 
+var errNoAddress = errors.New(`it names no address, and HQ answers a browser at no other: add "address": "https://hq.example.com", with HQ's own name`)
+
 // checkAddress has the signer and the configuration say one address, whichever
 // the file says it in, and refuses one that is not https and a name.
 func checkAddress(config *Config) error {
@@ -194,7 +205,10 @@ func checkAddress(config *Config) error {
 			return errors.New("signer.origin is not the address; remove it, since the signer signs for the address")
 		}
 	}
-	if (config.Address != "" || config.Signer != nil) && !addressed.MatchString(config.Address) {
+	if config.Address == "" {
+		return errNoAddress
+	}
+	if !addressed.MatchString(config.Address) {
 		return errors.New("address must be https:// and HQ's name, such as https://hq.example.com")
 	}
 	return nil

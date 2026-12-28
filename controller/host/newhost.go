@@ -29,21 +29,12 @@ import (
 //     pinned cosign finds main's signature on it before it is pulled (admit). So
 //     another repository's image is refused, a branch's, and one a tag names.
 //     Its runner image is held to the same (Install).
-//   - On a copy of a machine `hq-host prepare` ran on, the same install asks no
-//     registry (prepared). What it trusts is root's own record on this disk of
-//     the digests root verified, and that Docker holds each by its digest. A
-//     record another account owns or may write is refused, and an image it does
-//     not name, or Docker does not hold, is verified and pulled as any is.
-//   - No two copies share a key: prepare makes none and refuses a machine that
-//     holds one, and the machine prepared never installs from its own record.
 //   - An image built before the release this host runs is refused, even for a
 //     person at a terminal: only `hq-host deploy` goes back.
 //   - No secret is in an argument, a variable, a log or a web page. The signing
 //     key and the sealing seed are made here. The operator's password is read
-//     with no echo, from stdin, or from a copy's answers, which root alone
-//     reads and which are removed once HQ has its operator (InstallPrepared).
-//     It goes to HQ on one program's stdin (firstOperator), which HQ takes
-//     only while it has no operator.
+//     with no echo, or from stdin, and goes to HQ on one program's stdin
+//     (firstOperator), which HQ takes only while it has no operator.
 //   - HQ listens on loopback alone. What answers for it is Tailscale's serve,
 //     to the tailnet and never the internet, or the person's own proxy on this
 //     machine.
@@ -107,18 +98,16 @@ func (d *Deployer) InstallImage(ctx context.Context, image string, place Place, 
 	if err := d.pull(ctx, image); err != nil {
 		return err
 	}
-	if err := d.arrive(ctx, image, at.Place); err != nil {
+	config, err := d.arrive(ctx, image, at.Place)
+	if err != nil {
 		return err
 	}
-	if err := d.Install(ctx); err != nil {
+	if err := d.install(ctx, config); err != nil {
 		// What cancelled the install does not cancel this.
 		if ctx := context.WithoutCancel(ctx); first && !d.healthy(ctx) {
 			err = errors.Join(err, d.withdraw(ctx))
 		}
 		return err
-	}
-	if !d.healthy(ctx) {
-		return fmt.Errorf("HQ is installed and does not answer its health check; 'journalctl -u %s' says why", hostcore.WebUnit)
 	}
 	if first {
 		// Skipped until it is set up, which only a start has systemd find and
@@ -137,33 +126,32 @@ func (d *Deployer) InstallImage(ctx context.Context, image string, place Place, 
 	return nil
 }
 
-// arrive puts in place what every install starts from: host.json, the image's
-// tree, the accounts and directories its units name, the controller's sealing
-// key, whose public half HQ reads only as it starts, and the release's record.
-func (d *Deployer) arrive(ctx context.Context, image string, at Place) error {
+// arrive puts in place what every install starts from: the image's tree, the
+// accounts and directories its units name, the controller's sealing key, whose
+// public half HQ reads only as it starts, and the release's record. It returns
+// the host.json to install on, nil for the one there: it is written after the
+// record, so one a cut-off run leaves can be changed as any other is.
+func (d *Deployer) arrive(ctx context.Context, image string, at Place) (config []byte, err error) {
 	if _, err := os.Lstat(d.HostConfig); errors.Is(err, fs.ErrNotExist) {
 		settings := Settings{timeZoneEnv: d.timeZone(ctx)}
 		if at.Networks != "" {
 			settings[networksEnv] = at.Networks
 		}
-		data, err := json.Marshal(Config{Address: at.Address, Settings: settings})
-		if err != nil {
-			return err
+		if config, err = json.Marshal(Config{Address: at.Address, Settings: settings}); err != nil {
+			return nil, err
 		}
-		if err := d.configured(append(data, '\n')); err != nil {
-			return err
-		}
+		config = append(config, '\n')
 	}
 	if err := d.Sync(ctx, image); err != nil {
-		return err
+		return nil, err
 	}
 	if err := d.preinstall(ctx, d.Lib); err != nil {
-		return err
+		return nil, err
 	}
 	if err := d.prepareSeal(); err != nil {
-		return err
+		return nil, err
 	}
-	return d.Record(image)
+	return config, d.Record(image)
 }
 
 // withdraw stops what a first install that never served started, and forgets
@@ -189,7 +177,7 @@ type reached struct {
 	served bool
 }
 
-// page is where the page of the docs named name is read.
+// page is where the page name of the docs is read.
 func (d *Deployer) page(name string) string {
 	return "https://github.com/" + string(d.Source) + "/blob/main/docs/" + name + ".md"
 }
@@ -218,13 +206,17 @@ func (d *Deployer) settle(ctx context.Context, first bool, given Place, person O
 	has, missing := d.prerequisites(ctx, first)
 	config, err := LoadConfig(d.HostConfig)
 	_, unwritten := os.Lstat(d.HostConfig)
+	// One written by hand before HQ is here is nothing's yet.
+	move, admit := "change that file", "change that file"
+	if !first {
+		move = "change it in a copy of that file and run hq-host install --config on the copy"
+		admit = "run hq-host install --network " + given.Networks + " to let that in too"
+	}
 	switch at := cmp.Or(given.Address, config.Address); {
 	case err != nil:
 		missing = append(missing, err.Error())
-	case unwritten == nil && config.Address == "":
-		missing = append(missing, d.HostConfig+` names no address: add "address": "https://hq.example.com", with HQ's own name`)
 	case config.Address != "" && at != config.Address:
-		missing = append(missing, fmt.Sprintf("HQ is at %s here: leave --address out, or change it in a copy of %s and run hq-host install --config on that", config.Address, d.HostConfig))
+		missing = append(missing, fmt.Sprintf("%s has HQ at %s: leave --address out, or %s", d.HostConfig, config.Address, move))
 	case at != "":
 		if err := checkAddress(&Config{Address: at}); err != nil {
 			missing = append(missing, err.Error())
@@ -234,7 +226,7 @@ func (d *Deployer) settle(ctx context.Context, first bool, given Place, person O
 		if _, err := networks(given.Networks); err != nil {
 			missing = append(missing, err.Error())
 		} else if held := cmp.Or(config.Settings[networksEnv], tailnetNetworks()); unwritten == nil && widened(held, given.Networks) != held {
-			missing = append(missing, fmt.Sprintf("HQ lets in %s here: leave --network out, and run hq-host install --network %s to let that in too", held, given.Networks))
+			missing = append(missing, fmt.Sprintf("%s lets in %s: leave --network out, or %s", d.HostConfig, held, admit))
 		}
 	}
 	at := reached{Address: cmp.Or(given.Address, config.Address), Networks: given.Networks}
@@ -250,9 +242,10 @@ func (d *Deployer) settle(ctx context.Context, first bool, given Place, person O
 	case unwritten != nil && given.Networks == "" && person.Ask == nil && !d.OnTailnet():
 		missing = append(missing, "it is on no tailnet, so no device could open HQ: name the network yours are on with --network, such as --network "+d.network(ctx))
 	}
-	if err := d.suits(has, missing); err != nil {
-		return reached{}, err
+	if len(missing) > 0 {
+		return reached{}, fmt.Errorf("this machine is not ready for HQ, and nothing was changed:\n  - %s", strings.Join(missing, "\n  - "))
 	}
+	fmt.Fprintf(d.Out, "This machine: %s. Ready.\n", strings.Join(has, ", "))
 	if at.Address == "" && person.Ask != nil {
 		answer, err := person.Ask(ctx, "HQ's address ["+tailnet+"]: ", false)
 		if err != nil {
@@ -271,15 +264,6 @@ func (d *Deployer) settle(ctx context.Context, first bool, given Place, person O
 		}
 	}
 	return at, nil
-}
-
-// suits says what the machine is, or refuses it with all it lacks.
-func (d *Deployer) suits(has, missing []string) error {
-	if len(missing) > 0 {
-		return fmt.Errorf("this machine is not ready for HQ, and nothing was changed:\n  - %s", strings.Join(missing, "\n  - "))
-	}
-	fmt.Fprintf(d.Out, "This machine: %s. Ready.\n", strings.Join(has, ", "))
-	return nil
 }
 
 // The oldest systemd that makes the signer's locked accounts (u! in

@@ -23,15 +23,15 @@ with the strip, found by its id.
 </div>
 {% partialdef status %}<span id="notifications-count"{% live_region "notifications" notifications_moving at="" %}>
 {% url 'notifications' as notifications_url %}{% if notification_count %}
-  <a{{ notifications_url|href }}><strong>{{ notification_count|counted:"notification,notifications" }}</strong></a>{% if notice_count %}{% dot %}{{ notice_count|counted:"needs no action,need no action" }}{% endif %}
+  <a{{ notifications_url|href }}><strong>{{ notification_count|counted:"notification,notifications" }}</strong></a>{% if notice_count %}{% dot %}{{ notice_count|counted:"more needs no action,more need no action" }}{% endif %}
 {% elif notice_count %}
   <a{{ notifications_url|href }}>{{ notice_count|counted:"notification needs no action,notifications need no action" }}</a>
 {% elif dismissed_count %}
-  No notifications. <a{{ notifications_url|href }}>{{ dismissed_count|measured:"dismissed" }}</a>
+  Nothing to do. <a{{ notifications_url|href }}>{{ dismissed_count|measured:"dismissed" }}</a>
 {% elif not last_read %}
   {% comment %}An empty list over nothing read is not a clear one.{% endcomment %}
   Nothing read yet.
 {% else %}
-  No notifications.
+  Nothing to do.
 {% endif %}</span>
 {% endpartialdef %}

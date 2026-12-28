@@ -112,7 +112,8 @@ class NotificationsView(PageMixin, TemplateView):
             ),
             self._doing(filtered)
             or Empty(
-                "Nothing matches." if filtered else "No notifications.",
+                # Rows that ask nothing or stand dismissed are listed below it.
+                "Nothing to do." if items else "Nothing matches." if filtered else "No notifications.",
                 remedy=Remedy("Clear filters", clear) if filtered else None,
             ),
             self._told(),

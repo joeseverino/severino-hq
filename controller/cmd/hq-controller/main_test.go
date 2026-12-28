@@ -250,6 +250,12 @@ func TestReady(t *testing.T) {
 	mux.HandleFunc("/starting/", func(w http.ResponseWriter, _ *http.Request) {
 		http.Error(w, "starting", http.StatusServiceUnavailable)
 	})
+	// As HQ answers any name but its own (ALLOWED_HOSTS).
+	mux.HandleFunc("/named/", func(w http.ResponseWriter, asked *http.Request) {
+		if asked.Host != "hq.example.com" {
+			w.WriteHeader(http.StatusBadRequest)
+		}
+	})
 	mux.Handle("/moved/", http.RedirectHandler("/health/ready/", http.StatusFound))
 	server := httptest.NewServer(mux)
 	closed := httptest.NewServer(mux)
@@ -282,10 +288,12 @@ func TestReady(t *testing.T) {
 		{[]string{"ready", "unix:" + probe, closed.URL + "/health/ready/"}, 0},
 		{[]string{"ready", "unix:" + probe, closed.URL + "/starting/"}, 1},
 		{[]string{"ready", "unix:" + filepath.Join(dir, "absent.sock"), server.URL + "/health/ready/"}, 1},
+		// Asked for by HQ's name, whatever the URL names.
+		{[]string{"ready", "unix:" + probe, closed.URL + "/named/"}, 0},
 		{[]string{"ready", "::not a url"}, 2},
 	} {
 		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
-			if got := runBinary(t, binary, bridge, "", nil, tc.args...); got.code != tc.code || len(got.calls) != 0 {
+			if got := runBinary(t, binary, bridge, "", []string{"SEVERINO_ADDRESS=https://hq.example.com"}, tc.args...); got.code != tc.code || len(got.calls) != 0 {
 				t.Fatalf("exit %d, want %d, calling %v: %s", got.code, tc.code, actions(got.calls), got.stdout)
 			}
 		})

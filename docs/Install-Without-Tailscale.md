@@ -1,6 +1,6 @@
 # Install without Tailscale
 
-This takes a Linux server on a company or home network to an HQ you are signed
+This takes a Linux server on a private network to an HQ you are signed
 in to from your laptop, over HTTPS at a name of yours. A proxy on the server
 answers for it, and only devices on the network you name can open it
 ([what that admits](Security.md#a-network-let-in)).
@@ -11,9 +11,9 @@ answers for it, and only devices on the network you name can open it
 - **A name for HQ**, here `hq.example.com`, that your devices find the server by.
   Have the network's DNS answer it with the server's address. For your laptop
   alone, add both to its hosts file instead, as `10.0.0.5 hq.example.com`.
-- **A certificate your devices trust** for that name: one
-  [you made for this network](Lab-Template.md#1-make-the-labs-certificates), or one
-  your company issued. For a laptop or two, the proxy makes its own.
+- **A certificate your devices trust** for that name: one your own authority issued,
+  or one [you make](#use-a-certificate-of-your-own). For a laptop or two, the proxy
+  makes its own.
 
 ## 1. Check HQ's signature and take its installer out
 
@@ -58,8 +58,8 @@ EOF
 sudo systemctl reload caddy
 ```
 
-- **With a certificate your devices already trust**, write `tls /etc/caddy/hq.crt /etc/caddy/hq.key` for
-  `tls internal`, put the two files there, readable by `caddy`, and go on to step 5.
+- **With a certificate your own authority issued**, or one you make,
+  [have Caddy use it](#use-a-certificate-of-your-own), and go on to step 5.
 - **With a name in public DNS**, Caddy's [DNS challenge](https://caddyserver.com/docs/automatic-https#dns-challenge)
   gets a certificate every device trusts, and opens no port.
 - **With another proxy**, set `X-Forwarded-For` to the device's address, or every
@@ -80,9 +80,10 @@ Copy it to your laptop and trust it there, with one of:
 | :--- | :--- |
 | a Mac | `sudo security add-trusted-cert -d -k /Library/Keychains/System.keychain hq-root.crt` |
 | Windows, as administrator | `certutil -addstore Root hq-root.crt` |
+| Linux, in Chrome | open `chrome://settings/certificates` and import `hq-root.crt` as trusted |
 
-Whoever holds the server could then vouch for any site to that laptop. A team
-uses a certificate whose authority's key is not on the server.
+Whoever holds the server could then vouch for any site to that laptop. For
+more than a laptop or two, use a certificate whose authority's key is not on the server.
 
 ## 5. Sign in
 
@@ -101,11 +102,46 @@ what a new HQ can do next, a [provider](Install.md#4-connect-a-provider) first.
 sudo hq-host install --network 10.0.1.0/24
 ```
 
+## Use a certificate of your own
+
+On your own computer, with OpenSSL 3 or later, make an authority and a certificate
+for HQ. Put your domain in place of `example.com`: the authority can vouch for names
+in it alone. Skip this where your own authority issued `hq.crt` and `hq.key`.
+
+```sh
+openssl req -x509 -newkey rsa:3072 -noenc -days 3650 -subj "/CN=HQ CA" \
+  -addext "keyUsage=critical,keyCertSign,cRLSign" \
+  -addext "nameConstraints=critical,permitted;DNS:example.com" \
+  -keyout hq-ca.key -out hq-ca.crt
+openssl req -x509 -CA hq-ca.crt -CAkey hq-ca.key -newkey rsa:3072 -noenc -days 825 \
+  -subj "/CN=hq.example.com" -addext "subjectAltName=DNS:hq.example.com" \
+  -addext "basicConstraints=critical,CA:FALSE" -addext "extendedKeyUsage=serverAuth" \
+  -keyout hq.key -out hq.crt
+```
+
+Keep `hq-ca.key` in your password manager and off the server: the second command
+makes HQ's next certificate with it. A certificate lasts 825 days, the longest
+[Apple's devices accept](https://support.apple.com/en-us/103769).
+
+Copy `hq.crt` and `hq.key` to the server and, beside them there, give them to Caddy:
+
+```sh
+sudo install -m 0644 hq.crt /etc/caddy/hq.crt
+sudo install -m 0640 -g caddy hq.key /etc/caddy/hq.key && rm hq.key
+```
+
+In `/etc/caddy/Caddyfile`, write `tls /etc/caddy/hq.crt /etc/caddy/hq.key` for
+`tls internal`, then run `sudo systemctl reload caddy`.
+
+Trust `hq-ca.crt` on each device as step 4 trusts `hq-root.crt`. For Firefox on Linux,
+put it in `/etc/ssl`, and `{"policies": {"Certificates": {"Install": ["/etc/ssl/hq-ca.crt"]}}}`
+in `/etc/firefox/policies/policies.json`.
+
 ## When it does not work
 
 | What you see | What to do |
 | :--- | :--- |
-| `This device's network is not let in here` | let it in, as above |
+| `This server does not accept connections from this device's network` | let it in, as above |
 | The browser finds no such site | the name does not lead to the server from this device |
-| The browser does not trust the certificate | do step 4 on this device |
+| The browser does not trust the certificate | trust its authority on this device, as step 4 does |
 | Anything else | `sudo hq-host check`, then [Install's own list](Install.md#when-it-does-not-work) |

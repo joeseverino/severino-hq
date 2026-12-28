@@ -138,7 +138,7 @@ SIGN_IN = Check(
     "Sign-in is single sign-on only",
     _sign_in,
     "a guessed or reused password",
-    Do("Turn password sign-in off in HQ's settings once single sign-on works.", label="Turn password sign-in off"),
+    Do("Disable password sign-in in HQ's settings once single sign-on works.", label="Disable password sign-in"),
     unmet="Password sign-in is installed",
     boundary="Human identity",
     mechanism="HQ's sign-in settings",
@@ -422,7 +422,7 @@ SECURITY_CHECKS = Standard(
     checks=STANDARD,
     subjects=_hq,
     raises=Per.CHECK,
-    remedy=Yours(Do("Meet the check, or turn advanced security checks off.", label="Meet the check")),
+    remedy=Yours(Do("Meet the check, or disable advanced security checks.", label="Meet the check")),
     primary=_panel,
 )
 RULES = (SECURITY_CHECKS.rule(read_through="connections"),)

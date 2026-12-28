@@ -1,7 +1,7 @@
 package host
 
 import (
-	"context"
+	"cmp"
 	"crypto/rand"
 	"errors"
 	"fmt"
@@ -14,9 +14,9 @@ import (
 	"github.com/joeseverino/severino-hq/controller/internal/atomicfile"
 )
 
-// itemKey is the signing key in an application environment, one line of the
-// renderer's KEY='value'.
-var itemKey = regexp.MustCompile(`(?m)^DJANGO_SECRET_KEY='((?:[^']|'\\'')+)'$`)
+// envVariable is one variable of an application environment, as the renderer
+// writes it (project.Quoted).
+var envVariable = regexp.MustCompile(`(?m)^([A-Z][A-Z0-9_]+)='((?:[^']|'\\'')*)'$`)
 
 // prepareSecretKey makes sure this host holds HQ's signing key: every setup
 // does, before it starts or restarts HQ. Its security properties:
@@ -30,26 +30,18 @@ var itemKey = regexp.MustCompile(`(?m)^DJANGO_SECRET_KEY='((?:[^']|'\\'')+)'$`)
 // Where the application environment holds a key, that key is the one kept, so
 // a host whose vault gave HQ its key signs with the same one and ends no
 // session. This goes once no host's item holds one.
-func (m *Machine) prepareSecretKey(ctx context.Context) error {
+func (m *Machine) prepareSecretKey() error {
 	dir, name := filepath.Split(m.SecretKey)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
 	if _, err := os.Lstat(m.SecretKey); errors.Is(err, fs.ErrNotExist) {
 		key := rand.Text() + rand.Text()
-		if held, err := m.vaultKey(); err != nil {
-			return err
-		} else if held != "" {
-			key = held
-		}
-		// First, so a key made here is never without it (Checker.copied).
-		here, err := machineID(ctx, m.Command)
+		held, err := renderedEnv(m.AppEnv)
 		if err != nil {
 			return err
 		}
-		if err := atomicfile.WriteFile(filepath.Join(m.State, keysMachineName), []byte(here+"\n"), 0o644); err != nil {
-			return err
-		}
+		key = cmp.Or(held["DJANGO_SECRET_KEY"], key)
 		if err := atomicfile.WriteNew(m.SecretKey, []byte(key), 0o400); err != nil {
 			return fmt.Errorf("HQ's signing key could not be written: %w", err)
 		}
@@ -66,15 +58,16 @@ func (m *Machine) prepareSecretKey(ctx context.Context) error {
 	return m.Owner(root, name)
 }
 
-// vaultKey is the signing key the application environment holds, "" where the
-// host's vault gave HQ none.
-func (m *Machine) vaultKey() (string, error) {
-	env, err := os.ReadFile(m.AppEnv)
+// renderedEnv is each variable of the application environment at path, which
+// is what the host's 1Password item gives HQ: none where none was rendered.
+func renderedEnv(path string) (map[string]string, error) {
+	env, err := os.ReadFile(path)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return "", err
+		return nil, err
 	}
-	if held := itemKey.FindSubmatch(env); held != nil {
-		return strings.ReplaceAll(string(held[1]), `'\''`, "'"), nil
+	held := map[string]string{}
+	for _, variable := range envVariable.FindAllSubmatch(env, -1) {
+		held[string(variable[1])] = strings.ReplaceAll(string(variable[2]), `'\''`, "'")
 	}
-	return "", nil
+	return held, nil
 }

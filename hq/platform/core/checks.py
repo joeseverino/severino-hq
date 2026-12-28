@@ -25,7 +25,7 @@ def deployment_identity_is_set(app_configs=None, **kwargs):
     if settings.SEVERINO_SITE_HOST == "localhost":
         problems.append(
             checks.Warning(
-                "HQ has no address, so it answers its own machine alone.",
+                "HQ has no address set, so only its own machine can open it.",
                 hint="Set address in /etc/severino-hq/host.json to where HQ is reached, "
                 "such as https://hq.example.com.",
                 id="hq.W111",

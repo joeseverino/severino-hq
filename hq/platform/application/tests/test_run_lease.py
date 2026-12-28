@@ -4,6 +4,7 @@ never run again blindly once the lease lapses, and lands its report as bounded
 evidence on the run, never as its record's status. Every procedure here is a
 synthetic ``example.*`` one."""
 
+import json
 from datetime import timedelta
 from itertools import count
 from unittest.mock import patch
@@ -307,6 +308,22 @@ class EndedRunTests(LeasedRunTestCase):
                 self.report(ending=ending)
                 self.assertEqual((self.operation().state, self.word()), (OperationRequest.State.CANCELLED, word))
                 transaction.set_rollback(True)
+
+    def test_a_run_whose_report_hq_refuses_reads_as_a_lapse_that_says_why_and_awaits_no_other(self):
+        self.claim()
+        said = {"success": True, "observed_generation": self.operation().input["generation"]}
+        said |= {"outcome": ended_as(Ending.SUCCEEDED), "stated": {"readings": {"other.example.com": {}}}}
+        named = {"controller-id": WORKER, "operation": self.operation_id}
+
+        answer = bridge_client.request(
+            "/report", app=bridge_client.worker(), query=named, body=json.dumps(said).encode()
+        )
+
+        self.assertEqual(answer.status, 400, answer.body)
+        run = self.operation()
+        self.assertEqual((run.state, run.result["outcome"]["ending"]), (OperationRequest.State.CANCELLED, "unknown"))
+        self.assertIn("on the machines it was run on", run.result["outcome"]["message"])
+        self.assertEqual((self.word(), run.claim_attempt), ("Stopped early", ""))
 
     def test_a_run_s_report_lands_on_the_run_and_leaves_its_record_alone(self):
         self.claim()

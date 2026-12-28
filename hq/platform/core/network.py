@@ -274,15 +274,15 @@ def admits_any(ranges: Iterable[IPv4Network | IPv6Network]) -> bool:
 
 
 # What a refused device is told: what its person can hand to whoever runs HQ.
-# One sentence for all, so it says no network let in, address or name of this
+# One text for all, so it says no network let in, address or name of this
 # HQ, and only to a private address, since a public one is an outsider's.
-_REFUSED = """This device's network is not let in here.
+_REFUSED = """This server does not accept connections from this device's network.
 
-Whoever runs this server lets it in by running, on the server:
+To allow it, run this on the server:
 
     sudo hq-host install --network NETWORK
 
-NETWORK is the one this device is on, such as 10.0.0.0/24.
+Replace NETWORK with this device's network, such as 10.0.0.0/24.
 """
 
 

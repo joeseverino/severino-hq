@@ -141,7 +141,7 @@ def rehearsed(verdict: str, failed: str, guide: str) -> list[str]:
         title, meaning = rehearsal_words.CHECKS.get(name, (plain(name), ""))
         found = plain(rehearsal_words.found(outcome))
         if f" {name}=" in failed:
-            broken.append(f"- **{title}: {found}.** {meaning}")
+            broken.append(f"- **{title}: {found}.** {rehearsal_words.APART.get((name, outcome), meaning)}")
         else:
             rows.append(f"| {title} | {found} |")
     where = "its rehearsal** on a copy of production's data"

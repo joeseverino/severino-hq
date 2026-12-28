@@ -7,6 +7,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -14,6 +15,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"slices"
@@ -296,7 +298,9 @@ const readyTimeout = 3 * time.Second
 
 // ready is exit 0 when the address answers 200 itself. A redirect is not
 // followed, no proxy is consulted, and the body is not read. Given a
-// socket, the request goes to it, whatever host the address names.
+// socket, the request goes to it, whatever host the address names. It is asked
+// for HQ's own name, where the container is told one, as a browser's request
+// arrives from the proxy: an HQ that refuses its name is not ready.
 func ready(ctx context.Context, socket, address string, stdout io.Writer) int {
 	transport := &http.Transport{Proxy: nil, DisableKeepAlives: true}
 	if socket != "" {
@@ -310,6 +314,9 @@ func ready(ctx context.Context, socket, address string, stdout io.Writer) int {
 	if err != nil {
 		failed(stdout, err)
 		return 2
+	}
+	if at, err := url.Parse(os.Getenv("SEVERINO_ADDRESS")); err == nil {
+		request.Host = cmp.Or(at.Host, request.Host)
 	}
 	client := &http.Client{
 		Transport:     transport,

@@ -1,0 +1,15 @@
+# Labels replaced on a page whose words stand for something else in a doc: the
+# API's topology, a step that backs HQ up.
+extends: substitution
+message: "Say '%s', the one name for it, in place of '%s'"
+level: error
+ignorecase: false
+nonword: true
+scope: [shown, ~comment & ~code]
+swap:
+  Topology: Map
+  topology: map
+  'Nothing new\.': No changes.
+  Back HQ up: Set up backups
+  beyond its person's role: above the user's role
+  Asked with: Inputs

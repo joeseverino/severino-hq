@@ -143,7 +143,7 @@ class WorkItem(TypedDict):
     effect: Annotated[
         str, Describe("What its playbook changes, as its record pins it, which cancelling it takes the authority of.")
     ]
-    attempts: Annotated[int, Describe("How many times a worker has taken it up.")]
+    attempts: Annotated[int, Describe("How many times a worker took it up, besides those a rate limit gave back.")]
     profile: Annotated[
         str, Describe("The profile whose logins a run, scan or try of the logins plays as; empty for any other work.")
     ]

@@ -900,15 +900,15 @@ class ChangeKind(NamedTuple):
 
 
 # What a row's kind of change is called: as a change made says it, and as one
-# held for approval says what it would do (a changed row is pending). Its tone: what comes is good news,
+# held for approval says what it will do. Its tone: what comes is good news,
 # what moves asks attention, what goes is serious. A record that comes or goes
 # whole with no summary of its own says the same on its row.
 CHANGE_KINDS = {
     "added": ChangeKind("New", "Will add", Tone.GOOD),
-    "changed": ChangeKind("Changed", "Pending", Tone.ATTENTION),
+    "changed": ChangeKind("Changed", "Will change", Tone.ATTENTION),
     "removed": ChangeKind("Removed", "Will remove", Tone.SERIOUS),
-    "cleared": ChangeKind("Cleared", "Would clear", Tone.SERIOUS),
-    "sent": ChangeKind("Set", "Would set", Tone.ATTENTION),
+    "cleared": ChangeKind("Cleared", "Will clear", Tone.SERIOUS),
+    "sent": ChangeKind("Set", "Will set", Tone.ATTENTION),
 }
 
 

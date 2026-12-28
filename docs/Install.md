@@ -13,7 +13,7 @@ its own keys and derives the rest from one answer, its address.
   Docker and `userns-remap` do not work.
 - **The server on your [tailnet](https://tailscale.com/kb/1017/install)**, with MagicDNS
   and HTTPS Certificates on in Tailscale's [DNS settings](https://login.tailscale.com/admin/dns).
-  HQ then answers your tailnet and nothing else. On a company or home network,
+  HQ then answers your tailnet and nothing else. On a private network,
   [install without Tailscale](Install-Without-Tailscale.md).
 
 There is nothing to fork, and no other account: not GitHub, 1Password or
@@ -86,8 +86,8 @@ sudo hq-host check
 ```
 
 One line for each thing it checks: HQ answers, its secrets were rendered, and
-the server is set up as its release sets it up. `FAIL` starts a line that needs
-you, and the line says what to do.
+the server is set up as its release sets it up. `FAIL` marks a line that
+needs attention, and the line says what to do.
 
 ## Updates
 
@@ -100,7 +100,6 @@ refused.
 
 | To | See |
 | :--- | :--- |
-| Put HQ in a virtual machine template that people copy | [Lab Template](Lab-Template.md) |
 | Back HQ up every night, and restore it | [Backup](Backup.md) |
 | Sign in through Pocket ID, with passkeys | [Single Sign-On](Single-Sign-On.md) |
 | See a provider's change in seconds, not at the next reading | [Provider Events](Provider-Events.md) |
@@ -117,7 +116,7 @@ refused.
 | `is not signed by this repository's compose workflow` | copy the digest again from the release |
 | `Host setup failed` | `sudo less /var/log/severino-hq/setup.log` names the task; run the install again once it is put right |
 | HQ answers 400 | open it at the name in `/etc/severino-hq/host.json`. To change that, edit a copy and `sudo hq-host install --config COPY` |
-| `This device's network is not let in here` | the device's network is not let in: `sudo hq-host install --network NETWORK`, such as `10.0.0.0/24`, lets it in too, behind [a proxy of yours](Install-Without-Tailscale.md) |
+| `This server does not accept connections from this device's network` | the device's network is not let in: `sudo hq-host install --network NETWORK`, such as `10.0.0.0/24`, lets it in too, behind [a proxy of yours](Install-Without-Tailscale.md) |
 | The browser says HQ redirects too often | your proxy does not set `X-Forwarded-Proto` |
 | You forgot the password | `sudo docker exec -it severino-hq python manage.py changepassword NAME` |
 | Anything else | `sudo hq-host check`, then [Deployment](Deployment.md#verifying) |

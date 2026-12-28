@@ -41,20 +41,23 @@ lower case, and `hq-host` deploys either (`images` in
   the extensions.
 
 On `main`, once every gate passed, Compose's Sign job signs them, attests
-their SBOMs, and only then tags each with its full commit. CI then has a new
-Debian and a new Ubuntu server install the public one by
-[Install](Install.md)'s own blocks, and a new Ubuntu by those of
-[Install without Tailscale](Install-Without-Tailscale.md), opened from a laptop on the
-network let in and refused from another. A new Debian is prepared by those of
-[Lab Template](Lab-Template.md) and started again with no way out, where HQ
-installs itself (`mise-tasks/image/walk`).
+their SBOMs, and only then tags each with its full commit.
 
 Release (`release.yml`), weekly and by hand, offers the public image of the
-commit production runs: it checks the image's signature and commit as a host
-does, walks Install with it, names it `YYYY.M.N` in the registry and as a GitHub
-release whose text is Install's blocks with its digest, and moves `latest` to it
-last. It offers nothing where production runs the last release already, or a
-commit older than it.
+commit production runs:
+
+1. It checks the image's signature and commit as a host does.
+2. A new Debian and a new Ubuntu server install it by [Install](Install.md)'s own
+   blocks, and a new Ubuntu by those of
+   [Install without Tailscale](Install-Without-Tailscale.md), opened from a laptop
+   on the network let in and refused from another (`mise-tasks/image/walk`).
+3. It makes the GitHub release, whose text is Install's blocks with the image's
+   digest. Its name, `YYYY.M.N`, follows the month's highest tag.
+4. It gives the image that name in the registry, and moves `latest` to it last.
+
+It offers nothing where production runs the last release already, a commit older
+than it, or one with no public image. Where a run failed, run it again: it
+finishes a release already made.
 
 The `sha-` tags name what a run built, which says nothing of
 whether it passed. How Compose fetches, checks and assembles the extensions is in
@@ -323,7 +326,7 @@ for only what it does:
 | Who | Holds the key as | Asks for |
 | :--- | :--- | :--- |
 | the controller | an SSH Key item in the vault, rendered for openssl only | what each read or report needs; Contents and Pull requests write on one repository to merge a pull request you approved |
-| CI's Start Deploy; Deploy's Resolve and Report; Renovate | `HQ_APP_KEY` and `HQ_APP_CLIENT_ID` on the `hq-app` environment, `main` only | Actions write to start Deploy; Deployments write to say where a release stands; what an update's pull request takes |
+| CI's Start Deploy; Deploy's Resolve and Report; Release; HQ Edge; Renovate | `HQ_APP_KEY` and `HQ_APP_CLIENT_ID` on the `hq-app` environment, `main` only | Actions write to start Deploy; Deployments write to say where a release stands; Contents write to make a release, and for Release Workflows write, which GitHub asks of a tag on a commit whose workflows are not main's; what an update's pull request takes |
 | Deploy's Approve | the same two on `production`, `main` only, once it is approved | Deployments write |
 
 Every use under one installation shares its hourly allowance. The controller
@@ -473,11 +476,10 @@ no argument, it prints them. A test holds the first column here to it.
 | `automation` | runs the automation worker until no run is queued, when `host.json` has an `automation` entry, and otherwise says so and exits 0. It runs only the image the release pins (`AutomationImage` in `controller/host/layout.go`), which the deploy verified and pulled, with `--pull never`, and refuses when the host does not hold it. It copies into a run directory on the renderer's tmpfs the runner-role SSH connections whose host is an IPv4 address, with their identities and pinned host keys. The grant's token goes beside them, kept current while the worker runs. It names each runner connection it leaves out. It lends the worker its own bridge socket's volume, never the controller's, and refuses to start it unless the journal is a `noexec` mount. Root loads the egress table `inet severino_hq_automation` (`controller/host/egress.go`) before the container starts, and removes the container at `AutomationBound`. What the container is given, and why: [The automation worker on the host](Architecture.md#the-automation-worker-on-the-host) |
 | `deploy IMAGE` | refuses the runner without GitHub's word that an approved run asks ([A deploy](#a-deploy)), verifies the signature, pulls, refuses an image that drops an extension production runs or that nobody named and is older than the one running ([What a host installs](Security.md#what-a-host-installs)), and hands over to the image's own `hq-host release` |
 | `rehearse IMAGE` | verifies the signature and pulls as `deploy` does, then runs the half of the release's rehearsal that needs no approval and changes nothing live ([A rehearsal before approval](#a-rehearsal-before-approval)). Its verdict is all of its standard output |
-| `release IMAGE`, `release --stage DIR IMAGE`, `release --forward --stage DIR IMAGE` | with `--forward`, which `deploy` passes where no person named the image, first refuses one built before the release running then. It verifies the worker image the release pins against the compose workflow's identity and pulls it, before anything live is held. A pin that is not the source's signed runner image refuses the release. Then it syncs the tree, applies the setup's `web` tag (the web unit, the credential mount, the renderer and every drop-in), hands HQ over to the image or restarts it on it ([How a deploy runs](#how-a-deploy-runs), step 8) and applies the whole setup. Any failure rolls back, the database too when HQ restarted on a release that migrated it. Once the release stands it runs `severino-hq-script-drift.service`, so the release is verified at once. Drift fails the deploy without rolling it back, since what verify finds is the host's, and `journalctl -u severino-hq-script-drift.service` there names it |
+| `release IMAGE`, `release --stage DIR IMAGE`, `release --forward --stage DIR IMAGE` | with `--forward`, which `deploy` passes where no person named the image, first refuses one built before the release running then. It verifies the worker image the release pins against the compose workflow's identity and pulls it, before anything live is held. A pin that is not the source's signed runner image refuses the release. Then it syncs the tree, applies the setup's `web` tag (the web unit, the credential mount, the renderer and every drop-in), hands HQ over to the image or restarts it on it ([A deploy](#a-deploy), step 8) and applies the whole setup. Any failure rolls back, the database too when HQ restarted on a release that migrated it. Once the release stands it runs `severino-hq-script-drift.service`, so the release is verified at once. Drift fails the deploy without rolling it back, since what verify finds is the host's, and `journalctl -u severino-hq-script-drift.service` there names it |
 | `replace --overlap ANSWER IMAGE` | release's second half, from step 7: switches HQ to IMAGE, a digest-pinned image the host already holds, or rolls back, verifying and rehearsing nothing. ANSWER is what a rehearsal says of the overlap, `yes` or why not. The boot drill's; the runner's sudo rule does not reach it |
 | `install IMAGE`, `install --address ADDRESS IMAGE`, `install --address ADDRESS --network NETWORK IMAGE` | makes this a host that runs IMAGE ([Install](Install.md)): checks everything HQ needs of the machine and names all it lacks together, verifies and pulls IMAGE, writes `host.json` with HQ's address, makes HQ's keys, records the release and installs it, then has Tailscale serve HQ to the tailnet and asks for HQ's first operator. `--address` names where a proxy of your own on this host serves HQ, and leaves Tailscale's serve alone, and `--network` whose devices HQ answers there, which it asks for where it is left out ([Without Tailscale](Install-Without-Tailscale.md)). With no terminal it reads the operator's name and password from stdin, a line each. Run again it changes nothing. On a host that runs another release it is `deploy IMAGE`, refused where IMAGE was built before that release ([`controller/host/newhost.go`](../controller/host/newhost.go)) |
-| `prepare IMAGE`, `install --prepared` | `prepare` makes this a machine to copy: it checks the machine and `/etc/severino-hq/first-boot.json`, verifies and pulls IMAGE and the runner image it pins, records both digests in `/var/lib/severino-hq/prepared.json`, makes no key, and enables `hq-first-boot.service`. On each copy that unit runs `install --prepared`: `install IMAGE` with the file's address, network, name and password, which asks no registry for an image that record names and Docker holds. It removes the file once HQ has its operator, and until then goes on at the next boot ([`controller/host/template.go`](../controller/host/template.go)) |
-| `install`, `install --config FILE`, `install --network NETWORK`, `install --check` | installs root's verifier, verifies and pulls the runner image the tree pins, and applies the host's setup in it ([Host setup](#host-setup)); a failed run puts every unit file back. `--config` first makes `FILE` `host.json`, once this release reads it ([A new host](#a-new-host)). `--network` adds NETWORK to `SEVERINO_TRUSTED_NETWORKS` there, beside the networks HQ answers already, and refuses one with an address that is not private. `--check` prints what an apply would change and changes nothing |
+| `install`, `install --config FILE`, `install --network NETWORK`, `install --check` | installs root's verifier, verifies and pulls the runner image the tree pins, and applies the host's setup in it ([Host setup](#host-setup)); it ends with HQ serving on what `host.json` says, restarted where it was started on something else, and a failed run puts every unit file back, and `host.json`; one that was cut off is finished by the same command. `--config` first makes `FILE` `host.json`, once this release reads it ([A new host](#a-new-host)), and refuses a setting the 1Password item gives HQ already. `--network` adds NETWORK to `SEVERINO_TRUSTED_NETWORKS` there, beside the networks HQ answers already, and refuses one with an address that is not private. `--check` prints what an apply would change and changes nothing |
 | `setup RUNNER`, `setup --vars`, `setup --tls` | install's second half: applies the tree's setup in RUNNER, a digest-pinned image the host already holds, verifying nothing. The runner's sudo rule does not reach it. `setup --vars` prints the variables it applies the playbook with, which the playbook's Molecule scenarios apply it with. `setup --tls` applies only the playbook's `tls` tag, in the runner the tree pins, and restarts the events Worker on a certificate it issues (`severino-hq-workerd-tls.timer`) |
 | `connect PROVIDER [NAME=VALUE...]`, `connect` | on a host with no `connect` in host.json, has HQ use a credential of PROVIDER's: asks for it with no echo, or reads it from stdin, has the provider try it, and keeps it encrypted in `/etc/severino-hq/secrets`. `connect` alone prints what the host keeps and fails naming a file that does not open |
 | `disconnect NAME` | removes the connection NAME the host keeps. Its credential works at the provider until it is revoked there |

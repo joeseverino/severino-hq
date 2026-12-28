@@ -252,7 +252,7 @@ if HYPOTHESIS:
                     assert "generation" in asked.result["message"], f"it ended without why: {asked.result}"
                     return
                 if switched:
-                    assert ended == ("cancelled", "SwitchedOff"), f"work disabled as it was done is {ended}"
+                    assert ended == ("cancelled", "Disabled"), f"work disabled as it was done is {ended}"
                 elif lets_go == "lapsed" and asked.attempt_count >= TRIES:
                     assert ended == ("failed", "Lapsed"), f"work that lapsed {asked.attempt_count} times is {ended}"
                 else:

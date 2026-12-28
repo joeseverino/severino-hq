@@ -65,7 +65,7 @@ token and never to a machine's own.
 | `SEVERINO_API_RESOURCE` | The Pocket ID API resource URI. **Empty disables the surface.** |
 | `SEVERINO_API_LEEWAY_SECONDS` | Clock-skew allowance: 30 seconds. |
 
-Empty turns the surface off because without a resource to check `aud`
+Empty disables the surface because without a resource to check `aud`
 against, a token minted for any other API on the same Pocket ID instance
 would verify here on its signature alone.
 
@@ -80,7 +80,7 @@ that only the controller holds. Once, in Pocket ID:
 1. Register HQ's manager client, which proves itself with a key the
    controller holds and no secret, with the values and steps the Connections
    page shows.
-2. In **Administration → Configuration → Features**, turn on **Claim
+2. In **Administration → Configuration → Features**, enable **Claim
    mappings**. Then in **Administration → Claim mappings**, duplicate the
    built-in policy and, in the copy, mark **Access token** on the `groups`
    mapping, leaving it released with its own scope (`groups`). Make the copy

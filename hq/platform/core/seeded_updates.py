@@ -205,6 +205,17 @@ def ahead_of_setup(at: str) -> Callable[[Any], None]:
     return seed
 
 
+def setup_changing(owner: AbstractBaseUser) -> None:
+    """An update that changes a file its machine's setup reads, that setup in
+    sync, and the agent's approval of it waiting for a person."""
+
+    automation = example_estate.automation
+    automation.setting_changed(web_principal(owner))
+    example_estate.docker.update_out()
+    update = example_estate.work.update_opened(automation.SOURCE_REPOSITORY.partition("/")[2], "settings.yaml.j2")
+    automation.asks_to_approve(update, automation.SOURCE_REPOSITORY)
+
+
 def settings_changed(owner: AbstractBaseUser) -> None:
     """An app behind by a setting of its Compose file alone (``automation.setting_changed``)."""
 

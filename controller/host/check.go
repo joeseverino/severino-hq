@@ -56,10 +56,9 @@ type Checker struct {
 	SignKeys, SignSockets string
 	Account               func(name string) (uid uint32, groups []string, err error)
 	GroupID               func(name string) (uint32, error)
-	// HostConfig is host.json, which names what holds the web's key.
-	HostConfig string
-	// State holds which machine the keys were made on (StateDir).
-	State string
+	// HostConfig is host.json, and AppEnv the application environment the
+	// renderer wrote (Machine.AppEnv).
+	HostConfig, AppEnv string
 	// OnTailnet is whether this machine is on a tailnet (OnTailnet on a host).
 	OnTailnet func() bool
 	// Workerd is where the install puts the events Worker's runtime
@@ -88,12 +87,10 @@ func (c *Checker) skip(format string, args ...any) {
 
 // Check runs every check and returns the exit it adds up to.
 func (c *Checker) Check(ctx context.Context) int {
-	c.firstBoot(ctx)
-	c.copied(ctx)
 	c.answers(ctx)
 	c.verified(ctx)
 	c.signers(ctx)
-	c.webKey(ctx)
+	c.started(ctx)
 	c.egress(ctx)
 	c.workerd(ctx)
 	c.rootsAlone()
@@ -129,39 +126,6 @@ func (c *Checker) answers(ctx context.Context) {
 	}
 	if state, err := c.Units.Unit(ctx, SecretsUnit); err == nil && state.ActiveState == "failed" {
 		c.bad("the renderer failed, so HQ and the controller go on with what it last wrote; 'journalctl -u %s' says why", SecretsUnit)
-	}
-}
-
-// firstBoot: a copy of a prepared machine finished its install, which removes
-// its builder's answers last (InstallPrepared).
-func (c *Checker) firstBoot(ctx context.Context) {
-	if _, err := os.Lstat(firstBootFile(c.HostConfig)); err != nil {
-		return
-	}
-	state, _ := c.Units.Unit(ctx, FirstBootUnit)
-	if state.up() || state.ActiveState == "activating" {
-		c.unknown("HQ is being installed on this copy; 'journalctl -fu %s' follows it", FirstBootUnit)
-		return
-	}
-	c.bad("HQ's install on this copy is not finished: %s; 'journalctl -u %s' says more, and 'sudo systemctl start %s' goes on with it",
-		cmp.Or(state.StatusText, "it has not run since this machine started"), FirstBootUnit, FirstBootUnit)
-}
-
-// copied: HQ's keys were made on this machine, where their making recorded
-// which one it was (prepareSecretKey).
-func (c *Checker) copied(ctx context.Context) {
-	record := filepath.Join(c.State, keysMachineName)
-	made, err := os.ReadFile(record)
-	if err != nil {
-		return
-	}
-	switch here, err := machineID(ctx, c.Command); {
-	case err != nil:
-		c.unknown("whether HQ's keys were made here is not known: %v", err)
-	case here != strings.TrimSpace(string(made)):
-		c.bad("HQ's keys were copied from another machine, so whoever holds either can sign in to both; replace this machine with a copy that makes its own, as docs/Lab-Template.md says, or, where only its own ID was reset, 'sudo rm %s'", record)
-	default:
-		c.ok("HQ's keys were made on this machine")
 	}
 }
 
@@ -251,21 +215,13 @@ func (c *Checker) signers(ctx context.Context) {
 	}
 }
 
-// webKeyShown is the running web's address (AddressEnv=...), its key holder
-// (ClientKeyEnv=...) and "mounted" when the signer's socket directory is, as
-// docker inspect prints them: the two variables of its environment, so nothing
-// else of it is read.
-const webKeyShown = `{{range .Config.Env}}{{$name := index (split . "=") 0}}{{if or (eq $name "` + ClientKeyEnv + `") (eq $name "` + AddressEnv + `")}}{{println .}}{{end}}{{end}} ` +
-	`{{range .Mounts}}{{if eq .Destination "` + SignSocketTarget + `"}}mounted{{end}}{{end}}`
-
-// webKey: the running web is at the address host.json names now, and holds
-// its sign-in key as it names it.
-// hq-host run-web decides it once, as the web starts (ClientKeyOf), so a
-// signer named or removed after the start is taken up only by a restart.
-func (c *Checker) webKey(ctx context.Context) {
+// started: the running web was started on the address, the settings and the
+// holder of its sign-in key host.json names now, which are read once, as it
+// starts, and which networks that has it let in.
+func (c *Checker) started(ctx context.Context) {
 	config, err := LoadConfig(c.HostConfig)
 	if errors.Is(err, fs.ErrPermission) {
-		c.skip("%v, so the running web's key holder is not compared with it", err)
+		c.skip("%v, so the running web is not compared with it", err)
 		return
 	}
 	// Every reader of it is this release's hq-host: each sign-in's signer, a
@@ -274,33 +230,20 @@ func (c *Checker) webKey(ctx context.Context) {
 		c.bad("%v; 'sudo hq-host install --config FILE' installs one this release reads", err)
 		return
 	}
-	c.admits(config)
-	shown, err := c.Command(ctx, "docker", "inspect", "--format", webKeyShown, hostcore.Container).Said()
+	web, err := startedOn(ctx, c.Command)
 	if err != nil {
-		c.skip("the running web cannot be inspected here, so its key holder is not compared with %s's", c.HostConfig)
+		c.skip("the running web cannot be inspected here, so it is not compared with %s", c.HostConfig)
 		return
 	}
-	held, address, mounted := "unstated", "", false
-	for field := range strings.FieldsSeq(shown) {
-		if mode, ok := strings.CutPrefix(field, ClientKeyEnv+"="); ok {
-			held = mode
-		}
-		if at, ok := strings.CutPrefix(field, AddressEnv+"="); ok {
-			address = at
-		}
-		mounted = mounted || field == "mounted"
+	c.admits(web, config)
+	if web.configured(config) {
+		c.ok("the running web is at %s, on the settings %s names", web.address, c.HostConfig)
+	} else {
+		c.bad("the running web was not started on the address and settings %s names (%s); 'sudo systemctl restart %s' there starts it so", c.HostConfig, config.Address, hostcore.WebUnit)
 	}
-	switch config.Address {
-	case "":
-		c.bad(`%s names no address, so HQ refuses every browser but this host's; add "address": "https://hq.example.com", with HQ's own name, and 'sudo hq-host install --config FILE' installs it`, c.HostConfig)
-	case address:
-		c.ok("the running web is at %s", address)
-	default:
-		c.bad("the running web is not at %s, which %s names; 'sudo systemctl restart %s' there starts it so", config.Address, c.HostConfig, hostcore.WebUnit)
-	}
-	want := ClientKeyOf(config, SignWebDir)
+	want, held := ClientKeyOf(config, SignWebDir), cmp.Or(web.clientKey, "unstated")
 	switch {
-	case held == want.mode && (want.dir == "" || mounted):
+	case held == want.mode && (want.dir == "" || web.signer):
 		c.ok("the running web holds its sign-in key as %s names (%s)", c.HostConfig, held)
 	default:
 		if want.dir != "" && held == want.mode {
@@ -311,11 +254,20 @@ func (c *Checker) webKey(ctx context.Context) {
 	}
 }
 
-// admits: HQ answers some network a device can be on, and which, since a
-// refused one is told only what its operator runs.
-func (c *Checker) admits(config Config) {
+// admits: the running HQ answers some network a device can be on, and which,
+// since a refused one is told only what its operator runs.
+func (c *Checker) admits(web startedWeb, config Config) {
 	const another = "'sudo hq-host install --network NETWORK' lets another in"
-	switch named := config.Settings[networksEnv]; {
+	named := web.settings[networksEnv]
+	if named == "" && config.EnvItem != "" {
+		held, err := renderedEnv(c.AppEnv)
+		if err != nil {
+			c.skip("the networks HQ lets in may be on the 1Password item %q, which root alone reads here", config.EnvItem)
+			return
+		}
+		named = held[networksEnv]
+	}
+	switch {
 	case named != "":
 		c.ok("HQ lets in devices on %s, and refuses every other; %s", named, another)
 	case c.OnTailnet():

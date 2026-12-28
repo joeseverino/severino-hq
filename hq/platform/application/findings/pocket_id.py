@@ -98,7 +98,7 @@ def _pocket_id_replay(client: PocketIDClient, subject: str, owner: str) -> Itera
         "Replay protection is off",
         (
             Do(
-                "On the client's Credentials tab, under Advanced, turn Replay protection on and "
+                "On the client's Credentials tab, under Advanced, enable Replay protection and "
                 "save. Pocket ID then takes each assertion once.",
                 label="Enable Replay protection",
             ),

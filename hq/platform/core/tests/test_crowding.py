@@ -105,7 +105,7 @@ class CrowdedEstateTests(TestCase):
                 result__outcome__ending="unknown"
             ),
             "outcome unknown": _runs(state=State.CANCELLED, result__outcome__ending="unknown"),
-            "called off": _runs(state=State.CANCELLED, result__reason="SwitchedOff"),
+            "called off": _runs(state=State.CANCELLED, result__reason="Disabled"),
             "approved by a person": _runs(approval__isnull=False),
             "correlated": _runs(~Q(input__correlation="")),
         }

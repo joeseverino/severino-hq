@@ -43,7 +43,9 @@ def _in_key(key, pairs):
 
 def _in_payload(value, sections, sources):
     if isinstance(value, dict):
-        return {key: _in_payload(each, sections, sources) for key, each in value.items()}
+        return {
+            _in_payload(key, sections, sources): _in_payload(each, sections, sources) for key, each in value.items()
+        }
     if isinstance(value, list):
         return [_in_payload(each, sections, sources) for each in value]
     return _in_key(dict(sources).get(value, value), sections) if isinstance(value, str) else value

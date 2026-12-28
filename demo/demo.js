@@ -286,7 +286,7 @@
       count.textContent = String(left);
       count.hidden = left === 0;
     } else {
-      count.textContent = left ? `${left} ${left === 1 ? "notification" : "notifications"}` : "No notifications";
+      count.textContent = left ? `${left} ${left === 1 ? "notification" : "notifications"}` : "Nothing to do";
     }
   };
 

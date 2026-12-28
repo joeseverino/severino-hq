@@ -226,7 +226,7 @@ What names a value (`.fact-label`, a tile's label, a `<dt>`) is sentence case
 in the muted voice, and words in that voice anywhere else are `{% muted %}`.
 Capitals are for a kicker over a group, never a value's name, a state or a
 tag. The kicker is the `eyebrow` class, one voice wherever it heads a group (a
-timeline's month, a calendar's weekdays, Command Center's group heads), and
+timeline's month, a calendar's weekdays, Search's group heads), and
 its part's own class says only where it stands; `lint:css` refuses a change of
 case in any rule but `.eyebrow`'s.
 

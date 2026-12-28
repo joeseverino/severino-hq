@@ -17,8 +17,11 @@ The words these docs use for HQ's own parts, each with where it is described in 
 | Bridge | How the controller talks to HQ: HTTP on a Unix socket HQ's process serves. |
 | Derivation | An answer computed from stored rows (the topology, Notifications, a page's figures) and kept until a table it reads changes. |
 | Derive-ahead pass | The thread that recomputes what a write made stale, so the next page finds it ready. |
+| Record | One thing HQ has declared or read at a provider: a DNS name, a certificate, a container. |
 | Finding | A problem a rule finds in the readings, with what to do about it. |
-| Notifications | Everything that needs a decision, from findings and every domain, ordered by severity and age. |
+| Finding rule | What a finding is looked for by: what it detects, how serious each level is and what resolves it. |
+| Security checks | What HQ checks of its own install's security, each met, not met or not confirmed. [Security Checks](Security-Checks.md) |
+| Notifications | Problems to fix, requests to approve, work under way, and news that needs no action. |
 | Capability | A named action, with the input it takes and who may run it; every interface (web, API, MCP, CLI) acts through one. [API](API.md) |
 | Principal | Who is acting, through which interface, with which capabilities. |
 | Outbound work | Work a domain does outside the process, declared once and run as a job; it may declare a cadence. [Extensions](Plugins.md) |

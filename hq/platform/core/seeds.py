@@ -783,6 +783,8 @@ SEEDS: dict[str, Seed] = {
     "app-update-conflicted": _on_estate(seeded_updates.conflicted),
     # App updates on two machines whose setup, one run for both, waits to be applied, failed or was turned down.
     **{f"app-update-{at}": _on_estate(seeded_updates.ahead_of_setup(at)) for at in seeded_updates.SETUPS},
+    # An open update that changes its machine's setup, which its release follows, its approval held.
+    "app-update-changes-setup": _on_estate(seeded_updates.setup_changing),
     # An app whose default branch changed a setting its release reads, and no image.
     "app-update-settings": _on_estate(seeded_updates.settings_changed),
     # GitHub's events of example/homelab since its read: a push, a run under way and a pull request opened.

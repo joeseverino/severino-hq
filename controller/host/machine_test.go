@@ -63,6 +63,9 @@ type fakeHost struct {
 	active  []string
 	enabled map[string]bool
 	running string
+	// told is what docker inspect shows of what the web that runs was told as
+	// it started: host.json's address and settings then.
+	told string
 	// source is the source label of the image HQ runs.
 	source  string
 	out     bytes.Buffer
@@ -291,6 +294,7 @@ func (f *fakeHost) systemctl(c hosttest.Call, unit string) error {
 			if strings.Contains(f.installed(unit), "Requires="+WebSocketUnit) {
 				f.start(WebSocketUnit)
 			}
+			f.tell()
 		}
 		f.start(unit)
 	case "start":
@@ -304,6 +308,15 @@ func (f *fakeHost) systemctl(c hosttest.Call, unit string) error {
 		f.running = release
 	}
 	return nil
+}
+
+// tell has the web start on what host.json says now.
+func (f *fakeHost) tell() {
+	config, _ := LoadConfig(f.machine.HostConfig)
+	f.told = AddressEnv + "=" + config.Address + "\n"
+	for _, name := range config.Settings.names() {
+		f.told += name + "=" + config.Settings[name] + "\n"
+	}
 }
 
 // installed is the unit's file as the host's systemd holds it.
@@ -328,6 +341,13 @@ func (f *fakeHost) docker(c hosttest.Call, last string) error {
 		return c.Says(`{"plays": [], "stats": {}}`)
 	case c.Is(setupCall):
 		f.setUp(strings.Contains(c.Line, " --tags web "))
+	case c.Line == "docker inspect --format "+startedShown+" "+hostcore.Container:
+		if f.told == "" {
+			return c.Fails("no such container")
+		}
+		return c.Says(f.told)
+	case c.Line == "docker inspect --format {{.State.Health.Status}} "+hostcore.Container:
+		return c.Says("healthy")
 	case c.Is("docker inspect --format {{println .Config.Image}}"):
 		return c.Says(f.running + "\n" + f.source)
 	case c.Is("docker inspect --format {{.Image}}"):
@@ -529,6 +549,7 @@ func newFakeHost(t *testing.T) *fakeHost {
 		}
 	}
 	put(t, f.machine.HostConfig, hostJSON)
+	f.tell()
 	for name, body := range map[string]string{
 		"severino-hq-web.service":                               "[Service]\nExecStart=/bin/true\n\n[Install]\nWantedBy=multi-user.target\n",
 		"severino-hq-secrets.service":                           "[Service]\nExecStart=/bin/true\n",

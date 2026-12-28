@@ -7,9 +7,7 @@ way: "{{ lookup('ansible.builtin.env', 'WAY') }}"
 walk: "{{ ways[way] }}"
 ways:
   tailscale:
-    steps: [tailscale-2]
-    # What installs the same image again.
-    again: tailscale-2
+    steps: ["2"]
     address: https://box.example.ts.net
     # Enter takes the address Tailscale gives the machine.
     answers:
@@ -21,18 +19,10 @@ ways:
     trusts: /var/lib/example-tailscale/certificate.pem
   network:
     # 3 and 4 are Caddy's.
-    steps: [network-2, network-3, network-4, network-6]
-    again: network-2
+    steps: ["2", "3", "4", "6"]
     address: https://hq.example.com
     answers:
       "Network to let in: ": 10.0.0.0/24
     serves: /etc/caddy
-    device: &laptop [sudo, ip, netns, exec, laptop]
+    device: [sudo, ip, netns, exec, laptop]
     trusts: /home/ana/hq-root.crt
-  template:
-    steps: [template-1, template-3, template-4, template-5, template-6, tailscale-2, network-6]
-    again: tailscale-2
-    address: https://hq.example.com
-    serves: /etc/caddy
-    device: *laptop
-    trusts: /home/ana/lab-ca.crt

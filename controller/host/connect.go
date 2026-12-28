@@ -48,8 +48,9 @@ import (
 //     renamed or copied over another is refused.
 //   - A secret is typed with no echo or read from stdin. It is in no
 //     argument, variable or log line, and no file but the one in the
-//     renderer's memory-backed directory that the provider is asked with,
-//     whose container is given no way to reach HQ.
+//     renderer's memory-backed directory that the provider is asked with. The
+//     container that asks is on the host's network, so HQ's port answers it
+//     as it does any program here. It is lent no socket or token of HQ's.
 //   - systemd starts no renderer when one file does not decrypt, so HQ keeps
 //     what it last rendered, and Kept names the file, which systemd does not.
 //   - An archive holds what each file does and HQ's signing key, inside its

@@ -115,7 +115,7 @@ class Code(StrEnum):
     # Nothing is wrong with the request. This client is holding more decisions
     # than a person has answered, so the honest status is the one that says
     # "later", not the one that says "malformed".
-    TOO_MANY_PENDING_APPROVALS = auto(), 429, "too many requests waiting for approval", (Door.HOLD,)
+    TOO_MANY_PENDING_APPROVALS = auto(), 429, "too many requests need approval", (Door.HOLD,)
     # The agent is calling faster than its rate, or has as many calls in
     # flight as it, or every agent together, may have: later, never malformed.
     RATE_LIMITED = auto(), 429, "rate limit exceeded", (Door.ADMISSION,), LATER

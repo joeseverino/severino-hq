@@ -219,7 +219,7 @@ class WriteLockTests(TransactionTestCase):
             transaction.atomic(),
         ):
             refused = [another_writer()]
-            # Behind a writer already waiting, it gives up in Notifications.
+            # Behind a writer already waiting, it gives up in the queue.
             with write_queue.queued(connection.settings_dict["NAME"]):
                 refused.append(another_writer())
         for answer in refused:

@@ -52,12 +52,12 @@ def _choose(file: int) -> int:
 
 @contextmanager
 def queued(database: str) -> Iterator[Callable[[bool], bool]]:
-    """Hold a place in Notifications for ``database`` within the block, given whether it is first,
+    """Hold a place in the queue for ``database`` within the block, given whether it is first,
     asked at once or, told to wait, once the kernel says none ahead is held.
 
     A database with no file is one connection's, or shared with no other
     process, and has no queue. Nor has one whose directory takes no file: its
-    writers wait as SQLite has them, since Notifications decides only their order.
+    writers wait as SQLite has them, since the queue decides only their order.
     """
 
     try:

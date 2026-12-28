@@ -48,7 +48,7 @@ OF_EACH = {
     "Web": ("content.create", {"title": "An asked page"}, None),
     "Business": ("expense.create", {"date": "2026-07-25", "vendor": "Example Store", "item": "Cable"}, Asset),
 }
-# What a lab is run from, whatever is disabled.
+# What the infrastructure is run from, whatever is disabled.
 ALWAYS = {"hq.records", "hq.zones", "hq.connections", "hq.self", "hq.audit", "hq.agents"}
 
 

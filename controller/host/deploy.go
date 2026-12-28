@@ -161,13 +161,9 @@ func (s Source) Signed() []string {
 
 // verified refuses image unless root's cosign finds it signed by the
 // source's compose workflow, in a run of its main. image is pinned by digest,
-// so what is verified is what is pulled and run. What prepare verified here
-// stands (prepared). The refusal is the deploy's outcome, so the deployment says
-// its signature was refused.
+// so what is verified is what is pulled and run. The refusal is the deploy's
+// outcome, so the deployment says its signature was refused.
 func (d *Deployer) verified(ctx context.Context, image, what string) error {
-	if prepared, err := d.prepared(ctx, image); err != nil || prepared {
-		return err
-	}
 	if err := d.run(ctx, d.Cosign, append(append([]string{"verify"}, d.Source.Signed()...), image)...); err != nil {
 		return outcomeError{fmt.Errorf("refusing to deploy %s: %s is not signed by this repository's compose workflow", image, what), DeployRefused}
 	}
@@ -293,15 +289,7 @@ func (d *Deployer) pull(ctx context.Context, image string) error {
 	if free, _, err := hostcore.Statfs(d.FreeOn); err == nil && free < d.FreeBytes {
 		return fmt.Errorf("a release needs %d MiB free; %d MiB are, and HQ removes no image but its own: 'docker image ls --all' there lists the others", d.FreeBytes>>20, free>>20)
 	}
-	return d.fetch(ctx, "Image pull", "pull", image)
-}
-
-// fetch pulls an image already verified, unless prepare left it here.
-func (d *Deployer) fetch(ctx context.Context, label, log, image string) error {
-	if prepared, err := d.prepared(ctx, image); err != nil || prepared {
-		return err
-	}
-	return d.private(ctx, label, log, "docker", "pull", image)
+	return d.private(ctx, "Image pull", "pull", "docker", "pull", image)
 }
 
 // Release is the second half, run from the image being deployed. It makes
@@ -320,6 +308,11 @@ func (d *Deployer) Release(ctx context.Context, image string) error {
 	serves, err := d.recorded()
 	if err != nil {
 		return err
+	}
+	// Only a release before this one leaves such a file, and its hq-host reads
+	// no address in it.
+	if _, err := d.config(); errors.Is(err, errNoAddress) {
+		return fmt.Errorf("refusing to deploy %s, and nothing was changed: %w; then do steps 1 and 2 of %s with this image, since the hq-host installed here does not read that", image, err, d.page("Install"))
 	}
 	// A rehearsal nobody approved is waited out, so it never fails a deploy.
 	release, err := d.Rehearsal.alone(ctx, rehearsalBound+time.Minute)
@@ -539,7 +532,7 @@ func (d *Deployer) pullVerified(ctx context.Context, runner string) error {
 	if err := d.verified(ctx, runner, "its runner image "+runner); err != nil {
 		return err
 	}
-	return d.fetch(ctx, "Runner image pull", "pull-runner", runner)
+	return d.private(ctx, "Runner image pull", "pull-runner", "docker", "pull", runner)
 }
 
 // verifyRelease runs the drift unit on the release just installed, so a check

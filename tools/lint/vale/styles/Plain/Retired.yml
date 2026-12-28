@@ -1,5 +1,8 @@
 # Labels replaced by one name for one thing, matched as written. An absence
-# is said in tone.Absent's words, which the absent filter takes.
+# is said in tone.Absent's words, which the absent filter takes. Switch and
+# Turn allow up to six words before on or off, but not "is" or "into", where
+# switch is a noun and turn means become. In quotes or beside a dot, estate is
+# a name in code.
 extends: substitution
 message: "Say '%s', the one name for it, in place of '%s'"
 level: error
@@ -17,7 +20,7 @@ swap:
   'Needs me\b': Notifications
   'things need you\b': notifications
   'thing needs you\b': notification
-  'Nothing needs you\b': No notifications
+  'Nothing needs you\b': Nothing to do
   Notices: No action needed
   Command Center: Search
   Command center: Search
@@ -43,8 +46,6 @@ swap:
   Open the deploy: Open deploy
   Sync the vault: Update docs
   Sync documentation: Update docs
-  Topology: Map
-  topology: map
   Not configured: Not set up
   Unchecked: Not checked
   Not managed by HQ: Not managed
@@ -71,7 +72,6 @@ swap:
   Change setting: Edit setting
   Change compose file: Edit compose file
   Change plan: Edit plan
-  Nothing new.: No changes.
   Show the newer reading: Show latest
   applies it shortly: Applying shortly.
   only lets HQ read: is read-only
@@ -88,12 +88,10 @@ swap:
   Confirmed current: Checked
   "None, on purpose": None (intentional)
   "Nothing, on purpose": None (intentional)
-  beyond its person's role: above the user's role
   Sign it in again: Sign in again
   in no group HQ admits: not in a group with access
-  Back HQ up: Set up backups
-  Show all of this row: Expand row
-  Show less of this row: Collapse row
+  Show all of this row: Row details
+  Show less of this row: Row details
   has no way to reach: can't reach
   Why it is open: Reason
   Who may open it: Allowed from
@@ -105,24 +103,27 @@ swap:
   Only people who sign in: Signed-in users
   as HQ set it: Up to date
   another way than this change replaces: changed since you opened it
-  Switch on: Enable
-  Switch off: Disable
-  Switched on: Enabled
-  Switched off: Disabled
-  switched on: enabled
-  switched off: disabled
-  Turn on: Enable
-  Turn off: Disable
-  turn on: enable
-  turn off: disable
-  turned on: enabled
-  turned off: disabled
+  '(?<![\w-])Switch(?: (?!(?:is|into)\b)[^\s.,;:]+){0,6}? on(?![\w-])': Enable
+  '(?<![\w-])Switch(?: (?!(?:is|into)\b)[^\s.,;:]+){0,6}? off(?![\w-])': Disable
+  '(?<![\w-])Switched(?: (?!(?:is|into)\b)[^\s.,;:]+){0,6}? on(?![\w-])': Enabled
+  '(?<![\w-])Switched(?: (?!(?:is|into)\b)[^\s.,;:]+){0,6}? off(?![\w-])': Disabled
+  '(?<![\w-])switch(?: (?!(?:is|into)\b)[^\s.,;:]+){0,6}? on(?![\w-])': enable
+  '(?<![\w-])switch(?: (?!(?:is|into)\b)[^\s.,;:]+){0,6}? off(?![\w-])': disable
+  '(?<![\w-])switched(?: (?!(?:is|into)\b)[^\s.,;:]+){0,6}? on(?![\w-])': enabled
+  '(?<![\w-])switched(?: (?!(?:is|into)\b)[^\s.,;:]+){0,6}? off(?![\w-])': disabled
+  '(?<![\w-])Turn(?: (?!(?:is|into)\b)[^\s.,;:]+){0,6}? on(?![\w-])': Enable
+  '(?<![\w-])Turn(?: (?!(?:is|into)\b)[^\s.,;:]+){0,6}? off(?![\w-])': Disable
+  '(?<![\w-])Turned(?: (?!(?:is|into)\b)[^\s.,;:]+){0,6}? on(?![\w-])': Enabled
+  '(?<![\w-])Turned(?: (?!(?:is|into)\b)[^\s.,;:]+){0,6}? off(?![\w-])': Disabled
+  '(?<![\w-])turn(?: (?!(?:is|into)\b)[^\s.,;:]+){0,6}? on(?![\w-])': enable
+  '(?<![\w-])turn(?: (?!(?:is|into)\b)[^\s.,;:]+){0,6}? off(?![\w-])': disable
+  '(?<![\w-])turned(?: (?!(?:is|into)\b)[^\s.,;:]+){0,6}? on(?![\w-])': enabled
+  '(?<![\w-])turned(?: (?!(?:is|into)\b)[^\s.,;:]+){0,6}? off(?![\w-])': disabled
   Turn down: Reject
   turn down: reject
   Called off: Cancelled
-  call off: cancel
+  '(?<!a )call off': cancel
   Asked by: Requested by
-  Asked with: Inputs
   Acts on: Target
   Ask me first: Ask
   Waits for approval: Needs approval
@@ -130,3 +131,7 @@ swap:
   Held for approval: Needs approval
   Waiting on a reviewer: Needs approval
   Ends if: Cancelled if
+  '(?<![\w-])Estate(?![\w-])': Infrastructure
+  '(?<![\w.="-])estate(?![\w"-]|\.\w)': infrastructure
+  '(?<![\w-])Posture(?![\w-])': Security checks
+  '(?<![\w-])posture(?![\w-])': security checks

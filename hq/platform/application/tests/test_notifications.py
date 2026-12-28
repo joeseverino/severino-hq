@@ -113,7 +113,7 @@ class AsideStateTests(TestCase):
 
     def test_a_dismissed_notice_stays_gone_until_what_it_tells_of_moves_then_returns_once(self):
         def told():
-            """Notifications' notices as the operator sees them, and Notifications they were drawn from."""
+            """Notifications' notices as the operator sees them, and the notifications they were drawn from."""
 
             with projection_scope():
                 notified = readable_notifications(cli_principal())
@@ -396,7 +396,7 @@ class PageTests(TestCase):
         self.assertEqual(page.context["notification_count"], 1)
         dashboard = plain(self.client.get(reverse("dashboard")).content)
         self.assertIn("1 notification", dashboard)
-        self.assertIn("1 needs no action", dashboard)
+        self.assertIn("1 more needs no action", dashboard)
 
         # Dismissing the notices leaves what needs doing where it was.
         self.client.post(page.context["view"].dismiss_all("told").url, form_keyed())

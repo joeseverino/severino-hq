@@ -183,25 +183,32 @@ func (d *Deployer) Admit(ctx context.Context, network string) error {
 	}
 	before := cmp.Or(config.Settings[networksEnv], tailnetNetworks())
 	now := widened(before, network)
-	if now == before {
+	config.Settings = maps.Clone(config.Settings)
+	if config.Settings == nil {
+		config.Settings = Settings{}
+	}
+	config.Settings[networksEnv] = now
+	if err := d.unclaimed(config); err != nil {
+		return err
+	}
+	if now != before {
+		// Every other field stays as the operator wrote it.
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal(data, &fields); err != nil {
+			return err
+		}
+		if fields["settings"], err = json.Marshal(config.Settings); err != nil {
+			return err
+		}
+		if data, err = json.MarshalIndent(fields, "", "  "); err != nil {
+			return err
+		}
+		data = append(data, '\n')
+	} else if web, err := startedOn(ctx, d.Command); err == nil && cmp.Or(web.settings[networksEnv], tailnetNetworks()) == now {
 		fmt.Fprintf(d.Out, "HQ lets %s in already.\n", network)
 		return nil
 	}
-	settings := Settings{}
-	maps.Copy(settings, config.Settings)
-	settings[networksEnv] = now
-	// Every other field stays as the operator wrote it.
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(data, &fields); err != nil {
-		return err
-	}
-	if fields["settings"], err = json.Marshal(settings); err != nil {
-		return err
-	}
-	if data, err = json.MarshalIndent(fields, "", "  "); err != nil {
-		return err
-	}
-	if err := d.configure(ctx, append(data, '\n'), d.HostConfig); err != nil {
+	if err := d.install(ctx, data); err != nil {
 		return err
 	}
 	fmt.Fprintf(d.Out, "HQ lets in %s.\n", now)

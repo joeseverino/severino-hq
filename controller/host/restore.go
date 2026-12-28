@@ -511,18 +511,18 @@ func (d *Deployer) unarchive(ctx context.Context, from, stage string) error {
 			return err
 		}
 	}
-	return errors.Join(d.unarchiveKey(ctx, filepath.Join(stage, archivedKey)), d.unarchiveKept(ctx, filepath.Join(stage, archivedKept)))
+	return errors.Join(d.unarchiveKey(filepath.Join(stage, archivedKey)), d.unarchiveKept(ctx, filepath.Join(stage, archivedKept)))
 }
 
 // unarchiveKey stages the signing key at from, where the archive holds one, as
 // prepareSecretKey keeps it.
-func (d *Deployer) unarchiveKey(ctx context.Context, from string) error {
+func (d *Deployer) unarchiveKey(from string) error {
 	key, err := os.ReadFile(from)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
 	// The one it trades places with, which a host never set up has not.
-	if err := errors.Join(err, d.prepareSecretKey(ctx), atomicfile.WriteFile(staged(d.SecretKey), key, 0o400), os.Remove(from)); err != nil {
+	if err := errors.Join(err, d.prepareSecretKey(), atomicfile.WriteFile(staged(d.SecretKey), key, 0o400), os.Remove(from)); err != nil {
 		return err
 	}
 	root, err := os.OpenRoot(filepath.Dir(d.SecretKey))

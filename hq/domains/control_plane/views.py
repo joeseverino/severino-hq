@@ -594,7 +594,7 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
         asked = asked_by(ApprovalRequest, held)
         names = get_text_list([str(asked.get(str(item.pk), NOBODY).words) for item in held], "and")
         return Notice(
-            counted(len(held), "change waiting for your approval", "changes waiting for your approval"),
+            counted(len(held), "change needs your approval", "changes need your approval"),
             say(t"Requested by {Phrase(names)}."),
             (PageAction("Review and decide", with_query(reverse("core:audit_list"), {"awaiting": 1}), primary=True),),
         )

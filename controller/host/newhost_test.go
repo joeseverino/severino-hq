@@ -304,9 +304,61 @@ func TestAnotherNetworkIsLetInWithOneCommand(t *testing.T) {
 		t.Errorf("host.json was %+v and is %+v, after:\n%s", before, after, strings.Join(f.Lines(), "\n"))
 	}
 
-	ran := len(f.Lines())
-	if err := d.Admit(t.Context(), "10.0.0.0/25"); err != nil || len(f.Lines()) != ran {
-		t.Errorf("a network let in already ended %v, after %q", err, f.Lines()[ran:])
+	restarts := func() int { return strings.Count(strings.Join(f.Lines(), "\n"), "systemctl restart "+hostcore.WebUnit) }
+	ran := len(f.setups())
+	if err := d.Admit(t.Context(), "10.0.0.0/25"); err != nil || len(f.setups()) != ran || restarts() != 1 {
+		t.Errorf("a network let in already ended %v, after %d restarts", err, restarts())
+	}
+
+	// A run cut off before the restart leaves host.json naming a network HQ was
+	// never told, and the same command finishes it.
+	f.told = AddressEnv + "=https://hq.example.com\n"
+	if err := d.Admit(t.Context(), "10.0.0.0/24"); err != nil || restarts() != 2 || !strings.Contains(f.told, "10.0.0.0/24") {
+		t.Errorf("a run cut off ended %v, with HQ told %q", err, f.told)
+	}
+}
+
+// A network that cannot be let in leaves host.json as it was and HQ serving on
+// it, whether the setup failed or HQ did not come back.
+func TestANetworkThatFailsIsTakenBack(t *testing.T) {
+	const restart = "systemctl restart " + hostcore.WebUnit
+	for _, fails := range []string{setupCall, restart} {
+		f := synced(t)
+		before := text(f.machine.HostConfig)
+		f.fail = []string{fails}
+		f.on = map[string]func(){restart: func() { f.told = "" }}
+
+		if err := newDeployer(f).Admit(t.Context(), "10.0.0.0/24"); err == nil {
+			t.Errorf("%s failed, and the network is let in", fails)
+		}
+
+		if held := text(f.machine.HostConfig); held != before {
+			t.Errorf("%s failed, and host.json is %s", fails, held)
+		}
+		if setups := len(f.setups()); setups != 2 || fails == restart && strings.Count(strings.Join(f.Lines(), "\n"), restart) != 2 {
+			t.Errorf("%s failed, and HQ was not set up again on what it had:\n%s", fails, strings.Join(f.Lines(), "\n"))
+		}
+	}
+}
+
+// A setting the 1Password item gives HQ is refused in host.json before
+// anything is written, since the renderer would refuse the two from then on.
+func TestANetworkTheItemNamesIsRefusedWhereItStands(t *testing.T) {
+	f := synced(t)
+	d := newDeployer(f)
+	before := text(f.machine.HostConfig)
+	put(t, f.machine.AppEnv, appEnv+networksEnv+"='10.0.1.0/24'\n")
+
+	file := filepath.Join(t.TempDir(), "host.json")
+	put(t, file, strings.Replace(hostJSON, "{", `{"settings": {"SEVERINO_TRUSTED_NETWORKS": "10.0.0.0/24"},`, 1))
+
+	for _, err := range []error{d.Admit(t.Context(), "10.0.0.0/24"), d.Configure(t.Context(), file)} {
+		if err == nil || !strings.Contains(err.Error(), networksEnv) || !strings.Contains(err.Error(), "example env") {
+			t.Errorf("it ended %v", err)
+		}
+	}
+	if text(f.machine.HostConfig) != before || len(f.setups()) != 0 {
+		t.Errorf("something was changed:\n%s", strings.Join(f.Lines(), "\n"))
 	}
 }
 
@@ -357,7 +409,9 @@ func TestAnInstallRefusesWhatIsNotAReleaseOrAnAddress(t *testing.T) {
 
 // A first install that never served leaves no release behind, so a later
 // release is installed in its place, and not deployed over an HQ that is not
-// there. One cut off once HQ served goes on from there.
+// there. One that failed once HQ served goes on from there. Either way its
+// address was never taken, so a mistyped one is put right by the same command,
+// and so is one a cut-off run wrote, by the command that is named.
 func TestAFirstInstallThatFailedIsDoneAgain(t *testing.T) {
 	const later = "ghcr.io/joeseverino/severino-hq@" + digest
 	for name, c := range map[string]struct {
@@ -371,7 +425,7 @@ func TestAFirstInstallThatFailedIsDoneAgain(t *testing.T) {
 			b := newBox(t)
 			b.dead, b.fail = c.dead, []string{setupCall}
 			person := func() Operator { return Operator{Piped: strings.NewReader("ana\n" + password)} }
-			if err := b.d.InstallImage(t.Context(), next, Place{}, person()); err == nil {
+			if err := b.d.InstallImage(t.Context(), next, Place{Address: "https://mistyped.example.com"}, person()); err == nil {
 				t.Fatal("a failed setup installed")
 			}
 			if exists(b.machine.ReleasePath()) == c.dead {
@@ -379,12 +433,32 @@ func TestAFirstInstallThatFailedIsDoneAgain(t *testing.T) {
 			}
 
 			b.dead, b.fail = false, nil
-			if err := b.d.InstallImage(t.Context(), c.again, Place{}, person()); err != nil {
+			if err := b.d.InstallImage(t.Context(), c.again, Place{Address: "https://hq.example.com"}, person()); err != nil {
 				t.Fatalf("%v\n%s", err, b.out.String())
+			}
+			if config, err := LoadConfig(b.machine.HostConfig); err != nil || config.Address != "https://hq.example.com" {
+				t.Errorf("HQ is at %q: %v", config.Address, err)
 			}
 			if strings.TrimSpace(text(b.machine.ReleasePath())) != c.again || b.operator.Name != "ana" || b.handed != nil {
 				t.Errorf("it runs %q for %q", text(b.machine.ReleasePath()), b.operator.Name)
 			}
 		})
+	}
+
+	b := newBox(t)
+	b.on = map[string]func(){setupCall: func() { panic("cut off") }}
+	func() {
+		defer func() { _ = recover() }()
+		_ = b.d.InstallImage(t.Context(), next, Place{Address: "https://mistyped.example.com"}, Operator{Piped: strings.NewReader("ana\n" + password)})
+	}()
+	b.on = nil
+	err := b.d.InstallImage(t.Context(), next, Place{Address: "https://hq.example.com"}, Operator{})
+	if err == nil || !strings.Contains(err.Error(), "install --config") {
+		t.Errorf("another address after a cut-off run ended %v", err)
+	}
+	right := filepath.Join(t.TempDir(), "host.json")
+	put(t, right, strings.Replace(text(b.machine.HostConfig), "mistyped", "hq", 1))
+	if err := b.d.Configure(t.Context(), right); err != nil || !strings.Contains(b.told, "https://hq.example.com") {
+		t.Errorf("the command it names ended %v, with HQ told %q", err, b.told)
 	}
 }

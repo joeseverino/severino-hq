@@ -71,7 +71,7 @@ from hq.domains.control_plane.provider_adapters.github import PROPOSAL_BRANCH, P
 lazy from hq.domains.control_plane.observations.github import REPOSITORY_KINDS
 lazy from hq.domains.jobs.models import JobState
 
-from .app_update_approval import RUNS_ITS_PLAYBOOK, App, Holder
+from .app_update_approval import RUNS_ITS_PLAYBOOK, WAITS_FOR_SETUP, App, Holder
 from .asks import DONE, FAILED, RUNNING, Asked, AskedAnswer, Standing
 from .checks import Need
 from .command_fields import Describe
@@ -236,7 +236,7 @@ def _proposing(current: _Fixing) -> Change | Refused:
     spec = proposal_of(current.item, current.check)
     if (held := held_back((current.item,))) is not None:
         return held
-    read = {"address": current.item.address, **releasing((current.item,))}
+    read = {"address": current.item.address, **releasing((current.item,), (spec["path"],))}
     return Change(kind=PROPOSAL_KIND, key="", read=read, declares=(Declaration(spec=spec, anchors=True),), again=True)
 
 
@@ -303,7 +303,7 @@ def propose_fix(command: ProposeFixCommand, *, consented: Consented, current: _F
 
     item = current.item
     spec = proposal_of(item, command.check)
-    applies = applies_on((item,), consented=consented)
+    applies = applies_on((item,), (spec["path"],), consented=consented)
     save = partial(save_carried, principal=consent(consented).principal)
     proposal, _ = declare_one(PROPOSAL_KIND, spec, save)
     repository, branch, app = spec["repository"], spec["branch"], _held_file(item).app
@@ -411,7 +411,8 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
                 "One branch per container and check: asked again, it answers the pull request already open.",
                 (
                     "After every check on the commit HQ made passes, merge at that commit and apply the merge "
-                    "where the container runs, each as you. A head that moved since stops it."
+                    "where the container runs, each as you. A head that moved since stops it. "
+                    f"{WAITS_FOR_SETUP}"
                 ),
             ),
             label="Fix hardening check",

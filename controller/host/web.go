@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -111,6 +112,49 @@ const (
 
 // AddressEnv tells a web where HQ is reached (hq/config/settings.py).
 const AddressEnv = "SEVERINO_ADDRESS"
+
+// startedWeb is what the running web was told as it started, which a change of
+// host.json since reaches only by a restart.
+type startedWeb struct {
+	address, clientKey string
+	// signer is that the signer's socket directory is mounted.
+	signer   bool
+	settings Settings
+}
+
+// startedShown has docker inspect print each variable a startedWeb is read
+// from, by name, so nothing else of the web's environment is read, and
+// "mounted" where the signer's socket directory is.
+var startedShown = `{{range .Config.Env}}{{if eq (index (split . "=") 0) "` + strings.Join(append([]string{AddressEnv, ClientKeyEnv}, installers...), `" "`) + `"}}{{println .}}{{end}}{{end}}` +
+	`{{range .Mounts}}{{if eq .Destination "` + SignSocketTarget + `"}}mounted{{end}}{{end}}`
+
+// startedOn asks docker what the running web was told.
+func startedOn(ctx context.Context, command func(context.Context, string, ...string) *hostcore.Cmd) (startedWeb, error) {
+	shown, err := command(ctx, "docker", "inspect", "--format", startedShown, hostcore.Container).Said()
+	if err != nil {
+		return startedWeb{}, err
+	}
+	web := startedWeb{settings: Settings{}}
+	for line := range strings.Lines(shown) {
+		switch name, value, _ := strings.Cut(strings.TrimRight(line, "\n"), "="); name {
+		case "":
+		case "mounted":
+			web.signer = true
+		case AddressEnv:
+			web.address = value
+		case ClientKeyEnv:
+			web.clientKey = value
+		default:
+			web.settings[name] = value
+		}
+	}
+	return web, nil
+}
+
+// configured is whether it was told the address and settings config names.
+func (w startedWeb) configured(config Config) bool {
+	return w.address == config.Address && maps.Equal(w.settings, config.Settings)
+}
 
 // Spool is the web container's temporary space, made by the image owned by
 // HQ's account (Dockerfile). It is no state of HQ's, so no Volume names it

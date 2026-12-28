@@ -397,7 +397,7 @@ if HYPOTHESIS:
             told, at = said(run, ending, self.clock.at), run.input.get("parameters", {}).get("revision")
             sets_up = run.input["operation"] == HOST_APPLY.id
             if sets_up and "stated" in told and at not in HEADS:
-                told = {"stated": self.git.recap(self.machine, at)}
+                told = {"stated": self.git.recap(self.machine, at, ending)}
             beside = {each.pk for each in self._setups()}
             self._acting(lambda: run_ended(str(run.pk), WORKER, **told))
             if sets_up and "check" not in run.input and ending != "task_failed":

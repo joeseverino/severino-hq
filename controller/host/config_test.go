@@ -139,7 +139,7 @@ func TestOnlyAnAbsentConfigurationOrANullSignerMeansKeyFiles(t *testing.T) {
 	}
 	for name, path := range map[string]string{
 		"no file":       filepath.Join(dir, "absent.json"),
-		"a null signer": write("null.json", strings.Replace(hostJSON, `{"origin": "https://hq.example.com", "issuer": "https://id.example.com", "sign_in": "example-sign-in", "manager": "example-manager"}`, "null", 1)),
+		"a null signer": write("null.json", strings.Replace(strings.Replace(hostJSON, "{", `{"address": "https://hq.example.com",`, 1), `{"origin": "https://hq.example.com", "issuer": "https://id.example.com", "sign_in": "example-sign-in", "manager": "example-manager"}`, "null", 1)),
 	} {
 		if config, err := LoadConfig(path); err != nil || config.Signer != nil {
 			t.Errorf("%s: signer %v, %v", name, config.Signer, err)

@@ -220,7 +220,7 @@ In the 1Password vault, as a Login item:
 
 ## GitHub App
 
-HQ's deploys waiting for your approval, and repo rules on your repositories.
+HQ's deploys that need your approval, and repo rules on your repositories.
 
 A GitHub App on your account; mise run wire-github-app records its ID, stores its key and points its webhook at the inbound-events Worker. [Setup page](https://github.com/settings/apps/new)
 

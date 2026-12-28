@@ -21,7 +21,7 @@ from typing import Any, Final
 from django.db import transaction
 from pydantic import ValidationError
 
-from hq.domains.control_plane.models import UNENDED, OperationRequest
+from hq.domains.control_plane.models import UNENDED, OperationRequest, WorkflowInstance
 from hq.domains.control_plane.observations.github import PROVIDER as GITHUB
 from hq.domains.control_plane.provider_adapters.github import (
     COMMIT,
@@ -55,22 +55,24 @@ lazy from .app_releases import (
     receipt_in,
     released_apps,
 )
-lazy from .app_update_approval import made_in
+lazy from .app_update_approval import made_by, release_merged
 lazy from .app_update_flow import UPDATE as MOVES
 lazy from .app_updates import managed_containers
 lazy from .automation_adoption import Adoption, adopt_approved, operation_registry, scan_result, scanned_files
+lazy from .automation_heads import replaced, set_up_for
 lazy from .automation_manifest import REVISION_INPUT as REVISION, selects
 lazy from .automation_procedures import AdoptedProcedure
 lazy from .automation_runs import manifest_of, may_run, queue_follow_up, resource_key
 lazy from .automation_sources import holds
-lazy from .automation_verdict import CHANGED, outdated
+lazy from .automation_verdict import CHANGED, outdated, told
 lazy from .capabilities import Consented, consent
 lazy from .containers.findings import UPDATE
 lazy from .github_estate import repositories, repository_for
+lazy from .host_recap import InSync
 lazy from .infrastructure import save_carried
-lazy from .instance_rows import REFUSED, beside, go_on, handed, named_by, refusal
+lazy from .instance_rows import REFUSED, beside, go_on, handed, named_by, refusal, released_by
 lazy from .projection import read_once
-lazy from .resource_operations import declare_one, queue_carried
+lazy from .resource_operations import carry_on, declare_one, queue_carried
 lazy from .run_evidence import CHECK, stated
 lazy from .run_outcome import HEARD_LATE
 lazy from .security import held_now
@@ -291,10 +293,12 @@ def after_setup(run: OperationRequest) -> dict[str, Any]:
     named, and the adoption it named, which the release is queued within, by
     the playbook that adopts and before the reads that asks for; and what
     that release starts (``after_apply``). A preview of one starts its apply
-    where that waits for no one (``SequenceSpec.on_preview``)."""
+    where that waits for no one (``SequenceSpec.on_preview``), and where it found
+    nothing to change, the releases that waited for it (``_release_unchanged``)."""
 
     asked = run.input or {}
     if CHECK in asked:
+        _release_unchanged(run)
         return next((ran for spec in declared() if spec.on_preview and (ran := spec.on_preview(run))), {})
     if (manifest := manifest_of(asked)) is not None and releases_apps(manifest):
         return after_apply(run)
@@ -330,10 +334,38 @@ def after_setup(run: OperationRequest) -> dict[str, Any]:
 def _releases_merged(revision: str, said: Mapping[str, Any]) -> None:
     """Keep the release ``said`` at ``revision`` on each merge that left its app to it (``SETUPS``)."""
 
+    for _row, merge, _made in _left_to_setups(revision):
+        go_on(merge, said)
+
+
+def _left_to_setups(revision: str) -> Iterator[tuple[WorkflowInstance, OperationRequest, str]]:
+    """Each merge ``revision`` holds that left its release to a setup, in its update's way, and the commit it made."""
+
     for row in MOVES.open().values():
-        merge = next((each for each in row.runs if handed(each).get(SETUPS)), None)
-        if merge is not None and (made := made_in(row)) and holds(revision, made):
-            go_on(merge, said)
+        merge = next((each for each in row.runs if made_by(each) and handed(each).get(SETUPS)), None)
+        if merge is not None and holds(revision, made_by(merge)):
+            yield row, merge, made_by(merge)
+
+
+def _release_unchanged(preview: OperationRequest) -> None:
+    """Release each merge that waited for a setup once ``preview`` finds that
+    one nothing to change and none is left (``set_up_for``): what its own
+    approval handed on, as a merge that changes no setup goes on to it."""
+
+    ended = preview.state == OperationRequest.State.SUCCEEDED and not (preview.result or {}).get(HEARD_LATE)
+    asked = preview.input or {}
+    if not ended or outdated(asked) or replaced(preview) or not isinstance(told(preview), InSync):
+        return
+    for row, merge, made in _left_to_setups(str((asked.get("parameters") or {}).get(REVISION, ""))):
+        fixed = handed(merge)
+        waits = merge == row.runs[0] and not released_by(merge)
+        # One released by a later run already has nothing left to apply.
+        if (
+            waits
+            and all(set_up_for(setup, fixed["hosts"], made) for setup in fixed[SETUPS])
+            and carries(fixed["hosts"], made).keys() - {UNDOES}
+        ):
+            carry_on(merge, release_merged)
 
 
 def after_apply(run: OperationRequest) -> dict[str, Any]:

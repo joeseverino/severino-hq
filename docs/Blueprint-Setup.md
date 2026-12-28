@@ -89,7 +89,7 @@ and the host's setup renders the host's drop-ins from it
 
 | Item | Holds |
 | :--- | :--- |
-| One item per connection, none to start | `connection_ref`, `projection`, `env_prefix`, and `manages` where HQ may act ([Secrets](Secrets.md#connections)) |
+| One item per connection, none to start | `connection_ref`, `provider` and the fields [Connections](Connections.md) lists, with `manages` where HQ may act |
 | SSH Key items | the controller's deployment identities and the GitHub App's signing key |
 
 The domains HQ serves and manages are not configured anywhere: they are what

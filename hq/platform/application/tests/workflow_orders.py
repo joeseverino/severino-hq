@@ -127,9 +127,12 @@ class Git:
         left = {each: path for each, path in self.paths(sha).items() if each != name}
         return left | ({name: change["now"]} if change["now"] else {})
 
-    def recap(self, had: str, sha: str) -> dict:
-        """What the playbook states of the machine at ``had`` as it is run at ``sha``."""
+    def recap(self, had: str, sha: str, ending: str) -> dict:
+        """What the playbook states of the machine at ``had`` as it is run at
+        ``sha``: of an update's merge nothing ``otherwise``, which may change the setup and not the machine."""
 
+        if ending == "otherwise" and sha == MERGED and self.paths(had) == self.paths(sha):
+            return recap(0)
         moved = {path for path, named in self.files(sha).items() if self.files(had)[path] != named}
         was, now = self.paths(had), self.paths(sha)
         does = {
@@ -501,6 +504,19 @@ OPENINGS = {
         *_PREVIEWED[1:],
         # What the adoption has read again, then the release.
         *_PREVIEWED[1:],
+        *_PREVIEWED[1:],
+        ("portainer_reads_the_container", "new"),
+    ),
+    "an update that changes its machine's setup, which changes nothing there": (
+        *_IN_SYNC,
+        ("github_reads_the_pull_request", "passing", HEAD),
+        ("person_presses_the_first", "app_update:"),
+        ("controller_claims_the_merge",),
+        ("controller_reports_the_merge", True),
+        ("github_reads_the_merge_on_main",),
+        ("github_reads_the_playbooks_head", MERGED),
+        *_PREVIEWED[:-1],
+        ("worker_reports_a_run", "otherwise"),
         *_PREVIEWED[1:],
         ("portainer_reads_the_container", "new"),
     ),

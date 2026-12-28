@@ -14,7 +14,7 @@ NOTIFICATIONS = _part(
     **A notification row says what is wrong and holds what fixes it.** Every list of problems is drawn by it, so every row's urgency, words and
     buttons share one edge. The Notifications page, the findings page, the dashboard's short list, a thing's
     problems, the checks a subject does not meet, the steps a request contradicts and a domain's own
-    list of its own all use one projection (`hq/platform/application/decisions.py`). They draw it as
+    list all use one projection (`hq/platform/application/decisions.py`). They draw it as
     one declared table (its rows `notification_table`). A row is a table row as any other: its words in the cell that names
     it, what it offers in its actions (`Row(actions=)`), so it stands at the table's own density and gives way
     as every table does. It reads, in order:
@@ -54,7 +54,7 @@ NOTIFICATIONS = _part(
       would refuse now stays a dimmed button and says why in the panel its Blocked word opens, and is
       not counted in its family's. A playbook's press is offered only on a machine HQ runs
       playbooks on (`playbook_reach.logged_in`). At most one is primary. Where the reader sorts their own
-      notified, Dismiss or Restore is the last of them (`row_actions put_away=`).
+      notifications, Dismiss or Restore is the last of them (`row_actions put_away=`).
 
     **Notifications refresh from the top.** No row reads its own subject again. The card that holds them
     draws one Refresh in its section's aside (`partials/_notifications.html#refresh`), beside a Dismiss
@@ -111,7 +111,7 @@ NOTIFICATIONS = _part(
     The header and the dashboard count what waits on its reader (`notifications.count_waiting`): a
     request held for their decision, anything else they can act on, and work that failed. A row of
     work that waits its turn, runs or ended well is drawn and counted nowhere, so a dashboard whose
-    rows only follow work says "No notifications", and while that work is under way the counts follow
+    rows only follow work says "Nothing to do.", and while that work is under way the counts follow
     it as its row does. One with only dismissed items says so and links
     to them, and never claims all is clear. A held request (`Finding.held`) is decided by
     its Approve or Reject, never dismissed: its row has no Dismiss and no mark hides it
@@ -161,7 +161,7 @@ ORIGIN_PANEL = Part(
     rules="""
     A page holds one panel, whatever its rows, which a Cmd- or Ctrl-click on a row
     opens under the row's title (app.js). What it says is asked of the item's own address
-    (`notification_origin`) before it opens. A row whose item no reader's notifications holds (a check only its
+    (`notification_origin`) before it opens. A row whose item is in nobody's notifications (a check only its
     thing's page words, a step of the request) carries the same part itself.
     """,
 )

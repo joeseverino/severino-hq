@@ -56,7 +56,7 @@ def _stands_in_for(rule: FindingRule) -> str:
 
     titles = {each.name: f"“{each.title}”" for each in finding_rules() if here(each.tools)}
     others = [titles[name] for name in stood_for(rule.name) if name in titles]
-    return f"Replaces {get_text_list(others, 'and')}" if others else ""
+    return f"Covers {get_text_list(others, 'and')}" if others else ""
 
 
 def _to_resolve(remedy: Remedy) -> Cell:

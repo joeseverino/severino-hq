@@ -115,12 +115,6 @@ var commands = []command{
 	{usage.Form{Words: "install --address ADDRESS --network NETWORK IMAGE", Does: "the same, to the devices on NETWORK, such as 10.0.0.0/24"}, false, func(ctx context.Context, c call, values []string) int {
 		return c.ended(deployer(c.stdout).InstallImage(ctx, values[2], host.Place{Address: values[0], Networks: values[1]}, operator(c)))
 	}},
-	{usage.Form{Words: "prepare IMAGE", Does: "make this a machine to copy: verify and pull IMAGE, and have each copy install it at its first boot, with keys of its own and no network"}, false, func(ctx context.Context, c call, values []string) int {
-		return c.ended(deployer(c.stdout).Prepare(ctx, values[0]))
-	}},
-	{usage.Form{Words: "install --prepared", Does: "install on a copy of a machine prepared, as its builder answered in first-boot.json (hq-first-boot.service)"}, false, func(ctx context.Context, c call, _ []string) int {
-		return c.ended(deployer(c.stdout).InstallPrepared(ctx))
-	}},
 	{usage.Form{Words: "install", Does: "set the host up for the release in the root-owned tree"}, false, func(ctx context.Context, c call, _ []string) int {
 		return c.ended(deployer(c.stdout).Install(ctx))
 	}},
@@ -179,8 +173,13 @@ var commands = []command{
 	}},
 	{usage.Form{Words: "restore ARCHIVE", Does: "put HQ back as ARCHIVE, a decrypted one or the directory it was extracted to, holds it, or change nothing and say why"}, false, func(ctx context.Context, c call, values []string) int {
 		return c.ended(deployer(c.stdout).Restore(ctx, values[0], func(asked string) bool {
-			fmt.Fprint(c.stdout, asked, "\nType restore to go on: ")
-			answer, _ := bufio.NewReader(c.stdin).ReadString('\n')
+			fmt.Fprintln(c.stdout, asked)
+			person := operator(c)
+			if person.Ask != nil {
+				answer, err := person.Ask(ctx, "Type restore to go on: ", false)
+				return err == nil && strings.TrimSpace(answer) == "restore"
+			}
+			answer, _ := bufio.NewReader(person.Piped).ReadString('\n')
 			return strings.TrimSpace(answer) == "restore"
 		}))
 	}},
@@ -231,7 +230,7 @@ var commands = []command{
 }
 
 func main() {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	code := run(ctx, os.Args[1:], os.Getenv, os.Geteuid(), os.Stdin, os.Stdout, os.Stderr)
 	stop()
 	os.Exit(code)
@@ -417,7 +416,7 @@ func hostChecker(out io.Writer, euid int) *host.Checker {
 		Command:   hostcore.Command, Units: systemd.Units(), Out: out,
 		SignKeys: host.SignKeyDir, SignSockets: host.SignSocketDir,
 		Account: host.SystemAccount, GroupID: host.SystemGroupID,
-		HostConfig: host.ConfigFile, Workerd: host.WorkerdProgram, State: host.StateDir, OnTailnet: host.OnTailnet,
+		HostConfig: host.ConfigFile, AppEnv: filepath.Join(host.WebSecretDir, hostcore.AppEnvName), Workerd: host.WorkerdProgram, OnTailnet: host.OnTailnet,
 	}
 }
 
@@ -583,23 +582,25 @@ func deployer(stdout io.Writer) *host.Deployer {
 	}
 }
 
-// operator is who runs this, asked on their terminal where stdin is one. A
-// hidden answer is systemd's to read, which puts the terminal back as it was
-// however it ends.
+// operator is who runs this, asked on their terminal where stdin is one.
+// systemd reads each answer, in a program an interrupt ends as it would any
+// other, so no question outlives one.
 func operator(c call) host.Operator {
 	if !terminal(c.stdin) {
 		return host.Operator{Piped: c.stdin}
 	}
-	lines := bufio.NewReader(c.stdin)
 	return host.Operator{Ask: func(ctx context.Context, question string, hidden bool) (string, error) {
-		if !hidden {
-			fmt.Fprint(c.stdout, question)
-			return lines.ReadString('\n')
+		echo := "--echo=yes"
+		if hidden {
+			echo = "--echo=no"
 		}
-		command := hostcore.Command(ctx, "systemd-ask-password", "--echo=no", "--emoji=no", "--timeout=0", "-n", question)
+		command := hostcore.Command(ctx, "systemd-ask-password", echo, "--emoji=no", "--timeout=0", "-n", question)
 		command.Stdin, command.Stderr = c.stdin, c.stderr
 		answer, err := command.Output()
-		return string(answer), err
+		if err != nil {
+			return "", fmt.Errorf("%q was not answered: %w", question, err)
+		}
+		return string(answer), nil
 	}}
 }
 

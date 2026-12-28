@@ -91,7 +91,7 @@ def list_estate(*, principal: Principal) -> ResourceCollection:
 def list_notifications(
     *, principal: Principal, query: str = "", severity: str | None = None, source: str | None = None, limit: int = 50
 ) -> ResourceCollection:
-    """The notifications as ``principal`` may read it, filtered the way the notifications page filters it."""
+    """The notifications as ``principal`` may read them, filtered the way their page filters them."""
 
     with projection_scope():
         notified = dashboard.readable_notifications(principal)

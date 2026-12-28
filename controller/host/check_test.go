@@ -18,7 +18,7 @@ import (
 )
 
 // shownAt is what docker inspect shows of a web at hostJSON's address.
-const shownAt = AddressEnv + "=https://hq.example.com "
+const shownAt = AddressEnv + "=https://hq.example.com\n"
 
 // checkHost is a deploy host as the previous release left it, answering a
 // check the way systemd and sudo would.
@@ -45,7 +45,7 @@ type checkHost struct {
 	tables, table string
 	nftDenied     bool
 	// web is what docker inspect shows of the running web's key holder, as
-	// webKeyShown prints it; webGone fails the inspect.
+	// startedShown prints it; webGone fails the inspect.
 	web     string
 	webGone bool
 	// health is what docker last heard of HQ's health, and renderer how the
@@ -54,8 +54,6 @@ type checkHost struct {
 	renderer Unit
 	// workerd is what the installed workerd says its version is.
 	workerd string
-	// booted is how a copy's first boot left its unit.
-	booted Unit
 }
 
 func newCheckHost(t *testing.T) *checkHost {
@@ -66,7 +64,7 @@ func newCheckHost(t *testing.T) *checkHost {
 		tables: "table inet host_filter\ntable ip filter\ntable inet " + EgressTable + "\n",
 		// nft lists with a tab per level and wraps a long set.
 		table:   strings.Replace(EgressRules(), "100.64.0.0/10, ", "100.64.0.0/10,\n\t\t\t\t     ", 1),
-		web:     shownAt + ClientKeyEnv + "=" + ClientKeyInTPM + filepath.Join(SignSocketTarget, SignSocketName) + " mounted",
+		web:     shownAt + ClientKeyEnv + "=" + ClientKeyInTPM + filepath.Join(SignSocketTarget, SignSocketName) + "\nmounted",
 		workerd: WorkerdReports}
 	lib := filepath.Join(root, "lib")
 	config := filepath.Join(root, "host.json")
@@ -78,7 +76,7 @@ func newCheckHost(t *testing.T) *checkHost {
 		SignKeys: filepath.Join(root, "keys"), SignSockets: filepath.Join(root, "sockets"),
 		Account:    func(string) (uint32, []string, error) { return uint32(os.Getuid()), h.groups, h.account },
 		GroupID:    func(string) (uint32, error) { return uint32(os.Getgid()), nil },
-		HostConfig: config, Workerd: filepath.Join(root, "workerd", "workerd"), State: filepath.Join(root, "state"), OnTailnet: func() bool { return true },
+		HostConfig: config, AppEnv: filepath.Join(root, "app.env"), Workerd: filepath.Join(root, "workerd", "workerd"), OnTailnet: func() bool { return true },
 	}
 	h.installWorkerd([]byte("the pinned workerd"))
 	for _, caller := range SignCallers {
@@ -132,7 +130,7 @@ func (h *checkHost) link(to, path string) {
 }
 
 func (h *checkHost) Unit(_ context.Context, name string) (Unit, error) {
-	return map[string]Unit{FirstBootUnit: h.booted, DriftUnit: h.drift, SecretsUnit: h.renderer, SignProbeOf(SignWeb): h.probe, SignProbeOf(SignController): h.probe}[name], nil
+	return map[string]Unit{DriftUnit: h.drift, SecretsUnit: h.renderer, SignProbeOf(SignWeb): h.probe, SignProbeOf(SignController): h.probe}[name], nil
 }
 
 func (h *checkHost) Loaded(context.Context, string) ([]string, error) { return nil, nil }
@@ -141,8 +139,6 @@ func (h *checkHost) answer(c hosttest.Call) error {
 	switch {
 	case c.Args[0] == "sudo" && c.Args[1] != "-n":
 		h.t.Errorf("a sudo that could prompt: %s", c.Line)
-	case c.Is("systemd-id128 "):
-		return c.Says("here\n")
 	case c.Args[0] == h.checker.Workerd:
 		return c.Says(h.workerd + "\n")
 	case c.Is("docker inspect --format ") && h.webGone:
@@ -233,20 +229,28 @@ func TestACurrentHostIsReady(t *testing.T) {
 // an HQ that answers none a person has is not well.
 func TestTheNetworksLetInAreSaid(t *testing.T) {
 	const letsIn = "'sudo hq-host install --network NETWORK' lets"
+	const named = `"settings": {"SEVERINO_TRUSTED_NETWORKS": "10.0.0.0/24"},`
 	for name, c := range map[string]struct {
-		settings  string
-		onTailnet bool
-		want      int
-		says      string
+		// told and item are what the running web was told and what the 1Password
+		// item gives it.
+		settings, told, item string
+		onTailnet            bool
+		want                 int
+		says                 string
 	}{
-		"the tailnet":         {"", true, CheckReady, "ok      HQ lets in devices on your tailnet"},
-		"a network":           {`"settings": {"SEVERINO_TRUSTED_NETWORKS": "10.0.0.0/24"},`, false, CheckReady, "ok      HQ lets in devices on 10.0.0.0/24"},
-		"a tailnet not there": {"", false, CheckFailed, "FAIL    HQ lets in your tailnet alone, and this machine is on none"},
+		"the tailnet":         {"", "", "", true, CheckReady, "ok      HQ lets in devices on your tailnet"},
+		"a network":           {named, "SEVERINO_TRUSTED_NETWORKS=10.0.0.0/24\n", "", false, CheckReady, "ok      HQ lets in devices on 10.0.0.0/24"},
+		"the item's network":  {"", "", "SEVERINO_TRUSTED_NETWORKS='10.0.0.0/24'\n", false, CheckReady, "ok      HQ lets in devices on 10.0.0.0/24"},
+		"a tailnet not there": {"", "", "", false, CheckFailed, "FAIL    HQ lets in your tailnet alone, and this machine is on none"},
+		// A run cut off before the restart it owed.
+		"a network HQ was not started on": {named, "", "", true, CheckFailed, "ok      HQ lets in devices on your tailnet"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := newCheckHost(t)
 			h.checker.OnTailnet = func() bool { return c.onTailnet }
 			put(t, h.checker.HostConfig, strings.Replace(hostJSON, "{", "{"+c.settings, 1))
+			put(t, h.checker.AppEnv, c.item)
+			h.web = c.told + h.web
 
 			out := h.check(c.want)
 
@@ -285,15 +289,6 @@ func TestEachThingFoundOnAHostIsSaidAndCounted(t *testing.T) {
 	holds := func(shown string) func(*checkHost) { return func(h *checkHost) { h.web = shown } }
 	config := func(edit func(string) string) func(*checkHost) {
 		return func(h *checkHost) { put(h.t, h.checker.HostConfig, edit(hostJSON)) }
-	}
-	madeOn := func(machine string) func(*checkHost) {
-		return func(h *checkHost) { put(h.t, filepath.Join(h.checker.State, keysMachineName), machine+"\n") }
-	}
-	boots := func(run Unit) func(*checkHost) {
-		return func(h *checkHost) {
-			h.booted = run
-			put(h.t, firstBootFile(h.checker.HostConfig), "{}")
-		}
 	}
 	inFile := shownAt + ClientKeyEnv + "=" + ClientKeyInFile
 	for name, c := range map[string]struct {
@@ -348,17 +343,11 @@ func TestEachThingFoundOnAHostIsSaidAndCounted(t *testing.T) {
 		"a web without the signer's socket": {holds(shownAt + ClientKeyEnv + "=" + ClientKeyInTPM + filepath.Join(SignSocketTarget, SignSocketName)), CheckFailed, "without the signer's socket"},
 		"a signer no longer named": {config(func(live string) string {
 			before, _, _ := strings.Cut(live, ",\n  \"signer\"")
-			return before + "\n}\n"
+			return before + ",\n  \"address\": \"https://hq.example.com\"\n}\n"
 		}), CheckFailed, "names file; 'sudo systemctl restart " + hostcore.WebUnit},
-		"a web at another address":       {holds(strings.Replace(inFile, "hq.example.com", "old.example.com", 1)), CheckFailed, "FAIL    the running web is not at https://hq.example.com, which <config> names"},
-		"a host that names no address":   {config(func(string) string { return "{}" }), CheckFailed, "FAIL    <config> names no address, so HQ refuses every browser but this host's"},
+		"a web at another address":       {holds(strings.Replace(inFile, "hq.example.com", "old.example.com", 1)), CheckFailed, "FAIL    the running web was not started on the address and settings <config> names (https://hq.example.com)"},
+		"a host that names no address":   {config(func(string) string { return "{}" }), CheckFailed, "FAIL    <config>: it names no address"},
 		"a web that cannot be inspected": {func(h *checkHost) { h.webGone = true }, CheckReady, "skip    the running web cannot be inspected here"},
-
-		"keys made on this machine":    {madeOn("here"), CheckReady, "ok      HQ's keys were made on this machine"},
-		"keys copied from another":     {madeOn("elsewhere"), CheckFailed, "FAIL    HQ's keys were copied from another machine"},
-		"a first boot that failed":     {boots(Unit{ActiveState: "failed", StatusText: "its disk is full"}), CheckFailed, "is not finished: its disk is full"},
-		"a first boot still under way": {boots(Unit{ActiveState: "active"}), CheckUnverified, "UNKNOWN HQ is being installed on this copy"},
-
 		// Every reader of host.json is this release's.
 		"a host.json of a later release": {config(func(live string) string {
 			return strings.Replace(live, "{", `{"a_later_release": {},`, 1)
