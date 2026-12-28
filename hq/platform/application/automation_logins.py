@@ -126,11 +126,10 @@ def next_try() -> datetime:
         for asked in ran.values_list("input", flat=True)
     ):
         return now
-    if (soon := tried + UNTIL_LET_IN) > now:
-        return soon
     let_in = {(each.profile, each.machine) for each in records_of(AutomationLoginRecord) if each.outcome == REACHED}
     needed = {(profile, machine) for profile, machines in plays().items() for machine in machines}
-    return tried + (OBSERVATIONS[LOGIN_KIND].every or UNTIL_LET_IN) if needed <= let_in else soon
+    every = OBSERVATIONS[LOGIN_KIND].every if needed <= let_in else None
+    return tried + (every or UNTIL_LET_IN)
 
 
 def ask_logins(principal: Principal, *, asked_in: str) -> dict[str, Any]:

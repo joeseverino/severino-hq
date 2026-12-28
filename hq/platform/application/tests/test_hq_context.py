@@ -8,6 +8,7 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
+from hq.domains.control_plane.models import InboundEvent, InboundOutcome, InboundSource
 from hq.domains.control_plane.observations.host import RENDER_STATUS_KIND, UNIT_KIND
 from hq.platform.application.security import cli_principal
 from hq.platform.core.testing import declare, operator
@@ -288,29 +289,52 @@ class PageTests(TestCase):
 
         self.assertContains(response, "could not read")
 
-    def test_a_timer_says_its_last_start_and_the_controllers_own_waits_for_its_next(self):
+    def test_the_controllers_row_says_its_last_run_that_ended(self):
         from ..hq_context.work_part import work
 
-        started, triggered, due = timedelta(seconds=12), timedelta(hours=2), timedelta(minutes=-15)
+        started, ended, triggered = timedelta(seconds=12), timedelta(seconds=40), timedelta(hours=2)
         store(
             UNIT_KIND,
             {
                 "unit": "severino-hq-controller.timer", "load": "loaded", "active": "active", "sub": "waiting",
-                "last_trigger_at": stamp(triggered), "next_elapse_at": stamp(due),
+                "last_trigger_at": stamp(triggered), "next_elapse_at": stamp(timedelta(minutes=-15)),
                 "activates": "severino-hq-controller.service", "read_at": stamp(),
             },
-            # Started since by its doorbell, and under way: this pass took the reading.
+            # Under way again: its own pass took the reading.
             {
                 "unit": "severino-hq-controller.service", "load": "loaded", "active": "activating", "sub": "start",
-                "started_at": stamp(started), "read_at": stamp(),
+                "result": "success", "started_at": stamp(started), "ended_at": stamp(ended), "read_at": stamp(),
             },
         )  # fmt: skip
 
-        (timer,) = work().jobs
+        for event, tone in ((None, "good"), ("failed", "serious"), ("done", "good")):
+            with self.subTest(event):
+                if event:
+                    InboundEvent.objects.create(
+                        provider="host",
+                        event=f"unit.job.{event}",
+                        subject="severino-hq-controller.service",
+                        delivery_id=event,
+                        source=InboundSource.HOST,
+                        outcome=InboundOutcome.APPLIED,
+                        received_at=timezone.now(),
+                    )
+                (timer,) = work().jobs
+                self.assertEqual(timer.tone, tone)
+                self.assertEqual(timer.last_run.isoformat(), stamp(ended).replace("Z", "+00:00"))
 
-        self.assertEqual(timer.result, "Queued")
-        self.assertEqual(timer.last_run.isoformat(), stamp(started).replace("Z", "+00:00"))
-        self.assertIsNotNone(timer.next_run)
+    def test_only_a_start_systemd_checked_reads_as_skipped(self):
+        from ..hq_context.work_part import work
+
+        # As systemd answers for a unit it has not started since the machine did.
+        unit = {"load": "loaded", "active": "inactive", "sub": "dead", "result": "success", "condition": "no"}
+        store(
+            UNIT_KIND,
+            {**unit, "unit": "example-a.service", "read_at": stamp()},
+            {**unit, "unit": "example-b.service", "condition_at": stamp(), "read_at": stamp()},
+        )
+
+        self.assertEqual([each.result for each in work().jobs], ["Not run since restart", "Skipped"])
 
     def test_the_machine_page_says_hq_is_up_to_date(self):
         estate()

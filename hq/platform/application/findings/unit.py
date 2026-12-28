@@ -155,6 +155,20 @@ class UnitState(ReadingRow):
         return self.active in ("inactive", "failed")
 
     @property
+    def skipped(self) -> bool:
+        """Whether systemd last skipped its start for a condition it needs. It
+        answers "no" for a unit it has not started since boot too, with no time."""
+
+        return self.condition == "no" and bool(self.condition_at)
+
+    @property
+    def unrun(self) -> bool:
+        """Whether it has not run since its machine started, whose systemd
+        calls the result of no run a success."""
+
+        return self.active == "inactive" and not (self.skipped or self.started_at or self.ended_at)
+
+    @property
     def installed(self) -> bool:
         return self.load == LOADED
 

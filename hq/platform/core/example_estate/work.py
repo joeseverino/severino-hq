@@ -935,6 +935,10 @@ def units(*more: dict):
     # start is this pass's, its end and result the pass's before.
     controller = next(unit for unit in found if unit["unit"] == CONTROLLER_UNIT)
     controller.update(active="activating", sub="start", started_at=stamp(timedelta(seconds=12)))
+    # Its timer has not come round since the machine last started, which
+    # systemd says as no instant, a condition of "no" and a result of success.
+    unrun = next(unit for unit in found if unit["unit"] == "severino-hq-workerd-tls.service")
+    unrun.update(main_code=0, started_at="", ended_at="", condition="no", condition_at="")
     found.extend({"title": titles.get(unit["unit"], ""), **unit} for unit in more)
     store(UNIT_KIND, *found)
     _take_on_units()
