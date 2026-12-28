@@ -30,8 +30,9 @@ from hq.platform.core.models import Pin
 from hq.platform.core.testing import connection, declare
 
 from ..action_links import Press
+from ..checks import require
 from ..plugin_testing import form_keyed
-from ..record_errors import HostRefusal
+from ..record_errors import HostRefusal, PolicyError
 from ..report_testing import refused_part
 from ..resource_operations import end
 from ..run_outcome import OUTCOME, Ending, ended_as
@@ -47,7 +48,7 @@ from ..site_publish import (
     planned,
     waits_on,
 )
-from ..site_servers import HOME, Behind, Reason, SiteServer, leads_to, resolves, site_servers
+from ..site_servers import HOME, SERVED, Behind, Reason, SiteServer, leads_to, resolves, site_servers
 from ..work_runs import call_work
 from ..workflow_pages import workflow_page
 
@@ -471,6 +472,18 @@ class SitePublishTests(TestCase):
             amend("caddy.route", {"connection_ref": "another-login", "domain": site_steps.SITE})
             self.assertEqual(site_servers()[EDGE].connection_ref, EDGE)
             self.assertEqual(planned(PublishCommand(site_steps.SITE, "9000", EDGE)).was["name"], site_steps.SITE)
+
+    def test_a_folder_named_for_no_server_is_refused_naming_the_folder_looked_for(self):
+        with self.sites.holding("site-done") as owner:
+            ProviderConnection.objects.filter(provider="ssh").delete()
+            connection("ssh", "example-box", endpoint="192.0.2.77:22")
+            with self.assertRaises(PolicyError) as refused:
+                require((SERVED,), None)
+            details = refused.exception.refused.details
+            self.assertEqual(details["looked_for"], ["reverse-proxy/example-box"])
+            self.assertIn(f"reverse-proxy/{EDGE}", details["found"])
+            sign_in(self.client, owner)
+            self.assertContains(self.client.get(reverse("control_plane:services"), secure=True), "No folder in reverse-proxy")
 
     def test_a_name_another_text_serves_is_refused_naming_where_it_is_changed(self):
         with self.sites.holding("site-done"):

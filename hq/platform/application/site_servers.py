@@ -74,7 +74,17 @@ CADDY = "caddy"
 
 
 def _served(_record: object) -> Reading:
-    return Reading.met() if site_servers() else Reading.unmet(fix_url=docs_url("Deployment.md", "sites-from-git"))
+    if site_servers():
+        return Reading.met()
+    steps = docs_url("Deployment.md", "sites-from-git")
+    held = [folder_of(each["server"]) for _host, kept in _kept().values() for each in kept.caddy_folders or ()]
+    if not held:
+        return Reading.unmet(fix_url=steps)
+    return Reading.unmet(
+        detail=worded("No folder in reverse-proxy is named for a server HQ connects to"),
+        details={"looked_for": sorted(map(folder_of, _reached().values())), "found": sorted(held)},
+        fix_url=steps,
+    )
 
 
 # What any site is published through.
