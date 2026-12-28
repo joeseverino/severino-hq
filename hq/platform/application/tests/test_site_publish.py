@@ -14,6 +14,7 @@ from hq.domains.control_plane.models import ManagedResource, OperationHost, Oper
 from hq.domains.control_plane.observations.caddy import SERVER_KIND
 from hq.domains.control_plane.observations.forgejo import REPOSITORY_KIND
 from hq.domains.control_plane.provider_inventory import ProviderInventory
+from hq.domains.control_plane.site_views import OTHER, SiteForm
 from hq.platform.core import seeds
 from hq.platform.core.example_estate import doors, site_steps
 from hq.platform.core.example_estate.names import EDGE, EDGE_NAME, HOME_NAME, HQ, LAN, MACHINE, SERVERS, SIGN_IN
@@ -40,7 +41,7 @@ from ..site_publish import (
     planned,
     waits_on,
 )
-from ..site_servers import Behind, Reason, leads_to, resolves, site_servers
+from ..site_servers import HOME, Behind, Reason, SiteServer, leads_to, resolves, site_servers
 from ..work_runs import call_work
 from ..workflow_pages import workflow_page
 
@@ -238,6 +239,13 @@ class SitePublishTests(TestCase):
             for note, count in (("Kept", 0), ("{old}", 1)):
                 page = self.client.get(form, {**there, "note": note}, secure=True)
                 self.assertContains(page, "without braces", count=count)
+
+    def test_a_server_whose_sites_all_have_certificates_of_their_own_is_published_to(self):
+        """What the form holds and does not ask is an answer it takes."""
+
+        with self.sites.holding("site-done"), mock.patch.object(SiteServer, "offered", (HOME,)):
+            held = SiteForm.holding("new.example.com", {"server": MACHINE, "app": OTHER, "upstream": "9000"})
+            self.assertEqual(SiteForm(held, initial=held).errors, {})
 
     def test_a_second_change_of_a_name_is_refused_while_the_first_is_not_over(self):
         with self.sites.holding("site-going"):

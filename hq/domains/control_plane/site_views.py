@@ -59,9 +59,9 @@ class SiteForm(forms.Form):
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         said, servers = command_fields(PublishCommand, *_ASKED), site_servers().values()
-        has, keeps = {each for server in servers for each in server.offered}, self.initial.get("renames", "")
-        # Each answer once, by the first snippet that gives it: HQ picks among those that do.
-        answers = {LETS_IN[each]: each for each in reversed(LETS_IN) if each in has}
+        has, keeps = {LETS_IN[each] for server in servers for each in server.offered}, self.initial.get("renames", "")
+        # Each answer once, by the first snippet that gives it, had or not: HQ picks among those that do.
+        answers = {words: each for each, words in reversed(LETS_IN.items()) if words in has}
 
         def chosen(name: str, choices: list[tuple[str, str]]) -> forms.ChoiceField:
             return forms.ChoiceField(label=said[name].label, choices=choices, required=False)
