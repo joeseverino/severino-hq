@@ -54,9 +54,9 @@
 .data-table[data-packed] > * > tr > :last-child { grid-column-end: -1; }
 /* A key/value table's labels are as wide as the longest, and its values take the room. */
 .data-table:not(:has(> thead)):has(> tbody > tr > th[scope=row]:first-child) { --lead: fit-content(100%); }
-/* Every cell stands at the top of its row, where the row's toggle stands, as tall as the row, and draws the row's rule beneath it. */
-.data-table th, .data-table td { padding: var(--row-pad) var(--cell-pad); text-align: left; border-bottom: 1px solid var(--line-2); font-size: var(--text-sm); }
-.data-table thead th { border-bottom: 0; font-size: var(--text-xs); line-height: var(--heading-line); color: var(--muted); font-weight: 600; }
+/* Every cell stands at the top of its row, where the row's toggle stands. A row draws the one rule beneath it, whichever of its cells it shows. */
+.data-table th, .data-table td { padding: var(--row-pad) var(--cell-pad); text-align: left; font-size: var(--text-sm); }
+.data-table thead th { font-size: var(--text-xs); line-height: var(--heading-line); color: var(--muted); font-weight: 600; }
 /* The heading sticks under the page's chrome while its rows scroll by; a pane's sticks to the pane's own top. Its fill is opaque, so the rows pass under it. The row sticks, since a cell's own row is all it could stick within, and draws the fill and the rule, which reach past its last heading. */
 .data-table > thead > tr { background: var(--surface-2); --rules: inset 0 -1px 0 var(--line); position: sticky; z-index: 2; inset-block-start: calc(var(--site-header-height) + var(--page-nav-height)); }
 /* A row a link lands on, or a control the keyboard reaches, is scrolled to below the heading that sticks over the rows. */
@@ -85,7 +85,7 @@
 [aria-sort="ascending"] .sort-indicator { background: var(--accent); clip-path: polygon(50% 6.25%, 85% 34.4%, 57% 34.4%, 57% 93.75%, 43% 93.75%, 43% 34.4%, 15% 34.4%); }
 [aria-sort="descending"] .sort-indicator { background: var(--accent); clip-path: polygon(50% 93.75%, 85% 65.6%, 57% 65.6%, 57% 6.25%, 43% 6.25%, 43% 65.6%, 15% 65.6%); }
 /* The table's last row ends it with no rule; a section's last row is ruled off from the next section's first. */
-.data-table > tbody:last-of-type > tr:nth-last-child(1 of :not(.row-detail)) > * { border-bottom: 0; }
+.data-table > tbody:last-of-type > tr:nth-last-child(1 of :not(.row-detail)), .data-table > tbody:last-of-type > tr:nth-last-child(1 of :not(.row-detail)) + .row-detail { border-bottom: 0; }
 /* A heading row that opens a group of rows (a tbody per group), so grouped rows share one set of column widths. */
 .data-table .row-group > th { background: var(--surface-2); color: var(--ink-2); font-size: var(--text-xs); font-weight: 650; text-align: left; }
 .data-table .row-group .muted { font-weight: 500; }
@@ -95,7 +95,6 @@
 /* A totals row is ruled off and weighted, a conclusion about the rows above; a table is the only way a total lands under its column. */
 .data-table tfoot td {
   border-top: 1px solid var(--line);
-  border-bottom: 0;
   background: var(--surface-2);
   font-weight: 650;
 }
@@ -129,8 +128,8 @@
 .data-table > tbody > tr[data-whole]:has(> * > .row-expand) { cursor: pointer; }
 .data-table > tbody > tr[data-whole] :is(a:has(> strong[data-cell="name"]), strong[data-cell="name"] > a)::before { content: ""; position: absolute; inset: 0; }
 /* Each row of a short list (`short_lists.short_list`) lays out its own line: its name takes the room its end leaves, and an end that leaves it too little drops beneath it, so one long end squeezes no other row's name. The row keeps the gutter a last cell keeps elsewhere, so one with nothing to press ends where the others do. */
-.data-table[data-records] > tbody > tr { display: flex; flex-wrap: wrap; justify-content: flex-end; padding-inline-end: var(--row-gutter); }
-.data-table[data-records] > tbody > tr > :nth-child(n) { min-inline-size: 0; padding-inline-end: 0; border-bottom: 0; }
+.data-table[data-records] > tbody > tr { border-bottom: 0; display: flex; flex-wrap: wrap; justify-content: flex-end; padding-inline-end: var(--row-gutter); }
+.data-table[data-records] > tbody > tr > :nth-child(n) { min-inline-size: 0; padding-inline-end: 0; }
 .data-table[data-records] > tbody > tr > :first-child { flex: 1 1 9rem; max-inline-size: max-content; margin-inline-end: auto; }
 .data-table[data-records] > tbody > tr:has(> .row-actions > *) { align-items: center; }
 .data-table[data-records] > tbody > tr + tr { --rules: inset 0 1px 0 var(--line-2); }
@@ -141,8 +140,8 @@
   /* stylelint-disable-next-line declaration-property-value-disallowed-list -- the table clips its first line's rule, not text */
   overflow: clip;
 }
-.data-table[data-horizon] > tbody > tr { grid-column: auto; grid-template-columns: calc(44px + var(--row-gutter) + var(--cell-pad)) minmax(0, 1fr) auto; --rules: 0 -1px 0 var(--line-2); }
-.data-table[data-horizon] > tbody > tr > * { min-inline-size: 0; border-bottom: 0; }
+.data-table[data-horizon] > tbody > tr { border-bottom: 0; grid-column: auto; grid-template-columns: calc(44px + var(--row-gutter) + var(--cell-pad)) minmax(0, 1fr) auto; --rules: 0 -1px 0 var(--line-2); }
+.data-table[data-horizon] > tbody > tr > * { min-inline-size: 0; }
 .data-table time:has(> .day-mark) { display: flex; flex-direction: column; align-items: center; font-feature-settings: "tnum"; }
 .day-mark { color: var(--ink); font-size: var(--text-2xl); font-weight: 650; line-height: 1.1; }
 .day-year { color: var(--muted-2); font-size: var(--text-3xs); font-weight: 600; letter-spacing: .04em; }
@@ -202,7 +201,7 @@ a:hover > .scope-chip { color: var(--ink); border-color: var(--muted-2); text-de
 .switch .scope-chip > [aria-hidden] { color: var(--accent); }
 .switch p { margin: var(--space-3) 0 0; }
 /* A row's controls (`{% row_actions %}`, or a cell of a column of kind `control`) stand side by side on one line, so their column is as wide as they are and the words beside them wrap first. They end at the row's end, in every row whatever its set, centered on the row's first line. A control stands taller than a line of words by twice the row's `--control-rise`, which its cell takes out of its padding, so a row holding one is as tall as a row of words. */
-.data-table > tbody > tr { --holds: none; --control-rise: max(0px, (var(--control-compact) - 1lh) / 2); }
+.data-table > tbody > tr { border-bottom: 1px solid var(--line-2); --holds: none; --control-rise: max(0px, (var(--control-compact) - 1lh) / 2); }
 .data-table > tbody > tr > [data-kind="control"]:not(.select-column) {
   white-space: nowrap; text-align: end;
 }
@@ -381,8 +380,8 @@ a:hover > .scope-chip { color: var(--ink); border-color: var(--muted-2); text-de
   .data-table > thead > tr > :is([data-field], [data-lined]) { display: none; }
   /* A packed table's name takes the room its columns on their own lines leave, as an unpacked one's does. */
   .data-table[data-packed][data-apart] > * > tr > :is(.row-gutter, :first-child:not(.select-column), .select-column + *) { grid-column-end: -1; }
-  .data-table[data-apart] > tbody > tr > :not([data-field], [data-lined], [colspan]) { grid-row: 1; border-bottom-width: 0; }
-  .data-table > tbody > tr > :is([data-field], [data-lined]) { border-bottom-width: 0; grid-column: name / -1; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); min-inline-size: 0; padding-block-start: 0; padding-inline-start: var(--row-gutter); }
+  .data-table[data-apart] > tbody > tr > :not([data-field], [data-lined], [colspan]) { grid-row: 1; }
+  .data-table > tbody > tr > :is([data-field], [data-lined]) { grid-column: name / -1; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); min-inline-size: 0; padding-block-start: 0; padding-inline-start: var(--row-gutter); }
   /* A value flows as words, beside its column's name and beneath it once it wraps, whatever boxes it is drawn in. As every span, it asks the tracks it spans for no width, which would spread over the empty ones and narrow the name's. */
   .data-table > tbody > tr > [data-lined] { display: flow-root; contain: inline-size; text-align: start; }
   /* A link's target stands past its line, so the line that opens on one keeps that room above it, clear of the name's. */
@@ -390,7 +389,6 @@ a:hover > .scope-chip { color: var(--ink); border-color: var(--muted-2); text-de
   .data-table > tbody > tr > [data-lined]::before { float: inline-start; margin-inline-end: var(--space-4); }
   .data-table[data-apart] > tbody > tr > td:is([data-field], [data-lined]) > * { inline-size: auto; min-inline-size: auto; max-inline-size: 100%; }
   .data-table > tbody > tr > :is([data-field], [data-lined])::before { content: attr(data-label) / ""; color: var(--muted); white-space: normal; }
-  .data-table > tbody > tr > :is([data-field], [data-lined]):not(:has(~ :is([data-field], [data-lined]))) { border-bottom-width: 1px; }
   /* A blank value says nothing on a line of its own, and a state leaves for the open line below every rank's width, as it does from the row. */
   .data-table > tbody > tr > [data-lined][data-blank] { display: none; }
   @container table-region (width < 20rem) { .data-table > tbody > tr > [data-lined][data-drop="5"] { display: none; } }
@@ -414,15 +412,15 @@ a:hover > .scope-chip { color: var(--ink); border-color: var(--muted-2); text-de
   }
   /* A short list's presses keep their place on the row's line, off its edges. */
   .data-table[data-records] > tbody > tr > .row-actions { margin-block-start: var(--row-pad); }
-  .data-table > tbody > tr[data-presses] > * { grid-row: 1 / -2; border-bottom-width: 0; }
-  .data-table > tbody > tr[data-presses] > .select-column { grid-row: 1 / -1; border-bottom-width: 1px; }
-  .data-table > tbody > tr[data-presses] > [data-kind="control"]:not(.select-column, [data-field], [data-lined]) { grid-area: -2 / name / -1 / -1; border-bottom-width: 1px; padding-block-start: 0; padding-inline-start: var(--row-gutter); text-align: start; white-space: normal; display: flex; flex-wrap: wrap; align-content: start; align-items: baseline; gap: var(--space-3) var(--space-4); }
+  .data-table > tbody > tr[data-presses] > * { grid-row: 1 / -2; }
+  .data-table > tbody > tr[data-presses] > .select-column { grid-row: 1 / -1; }
+  .data-table > tbody > tr[data-presses] > [data-kind="control"]:not(.select-column, [data-field], [data-lined]) { grid-area: -2 / name / -1 / -1; padding-block-start: 0; padding-inline-start: var(--row-gutter); text-align: start; white-space: normal; display: flex; flex-wrap: wrap; align-content: start; align-items: baseline; gap: var(--space-3) var(--space-4); }
   .data-table > tbody > tr[data-presses] > [data-kind="control"]:not(.select-column, [data-field], [data-lined]) > :nth-child(n + 2),
   .data-table > tbody > tr[data-presses] > [data-kind="control"]:not(.select-column, [data-field], [data-lined]) > :nth-child(n + 2) > .btn { margin-inline-start: 0; }
   /* Where a row's fields stand apart (above), they stand between its words and its controls. */
   @container table-region (width < 36rem) {
     .data-table[data-apart] > tbody > tr[data-presses] { grid-template-rows: none; }
-    .data-table > tbody > tr[data-presses] > :is([data-field], [data-lined]) { grid-row: auto; border-bottom-width: 0; }
+    .data-table > tbody > tr[data-presses] > :is([data-field], [data-lined]) { grid-row: auto; }
     .data-table[data-apart] > tbody > tr[data-presses] > [data-kind="control"]:not(.select-column, [data-field], [data-lined]) { grid-row: auto; order: 1; }
   }
 }
@@ -437,7 +435,6 @@ a:hover > .scope-chip { color: var(--ink); border-color: var(--muted-2); text-de
 .data-table > tbody > tr[data-clamped] .row-rest > .row-actions { align-self: start; }
 @container style(--holds: line) {
   .data-table .row-expand { display: grid; }
-  .data-table > tbody > tr.is-expanded > * { border-bottom: 0; }
 }
 /* What a row shows only on its open line is never drawn on the row. */
 .data-table [data-kind] :is(.row-more, .line-rest) { display: none; }
@@ -457,9 +454,12 @@ a:hover > .scope-chip { color: var(--ink); border-color: var(--muted-2); text-de
 /* stylelint-disable-next-line declaration-property-value-disallowed-list -- an open row's entries are flex and grid items, which a value with no word in it would hold wider than the row */
 .data-table > tbody > tr.row-detail { display: none; overflow-wrap: anywhere; }
 .data-table > tbody > tr.is-expanded + tr.row-detail { display: grid; }
+/* The two are one row, whose rule the open line draws. */
+.data-table > tbody > tr.is-expanded:has(+ .row-detail) { border-bottom: 0; }
 /* With no script nothing answers a toggle, so every open line stands open. */
 @media (scripting: none) {
   .data-table > tbody > tr.row-detail { display: grid; }
+  .data-table > tbody > tr:has(+ .row-detail) { border-bottom: 0; }
   .data-table .row-expand { visibility: hidden; }
 }
 @container style(--holds: none) { .data-table .row-detail > td { display: none; } }
@@ -503,9 +503,9 @@ a:hover > .scope-chip { color: var(--ink); border-color: var(--muted-2); text-de
 /* Rows folded under the row that heads them (`data-folds`), shown while it is open; with no script every row shows. A closed one is hidden and no height, its open line with it, and still sizes its columns, so opening it moves no column: WebKit keeps a row's height from before its columns moved, and the row above would be drawn over the one opened. */
 @media (scripting: enabled) {
   /* stylelint-disable-next-line declaration-property-value-disallowed-list -- a closed fold's row is hidden whole, its cells kept from reaching past the table's end */
-  .data-table tr[data-folded]:not([data-open]), .data-table tr[data-folded]:not([data-open]) + .row-detail { visibility: hidden; block-size: 0; overflow: clip; }
+  .data-table tr[data-folded]:not([data-open]), .data-table tr[data-folded]:not([data-open]) + .row-detail { visibility: hidden; block-size: 0; border-bottom: 0; overflow: clip; }
   /* The last row showing ends the table, as the last row does. */
-  .data-table > tbody:last-of-type > tr:has(~ tr[data-folded]):not(:has(~ tr:not([data-folded]:not([data-open])))) > * { border-bottom: 0; }
+  .data-table > tbody:last-of-type > tr:has(~ tr[data-folded]):not(:has(~ tr:not([data-folded]:not([data-open])))) { border-bottom: 0; }
 }
 
 }
