@@ -67,7 +67,7 @@ lazy from .instances import file_in, flow_of
 lazy from .integration_specs import requested
 lazy from .inventory import read_after, record_identity
 lazy from .labels import dotted
-lazy from .projection import read_once
+lazy from .projection import read_once, shared_until_written
 lazy from .record_needs import LIFECYCLE_VERBS, acting, forgotten
 lazy from .run_evidence import CHECK, RUN_EVENTS, STATED, RunEvidence, run_said
 lazy from .sequence_steps import Flow
@@ -963,7 +963,7 @@ def carry_on(operation: OperationRequest, starts: Callable[[OperationRequest], M
     which takes back only what it began."""
 
     try:
-        with transaction.atomic():
+        with shared_until_written(), transaction.atomic():
             said = starts(operation)
     except HostRefusal as refused:
         said = {REFUSED: str(refused)}

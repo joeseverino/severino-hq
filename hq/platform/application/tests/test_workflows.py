@@ -15,7 +15,7 @@ breaks it.
 """
 
 import re
-from contextlib import suppress
+from contextlib import nullcontext, suppress
 from dataclasses import replace
 from datetime import timedelta
 from http import HTTPStatus
@@ -35,18 +35,20 @@ from hq.domains.control_plane.models import (
     ProviderConnection,
     WorkflowInstance,
 )
+from hq.domains.control_plane.observations.caddy import SERVER_KIND
 from hq.domains.control_plane.observations.github import REPOSITORY_KIND
 from hq.domains.control_plane.provider_adapters.github import DEPLOYMENT_KIND
 from hq.domains.control_plane.provider_inventory import ProviderInventory
+from hq.domains.projects.models import Project
 from hq.platform.application.inventory_testing import store
 from hq.platform.core.database import read_version
 from hq.platform.core.example_estate.automation import numbered
 from hq.platform.core.example_estate.sweep import amend
 from hq.platform.core.isolation_testing import forget_this_process
 from hq.platform.core.models import AuditLog
-from hq.platform.core.testing import run_ended
+from hq.platform.core.testing import declare, run_ended
 
-from .. import app_update_approval, automation_adoption, automation_heads
+from .. import app_update_approval, automation_adoption, automation_heads, resource_operations
 from ..approvals import lapse_expired
 from ..automation_runs import APPLY as APPLY_PREVIEW, capability_name
 from ..capabilities import run_capability
@@ -63,7 +65,9 @@ from ..projection import projection_scope
 from ..read_requests import ASKED_OF
 from ..record_errors import HostRefusal, Refused
 from ..resource_operations import follow
-from ..security import AGENT_SURFACES, OPERATOR_INTERFACES, Principal, web_principal
+from ..security import AGENT_SURFACES, OPERATOR_INTERFACES, Principal, internal_principal, web_principal
+from ..site_flow import SITE as SITES
+from ..site_publish import PUBLISH, REMOVE as REMOVE_SITE, folders_moved
 from ..web_writes import RETRY_KEY_FIELD
 from ..work_runs import CANCEL, run_url
 from .procedures import (
@@ -90,6 +94,7 @@ from .workflow_orders import (
     PATH,
     REJECT_PREVIEW,
     ROOT,
+    SITE,
     Git,
     disk_reading,
     restart_reading,
@@ -142,6 +147,8 @@ if HYPOTHESIS:
             self.head, self.scanned = "", set()
             # The playbooks' repository, the commit its machine is at, and what git held as each save was pressed.
             self.git, self.machine, self.saw = Git(), ROOT, {}
+            # What the machine's Caddy holds of its folder, and each port it ever served the site at.
+            self.serves, self.served = self.git.folder, set()
             self._head = mock.patch(f"{automation_heads.__name__}.source_head", lambda: self.head)
             self._head.start()
             # Each reader's Notifications as the last step left it, by reader.
@@ -299,9 +306,12 @@ if HYPOTHESIS:
             merge = self._held_runs(OperationRequest.Action.MERGE)[0]
             applies = OperationRequest.objects.filter(input__operation=APPLY, instance__workflow="app_update")
             before = set(applies.values_list("pk", flat=True))
+            if success and MERGED not in self.git.commits:
+                self.git.lands(self.git.paths(self.git.tip), MERGED, MERGED)
             assert self.merged or not before, "an update was applied before GitHub merged it"
             revision = next(each.revision for each in self.test.supply.procedures if each.id == APPLY)
-            due = success and handed(merge)["revision"] == revision and not breaks
+            sets_up = bool(self.scanned)
+            due = success and handed(merge)["revision"] == revision and not breaks and not sets_up
             status = {"merge_sha": MERGED} if success else {"refused": "head_moved"}
             report = ControllerReport(success=success, observed_generation=merge.input["generation"], status=status)
             stops = {"side_effect": RuntimeError("example")} if breaks else {"wraps": app_update_approval.release_after}
@@ -313,7 +323,9 @@ if HYPOTHESIS:
             assert merge.completed_at, f"{merge} was reported, and its end is not recorded"
             queued = [run for run in applies if run.pk not in before]
             assert len(queued) <= due, f"a merge that was to queue {int(due)} runs queued {len(queued)}"
-            assert success == bool(queued or refused_after(merge)), "a merge alone queues its apply or says why not"
+            assert success == bool(queued or refused_after(merge) or (success and sets_up)), (
+                "a merge alone queues its apply, says why not or leaves it to its machine's setup"
+            )
             of = {"operation": APPLY, "revision": revision, "hosts": [APP], "parameters": {"revision": MERGED}}
             for run in queued:
                 assert run.input | of == run.input, f"approved {of}, queued {run.input}"
@@ -692,6 +704,106 @@ if HYPOTHESIS:
             assert written["reason"] in held, body
             assert not re.search(r"[@#]\w", body), body
 
+        # A site of the machine's Caddy, a line of its folder in git.
+
+        @rule(by=sampled_from(("person", "agent")), how=sampled_from(("publish", "remove", "undo")))
+        def site_is_changed(self, by, how):
+            """The site put at another port, taken out, or left as its page's Undo has it, where that offers one."""
+
+            line = {"hostname": SITE, "server": MACHINE, "upstream": "3001" if SITE not in self.git.sites else "3002"}
+            command, sends = (PUBLISH, line) if how == "publish" else (REMOVE_SITE, {"hostname": SITE})
+            if how == "undo":
+                row = every_row().filter(workflow=SITES.name, key=SITE).last()
+                back = row and SITES.takes_back and SITES.takes_back(row)
+                press = SITES.once_ended(row) if back or (row and row.ended_at) else None
+                if press is None:
+                    return
+                command, sends = press.capability, dict(press.given)
+            self._ask(command, sends, getattr(self.test, by))
+
+        @rule()
+        def a_caddyfile_lands(self):
+            """Someone's own change of what every site of the machine is served by."""
+
+            self.git.caddyfile = f"{int(self.git.caddyfile, 16) + 1:040x}"
+            self._read_sites()
+
+        @precondition(lambda self: self._work(OperationRequest.Action.PUBLISH, OperationRequest.State.QUEUED))
+        @rule(ends=sampled_from(("loads", "loads", "refuses", "unreachable")))
+        def controller_publishes(self, ends):
+            """The line merged where git still holds it as it was asked over, and the server's word of the
+            folder: it ``loads`` that, waits for its Caddyfile, or refuses it and has the line put back.
+            One that ``forgets`` is a report HQ stopped in before it said what follows."""
+
+            claims = (("caddy.route", "publish"),)
+            claimed = self._acting(lambda: claim_next_operation(CONTROLLER, capabilities=claims, attempt=self._key()))
+            if claimed["operation"] is None:
+                return  # A run has the machine.
+            work = OperationRequest.objects.get(pk=claimed["operation"]["id"])
+            was, now, at = work.input["was"], work.input["now"], self.clock.at.isoformat()
+            status, before, url = {}, dict(self.git.sites), "https://github.com/example/alpha/pull/9"
+            if was != now and self.git.sites.get(SITE) == was:
+                self.git.sites = {SITE: now} if now else {}
+                status["merged"] = {"at": at, "number": 9, "url": url, "commit": f"{self._written()[0]:040x}"}
+            folder = self.git.folder
+            approved = work.input["approved"] == folder["caddyfile"] or folder["caddyfile"] == self.serves["caddyfile"]
+            if ends != "unreachable":
+                status["judged"] = folder
+            if ends == "refuses":
+                status["refused"] = {"file": "Caddyfile", "line": 1, "said": "it does not adapt"}
+                if "merged" in status:
+                    self.git.sites = before
+                    status["put_back"] = status["merged"]
+            elif ends != "unreachable" and not approved:
+                changes = {"was": None, "now": {"caddyfile": "", "sites": ""}}
+                status |= {"waits_for": folder["caddyfile"], "changes": changes}
+            elif ends != "unreachable":
+                sites = [{"name": name, "answers": True} for name in self.git.sites]
+                status |= {"applied": {"at": at}, "answered": {"at": at, "sites": sites}}
+                self.serves = folder
+                self.served |= {site["upstream"] for site in self.git.sites.values()}
+            success = ends in ("loads", "forgets")
+            report = ControllerReport(
+                success=success,
+                observed_generation=work.input["generation"],
+                status=status,
+                message="" if success else "It did not load it",
+            )
+            forgets = mock.patch(f"{resource_operations.__name__}.follow") if ends == "forgets" else nullcontext()
+            with forgets:
+                self._acting(lambda: report_operation(str(work.pk), report, controller_id=CONTROLLER))
+            if ends != "forgets":
+                self._read_sites()
+
+        @precondition(lambda self: self._work(OperationRequest.Action.PUBLISH, OperationRequest.State.QUEUED))
+        @rule()
+        def person_cancels_the_publish(self):
+            run = self._work(OperationRequest.Action.PUBLISH, OperationRequest.State.QUEUED)[-1]
+            self._ask(CANCEL, {"operation_id": str(run.pk)}, self.test.person)
+
+        @precondition(lambda self: self._names())
+        @rule()
+        def controller_settles_a_name(self):
+            work = self._names()[0]
+            claims = ((work.resource.kind, work.action),)
+            self._acting(lambda: claim_next_operation(CONTROLLER, capabilities=claims, attempt=self._key()))
+            report = ControllerReport(success=True, observed_generation=work.input["generation"], status={})
+            self._acting(lambda: report_operation(str(work.pk), report, controller_id=CONTROLLER))
+
+        @staticmethod
+        def _names() -> list[OperationRequest]:
+            """The work that writes or takes away a name, not yet claimed."""
+
+            queued = OperationRequest.objects.filter(state=OperationRequest.State.QUEUED)
+            return list(queued.filter(resource__kind="adguard.rewrite").order_by("created_at"))
+
+        def _read_sites(self):
+            """A sweep's read of the folder in git and of what the server holds of it."""
+
+            amend(REPOSITORY_KIND, change={**self.git.record, "read_at": self.clock.at.isoformat()})
+            amend(SERVER_KIND, change={"installed": self.serves})
+            self._acting(lambda: folders_moved((REPOSITORY_KIND,), principal=internal_principal("controller")))
+
         @precondition(lambda self: self.head)
         @rule(changes=sampled_from(("more", "path")))
         def a_commit_lands(self, changes):
@@ -744,7 +856,9 @@ if HYPOTHESIS:
                 self._the_playbooks_page_adopts_what_waits()
                 self._no_failure_outlives_its_work_done_again()
                 self._holds_are_their_askers(listed)
+                self._an_app_is_released_by_its_setup()
                 self._a_path_is_never_left_locked()
+                self._a_site_is_never_left_locked()
             self._calls_are_answered_once_their_work_ended()
             self._runs_are_their_claimants()
             self.judged = self._stands()
@@ -950,6 +1064,11 @@ class WorkflowTests(TestCase):
         self.agent = AGENT
         self.other_agent = replace(AGENT, actor="example-other-agent")
         # A provider nobody connected, asked on every sweep: what HQ never reads holds nothing open.
+        url = "https://github.com/example/alpha"
+        Project.objects.create(name="Example", slug="example", repository_url=url, dependency_updates=True)
+        store(SERVER_KIND, {"connection_ref": MACHINE, "running": True, "installed": Git().folder, "outdated": ""})
+        # HQ writes names in the site's domain, since it wrote one there.
+        declare("example-name", "adguard.rewrite", {"domain": "other.example.com", "answer": "192.0.2.10"})
         ProviderInventory.objects.create(
             controller_id="controller-example", kind="calendar.feed", connected=False, observed_at=timezone.now()
         )

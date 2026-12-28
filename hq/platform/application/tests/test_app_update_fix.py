@@ -154,7 +154,7 @@ class ProposedFixTests(TestCase):
 
         # Its checks running, the press stands as its approval and nothing merges yet.
         self.assertFalse(self.merges().exists())
-        self.assertEqual(self.step("Approve").standing.label, "Approved")
+        self.assertEqual(self.step("Change approval").standing.label, "Approved")
 
         self.read(PASSED)
 
@@ -213,10 +213,10 @@ class ProposedFixTests(TestCase):
             (closed, "", ""),
             (cancelled, "", ""),
             (failing, "Checks", "scan"),
-            (restored_from_a_backup, "Approve", restore.RESTORED),
-            (may_no_longer_run_its_playbook, "Approve", ""),
-            (another_commit, "Approve", "Its branch has a commit HQ did not make"),
-            (another_file, "Approve", ""),
+            (restored_from_a_backup, "Change approval", restore.RESTORED),
+            (may_no_longer_run_its_playbook, "Change approval", ""),
+            (another_commit, "Change approval", "Its branch has a commit HQ did not make"),
+            (another_file, "Change approval", ""),
         ):
             with self.subTest(ended.__name__), transaction.atomic():
                 self.propose()
@@ -229,7 +229,7 @@ class ProposedFixTests(TestCase):
                 self.assertEqual((work.standing.state, work.cancelled), ("failed", ended is cancelled), work.said)
                 self.assertFalse(self.merges().exists())
                 if step:
-                    self.assertEqual(self.step("Approve").standing.state, "failed")
+                    self.assertEqual(self.step("Change approval").standing.state, "failed")
                     self.assertEqual(self.step(step).standing.state, "failed")
                     self.assertIn(said, self.step(step).line)
                 if ended in (cancelled, failing):

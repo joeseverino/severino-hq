@@ -26,6 +26,9 @@ PATH = "app-door"
 _LIST = f"firewall/{MACHINE}/paths.yml"
 _ENDS = {"tailnet": (True, False, []), "app": (False, True, [8080])}
 
+# The one name the machine's Caddy may serve, and the server's Caddyfile as each walk opens.
+SITE = "app.example.com"
+
 # A held request's decisions, which a row offers beside each other as its one next action.
 DECISIONS = ("approval.approve", "approval.reject")
 # The press that turns a waiting preview down, which a row offers beside the one that applies it.
@@ -70,6 +73,8 @@ class Git:
             "reason": "People open it.",
         }
         self.commits, self.tip = {}, ""
+        # The folder the machine's Caddy takes its sites from.
+        self.caddyfile, self.sites = "1" * 40, {}
         for sha in (*HEADS, ROOT):
             self.tip = ""
             self.lands({PATH: {"name": PATH, **held}}, sha, sha)
@@ -84,6 +89,13 @@ class Git:
         self.commits[sha] = (self.tip, files, paths)
         self.tip = sha
         return sha
+
+    @property
+    def folder(self) -> dict[str, str]:
+        """The folder's two files, by the name git gives their content."""
+
+        sites = sha1(json.dumps(self.sites).encode(), usedforsecurity=False).hexdigest()
+        return {"caddyfile": self.caddyfile, "sites": sites}
 
     def before(self, sha: str) -> str:
         return self.commits[sha][0]
@@ -146,13 +158,22 @@ class Git:
         ]
         return {
             "history": [
-                {"sha": sha, "parents": [before] if before else [], "apps": ["app"] if sha in HEADS else []}
+                {"sha": sha, "parents": [before] if before else [], "apps": ["app"] if sha in (*HEADS, MERGED) else []}
                 for sha, (before, *_) in reversed(self.commits.items())
             ],
             # Another machine's list is there too, which no run of this one's plays or tells of.
             "firewalls": [
                 {**listed, "paths": paths, "names": names},
                 {"server": "example-other", "fault": "", "files": [], "paths": [], "names": []},
+            ],
+            "caddy_folders": [
+                {
+                    "server": MACHINE,
+                    "files": self.folder,
+                    "snippets": ["app"],
+                    "sites": [*self.sites.values()],
+                    "fault": None,
+                }
             ],
         }
 
@@ -241,10 +262,60 @@ _NOT_ALONE = (
     *_PREVIEWED,
 )
 
+# A site published while its server's Caddyfile changed too, which waits for approval.
+_PUBLISHED = (
+    ("a_caddyfile_lands",),
+    ("site_is_changed", "person", "publish"),
+    # The server's own load of the Caddyfile, asked as it landed, then the site's.
+    ("controller_publishes", "loads"),
+    ("controller_publishes", "loads"),
+)
+
 # Where an example opens: events of the walk's own, each with what it is given, in
 # an order the walk alone seldom takes, so each promise is asked where it could break.
 OPENINGS = {
     "nothing asked": (),
+    "a site approved, its name written, then taken out": (
+        *_PUBLISHED,
+        ("person_presses_the_first", "site:"),
+        ("controller_publishes", "loads"),
+        ("controller_settles_a_name",),
+        ("site_is_changed", "person", "undo"),
+        ("controller_publishes", "loads"),
+        ("controller_settles_a_name",),
+    ),
+    "a site undone while its server's Caddyfile waits, and published again": (
+        *_PUBLISHED,
+        ("time_passes", 6 * 60),
+        ("site_is_changed", "person", "undo"),
+        ("controller_publishes", "loads"),
+        ("controller_publishes", "loads"),
+        ("person_presses_the_first", "site:"),
+        ("controller_publishes", "loads"),
+        ("site_is_changed", "person", "publish"),
+    ),
+    "a site undone once its Caddyfile was approved, before a worker loads it": (
+        *_PUBLISHED,
+        ("person_presses_the_first", "site:"),
+        ("site_is_changed", "person", "undo"),
+        ("controller_publishes", "unreachable"),
+        ("time_passes", 16),
+        ("controller_publishes", "loads"),
+    ),
+    "a site whose approved load is cancelled": (
+        *_PUBLISHED,
+        ("person_presses_the_first", "site:"),
+        ("person_cancels_the_publish",),
+        ("time_passes", 6 * 60),
+        ("site_is_changed", "agent", "undo"),
+        ("person_decides", DECISIONS[0]),
+        ("controller_publishes", "loads"),
+    ),
+    "a site served, whose DNS work HQ never queued": (
+        ("site_is_changed", "person", "publish"),
+        ("controller_publishes", "forgets"),
+        ("time_passes", 6 * 60),
+    ),
     "a path changed by an agent, approved, applied by HQ, then rolled back and previewed again": (
         *_IN_SYNC,
         ("path_is_changed", "agent", "port"),
@@ -416,6 +487,22 @@ OPENINGS = {
         ("controller_reports_the_merge", True),
         ("worker_arrives",),
         ("worker_reports_a_run", "succeeded"),
+    ),
+    "an update that changes its machine's setup, released once that is applied": (
+        *_IN_SYNC,
+        ("github_reads_the_pull_request", "passing", HEAD),
+        ("person_presses_the_first", "app_update:"),
+        ("controller_claims_the_merge",),
+        ("controller_reports_the_merge", True),
+        ("github_reads_the_merge_on_main",),
+        ("github_reads_the_playbooks_head", MERGED),
+        *_PREVIEWED,
+        ("person_presses_the_first", "head_apply:"),
+        *_PREVIEWED[1:],
+        # What the adoption has read again, then the release.
+        *_PREVIEWED[1:],
+        *_PREVIEWED[1:],
+        ("portainer_reads_the_container", "new"),
     ),
     "an agent's merge whose apply an error of HQ's own keeps from starting": (
         ("agent_asks_to_approve", "agent", HEAD),

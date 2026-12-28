@@ -41,6 +41,7 @@ from .record_errors import Sentence, worded
 from .resource_operations import ACTION_CAPABILITY
 from .ui import ended
 lazy from .automation_verdict import changes_its_machines
+lazy from .change_flow import takes_back
 lazy from .connections.rows import connection_rows
 lazy from .connections.setup import docs_url
 lazy from .dependency_updates import owners
@@ -468,7 +469,8 @@ class Behind:
         changed = OperationRequest.objects.filter(
             changes_its_machines(), action=OperationRequest.Action.RUN, hosts__host=server.name, completed_at__gt=at
         )
-        if said.applied or (said.judged and said.judged != held) or changed.exists():
+        # What waited went as it was taken back, so the server's own load is what waits now.
+        if said.applied or (said.judged and said.judged != held) or takes_back(last) or changed.exists():
             return cls(server, last=last, again=at)
         if said.waits_for:
             return cls(server, Reason.WAITS, last=last)

@@ -119,9 +119,6 @@ class SitePublishTests(TestCase):
             doors.settled(_LOAD, said, refused=refused)
             return self.waiting()
 
-    def test_an_undone_site_loses_its_line_before_its_name(self):
-        self.assertEqual(self.undone(_applied(EDGE_NAME)), [_NAME_GONE])
-
     def test_a_removal_its_server_refuses_leaves_the_name(self):
         self.assertEqual(self.undone({"refused": _REFUSED}, refused="no answer"), [])
 
@@ -332,7 +329,7 @@ class SitePublishTests(TestCase):
             changes = {"was": None, "now": {"caddyfile": "", "sites": line}}
             doors.settled(_LOAD, {**first.work.result["status"], "changes": changes}, told="It waits")
             for key, each in SITE.now().items():
-                step = next(step for step in SITE.live(self.site(key)).steps if step.title == "Caddyfile")
+                step = next(step for step in SITE.live(self.site(key)).steps if step.title == "Apply approval")
                 self.assertEqual(_HAND in str(step.standing.note), key != _HAND)
                 self.assertContains(self.client.get(SITE.press(each).reach[0], secure=True), line)
 

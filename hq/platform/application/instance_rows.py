@@ -275,6 +275,12 @@ def _then(work: OperationRequest | None, key: str) -> Any:
     return then.get(key) if isinstance(then, dict) else None
 
 
+def released_by(merge: OperationRequest) -> str:
+    """The run that releases what ``merge`` made, by its id, "" before HQ queued it."""
+
+    return str(_then(merge, "run") or "")
+
+
 def left(ended: OperationRequest, work: OperationRequest) -> str:
     """Why HQ queued nothing to follow ``work`` as ``ended`` did; "" where it said nothing."""
 

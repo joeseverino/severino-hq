@@ -15,6 +15,7 @@ from hq.domains.control_plane.models import UNENDED, ManagedResource, OperationR
 from hq.domains.control_plane.provider_adapters.automation import OPERATION_KIND
 lazy from hq.domains.control_plane import models, playbook_models
 lazy from hq.domains.control_plane.provider_adapters.automation import SOURCE_KIND
+lazy from hq.platform.core.attribution import hqs_own
 lazy from hq.platform.core.audit import audited_labels
 lazy from hq.platform.core.models import AuditLog
 
@@ -147,7 +148,28 @@ def scan_when_due(*, principal: Principal) -> OperationRequest | None:
     head = _moved_past(automation_adoption.scan_result())
     if head is None:
         return None
-    return queue_scan(principal=principal, once=f"scan:{head or 'unnamed'}:{today()}")
+    return queue_scan(principal=principal, once=_once(head))
+
+
+def _once(head: str) -> str:
+    return f"scan:{head or 'unnamed'}:{today()}"
+
+
+def scan_pushed(repository: str, commit: str) -> None:
+    """Scan the source as HQ hears its branch moved to ``commit``, before the
+    repository is read again. A merge HQ is making queues what follows it
+    first, since the one worker takes a scan and a run in turn; the reading
+    asks for its scan (``scan_when_due``)."""
+
+    newest = automation_adoption.scan_result()
+    if newest is None or newest.repository != repository or newest.revision == commit:
+        return
+    merging = OperationRequest.objects.filter(
+        action=OperationRequest.Action.MERGE, state=OperationRequest.State.CLAIMED
+    )
+    if not merging.exists():
+        with hqs_own(SCAN):
+            queue_scan(principal=internal_principal("controller"), once=_once(commit))
 
 
 def queue_scan(*, principal: Principal, once: str) -> OperationRequest | None:
@@ -340,6 +362,12 @@ def scanning() -> models.OperationRequest | None:
 
     found = models.OperationRequest.objects.filter(action=models.OperationRequest.Action.SCAN, state__in=UNENDED)
     return found.select_related("resource").first()
+
+
+def being_scanned(head: str) -> bool:
+    """Whether ``head`` is the source's, and its scan is still to say what it changes."""
+
+    return bool(head) and head == _moved_past(automation_adoption.scan_result()) and scanning() is not None
 
 
 def standing(proposal: int | None = None) -> SourceStanding:
@@ -547,6 +575,12 @@ def subject_of(revision: str) -> str:
     held = repository_for(found.repository) if found is not None and found.repository else None
     subjects = (each.get("subject", "") for each in held.history if each["sha"] == revision) if held else ()
     return str(next(iter(subjects), ""))
+
+
+def holds(revision: str, commit: str) -> bool:
+    """Whether ``revision`` of the source holds ``commit``, as far as HQ read back."""
+
+    return revision == commit or not commits_between((commit,), revision).keys() & {UNDOES, UNKNOWN}
 
 
 def commits_between(since: Iterable[str], revision: str) -> dict[str, dict[str, Any]]:

@@ -2048,14 +2048,19 @@ preview of it was rejected; a person's own press may apply it once more. What HQ
 change's Approve step. Where the preview finds the machine in sync, nothing is
 applied, and a path that is no longer as it was saved is told as undone.
 
-Until a worker starts that apply, the change's page offers Undo, the same press
-it offers once it ended (`SequenceSpec.takes_back`). Pressed then, it is a step
-of the change itself: it cancels the apply HQ queued, saves the path as it was,
-and the change ends there, since no machine ever had it
-(`firewall_setup.Saved.held_back`). Any other change of a path waits until the
-one under way is over (`sequences.one_at_a_time`). A change whose preview
+A change HQ merges in git and a server then takes up, a firewall path or a
+published site, shares one way back (`change_flow.Landed`). Until a worker
+starts to apply it, its page offers Undo, the same press it offers once it
+ended (`SequenceSpec.takes_back`). Pressed then, it is a step of the change
+itself: it cancels what HQ queued to apply it, saves the file as it was, and the
+change ends there, since no machine ever had it. A path can be taken back until
+its apply is claimed, and a site while its server's Caddyfile waits for
+approval, or was approved and is not yet loaded; the server's own load is then
+what waits for that approval. Any other change of the same thing waits until
+the one under way is over (`sequences.one_at_a_time`). A change whose preview
 nobody can apply, since its playbook was adopted anew or a newer head took its
-place, waits on the next preview, and stalls where none comes, which frees the path.
+place, waits on the next preview, and stalls where none comes, as a site does
+whose DNS work HQ never queued. Either frees the path or the name.
 
 The apply is the save's next step, so an agent's change
 takes one approval and runs while its approver may still run the playbook
@@ -2570,7 +2575,10 @@ parent read them, and that playbook has neither succeeded with it since nor
 previewed nothing to change. Until then Approve, Apply and Fix are each refused
 for every app there, by the one rule that says whether an apply may be asked
 (`app_update_approval._approval`). The app's page says so and links the setup,
-whose row is the one row for them all. A setup whose apply failed still holds
+whose row is the one row for them all. A pull request that changes such a setup
+itself is approved as any is, and its merge queues no release: the setup's apply
+goes on to it, and the update's Apply step then reads that run
+(`app_release_runs.setups_of`). A setup whose apply failed still holds
 them, and one that was turned down holds nothing back: its commit then says
 "setup not applied" beside the app, on the card, the update's page and its row.
 Where a scan or an apply is missing, nothing is said.
@@ -2942,9 +2950,10 @@ the same machine.
 ### Scanning the playbooks
 
 HQ learns which playbooks the worker's repository offers by scanning it each
-time its default branch moves. A push to it is an inbound event that makes the
-repositories' reading due; once that reading is stored, a head of the
-repository other than the newest scan result's commit, or no scan result that
+time its default branch moves. A push to it is an inbound event that queues the
+scan at once (`automation_sources.scan_pushed`), but while a merge of HQ's own
+is under way, whose apply goes first, and makes the repositories' reading due;
+once that reading is stored, a head of the repository other than the newest scan result's commit, or no scan result that
 names the repository, queues one scan of the `automation.source` record as HQ
 itself and rings the doorbell (`automation_sources.scan_when_due`, from
 `sweep.record_sweep`), with no timer of its own. The scan report names the
@@ -2958,8 +2967,8 @@ of it (`hq_runner/catalog.py`). A playbook HQ may run has a sidecar,
 `<name>.hq.yml`, beside it as `<name>.yml`, anywhere in the tree. Its
 title is the first play's name, and its preconditions and verification the
 names of the `ansible.builtin.assert` tasks in `pre_tasks` and `post_tasks`.
-Its inputs are each listed role's argument spec, read through ansible-runner's
-`get_role_argspec` with the pinned configuration ([Declaring a
+Its inputs are each listed role's argument spec, every role's read by one
+`ansible-doc` with the pinned configuration ([Declaring a
 playbook](#declaring-a-playbook)). The report (`SourceCatalog` in the bridge
 contract) also names each file the plays pull in, lists every file with its git object id, and each configuration,
 plugin, collection or variables directory Ansible would read past a playbook

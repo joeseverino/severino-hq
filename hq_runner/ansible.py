@@ -11,6 +11,7 @@ import shlex
 import sys
 import tempfile
 from collections.abc import Callable, Collection, Mapping
+from functools import cache
 from pathlib import Path
 from typing import Any
 
@@ -113,7 +114,7 @@ PINNED: Mapping[str, str | None] = {
 # Every variable the worker sets itself, which no parameter of the same name
 # reaches Ansible beside.
 OWN = frozenset({*PINNED, LOGINS, LOGIN, BECOME})
-# How long ansible-doc may take to read one role's argument spec.
+# How long ansible-doc may take to read a project's argument specs.
 DOC_TIMEOUT_SECONDS = 60
 
 
@@ -306,13 +307,22 @@ RoleSpec = Callable[[str, Path, Path], Mapping[str, Any] | None]
 
 
 def role_spec(scratch: Path) -> RoleSpec:
-    """A reader of role argument specs through ansible-runner's
-    ``get_role_argspec``, each read in a directory of its own under ``scratch``."""
+    """A reader of role argument specs, every role of a project in one
+    ansible-doc, which takes about as long as for one, in a directory of its
+    own under ``scratch``."""
 
-    def read(role: str, playbook_dir: Path, project_dir: Path) -> Mapping[str, Any] | None:
+    @cache
+    def every(playbook_dir: Path, project_dir: Path) -> Mapping[str, Any]:
+        homes = {base / ROLES for base in (playbook_dir, project_dir)}
+        roles = sorted({role.name for home in homes if home.is_dir() for role in home.iterdir() if role.is_dir()})
+        if not roles:
+            return {}
         with tempfile.TemporaryDirectory(prefix="doc-", dir=scratch) as private:
-            response, _said = ansible_runner.get_role_argspec(
-                role,
+            response, _said = ansible_runner.get_plugin_docs(
+                # One role it cannot read leaves out that role alone.
+                ["--no-fail-on-errors", "--", *roles],
+                plugin_type="role",
+                response_format="json",
                 playbook_dir=str(playbook_dir),
                 private_data_dir=private,
                 # ansible-doc runs here, so no project file is its working directory's.
@@ -322,12 +332,16 @@ def role_spec(scratch: Path) -> RoleSpec:
                 quiet=True,
                 timeout=DOC_TIMEOUT_SECONDS,
             )
-        if response:
+        return response if isinstance(response, Mapping) else {}
+
+    def read(role: str, playbook_dir: Path, project_dir: Path) -> Mapping[str, Any] | None:
+        response = every(playbook_dir, project_dir)
+        if role in response:
             return entry_point(role, response)
-        # ansible-doc answers an empty object for a role it cannot find, one with
+        # ansible-doc leaves out a role it cannot find, one with
         # no spec and one whose spec it cannot read, told apart only in warnings
         # that name the worker's own paths, so the role's own files say which.
-        home = next((at for base in (playbook_dir, project_dir) if (at := base / "roles" / role).is_dir()), None)
+        home = next((at for base in (playbook_dir, project_dir) if (at := base / ROLES / role).is_dir()), None)
         if home is None:
             raise Refused("NoArgumentSpec", f"Role {role} is missing. Add it at roles/{role}/ in the repository.")
         if any(home.glob("meta/argument_specs.*")):

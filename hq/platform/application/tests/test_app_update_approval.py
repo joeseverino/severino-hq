@@ -607,7 +607,7 @@ class ApproveUpdateTests(TestCase):
         from ..containers.running import running_containers
 
         self.supply()
-        for press, arrange in (("Approve", lambda: None), ("Apply", self.merged_on_main)):
+        for press, arrange in (("Change approval", lambda: None), ("Apply", self.merged_on_main)):
             with self.subTest(press):
                 arrange()
                 (app,) = (item for item in running_containers() if item.running.name == "app")

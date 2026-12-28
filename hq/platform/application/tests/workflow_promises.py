@@ -5,6 +5,7 @@ from collections import Counter
 from contextlib import suppress
 from datetime import timedelta
 from itertools import pairwise
+from operator import attrgetter
 from urllib.parse import parse_qs, urlsplit
 
 from django.db.models import F
@@ -38,7 +39,7 @@ from ..sequence_steps import INSTANCE, PERSON as BY_PERSON, Sequence
 from ..sequences import named as named_spec, one_at_a_time
 from .procedures import HOST_APPLY, MACHINE
 from .test_app_update_approval import APPLY
-from .workflow_orders import DECISIONS, PATH, REJECT_PREVIEW, altered, settled
+from .workflow_orders import DECISIONS, MERGED, PATH, REJECT_PREVIEW, SITE, altered, settled
 
 WORKER = "worker-example"
 
@@ -115,6 +116,19 @@ class Promises:
             )
             if ended:
                 self.answered.add(str(held.pk))
+
+    def _an_app_is_released_by_its_setup(self) -> None:
+        """An update that left its release to its machine's setup reads the one that went on to."""
+
+        setups = OperationRequest.objects.filter(input__operation=HOST_APPLY.id, result__then__has_key="run")
+        for row in every_row().filter(workflow="app_update"):
+            merge = next((run for run in row.runs if handed(run).get("setups") and run.completed_at), None)
+            if merge is None or merge != row.runs[0]:
+                continue
+            after = setups.filter(created_at__gt=merge.created_at, input__parameters__revision=MERGED).last()
+            steps = {step.title: step.standing for step in way(named_spec(row.workflow), row, self.test.person).steps}
+            released = after.result["then"]["run"] if after else ""
+            assert steps["Apply"].run == released, f"{row} reads {steps['Apply']}, released by {released}"
 
     def _holds_are_their_askers(self, listed) -> None:
         """No workflow, by its list, its record or its row, tells an agent
@@ -338,6 +352,26 @@ class Promises:
                 return
         one_at_a_time("firewall", f"{MACHINE}/{PATH}")
 
+    def _a_site_is_never_left_locked(self) -> None:
+        """A site is free to change once its last work ended, unless its page takes that back, or HQ
+        has yet to start what follows; and one said never to have been applied never was."""
+
+        spec = named_spec("site")
+        for row in filter(attrgetter("runs"), every_row().filter(workflow=spec.name, key=SITE)):
+            undone = [step for step in way(spec, row, self.test.person).steps if step.standing.note == "Never applied"]
+            now = row.runs[-1].input["now"]
+            assert not undone or now is None or now["upstream"] not in self.served, f"{row} was applied"
+            if row.ended_at is not None or any(run.completed_at is None for run in row.runs):
+                continue
+            if any(held.state == ApprovalState.PENDING for held in row.requests):
+                continue
+            back = spec.takes_back(row) if spec.takes_back else None
+            if self.clock.at - row.runs[0].completed_at < timedelta(hours=1):
+                assert back is None or spec.once_ended(row) is not None, f"{row} offers no Undo"
+                continue
+            if back is None:
+                one_at_a_time(spec.name, SITE)
+
     def _a_rejected_head_waits_on_nobody(self) -> None:
         """Once a head's preview was turned down, by whoever and however,
         nothing asks to apply it, nor does a preview of it apply."""
@@ -518,8 +552,9 @@ class Promises:
         # subject stands and it has a step left, else until its outcome
         # has been shown, whichever finding its row is. One that stands on a
         # reading out of date waits on HQ's next read alone. Another opened
-        # under its name since is not it.
-        for row in every_row().filter(pk__in=self.listed - {each.row.pk for each in listed.values()}):
+        # under its name since is not it, nor one HQ alone asked in, listed while a press of it waits.
+        gone = every_row().filter(pk__in=self.listed - {each.row.pk for each in listed.values()})
+        for row in gone.exclude(asked_by=""):
             left = way(named_spec(row.workflow), row, self.test.person)
             assert left is None or left.unread or settled(left), (
                 f"{row.name} left Notifications with a step left: {left.at}"

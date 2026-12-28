@@ -13,20 +13,20 @@ from django.db import transaction
 from hq.domains.control_plane.models import UNENDED, OperationHost, OperationRequest
 from hq.domains.control_plane.provider_adapters.github import GitHubFirewallPathStatus
 
-from .firewall_change import SAW, TAKES_BACK, WORKFLOW, list_file, undone
+from .firewall_change import SAW, WORKFLOW, list_file, undone
 from .host_recap import HostSaid, InSync, hosts_said, states_all
 from .labels import say
 from .quoted import Quoted
 from .record_errors import HostRefusal
 from .security import INTERACTIVE_INTERFACES
 lazy from .app_release_runs import release_of
-lazy from .app_releases import UNDOES, UNKNOWN
+lazy from .app_releases import UNKNOWN
 lazy from .automation_adoption import adopting, operation_registry, scanned_files
 lazy from .automation_heads import Rejection, rejection, replaced
 lazy from .automation_manifest import REVISION_INPUT as REVISION, selects
 lazy from .automation_procedures import AdoptedProcedure
 lazy from .automation_runs import apply_for, manifest_of, resource_key
-lazy from .automation_sources import commits_between
+lazy from .automation_sources import commits_between, holds
 lazy from .automation_verdict import changes_its_machines, outdated, told
 lazy from .instance_rows import LEFT, handed, named_by, open_rows
 lazy from .locate import machines_index
@@ -74,17 +74,6 @@ class Saved:
         asked = self.work.input or {}
         return undone(self.names["machine"], asked.get("was"), asked.get("now"))
 
-    def within(self, revision: str) -> bool:
-        """Whether ``revision`` holds its commit, as far as HQ read back."""
-
-        return revision == self.commit or not commits_between((self.commit,), revision).keys() & {UNDOES, UNKNOWN}
-
-    @property
-    def takes_back(self) -> str:
-        """The save it took back before anything applied that, by its id; "" for a change of its own."""
-
-        return str(handed(self.work).get(TAKES_BACK, ""))
-
     @property
     def alone(self) -> bool:
         """Whether HQ applied it as the save's own next step (``automation_runs.apply_for``),
@@ -93,23 +82,6 @@ class Saved:
         apply = self.runs[1]
         kept = ("requested_actor", "requested_interface", "approval_id", "reason")
         return apply is not None and all(getattr(apply, each) == getattr(self.work, each) for each in kept)
-
-    @property
-    def held_back(self) -> bool:
-        """Whether nothing began to apply it, so it can be taken back: no run
-        would, or the one HQ queued for it alone waits its turn, which is called off with it."""
-
-        if self.takes_back:
-            return False
-        apply = self.runs[1]
-        return apply is None or (self.alone and apply.state == OperationRequest.State.QUEUED)
-
-    @property
-    def never_applied(self) -> bool:
-        """Whether no run that would apply it ever started."""
-
-        apply = self.runs[1]
-        return apply is None or (apply.completed_at is not None and apply.claimed_at is None)
 
     @cached_property
     def runs(self) -> tuple[OperationRequest | None, OperationRequest | None, Rejection | None]:
@@ -125,7 +97,7 @@ class Saved:
             )
             .select_related("instance", "approval", "resource")
             .order_by("-created_at")
-            if self.within(_revision(run))
+            if holds(_revision(run), self.commit)
         ]
         acted = [run for run in found if CHECK not in (run.input or {})]
         applied = next((run for run in acted if run.state == OperationRequest.State.SUCCEEDED), next(iter(acted), None))
@@ -186,6 +158,8 @@ def waits_because(preview: OperationRequest, saved: Saved) -> str:
         return "Firewall list changed since"
     if any(selects(manifest.paths, path) for path, _object in had.items() ^ now.items() if path != file):
         return "Includes other commits"
+    if UNKNOWN in commits_between((revision,), revision):
+        return "Commit history not read"
     adoption = adopting(revision)
     if adoption is not None or release_of(manifest, revision, adoption):
         return "Also approves a playbook or releases an app"
@@ -209,7 +183,7 @@ def applied_alone(preview: OperationRequest) -> dict[str, Any]:
     in_sync, said, left = isinstance(told(preview), InSync), dict[str, Any](), dict[str, str]()
     for row in open_rows().get(WORKFLOW, {}).values():
         saved = Saved.of(next((run for run in row.runs if run.action == OperationRequest.Action.SAVE), None))
-        if saved is None or not saved.within(_revision(preview)) or saved.runs[1:] != (None, None):
+        if saved is None or not holds(_revision(preview), saved.commit) or saved.runs[1:] != (None, None):
             continue
         if in_sync:
             why = "Reverted" if saved.undone else ""

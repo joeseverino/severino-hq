@@ -48,6 +48,7 @@ from .security import Capability
 from .ui import counted, ended
 lazy from . import cadence
 lazy from .app_release_runs import (
+    SETUPS,
     applier,
     applier_for,
     binding,
@@ -56,6 +57,7 @@ lazy from .app_release_runs import (
     pulls,
     release_after,
     run_input,
+    setups_of,
     still_approved,
     under_way,
 )
@@ -81,6 +83,7 @@ lazy from .automation_adoption import ADOPTION, adopts_said
 lazy from .automation_heads import setup_ahead
 lazy from .automation_procedures import AdoptedProcedure
 lazy from .automation_runs import queue_run
+lazy from .automation_sources import being_scanned, scan_pushed
 lazy from .automation_verdict import runnable
 lazy from .capabilities import Consented, consent
 lazy from .card_items import Answer
@@ -505,7 +508,6 @@ def approve_update(
     if (repeated := _at_work(items)) is not None:
         return repeated
     hands = applies_on(items, consented=consented)
-
     save = partial(save_carried, principal=consent(consented).principal)
     pull, carries, flow = _merging(current, command.head_sha, hands, save)
     return request_step(pull, OperationRequest.Action.MERGE, consented=consented, carries=carries, flow=flow)
@@ -516,13 +518,14 @@ def _merging(
 ) -> tuple[ManagedResource, dict[str, Any], Flow]:
     """The merge of ``updates`` at ``head``: the pull request's record at
     that head, written by ``save``, what it carries, and the instance it is a
-    step of, handed the apply after it (``applies_on``)."""
+    step of, handed the apply after it (``applies_on``) and each setup its commit is applied by first."""
 
     repository, number, pull_request = updates[0].repository, updates[0].number, updates[0].pull_request
     spec = {"repository": repository, "number": number, "head_sha": head}
     pull, _ = declare_one(PULL_REQUEST_KIND, spec, save)
     row = opened_in(rows_naming(updates[0]), updates[0])
-    flow = SEQUENCE.flow(row.key if row is not None else pull_request, hands=hands)
+    setups = setups_of(repository, updates[0].files or ())
+    flow = SEQUENCE.flow(row.key if row is not None else pull_request, hands={**hands, SETUPS: setups})
     return pull, {"head_sha": head}, flow
 
 
@@ -700,12 +703,16 @@ def releasing_now(item: Container) -> bool:
 
 
 def apply_merged(merge: OperationRequest) -> dict[str, str]:
-    """Queue the run that applies the commit a merge made, once it landed."""
+    """Queue the run that applies the commit a merge made, once it landed, but
+    where that commit changes a setup: its apply goes on to it (``after_setup``)."""
 
     if merge.state != OperationRequest.State.SUCCEEDED:
         return {}
     # GitHub is read again now, so the pull request reads merged before its apply ends.
     cadence.ask(reads=REPOSITORY_KINDS, subject=named_by(merge).get("repository", ""))
+    if handed(merge).get(SETUPS):
+        scan_pushed(named_by(merge).get("repository", ""), _merge_commit(merge))
+        return {}
     # GitHub's sha is the one value the approval did not fix.
     sha = _merge_commit(merge)
     # What landed before the merge, since GitHub squashes it onto the branch as it stands.
@@ -843,6 +850,8 @@ def approval_of(update: AppUpdate) -> Approval:
     approval resolves it (``applier``), so no surface offers a press it refuses."""
 
     does = f"Merges {update.label} and applies its merge commit"
+    if setups_of(update.repository, update.files or ()):
+        does = f"Merges {update.label}, whose release follows its machine's setup"
     return _approval(_moved(of_pull(update.pull_request)), does, _unapprovable(update))
 
 
@@ -856,7 +865,8 @@ def held_back(items: tuple[Container, ...]) -> Refused | None:
 def apply_of(repository: str, head: str, items: tuple[Container, ...]) -> Approval:
     """How applying ``repository``'s default branch at ``head`` where ``items`` run stands now."""
 
-    return _approval(items, f"Applies {repository} at {short_commit(head)}")
+    scanned = Approval(Refused("Its commit is being scanned.", settles=True), clears="Waiting for scan", waits=True)
+    return _approval(items, f"Applies {repository} at {short_commit(head)}", scanned if being_scanned(head) else None)
 
 
 def _approval(items: tuple[Container, ...], does: str, refused: Approval | None = None) -> Approval:

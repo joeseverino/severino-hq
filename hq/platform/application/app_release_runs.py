@@ -55,17 +55,20 @@ lazy from .app_releases import (
     receipt_in,
     released_apps,
 )
+lazy from .app_update_approval import made_in
+lazy from .app_update_flow import UPDATE as MOVES
 lazy from .app_updates import managed_containers
 lazy from .automation_adoption import Adoption, adopt_approved, operation_registry, scan_result, scanned_files
 lazy from .automation_manifest import REVISION_INPUT as REVISION, selects
 lazy from .automation_procedures import AdoptedProcedure
 lazy from .automation_runs import manifest_of, may_run, queue_follow_up, resource_key
+lazy from .automation_sources import holds
 lazy from .automation_verdict import CHANGED, outdated
 lazy from .capabilities import Consented, consent
 lazy from .containers.findings import UPDATE
 lazy from .github_estate import repositories, repository_for
 lazy from .infrastructure import save_carried
-lazy from .instance_rows import REFUSED, beside, handed, named_by, refusal
+lazy from .instance_rows import REFUSED, beside, go_on, handed, named_by, refusal
 lazy from .projection import read_once
 lazy from .resource_operations import declare_one, queue_carried
 lazy from .run_evidence import CHECK, stated
@@ -83,6 +86,8 @@ UNNAMED: Final = "HQ cannot name the apply's deployment on GitHub."
 _STANDS = {"success": DONE, "inactive": DONE, "failure": FAILED, "error": FAILED}
 # The page a playbook is adopted on, as its refusal names it.
 PLAYBOOKS: Final = "Playbooks"
+# What a merge hands on where its commit changes a setup, which goes on to release its app (``setups_of``).
+SETUPS: Final = "setups"
 
 
 def releases_apps(manifest: AdoptedProcedure) -> bool:
@@ -108,6 +113,16 @@ def _app_files() -> frozenset[str]:
     return frozenset(
         each["path"] for each in (scan.files if scan is not None else ()) if each["path"].startswith(folders)
     )
+
+
+def setups_of(repository: str, files: Iterable[str]) -> list[str]:
+    """Each playbook a change of ``files`` in ``repository`` has set the
+    machines up again (``sets_up_apps``) before its apps are released."""
+
+    if (scan := scan_result()) is None or scan.repository != repository:
+        return []
+    setups = [manifest for manifest in operation_registry().values() if sets_up_apps(manifest)]
+    return [each.id for each in setups if any(selects(each.paths, path) for path in files)]
 
 
 def files_released(folder: str, before: str, after: str) -> tuple[str, ...] | None:
@@ -301,6 +316,7 @@ def after_setup(run: OperationRequest) -> dict[str, Any]:
         try:
             with transaction.atomic():
                 said.update(release_after(run, revision, once=f"release:{run.pk}", onto=revision))
+                _releases_merged(revision, said)
         except HostRefusal as refused:
             said[REFUSED] = str(refused)
 
@@ -309,6 +325,15 @@ def after_setup(run: OperationRequest) -> dict[str, Any]:
     else:
         release()
     return said
+
+
+def _releases_merged(revision: str, said: Mapping[str, Any]) -> None:
+    """Keep the release ``said`` at ``revision`` on each merge that left its app to it (``SETUPS``)."""
+
+    for row in MOVES.open().values():
+        merge = next((each for each in row.runs if handed(each).get(SETUPS)), None)
+        if merge is not None and (made := made_in(row)) and holds(revision, made):
+            go_on(merge, said)
 
 
 def after_apply(run: OperationRequest) -> dict[str, Any]:

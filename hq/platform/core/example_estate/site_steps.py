@@ -32,7 +32,7 @@ from .sweep import amend
 from .update_steps import Passes
 from .work import APPS
 
-GOING, WAITS, PUT_BACK, DONE = "going", "waits", "put-back", "done"
+GOING, WAITS, TAKEN_BACK, PUT_BACK, DONE = "going", "waits", "taken-back", "put-back", "done"
 # Served, but its name led elsewhere, was moved again since, is not HQ's to
 # write, or shows a certificate its server does not trust.
 MOVES, LEFT, UNWRITTEN, UNTRUSTED = "moves", "left", "unwritten", "untrusted"
@@ -166,9 +166,11 @@ def publishing(owner, at: str, *, passes: Passes = lambda _by: None) -> None:
     said: dict[str, Any] = {}
     if at == GOING:
         _under_way(said, passes)
-    elif at == WAITS:
+    elif at in (WAITS, TAKEN_BACK):
         _edge(lambda folder: _with(site | {"name": name}, folder, caddyfile=CADDYFILE))
         doors.settled(_CLAIMS, said, works=partial(_held_back, said, passes), told=_TOLD)
+        if at == TAKEN_BACK:
+            _taken_back(web_principal(owner), passes)
     elif at == PUT_BACK:
         doors.settled(_CLAIMS, said, works=partial(_undone, said, passes), refused=_REASON)
     else:
@@ -176,6 +178,18 @@ def publishing(owner, at: str, *, passes: Passes = lambda _by: None) -> None:
         _edge(lambda folder: _with(site | {"name": name}, folder))
         holds(EDGE, {**STOOD, "sites": WITH_SITE})
         doors.settled(("adguard.rewrite", "reconcile"), {}, works=partial(passes, timedelta(seconds=1)))
+
+
+def _taken_back(person: Any, passes: Passes) -> None:
+    """The site undone while its server's Caddyfile waits, which waits on."""
+
+    from hq.platform.application.site_publish import REMOVE
+
+    passes(timedelta(seconds=9))
+    automation.pressed(REMOVE, {"hostname": SITE, "server": EDGE}, person=person, key="example-site-undone")
+    said: dict[str, Any] = {"merged": _pull(_NUMBER + 1, hexed("site-undone", SITE, length=40))}
+    doors.settled(_CLAIMS, said, works=partial(_waits, said, passes), told=_TOLD)
+    _edge(lambda folder: {**folder, "files": {**STOOD, "caddyfile": CADDYFILE}, "sites": folder["sites"][:-1]})
 
 
 def _leads(answer: str) -> None:

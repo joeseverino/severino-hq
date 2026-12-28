@@ -236,7 +236,7 @@ func (l landing) merged(ctx context.Context, number int, head, base string) (mad
 		if over {
 			return "", false, refusedChange("GitHub did not merge #%d in %s: %v", number, mergeWait, err)
 		}
-		if err := clock.Sleep(ctx, 2*time.Second); err != nil {
+		if err := clock.Sleep(ctx, time.Second); err != nil {
 			return "", false, err
 		}
 	}

@@ -12,7 +12,7 @@ A change git holds and its server has yet to apply is asked again whole
 
 import re
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass, field, fields
+from dataclasses import dataclass, field, fields, replace
 from functools import partial
 from typing import Annotated, Any, Final, cast
 
@@ -30,6 +30,7 @@ lazy from hq.domains.control_plane.models import ManagedResource
 lazy from hq.platform.core.attribution import hqs_own, own_operation
 
 from .approval_subjects import Change, Declaration, every_call
+from .change_flow import UNDO, call_off, hands, takes_back
 from .command_fields import Checked, Describe
 from .command_target import Addressed
 from .effects import Effect
@@ -51,7 +52,7 @@ from .resource_operations import (
     request_step,
 )
 from .security import Capability, Principal
-from .sequences import one_at_a_time
+from .sequences import HeldBack, one_at_a_time
 from .site_servers import (
     HOME,
     LETS_IN,
@@ -95,7 +96,7 @@ lazy from .sequence_steps import Flow
 WORKFLOW: Final = "site"
 PUBLISH: Final[str] = ACTION_CAPABILITY[OperationRequest.Action.PUBLISH]
 # Its presses beside the form's own, by the words each says.
-CHANGE, UNDO, AGAIN, RETRY, REVIEW = "change", "undo", "again", "retry", "review"
+CHANGE, AGAIN, RETRY, REVIEW = "change", "again", "retry", "review"
 # The capability that takes a site away.
 REMOVE: Final = "service.remove"
 # The capability that has a server load what its repository holds.
@@ -213,6 +214,8 @@ class SiteChange:
     # The name it gives up, and what becomes of where that leads.
     renames: str = ""
     left: Resolves = NOWHERE
+    # The publish it takes back before its server applied that; None for a change of its own.
+    back: HeldBack | None = None
 
     def written(self, site: CaddySite | None, leads: str, left: str) -> dict[str, str]:
         """``site`` as the server's file holds it, by that file's name, and
@@ -274,6 +277,9 @@ class SiteChange:
 
     @property
     def flow(self) -> Flow:
+        if self.back is not None and (row := self.back.work.instance) is not None:
+            # A step of the change it takes back, which stays what that instance is of.
+            return Flow(WORKFLOW, row.key, hands=hands(self.back))
         move = Move(what=self.name, before=line_of(self.was), after=line_of(self.now))
         server = entity_link("machine", self.server.name)
         on = (Place(name=server.label, url=server.url),)
@@ -315,11 +321,17 @@ def planned(command: PublishCommand | RemoveSiteCommand) -> SiteChange:
     # The name its site has now, and that again where another takes its place.
     stands, renames = given or name, given if given != name else ""
     server = _able(_server(command, stands))
-    for each in {name, stands}:
-        one_at_a_time(WORKFLOW, each)
+    sent = None
+    if isinstance(command, PublishCommand):
+        sent = CaddySite(name=name, snippet=command.snippet or "", upstream=command.upstream, note=command.note or "")
+    under_way = [
+        one_at_a_time(WORKFLOW, each, reverses=lambda work: (work.input or {}).get("was") == sent)
+        for each in {name, stands}
+    ]
+    back = next(filter(None, under_way), None)
     was, undone = server.site(stands), _undone(command.undoes, stands)
     if isinstance(command, RemoveSiteCommand):
-        return _removal(name, server, was, undone)
+        return replace(_removal(name, server, was, undone), back=back)
     if renames:
         _gives_up(renames)
         if was is None:
@@ -338,9 +350,9 @@ def planned(command: PublishCommand | RemoveSiteCommand) -> SiteChange:
         resolves(name, server),
     )
     if not renames:
-        return SiteChange(name, server, was, now, Resolves(dns.was, undone.led) if undone.led else dns)
+        return SiteChange(name, server, was, now, Resolves(dns.was, undone.led) if undone.led else dns, back=back)
     left, named = _left(renames, server, undone)
-    return SiteChange(name, server, was, now, dns, named, renames, left)
+    return SiteChange(name, server, was, now, dns, named, renames, left, back)
 
 
 def _removal(name: str, server: SiteServer, was: CaddySite | None, undone: _Undone) -> SiteChange:
@@ -462,7 +474,9 @@ def publish_site(command: PublishCommand | RemoveSiteCommand, *, consented: Cons
     """Have the controller change the line and the server serve it."""
 
     publish = planned(command)
-    for work in waiting_on(publish.server):
+    if publish.back is not None:
+        call_off(publish.back, consented)
+    for work in waiting_on(publish.server) if publish.back is None else ():
         # The change asked now takes the place of one that waits for another.
         theirs = work.instance is not None and work.instance.key in (publish.name, publish.renames)
         if theirs and work.input["now"] != publish.now:
@@ -531,7 +545,7 @@ def site_answers(operation: OperationRequest) -> dict[str, Any]:
     ask(reads=(REPOSITORY_KIND,), subject=names["repository"])
     server, said = site_servers().get(names["server"]), status_of(operation)
     if not said.applied:
-        if said.put_back or operation.state == OperationRequest.State.CANCELLED:
+        if said.put_back or takes_back(operation) or operation.state == OperationRequest.State.CANCELLED:
             return {}
         return {WAITS: "Caddyfile needs approval" if said.waits_for else "Retrying automatically"}
     if server is None:

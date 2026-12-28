@@ -44,6 +44,9 @@ PUSH = {
     "subject": SOURCE,
     "delivery_id": "72d3162e-cc78-11e3-81ab-4c9367dc0958",
     "received_at": "2026-01-15T12:00:00Z",
+    "about": "1" * 40,
+    "said_at": "2026-01-15T12:00:00Z",
+    "fact": {"ref": "refs/heads/main", "default_branch": "main", "pushed_at": "2026-01-15T12:00:00Z"},
 }
 
 
@@ -107,10 +110,10 @@ class ScanTestCase(TestCase):
 
 
 class ScanDueTests(ScanTestCase):
-    def test_a_push_to_the_source_makes_its_scan_due_and_hq_asks_for_it_itself(self):
+    def test_a_push_to_the_source_is_scanned_as_it_is_told_and_no_reading_of_it_asks_again(self):
         self.scanned(CATALOG)
         nothing_asked()
-        with patch(DOORBELL, return_value=True), self.captureOnCommitCallbacks(execute=True):
+        with patch(DOORBELL, return_value=True) as rung, self.captureOnCommitCallbacks(execute=True):
             bridged("events", {"source": "worker", "events": [PUSH]})
         self.assertIn(REPOSITORY_KIND, asked_kinds())
 
@@ -119,7 +122,7 @@ class ScanDueTests(ScanTestCase):
         _, scan = scans()
         self.assertEqual(scan.state, OperationRequest.State.QUEUED)
         self.assertEqual((scan.requested_interface, scan.requested_actor), ("internal", "controller"))
-        self.assertEqual(self.rung.call_args_list.count(call("automation")), 1)
+        self.assertEqual(rung.call_args_list.count(call("automation")), 1)
         self.assertIsNotNone(self.claim()["operation"])
 
     def test_a_head_is_asked_for_once_while_its_scan_waits_and_once_a_day_after_it_failed(self):

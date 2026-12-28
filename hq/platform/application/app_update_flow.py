@@ -19,7 +19,7 @@ from hq.domains.control_plane.observations.github import PROVIDER as GITHUB
 from hq.domains.control_plane.observations.host import PROVIDER as HOST
 from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
 
-from .app_release_runs import after_apply, deployed
+from .app_release_runs import SETUPS, after_apply, deployed
 from .app_update_approval import APPLY as APPLY_PRESS, APPROVE as APPROVE_PRESS, apply_merged
 from .app_update_open import OPEN as OPEN_PRESS, fix_in, proposed
 from .app_updates import (
@@ -47,7 +47,7 @@ from .facts import snapshots_of
 from .failure_causes import NO_CAUSE
 from .freshness import Freshness, freshness
 from .github_estate import check_state, check_step, repository_for
-from .instance_rows import Carried, Move, Place, Said, Weighed, beside, carried, refusal
+from .instance_rows import Carried, Move, Place, Said, Weighed, beside, carried, handed, refusal, released_by
 from .labels import capfirst, dotted, lower_first
 from .projection import projected, read_once
 from .quoted import Quoted
@@ -131,6 +131,9 @@ def _of(row: WorkflowInstance, head: str, *, listed: bool) -> _Asked:
         return _Asked()
     runs = (each for each in asked if each.action == "run")
     apply = next((each for each in runs if not merge or each.created_at >= merge.created_at), None)
+    if apply is None and merge is not None and (run := released_by(merge)):
+        # The release its machine's setup went on to, filed as a step of that.
+        apply = OperationRequest.objects.select_related("approval", "resource").filter(pk=run).first()
     proposal = next((each for each in asked if each.action == "propose"), None)
     found = [each for each in (merge, apply, proposal) if each is not None]
     if not found:
@@ -285,7 +288,11 @@ def _apply(state: UpdateState) -> Read | None:
     if asked.apply is None:
         if (refused := refusal(asked.merge)) is not None:
             return Read(refused, yours=True)
-        return _held(state) if state.action is not None and state.kind == UpdateKind.MERGED else WAITING
+        if state.action is not None and state.kind == UpdateKind.MERGED:
+            return _held(state)
+        merged = asked.merge if asked.merge is not None and handed(asked.merge).get(SETUPS) else None
+        ended = merged.completed_at if merged is not None else None
+        return Read(Standing(QUEUED, since=ended, word="Released after the setup")) if ended else WAITING
     apply = asked.apply
     run = asked.run(apply)
     # Each machine's deployment on GitHub, as GitHub says it stands.
@@ -619,7 +626,7 @@ PULL_REQUEST = StepSpec(
     then=Then(OperationRequest.Action.PROPOSE, proposed),
 )
 CHECKS = StepSpec("Checks", _checks, GITHUB, applies=_opening, asked=PULL_REQUEST)
-APPROVE = StepSpec("Approve", _approve, PERSON, takes=APPROVE_PRESS, applies=_opening)
+APPROVE = StepSpec("Change approval", _approve, PERSON, takes=APPROVE_PRESS, applies=_opening)
 MERGE = StepSpec(
     "Merge",
     _merge,

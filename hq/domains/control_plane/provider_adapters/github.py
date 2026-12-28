@@ -18,6 +18,7 @@ from hq.platform.application.json_schemas import MESSAGE
 from hq.platform.application.labels import capfirst, prose, short_commit
 from hq.platform.application.records.fields import RecordId
 from hq.platform.application.ui import ended
+lazy from hq.platform.application.automation_sources import scan_pushed
 lazy from hq.platform.application.dependency_updates import ring_pushed
 lazy from hq.platform.application.deploy_flow import deploys_from
 
@@ -589,10 +590,11 @@ def _push_asks(said: Mapping[str, str]) -> bool:
 
 
 def _pushed(repository: str, commit: str, said: Mapping[str, str]) -> None:
-    """A push that moved the default branch may hold what Renovate offers."""
+    """A push that moved the default branch may hold what Renovate offers, or playbooks to scan."""
 
     if said.get("ref") == f"refs/heads/{said.get('default_branch')}":
         ring_pushed(repository, commit)
+        scan_pushed(repository, commit)
 
 
 def _moves_deploy(event: str, repository: str, said: Mapping[str, str]) -> bool:

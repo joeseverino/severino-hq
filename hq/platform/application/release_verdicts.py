@@ -40,7 +40,7 @@ class VerdictRecord(TypedDict):
     said: Annotated[
         str,
         Describe(
-            "What moved, in a few words: 1 unit failing, No changes, or Redeploy of 6e4a9b8 before what got"
+            "What moved, in a few words: 1 unit failing, No new failures, or Redeploy of 6e4a9b8 before what got"
             " worse; Production not compared where its units were not read in both; empty where it never went live"
             " or nothing was kept to compare."
         ),
@@ -97,7 +97,7 @@ class Verdict:
             return capfirst(", ".join(parts))
         if not self.compared_with:
             return ""
-        return "No changes" if self.units else "Production not compared"
+        return "No new failures" if self.units else "Production not compared"
 
     @property
     def tone(self) -> Tone:

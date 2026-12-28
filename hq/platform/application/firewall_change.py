@@ -32,6 +32,7 @@ from hq.domains.control_plane.provider_adapters.github import FIREWALL_PATH_KIND
 
 from .action_links import Press
 from .approval_subjects import Change, Declaration, every_call
+from .change_flow import UNDO, call_off, hands
 from .command_fields import Describe
 from .effects import Effect
 from .integration_specs import ADD, CapabilitySpec
@@ -51,7 +52,6 @@ lazy from .instance_rows import Carried, Move, Place, named_by
 lazy from .landings import Landing
 lazy from .locate import machines_index
 lazy from .machine_ports import list_held
-lazy from .run_cancel import CancelRunCommand, cancel_run
 lazy from .sequence_steps import Flow
 lazy from .ui import ended
 
@@ -61,10 +61,6 @@ SET: Final[str] = ACTION_CAPABILITY[OperationRequest.Action.SAVE]
 REMOVE: Final = "firewall.path.remove"
 # What a save hands its apply: the list it changes, by the name git gives its content.
 SAW: Final = "saw"
-# And the save it took back before anything applied that, by its id.
-TAKES_BACK: Final = "takes_back"
-# The modes of the two that say another word for them.
-UNDO = "undo"
 
 
 def _sentence(sent: str) -> str:
@@ -171,11 +167,9 @@ class PathChange:
         )
         file = list_file(self.held["server"])
         saw = next((each["object"] for each in self.held["files"] if each["path"] == file), "")
-        at = key_of(self.machine, self.name)
-        if self.undoes is not None:
-            # A step of the change it takes back, which stays what that instance is of.
-            return Flow(WORKFLOW, at, hands={SAW: saw, TAKES_BACK: str(self.undoes.work.pk)})
-        return Flow(WORKFLOW, at, carries, hands={SAW: saw})
+        # What takes one back is a step of it, which stays what that instance is of.
+        carried, back = (carries, {}) if self.undoes is None else (None, hands(self.undoes))
+        return Flow(WORKFLOW, key_of(self.machine, self.name), carried, hands={SAW: saw, **back})
 
 
 def _own(held: FirewallList, name: str) -> list[int]:
@@ -404,9 +398,8 @@ def save_path(command: SetPathCommand | RemovePathCommand, *, consented: Consent
     """Have the controller merge the list as ``command`` leaves it."""
 
     change = planned(command)
-    if change.undoes is not None and (queued := change.undoes.queued) is not None:
-        # Refused once a worker has it.
-        cancel_run(CancelRunCommand(str(queued.pk)), principal=consent(consented).principal, current=queued)
+    if change.undoes is not None:
+        call_off(change.undoes, consented)
     save = partial(save_carried, principal=consent(consented).principal)
     record, _ = declare_one(FIREWALL_PATH_KIND, change.spec, save)
     carries = SaveAsked(was=change.was, now=change.now)
