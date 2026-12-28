@@ -610,9 +610,14 @@ PARTS = (
     ),
     _part(
         "form_errors",
-        "What was wrong with a submitted form as a whole, above its fields.",
+        "What was wrong with a submitted form that no field in sight says, above its fields.",
         purpose=Purpose.FORMS,
+        rules="""
+        **No refusal is silent.** An error on a field the form hides is said here, under the field's
+        label. *Catalog:* `part/form-errors-hidden`.
+        """,
         example=forms.FORM_ERRORS,
+        states=forms.FORM_ERRORS_STATES,
     ),
     _part(
         "icon",

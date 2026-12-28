@@ -1,5 +1,7 @@
 {% comment %}
-What was wrong with a submitted form as a whole, with no field to sit under:
-a notice above the fields, where the page includes it with the form.
+What was wrong with a submitted form that no field in sight says: the form as a
+whole, and each field it hides, by that field's label. A notice each, above the
+fields, where the page includes it with the form.
 {% endcomment %}
 {% if form.non_field_errors %}{% notice tone="error" %}{{ form.non_field_errors }}{% endnotice %}{% endif %}
+{% for field in form.hidden_fields %}{% if field.errors %}{% notice tone="error" %}{{ field.errors }}{% title %}{{ field.label }}{% endnotice %}{% endif %}{% endfor %}

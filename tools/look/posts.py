@@ -108,6 +108,12 @@ POSTS = {
         (),
         lambda: {"hostname": "the uptime page", "app": "other", "server": EDGE, "snippet": "app", "note": "{old}"},
     ),
+    # The same form refused for a field it hides, which no field in sight can say.
+    "site-publish-hidden": Posted(
+        "control_plane:site_publish",
+        (),
+        lambda: {"hostname": f"new.{ZONE}", "app": "other", "server": EDGE, "upstream": "9000", "renames": "a b"},
+    ),
     # A read answered: the page a command's result is drawn on, its facts and
     # its JSON. A documentation address is answered by HQ itself, so the POST
     # asks no one and writes nothing.

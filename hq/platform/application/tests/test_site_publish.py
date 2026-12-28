@@ -247,6 +247,13 @@ class SitePublishTests(TestCase):
             held = SiteForm.holding("new.example.com", {"server": MACHINE, "app": OTHER, "upstream": "9000"})
             self.assertEqual(SiteForm(held, initial=held).errors, {})
 
+    def test_a_refusal_of_a_field_the_form_hides_is_said(self):
+        with self.sites.holding("site-done") as owner:
+            sign_in(self.client, owner)
+            sends = {"hostname": "new.example.com", "app": OTHER, "server": EDGE, "upstream": "9000", "renames": "a b"}
+            page = self.client.post(reverse("control_plane:site_publish"), form_keyed(sends), secure=True)
+            self.assertContains(page, "<strong>Current name</strong>", status_code=400)
+
     def test_a_second_change_of_a_name_is_refused_while_the_first_is_not_over(self):
         with self.sites.holding("site-going"):
             for second in (PublishCommand(site_steps.SITE, "9000", EDGE), RemoveSiteCommand(site_steps.SITE, EDGE)):

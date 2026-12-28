@@ -1577,6 +1577,11 @@ verb is drawn as any other button. A form that is the page keeps its verb primar
 first draw: saving is what that page is for. *Catalog:* `part/form-actions-bar` and
 `part/form-actions-bar-changed`.
 
+#### partials/_form_errors.html
+
+**No refusal is silent.** An error on a field the form hides is said here, under the field's
+label. *Catalog:* `part/form-errors-hidden`.
+
 #### select
 
 A choice of one drawn from data is `{% select "rule" choices chosen=rule label="What it sets"
