@@ -260,7 +260,9 @@ def _exposure_of_name(name: str) -> Exposure:
                 path_gates=path_gates_of(name) if level == OPEN else (),
             )
         )
-    return Exposure(tuple(sorted(found, key=lambda item: item.rank)))
+    return Exposure(
+        tuple(sorted(found, key=lambda item: item.rank)), known=bool(found) or paths.reads_every_route(name=name)
+    )
 
 
 def exposure_of_names(hostnames: Iterable[str]) -> Exposure:

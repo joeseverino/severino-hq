@@ -512,6 +512,14 @@ class ExposureTests(TestCase):
             edge = next(hop for hop in path_to("shop.example.com").routes[0].hops if hop.step == "edge")
         self.assertEqual([link.label for _relation, link in edge.overlays], ["/admin*: Shop admin"])
 
+    def test_a_name_nothing_routes_is_unreachable_only_once_the_routes_were_read(self):
+        with projection_scope():
+            self.assertEqual(exposure_of_name("shop.example.com").level, UNKNOWN)
+
+        estate()
+        with projection_scope():
+            self.assertEqual(exposure_of_name("none.example.com").level, UNROUTED)
+
     def test_exposure_only_ever_lowers_urgency_and_never_where_it_is_unknown(self):
         for tone, levels in (
             (Tone.SERIOUS, ("serious", "serious", "attention", "attention", "neutral")),
