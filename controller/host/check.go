@@ -219,13 +219,14 @@ func (c *Checker) signers(ctx context.Context) {
 // holder of its sign-in key host.json names now, which are read once, as it
 // starts, and which networks that has it let in.
 func (c *Checker) started(ctx context.Context) {
-	config, err := LoadConfig(c.HostConfig)
+	config, err := RequiredConfig(c.HostConfig)
 	if errors.Is(err, fs.ErrPermission) {
 		c.skip("%v, so the running web is not compared with it", err)
 		return
 	}
 	// Every reader of it is this release's hq-host: each sign-in's signer, a
-	// controller pass, the web's next start. One it does not read fails them all.
+	// controller pass, the web's next start. One missing, or that it does
+	// not read, fails them all.
 	if err != nil {
 		c.bad("%v; 'sudo hq-host install --config FILE' installs one this release reads", err)
 		return

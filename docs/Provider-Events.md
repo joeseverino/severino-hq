@@ -99,11 +99,16 @@ and item names for you to fill in.
    `worker/src/generated/routes.json` lists for `cloudflare_api`, with that
    webhook as its destination.
 8. Add the `cloudflare_events` connection, which the listener waits for
-   before it starts: an item in the vault `host.json` names, laid out as
-   [Connections](Connections.md#cloudflare-inbound-events) says, its
-   `credential` the `SOCKET_TOKEN` of 1 above and its `website` the Worker's
-   socket, `wss://events.example.com/socket`. The listener starts as the
-   renderer installs it.
+   before it starts. Its credential is the `SOCKET_TOKEN` of 1 above, and its
+   address the Worker's socket. On a host that keeps its own connections:
+
+   ```sh
+   sudo hq-host connect cloudflare_events url='wss://events.example.com/socket'
+   ```
+
+   On one that reads a vault, it is an item there, laid out as
+   [Connections](Connections.md#cloudflare-inbound-events) says. The listener
+   starts as the renderer installs it.
 
 **Check:**
 

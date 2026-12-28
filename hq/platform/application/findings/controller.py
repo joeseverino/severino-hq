@@ -23,7 +23,7 @@ from ..infrastructure import AUTHORED_KINDS, DRIFT_LABEL, enabled_resources
 from ..instances import explained_by
 from ..labels import field_label, lower_first, plural, prose, say
 from ..moments import Span, length, when
-from ..reading_facts import OnEachConnection, refusals
+from ..reading_facts import OnEachConnection, refusals, vault_nodes
 from ..resource_capabilities import UPDATE_CAPABILITY
 from ..tone import Phrase, Tone
 from ..topology_model import TopologyNode, TopologyRecord
@@ -717,9 +717,10 @@ def _connections_lost(estate: FindingEstate) -> tuple[Finding, ...]:
                         *(("Last reported", node_link(each)) for each in about),
                         ("None since" if whole else "Not reported since", since),
                     ),
-                    # The refresh job reports them, which no read of HQ's starts.
+                    # A vault's refresh job reports them again, which no read of
+                    # HQ's starts. A machine keeps none it does not report.
                     steps=(
-                        *_refresh_steps(node.label),
+                        *(_refresh_steps(node.label) if controller_id in vault_nodes(estate) else ()),
                         *(
                             Press(
                                 FORGET,

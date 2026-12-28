@@ -29,6 +29,7 @@ from django.test import TestCase, tag
 from django.urls import resolve
 from django.utils import timezone
 
+from hq.domains.control_plane.bridge_actions import ACTIONS
 from hq.domains.control_plane.models import (
     ApprovalRequest,
     OperationRequest,
@@ -99,6 +100,7 @@ from .workflow_orders import (
     disk_reading,
     restart_reading,
     said,
+    without_firewall,
 )
 from .workflow_promises import WORKER, Promises, instance_named, pressable, refused_after
 
@@ -169,6 +171,10 @@ if HYPOTHESIS:
             self.tried: set[tuple[UUID, str, bool]] = set()
             # Each scan a person pressed Adopt on, by its id.
             self.pressed: set[int] = set()
+            # Whether it serves the site as HQ was last told, None where HQ stopped before it said what follows.
+            self.serving: bool | None = False
+            # Each commit the machine's firewall was applied at, and each run of the setup that left it out, by how.
+            self.ran, self.left_out = {ROOT}, {}
 
         def teardown(self):
             self._head.stop()
@@ -399,9 +405,12 @@ if HYPOTHESIS:
             if sets_up and "stated" in told and at not in HEADS:
                 told = {"stated": self.git.recap(self.machine, at, ending)}
             beside = {each.pk for each in self._setups()}
+            if how := self.left_out.get(run.pk):
+                told = {"stated": without_firewall(told["stated"], how)}
             self._acting(lambda: run_ended(str(run.pk), WORKER, **told))
-            if sets_up and "check" not in run.input and ending != "task_failed":
+            if sets_up and "check" not in run.input and ending != "task_failed" and not how:
                 self.machine = at
+                self.ran.add(at)
             for alone in self._setups().exclude(pk__in=beside):
                 self._applied_alone_as_pressed(alone, at)
             run.refresh_from_db()
@@ -670,13 +679,35 @@ if HYPOTHESIS:
             named = {"server": MACHINE, "name": PATH}
             self._ask(SET if sends else REMOVE, named | (sends or {}), getattr(self.test, by))
 
+        @precondition(lambda self: self._held_setups())
+        @rule(how=sampled_from(("another machine", "other parts")))
+        def worker_reports_a_setup_without_the_firewall(self, how):
+            """The setup, or its preview, passed on another machine alone, or played other parts of this one alone."""
+
+            run = self._held_setups()[0]
+            self.left_out[run.pk] = how
+            self._report(run, "succeeded")
+
+        def _held_setups(self) -> list[OperationRequest]:
+            return [run for run in self._held_runs() if run.input["operation"] == HOST_APPLY.id]
+
         @precondition(lambda self: self._work(OperationRequest.Action.SAVE, OperationRequest.State.QUEUED))
-        @rule(success=sampled_from((True, True, False)))
-        def controller_saves_the_path(self, success):
-            """Its commit on the branch, where git still holds the path as it was asked over, and HQ's read of that."""
+        @rule(success=sampled_from((True, True, False)), hq=sampled_from(("hears", "hears", "refuses", "breaks")))
+        def controller_saves_the_path(self, success, hq="hears"):
+            """Its commit on the branch, where git still holds the path as it was asked over, and HQ's
+            read of that. HQ ``refuses`` the report, or ``breaks`` as it writes what the commit says."""
 
             claims = (("github.firewall_path", "save"),)
-            claim = self._acting(lambda: claim_next_operation(CONTROLLER, capabilities=claims, attempt=self._key()))
+            says = "hq.platform.application.firewall_change.landing"
+            breaks = mock.patch(says, side_effect=AttributeError("example")) if hq == "breaks" else nullcontext()
+            waits = self._work(OperationRequest.Action.SAVE, OperationRequest.State.QUEUED)
+            with breaks:
+                claim = self._acting(lambda: claim_next_operation(CONTROLLER, capabilities=claims, attempt=self._key()))
+            if hq == "breaks":
+                left = self._work(OperationRequest.Action.SAVE, OperationRequest.State.QUEUED)
+                assert claim["operation"] is None, f"HQ cannot say {waits}, and hands it out: {claim}"
+                assert not left, f"{left} is offered first at every claim, and HQ cannot say it"
+                return
             self._says_itself(claim["input"]["body"])
             save, tip = self._held_runs(OperationRequest.Action.SAVE)[0], self.git.tip
             status = {}
@@ -688,8 +719,18 @@ if HYPOTHESIS:
                     "url": "https://github.com/example/alpha/pull/8",
                 }
                 status = {"merged": {**merged, "commit": commit}, "commit": commit}
-            report = ControllerReport(success=bool(status), observed_generation=save.input["generation"], status=status)
-            self._acting(lambda: report_operation(str(save.pk), report, controller_id=CONTROLLER))
+            if hq == "refuses":
+                named = {"operation": str(save.pk), "controller-id": CONTROLLER}
+                report = next(each for each in ACTIONS if each.name == "report")
+                with suppress(ValueError):
+                    self._acting(lambda: report.serve(named, {"success": "unread"}))
+                save.refresh_from_db()
+                assert "may be in git" in save.result["message"], f"{save} may be in git, and says {save.result}"
+            else:
+                report = ControllerReport(
+                    success=bool(status), observed_generation=save.input["generation"], status=status
+                )
+                self._acting(lambda: report_operation(str(save.pk), report, controller_id=CONTROLLER))
             self._read_git()
 
         def _says_itself(self, body):
@@ -728,6 +769,14 @@ if HYPOTHESIS:
             self.git.caddyfile = f"{int(self.git.caddyfile, 16) + 1:040x}"
             self._read_sites()
 
+        @rule(read=sampled_from((True, False)))
+        def the_caddyfile_goes_back(self, read):
+            """That change reverted in git to the one the machine serves by, which HQ may not have ``read`` yet."""
+
+            self.git.caddyfile = self.serves["caddyfile"]
+            if read:
+                self._read_sites()
+
         @precondition(lambda self: self._work(OperationRequest.Action.PUBLISH, OperationRequest.State.QUEUED))
         @rule(ends=sampled_from(("loads", "loads", "refuses", "unreachable")))
         def controller_publishes(self, ends):
@@ -762,6 +811,7 @@ if HYPOTHESIS:
                 status |= {"applied": {"at": at}, "answered": {"at": at, "sites": sites}}
                 self.serves = folder
                 self.served |= {site["upstream"] for site in self.git.sites.values()}
+                self.serving = SITE in self.git.sites if ends == "loads" else None
             success = ends in ("loads", "forgets")
             report = ControllerReport(
                 success=success,
@@ -858,7 +908,9 @@ if HYPOTHESIS:
                 self._holds_are_their_askers(listed)
                 self._an_app_is_released_by_its_setup()
                 self._a_path_is_never_left_locked()
+                self._a_path_is_applied_by_its_own_machine()
                 self._a_site_is_never_left_locked()
+                self._a_name_is_a_served_sites()
             self._calls_are_answered_once_their_work_ended()
             self._runs_are_their_claimants()
             self.judged = self._stands()

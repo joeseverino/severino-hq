@@ -23,7 +23,7 @@ from hq.domains.control_plane.providers import (
     spec_withheld,
 )
 
-from .adoption import manages_through, observes_only, write_gap
+from .adoption import ONLY_READS, manages_through, observes_only, write_gap
 from .approval_subjects import Declaration
 from .checks import Need, Reading
 from .derived_inputs import removals_pending
@@ -56,7 +56,7 @@ def writable(kind: str, spec: Mapping[str, Any]) -> Mapping[str, Any]:
 
 def _connection(record) -> Reading:
     gap = write_gap(record.kind, record.spec, _manages())
-    return Reading.met() if gap is None else Reading.unmet(detail=gap.refusal, fix_url=gap.setup_url)
+    return Reading.met() if gap is None else gap.reading
 
 
 def _seen_by_the_public(record) -> bool:
@@ -76,7 +76,7 @@ def _as_its_source_wrote(each: Declaration) -> bool:
     return was is not None and (each.kind, each.key, each.spec) == (was.kind, was.key, was.spec)
 
 
-WRITABLE = Need("connection-writes", _connection, "The connection for this change is read-only")
+WRITABLE = Need("connection-writes", _connection, ONLY_READS)
 
 
 def _public_dns(_record) -> Reading:

@@ -138,6 +138,7 @@ func newLaunch(t *testing.T) *launch {
 		Statfs:         func(string) (free, total uint64, err error) { return 59 << 20, 29 << 30, nil },
 		RebootRequired: at("reboot-required"),
 		Born:           func(string) (time.Time, error) { return time.Date(2029, 12, 31, 18, 0, 0, 0, time.UTC), nil },
+		Mounted:        func(string) error { return nil },
 		Connections:    func() error { return nil },
 		Lock:           func(context.Context) (func(), error) { return func() {}, nil },
 		LookPath:       func(name string) (string, error) { return at(name), nil },

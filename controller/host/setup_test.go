@@ -35,7 +35,7 @@ func TestTheSetupAppliesOnTheHostAndChecksWithoutIt(t *testing.T) {
 	vault := "{{ 7 * 7 }} Vault"
 	put(t, f.machine.HostConfig, strings.Replace(hostJSON, "Example Vault", vault, 1))
 
-	if err := f.machine.Setup(context.Background(), runnerImage, f.machine.Lib); err != nil {
+	if err := f.machine.Setup(context.Background(), runnerImage, f.machine.Lib, SetupLog); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.machine.SetupDrift(context.Background(), f.machine.Lib); err != nil {
@@ -73,7 +73,7 @@ func TestASetupNeedsAValidHostConfiguration(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			if err := f.machine.Setup(context.Background(), runnerImage, f.machine.Lib); err == nil {
+			if err := f.machine.Setup(context.Background(), runnerImage, f.machine.Lib, SetupLog); err == nil {
 				t.Fatal("set up with no valid host configuration")
 			}
 			if slices.ContainsFunc(f.Lines(), isSetup) {
@@ -257,7 +257,7 @@ func TestASetupRestartsARunningServiceWhoseStartChanged(t *testing.T) {
 		put(t, path, "changed")
 	}
 	setup := func() {
-		if err := f.machine.Setup(context.Background(), runnerImage, f.machine.Lib); err != nil {
+		if err := f.machine.Setup(context.Background(), runnerImage, f.machine.Lib, SetupLog); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -352,7 +352,7 @@ func TestAHostHoldsItsOwnSigningKey(t *testing.T) {
 			if c.env != "" {
 				put(t, f.machine.AppEnv, c.env)
 			}
-			if err := f.machine.Setup(t.Context(), runnerImage, f.machine.Lib); err != nil {
+			if err := f.machine.Setup(t.Context(), runnerImage, f.machine.Lib, SetupLog); err != nil {
 				t.Fatal(err)
 			}
 			made := text(f.machine.SecretKey)
@@ -363,7 +363,7 @@ func TestAHostHoldsItsOwnSigningKey(t *testing.T) {
 				t.Errorf("the key's file is %v, %v", info, err)
 			}
 			put(t, f.machine.AppEnv, "DJANGO_SECRET_KEY='another'\n")
-			if err := f.machine.Setup(t.Context(), runnerImage, f.machine.Lib); err != nil {
+			if err := f.machine.Setup(t.Context(), runnerImage, f.machine.Lib, SetupLog); err != nil {
 				t.Fatal(err)
 			}
 			if again := text(f.machine.SecretKey); again != made {

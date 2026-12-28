@@ -5,6 +5,7 @@ from datetime import timedelta
 from django.utils import timezone
 
 from hq.domains.control_plane.models import ManagedResource, OperationRequest, ProviderConnection
+from hq.domains.control_plane.observations.host import SECRETS_UNIT
 from hq.domains.control_plane.provider_adapters.pocket_id import API_KIND, API_RECORD
 from hq.domains.control_plane.reading_parts import WHOLE
 from hq.platform.core.testing import claimed, connection, declare
@@ -27,6 +28,8 @@ REFRESH = "infrastructure.controller.refresh"
 PUBLISHED = {"accepted": ["read"]}
 KEEP_LIVE = "infrastructure.resource.accept_observed"
 FORGET = "infrastructure.connection.remove"
+VAULT_ITEM = {"vault": "Example Vault", "item": "exampleitem01"}
+KEPT: dict[str, str] = {}
 # HQ deploys: a declaration of what HQ watches, whose production is its own report.
 DELIVERY = "github.delivery"
 DELIVERED = {
@@ -69,6 +72,27 @@ def box(name: str, seen: Ago = NOW, **spec):
 
     host = {"connection_ref": "example-portainer", "host": "example-host", "name": name}
     return held(f"example-host-{name}", CONTAINER, seen=seen, spec={**host, **spec})
+
+
+def lost(store: dict[str, str], *, beside: dict[str, str], steps: tuple[ByHand, ...]) -> Example:
+    """A controller that reports none of its connections, last kept in
+    ``store``, and another's that is kept in ``beside``."""
+
+    def given() -> None:
+        ProviderConnection.objects.update(reachable=False, store=store, unreported_at=AT - timedelta(hours=1))
+        connection("adguard", "example-adguard", controller_id="example-second", store=beside)
+
+    return Example(
+        given=given,
+        raises=(
+            Raised(
+                on("example-controller", "The controller reports no connections"),
+                presses=(FORGET,),
+                steps=steps,
+                beneath=("Tailscale: No longer reported",),
+            ),
+        ),
+    )
 
 
 def estate(*rows: Callable[[], object], raises: tuple[Says, ...] = (), **readings) -> Example:
@@ -214,16 +238,16 @@ EXAMPLES = (
     Examples(
         "connections-lost",
         fires=(
-            Example(
-                given=lambda: ProviderConnection.objects.update(reachable=False, unreported_at=AT - timedelta(hours=1)),
-                raises=(
-                    Raised(
-                        on("example-controller", "The controller reports no connections"),
-                        presses=(FORGET,),
-                        beneath=("Tailscale: No longer reported",),
-                    ),
+            # Its machine read them from a vault, so that machine's refresh job reads them again.
+            lost(
+                VAULT_ITEM,
+                beside=KEPT,
+                steps=ByHand.on(
+                    "example-controller", "Run refresh job", f"systemctl start {SECRETS_UNIT}", Why.NOT_GRANTED
                 ),
             ),
+            # Its machine keeps its own, whatever another controller's reads.
+            lost(KEPT, beside=VAULT_ITEM, steps=()),
             estate(
                 lambda: connection("adguard", "example-adguard"),
                 lambda: connection(

@@ -145,6 +145,10 @@ func TestAnOperatorConnectsAProviderWithOneCommand(t *testing.T) {
 		{why: "a private key, for a login", provider: "ssh", piped: &key.OpenSSH, before: func() { k.reads = true },
 			given:  []string{"connection_ref=edge", "host=edge.example.com", "port=22", "user=deploy", "host_key=" + connecttest.HostKey()},
 			prints: "SSH took it: 2 environments.\nSSH is connected as edge.\nHQ is reading its connections now.\n"},
+		{why: "a named one's address", provider: "portainer", given: []string{"connection_ref=portainer", "url=https://docker.example.com"}, answers: []string{""},
+			asked:  []string{"(no echo) Portainer api_token (Enter keeps the one it has): "},
+			prints: "Portainer took it: 2 environments.\nPortainer is connected as portainer.\nHQ is reading its connections now.\n",
+			holds:  project.Kept{Provider: "portainer", Manages: true, Settings: map[string]string{"API_TOKEN": "sentinel-two", "URL": "https://docker.example.com"}}},
 	} {
 		if step.before != nil {
 			step.before()
@@ -214,8 +218,8 @@ func TestAnOperatorConnectsAProviderWithOneCommand(t *testing.T) {
 			t.Error(err)
 		}
 	}
-	if out := said(); out != "edge is disconnected. Its credential still works at its provider until you revoke it there.\nHQ is reading its connections now.\n"+
-		"portainer is disconnected. Its credential still works at Portainer until you revoke it there.\nHQ is reading its connections now.\n" {
+	if out := said(); out != "This host no longer keeps edge. Its credential still works at its provider until you revoke it there.\nHQ is reading its connections now.\nOnce it has, press Stop tracking on edge in its Notifications.\n"+
+		"This host no longer keeps portainer. Its credential still works at Portainer until you revoke it there.\nHQ is reading its connections now.\nOnce it has, press Stop tracking on portainer in its Notifications.\n" {
 		t.Errorf("disconnecting printed:\n%s", out)
 	}
 	if kept, damaged, err := k.f.machine.kept(t.Context()); err != nil || len(damaged) != 0 || len(kept) != 2 {
@@ -248,8 +252,9 @@ func TestAConnectionRefusedChangesNothing(t *testing.T) {
 		"connection_ref takes letters, digits, dots, dashes and":                                                                {provider: "portainer", given: []string{"connection_ref=../x"}},
 		"api_token is empty":                {provider: "portainer", given: []string{"connection_ref=second"}},
 		"portainer needs url=VALUE as well": {provider: "portainer", given: []string{"connection_ref=second"}, piped: "sentinel-two"},
-		"the connection portainer is for portainer: give this one a name of its own, with connection_ref=NAME": {provider: "adguard", given: []string{"connection_ref=portainer"}},
-		"identity is a private key, read from its file: run this again with < FILE after it":                   {provider: "ssh"},
+		"the connection portainer is for portainer: give this one a name of its own, with connection_ref=NAME":                                                {provider: "adguard", given: []string{"connection_ref=portainer"}},
+		"portainer is connected already, with another url. Add this one beside it with connection_ref=NAME, or change that one with connection_ref=portainer": {provider: "portainer", given: []string{"url=https://second.example.com"}, piped: "sentinel-two"},
+		"identity is a private key, read from its file: run this again with < FILE after it":                                                                  {provider: "ssh"},
 		"a private key that cannot be read":                        {provider: "ssh", given: []string{"host=edge.example.com", "port=22", "user=deploy", "host_key=x"}, piped: "sentinel-key"},
 		"must pin an ssh-ed25519 host key":                         {provider: "ssh", given: []string{"host=edge.example.com", "port=22", "user=deploy", "host_key=x"}, piped: connecttest.Ed25519Key(t).OpenSSH},
 		"this host reads its connections from its 1Password vault": {provider: "portainer", config: hostJSON},
@@ -312,6 +317,9 @@ func TestTheControllerTriesAConnectionOnWhatItIsLent(t *testing.T) {
 	}
 	if said := connect("cloudflare_events", "url=wss://events.example.com/socket"); !strings.HasPrefix(said, "Cloudflare inbound events cannot be asked first, so HQ finds out as it uses it.\nCloudflare inbound events is connected as cloudflare_events.\n") {
 		t.Errorf("a provider no probe asks: %s", said)
+	}
+	if said := connect("cloudflare_events", "connection_ref=second", "url=https://events.example.com"); said != "Cloudflare inbound events did not take it: The url is not the Worker's socket, wss://NAME/socket. Nothing was changed" {
+		t.Errorf("an address the listener does not dial: %s", said)
 	}
 	put(t, root, "no certificate")
 	if said := connect("portainer", "url=https://127.0.0.1:9"); said != "Portainer could not be asked: HQ's CA bundle could not be loaded. Nothing was changed" {

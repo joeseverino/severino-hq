@@ -65,6 +65,8 @@ func newBox(t *testing.T) *box {
 			return true, c.Says(said)
 		}
 		switch {
+		case c.Line == "systemctl restart "+hostcore.WebUnit:
+			b.starts()
 		case c.Is("systemctl --version"):
 			return says(b.systemd)
 		case c.Is("docker info "):
@@ -92,6 +94,9 @@ func newBox(t *testing.T) *box {
 	})
 	return b
 }
+
+// starts is HQ's first start, which makes its database.
+func (b *box) starts() { put(b.t, filepath.Join(b.data(), Database), migratesTo) }
 
 // dockerUnit is the host's systemd, which runs Docker unless it is a snap's.
 type dockerUnit struct {
@@ -326,7 +331,7 @@ func TestANetworkThatFailsIsTakenBack(t *testing.T) {
 		f := synced(t)
 		before := text(f.machine.HostConfig)
 		f.fail = []string{fails}
-		f.on = map[string]func(){restart: func() { f.told = "" }}
+		f.on = map[string]func(){restart: func() { f.told = "" }, setupCall: func() { f.failSays += "again " }}
 
 		if err := newDeployer(f).Admit(t.Context(), "10.0.0.0/24"); err == nil {
 			t.Errorf("%s failed, and the network is let in", fails)
@@ -337,6 +342,10 @@ func TestANetworkThatFailsIsTakenBack(t *testing.T) {
 		}
 		if setups := len(f.setups()); setups != 2 || fails == restart && strings.Count(strings.Join(f.Lines(), "\n"), restart) != 2 {
 			t.Errorf("%s failed, and HQ was not set up again on what it had:\n%s", fails, strings.Join(f.Lines(), "\n"))
+		}
+		log := filepath.Join(f.machine.LogDir, SetupLog+".log")
+		if fails == setupCall && (text(log) != "again " || !strings.Contains(f.out.String(), "'sudo less "+log+"'")) {
+			t.Errorf("why it failed is in %q, and it says:\n%s", text(log), f.out.String())
 		}
 	}
 }
@@ -396,6 +405,7 @@ func TestAnInstallRefusesWhatIsNotAReleaseOrAnAddress(t *testing.T) {
 	// before it, whoever asks.
 	for built, goes := range map[string]bool{"2030-01-02T03:04:05Z": false, "2030-01-02T03:04:07Z": true} {
 		f := released(t)
+		put(t, filepath.Join(f.data(), Database), migratesFrom)
 		f.files = map[string]map[string]string{running: {ExtensionLock: lockOf()}, older: {ExtensionLock: lockOf()}}
 		f.built = map[string]string{older: built}
 
@@ -407,58 +417,60 @@ func TestAnInstallRefusesWhatIsNotAReleaseOrAnAddress(t *testing.T) {
 	}
 }
 
-// A first install that never served leaves no release behind, so a later
-// release is installed in its place, and not deployed over an HQ that is not
-// there. One that failed once HQ served goes on from there. Either way its
-// address was never taken, so a mistyped one is put right by the same command,
-// and so is one a cut-off run wrote, by the command that is named.
+// A first install that failed leaves neither its release nor its address, so a
+// later release, or a mistyped address put right, is installed in its place and
+// not deployed over it. One cut off leaves what it wrote, and is finished by a
+// later release too, once the address it wrote is put right.
 func TestAFirstInstallThatFailedIsDoneAgain(t *testing.T) {
 	const later = "ghcr.io/joeseverino/severino-hq@" + digest
-	for name, c := range map[string]struct {
-		dead  bool
-		again string
-	}{
-		"before HQ served, by a later release": {true, later},
-		"once HQ served, by the same one":      {false, next},
-	} {
+	person := func() Operator { return Operator{Piped: strings.NewReader("ana\n" + password)} }
+	begin := func(t *testing.T, b *box) error {
+		return b.d.InstallImage(t.Context(), next, Place{Address: "https://mistyped.example.com"}, person())
+	}
+	finish := func(t *testing.T, b *box) {
+		t.Helper()
+		b.dead, b.fail, b.on = false, nil, nil
+		if err := b.d.InstallImage(t.Context(), later, Place{Address: "https://hq.example.com"}, person()); err != nil {
+			t.Fatalf("%v\n%s", err, b.out.String())
+		}
+		if !strings.Contains(b.told, "https://hq.example.com") || strings.TrimSpace(text(b.machine.ReleasePath())) != later || b.operator.Name != "ana" || b.handed != nil {
+			t.Errorf("it runs %q for %q, told %q", text(b.machine.ReleasePath()), b.operator.Name, b.told)
+		}
+	}
+	for name, served := range map[string]bool{"before HQ served": false, "once HQ served": true} {
 		t.Run(name, func(t *testing.T) {
 			b := newBox(t)
-			b.dead, b.fail = c.dead, []string{setupCall}
-			person := func() Operator { return Operator{Piped: strings.NewReader("ana\n" + password)} }
-			if err := b.d.InstallImage(t.Context(), next, Place{Address: "https://mistyped.example.com"}, person()); err == nil {
+			b.dead, b.fail = !served, []string{setupCall}
+			if served {
+				b.on = map[string]func(){setupCall: b.starts}
+			}
+			if begin(t, b) == nil {
 				t.Fatal("a failed setup installed")
 			}
-			if exists(b.machine.ReleasePath()) == c.dead {
-				t.Errorf("the release recorded is %q", text(b.machine.ReleasePath()))
+			if exists(b.machine.ReleasePath()) || exists(b.machine.HostConfig) {
+				t.Errorf("it left the release %q and host.json %q", text(b.machine.ReleasePath()), text(b.machine.HostConfig))
 			}
-
-			b.dead, b.fail = false, nil
-			if err := b.d.InstallImage(t.Context(), c.again, Place{Address: "https://hq.example.com"}, person()); err != nil {
-				t.Fatalf("%v\n%s", err, b.out.String())
-			}
-			if config, err := LoadConfig(b.machine.HostConfig); err != nil || config.Address != "https://hq.example.com" {
-				t.Errorf("HQ is at %q: %v", config.Address, err)
-			}
-			if strings.TrimSpace(text(b.machine.ReleasePath())) != c.again || b.operator.Name != "ana" || b.handed != nil {
-				t.Errorf("it runs %q for %q", text(b.machine.ReleasePath()), b.operator.Name)
-			}
+			finish(t, b)
 		})
 	}
-
-	b := newBox(t)
-	b.on = map[string]func(){setupCall: func() { panic("cut off") }}
-	func() {
-		defer func() { _ = recover() }()
-		_ = b.d.InstallImage(t.Context(), next, Place{Address: "https://mistyped.example.com"}, Operator{Piped: strings.NewReader("ana\n" + password)})
-	}()
-	b.on = nil
-	err := b.d.InstallImage(t.Context(), next, Place{Address: "https://hq.example.com"}, Operator{})
-	if err == nil || !strings.Contains(err.Error(), "install --config") {
-		t.Errorf("another address after a cut-off run ended %v", err)
-	}
-	right := filepath.Join(t.TempDir(), "host.json")
-	put(t, right, strings.Replace(text(b.machine.HostConfig), "mistyped", "hq", 1))
-	if err := b.d.Configure(t.Context(), right); err != nil || !strings.Contains(b.told, "https://hq.example.com") {
-		t.Errorf("the command it names ended %v, with HQ told %q", err, b.told)
+	// The runner's image is pulled between the release's record and host.json.
+	for _, at := range []string{"docker pull " + runnerImage, setupCall} {
+		t.Run("cut off at "+at, func(t *testing.T) {
+			b := newBox(t)
+			b.on = map[string]func(){at: func() { panic("cut off") }}
+			func() {
+				defer func() { _ = recover() }()
+				_ = begin(t, b)
+			}()
+			b.on = nil
+			if wrote := text(b.machine.HostConfig); wrote != "" {
+				err := b.d.InstallImage(t.Context(), later, Place{Address: "https://hq.example.com"}, person())
+				if err == nil || !strings.Contains(err.Error(), "change that file") {
+					t.Errorf("another address after a cut-off run ended %v", err)
+				}
+				put(t, b.machine.HostConfig, strings.Replace(wrote, "mistyped", "hq", 1))
+			}
+			finish(t, b)
+		})
 	}
 }

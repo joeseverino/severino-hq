@@ -17,7 +17,7 @@ PAGES = {"tailscale": "Install.md", "network": "Install-Without-Tailscale.md"}
 # The steps taken from each page, by the number and title it gives them.
 TAKEN = {
     "tailscale": {1: "Check HQ's signature and take its installer out", 2: "Install"},
-    "network": {2: "Install", 3: "Serve it", 4: "Trust it", 6: "Let others in"},
+    "network": {2: "Install", 3: "Serve it", 4: "Trust it", 6: "Let others in", 7: "Use a certificate of your own"},
 }
 IMAGE = re.compile(r"(?P<name>ghcr\.io/(?P<source>[a-z0-9._-]+/[a-z0-9._-]+))@sha256:(?P<digest>[0-9a-f]{64})")
 # The steps that name the image: the one that checks and copies the installer,

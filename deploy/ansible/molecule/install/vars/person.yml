@@ -19,7 +19,7 @@ ways:
     trusts: /var/lib/example-tailscale/certificate.pem
   network:
     # 3 and 4 are Caddy's.
-    steps: ["2", "3", "4", "6"]
+    steps: ["2", "3", "4", "6", "7"]
     address: https://hq.example.com
     answers:
       "Network to let in: ": 10.0.0.0/24

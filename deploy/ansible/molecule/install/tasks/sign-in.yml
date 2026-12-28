@@ -20,7 +20,7 @@
       grep --quiet 'Get started' "$kept/dashboard"
   environment:
     AT: "{{ walk.address }}"
-    TRUSTS: "{{ walk.trusts }}"
+    TRUSTS: "{{ trusts | default(walk.trusts) }}"
     NAME: "{{ person.name }}"
     PASSWORD: "{{ person.password }}"
   register: signed_in

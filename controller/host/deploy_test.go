@@ -499,6 +499,9 @@ func testEveryStep(t *testing.T, overlaps bool) {
 					if strings.Contains(r.f.out.String(), "secret-token") {
 						t.Error("the token reached the public log")
 					}
+					if said := text(filepath.Join(r.f.machine.LogDir, SetupLog+".log")); !unhealthy && strings.HasPrefix(r.failed, setupCall) && said != "example failure" {
+						t.Errorf("the log of the setup that failed says %q", said)
+					}
 					stands, image, runner := before, running, keptRunner
 					switch outcome.Production {
 					case "release":

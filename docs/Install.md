@@ -114,7 +114,7 @@ refused.
 | :--- | :--- |
 | `this machine is not ready for HQ` | each line under it says what is missing and what puts it right; nothing was changed |
 | `is not signed by this repository's compose workflow` | copy the digest again from the release |
-| `Host setup failed` | `sudo less /var/log/severino-hq/setup.log` names the task; run the install again once it is put right |
+| `Host setup failed` | `sudo less /var/log/severino-hq/setup.log` names the task, also once the server is put back as it was; run the install again once it is put right |
 | HQ answers 400 | open it at the name in `/etc/severino-hq/host.json`. To change that, edit a copy and `sudo hq-host install --config COPY` |
 | `This server does not accept connections from this device's network` | the device's network is not let in: `sudo hq-host install --network NETWORK`, such as `10.0.0.0/24`, lets it in too, behind [a proxy of yours](Install-Without-Tailscale.md) |
 | The browser says HQ redirects too often | your proxy does not set `X-Forwarded-Proto` |

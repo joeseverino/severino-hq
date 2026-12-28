@@ -51,6 +51,10 @@ const (
 	setupBound = 15 * time.Minute
 	// setupTmp is where an apply's modules stage themselves on the host.
 	setupTmp = "/run/severino-hq-setup"
+	// SetupLog is the private log of the setup asked for, and putBackLog of the
+	// one that puts a host back after it failed, so why it failed stays.
+	SetupLog   = "setup"
+	putBackLog = "put-back"
 )
 
 // setupVars are the playbook's variables, each declared here once.
@@ -98,7 +102,7 @@ type hostVars struct {
 // reads, and what the playbook's Molecule scenarios apply it with
 // (deploy/ansible/molecule).
 func (m *Machine) SetupVariables(ctx context.Context, tree string) ([]byte, error) {
-	config, err := m.config()
+	config, err := RequiredConfig(m.HostConfig)
 	if err != nil {
 		return nil, err
 	}
@@ -176,14 +180,14 @@ func pinnedRunner(tree string) (string, error) {
 }
 
 // Setup applies the playbook in tree with image, tags narrowing it, its output
-// in the private log. Its container acts on the host as root. A whole apply
+// in the private log named log. Its container acts on the host as root. A whole apply
 // then starts what starts a controller pass, which the playbook leaves to it.
 // A whole apply restarts each running service whose definition or what it
 // reads at its start changed (restartChanged). It first puts in place the programs the units run from outside the tree
 // (Programs), which the playbook's first check finds, HQ's signing key
 // (prepareSecretKey) and the directory of the connections it keeps, so no way
 // onto a host applies units whose programs, key or directory are missing.
-func (m *Machine) Setup(ctx context.Context, image, tree string, tags ...string) error {
+func (m *Machine) Setup(ctx context.Context, image, tree, log string, tags ...string) error {
 	if err := m.Programs(ctx); err != nil {
 		return err
 	}
@@ -196,7 +200,7 @@ func (m *Machine) Setup(ctx context.Context, image, tree string, tags ...string)
 		return err
 	}
 	began := time.Now()
-	if err := m.apply(ctx, image, tree, "setup", tags...); err != nil || len(tags) > 0 {
+	if err := m.apply(ctx, image, tree, log, tags...); err != nil || len(tags) > 0 {
 		return err
 	}
 	if err := m.restartChanged(ctx, began); err != nil {

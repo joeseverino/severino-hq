@@ -28,6 +28,8 @@ lazy from .credential_sight import credential_sight
 # 1Password's own names for the built-in fields a setting can come from.
 # The item's field that lets HQ make changes through a connection, not only read.
 MANAGES_FIELD = "manages"
+# What names a connection, on its item and to the command.
+CONNECTION_REF = "connection_ref"
 _BUILT_IN = {"credential": "credential", "password": "password", "username": "username"}
 
 
@@ -98,20 +100,21 @@ class ProviderSetup:
     def connect_another(self) -> str:
         """The same for one beside those it has, whose name keeps it from replacing them."""
 
-        return connect_command(self.provider, {"connection_ref": "NAME", **self._said})
+        return connect_command(self.provider, {CONNECTION_REF: "NAME", **self._said})
 
     @property
     def _said(self) -> dict[str, str]:
         return {setting.name: setting.value for setting in self.settings if setting.value}
 
 
-def connect_command(provider: str, said: Mapping[str, str]) -> str:
+def connect_command(provider: str, said: Mapping[str, str], *, keeps_key: bool = False) -> str:
     """The command that keeps a connection to ``provider`` on the machine it
     is run on, saying each setting of ``said``. It asks for the secret, or
-    reads a private key from its file."""
+    reads a private key from its file, which one that ``keeps_key`` leaves out.
+    A name to put a value over (HOST_KEY) is quoted, whatever that value holds."""
 
-    key = any(setting.names_key for setting in connection_kinds()[provider].shape.settings)
-    given = (f"{name}={shlex.quote(value)}" for name, value in said.items())
+    key = not keeps_key and any(setting.names_key for setting in connection_kinds()[provider].shape.settings)
+    given = (f"{name}='{value}'" if value.isupper() else f"{name}={shlex.quote(value)}" for name, value in said.items())
     return " ".join(("sudo hq-host connect", provider, *given, *(("< KEY_FILE",) if key else ())))
 
 
@@ -199,9 +202,9 @@ def _fields(provider: str, kind: ConnectionKind) -> tuple[ItemField, ...]:
     credential's, and the one that lets HQ make changes."""
 
     return (
-        ItemField("connection_ref", provider.replace("_", "-"), "Unique among connections."),
+        ItemField(CONNECTION_REF, provider.replace("_", "-"), "Unique among connections."),
         ItemField("provider", provider, ""),
-        *(_field(setting, kind.address) for setting in kind.shape.settings),
+        *(_field(setting, kind) for setting in kind.shape.settings),
         ItemField(MANAGES_FIELD, "1", _changes(kind)),
     )
 
@@ -212,14 +215,20 @@ def _changes(kind: ConnectionKind) -> str:
     return f"{kind.shape.manages} Lets HQ make changes."
 
 
+def _holds(setting: Setting, kind: ConnectionKind) -> str:
+    """What a setting holds: its shape's words, or its provider's for an address each connection states."""
+
+    return setting.holds or ("" if setting.name != "URL" or kind.address else kind.address_is)
+
+
 def _settings(provider: str, kind: ConnectionKind) -> tuple[ItemField, ...]:
     """What ``hq-host connect`` takes for ``provider``, by the names it takes
     them by: each it requires holding its own name to put a value over, and
     each it asks for or can do without holding none."""
 
     found = []
-    for setting in kind.shape.settings:
-        name, said = setting.name.lower(), setting.holds
+    for setting in kind.stated:
+        name, said = setting.name.lower(), _holds(setting, kind)
         if setting.names_key:
             found.append(ItemField("KEY_FILE", "", "The file holding the private key, which has no passphrase.", True))
             continue
@@ -231,25 +240,20 @@ def _settings(provider: str, kind: ConnectionKind) -> tuple[ItemField, ...]:
             )
             found.append(ItemField(name, "", prose(said, how), True))
             continue
-        if setting.name == "URL":
-            if kind.address:
-                continue
-            said = "The service's address."
-        elif setting.optional:
+        if setting.optional:
             said = prose(said, "Optional.")
         found.append(ItemField(name, "" if setting.optional else setting.name, said))
-    return (*found, ItemField(f"{MANAGES_FIELD}=yes", "", _changes(kind)))
+    named = f"Optional. Its name in HQ, {provider} when not given. A second connection needs a name of its own."
+    return (*found, ItemField(CONNECTION_REF, "", named), ItemField(f"{MANAGES_FIELD}=yes", "", _changes(kind)))
 
 
-def _field(setting: Setting, address: str) -> ItemField:
+def _field(setting: Setting, kind: ConnectionKind) -> ItemField:
     optional = "Optional." if setting.optional else ""
     if setting.item_field:
         name = _BUILT_IN.get(setting.item_field, setting.item_field)
         return ItemField(name, "", optional, setting.secret)
-    if setting.url is not None:
-        return ItemField("website", "", prose("The service's address.", optional), setting.secret)
-    value = address if setting.name == "URL" else ""
-    return ItemField(setting.label, value, prose(setting.holds, optional), setting.secret)
+    value = kind.address if setting.name == "URL" else ""
+    return ItemField(setting.label or "website", value, prose(_holds(setting, kind), optional), setting.secret)
 
 
 # What each half of a credential's permissions is for, as the page and the reference head it.

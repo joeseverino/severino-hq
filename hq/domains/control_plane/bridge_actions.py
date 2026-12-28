@@ -366,11 +366,17 @@ def _report(lane: Lane) -> Run:
     return run
 
 
+# What the controller's one act of is a merge in git, done before it reports.
+_MERGES = (OperationRequest.Action.MERGE, OperationRequest.Action.SAVE)
+
+
 def _report_refused(lane: Lane) -> Callable[[Parameters, str], None]:
     def refused(parameters: Parameters, refusal: str) -> None:
         # An operation of the other lane is not this caller's to end.
         with suppress(ValueError):
             operation = lane.operation(parameters["operation"])
+            if OperationRequest.objects.filter(pk=operation, action__in=_MERGES).exists():
+                refusal = f"The change may be in git. {refusal}"
             refuse_report(operation, refusal, controller_id=parameters["controller-id"])
 
     return refused

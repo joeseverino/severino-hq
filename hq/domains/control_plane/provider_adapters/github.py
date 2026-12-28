@@ -510,8 +510,8 @@ CONNECTIONS = {
         "scoped",
         GITHUB_APP,
         create=(
-            "A GitHub App on your account; mise run wire-github-app records its ID, stores its key and points"
-            " its webhook at the inbound-events Worker."
+            "A GitHub App on your account, installed there: its settings page gives its App ID,"
+            " and generates its private key, a file you download."
         ),
         create_url="https://github.com/settings/apps/new",
         # What the controller's own tokens write with: a deployment an apply

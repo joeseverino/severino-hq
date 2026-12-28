@@ -125,7 +125,7 @@ func (m *Machine) private(ctx context.Context, label, log, name string, args ...
 		return err
 	}
 	if runErr != nil {
-		fmt.Fprintf(m.Out, "%s failed; inspect the private host log.\n", label)
+		fmt.Fprintf(m.Out, "%s failed; 'sudo less %s' says why.\n", label, filepath.Join(m.LogDir, log+".log"))
 		return fmt.Errorf("%s failed: %w", label, runErr)
 	}
 	fmt.Fprintf(m.Out, "%s passed.\n", label)

@@ -104,10 +104,11 @@ class Publishing(Landed):
     @cached_property
     def publishes(self) -> tuple[OperationRequest, ...]:
         """Each time the controller was asked for it, newest first, but one
-        called off before it began, which leaves it as the one before did."""
+        called off before it began, which leaves it as the one before did: a server's
+        load is of whatever git held as it was asked, so the one before tells nothing of it."""
 
         asked = [run for run in self.filed.runs if run.action == OperationRequest.Action.PUBLISH and run != self.undo]
-        return tuple(run for run in asked if not never_started(run)) or tuple(asked)
+        return tuple(run for run in asked if self.loads or not never_started(run)) or tuple(asked)
 
     @property
     def work(self) -> OperationRequest | None:
@@ -427,7 +428,8 @@ def _behind(_estate: FindingEstate) -> tuple[Finding, ...]:
                 primary=SITE.opens(key) if key else settles if isinstance(settles, ActionLink) else None,
                 steps=(settles,) if isinstance(settles, Press | ByHand) else (),
                 since=behind.since,
-                until=behind.again if behind.reason is Reason.FAILED else None,
+                # One whose Caddyfile waits for approval settles by that, whatever HQ tries meanwhile.
+                until=behind.again if behind.reason is Reason.FAILED and not key else None,
                 decided=behind.reason is Reason.WAITS,
                 instance=f"{WORKFLOW}:{key}" if key else last.name if last is not None else "",
             )

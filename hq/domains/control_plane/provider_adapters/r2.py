@@ -23,6 +23,7 @@ CONNECTIONS = {
             "bucket alone: its Access Key ID, Secret Access Key and the account's S3 endpoint."
         ),
         create_url="https://developers.cloudflare.com/r2/api/tokens/",
+        address_is="The account's S3 endpoint, https://ACCOUNT_ID.r2.cloudflarestorage.com, with no bucket.",
         writes=(Cloudflare.R2_OBJECT_WRITE,),
         gives="An off-site copy of each nightly backup, in a bucket whose lock refuses overwrite and delete.",
     )

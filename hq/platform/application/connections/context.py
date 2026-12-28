@@ -17,6 +17,7 @@ from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.platform.core.audit import last_activity
 from hq.platform.core.audit_words import summary_of
 from hq.platform.core.models import AuditLog
+lazy from hq.domains.control_plane.connection_kinds import connection_kinds
 lazy from hq.platform.application.routes import reverse
 lazy from hq.platform.application.url_query import with_query
 
@@ -26,6 +27,7 @@ from ..derived_inputs import owed
 from ..derived_reads import serialize_check, serialize_measurement, tally
 from ..entity_links import EntityLink, entity_link
 from ..facts import records_for_connection
+from ..findings.steps import ByHand, Do
 from ..freshness import Freshness, freshness
 from ..json_schemas import as_written
 from ..problems import problem_counts
@@ -61,6 +63,7 @@ from .credential_sight import (
 )
 from .lifecycle import Lifecycle
 from .reach import ConnectionReach, connection_reach
+from .rows import offered_rows
 from .security import CredentialChecks, credential_checks
 from .setup import ProviderSetup, setups
 lazy from .. import domains
@@ -116,6 +119,9 @@ class ConnectionRow:
     connection: ConnectionView
     sight: ProviderSight | None
     fix: CredentialFix | None
+    # The step that lets HQ change things through it, for one that only reads
+    # and could.
+    allow_changes: ByHand | Do | None
     last_event: AuditLog | None
     # The controller's read of it, where the reader may ask for one.
     refresh: ActionLink | None
@@ -405,6 +411,13 @@ def _rows(
     events = last_activity(connection.instance.connection_ref for group in groups for connection in group.connections)
     reach = connection_reach(view.instance for group in groups for view in group.connections)
     used_for = _used_for()
+    read_only = {
+        row.connection_ref
+        for row in offered_rows()
+        if not row.manages
+        and (sight := sights.get(row.connection_ref))
+        and (sight.manages or connection_kinds()[row.provider].writes)
+    }
     # Shared by every row, and judged once, by the first that is asked.
     open_problems = cache(partial(problem_counts, principal))
     links = cache(partial(links_held, principal=principal))
@@ -422,6 +435,7 @@ def _rows(
                     if ref in controller_refs
                     else read_through(connection.instance.kind, connection.instance.label),
                     fix=fix if fix is not None and fix.needed else None,
+                    allow_changes=fix.allow_changes if fix is not None and ref in read_only else None,
                     last_event=events.get(ref),
                     refresh=(
                         offer(read_now(ControllerSweepCommand((ref,))), principal) if ref in controller_refs else None
@@ -477,7 +491,7 @@ def connections_context(*, principal: Principal) -> ConnectionsContext:
         rows = _rows(groups, controller_refs, principal, pending)
         possible = controller_possible()
         every = setups() if possible else ()
-        connected = frozenset(controller_refs.values())
+        connected = frozenset(row.provider for row in offered_rows())
         available = tuple(setup for setup in every if setup.provider not in connected)
         inputs = estate_inputs(groups)
         checks = security_checks(inputs)

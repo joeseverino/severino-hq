@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"net"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -68,10 +69,11 @@ func (d *Deployer) InstallImage(ctx context.Context, image string, place Place, 
 		return err
 	}
 	runs, err := d.recorded()
-	first := errors.Is(err, fs.ErrNotExist)
-	if err != nil && !first {
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
+	// One cut off before HQ first started leaves a record of nothing that ran.
+	first := err != nil || !d.started(ctx)
 	if !first && runs != image {
 		d.Forward = true
 		return d.Deploy(ctx, image, "", nil)
@@ -104,8 +106,8 @@ func (d *Deployer) InstallImage(ctx context.Context, image string, place Place, 
 	}
 	if err := d.install(ctx, config); err != nil {
 		// What cancelled the install does not cancel this.
-		if ctx := context.WithoutCancel(ctx); first && !d.healthy(ctx) {
-			err = errors.Join(err, d.withdraw(ctx))
+		if first {
+			err = errors.Join(err, d.withdraw(context.WithoutCancel(ctx)))
 		}
 		return err
 	}
@@ -129,8 +131,7 @@ func (d *Deployer) InstallImage(ctx context.Context, image string, place Place, 
 // arrive puts in place what every install starts from: the image's tree, the
 // accounts and directories its units name, the controller's sealing key, whose
 // public half HQ reads only as it starts, and the release's record. It returns
-// the host.json to install on, nil for the one there: it is written after the
-// record, so one a cut-off run leaves can be changed as any other is.
+// the host.json to install on, nil for the one there.
 func (d *Deployer) arrive(ctx context.Context, image string, at Place) (config []byte, err error) {
 	if _, err := os.Lstat(d.HostConfig); errors.Is(err, fs.ErrNotExist) {
 		settings := Settings{timeZoneEnv: d.timeZone(ctx)}
@@ -154,8 +155,15 @@ func (d *Deployer) arrive(ctx context.Context, image string, at Place) (config [
 	return config, d.Record(image)
 }
 
-// withdraw stops what a first install that never served started, and forgets
-// its release, so the next install is a first one of whichever image it names.
+// started is whether HQ has ever started here, which makes its database: until
+// then nothing on the host is anyone's.
+func (d *Deployer) started(ctx context.Context) bool {
+	data, err := d.dataDir(ctx)
+	return err == nil && fileSize(filepath.Join(data, Database)) > 0
+}
+
+// withdraw stops what a first install that failed started, and forgets its
+// release, so the next install is a first one of whichever image it names.
 func (d *Deployer) withdraw(ctx context.Context) error {
 	up, err := d.up(ctx)
 	if len(up) > 0 {
@@ -209,8 +217,8 @@ func (d *Deployer) settle(ctx context.Context, first bool, given Place, person O
 	// One written by hand before HQ is here is nothing's yet.
 	move, admit := "change that file", "change that file"
 	if !first {
-		move = "change it in a copy of that file and run hq-host install --config on the copy"
-		admit = "run hq-host install --network " + given.Networks + " to let that in too"
+		move = "change it in a copy of that file and run sudo hq-host install --config on the copy"
+		admit = "run sudo hq-host install --network " + given.Networks + " to let that in too"
 	}
 	switch at := cmp.Or(given.Address, config.Address); {
 	case err != nil:

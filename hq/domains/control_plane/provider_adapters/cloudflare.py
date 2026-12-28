@@ -866,6 +866,7 @@ CONNECTIONS = {
         API_TOKEN,
         create="A random token, set as the inbound-events Worker's SOCKET_TOKEN secret by its deploy.",
         create_url="https://developers.cloudflare.com/workers/configuration/secrets/",
+        address_is="The Worker's socket, wss://NAME/socket, by the name on your zone it answers on.",
         gives="Your providers' events as they happen, so what changed is read in seconds.",
         observes=(
             Observes(

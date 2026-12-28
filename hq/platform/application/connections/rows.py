@@ -58,12 +58,18 @@ VAULT = "1Password"
 @projected
 def from_vault() -> frozenset[str]:
     """Each controller whose machine reads its credentials from 1Password: one
-    that reported a connection's item, or whose renderer says it asked
-    Connect. Any other's machine keeps its own."""
+    that reports a connection's item, or whose renderer says it asked
+    Connect. Any other's machine keeps its own. One that reports no connection
+    at all is judged by those it last did."""
 
+    reporting = {row.controller_id for row in offered_rows()}
     return frozenset(
         (
-            *(row.controller_id for row in connection_rows() if row.store),
+            *(
+                row.controller_id
+                for row in connection_rows()
+                if row.store and (row.unreported_at is None or row.controller_id not in reporting)
+            ),
             *(
                 snapshot.controller_id
                 for snapshot in snapshots_of(RENDER_STATUS_KIND)

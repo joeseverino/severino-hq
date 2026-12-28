@@ -13,6 +13,7 @@ from django.db.models import F
 from hq.domains.control_plane.models import (
     ApprovalRequest,
     ApprovalState,
+    ManagedResource,
     OperationRequest,
     WorkflowInstance,
 )
@@ -21,7 +22,7 @@ from hq.platform.core.models import AuditLog
 from hq.platform.core.testing import run_ended
 
 from ..action_links import READ_NOW_CAPABILITY
-from ..automation_heads import replaced
+from ..automation_heads import acted, replaced
 from ..automation_runs import APPLY as APPLY_PREVIEW, NEVER_STARTED, applying, resource_key, spent
 from ..automation_sources import decisions, standing
 from ..automation_verdict import outdated, told
@@ -334,7 +335,7 @@ class Promises:
         assert save.approval_id is None or save.approval.state == ApprovalState.APPROVED, f"nobody approved {save}"
         holding = {"input__parameters__revision__in": git.after(saved[save])}
         runs = OperationRequest.objects.filter(created_at__gt=save.created_at, **holding)
-        twice = self._setups().filter(pk__in=runs).exclude(pk=run.pk)
+        twice = self._setups().filter(pk__in=runs).exclude(pk__in=(run.pk, *self.left_out))
         assert not twice, f"{run} applies {save} again, after {list(twice)}"
         rejected = ApprovalRequest.objects.filter(capability=APPLY_PREVIEW, state=ApprovalState.REJECTED)
         no = rejected.filter(payload__operation_id__in=[str(pk) for pk in runs.values_list("pk", flat=True)])
@@ -355,16 +356,38 @@ class Promises:
             return
         saved = self.git.after(save.result["status"]["commit"]) if save.state == "succeeded" else ()
         since = runs.filter(created_at__gt=save.created_at, input__parameters__revision__in=saved)
+        since = since.exclude(pk__in=self.left_out)
         if saved and not since.exclude(input__has_key="check").exists():
             waits = [item["instance"] or "" for item in readable_notifications(self.test.person) if pressable(item)]
             if any(name.startswith("head_apply:") for name in waits):
                 return
             # A preview that has yet to come, or that nobody can apply, is waited for no longer than this.
             last = since.order_by("-created_at").first()
-            comes = last is None or outdated(last.input) or replaced(last)
+            comes = last is None or outdated(last.input) or replaced(last) or acted(last)
             if comes and self.clock.at - (last or save).completed_at < timedelta(hours=2):
                 return
         one_at_a_time("firewall", f"{MACHINE}/{PATH}")
+
+    def _a_path_is_applied_by_its_own_machine(self) -> None:
+        """A path says a run applied it only once one applied its machine's firewall at a commit that holds it."""
+
+        spec = named_spec("firewall")
+        for row in filter(attrgetter("runs"), every_row().filter(workflow=spec.name)):
+            save = next((run for run in row.runs if run.state == OperationRequest.State.SUCCEEDED), None)
+            steps = way(spec, row, self.test.person).steps
+            done = [step for step in steps if step.title.startswith("Apply on ") and step.standing.state == "done"]
+            if save is not None and any(step.standing.url for step in done):
+                held = self.ran.intersection(self.git.after(save.result["status"]["commit"]))
+                assert held, f"{row} reads as applied, and its machine never took it up"
+
+    def _a_name_is_a_served_sites(self) -> None:
+        """The site has the name HQ writes exactly while its server serves it, as HQ was last told."""
+
+        if self.serving is None:
+            return
+        named = ManagedResource.objects.filter(kind="adguard.rewrite", spec__domain=SITE)
+        kept = named.exclude(operations__in=OperationRequest.objects.filter(action="delete", completed_at=None))
+        assert kept.exists() == self.serving, f"served: {self.serving}, and its name is {list(named)}"
 
     def _a_site_is_never_left_locked(self) -> None:
         """A site is free to change once its last work ended, unless its page takes that back, or HQ

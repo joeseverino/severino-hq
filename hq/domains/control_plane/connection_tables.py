@@ -192,7 +192,8 @@ def _reached(row: Any) -> Cell | None:
 
 
 def _name_below(row: Any) -> tuple[Below, ...]:
-    """What its provider said refusing the credential, what else it would see, and the steps of its fix."""
+    """What its provider said refusing the credential, what else it
+    would see, the steps of its fix, and the one that lets HQ change things through it."""
 
     said = row.sight.credential_refusal_detail if row.sight else ""
     return (
@@ -201,6 +202,11 @@ def _name_below(row: Any) -> tuple[Below, ...]:
         *(
             (Below("To fix", (Cell(piece=Piece(Partial.CREDENTIAL_FIX, {"fix": row.fix}, row.fix.words)),)),)
             if row.fix and row.fix.words
+            else ()
+        ),
+        *(
+            (Below("Read-only", (Cell(piece=Piece(Partial.OPERATOR_STEPS, {"steps": (step,)}, step.label)),)),)
+            if (step := row.allow_changes)
             else ()
         ),
     )

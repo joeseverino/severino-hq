@@ -222,9 +222,6 @@ func (r *WebRunner) web(ctx context.Context) (Web, error) {
 	if err != nil {
 		return Web{}, err
 	}
-	if config.Address == "" {
-		return Web{}, errNoAddress
-	}
 	web.Address, web.Settings, web.ClientKey = config.Address, config.Settings, ClientKeyOf(config, r.SignDir)
 	return web, nil
 }

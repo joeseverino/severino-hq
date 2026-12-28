@@ -4,7 +4,7 @@ name: Release
 # runs, once a week, so what is offered has run somewhere first. It is named
 # YYYY.M.N, its page carries docs/Install.md's two blocks with its digest in
 # them, and `latest` is moved to it last. A run that stopped after the release
-# was made is finished by running it again.
+# was made is finished by a new one.
 #
 # Nothing is built or signed here. The image is the one Compose signed on main
 # (compose.yml), checked again by the signature and commit a host checks, and
@@ -176,13 +176,15 @@ jobs:
         run: |
           set -euo pipefail
           made=$(gh release view "$VERSION" --json targetCommitish --jq .targetCommitish) || made=
-          if [ -z "$made" ]; then
-            python3 -m tools.pipeline.install_blocks "$IMAGE" --repository "$GITHUB_REPOSITORY" > "$RUNNER_TEMP/notes.md"
-            gh release create "$VERSION" --target "$COMMIT" --title "$VERSION" --latest --notes-file "$RUNNER_TEMP/notes.md"
-          elif [ "$made" != "$COMMIT" ] || [ "$(gh release view --json tagName --jq .tagName)" != "$VERSION" ]; then
+          newest=$({ echo "$VERSION"; gh release list --limit 1000 --json tagName --jq '.[].tagName | select(test("^[0-9]{4}[.][0-9]+[.][0-9]+$"))'; } | sort -V | tail -n 1)
+          if [ "$newest" != "$VERSION" ] || [ "${made:-$COMMIT}" != "$COMMIT" ]; then
             # An old run, run again: its names would move back.
             echo "::error title=Not released::A later run released HQ. Start a new Release run."
             exit 1
+          fi
+          if [ -z "$made" ]; then
+            python3 -m tools.pipeline.install_blocks "$IMAGE" --repository "$GITHUB_REPOSITORY" > "$RUNNER_TEMP/notes.md"
+            gh release create "$VERSION" --target "$COMMIT" --title "$VERSION" --latest --notes-file "$RUNNER_TEMP/notes.md"
           fi
       # After the release, so neither names an image no page says how to install.
       - name: Name the image by its version, then move latest to it

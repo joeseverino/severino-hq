@@ -535,7 +535,8 @@ def site_answers(operation: OperationRequest) -> dict[str, Any]:
     """Once a publish ended, read again what it changed. Once its server
     applied what git holds, have each name lead where it is served, and ask
     again for each change that waited on that. The name it was to settle is
-    ``left`` where it was moved to since. One its server has yet to apply
+    ``left`` where it was moved to since, and work that takes a change back
+    settles none of that change's. One its server has yet to apply
     waits for that, however it ended, until git is read holding something else (``_settled``)."""
 
     if operation.completed_at is None:
@@ -543,13 +544,15 @@ def site_answers(operation: OperationRequest) -> dict[str, Any]:
     names = named_by(operation)
     ask(reads=(ROUTE_KIND, SERVER_KIND))
     ask(reads=(REPOSITORY_KIND,), subject=names["repository"])
-    server, said = site_servers().get(names["server"]), status_of(operation)
+    server, said, undoes = site_servers().get(names["server"]), status_of(operation), takes_back(operation)
     if not said.applied:
-        if said.put_back or takes_back(operation) or operation.state == OperationRequest.State.CANCELLED:
+        if said.put_back or undoes or operation.state == OperationRequest.State.CANCELLED:
             return {}
         return {WAITS: "Caddyfile needs approval" if said.waits_for else "Retrying automatically"}
     if server is None:
         return {}
+    if undoes:
+        names = {**names, **dict.fromkeys(("renames", "answer", "name", "back"), "")}
     # A change asked before names could change says none.
     if renames := names.get("renames"):
         follow(renames, names["hostname"])

@@ -25,6 +25,7 @@ from .references import Kind
 from .tone import Phrase
 from .topology_model import TopologyNode, derived_id
 lazy from .connections.credential_sight import standing
+lazy from .connections.rows import from_vault
 lazy from .facts import snapshots_of
 lazy from .refused_reports import READINGS_ACTION, open_refusals
 lazy from .topology_estate import machine_node
@@ -133,6 +134,12 @@ def by_node[T](estate: FindingEstate, items: Iterable[tuple[str, str, T]]) -> tu
         found.setdefault(node.id, (node, []))[1].append(item)
     order = {node_id: index for index, node_id in enumerate(nodes)}
     return tuple(found[node_id] for node_id in sorted(found, key=lambda node_id: order.get(node_id, len(order))))
+
+
+def vault_nodes(estate: FindingEstate) -> frozenset[str]:
+    """The node of each controller whose machine reads its credentials from a vault (``from_vault``)."""
+
+    return frozenset(node.id for node, _ in by_node(estate, ((each, "", None) for each in from_vault())))
 
 
 def refusals(estate: FindingEstate) -> tuple[tuple[TopologyNode, tuple[RefusedReport, ...]], ...]:

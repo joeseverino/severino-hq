@@ -30,8 +30,10 @@ lazy from ..moments import expiry_words, when_day
 
 if TYPE_CHECKING:
     from ..topology_model import TopologyRecord
+lazy from hq.domains.control_plane.connection_kinds import connection_kinds
+
 from ..labels import say
-lazy from .credential_mint import CredentialFix, address_fields, credential_fixes
+lazy from .credential_mint import ADDRESS_VARIABLE, CredentialFix, address_fields, credential_fixes
 
 # Fact keys a connection node carries; ``topology`` writes them.
 FAILURE = "connection-failure"
@@ -82,7 +84,9 @@ def answer_steps(node: Any) -> tuple[ByHand | Do, ...]:
     endpoint = next(iter(fact_values(node, ENDPOINT)), "")
     fix = credential_fixes().get(node.connection_ref)
     if failure == ADDRESS_FAILURE and fix and fix.kept:
-        return (fix.connect(url="URL"),)
+        # A provider with one address of its own takes none to put right.
+        stated = any(setting.name == ADDRESS_VARIABLE for setting in connection_kinds()[fix.provider].stated)
+        return (fix.connect({ADDRESS_VARIABLE.lower(): ADDRESS_VARIABLE}),) if stated else ()
     if failure == ADDRESS_FAILURE:
         return (
             Do(
@@ -99,7 +103,7 @@ def answer_steps(node: Any) -> tuple[ByHand | Do, ...]:
         return (Do(f"Check that {where} is up and the controller can reach it", label="Check service"),)
     if failure in REFUSALS:
         return mint_steps(node) or (
-            fix.connect()
+            fix.reconnect
             if fix and fix.kept
             else Do("Replace the credential in the connection's 1Password item", label="Replace credential"),
         )

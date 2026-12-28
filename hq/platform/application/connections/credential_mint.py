@@ -35,7 +35,7 @@ from ..ui import ended
 lazy from ..facts import records_for_connection, snapshots_of
 lazy from .credential_sight import sight_by_connection
 lazy from .rows import BOOTSTRAP, ITEM_ID, connection_rows, from_vault, store_references
-lazy from .setup import connect_command
+lazy from .setup import CONNECTION_REF, MANAGES_FIELD, connect_command
 
 # How far ahead of expiry a credential is replaced.
 RENEWAL_WINDOW = timedelta(days=30)
@@ -162,12 +162,31 @@ class CredentialFix:
     def expiry(self) -> str:
         return expiry_phrase(self.expires_at) if self.expires_at else ""
 
-    def connect(self, **said: str) -> ByHand:
-        """The step that gives its machine the credential, or a setting of
-        ``said``, again, which keeps every other."""
+    def connect(self, said: Mapping[str, str], *, label: str = "Connect it again", keeps_key: bool = True) -> ByHand:
+        """The step that gives its machine each setting of ``said`` again,
+        which keeps every other. It names the connection, as the command asks
+        of whoever changes one."""
 
-        named = {} if self.connection_ref == self.provider else {"connection_ref": self.connection_ref}
-        return ByHand("Connect it again on HQ's machine", connect_command(self.provider, named | said), Why.SUDO)
+        named = {CONNECTION_REF: self.connection_ref, **said}
+        command = connect_command(self.provider, named, keeps_key=keeps_key)
+        return ByHand(f"{label} on HQ's machine", command, Why.SUDO)
+
+    @property
+    def reconnect(self) -> ByHand:
+        """The step that gives its machine a new credential, with what is not
+        secret of it (a client's ID, a login's name)."""
+
+        settings = connection_kinds()[self.provider].shape.settings
+        said = {each.name.lower(): each.name for each in settings if each.item_field and not each.secret}
+        return self.connect(said, keeps_key=False)
+
+    @property
+    def allow_changes(self) -> ByHand | Do:
+        """The step that lets HQ make changes through it."""
+
+        if self.kept:
+            return self.connect({MANAGES_FIELD: "yes"}, label="Allow changes")
+        return Do(f"Set {MANAGES_FIELD} to 1 on the connection's 1Password item.", label="Allow changes")
 
     @property
     def steps(self) -> tuple[ByHand | Do, ...]:
@@ -187,7 +206,7 @@ class CredentialFix:
         adding = f", adding {', '.join(self.missing)}" if self.missing else ""
         made = ended(f"{self.by_hand.removesuffix('.')}{adding}")
         if self.kept:
-            return (Do(made, label="Make a new token"), self.connect())
+            return (Do(made, label="Make a new token"), self.reconnect)
         if self.by_hand:
             notes += (f"Or by hand: {made}",)
         title = "Make a new token on your Mac" if self.command else "Make a new token"
@@ -411,7 +430,7 @@ def _fix(row: Any, sight: Any) -> CredentialFix:
     if kind is None or not (fix.refused or fix.expiring or (off and not ungranted.step)):
         return fix
     if fix.kept:
-        return replace(fix, command=fix.connect().command, by_hand=kind.create)
+        return replace(fix, command=fix.reconnect.command, by_hand=kind.create)
     if minter is None:
         return fix
     tags = [tag for record in ungranted.records for tag in grants.tags(record) or ()] if grants else []

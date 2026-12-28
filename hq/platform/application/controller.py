@@ -197,8 +197,13 @@ def _verification(operation: OperationRequest) -> dict[str, int] | None:
     }
 
 
-def _pending(operation: OperationRequest) -> dict[str, Any]:
-    pending: dict[str, Any] = {"ok": True, "operation": serialize_operation(operation)}
+def _contract(operation: OperationRequest) -> dict[str, Any]:
+    """What a worker is handed of ``operation`` beside its row: the record it
+    is for, at the generation it was asked on, the one its report names back,
+    whatever moved the record while it waited; how to verify it; and its input."""
+
+    pending = controller_contract(operation.resource)
+    pending["resource"]["generation"] = operation.input["generation"]
     verification = _verification(operation)
     if verification is not None:
         pending["verification"] = verification
@@ -221,15 +226,6 @@ def _pending(operation: OperationRequest) -> dict[str, Any]:
         if "body" in named:
             pending["input"]["body"] = landing_body(operation)
     return pending
-
-
-def _contract(operation: OperationRequest) -> dict[str, Any]:
-    """The record ``operation`` is for, at the generation it was asked on:
-    the one its report names back, whatever moved the record while it waited."""
-
-    contract = controller_contract(operation.resource)
-    contract["resource"]["generation"] = operation.input["generation"]
-    return contract
 
 
 def _automatic_reconcile(resource: ManagedResource, rechecks: Rechecks) -> tuple[bool, str, str]:
@@ -553,9 +549,7 @@ def claim_next_operation(
             .first()
         )
         if held is not None:
-            result = _pending(held)
-            result.update(_contract(held))
-            return result
+            return _claimed(held, _contract(held))
     operation, contract = _next_resolvable(claimable(capabilities, profile).select_for_update(skip_locked=True))
     if operation is None:
         return {"ok": True, "operation": None}
@@ -579,9 +573,11 @@ def claim_next_operation(
     # What its workflow asks for as it starts is a side effect of the claim,
     # run once the claim commits, so nothing it raises takes the claim back.
     transaction.on_commit(partial(_started, operation), robust=True)
-    result = _pending(operation)
-    result.update(contract)
-    return result
+    return _claimed(operation, contract)
+
+
+def _claimed(operation: OperationRequest, contract: dict[str, Any]) -> dict[str, Any]:
+    return {"ok": True, "operation": serialize_operation(operation), **contract}
 
 
 def _started(operation: OperationRequest) -> None:
@@ -607,7 +603,7 @@ def _next_resolvable(operations):
             continue
         try:
             return operation, _contract(operation)
-        except (KeyError, TypeError, ValueError) as exc:
+        except (AttributeError, LookupError, TypeError, ValueError) as exc:
             with own_operation(operation):
                 end(operation, OperationRequest.State.FAILED, _unstarted(operation, str(exc), "Unresolvable"))
     return None, {}

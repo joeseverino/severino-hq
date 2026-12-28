@@ -100,6 +100,12 @@ class RecordingTests(TestCase):
         status = {"last_attempt": attempt, "connect": {"version": "1.8.1"}}
         store(RENDER_STATUS_KIND, {"renderer": "hq", "state": "read", "status": status}, controller_id="new")
         self.assertEqual(from_vault(), frozenset({"reads", "new"}))
+        # A cleared runtime directory reports none at all, which moves no credential.
+        sweep(controller_id="reads")
+        self.assertEqual(from_vault(), frozenset({"reads", "new"}))
+        # One that keeps its own now still has the row of the item it read.
+        sweep(A_PORTAINER, controller_id="reads")
+        self.assertEqual(from_vault(), frozenset({"new"}))
 
     def test_one_controller_does_not_erase_another_and_the_two_are_told_apart(self):
         """Two controllers render two vaults, and a ref means what its own says."""
@@ -251,6 +257,15 @@ class ConnectionPageTests(SentinelMixin, TestCase):
         self.assertIn("examplenewer", text(response))
         self.assertNotIn("exampleolder", text(response))
         self.assertEqual(read.newest_at, now - timedelta(hours=1))
+
+    def test_a_read_only_backup_connection_says_how_to_let_hq_upload(self):
+        """No record HQ declares is kept through it, and HQ still writes there."""
+
+        sweep({"connection_ref": "example-backups", "provider": "r2", "endpoint": "https://b.example", "ok": True})
+
+        page = text(self.client.get(reverse("control_plane:connections")))
+
+        self.assertIn("connect r2 connection_ref=example-backups manages=yes", page)
 
     def test_the_page_never_carries_a_secret(self):
         plant_credentials()

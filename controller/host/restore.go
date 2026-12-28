@@ -213,7 +213,7 @@ func (d *Deployer) setUp(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	return d.Setup(ctx, runner, d.Lib)
+	return d.Setup(ctx, runner, d.Lib, SetupLog)
 }
 
 // ready checks what was unpacked and has image's release phase migrate its

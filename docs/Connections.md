@@ -51,6 +51,7 @@ sudo hq-host connect cloudflare_api
 | Setting | What it is |
 | --- | --- |
 | `api_token` | Asked for, and not shown. |
+| `connection_ref` | Optional. Its name in HQ, cloudflare_api when not given. A second connection needs a name of its own. |
 | `manages=yes` | Optional. Lets HQ make changes. |
 
 In the 1Password vault, as an API Credential item:
@@ -76,13 +77,14 @@ Reaches the whole account.
 Kept by the host:
 
 ```sh
-sudo hq-host connect portainer url=URL
+sudo hq-host connect portainer url='URL'
 ```
 
 | Setting | What it is |
 | --- | --- |
 | `api_token` | Asked for, and not shown. |
 | `url` | The service's address. |
+| `connection_ref` | Optional. Its name in HQ, portainer when not given. A second connection needs a name of its own. |
 | `manages=yes` | Optional. Lets HQ make changes. |
 
 In the 1Password vault, as an API Credential item:
@@ -92,7 +94,7 @@ In the 1Password vault, as an API Credential item:
 | `connection_ref` | `portainer` | Unique among connections. |
 | `provider` | `portainer` |  |
 | `credential` | the secret |  |
-| `website` | yours |  |
+| `website` | yours | The service's address. |
 | `manages` | `1` | Optional. Lets HQ make changes. |
 
 ## Tailscale
@@ -121,13 +123,14 @@ To make changes, with manages on (without it, the read level of each that has on
 Kept by the host:
 
 ```sh
-sudo hq-host connect tailscale client_id=CLIENT_ID
+sudo hq-host connect tailscale client_id='CLIENT_ID'
 ```
 
 | Setting | What it is |
 | --- | --- |
 | `client_id` |  |
 | `client_secret` | Asked for, and not shown. |
+| `connection_ref` | Optional. Its name in HQ, tailscale when not given. A second connection needs a name of its own. |
 | `manages=yes` | Optional. Lets HQ make changes. |
 
 In the 1Password vault, as an API Credential item:
@@ -155,7 +158,7 @@ On a server HQ gives certificates or sites, the login is held to the receiver's 
 Kept by the host:
 
 ```sh
-sudo hq-host connect ssh host=HOST host_key=HOST_KEY port=PORT user=USER < KEY_FILE
+sudo hq-host connect ssh host='HOST' host_key='HOST_KEY' port='PORT' user='USER' < KEY_FILE
 ```
 
 | Setting | What it is |
@@ -168,6 +171,7 @@ sudo hq-host connect ssh host=HOST host_key=HOST_KEY port=PORT user=USER < KEY_F
 | `profile` | The privilege profile a runner transport's login is: read, or a procedure's privilege. Optional. |
 | `role` | What HQ does there: caddy on a server whose Caddy HQ manages, or runner for a login playbooks run through. Optional. |
 | `user` | The account to sign in as: hq-controller on a server HQ gives certificates and sites. |
+| `connection_ref` | Optional. Its name in HQ, ssh when not given. A second connection needs a name of its own. |
 | `manages=yes` | Needed with the role caddy, else optional. Lets HQ make changes. |
 
 In the 1Password vault, as an item of any type:
@@ -197,7 +201,7 @@ Reaches the whole account.
 Kept by the host:
 
 ```sh
-sudo hq-host connect adguard url=URL username=USERNAME
+sudo hq-host connect adguard url='URL' username='USERNAME'
 ```
 
 | Setting | What it is |
@@ -205,6 +209,7 @@ sudo hq-host connect adguard url=URL username=USERNAME
 | `password` | Asked for, and not shown. |
 | `url` | The service's address. |
 | `username` |  |
+| `connection_ref` | Optional. Its name in HQ, adguard when not given. A second connection needs a name of its own. |
 | `manages=yes` | Optional. Lets HQ make changes. |
 
 In the 1Password vault, as a Login item:
@@ -222,7 +227,7 @@ In the 1Password vault, as a Login item:
 
 HQ's deploys that need your approval, and repo rules on your repositories.
 
-A GitHub App on your account; mise run wire-github-app records its ID, stores its key and points its webhook at the inbound-events Worker. [Setup page](https://github.com/settings/apps/new)
+A GitHub App on your account, installed there: its settings page gives its App ID, and generates its private key, a file you download. [Setup page](https://github.com/settings/apps/new)
 
 Give it these permissions, and no others.
 
@@ -249,14 +254,15 @@ To make changes, with manages on (without it, the read level of each that has on
 Kept by the host:
 
 ```sh
-sudo hq-host connect github_app app_id=APP_ID < KEY_FILE
+sudo hq-host connect github_app app_id='APP_ID' < KEY_FILE
 ```
 
 | Setting | What it is |
 | --- | --- |
-| `app_id` |  |
+| `app_id` | The App ID its settings page gives, a number. |
 | `failure_log_identity` | The age identity that opens a failed run's sealed failure logs, and nothing else. Optional. Asked for when the command is run again without < KEY_FILE. |
 | `KEY_FILE` | The file holding the private key, which has no passphrase. |
+| `connection_ref` | Optional. Its name in HQ, github_app when not given. A second connection needs a name of its own. |
 | `manages=yes` | Optional. Lets HQ make changes. |
 
 In the 1Password vault, as an item of any type:
@@ -265,7 +271,7 @@ In the 1Password vault, as an item of any type:
 | --- | --- | --- |
 | `connection_ref` | `github-app` | Unique among connections. |
 | `provider` | `github_app` |  |
-| `app_id` | yours |  |
+| `app_id` | yours | The App ID its settings page gives, a number. |
 | `failure_log_identity` | the secret | The age identity that opens a failed run's sealed failure logs, and nothing else. Optional. |
 | `signing_key` | yours | The ID or title of the SSH key item holding the app's private key, never the key itself. |
 | `manages` | `1` | Optional. Lets HQ make changes. |
@@ -285,6 +291,7 @@ sudo hq-host connect onepassword
 | Setting | What it is |
 | --- | --- |
 | `api_token` | Asked for, and not shown. |
+| `connection_ref` | Optional. Its name in HQ, onepassword when not given. A second connection needs a name of its own. |
 | `manages=yes` | Optional. Lets HQ make changes. |
 
 In the 1Password vault, as an API Credential item:
@@ -307,13 +314,14 @@ Reaches the whole account.
 Kept by the host:
 
 ```sh
-sudo hq-host connect acme directory_url=DIRECTORY_URL email=EMAIL
+sudo hq-host connect acme directory_url='DIRECTORY_URL' email='EMAIL'
 ```
 
 | Setting | What it is |
 | --- | --- |
-| `directory_url` |  |
-| `email` |  |
+| `directory_url` | The authority's ACME directory, such as https://acme-v02.api.letsencrypt.org/directory. |
+| `email` | The address the authority writes to about the account. |
+| `connection_ref` | Optional. Its name in HQ, acme when not given. A second connection needs a name of its own. |
 | `manages=yes` | Optional. Lets HQ make changes. |
 
 In the 1Password vault, as an item of any type:
@@ -322,8 +330,8 @@ In the 1Password vault, as an item of any type:
 | --- | --- | --- |
 | `connection_ref` | `acme` | Unique among connections. |
 | `provider` | `acme` |  |
-| `website` | yours |  |
-| `email` | yours |  |
+| `website` | yours | The authority's ACME directory, such as https://acme-v02.api.letsencrypt.org/directory. |
+| `email` | yours | The address the authority writes to about the account. |
 | `manages` | `1` | Optional. Lets HQ make changes. |
 
 ## Cloudflare R2 backups
@@ -341,16 +349,17 @@ To make changes, with manages on (without it, the read level of each that has on
 Kept by the host:
 
 ```sh
-sudo hq-host connect r2 access_key_id=ACCESS_KEY_ID bucket=BUCKET url=URL
+sudo hq-host connect r2 access_key_id='ACCESS_KEY_ID' bucket='BUCKET' url='URL'
 ```
 
 | Setting | What it is |
 | --- | --- |
 | `access_key_id` |  |
-| `bucket` |  |
+| `bucket` | The bucket's name. |
 | `secret_access_key` | Asked for, and not shown. |
-| `url` | The service's address. |
-| `manages=yes` | Optional. Lets HQ make changes. |
+| `url` | The account's S3 endpoint, https://ACCOUNT_ID.r2.cloudflarestorage.com, with no bucket. |
+| `connection_ref` | Optional. Its name in HQ, r2 when not given. A second connection needs a name of its own. |
+| `manages=yes` | Needed to copy backups. Lets HQ make changes. |
 
 In the 1Password vault, as an API Credential item:
 
@@ -359,10 +368,10 @@ In the 1Password vault, as an API Credential item:
 | `connection_ref` | `r2` | Unique among connections. |
 | `provider` | `r2` |  |
 | `username` | yours |  |
-| `bucket` | yours |  |
+| `bucket` | yours | The bucket's name. |
 | `credential` | the secret |  |
-| `website` | yours |  |
-| `manages` | `1` | Optional. Lets HQ make changes. |
+| `website` | yours | The account's S3 endpoint, https://ACCOUNT_ID.r2.cloudflarestorage.com, with no bucket. |
+| `manages` | `1` | Needed to copy backups. Lets HQ make changes. |
 
 ## Cloudflare inbound events
 
@@ -373,13 +382,14 @@ A random token, set as the inbound-events Worker's SOCKET_TOKEN secret by its de
 Kept by the host:
 
 ```sh
-sudo hq-host connect cloudflare_events url=URL
+sudo hq-host connect cloudflare_events url='URL'
 ```
 
 | Setting | What it is |
 | --- | --- |
 | `api_token` | Asked for, and not shown. |
-| `url` | The service's address. |
+| `url` | The Worker's socket, wss://NAME/socket, by the name on your zone it answers on. |
+| `connection_ref` | Optional. Its name in HQ, cloudflare_events when not given. A second connection needs a name of its own. |
 | `manages=yes` | Optional. Lets HQ make changes. |
 
 In the 1Password vault, as an API Credential item:
@@ -389,5 +399,5 @@ In the 1Password vault, as an API Credential item:
 | `connection_ref` | `cloudflare-events` | Unique among connections. |
 | `provider` | `cloudflare_events` |  |
 | `credential` | the secret |  |
-| `website` | yours |  |
+| `website` | yours | The Worker's socket, wss://NAME/socket, by the name on your zone it answers on. |
 | `manages` | `1` | Optional. Lets HQ make changes. |

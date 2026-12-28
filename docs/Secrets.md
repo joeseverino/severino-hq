@@ -22,9 +22,15 @@ a refused credential changes nothing. Then it restarts the renderer. With no
 provider it lists what this machine keeps. Running it again for a connection
 replaces its credential and leaves each setting that is not given.
 
+A connection is named for its provider unless `connection_ref=NAME` names it.
+A second server or account of one provider needs a name of its own: without
+one, a setting that differs from what the kept connection holds is refused, and
+`connection_ref` with that connection's name changes it.
+
 `sudo hq-host disconnect NAME` removes one. The credential still works at its
 provider, and is in every archive made while it was kept, until it is revoked
-there.
+there. HQ goes on listing the connection as no longer reported until someone
+presses **Stop tracking** on it in Notifications.
 
 Each connection is one file in `/etc/severino-hq/secrets`, encrypted by
 `systemd-creds` for this machine alone. The renderer's unit has systemd decrypt
@@ -34,8 +40,9 @@ credentials directory and never decrypts one itself. What this protects against
 and what it does not is stated on `controller/host/connect.go`.
 
 systemd does not start the renderer when one file does not decrypt, so HQ goes
-on with what it last rendered. The unit fails, and `sudo hq-host connect` names
-the file. Give that connection its credential again, or remove it.
+on with what it last rendered, a connection removed since included. The unit
+fails, and `sudo hq-host connect` names the file. Give that connection its
+credential again, or remove it.
 
 The nightly [backup](Backup.md) carries the connections, and a restore encrypts
 them for the machine it runs on.

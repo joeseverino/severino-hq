@@ -18,6 +18,7 @@ from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.domains.control_plane.observations.host import (
     PROVIDER as HOST,
     RENDER_STATUS_KIND,
+    SECRETS_UNIT,
     UNIT_KIND,
     HostUnitRecord,
     SystemdName,
@@ -32,7 +33,7 @@ from ..freshness import behind, last_read
 from ..labels import capfirst, dotted, prose, say
 from ..moments import Span, moment, when
 from ..quoted import Quoted
-from ..reading_facts import OnEachMachine, ReadingRow, placed, read, stated, unjudged
+from ..reading_facts import OnEachMachine, ReadingRow, placed, read, stated, unjudged, vault_nodes
 from ..security import Capability
 from ..tone import Phrase, Tone
 from ..topology_model import TopologyNode, TopologyRecord
@@ -330,6 +331,17 @@ def _starts_again(unit: SystemdName, *, shipped: bool = False) -> bool:
 _READ_RUN = Do("Read the run's log on the machine, then clear its failure.", label="Read run log")
 
 
+def _kept(estate: FindingEstate, node: TopologyNode, unit: UnitState) -> tuple[Advice, ...]:
+    """How to find the file that keeps the credentials refresh from starting
+    on a machine that keeps its own: starting it again changes nothing until
+    that connection is given again or removed."""
+
+    if unit.unit != SECRETS_UNIT or node.id in vault_nodes(estate):
+        return ()
+    note = "It names each connection that does not open, and the command that repairs it."
+    return (ByHand("Check the connections HQ's machine keeps", "sudo hq-host connect", Why.SUDO, notes=(note,)),)
+
+
 _STAYS_DOWN = Level(Tone.SERIOUS, "a job failed that nothing is known to start again on its own")
 _RUNS_AGAIN = Level(
     Tone.ATTENTION, "a scheduled job failed, which its timer runs again, or one run of a template failed"
@@ -363,7 +375,7 @@ def _failed(estate: FindingEstate) -> tuple[Finding, ...]:
                     ("Exit status", _ended(unit)),
                     ("Failed", _failed_when(node.label, unit)),
                 ),
-                steps=on_unit("infrastructure.resource.start", unit.unit, node.label)
+                steps=(*_kept(estate, node, unit), *on_unit("infrastructure.resource.start", unit.unit, node.label))
                 if again
                 else (_READ_RUN, *on_unit("infrastructure.resource.reset_failed", unit.unit, node.label)),
                 look_into=LookInto(service_unit=unit.unit),

@@ -8,7 +8,7 @@ from hashlib import sha1
 from hq.domains.control_plane.models import OperationRequest
 
 from ..github_estate_testing import check_runs
-from .procedures import BACK, HOST_APPLY, MACHINE, READY
+from .procedures import APP as ELSEWHERE, BACK, HOST_APPLY, MACHINE, READY
 from .test_app_update_approval import APPLY, receipt
 
 HEAD, MOVED, MERGED = "f" * 40, "e" * 40, "c" * 40
@@ -58,6 +58,15 @@ def recap(changed: int) -> dict:
             MACHINE: {"host.recap": [{"host": MACHINE, "ok": 9, "changed": changed, "unreachable": 0, "failed": 0}]}
         }
     }
+
+
+def without_firewall(stated: dict, how: str) -> dict:
+    """What a setup ``stated``, had it run on ``another machine`` alone or played ``other parts`` of this one."""
+
+    (record,) = stated["readings"][MACHINE]["host.recap"]
+    record = {name: said for name, said in record.items() if name not in ("only", "changes")}
+    record |= {"host": ELSEWHERE} if how == "another machine" else {"plays": ["Apps"]}
+    return {"readings": {MACHINE: {"host.recap": [record]}}}
 
 
 class Git:
@@ -265,6 +274,24 @@ _NOT_ALONE = (
     *_PREVIEWED,
 )
 
+
+# A path whose head was run by hand first, which left its machine's firewall ``out``, then previewed again
+# and applied by HQ.
+def _left_out(how: str) -> tuple:
+    return (
+        *_SAVED,
+        ("worker_scans_the_head",),
+        ("person_runs_the_head",),
+        ("worker_arrives",),
+        ("worker_reports_a_run", "succeeded"),
+        ("worker_arrives",),
+        ("worker_reports_a_setup_without_the_firewall", how),
+        ("person_previews_the_head",),
+        *_PREVIEWED[1:],
+        *_PREVIEWED[1:],
+    )
+
+
 # A site published while its server's Caddyfile changed too, which waits for approval.
 _PUBLISHED = (
     ("a_caddyfile_lands",),
@@ -273,19 +300,26 @@ _PUBLISHED = (
     ("controller_publishes", "loads"),
     ("controller_publishes", "loads"),
 )
+# That site approved, its name written, then taken out.
+_TAKEN_OUT = (
+    *_PUBLISHED,
+    ("person_presses_the_first", "site:"),
+    ("controller_publishes", "loads"),
+    ("controller_settles_a_name",),
+    ("site_is_changed", "person", "undo"),
+    ("controller_publishes", "loads"),
+    ("controller_settles_a_name",),
+)
 
 # Where an example opens: events of the walk's own, each with what it is given, in
 # an order the walk alone seldom takes, so each promise is asked where it could break.
 OPENINGS = {
     "nothing asked": (),
-    "a site approved, its name written, then taken out": (
-        *_PUBLISHED,
-        ("person_presses_the_first", "site:"),
-        ("controller_publishes", "loads"),
-        ("controller_settles_a_name",),
-        ("site_is_changed", "person", "undo"),
-        ("controller_publishes", "loads"),
-        ("controller_settles_a_name",),
+    "a site approved, its name written, then taken out": _TAKEN_OUT,
+    "a site approved and taken out, whose server's next load is cancelled": (
+        *_TAKEN_OUT,
+        ("a_caddyfile_lands",),
+        ("person_cancels_the_publish",),
     ),
     "a site undone while its server's Caddyfile waits, and published again": (
         *_PUBLISHED,
@@ -304,6 +338,30 @@ OPENINGS = {
         ("controller_publishes", "unreachable"),
         ("time_passes", 16),
         ("controller_publishes", "loads"),
+    ),
+    "a site undone once its server's Caddyfile was put back in git": (
+        *_PUBLISHED,
+        ("the_caddyfile_goes_back", False),
+        ("site_is_changed", "person", "undo"),
+        ("controller_publishes", "loads"),
+    ),
+    "a site served, taken out while the Caddyfile waits, and put back once that was": (
+        ("site_is_changed", "person", "publish"),
+        ("controller_publishes", "loads"),
+        ("controller_settles_a_name",),
+        ("a_caddyfile_lands",),
+        ("site_is_changed", "person", "remove"),
+        ("controller_publishes", "loads"),
+        ("controller_publishes", "loads"),
+        ("the_caddyfile_goes_back", False),
+        ("site_is_changed", "person", "undo"),
+        ("controller_publishes", "loads"),
+    ),
+    "a load cancelled while its server's Caddyfile still waits for approval": (
+        ("a_caddyfile_lands",),
+        ("controller_publishes", "loads"),
+        ("a_caddyfile_lands",),
+        ("person_cancels_the_publish",),
     ),
     "a site whose approved load is cancelled": (
         *_PUBLISHED,
@@ -330,6 +388,19 @@ OPENINGS = {
         *_PREVIEWED[1:],
         ("person_previews_the_head",),
         *_PREVIEWED[1:],
+    ),
+    "a path whose head was run on another machine alone": _left_out("another machine"),
+    "a path whose head was run for other parts alone": _left_out("other parts"),
+    "a path saved, whose report HQ refuses": (
+        *_IN_SYNC,
+        ("path_is_changed", "person", "port"),
+        ("controller_saves_the_path", True, "refuses"),
+        ("path_is_changed", "person", "undo"),
+    ),
+    "a path HQ cannot put in words for git": (
+        *_IN_SYNC,
+        ("path_is_changed", "person", "port"),
+        ("controller_saves_the_path", True, "breaks"),
     ),
     "a path whose apply is cancelled, its head then previewed again": (
         *_SAVED,

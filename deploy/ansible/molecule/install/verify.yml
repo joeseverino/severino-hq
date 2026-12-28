@@ -85,3 +85,12 @@
 
         - name: Sign in from the first network still
           ansible.builtin.include_tasks: tasks/sign-in.yml
+
+        - name: Serve HQ on a certificate of the person's own, as the page says
+          ansible.builtin.command:
+            argv: [bash, /home/ana/step-7.sh]
+          changed_when: true
+
+        - name: Sign in, trusting the authority they made
+          ansible.builtin.include_tasks: tasks/sign-in.yml
+          vars: {trusts: /home/ana/hq-ca.crt}

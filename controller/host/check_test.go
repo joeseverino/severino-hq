@@ -347,6 +347,7 @@ func TestEachThingFoundOnAHostIsSaidAndCounted(t *testing.T) {
 		}), CheckFailed, "names file; 'sudo systemctl restart " + hostcore.WebUnit},
 		"a web at another address":       {holds(strings.Replace(inFile, "hq.example.com", "old.example.com", 1)), CheckFailed, "FAIL    the running web was not started on the address and settings <config> names (https://hq.example.com)"},
 		"a host that names no address":   {config(func(string) string { return "{}" }), CheckFailed, "FAIL    <config>: it names no address"},
+		"a host with no host.json":       {func(h *checkHost) { os.Remove(h.checker.HostConfig) }, CheckFailed, "FAIL    open <config>: no such file or directory; 'sudo hq-host install --config FILE'"},
 		"a web that cannot be inspected": {func(h *checkHost) { h.webGone = true }, CheckReady, "skip    the running web cannot be inspected here"},
 		// Every reader of host.json is this release's.
 		"a host.json of a later release": {config(func(live string) string {

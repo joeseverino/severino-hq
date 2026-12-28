@@ -110,6 +110,8 @@ func (c *Controller) Connect(ctx context.Context, operator Operator, provider st
 	}
 	if !again {
 		wanted = project.Kept{Provider: provider, Settings: map[string]string{}}
+	} else if err := unnamed(registry, wanted, ref, said); err != nil {
+		return err
 	}
 	if manages, ok := said[namedManages]; ok {
 		wanted.Manages = manages == "yes"
@@ -150,15 +152,19 @@ func (c *Controller) Disconnect(ctx context.Context, ref string) error {
 	if err != nil {
 		return err
 	}
-	if refs := slices.Sorted(maps.Keys(kept)); !slices.Contains(append(refs, damaged...), ref) {
-		return fmt.Errorf("this host keeps no connection %q. It keeps: %s", ref, cmp.Or(strings.Join(append(refs, damaged...), ", "), "none"))
+	if refs := slices.Concat(slices.Sorted(maps.Keys(kept)), slices.Sorted(maps.Keys(damaged))); !slices.Contains(refs, ref) {
+		return fmt.Errorf("this host keeps no connection %q. It keeps: %s", ref, cmp.Or(strings.Join(refs, ", "), "none"))
 	}
 	if err := os.Remove(filepath.Join(c.KeptDir, ref)); err != nil {
 		return err
 	}
 	at := cmp.Or(registry.Providers[kept[ref].Provider].Label, "its provider")
-	fmt.Fprintf(c.Out, "%s is disconnected. Its credential still works at %s until you revoke it there.\n", ref, at)
-	return c.reread(ctx)
+	fmt.Fprintf(c.Out, "This host no longer keeps %s. Its credential still works at %s until you revoke it there.\n", ref, at)
+	if err := c.reread(ctx); err != nil {
+		return err
+	}
+	fmt.Fprintf(c.Out, "Once it has, press Stop tracking on %s in its Notifications.\n", ref)
+	return nil
 }
 
 // reread has the renderer read what the host now keeps, and HQ the
@@ -204,17 +210,17 @@ func (c *Controller) Kept(ctx context.Context) error {
 	return c.unopened(damaged)
 }
 
-// unopened names each kept file that does not open, and what puts it right.
-func (m *Machine) unopened(damaged []string) error {
+// unopened names each kept file that does not open, why, and what puts it right.
+func (m *Machine) unopened(damaged map[string]error) error {
 	registry, _ := m.registry()
 	var errs []error
-	for _, ref := range damaged {
+	for _, ref := range slices.Sorted(maps.Keys(damaged)) {
 		again := "PROVIDER " + namedRef + "=" + ref
 		if _, own := registry.Providers[ref]; own {
 			again = ref
 		}
-		errs = append(errs, fmt.Errorf("%s does not open on this machine, and HQ reads no connection until it does. Connect it again: sudo hq-host connect %s",
-			filepath.Join(m.KeptDir, ref), again))
+		errs = append(errs, fmt.Errorf("%s does not open on this machine (%w). Until it does or is removed, HQ goes on using every connection it last read, one disconnected since among them. Connect it again: sudo hq-host connect %s",
+			filepath.Join(m.KeptDir, ref), damaged[ref], again))
 	}
 	return errors.Join(errs...)
 }
@@ -269,6 +275,19 @@ func saidOf(registry project.Registry, provider string, given []string) (map[str
 		said[name] = value
 	}
 	return said, nil
+}
+
+// unnamed refuses to change a setting of the connection ref names, kept
+// already, where the operator did not name it: another server or account of a
+// provider's takes the same name when none is given.
+func unnamed(registry project.Registry, kept project.Kept, ref string, said map[string]string) error {
+	for _, setting := range registry.Settings(kept.Provider) {
+		given, held := said[setting.Name], kept.Settings[setting.Variable]
+		if said[namedRef] == "" && given != "" && held != "" && given != held {
+			return fmt.Errorf("%[1]s is connected already, with another %[2]s. Add this one beside it with %[3]s=NAME, or change that one with %[3]s=%[1]s", ref, setting.Name, namedRef)
+		}
+	}
+	return nil
 }
 
 // fill gives wanted each setting said, and asks for what it still lacks: each
@@ -332,9 +351,9 @@ func (o Operator) fill(ctx context.Context, registry project.Registry, wanted pr
 	return nil
 }
 
-// kept opens each connection this host keeps: those that read, and the names
-// of those that do not.
-func (m *Machine) kept(ctx context.Context) (kept map[string]project.Kept, damaged []string, err error) {
+// kept opens each connection this host keeps: those that read, and why each
+// of the others does not.
+func (m *Machine) kept(ctx context.Context) (kept map[string]project.Kept, damaged map[string]error, err error) {
 	entries, err := os.ReadDir(m.KeptDir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil, errors.New("this host is not set up to keep a connection: sudo hq-host install")
@@ -342,7 +361,7 @@ func (m *Machine) kept(ctx context.Context) (kept map[string]project.Kept, damag
 	if err != nil {
 		return nil, nil, err
 	}
-	kept = map[string]project.Kept{}
+	kept, damaged = map[string]project.Kept{}, map[string]error{}
 	for _, entry := range entries {
 		ref := entry.Name()
 		// As systemd reads the directory: a write cut short left a hidden file.
@@ -350,12 +369,15 @@ func (m *Machine) kept(ctx context.Context) (kept map[string]project.Kept, damag
 			continue
 		}
 		var found project.Kept
-		data, err := m.Command(ctx, "systemd-creds", "decrypt", "--name="+project.KeptName(ref), filepath.Join(m.KeptDir, ref), "-").Output()
+		data, err := m.Command(ctx, "systemd-creds", "decrypt", "--name="+project.KeptName(ref), filepath.Join(m.KeptDir, ref), "-").Said()
+		if ctx.Err() != nil {
+			return nil, nil, ctx.Err()
+		}
 		if err == nil {
-			found, err = project.ReadKept(ref, data)
+			found, err = project.ReadKept(ref, []byte(data))
 		}
 		if err != nil {
-			damaged = append(damaged, ref)
+			damaged[ref] = err
 			continue
 		}
 		kept[ref] = found
@@ -372,11 +394,11 @@ func (m *Machine) keep(ctx context.Context, dir, ref string, kept project.Kept) 
 	}
 	command := m.Command(ctx, "systemd-creds", "encrypt", "--name="+project.KeptName(ref), "--tpm2-pcrs=", "-", "-")
 	hostcore.Feed(command.Cmd, data)
-	sealed, err := command.Output()
+	sealed, err := command.Said()
 	if err != nil {
 		return fmt.Errorf("systemd did not encrypt %s: %w", ref, err)
 	}
-	return atomicfile.WriteFile(filepath.Join(dir, ref), sealed, 0o600)
+	return atomicfile.WriteFile(filepath.Join(dir, ref), []byte(sealed), 0o600)
 }
 
 // rendering is what the renderer would make of the connections kept.
@@ -396,6 +418,9 @@ func rendering(registry project.Registry, kept map[string]project.Kept) (project
 // rendered, in a container of the release's controller that is given nothing
 // else, HQ's bridge included, and answers what it said.
 func (c *Controller) try(ctx context.Context, label string, rendered project.Output) (string, error) {
+	if err := c.Mounted(c.SecretDir); err != nil {
+		return "", err
+	}
 	run, err := os.MkdirTemp(c.SecretDir, "run.")
 	if err != nil {
 		return "", err
@@ -436,7 +461,7 @@ func (c *Controller) try(ctx context.Context, label string, rendered project.Out
 	ctx, cancel := context.WithTimeout(ctx, connectBound)
 	defer cancel()
 	// It exits failing where the provider refused, having said why.
-	said, ended := c.Command(ctx, "docker", box.arguments()...).Said()
+	said, ended := c.docker(ctx, box).Said()
 	var answer struct {
 		runtime.ProbePassOutput
 		// Message is why it asked nothing.

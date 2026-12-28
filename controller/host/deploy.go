@@ -311,7 +311,7 @@ func (d *Deployer) Release(ctx context.Context, image string) error {
 	}
 	// Only a release before this one leaves such a file, and its hq-host reads
 	// no address in it.
-	if _, err := d.config(); errors.Is(err, errNoAddress) {
+	if _, err := RequiredConfig(d.HostConfig); errors.Is(err, errNoAddress) {
 		return fmt.Errorf("refusing to deploy %s, and nothing was changed: %w; then do steps 1 and 2 of %s with this image, since the hq-host installed here does not read that", image, err, d.page("Install"))
 	}
 	// A rehearsal nobody approved is waited out, so it never fails a deploy.
@@ -427,7 +427,7 @@ func (d *Deployer) replace(ctx context.Context, image, runner, overlap string) (
 	}
 	fmt.Fprintln(d.Out, "Tree synced from the image.")
 	// The web unit and every drop-in, so HQ comes up as this release defines it.
-	if err := d.Setup(ctx, runner, d.Lib, "web"); err != nil {
+	if err := d.Setup(ctx, runner, d.Lib, SetupLog, "web"); err != nil {
 		return err
 	}
 	if err := d.Record(image); err != nil {
@@ -463,7 +463,7 @@ func (d *Deployer) replace(ctx context.Context, image, runner, overlap string) (
 	fmt.Fprintln(d.Out, "HQ is healthy on the new image.")
 	// The whole setup starts every unit the release ships, what was held
 	// among them, and what starts a controller pass last.
-	if err := d.Setup(ctx, runner, d.Lib); err != nil {
+	if err := d.Setup(ctx, runner, d.Lib, SetupLog); err != nil {
 		return err
 	}
 	// The release stands, so the copy is not needed; the backups hold that state.
@@ -624,7 +624,7 @@ func (d *Deployer) rollBack(kept *undo, held []string) error {
 	// The kept setup starts the held units with the rest.
 	runner, err := pinnedRunner(d.Lib)
 	if err == nil {
-		err = d.Setup(ctx, runner, d.Lib)
+		err = d.Setup(ctx, runner, d.Lib, putBackLog)
 	}
 	if err != nil {
 		d.restart(held)

@@ -129,6 +129,8 @@ class Setting:
             raise ValueError(f"{self.name!r} is not a setting name.")
         if sum((bool(self.item_field), bool(self.label), self.url is not None)) != 1:
             raise ValueError(f"{self.name} comes from exactly one place on its item.")
+        if self.label and self.name != "URL" and not self.holds:
+            raise ValueError(f"{self.name} is a custom field, so it says what it holds.")
 
 
 @dataclass(frozen=True, slots=True)
@@ -218,6 +220,8 @@ class ConnectionKind:
     # Where its API answers, for a provider that has one address; blank for one
     # whose address each connection states.
     address: str = ""
+    # What the address each connection states is, and the form it takes.
+    address_is: str = "The service's address."
     # Permissions a scoped credential needs to change what HQ manages through
     # it, beside the reads its readings declare (``credential_reads``).
     writes: tuple[Permission, ...] = ()
@@ -241,6 +245,13 @@ class ConnectionKind:
     # The event channel its credential opens, as ``InboundSource`` names it.
     # No probe reads it, so that channel's heartbeat proves it works.
     hears: Literal["", "worker", "local"] = ""
+
+    @property
+    def stated(self) -> tuple[Setting, ...]:
+        """What each connection to it states: its shape's settings, less the
+        address where its provider has one of its own."""
+
+        return tuple(each for each in self.shape.settings if not (self.address and each.name == "URL"))
 
     def composed(self, on: SwitchedOn) -> ConnectionKind:
         """It as HQ uses it with the menu groups ``on`` enabled."""

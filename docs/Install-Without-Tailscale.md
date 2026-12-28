@@ -12,7 +12,7 @@ answers for it, and only devices on the network you name can open it
   Have the network's DNS answer it with the server's address. For your laptop
   alone, add both to its hosts file instead, as `10.0.0.5 hq.example.com`.
 - **A certificate your devices trust** for that name: one your own authority issued,
-  or one [you make](#use-a-certificate-of-your-own). For a laptop or two, the proxy
+  or one [you make](#7-use-a-certificate-of-your-own). For a laptop or two, the proxy
   makes its own.
 
 ## 1. Check HQ's signature and take its installer out
@@ -59,7 +59,7 @@ sudo systemctl reload caddy
 ```
 
 - **With a certificate your own authority issued**, or one you make,
-  [have Caddy use it](#use-a-certificate-of-your-own), and go on to step 5.
+  [have Caddy use it](#7-use-a-certificate-of-your-own), and go on to step 5.
 - **With a name in public DNS**, Caddy's [DNS challenge](https://caddyserver.com/docs/automatic-https#dns-challenge)
   gets a certificate every device trusts, and opens no port.
 - **With another proxy**, set `X-Forwarded-For` to the device's address, or every
@@ -102,7 +102,7 @@ what a new HQ can do next, a [provider](Install.md#4-connect-a-provider) first.
 sudo hq-host install --network 10.0.1.0/24
 ```
 
-## Use a certificate of your own
+## 7. Use a certificate of your own
 
 On your own computer, with OpenSSL 3 or later, make an authority and a certificate
 for HQ. Put your domain in place of `example.com`: the authority can vouch for names
@@ -128,10 +128,9 @@ Copy `hq.crt` and `hq.key` to the server and, beside them there, give them to Ca
 ```sh
 sudo install -m 0644 hq.crt /etc/caddy/hq.crt
 sudo install -m 0640 -g caddy hq.key /etc/caddy/hq.key && rm hq.key
+sudo sed -i 's|tls internal|tls /etc/caddy/hq.crt /etc/caddy/hq.key|' /etc/caddy/Caddyfile
+sudo systemctl reload caddy
 ```
-
-In `/etc/caddy/Caddyfile`, write `tls /etc/caddy/hq.crt /etc/caddy/hq.key` for
-`tls internal`, then run `sudo systemctl reload caddy`.
 
 Trust `hq-ca.crt` on each device as step 4 trusts `hq-root.crt`. For Firefox on Linux,
 put it in `/etc/ssl`, and `{"policies": {"Certificates": {"Install": ["/etc/ssl/hq-ca.crt"]}}}`

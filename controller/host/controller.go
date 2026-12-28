@@ -75,7 +75,10 @@ type Controller struct {
 	// (born.At).
 	RebootRequired string
 	Born           func(path string) (time.Time, error)
-	// Connections checks the connections document before it is read.
+	// Mounted checks that a directory never pages to disk, before a credential
+	// is written there, and Connections the connections document as well,
+	// before it is read.
+	Mounted     func(dir string) error
 	Connections func() error
 	// Lock holds the renderer's identity lock shared until the returned
 	// function is called, so a copy holds one generation.
@@ -276,11 +279,8 @@ func (c *Controller) Run(ctx context.Context, pass Pass) (err error) {
 	case Listen:
 		box.args = []string{"listen"}
 	}
-	command := c.Command(ctx, "docker", box.arguments()...)
+	command := c.docker(ctx, box)
 	command.Stdout, command.Stderr = c.Stdout, c.Stderr
-	// A stop is passed on to the container (docker run's signal proxy), which
-	// a killed client would leave running.
-	command.Cancel = func() error { return command.Process.Signal(syscall.SIGTERM) }
 	line.took("readings")
 	err = command.Run()
 	line.took("container")
@@ -290,6 +290,14 @@ func (c *Controller) Run(ctx context.Context, pass Pass) (err error) {
 		line.took("handoffs")
 	}
 	return err
+}
+
+// docker is the run of box. A stop is passed on to the container (docker run's
+// signal proxy), which a killed client would leave running.
+func (c *Controller) docker(ctx context.Context, box container) *hostcore.Cmd {
+	command := c.Command(ctx, "docker", box.arguments()...)
+	command.Cancel = func() error { return command.Process.Signal(syscall.SIGTERM) }
+	return command
 }
 
 // passLimits bound a pass, a glance and a rehearsal's probe. They leave room

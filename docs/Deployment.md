@@ -56,8 +56,13 @@ commit production runs:
 4. It gives the image that name in the registry, and moves `latest` to it last.
 
 It offers nothing where production runs the last release already, a commit older
-than it, or one with no public image. Where a run failed, run it again: it
-finishes a release already made.
+than it, or one with no public image. Where a run failed, start a new one, which
+finishes a release already made. An old one run again is refused once a later
+version is released.
+
+To withdraw a release, delete it and leave its tag: GitHub takes no release at
+[a tag an immutable one had](https://docs.github.com/en/code-security/supply-chain-security/understanding-your-software-supply-chain/immutable-releases),
+and the next version is counted past it.
 
 The `sha-` tags name what a run built, which says nothing of
 whether it passed. How Compose fetches, checks and assembles the extensions is in
@@ -458,7 +463,7 @@ The security properties:
 | `/srv/severino-hq/backups/` | the encrypted archives, root's, mode 0700; each archive mode 0640 with the web group, the newest lent read-only to an applying pass for its off-site copy ([Backup](Backup.md#the-off-site-copy)) | `deploy/tmpfiles/severino-hq.conf`, `hq-host backup` |
 | `/var/lib/severino-hq/seal/public.key` | root's copy of the sealing key's public half, bound read-only into the web container | `hq-host controller` and `hq-host release` |
 | docker volumes `severino-hq_severino_{data,media,exports,bridge}` | the database, uploads, exports and the bridge socket | HQ |
-| `/var/log/severino-hq/` | output a deploy keeps off the public log, `extensions.log`: which extensions a refused deploy would have dropped, and `renovate.log`: every dependency run's own output | `hq-host` |
+| `/var/log/severino-hq/` | output a deploy keeps off the public log, `setup.log` and `put-back.log`: the last setup, and the last one that put a host back after it failed, `extensions.log`: which extensions a refused deploy would have dropped, and `renovate.log`: every dependency run's own output | `hq-host` |
 
 ### hq-host
 
@@ -518,8 +523,8 @@ installs. `controller/host/setup.go` states its security properties.
   no network and a read-only root. Each module reaches the host through
   `community.docker.nsenter` and runs on the host's own `python3`,
   `systemctl` and `visudo`. Its output goes to
-  `/var/log/severino-hq/setup.log`, since a drop-in names the vault, and ends
-  with the seconds each task took, slowest first (`ansible.posix.profile_tasks`).
+  `/var/log/severino-hq/setup.log`, or `put-back.log` where it puts the host
+  back after one that failed, since a drop-in names the vault, and ends with the seconds each task took, slowest first (`ansible.posix.profile_tasks`).
 - **A check** (`SetupDrift`, which `hq-host install --check` and verify read)
   runs with no capability, no network and a read-only root, lent only the tree
   and the directories the playbook writes, read-only at their own paths. It
@@ -675,11 +680,13 @@ that lost its Approve job deploys nothing. Both reads are of
 reach, and need no token while the repository is public; GitHub answers 60 such
 reads an hour for an address. Without the statement or the approval, or where
 GitHub does not answer, the deploy is refused in one line that says why, and
-production is not touched. A person who is root on the host, by `sudo`
-from any account but `runner.user` in `host.json`, brings none. Where that names
-no runner and systemd knows of none, a person at a terminal brings none
-either, and anything unattended is refused:
-`sudo /usr/local/lib/severino-hq/deploy/bin/hq-host deploy IMAGE`.
+production is not touched.
+
+A person deploys by hand with `sudo hq-host deploy IMAGE`, and brings no statement:
+root, or `sudo` from any account but the runner's. That is `runner.user` in
+`host.json`. Where it names none, a person at a terminal may be any account but
+the one systemd runs an Actions runner as, and nobody where systemd gives that
+account no name. Anything unattended is then taken for the runner.
 
 `hq-host deploy` then:
 

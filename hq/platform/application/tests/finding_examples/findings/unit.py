@@ -1,6 +1,6 @@
 from datetime import timedelta
 
-from hq.platform.core.testing import declare
+from hq.platform.core.testing import connection, declare
 
 from ....findings.steps import ByHand, Do, Why
 from ....tone import Tone
@@ -193,6 +193,30 @@ EXAMPLES = (
         fires=(
             # A failed service nothing starts again is serious, and says how it ended.
             raising(failed(ended_at=ago(hours=5)), raises=(FAILED,)),
+            # A machine that keeps its own credentials, though another controller's reads a vault, has one that does not
+            # open, which a start does not repair.
+            Example(
+                readings={KIND: (failed(SECRETS),)},
+                given=lambda: connection(
+                    "adguard", controller_id="example-second", store={"vault": "Example Vault", "item": "exampleitem01"}
+                ),
+                raises=(
+                    Raised(
+                        on_host(f"{SECRETS} failed"),
+                        steps=(
+                            ByHand(
+                                "Check the connections HQ's machine keeps",
+                                "sudo hq-host connect",
+                                Why.SUDO,
+                                notes=(
+                                    "It names each connection that does not open, and the command that repairs it.",
+                                ),
+                            ),
+                            *ByHand.on("example-controller", "Start", f"systemctl start {SECRETS}", Why.NOT_GRANTED),
+                        ),
+                    ),
+                ),
+            ),
             # Two it declares are each their own, titled by the unit with its own start.
             Example(
                 readings={KIND: (failed(), failed(OTHER))},

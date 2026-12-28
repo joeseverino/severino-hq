@@ -122,14 +122,7 @@ def _late(estate: FindingEstate) -> tuple[Finding, ...]:
                     intent="Run backup",
                 )
                 if copy.manages
-                else (
-                    fix.connect(manages="yes")
-                    if (fix := credential_fixes().get(copy.connection_ref)) and fix.kept
-                    else Do(
-                        "Set manages to 1 on the connection's item, so the controller uploads each archive",
-                        label="Set manages to 1",
-                    ),
-                ),
+                else (credential_fixes()[copy.connection_ref].allow_changes,),
                 observed_at=copy.read_at,
                 look_into=LookInto(machine=unit_machine(estate, BACKUP_UNIT), service_unit=BACKUP_UNIT),
             )

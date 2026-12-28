@@ -50,13 +50,13 @@ func (d *Deployer) install(ctx context.Context, config []byte) error {
 			return err
 		}
 	}
-	apply := func(ctx context.Context) error {
-		if err := d.Setup(ctx, runner, d.Lib); err != nil {
+	apply := func(ctx context.Context, log string) error {
+		if err := d.Setup(ctx, runner, d.Lib, log); err != nil {
 			return err
 		}
 		return d.serveConfigured(ctx)
 	}
-	if err := apply(ctx); err != nil {
+	if err := apply(ctx, SetupLog); err != nil {
 		// What cancelled the install does not cancel this.
 		ctx := context.WithoutCancel(ctx)
 		err = errors.Join(err, d.putUnits(units), d.run(ctx, "systemctl", "daemon-reload"))
@@ -66,7 +66,7 @@ func (d *Deployer) install(ctx context.Context, config []byte) error {
 			err = errors.Join(err, os.Remove(d.HostConfig))
 		default:
 			fmt.Fprintf(d.Out, "Putting %s back as it was, and HQ on it.\n", d.HostConfig)
-			err = errors.Join(err, d.configured(found), apply(ctx))
+			err = errors.Join(err, d.configured(found), apply(ctx, putBackLog))
 		}
 		return err
 	}

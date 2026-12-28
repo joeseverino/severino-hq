@@ -126,7 +126,7 @@ class InterruptedRunTests(LeasedRunTestCase):
         self.work(moved)
         self.assertEqual([run.operation for run in self.work().runs], [following])
 
-        self.assertEqual(self.ended(), ("failed", "errored"))
+        self.assertEqual(self.ended(), ("cancelled", "unknown"))
         self.assertIn("generation", self.operation().result["outcome"]["message"])
         self.operation_id = following
         self.assertEqual(self.ended(), ("succeeded", "succeeded"))

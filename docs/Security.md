@@ -69,7 +69,7 @@ on it, a guest's among them, is one that may try to sign in.
   trust that Caddy's authority, whose key is on the server. Whoever holds the server
   can then sign for any site to those laptops. A certificate whose authority's key
   is kept elsewhere avoids that: one
-  [you make](Install-Without-Tailscale.md#use-a-certificate-of-your-own), or one your
+  [you make](Install-Without-Tailscale.md#7-use-a-certificate-of-your-own), or one your
   own authority issued.
 
 ## Roles

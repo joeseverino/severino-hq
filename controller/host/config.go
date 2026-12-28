@@ -132,10 +132,17 @@ const ConfigFile = "/etc/severino-hq/host.json"
 // A file there that does not read is an error, so what a host chose (its
 // signer among it) is never taken for an absent choice.
 func LoadConfig(path string) (Config, error) {
-	data, err := os.ReadFile(path)
+	config, err := RequiredConfig(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return Config{}, nil
 	}
+	return config, err
+}
+
+// RequiredConfig is the configuration at path for what HQ runs on, which must
+// be there and name HQ's address.
+func RequiredConfig(path string) (Config, error) {
+	data, err := os.ReadFile(path)
 	if err != nil {
 		return Config{}, err
 	}
@@ -144,15 +151,6 @@ func LoadConfig(path string) (Config, error) {
 		return Config{}, fmt.Errorf("%s: %w", path, err)
 	}
 	return config, nil
-}
-
-// config is the host's configuration, which must be there.
-func (m *Machine) config() (Config, error) {
-	config, err := LoadConfig(m.HostConfig)
-	if err == nil && config.Address == "" {
-		err = fmt.Errorf("%s: %w", m.HostConfig, errNoAddress)
-	}
-	return config, err
 }
 
 // ReadConfig reads and checks the host's configuration. A field it does

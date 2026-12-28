@@ -247,6 +247,8 @@ class HostSaid:
     changed: int | None
     named: Mapping[str, str] | None
     only: str
+    # The parts of the setup the run played there, None where it does not say.
+    plays: tuple[str, ...] | None
 
 
 def hosts_said(run: OperationRequest) -> dict[str, HostSaid]:
@@ -258,6 +260,7 @@ def hosts_said(run: OperationRequest) -> dict[str, HostSaid]:
             _changed(record),
             {each["name"]: each["change"] for each in named} if (named := _named(record)) is not None else None,
             str(record.get("only") or "") if named is not None else "",
+            tuple(naming["plays"]) if (naming := _naming(record)) and "plays" in naming else None,
         )
         for record in _recaps(stated(run.result or {}))
     }
@@ -273,10 +276,10 @@ def only_moves(run: OperationRequest) -> str:
 def plays(run: OperationRequest) -> tuple[str, ...] | None:
     """The parts of its playbook ``run`` played, as each machine's recap says them; None where one does not say."""
 
-    said = [_naming(record) for record in _recaps(stated(run.result or {}))]
-    if not said or any(each is None or "plays" not in each for each in said):
+    said = [each.plays for each in hosts_said(run).values()]
+    if not said or None in said:
         return None
-    return tuple(dict.fromkeys(part for each in said if each for part in each.get("plays", ())))
+    return tuple(dict.fromkeys(part for each in said for part in each or ()))
 
 
 def parts(run: OperationRequest) -> str:

@@ -133,7 +133,7 @@ var commands = []command{
 		if err != nil {
 			return c.ended(err)
 		}
-		return c.ended(machine(c.stdout).Setup(ctx, runner, host.Lib))
+		return c.ended(machine(c.stdout).Setup(ctx, runner, host.Lib, host.SetupLog))
 	}},
 	{usage.Form{Words: "setup --vars", Does: "print the variables the setup applies its playbook with"}, false, func(ctx context.Context, c call, _ []string) int {
 		vars, err := machine(c.stdout).SetupVariables(ctx, host.Lib)
@@ -392,7 +392,7 @@ func runWeb(ctx context.Context, c call) error {
 		Stdout:         c.stdout, Stderr: c.stderr, Log: c.log,
 		// HQ starts only on a configuration that reads, so what holds its
 		// sign-in key is the host's choice and never a default.
-		Config:  func() (host.Config, error) { return host.LoadConfig(host.ConfigFile) },
+		Config:  func() (host.Config, error) { return host.RequiredConfig(host.ConfigFile) },
 		SignDir: host.SignWebDir, SecretKey: host.SecretKeyFile,
 	}
 	return runner.Run(ctx)
@@ -492,6 +492,7 @@ func controller(stdout, stderr io.Writer, log *slog.Logger) *host.Controller {
 		Statfs:         hostcore.Statfs,
 		RebootRequired: hostcore.RebootRequired,
 		Born:           born.At,
+		Mounted:        install.SystemMounts,
 		Connections:    requireConnections,
 		Lock:           host.IdentityLock.Shared,
 		LookPath:       exec.LookPath,

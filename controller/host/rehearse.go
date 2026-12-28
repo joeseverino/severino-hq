@@ -696,11 +696,11 @@ func instanceOf(name string) string {
 	return argument
 }
 
-// environment is "ok", or "host-config" for a host.json this release does not
-// read (a field it no longer knows), which each of its readers would fail on
+// environment is "ok", or "host-config" for a host.json that is not there or
+// this release does not read (a field it no longer knows), which each of its readers would fail on
 // from the setup on.
 func (r *rehearsing) environment() string {
-	if _, err := LoadConfig(r.HostConfig); err != nil {
+	if _, err := RequiredConfig(r.HostConfig); err != nil {
 		fmt.Fprintln(r.log, err)
 		return "host-config"
 	}
