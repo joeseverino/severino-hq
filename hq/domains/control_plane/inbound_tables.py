@@ -14,8 +14,9 @@ from hq.platform.application.inbound_reads import event_words, subject_words
 from hq.platform.application.labels import Listed
 from hq.platform.application.moments import moment
 from hq.platform.application.quoted import Quoted
-from hq.platform.application.tables import Cell, DataTable, Field, Group, Row
+from hq.platform.application.tables import Below, Cell, DataTable, Field, Group, Row
 from hq.platform.application.tone import words_and_tone
+from hq.platform.application.ui import counted
 
 
 def _event(item: dict[str, Any]) -> Cell:
@@ -28,15 +29,16 @@ def _event(item: dict[str, Any]) -> Cell:
 
 
 def _made_due(item: dict[str, Any]) -> Cell:
-    """What it made due, each kind leading to its reading on the Controller
-    page, and whether that was read since, as its way's last step says it
+    """What it made due, a reading by its name and several by how many, each
+    named on the row's open line and leading to its row on the Controller
+    page; and whether that was read since, as its way's last step says it
     (``inbound_flow``), leading to the audit chain it arrived in."""
 
     landed = LANDED.of(Arrived.of(item))
     if landed is None:
         return Cell()
     said = landed.standing
-    first, *rest = (
+    due = tuple(
         Cell(part.title, readings_url(kind), muted=True) for kind, part in zip(item["reads"], landed.parts, strict=True)
     )
     # A read that landed is said plainly: only one still due asks anything.
@@ -45,7 +47,9 @@ def _made_due(item: dict[str, Any]) -> Cell:
         if said.state == DONE
         else Cell.toned(said.label, said.tone, url=said.url)
     )
-    return replace(first, role="prose", parts=Listed(*rest, mark))
+    if len(due) == 1:
+        return replace(due[0], parts=Listed(mark))
+    return Cell(counted(len(due), "reading"), muted=True, parts=Listed(mark), below=(Below("Readings", due),))
 
 
 def _outcome(item: dict[str, Any]) -> Cell:

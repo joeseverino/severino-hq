@@ -131,7 +131,7 @@ LANDED = StepSpec("Refreshed", _landed, HOST, asked=ASKED)
 
 # The example estate's events by id (``example_estate.events.unread``): a
 # push not read yet, and a unit's failure never.
-_WAITING, _LAPSED = "8", "9"
+_WAITING, _LAPSED = "9", "10"
 
 EVENT = SequenceSpec(
     "inbound_event",

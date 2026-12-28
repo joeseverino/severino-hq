@@ -1,6 +1,6 @@
 """What the estate was told happened outside it: GitHub's deliveries and a
 Cloudflare alert through the event listener, one it does not take, a unit
-HQ's host saw end, and Pocket ID's client change and sign-out through the
+HQ's host saw end, a container it saw start, and Pocket ID's client change and sign-out through the
 Worker on HQ's host."""
 
 from datetime import timedelta
@@ -11,7 +11,7 @@ from hq.domains.control_plane.inbound_spec import LOGOUT_ARRIVAL
 from hq.domains.control_plane.models import InboundEvent, InboundOutcome, InboundSource
 from hq.domains.control_plane.observations.cloudflare import ALERT_KIND, EDGE_CERTIFICATE_KIND
 from hq.domains.control_plane.observations.github import PROVIDER as GITHUB, REPOSITORY_KIND
-from hq.domains.control_plane.observations.host import UNIT_JOB, UNIT_KIND
+from hq.domains.control_plane.observations.host import CONTAINER_CHANGED, DOCKER_CONTAINER, UNIT_JOB, UNIT_KIND
 from hq.domains.control_plane.provider_adapters.pocket_id import API_KIND as POCKET_ID_API
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.application import inbound_testing, readings
@@ -38,6 +38,7 @@ EVENTS = (
     (InboundSource.LOCAL, "pocket_id", "CLIENT_UPDATED", "Phone assistant", timedelta(minutes=2), (POCKET_ID_API,)),
     (InboundSource.LOCAL, "pocket_id", LOGOUT_ARRIVAL, "riley", timedelta(minutes=6), ()),
     (InboundSource.HOST, "host", f"{UNIT_JOB}.done", "severino-hq-backup.service", timedelta(hours=7), (UNIT_KIND,)),
+    (InboundSource.HOST, "host", f"{DOCKER_CONTAINER}.start", "immich", timedelta(hours=5), CONTAINER_CHANGED),
 )
 
 
