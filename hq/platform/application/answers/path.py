@@ -114,7 +114,7 @@ class CallerPart(TypedDict):
     carried_over: Annotated[
         str,
         Describe(
-            "How the tailnet carries the device's link: direct on the home network, direct over the internet, or "
+            "How the tailnet carries the device's link: direct on the private network, direct over the internet, or "
             "relayed; empty when nothing read says."
         ),
     ]

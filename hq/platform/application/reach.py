@@ -90,7 +90,7 @@ def is_documentation(address: str) -> bool:
 # request arrived, and the audiences below, which are built from these nouns.
 NETWORKS = {
     "tailnet": "Tailnet",
-    "network": "Home network",
+    "network": "Private network",
     "loopback": "Loopback",
     "public": "Internet",
 }

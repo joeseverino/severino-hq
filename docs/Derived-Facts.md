@@ -547,9 +547,9 @@ says who it admits, worst first:
   meets the edge, or its answer is a public address.
 - **gated**: reachable from the internet, but an Access application covers all
   of it. HQ reads that the gate exists, not what its policy admits.
-- **private**: the answer is on the tailnet or the home network, or a proxy on
+- **private**: the answer is on the tailnet or the private network, or a proxy on
   the route admits only those. A private route says who it admits as its reach
-  (`reach.Reach`): tailnet only, or the home network when any answer is a
+  (`reach.Reach`): tailnet only, or the private network when any answer is a
   local address. A proxy whose address rule HQ read narrows
   that and never widens it (`reach.admitted_network`): a local or public answer
   behind one admitting only tailnet ranges reads tailnet only, and the

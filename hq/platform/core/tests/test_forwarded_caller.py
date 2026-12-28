@@ -86,7 +86,7 @@ class ServedNetworksTests(SimpleTestCase):
     PATHS = ("/health/live/", "/accounts/login/", "/csp-report/", "/static/absent.css")
 
     def test_a_network_not_served_is_refused_everywhere_and_told_nothing(self):
-        # A home network holds whatever a guest joined, so a private address is a stranger too.
+        # A private network holds whatever a guest joined, so a private address is a stranger too.
         for peer in (STRANGER, "10.9.9.9", "172.20.4.4", "192.168.0.0", "not-an-address"):
             for path in self.PATHS:
                 with self.subTest(peer=peer, path=path):

@@ -70,7 +70,7 @@ class RouteExposure:
     line: str
     via: str
     # Who the route lets in: the internet for open and gated, the tailnet or
-    # the home network for private.
+    # the private network for private.
     reach: Reach = UNKNOWN_REACH
     # The readings that gate the name: "Behind Access: Example app".
     gates: tuple[str, ...] = ()

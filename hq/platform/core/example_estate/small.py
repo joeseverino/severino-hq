@@ -23,7 +23,7 @@ READER = "10.100.200.50"
 # Each name the DNS server points at the machine, and where its Caddy forwards it.
 SITES = {HQ: "localhost:8000", "photos.example.com": "localhost:2283", "recipes.example.com": "localhost:9925"}
 
-# A reader's browser on the home network, forwarded by Caddy beside HQ.
+# A reader's browser on the private network, forwarded by Caddy beside HQ.
 REQUEST = frozendict(
     {
         "HTTP_HOST": HQ,

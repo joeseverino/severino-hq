@@ -8968,7 +8968,7 @@
             "type": "string"
           },
           "carried_over": {
-            "description": "How the tailnet carries the device's link: direct on the home network, direct over the internet, or relayed; empty when nothing read says.",
+            "description": "How the tailnet carries the device's link: direct on the private network, direct over the internet, or relayed; empty when nothing read says.",
             "type": "string"
           },
           "channel": {
