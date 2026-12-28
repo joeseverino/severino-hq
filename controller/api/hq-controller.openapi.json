@@ -6808,6 +6808,22 @@
           "HostJobResultCanceled"
         ]
       },
+      "HostKeptActive": {
+        "type": "string",
+        "description": "The suffix of a unit that does its work only while active, so each job of it that ended is told.",
+        "enum": [
+          ".timer",
+          ".path",
+          ".socket",
+          ".mount"
+        ],
+        "x-enum-varnames": [
+          "KeptTimer",
+          "KeptPath",
+          "KeptSocket",
+          "KeptMount"
+        ]
+      },
       "HostPerimeterRecord": {
         "properties": {
           "record": {

@@ -131,7 +131,9 @@ class ApplyEventsTests(TestCase):
         when it was heard as the delivery. A job that failed, timed out or was
         canceled reads the units; one that ended done reads them only where HQ
         holds its unit failed, or was last told it went wrong, which the read
-        clears, and is otherwise stored with nothing asked, so no pass starts."""
+        clears, or where the unit works only while active, though HQ read it
+        active before the machine restarted, and is otherwise stored with
+        nothing asked, so no pass starts."""
 
         from ..inventory_testing import store
 
@@ -140,11 +142,13 @@ class ApplyEventsTests(TestCase):
             "host.unit",
             {**unit, "unit": "example-pull@7ad6909.service", "active": "failed", "result": "exit-code"},
             {**unit, "unit": "example-reconcile.service", "active": "inactive", "result": "success"},
+            {**unit, "unit": "run-example.mount", "active": "active"},
         )
         held = {
             "example-pull@7ad6909.service": "failed",
             "example-reconcile.service": "working",
             "example-new.service": "unread",
+            "run-example.mount": "kept active",
         }
         for subject, state in held.items():
             for turn, result in enumerate(("done", "failed", "timeout", "canceled", "done")):
@@ -156,7 +160,7 @@ class ApplyEventsTests(TestCase):
                         "delivery_id": f"job-{turn}-{subject}-{result}", "received_at": "2026-11-26T12:00:00Z",
                     }]})  # fmt: skip
 
-                    reads = [] if not turn and state != "failed" else ["host.unit"]
+                    reads = [] if not turn and state not in ("failed", "kept active") else ["host.unit"]
                     self.assertEqual((asked_kinds(), answer["asked"], answer["applied"]), (reads, reads, 1))
                     self.assertEqual(
                         InboundEvent.objects.get(delivery_id=f"job-{turn}-{subject}-{result}").reads, reads

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -97,7 +98,8 @@ func listening(signals <-chan *dbus.Signal, conn interface{ Close() error }, fai
 const unitJob = string(runtime.HostEventUnitJob) + "."
 
 // news is whether event says of its unit what HQ was not told: that it went
-// wrong, once for each way it did, or that one gone wrong has ended done. A
+// wrong, once for each way it did, or that one gone wrong has ended done, or
+// that one which works only while active was started or stopped. A
 // run of the dependency updates or of HQ's own and a key's probe are each
 // news whatever the one before said.
 func (j jobs) news(event runtime.InboundArrival) bool {
@@ -107,7 +109,7 @@ func (j jobs) news(event runtime.InboundArrival) bool {
 	last, amiss := j.amiss[event.Subject]
 	if event.Event == unitJob+string(runtime.HostJobResultDone) {
 		delete(j.amiss, event.Subject)
-		return amiss
+		return amiss || runtime.HostKeptActive(filepath.Ext(event.Subject)).Valid()
 	}
 	j.amiss[event.Subject] = event.Event
 	return last != event.Event

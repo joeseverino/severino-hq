@@ -756,6 +756,14 @@ OBSERVATIONS = (
     ),
 )
 
+# The unit types that start another unit on their own. A socket is active
+# while it listens ("listening") or while its service holds the connection
+# ("running"); inactive, nothing answers it.
+STARTERS = (".timer", ".path", ".socket")
+# The unit types that do their work only while active: each starter, and a
+# mount, whose files are not there while it is inactive.
+KEPT_ACTIVE = (*STARTERS, ".mount")
+
 # What severino-hq-events.service hears on HQ's host: a job systemd ended,
 # with its result after a dot, and a container that changed, with Docker's
 # action after a dot.
@@ -788,8 +796,9 @@ MACHINE_STARTED = "machine.started"
 SIGN_IN_KEY_KIND = "sign_in.key"
 # Each end of a job HQ is told of, as said after what ended, in the tone
 # of what it reports. Each reads the units again, but one that ended done
-# only where HQ holds its unit failed, which the read clears; the next sweep
-# reads any other run's times.
+# only where HQ holds its unit failed, which the read clears, or the unit
+# works only while active (``KEPT_ACTIVE``), which the job started or stopped;
+# the next sweep reads any other run's times.
 _ENDED = {
     "done": Phrase("done"),
     "failed": Phrase("failed", Tone.SERIOUS),
@@ -813,6 +822,12 @@ SHARED = (
         "An event HQ's own host tells it of from the controller.",
     ),
     SharedValue("HostJobResult", JOB_ENDS, "How a job HQ's host tells it of ended, as systemd says it."),
+    SharedValue(
+        "HostKeptActive",
+        KEPT_ACTIVE,
+        "The suffix of a unit that does its work only while active, so each job of it that ended is told.",
+        varnames=("KeptTimer", "KeptPath", "KeptSocket", "KeptMount"),
+    ),
     SharedValue(
         "StatusWord",
         Annotated[str, Field(pattern=STATUS_WORD)],

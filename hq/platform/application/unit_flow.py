@@ -113,13 +113,16 @@ def _rows() -> dict[str, UnitState]:
     return _held(stored_snapshots().get(UNIT_KIND, ()))
 
 
-def held_failed(unit: str) -> bool:
-    """Whether HQ holds ``unit`` failed: the one state a job of it that ended
-    done changes, since a read then clears it. The stored ``host.unit`` reading
-    says so, or the last event told of it does, whose read may be under way."""
+def changed_by_done(unit: str) -> bool:
+    """Whether a job of ``unit`` that ended done changes what HQ holds of it: it
+    is held failed, which a read then clears, or it works only while active,
+    which the job started or stopped. The stored ``host.unit`` reading says so,
+    whatever state it holds a unit kept active in, which may be from before
+    the machine restarted; or the last event told of it does, whose read may
+    be under way."""
 
     row = _rows().get(unit)
-    if row is not None and row.failed:
+    if row is not None and (row.failed or row.kept_active):
         return True
     told = InboundEvent.objects.filter(provider=HOST, subject=unit).values_list("event", flat=True).first()
     return told is not None and not told.endswith(".done")

@@ -548,6 +548,30 @@ func (e HostJobResult) Valid() bool {
 	}
 }
 
+// Defines values for HostKeptActive.
+const (
+	KeptMount  HostKeptActive = ".mount"
+	KeptPath   HostKeptActive = ".path"
+	KeptSocket HostKeptActive = ".socket"
+	KeptTimer  HostKeptActive = ".timer"
+)
+
+// Valid indicates whether the value is a known member of the HostKeptActive enum.
+func (e HostKeptActive) Valid() bool {
+	switch e {
+	case KeptMount:
+		return true
+	case KeptPath:
+		return true
+	case KeptSocket:
+		return true
+	case KeptTimer:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for HostRehearsalRecordResult.
 const (
 	Fail    HostRehearsalRecordResult = "fail"
@@ -3617,6 +3641,9 @@ type HostFirewallRecord struct {
 
 // HostJobResult How a job HQ's host tells it of ended, as systemd says it.
 type HostJobResult string
+
+// HostKeptActive The suffix of a unit that does its work only while active, so each job of it that ended is told.
+type HostKeptActive string
 
 // HostPerimeterRecord One host.perimeter record: Open-port test.
 type HostPerimeterRecord struct {
