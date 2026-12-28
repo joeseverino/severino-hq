@@ -63,7 +63,7 @@ from .site_servers import (
 )
 from .tone import Phrase, Tone
 from .ui import counted
-from .work_runs import NEEDS_YOU
+from .work_runs import ACTION_NEEDED
 lazy from .instance_rows import THEN, carried, refusal
 lazy from .work_runs import standing
 
@@ -211,7 +211,7 @@ def _sites(said: CaddyAnswered) -> Read:
     parts = tuple(Step(each.name, _answer(each), by=HOST) for each in said.sites)
     if doubted := [each.name for each in said.sites if each.untrusted]:
         note = f"Give its server a certificate it trusts for {get_text_list(doubted, 'and')}"
-        return _done(said, note, parts=parts, word=NEEDS_YOU)
+        return _done(said, note, parts=parts, word=ACTION_NEEDED)
     return _done(said, counted(len(parts), "site"), parts=parts)
 
 
@@ -247,7 +247,7 @@ def _name(publishing: Publishing) -> Read | None:
     if left := ((work.result or {}).get(THEN) or {}).get("left") if work is not None else "":
         return Read(Standing(at, f"Moved to {left} since, and left there", own=True), parts)
     if works and needs and at == DONE:
-        return Read(Standing(DONE, needs, word=NEEDS_YOU, own=True), parts)
+        return Read(Standing(DONE, needs, word=ACTION_NEEDED, own=True), parts)
     if len(works) == 1:
         return Read(standing(works[0]))
     if works:
@@ -259,7 +259,7 @@ def _name(publishing: Publishing) -> Read | None:
         return None
     if names.get("name") or names.get("answer"):
         return Read(Standing(IDLE))
-    return Read(Standing(DONE, needs, word=NEEDS_YOU, own=True)) if needs else None
+    return Read(Standing(DONE, needs, word=ACTION_NEEDED, own=True)) if needs else None
 
 
 def _unwritten(publishing: Publishing) -> str:

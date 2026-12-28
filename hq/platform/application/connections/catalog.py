@@ -246,7 +246,7 @@ class ConnectionView:
         name what it left unlisted; "" for any other state."""
 
         parts = [found.part for seen in self.unread for found in seen.emptied if found.part]
-        return with_query(reverse("action_items"), {"about": entity_link("machine", parts[0]).url}) if parts else ""
+        return with_query(reverse("notifications"), {"about": entity_link("machine", parts[0]).url}) if parts else ""
 
     @property
     def says_fault(self) -> bool:

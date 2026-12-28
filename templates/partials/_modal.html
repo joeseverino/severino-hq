@@ -20,7 +20,7 @@ An opener is one of four controls, each naming the dialog: a link with
 `data-modal-open="<id>"`, a control with `aria-haspopup="dialog"` and
 `aria-controls="modal-<id>"`, the platform's invoker,
 `command="show-modal" commandfor="modal-<id>"` (partials/_about.html), or a
-queue row (`data-origin`), whose panel app.js draws. The
+notification row (`data-origin`), whose panel app.js draws. The
 browser gates and dev:look find a dialog's opener by those four alone
 (SELECTORS["dialog_opener"]), so a dialog opened any other way counts as one
 nobody can open.

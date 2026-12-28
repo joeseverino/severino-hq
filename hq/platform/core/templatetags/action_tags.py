@@ -25,7 +25,7 @@ from hq.platform.core.template_literals import Reads
 from hq.platform.core.template_parts import Example, Part, Purpose, answers, slotted
 from hq.platform.core.templatetags.icon_tags import drawn
 from hq.platform.core.templatetags.part_tags import unique_id
-lazy from hq.platform.application import action_items, asks
+lazy from hq.platform.application import asks, notifications
 lazy from hq.platform.application.action_links import Press
 lazy from hq.platform.application.asks import Ask, Standing
 lazy from hq.platform.application.capabilities import capability_words
@@ -41,7 +41,7 @@ lazy from hq.platform.application.tables import DataTable
 lazy from hq.platform.application.ui import button_classes
 lazy from hq.platform.application.url_query import with_query
 lazy from hq.platform.application.workflow_contracts import ActionLink
-lazy from hq.platform.core import live as live_reads, queue_table as queue_tables
+lazy from hq.platform.core import live as live_reads, notification_table as notification_tables
 lazy from hq.platform.core.templatetags.value_tags import (
     OUTSIDE_LINK,
     _request,
@@ -65,25 +65,25 @@ def confirmation_field() -> str:
 def triage(
     item: dict[str, Any] | None = None, *, sorts: object = True, family: str = "", url: str = ""
 ) -> PageAction | None:
-    """The reader's own way to sort a queue row, Dismiss, or Restore once it is dismissed, posting the row's
-    key; none where the queue is not the reader's to sort (``sorts``) or the
-    row is not (``action_items.sortable``). With
+    """The reader's own way to sort a notification row, Dismiss, or Restore once it is dismissed, posting the row's
+    key; none where Notifications is not the reader's to sort (``sorts``) or the
+    row is not (``notifications.sortable``). With
     ``family`` and the part's dismiss ``url``, Dismiss of a whole family."""
 
-    if not sorts or (item is not None and not action_items.sortable(item)):
+    if not sorts or (item is not None and not notifications.sortable(item)):
         return None
     if family:
         # ``url`` is the part's own, whose query says which rows it shows.
         shown = dict(parse_qsl(urlsplit(url).query))
-        return PageAction.of(Press(action_items.SET_ASIDE, given={**shown, "family": family}))
+        return PageAction.of(Press(notifications.DISMISS, given={**shown, "family": family}))
     if item is None:
         return None
-    command = action_items.RESTORE if item["dismissed"] else action_items.SET_ASIDE
-    return PageAction.of(Press(command, sends={"key": action_items.row_value(item)}))
+    command = notifications.RESTORE if item["dismissed"] else notifications.DISMISS
+    return PageAction.of(Press(command, sends={"key": notifications.row_value(item)}))
 
 
 @answers(register, takes_context=True)
-def queue_table(
+def notification_table(
     context: Context,
     items: Iterable[Told] | None = (),
     *,
@@ -94,12 +94,12 @@ def queue_table(
     glance: object = False,
     prefix: str | None = "",
 ) -> DataTable:
-    """``{% queue_table items ... as table %}``: the queue as its declared
-    table (``queue_table.Where`` says each option), for ``{% data_table %}`` to draw."""
+    """``{% notification_table items ... as table %}``: Notifications as its declared
+    table (``notification_table.Where`` says each option), for ``{% data_table %}`` to draw."""
 
     drawn = list(items or ())
     user = signed_in(_request(context))
-    where = queue_tables.Where(
+    where = notification_tables.Where(
         grouped=bool(grouped),
         here=bool(here),
         triage=bool(triage),
@@ -107,27 +107,27 @@ def queue_table(
         prefix=prefix or "",
         answered=frozenset(rows_by_key((item["key"] for item in drawn), web_principal(user))) if user else frozenset(),
     )
-    return queue_tables.table(context, drawn, where, fold=bool(fold))
+    return notification_tables.table(context, drawn, where, fold=bool(fold))
 
 
 @answers(register, takes_context=True)
-def queue_refresh(context: Context, items: Iterable[Mapping[str, Any]] | None) -> Ask | None:
-    """``{% queue_refresh items as refresh %}``: the one Refresh over the
-    queue's rows, for the card that
-    holds them to draw at its top (``queue_table.refresh``); none where
+def notifications_refresh(context: Context, items: Iterable[Mapping[str, Any]] | None) -> Ask | None:
+    """``{% notifications_refresh items as refresh %}``: the one Refresh over the
+    notifications, for the card that
+    holds them to draw at its top (``notification_table.refresh``); none where
     nothing would be read."""
 
     request = _request(context)
     user = signed_in(request)
     if request is None or user is None:
         return None
-    return queue_tables.refresh(items or (), web_principal(user), request.get_full_path())
+    return notification_tables.refresh(items or (), web_principal(user), request.get_full_path())
 
 
 @answers(register, takes_context=True)
 def page_refresh(context: Context) -> Ask | None:
     """``{% page_refresh as refresh %}``: the head's one Refresh, which reads
-    again what the rows of the page's cut of the queue rest on, those its
+    again what the rows of the page's cut of Notifications rest on, those its
     view gathered (``problems``, every part's), and the connection its view
     says it is drawn from (``page_connection``); none on any other page."""
 
@@ -138,7 +138,7 @@ def page_refresh(context: Context) -> Ask | None:
     rows = [*(context.get("problems") or ())]
     if connection := context.get("page_connection"):
         rows.append({"read_now": {"connection_refs": (connection,)}})
-    return queue_tables.refresh(rows, web_principal(user), request.get_full_path()) if rows else None
+    return notification_tables.refresh(rows, web_principal(user), request.get_full_path()) if rows else None
 
 
 @register.filter
@@ -630,7 +630,7 @@ slotted(
         Primary for the one thing a page is for; default for the rest; `ghost` for link-like actions that
         sit inline; `danger` in red text on the same surface as its neighbors, loud only in its
         confirmation; `compact` for one that stands in a row, a list or a head, a line tall; `glyph` for a
-        square that holds a glyph or an `icon` alone (a row's order and mark, a page's links on a queue
+        square that holds a glyph or an `icon` alone (a row's order and mark, a page's links on a notification
         row with `ghost`), its words heard and unseen; `link` for one among words, drawn as a link; `quiet`
         for one among words in their muted voice, a section head's link onward or an inline edit, a page
         action's through `_page_action.html` with `extra="quiet"` so a refused one keeps its reason; `menu`

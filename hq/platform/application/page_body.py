@@ -383,10 +383,10 @@ class Section:
     @property
     def names_itself(self) -> bool:
         """Whether its heading is only said aloud: a line of counts, each with its
-        name, or the first rows of the queue its page's head counts."""
+        name, or the first rows of Notifications its page's head counts."""
 
         match self.bodies:
-            case (Band(size="line"),) | (Piece(partial=Partial.WORK_QUEUE, context={"glance": True}),):
+            case (Band(size="line"),) | (Piece(partial=Partial.NOTIFICATIONS, context={"glance": True}),):
                 return True
         return False
 

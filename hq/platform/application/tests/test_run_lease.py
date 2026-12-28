@@ -25,7 +25,7 @@ from hq.platform.core.testing import AGENT, declare, managing_everything, run_en
 from ..automation_logins import TRY, ask_logins, next_try
 from ..capabilities import execute_capability, run_capability
 from ..controller import ControllerReport, claim_next_operation, renew_operation, report_operation
-from ..dashboard import work_queue
+from ..dashboard import composed_notifications
 from ..derivations import counting
 from ..inventory_testing import store
 from ..projection import projection_scope
@@ -132,7 +132,7 @@ class RenewTests(LeasedRunTestCase):
         def said(task: str) -> tuple[str, set[str]]:
             renew(self.operation_id, events=[event("started", message=task)])
             with counting() as (ran, _served), projection_scope():
-                (row,) = [each for each in work_queue() if each["instance"]]
+                (row,) = [each for each in composed_notifications() if each["instance"]]
                 return row["gist"], set(ran)
 
         self.claim()

@@ -2,7 +2,7 @@
 as its record says it (``Step``), the way they make (``Sequence``), what a
 finding says of it (``Lines``), and the instance an operation is queued in
 (``Flow``). ``sequences.SequenceSpec`` is what declares a workflow and reads
-its subjects into these, and every page, queue row, finding and answer reads
+its subjects into these, and every page, notification row, finding and answer reads
 them, none of which needs the declarations."""
 
 import hashlib

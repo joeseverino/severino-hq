@@ -34,7 +34,7 @@ DOCKER_SOCKETS = ("/var/run/docker.sock", "/run/docker.sock")
 POWERFUL_CAPABILITIES = frozenset(
     {"ALL", "SYS_ADMIN", "SYS_MODULE", "SYS_PTRACE", "SYS_RAWIO", "DAC_READ_SEARCH", "NET_ADMIN", "BPF"}
 )
-# The rule that raises each serious check on the queue, one finding per container.
+# The rule that raises each serious check in Notifications, one finding per container.
 HARDENING = "container-hardening"
 # The check a container whose job is Docker fails on purpose.
 SOCKET_CHECK = "no-docker-socket"
@@ -78,7 +78,7 @@ def _socket_held(container: Any) -> Reading:
     """No Docker socket, or one its declaration says it exists to hold.
 
     A socket proxy or a management agent cannot do its job without the
-    socket, so flagging it would raise an action item nobody can clear. The
+    socket, so flagging it would raise a notification nobody can clear. The
     operator says so once, on the container, and anything else that mounts
     the socket is still flagged.
     """

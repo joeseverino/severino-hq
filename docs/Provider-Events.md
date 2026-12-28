@@ -114,7 +114,7 @@ and item names for you to fill in.
 - **Controller** (`/infrastructure/controller/`) shows the event listener
   online. Until the connection is installed it reads not set up, with a
   Setup guide link to this page.
-- A Deploy waiting on `production` is a finding under **Needs you**, its
+- A Deploy waiting on `production` is a finding under **Notifications**, its
   link the run's page on GitHub, where you approve or reject it.
 
 ## Senders on this host

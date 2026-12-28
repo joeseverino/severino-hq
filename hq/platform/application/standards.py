@@ -162,10 +162,10 @@ class Measurement:
         return "\n".join(result.check.unmet for result in self.unmet if result.check.serious)
 
     def notes(self, principal: Principal, drawn: Iterable[str] = ()) -> list[Told]:
-        """The rows its subject's page draws beside the queue's own, whose
+        """The rows its subject's page draws beside Notifications' own, whose
         rules are ``drawn``: each check it does not meet that none of them
-        raises (``Check.raised_by``), serious first, as a note, since only the
-        queue's row asks someone to act, its steps what ``principal`` is shown
+        raises (``Check.raised_by``), serious first, as a note, since only a
+        notification row asks someone to act, its steps what ``principal`` is shown
         as on any finding (``resolved``); then each it fails by design, with why."""
 
         unmet = sorted(

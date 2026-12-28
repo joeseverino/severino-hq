@@ -202,7 +202,7 @@ def _freshness(inputs: Inputs) -> Reading:
     if stale := sum(connection.lifecycle == Lifecycle.STALE for connection in read):
         return Reading.unmet(evidence, note=f"{counted(stale, 'connection is', 'connections are')} out of date.")
     if failing := sum(connection.lifecycle in UNREADABLE for connection in owed):
-        # Each says so in the queue once it matters, so the check waits rather than fails.
+        # Each says so in Notifications once it matters, so the check waits rather than fails.
         said = f"{counted(failing, 'connection')} could not be read."
         return Reading.unavailable("Not every connection could be read", evidence=evidence, detail=said)
     return Reading.met(evidence, detail="This page shows the last reading of each connection.")

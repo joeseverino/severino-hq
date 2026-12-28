@@ -195,7 +195,7 @@ class Check:
     fix: Do | None = None
     # Someone or something gaining reach, rather than a setting drifting.
     serious: bool = False
-    # The rule that raises it on the queue, where one does: its subject's
+    # The rule that raises it in Notifications, where one does: its subject's
     # page draws that rule's row in its place (``Measurement.notes``).
     raised_by: str = field(default="", kw_only=True)
     # Which group of a standard it belongs to, for a page that groups them.

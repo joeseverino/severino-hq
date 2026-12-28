@@ -1,4 +1,4 @@
-"""What the domains raise on the queue: the findings of their rules, and the held requests.
+"""What the domains raise in Notifications: the findings of their rules, and the held requests.
 
 A domain, a host section or an extension, raises nothing of its own: an item
 is a finding of a rule about its records (``FindingRule.domain``), or a change
@@ -18,7 +18,7 @@ from hq.platform.application.routes import reverse
 from . import instances
 from .action_links import Press
 from .derivations import derivation
-from .derived_inputs import QUEUE_READS, composed_variant
+from .derived_inputs import NOTIFICATION_READS, composed_variant
 from .findings.derived import finding_key, raised_findings
 from .findings.fold import released
 from .findings.model import Finding, FindingRule, Level, opens, written_fact
@@ -37,7 +37,7 @@ lazy from .agent_access import agent_name, client_names
 lazy from .agent_devices import awaiting, device_anchor, wants_to_act
 lazy from .approval_review import asked
 lazy from .approvals import Offer, offers
-lazy from .domains import all_domains, domain_attention_items
+lazy from .domains import all_domains, domain_notifications
 lazy from .entity_links import EntityLink
 lazy from .findings.told import Kept, standing_rows, with_beneath
 lazy from .held_answer import held_in, pending, request_url
@@ -82,7 +82,7 @@ def rated(level: Level) -> str:
 
 
 def raising_domains() -> frozenset[str]:
-    """Each domain that raises items on the queue: Infrastructure for the
+    """Each domain that raises items in Notifications: Infrastructure for the
     estate's findings, each one a rule names for its records, and Approvals
     for the held requests."""
 
@@ -93,7 +93,7 @@ def raising_domains() -> frozenset[str]:
 
 
 def raised(domain: str) -> tuple[Finding, ...]:
-    """What ``domain`` raises on the queue: the findings of each rule about
+    """What ``domain`` raises in Notifications: the findings of each rule about
     its records, and under Infrastructure, each finding about the estate that
     HQ can speak for now."""
 
@@ -103,7 +103,7 @@ def raised(domain: str) -> tuple[Finding, ...]:
 @projected
 def _raised() -> dict[str, tuple[Finding, ...]]:
     found: dict[str, list[Finding]] = {}
-    for cause in queue_findings():
+    for cause in notifying_findings():
         for finding in released(cause, lambda each: bool(held_back(each))):
             found.setdefault(raising_section(finding), []).append(finding)
     return {domain: tuple(items) for domain, items in found.items()}
@@ -111,18 +111,18 @@ def _raised() -> dict[str, tuple[Finding, ...]]:
 
 def raising_section(finding: Finding) -> str:
     """The domain that raises ``finding``: its rule's, else Infrastructure.
-    Its queue item's key starts with it, wherever the finding is drawn."""
+    Its notification's key starts with it, wherever the finding is drawn."""
 
     rule = rule_for(finding.rule)
     return (rule.domain if rule is not None else "") or INFRASTRUCTURE
 
 
-# Why a finding that asks waits off the queue, by the state of the record it
+# Why a finding that asks waits outside Notifications, by the state of the record it
 # is about: one whose change waits to apply (the normal state between its
 # declaration and its apply, ``resource_health``) may speak of what that apply
 # replaces, and one switched off is applied and checked by nothing. Every
 # other state, a record nothing converges or reads back included, is one the
-# queue speaks for, since it is where it stays.
+# list speaks for, since it is where it stays.
 _HELD_BY = {ResourceState.PENDING: "After its change applies", ResourceState.OFF: "Not while disabled"}
 # Why a finding about a kind waits: HQ checks none of its records, each one
 # waiting to apply, switched off, or of a kind it only records, so a claim
@@ -132,8 +132,8 @@ _KIND_HELD = "No record of its type is checked"
 
 
 def held_back(finding: Finding) -> str:
-    """Why ``finding``, which asks someone to act, is not on Needs you, ""
-    where nothing holds it back: the one answer the queue raises by and
+    """Why ``finding``, which asks someone to act, is not in Notifications, ""
+    where nothing holds it back: the one answer Notifications raises by and
     every other page that draws the finding says on its row. A note asks
     nothing, so it is never listed, as its mark says (``Finding.asks``)."""
 
@@ -159,20 +159,20 @@ def _record_states() -> dict[str, tuple[str, ResourceState]]:
     }
 
 
-def queue_findings() -> tuple[Finding, ...]:
-    """The estate's findings the queue is raised from, as HQ itself reads
-    them. A page that draws the queue asks these, never a reader's own, so
+def notifying_findings() -> tuple[Finding, ...]:
+    """The estate's findings Notifications is raised from, as HQ itself reads
+    them. A page that draws Notifications asks these, never a reader's own, so
     they are derived once in its request, asked at its top level, where they
     may be served while refreshed."""
 
     return raised_findings(principal=cli_principal())
 
 
-@derivation("attention.standings", reads=QUEUE_READS, vary=composed_variant)
+@derivation("notifications.standings", reads=NOTIFICATION_READS, vary=composed_variant)
 def standings() -> dict[str, instances.Stands]:
-    """How each finding the estate raises and each on the queue stands, by its key, derived once per change."""
+    """How each finding the estate raises and each in Notifications stands, by its key, derived once per change."""
 
-    return _standing((*queue_findings(), *(entry["finding"] for entry in domain_attention_items())), {})
+    return _standing((*notifying_findings(), *(entry["finding"] for entry in domain_notifications())), {})
 
 
 def standings_of(findings: Iterable[Finding]) -> dict[str, instances.Stands]:
@@ -193,7 +193,7 @@ def rows() -> tuple[Finding, ...]:
     """The row of each listed instance no domain's finding is the row of,
     and the ask of each held request no row is decided on
     (``instances.stands``), one of several that wait in one instance among
-    them, so every open instance and every held request is on the queue once."""
+    them, so every open instance and every held request is in Notifications once."""
 
     raised = [(finding, instances.names_of(finding)) for found in _raised().values() for finding in found]
     spoken = {name for _finding, names in raised for name in names}
@@ -243,9 +243,9 @@ DEVICE_HELD = "The agent can't use this device until you approve it."
 
 
 def readable_by[Item: Mapping[str, Any]](principal: Principal, items: list[Item]) -> list[Item]:
-    """The composed queue as ``principal`` may read it.
+    """The composed notifications as ``principal`` may read it.
 
-    The queue is composed once at the operator's authority, so each door to one
+    Notifications is composed once at the operator's authority, so each door to one
     reader takes out here what that reader may not be told, and adds the
     decisions ``approvals.offers`` offers it on each row a held request is
     evidence on (``held_answer.held_in``): a request's own row, which it may

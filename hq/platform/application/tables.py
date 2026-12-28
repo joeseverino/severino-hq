@@ -869,8 +869,8 @@ class DataTable:
     sorted_by: str | None = None
     # Its rows stand in an order of their own, which no heading changes.
     keeps_order: bool = False
-    # False for a table whose rows are the rest of what a part says (the
-    # queue, a short list of records): no heading names its columns, so a
+    # False for a table whose rows are the rest of what a part says
+    # (Notifications, a short list of records): no heading names its columns, so a
     # value a row does not have is left out rather than marked missing.
     headed: bool = True
     # The row of its totals, drawn last, in its ``tfoot``.
@@ -884,7 +884,7 @@ class DataTable:
     # Each ``data-`` attribute a script or a test finds the table by, by its
     # name after ``data-``, as a row's are.
     data: Mapping[str, str] = field(default_factory=dict)
-    # In a table of one column with no headings (the queue), each row's
+    # In a table of one column with no headings (Notifications), each row's
     # controls end its line, after its words, rather than standing in a
     # column shared down the table: a row is one line of words and presses at
     # every width, and a fold that opens moves no other row.

@@ -23,19 +23,20 @@ from hq.config import sandbox
 from hq.domains.control_plane.models import OperationRequest, WorkflowEnd, WorkflowInstance
 from hq.domains.projects.models import Project
 from hq.platform.application import derivations, plugin_testing
-from hq.platform.application.action_items import row_value
 from hq.platform.application.app_update_flow import UPDATE as UPDATE_FLOW
 from hq.platform.application.asks import FAILED
 from hq.platform.application.automation_adoption import operation_registry
 from hq.platform.application.automation_runs import capability_name
-from hq.platform.application.dashboard import readable_queue
+from hq.platform.application.dashboard import readable_notifications
 from hq.platform.application.decisions import Doing, decision, doing, item_anchor
+from hq.platform.application.derivation_testing import frozen
 from hq.platform.application.findings.derived import raised_findings
 from hq.platform.application.held_answer import pending
 from hq.platform.application.instance_rows import carried, open_row, opened
 from hq.platform.application.instances import instances
 from hq.platform.application.labels import restates
 from hq.platform.application.markup_testing import select
+from hq.platform.application.notifications import row_value
 from hq.platform.application.projection import projection_scope
 from hq.platform.application.record_ways import way_here
 from hq.platform.application.resources import list_resource
@@ -50,7 +51,7 @@ from hq.platform.core.audit import Unattributed
 from hq.platform.core.example_estate import example_owner
 from hq.platform.core.example_estate.names import OWNER_USERNAME
 from hq.platform.core.example_estate.testing import throwaway_media
-from hq.platform.core.models import ActionItemRead, AuditLog
+from hq.platform.core.models import AuditLog, DismissedNotification
 from hq.platform.core.stored_json import refusals
 from hq.platform.core.testing import person, thrown_away
 from hq.platform.core.tests.browser import estate_pages
@@ -106,7 +107,7 @@ class BuiltTests(TestCase):
     def test_each_set_loads_through_its_shapes_and_stands_where_its_examples_say(self):
         """Every set built once: each stored value loads through its declared
         shape, and each workflow example's subject stands at its step, as one
-        row on Needs you in the group it says, offering the person the press it says, which rests where it did what it asked on
+        row in Notifications in the group it says, offering the person the press it says, which rests where it did what it asked on
         every page a step names (``estate_pages.press_each``). A set that
         scales is planted at a tenth, where every variant it cycles through is
         still stored. What one set alone shows is held on this build of it
@@ -139,8 +140,8 @@ class BuiltTests(TestCase):
             with projection_scope():
                 waiting = pending(principal=web_principal(owner), limit=None)
                 # A row carries a held request only while it waits (``held_answer.held_in``), so
-                # a set where none waits and no example stands has nothing on Needs you to hold.
-                queue = readable_queue(web_principal(owner)) if waiting or seed in examples else []
+                # a set where none waits and no example stands has nothing in Notifications to hold.
+                notified = readable_notifications(web_principal(owner)) if waiting or seed in examples else []
                 listed_now = list_sequences(principal=web_principal(owner), limit=100) if seed in examples else {}
                 current = {each["instance"] for each in listed_now.get("items", ())}
                 # One piece of work is one instance of a workflow, however many keys it is filed under.
@@ -149,33 +150,34 @@ class BuiltTests(TestCase):
                 with self.subTest(seed=seed):
                     for finding in raised:
                         every_door_offers_one_answer(self, finding)
-            # Each held request is on Needs you once: its own row, or the row of the instance it was asked in.
+            # Each held request is in Notifications once: its own row, or the row of the instance it was asked in.
             with self.subTest(seed=seed):
                 self.assertEqual(
-                    sorted(item["asked"] for item in queue if item["asked"]), sorted(str(row.pk) for row in waiting)
+                    sorted(item["asked"] for item in notified if item["asked"]), sorted(str(row.pk) for row in waiting)
                 )
                 self.assertEqual(sorted({str(each) for each in filed if filed.count(each) > 1}), [])
                 # A row a request is decided on says who asked and how it stands, whoever raised the row.
                 self.assertEqual(
-                    [each["key"] for each in queue if each["asked"] and not (each["asked_by"] and each["standing"])], []
+                    [each["key"] for each in notified if each["asked"] and not (each["asked_by"] and each["standing"])],
+                    [],
                 )
                 # A row under Waiting asks the person for nothing: it offers no press.
                 self.assertEqual(
                     [
                         item["key"]
-                        for item in queue
+                        for item in notified
                         if doing(item) == Doing.WAITING
                         and any(link.capability and not link.refusal for link in decision(item)["actions"])
                     ],
                     [],
                 )
             for spec, name, example in examples.get(seed, ()):
-                with self.subTest(spec.name, seed=seed, example=name), projection_scope():
+                with self.subTest(spec.name, seed=seed, example=name), projection_scope(), frozen():
                     reader = web_principal(owner)
                     subject = spec.now(reader).get(example.key)
                     instance = f"{spec.name}:{spec.instance(example.key, subject) if subject else example.key}"
                     sequence = spec.of(subject, example.key) if subject else listed(instance)
-                    # Its instance has one row on Needs you, in the group its step puts it in,
+                    # Its instance has one row in Notifications, in the group its step puts it in,
                     # leading, while HQ moves it, to its one page, which says it the same once it ended.
                     read = get_sequence(instance, principal=reader)
                     # The record's own key names what the instance its work is filed under does.
@@ -187,7 +189,7 @@ class BuiltTests(TestCase):
                         self.assertEqual(found.row, addressed(instance, reader).row, name)
                         drawn = workflow_page(f"{spec.name}:{example.key}", read["url"], user=owner)
                         self.assertEqual(drawn, workflow_page(instance, read["url"], user=owner), name)
-                    rows = [item for item in queue if item["instance"] == instance]
+                    rows = [item for item in notified if item["instance"] == instance]
                     self.assertEqual(
                         [doing(item) for item in rows],
                         [example.row] if example.row else [],
@@ -301,40 +303,40 @@ class BuiltTests(TestCase):
 
     def every_surface_agrees_on_what_its_reader_dismissed(self, owner):
         """Work that ended is gone from every page and read once dismissed; an
-        open problem is told as dismissed on Needs you, which brings it back,
+        open problem is told as dismissed in Notifications, which brings it back,
         and still stands on its record's page and Findings, never to be
         dismissed twice."""
 
         reader, client = web_principal(owner), Client()
         client.force_login(owner)
         with projection_scope():
-            told = {item["key"]: item for item in readable_queue(reader)}
+            told = {item["key"]: item for item in readable_notifications(reader)}
             (update,) = [each for each in instances().values() if each.spec.name == UPDATE_FLOW.name]
             moved = [place.url for place in carried(update.row).on]
-        marked = set(ActionItemRead.objects.values_list("key", flat=True))
+        marked = set(DismissedNotification.objects.values_list("key", flat=True))
         still = {key: told[key] for key in marked if key in told}
         self.assertEqual({item["rule"] for item in still.values()}, set(seeded_updates.DISMISSED))
         (over,) = marked - set(still)
-        for name in ("action_items", "dashboard"):
+        for name in ("notifications", "dashboard"):
             read = list_resource(name, {"limit": 100}, principal=reader, fields=["key", "dismissed"])
             self.assertEqual({item["key"] for item in read["items"] if item["dismissed"]}, set(still), name)
             self.assertNotIn(over, {item["key"] for item in read["items"]}, name)
 
         restore, about = (
-            reverse("action_items_bring_back"),
+            reverse("notifications_restore"),
             {key: item["subject"]["url"] for key, item in still.items()},
         )
-        queue, findings = reverse("action_items"), reverse("control_plane:findings")
-        for url in {*about.values(), *moved, queue, findings, "/"}:
+        notified, findings = reverse("notifications"), reverse("control_plane:findings")
+        for url in {*about.values(), *moved, notified, findings, "/"}:
             page = client.get(url)
-            rows = {row.attrs.get("id", "").removeprefix("problem-") for row in select(page, "data-attention-item")}
+            rows = {row.attrs.get("id", "").removeprefix("problem-") for row in select(page, "data-notification-row")}
             with self.subTest(page=url):
                 self.assertNotIn(item_anchor(over), rows)
                 for key, item in still.items():
-                    if url in (about[key], queue, findings, "/"):
+                    if url in (about[key], notified, findings, "/"):
                         self.assertEqual(item_anchor(key) in rows, url != "/")
                     presses = {press.attrs["formaction"] for press in select(page, "value", row_value(item))}
-                    self.assertEqual(presses, {restore} if url == queue else set())
+                    self.assertEqual(presses, {restore} if url == notified else set())
 
     def filing_costs_the_same_however_many_are_open(self, spec, key):
         """Work filed under ``key`` reads that one row, and it and its
@@ -391,7 +393,7 @@ class BuiltTests(TestCase):
 
 
 def listed(name):
-    """The way of the instance ``name`` names, among those Needs you lists."""
+    """The way of the instance ``name`` names, among those Notifications lists."""
 
     return instances()[name].sequence
 

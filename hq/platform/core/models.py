@@ -447,8 +447,8 @@ class SessionGrant(models.Model):
         return "What a session renews with"
 
 
-class ActionItemRead(models.Model):
-    """An action item a person has seen: which item, and which revision of it."""
+class DismissedNotification(models.Model):
+    """A notification a person dismissed: which one, and which revision of it."""
 
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+")
     key = models.CharField(max_length=200)
@@ -456,11 +456,11 @@ class ActionItemRead(models.Model):
     read_at = models.DateTimeField(default=timezone.now)
 
     class Meta:
-        constraints = [models.UniqueConstraint(fields=("user", "key"), name="unique_action_item_read")]
+        constraints = [models.UniqueConstraint(fields=("user", "key"), name="unique_dismissed_notification")]
 
     @override
     def __str__(self) -> str:
-        return f"{self.key}, seen by {self.user.get_username()}"
+        return f"{self.key}, dismissed by {self.user.get_username()}"
 
 
 class LinkedAccount(models.Model):

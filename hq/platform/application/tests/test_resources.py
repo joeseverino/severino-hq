@@ -36,7 +36,7 @@ class ResourceExecutionTests(TestCase):
         renewal = next(item for item in outcome["commands"] if item.name == "certificate.renew")
 
         # A workflow step's press opens only from an instance, so search leads where its steps are pressed.
-        self.assertEqual((renewal.url, renewal.destination_label), (reverse("action_items"), "Needs you"))
+        self.assertEqual((renewal.url, renewal.destination_label), (reverse("notifications"), "Notifications"))
         self.assertEqual(renewal.badges, ("Changes a live system",))
 
     def test_command_center_offers_no_page_whose_route_leads_nowhere(self):

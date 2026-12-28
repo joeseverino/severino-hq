@@ -67,7 +67,7 @@ def _signed_in() -> dict[str, Any]:
     """What the page frame reads of a signed-in example operator's request,
     as the context processors hand it to base.html: the sections, a group of
     them among them, the bar's button look, the theme and its choices, the connection's channel and
-    the queue's count."""
+    Notifications' count."""
 
     return {
         "SITE_NAME": "Example HQ",
@@ -82,7 +82,7 @@ def _signed_in() -> dict[str, Any]:
                 "active": False,
                 "items": (
                     {"label": "Example search", "url": "search", "active": False},
-                    {"label": "Example queue", "url": "action_items", "active": False},
+                    {"label": "Example notifications", "url": "notifications", "active": False},
                 ),
             },
         ),
@@ -91,8 +91,8 @@ def _signed_in() -> dict[str, Any]:
         "THEME_CHOICES": THEME_CHOICES,
         "CONNECTION_CHANNEL": {"label": TAILNET_CHANNEL.label, "tone": TAILNET_CHANNEL.tone(tailnet_here=True)},
         "agents_paused": False,
-        "profile_action_count": 3,
-        "show_action_count": True,
+        "notification_count": 3,
+        "show_notification_count": True,
     }
 
 
@@ -144,7 +144,7 @@ def _palette() -> dict[str, Any]:
 
 
 # The page frame's header, as every signed-in page draws it: the sections,
-# the doorway to search, the queue's count and the person's menu, whose
+# the doorway to search, Notifications' count and the person's menu, whose
 # popovers the survey opens. Its long name is cut beside the mark; a short
 # one fits whole on a phone's bar.
 SITE_HEADER = Example(context=_signed_in, address="/example/", frame="before")
@@ -457,7 +457,7 @@ ASK_STATES: dict[str, Example] = {
             ),
         ),
     ),
-    # Beside a section's heading, as a queue's Refresh is: under way, saying
+    # Beside a section's heading, as the notifications' Refresh is: under way, saying
     # so before its button on the button's line, until its read's wait ends.
     "in-a-section-aside": Example(
         '{% section "Example problems 1" %}<p>Example problem</p>'

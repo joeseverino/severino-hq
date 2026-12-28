@@ -2,7 +2,7 @@
 
 An extension names its rules in ``PluginIntegration.findings``. Each is raised
 under the extension, so its findings reach every door that reads findings
-(the findings page, ``get_findings``, ``/api/v2/findings/``), the queue and
+(the findings page, ``get_findings``, ``/api/v2/findings/``), Notifications and
 every page that counts them, with its rule's name. How: docs/Plugins.md,
 Findings.
 """

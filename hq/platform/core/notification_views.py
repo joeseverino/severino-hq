@@ -1,4 +1,4 @@
-"""Action items: the queue under what each asks, and setting items aside."""
+"""Notifications under what each asks, and dismissing items."""
 
 from functools import cached_property
 from typing import Any, override
@@ -8,8 +8,8 @@ from django.http import Http404
 from django.shortcuts import redirect
 from django.views.generic import TemplateView, View
 
-from hq.platform.application import action_items as queue_state, fragments
-from hq.platform.application.dashboard import readable_queue, rows_by_key, waiting
+from hq.platform.application import fragments, notifications
+from hq.platform.application.dashboard import readable_notifications, rows_by_key, waiting
 from hq.platform.application.findings.told import Told
 from hq.platform.application.page_body import Empty, Filters, Section, Select
 from hq.platform.application.page_reads import Remedy
@@ -19,21 +19,21 @@ from hq.platform.application.routes import reverse
 from hq.platform.application.security import web_principal
 from hq.platform.application.tables import DataTable
 from hq.platform.application.tone import Tone
-from hq.platform.core import queue_table
+from hq.platform.core import notification_table
 from hq.platform.core.writes import Answer, CommandPress
 lazy from hq.platform.application.action_links import Press
 
-ACTION_ITEM_FILTERS = ("q", "severity", "source", "about")
+NOTIFICATION_FILTERS = ("q", "severity", "source", "about")
 # The urgencies the filter narrows to, in the words every pill says.
 _URGENCIES = tuple((tone, tone.urgency) for tone in Tone if tone.acted_on)
 
 
-def _action_items(request):
-    """Every action item, and those the request's filters keep."""
+def _notifications(request):
+    """Every notification, and those the request's filters keep."""
 
     with projection_scope():
-        all_items = readable_queue(web_principal(request.user))
-    items = queue_state.filter_items(
+        all_items = readable_notifications(web_principal(request.user))
+    items = notifications.filter_items(
         all_items,
         query=request.GET.get("q", ""),
         severity=request.GET.get("severity", ""),
@@ -43,56 +43,56 @@ def _action_items(request):
     return all_items, items
 
 
-class ActionItemsView(PageMixin, TemplateView):
-    """The full human surface for HQ's one composed attention queue: what waits
-    on the reader under what each asks of them (``action_items.by_doing``), the
-    notices, which ask nothing and end once dismissed, and what was dismissed,
+class NotificationsView(PageMixin, TemplateView):
+    """The full human surface for every notification HQ composed: what waits
+    on the reader under what each asks of them (``notifications.by_doing``), the
+    ones that only tell, which ask nothing and end once dismissed, and what was dismissed,
     which comes back on its own only if it gets worse."""
 
-    page_title = "Needs you"
+    page_title = "Notifications"
 
     @cached_property
-    def queue(self) -> tuple[list[Told], list[Told]]:
-        """Every action item, and those the filters keep."""
+    def notified(self) -> tuple[list[Told], list[Told]]:
+        """Every notification, and those the filters keep."""
 
-        return _action_items(self.request)
+        return _notifications(self.request)
 
     @cached_property
     def waiting(self) -> tuple[list[Told], list[Told]]:
         """Those kept that need doing, and those that only tell."""
 
-        return queue_state.split_waiting(self.queue[1])
+        return notifications.split_waiting(self.notified[1])
 
     @cached_property
     def groups(self) -> list[dict[str, Any]]:
-        return queue_state.by_doing(self.waiting[0])
+        return notifications.by_doing(self.waiting[0])
 
     def dismiss_all(self, part: str) -> PageAction | None:
         # The filters travel in the URL, so "all" means all that are shown, of
-        # the part of the queue the button stands over.
-        shown = {name: self.request.GET[name] for name in ACTION_ITEM_FILTERS if name in self.request.GET}
-        return PageAction.of(Press(queue_state.SET_ASIDE, given={**shown, "part": part}, variant=queue_state.ALL))
+        # the part of Notifications the button stands over.
+        shown = {name: self.request.GET[name] for name in NOTIFICATION_FILTERS if name in self.request.GET}
+        return PageAction.of(Press(notifications.DISMISS, given={**shown, "part": part}, variant=notifications.ALL))
 
     def _rows(self, groups, prefix: str, away: PageAction | None = None, *, titled: bool = True) -> DataTable:
-        """A part of the queue as one table of row groups, so every row shares
+        """A part of Notifications as one table of row groups, so every row shares
         one set of columns; ``away`` lets a family in it be dismissed whole."""
 
         keys = (item["key"] for group in groups for item in group["items"])
-        where = queue_table.Where(
+        where = notification_table.Where(
             triage=True,
             prefix=prefix,
-            aside_url=away.url if away else "",
+            dismiss_url=away.url if away else "",
             answered=frozenset(rows_by_key(keys, web_principal(self.request.user))),
         )
-        return queue_table.in_groups({"request": self.request}, groups, where, titled=titled)
+        return notification_table.in_groups({"request": self.request}, groups, where, titled=titled)
 
     @override
     def body(self):
-        every, items = self.queue
-        query, severity, source, about = (self.request.GET.get(name, "").strip() for name in ACTION_ITEM_FILTERS)
-        clear = reverse("action_items")
+        every, items = self.notified
+        query, severity, source, about = (self.request.GET.get(name, "").strip() for name in NOTIFICATION_FILTERS)
+        clear = reverse("notifications")
         filtered = bool(query or severity or source or about)
-        aside = [item for item in items if item["dismissed"]]
+        dismissed = [item for item in items if item["dismissed"]]
         return (
             Filters(
                 (
@@ -100,47 +100,49 @@ class ActionItemsView(PageMixin, TemplateView):
                     Select(
                         "source", {item["source_id"]: item["source"] for item in every}.items(), source, "Area", "area"
                     ),
-                    Select("about", queue_state.about_choices(every), about, "About", "page"),
+                    Select("about", notifications.about_choices(every), about, "About", "page"),
                 ),
                 clear=clear,
                 filtered=filtered,
                 # What the filters keep, a dismissed item among them in its fold.
                 shown=len(items),
                 total=len(every),
-                search="Filter what needs you",
+                search="Filter notifications",
                 query=query,
             ),
             self._doing(filtered)
             or Empty(
-                "Nothing matches." if filtered else "Nothing needs you.",
+                "Nothing matches." if filtered else "No notifications.",
                 remedy=Remedy("Clear filters", clear) if filtered else None,
             ),
             self._told(),
             Section(
                 "Dismissed",
-                self._rows(queue_state.whole(aside), "aside"),
-                counted=tuple(aside),
+                self._rows(notifications.whole(dismissed), "dismissed"),
+                counted=tuple(dismissed),
                 folded=True,
-                hook="set-aside",
+                hook="dismissed",
             ),
         )
 
     def _doing(self, filtered: bool) -> Section | None:
         """What needs doing, titled by what it holds, since the page is titled
-        Needs you: the one group's words, else that it is a list of what to do."""
+        Notifications: the one group's words, else that it is a list of what to do."""
 
         if not self.groups:
             return None
-        away = self.dismiss_all("doing") if any(map(queue_state.sortable, self.waiting[0])) else None
+        away = self.dismiss_all("doing") if any(map(notifications.sortable, self.waiting[0])) else None
         alone = len(self.groups) == 1
         return Section(
             self.groups[0]["label"] if alone else "Matches" if filtered else "To do",
-            self._rows(self.groups, "queue", away, titled=not alone),
-            counted=tuple(queue_state.asking(self.waiting[0])),
+            self._rows(self.groups, "notification", away, titled=not alone),
+            counted=tuple(notifications.asking(self.waiting[0])),
             # Counted down as its rows are dismissed.
-            hook="queue",
+            hook="notifications",
             presses=(
-                queue_table.refresh(self.waiting[0], web_principal(self.request.user), self.request.get_full_path()),
+                notification_table.refresh(
+                    self.waiting[0], web_principal(self.request.user), self.request.get_full_path()
+                ),
                 away,
             ),
         )
@@ -150,22 +152,22 @@ class ActionItemsView(PageMixin, TemplateView):
 
         _, told = self.waiting
         away = self.dismiss_all("told")
-        table = self._rows(queue_state.whole(told), "notice", away)
-        return Section("Notices", table, counted=tuple(told), hook="queue", presses=(away,))
+        table = self._rows(notifications.whole(told), "notice", away)
+        return Section("No action needed", table, counted=tuple(told), hook="notifications", presses=(away,))
 
     @override
     @projection_scope()
     def get_context_data(self, **kwargs):
-        every, _ = self.queue
+        every, _ = self.notified
         return {
             **super().get_context_data(**kwargs),
-            "profile_action_count": queue_state.count_waiting(every),
-            "queue_moving": any(item.get("under_way") for item in every),
-            "show_action_count": True,
+            "notification_count": notifications.count_waiting(every),
+            "notifications_moving": any(item.get("under_way") for item in every),
+            "show_notification_count": True,
         }
 
 
-class ActionItemCountView(View):
+class NotificationCountView(View):
     """The header's count, the part ``partials/_site_header.html`` draws, fetched after the page rather than during it.
 
     The count is its own revision, so a browser holding the answer is told
@@ -175,47 +177,47 @@ class ActionItemCountView(View):
 
     def get(self, request):
         count = waiting(web_principal(request.user))
-        context = {"profile_action_count": count, "show_action_count": True}
-        return fragments.render(request, "partials/_site_header.html#action_count", context, revision=count)
+        context = {"notification_count": count, "show_notification_count": True}
+        return fragments.render(request, "partials/_site_header.html#notification_count", context, revision=count)
 
 
-class ActionItemOriginView(View):
+class NotificationOriginView(View):
     """What raised one item, by its key, for the panel its row opens; none its reader may not be told of."""
 
     def get(self, request):
         if not (key := request.GET.get("key", "")):
-            return redirect("action_items")
+            return redirect("notifications")
         item = rows_by_key((key,), web_principal(request.user)).get(key)
         if item is None:
             raise Http404
-        return fragments.render(request, "partials/_origin_panel.html#raised", queue_table.raised_by(item))
+        return fragments.render(request, "partials/_origin_panel.html#raised", notification_table.raised_by(item))
 
 
-class ActionItemAsideView(CommandPress):
+class NotificationDismissalView(CommandPress):
     """Dismiss items, or restore them, for the signed-in person.
 
     Each route names its command in ``submits``. A row's button posts the row
     itself (its revision and key), which is all a dismissal or a restore needs;
-    only "all of these" composes the queue, to know what "these" are.
+    only "all of these" composes Notifications, to know what "these" are.
     """
 
     form_class = forms.Form
-    success_url_name = "action_items"
+    success_url_name = "notifications"
     answers = Answer.IN_PLACE
 
     def payload(self, form: forms.BaseForm) -> dict[str, Any]:
-        rows = queue_state.named_rows(self.request.POST.getlist("key"))
-        if self.submits == queue_state.RESTORE:
+        rows = notifications.named_rows(self.request.POST.getlist("key"))
+        if self.submits == notifications.RESTORE:
             return {"keys": list(rows)}
         return {"rows": rows} if rows else {"keys": self._shown_keys()}
 
     def _shown_keys(self) -> list[str]:
-        """Every item the page's filters show of the part of the queue it names, or of one family in it."""
+        """Every item the page's filters show of the part of Notifications it names, or of one family in it."""
 
-        _, items = _action_items(self.request)
-        doing, told = queue_state.split_waiting(items)
+        _, items = _notifications(self.request)
+        doing, told = notifications.split_waiting(items)
         part = {"doing": doing, "told": told}.get(self.request.GET.get("part", ""), [])
         family = self.request.GET.get("family", "")
         if family:
-            part = queue_state.of_family(part, family)
+            part = notifications.of_family(part, family)
         return [item["key"] for item in part]

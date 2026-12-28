@@ -67,13 +67,13 @@ class Capability(StrEnum):
     DECIDE_APPROVALS = "decide_approvals"
     GOVERN_AGENTS = "govern_agents"
     # A person's own view (their theme and calendar choices), pins and
-    # set-aside action items. Held by a principal with a person behind it
+    # dismissed notifications. Held by a principal with a person behind it
     # (``NEEDS_A_PERSON``): a machine's token is nobody's, so it has none of
     # them to keep. A viewer holds ``SET_PREFERENCES``, since what it changes
     # reaches no one else's pages.
     SET_PREFERENCES = "set_preferences"
     PIN_FAVORITES = "pin_favorites"
-    SET_ASIDE_ACTION_ITEMS = "set_aside_action_items"
+    DISMISS_NOTIFICATIONS = "dismiss_notifications"
     # The dashboard everyone's pages share: its weather point, panel names and
     # machine tiles. An operator's, and decided by a person (``NEEDS_A_PERSON``).
     ARRANGE_DASHBOARD = "arrange_dashboard"
@@ -177,7 +177,7 @@ NEEDS_A_PERSON: frozenset[str] = frozenset(
     {
         Capability.SET_PREFERENCES,
         Capability.PIN_FAVORITES,
-        Capability.SET_ASIDE_ACTION_ITEMS,
+        Capability.DISMISS_NOTIFICATIONS,
         Capability.ARRANGE_DASHBOARD,
         Capability.ARRANGE_SECTIONS,
     }
@@ -296,7 +296,7 @@ class Principal:
     # The sign-in key (``linked_accounts.sign_in_subject``) of the person a
     # token was signed in by, on a grant a person allowed; empty for a
     # machine's own token and for principals HQ constructs itself. It names
-    # the person (``person_of``) whose own settings, pins and set-asides the
+    # the person (``person_of``) whose own settings, pins and dismissals the
     # token acts on, a device's or an agent's alike.
     person_key: str = ""
     # What the token lacks that a new sign-in could add: each permission a

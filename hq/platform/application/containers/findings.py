@@ -107,7 +107,7 @@ def _of(running: list[Container], subject: str) -> Iterator[tuple[str, Finding]]
     if state is not None and has_update(lead) and not state.settings:
         if not state.workflow:
             yield from _offered(running, subject)
-    elif standing.state == VULNERABLE and needs_you(running):
+    elif standing.state == VULNERABLE and asks_you(running):
         yield ADVISORY, _advisory(running, subject, plan)
     if by_tag := [item for item in running if _unpinned(item.standing)]:
         yield UNPINNED, _unpinned_finding(by_tag, subject)
@@ -238,7 +238,7 @@ def _held_on_github(item: Container, state: UpdateState) -> bool:
     return bool(head) and any(run.get("sha") == head for run in item.standing.repository.waiting or ())
 
 
-def needs_you(running: list[Container]) -> bool:
+def asks_you(running: list[Container]) -> bool:
     """Whether a vulnerable version no update moves asks something of you:
     the internet may reach it. Otherwise its page says what is known and
     there is nothing to do yet."""

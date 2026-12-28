@@ -1,10 +1,10 @@
-"""What GitHub says about the repositories HQ is built from, and what needs you.
+"""What GitHub says about the repositories HQ is built from, and what asks for a person.
 
 Read from the GitHub App's ``github.repository`` reading, which the controller
 takes under a read-only token per repository, with the ``github.workflow_run``
 and ``github.open_pull_request`` readings taken in the same pass; nothing here
 calls GitHub. A
-project joins to its repository by its URL, and the action queue takes the
+project joins to its repository by its URL, and Notifications takes the
 few things on GitHub that wait on a person: a deploy held for approval, a
 default branch failing, a serious alert.
 """
@@ -106,7 +106,7 @@ def check_state(said: str) -> CheckState:
 LEAKED = "leaked"
 # Alert severities, worst first, across every part that reports them.
 SEVERITY_ORDER = ("critical", "high", "medium", "moderate", "low", "note", "warning", "error", LEAKED, "unknown")
-# The alerts that put a repository in the action queue: a leaked credential is
+# The alerts that put a repository in Notifications: a leaked credential is
 # usable by whoever reads the code, whatever its scanner calls it.
 SERIOUS_ALERTS = (*SERIOUS, LEAKED)
 # GitHub's list of each part's open alerts, under the repository's
@@ -485,7 +485,7 @@ class Repository:
     @property
     def alerts_said(self) -> Phrase:
         """The open alerts counted in their tone, the serious ones named in the
-        words the action queue counts them in, and none as clear only where
+        words Notifications counts them in, and none as clear only where
         every part was read. Every page that counts a repository's alerts says
         this."""
 

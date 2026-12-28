@@ -86,7 +86,7 @@ pauses every agent and fails closed
 ![The Agents page: agents allowed, a button to pause all agents, three agents each with its person or its own sign-in, its permissions and its last call, their latest entries, each agent's approved device, and the ops agent's three rules: managing a record on, editing a record asks first, and allowing a blocked Tailscale connection off](images/ai/agents.png)
 
 A held call waits in the audit log's approvals queue (`/audit/?awaiting=1`)
-and on the "Needs you" list, where a person approves or rejects it. In the
+and on the "Notifications" list, where a person approves or rejects it. In the
 example estate, the operator asks to see every record the agent changes
 first, and the agent asked to answer the photos library's name with the
 server's tailnet address. The request shows that address beside the one it
@@ -150,7 +150,7 @@ agent's open streams beside its calls and refusals.
 It can do what its token was granted and no more
 ([API](API.md#hq-verifies-it-does-not-issue)). On MCP and the machine API
 alike, a token a person signed in is held within that person's role. What it
-keeps (a theme, calendar choices, pins and set-asides) is that person's, and a
+keeps (a theme, calendar choices, pins and dismissals) is that person's, and a
 machine's own token keeps none ([Security](Security.md#agents),
 [API](API.md#what-each-surface-exposes)).
 

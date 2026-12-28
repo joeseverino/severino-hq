@@ -360,7 +360,7 @@ def _row(table: DataTable, row: Row, context: Any, width: int) -> DrawnRow:
         # work stands, or why its press is refused. Presses refused for one
         # reason say it once, under all their labels; a refused one follows no
         # work, so no script keeps its line. A row whose controls end its line
-        # (the queue) leaves the reason to the press's panel alone, so a
+        # (Notifications) leaves the reason to the press's panel alone, so a
         # refusal opens no fold of its own.
         asks = [ask for ask in (*row.asks, *(action.asked for action in row.actions if action.asked)) if ask.said]
         refused: dict[str, list[str]] = {}

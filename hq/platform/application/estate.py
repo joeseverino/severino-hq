@@ -2,7 +2,7 @@
 
 Read from the catalogs the pages use, once per projection: the machine
 catalog, the services list, the zone names, the connection rows and the
-joined readings. The dashboard card, the estate's action items and the command
+joined readings. The dashboard card, the estate's notifications and the command
 center read ``estate_reading``; none keeps a list of its own.
 """
 

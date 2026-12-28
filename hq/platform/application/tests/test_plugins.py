@@ -31,7 +31,7 @@ from ..plugins import (
     describe_plugins,
     installed_integrations,
     installed_plugins,
-    ordered_attention,
+    ordered_notifications,
     plugin_capabilities,
 )
 from ..tables import Fact
@@ -274,17 +274,17 @@ def wrong(claim: str, severity: str = "serious", rule: str = "example-a") -> Fin
 
 
 class AttentionContractTests(DatabaseTestCase):
-    """An extension's rules reach the queue as the host's do: what asks for a
+    """An extension's rules reach Notifications as the host's do: what asks for a
     person, most urgent first across extensions, each under its source."""
 
     def _gather(self, *siblings, reader=None):
         from ..plugin_testing import installed
-        from ..plugins import plugin_attention_items
+        from ..plugins import plugin_notifications
 
         # The siblings' items alone: an extension the suite loads raises its own beside them.
         ids = {manifest.id for manifest, _ in siblings}
         with installed(*siblings):
-            return [entry for entry in plugin_attention_items(reader=reader or operator()) if entry["source_id"] in ids]
+            return [entry for entry in plugin_notifications(reader=reader or operator()) if entry["source_id"] in ids]
 
     def test_what_asks_for_a_person_is_gathered_most_urgent_first_under_its_source(self):
         from ..plugin_testing import sibling
@@ -299,19 +299,19 @@ class AttentionContractTests(DatabaseTestCase):
         self.assertEqual([(e["title"], e["source"]) for e in gathered], [("B urgent", "Bbb"), ("A watch", "Aaa")])
 
     def test_an_item_its_reader_dismissed_is_left_out_for_them_alone(self):
-        """A page that lists the queue's items lists what Needs you shows its
+        """A page that lists the notifications lists what Notifications shows its
         reader: one they dismissed there is gone, and only for them."""
 
-        from ..action_items import SetAsideCommand, set_items_aside
-        from ..dashboard import work_queue
+        from ..dashboard import composed_notifications
+        from ..notifications import DismissCommand, dismiss
         from ..plugin_testing import installed, sibling
         from ..security import web_principal
 
         found = sibling(identifier="example.demo", name="Demo", findings=(raising("example-a", wrong("Dismissed")),))
         dismissing, other = operator(), operator(username="other")
         with installed(found):
-            (row,) = [row for row in work_queue() if row["source_id"] == "example.demo"]
-            set_items_aside(SetAsideCommand(rows={row["key"]: row["revision"]}), principal=web_principal(dismissing))
+            (row,) = [row for row in composed_notifications() if row["source_id"] == "example.demo"]
+            dismiss(DismissCommand(rows={row["key"]: row["revision"]}), principal=web_principal(dismissing))
 
         self.assertEqual(self._gather(found, reader=dismissing), [])
         self.assertEqual([e["title"] for e in self._gather(found, reader=other)], ["Dismissed"])
@@ -380,7 +380,7 @@ class AttentionOrderTests(SimpleTestCase):
         ]
 
         with mock.patch("hq.platform.application.action_links.capabilities.refusal", refusal):
-            order = [entry["finding"].said for entry in ordered_attention(entries)]
+            order = [entry["finding"].said for entry in ordered_notifications(entries)]
 
         self.assertEqual(order[:2], ["serious", "one press"])
 
@@ -394,6 +394,6 @@ class AttentionOrderTests(SimpleTestCase):
             self.entry("serious", status="serious"),
         ]
 
-        order = [entry["finding"].said for entry in ordered_attention(entries)]
+        order = [entry["finding"].said for entry in ordered_notifications(entries)]
 
         self.assertEqual(order, ["serious", "older", "newer", "undated", "a notice"])

@@ -17,12 +17,12 @@ from hq.platform.application import composed_providers, plugins
 from hq.platform.application.calendar import CalendarEvent, CalendarSource, calendar_sources, gather
 from hq.platform.application.card_items import Counted
 from hq.platform.application.composed_providers import _identity
-from hq.platform.application.dashboard import dashboard_highlights, work_queue
+from hq.platform.application.dashboard import composed_notifications, dashboard_highlights
 from hq.platform.application.derivation_testing import frozen
 from hq.platform.application.derivations import counting, forget
 from hq.platform.application.domains import (
-    domain_attention_items,
     domain_dashboard_sections,
+    domain_notifications,
 )
 from hq.platform.application.findings.derived import estate_findings
 from hq.platform.application.findings.model import Finding, Level
@@ -37,7 +37,7 @@ from hq.platform.application.plugin_testing import (
 )
 from hq.platform.application.plugins import (
     installed_plugins,
-    plugin_attention_items,
+    plugin_notifications,
 )
 from hq.platform.application.projection import projection_scope
 from hq.platform.application.security import cli_principal
@@ -105,12 +105,12 @@ class ComposedTests(ComposedPluginTestCase, TestCase):
 
     def _compose(self):
         with projection_scope():
-            domain_attention_items()
-            work_queue()
+            domain_notifications()
+            composed_notifications()
             domain_dashboard_sections(cli_principal())
             dashboard_highlights(cli_principal())
             gather(*WINDOW, reader=cli_principal())
-            plugin_attention_items(reader=self.reader)
+            plugin_notifications(reader=self.reader)
 
     def test_a_write_to_a_table_one_provider_reads_derives_only_what_reads_it(self):
         self._compose()

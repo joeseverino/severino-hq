@@ -107,9 +107,9 @@ class _Numbered(RuntimeError):
 
 # The pages whose cost is held once their derivations are stored; every listed one is held to no repeat.
 STORED_PAGES = (
-    "action_item_count",
+    "notification_count",
     "dashboard",
-    "action_items",
+    "notifications",
     "control_plane:findings",
     "control_plane:topology",
     "control_plane:list",
@@ -130,8 +130,8 @@ STORED_PAGES = (
     "calendar:month",
     "search?q=example",
 )
-# What a page's queue is derived from, each costly over a real estate.
-ESTATE_CHAIN = ("estate.services", "estate.topology", "estate.findings", "attention.queue", "dashboard.sections")
+# What a page's notifications are derived from, each costly over a real estate.
+ESTATE_CHAIN = ("estate.services", "estate.topology", "estate.findings", "notifications.raised", "dashboard.sections")
 
 
 def _twice(url: str, sent: list[Counter[str]]) -> dict[str, list[str]]:
@@ -295,7 +295,7 @@ class DerivedOnceTests(TestCase):
         with host_only(), frozen() as clock:
             # A controller that reports, as it does every minute.
             readings.record(readings.heartbeat("controller"), {})
-            for name in ("dashboard", "action_items"):
+            for name in ("dashboard", "notifications"):
                 self.client.get(urls[name])
             clock.shift(timedelta(seconds=1))
             readings.record(readings.heartbeat("controller"), {})
@@ -303,7 +303,7 @@ class DerivedOnceTests(TestCase):
             self.client.force_login(self.seeded.user)
             ask(every=True)
             with counting() as (ran, _served):
-                for name in ("dashboard", "action_items"):
+                for name in ("dashboard", "notifications"):
                     self.assertEqual(self.client.get(urls[name]).status_code, 200, name)
 
         self.assertEqual(sorted(name for name in ESTATE_CHAIN if ran[name]), [])
@@ -313,7 +313,7 @@ class DerivedOnceTests(TestCase):
     def test_a_check_that_raises_is_kept_once_and_leaves_the_estate_derived(self):
         urls = pages(self.seeded)
         error = _Numbered()
-        readers = ("control_plane:findings", "dashboard", "action_items")
+        readers = ("control_plane:findings", "dashboard", "notifications")
         with host_only(), frozen(), rules_testing.raising(rules.RULES[0], error):
             # The visits that keep the error, then derive each reader's
             # findings once more past the write that kept it.

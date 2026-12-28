@@ -235,7 +235,7 @@ def alias_summary(aliases: Sequence[str]) -> str:
 
 
 def fault_rows(hostname: str, faults: Sequence[str], reader: Principal) -> list[Told]:
-    """A service's faults as the queue's row, in the words of the finding they raise."""
+    """A service's faults as a notification row, in the words of the finding they raise."""
 
     found = contradiction_findings.wiring_incomplete(hostname, tuple(faults))
     return dashboard.estate_rows(contradiction_findings.WIRING_INCOMPLETE.says((found,)), reader)
@@ -418,7 +418,7 @@ def _faults(facets: tuple[ServiceFacet, ...], origin: Origin | None, hostname: s
 
     Deliberately not a health report. Whether a declared resource reconciled is
     already reported per resource, and repeating it here would put one problem
-    in the operator's queue twice under two names. Everything below is invisible
+    in the operator's notifications twice under two names. Everything below is invisible
     to any single resource, because it is a statement about how two of them
     relate.
     """

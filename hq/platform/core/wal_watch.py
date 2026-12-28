@@ -109,7 +109,7 @@ class Watch:
             have deleted and an opening one made again."""
 
             if self._file is not None:
-                # Closing a descriptor removes its events from the queue.
+                # Closing a descriptor removes its events from Notifications.
                 os.close(self._file)
                 self._file = None
             try:

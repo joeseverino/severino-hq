@@ -27,7 +27,7 @@ from .containers.image_findings import Aim, ranked
 from .containers.running import Container, ImageStanding, aim_of, published_digest, running_containers, standing_of
 from .containers.words import UPDATE_AVAILABLE, named
 from .derivations import derivation
-from .derived_inputs import QUEUE_READS
+from .derived_inputs import NOTIFICATION_READS
 from .display_words import Code
 from .entity_links import EntityLink
 from .github_estate import CommitChecks, PullChecks, Repository, pull_checks, repositories, repository_for
@@ -527,7 +527,7 @@ class Placed:
 @dataclass(frozen=True)
 class UpdateState(Placed):
     """Where one container's update stands, and the one thing to do about it,
-    as its finding, the queue and its page all say it (``update_state``)."""
+    as its finding, Notifications and its page all say it (``update_state``)."""
 
     # Why it stands there, in one sentence.
     words: str = ""
@@ -953,7 +953,7 @@ def brought(item: Container) -> Brought:
     return _brought().get(item.address, Brought())
 
 
-@derivation("apps.brought", reads=QUEUE_READS)
+@derivation("apps.brought", reads=NOTIFICATION_READS)
 def _brought() -> dict[str, Brought]:
     """What each container's app is brought, by its address where that is anything, derived once per change."""
 

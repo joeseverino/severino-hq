@@ -16,12 +16,10 @@ from hq.domains.control_plane.reading_parts import WHOLE, StoredPart
 from hq.platform.core.command_views import SAVES_BLANKS
 from hq.platform.core.testing import SignedInTestCase
 
-from ..action_items import item_key
 from ..action_links import READ_NOW_CAPABILITY, read_now_payload
-from ..attention import finding_why, held_back, standings_of
 from ..capabilities import capability_spec
 from ..command_routes import command_url
-from ..dashboard import estate_rows, finding_rows, work_queue
+from ..dashboard import composed_notifications, estate_rows, finding_rows
 from ..decisions import doing
 from ..derivation_testing import uncached
 from ..findings import derived, rules, rules_testing
@@ -30,6 +28,8 @@ from ..findings.model import Finding, FindingRule, rule_of
 from ..findings.rules import rule_for
 from ..findings.steps import OfferedPress
 from ..markup_testing import Element, all_elements, text
+from ..notification_sources import finding_why, held_back, standings_of
+from ..notifications import item_key
 from ..projection import projection_scope
 from ..security import cli_principal
 from ..tone import Tone
@@ -39,7 +39,7 @@ from .finding_estates import as_examples_are, examples_of, rule_modules, standin
 from .finding_examples import Example, Raised, Stored
 from .finding_offers import every_door_offers_one_answer
 
-# Where the queue keeps a finding of a rule about the estate rather than a section's records.
+# Where Notifications keeps a finding of a rule about the estate rather than a section's records.
 ESTATE = "hq.infrastructure"
 # Each consequence and the cause that is never raised without it, since what is read says both or neither.
 TOGETHER = {("connection-not-answering", "connections-lost"), ("kind-never-swept", "controller-sweep-stale")}
@@ -47,10 +47,10 @@ TOGETHER = {("connection-not-answering", "connections-lost"), ("kind-never-swept
 
 class Walked:
     """What one example's estate raises of its rule, read as every door reads
-    it, and ``beside``, what every other rule raises there and the queue holds."""
+    it, and ``beside``, what every other rule raises there and Notifications holds."""
 
     def __init__(self, rule: FindingRule, example: Example, *, beside: bool = False):
-        # The operator the queue reads as, so the queue is answered from
+        # The operator Notifications reads as, so Notifications is answered from
         # the findings read here rather than deriving them again.
         operator = cli_principal()
         # Derived first, as a page derives them, so what the rule reads is
@@ -62,8 +62,8 @@ class Walked:
         self.raised: tuple[Finding, ...] = raised_findings(principal=operator, rule=rule.name)
         self.detected = rule.says(rule.detect(_estate(self.topology, operator)))
         # An item's own key, and each of what it says beneath it.
-        queue = work_queue() if beside else ()
-        self.queued = {each["key"] for item in queue for each in (item, *item["consequences"])}
+        notified = composed_notifications() if beside else ()
+        self.queued = {each["key"] for item in notified for each in (item, *item["consequences"])}
         self.subjects = {node.id: node for node in self.topology.nodes}
 
 
@@ -184,7 +184,7 @@ class EveryRuleTests(SignedInTestCase):
     nothing, and each finding it raises keeps every finding's promises: in
     title order, at a severity its rule declares a bar for, with a step to
     take and something to open or press, each form a press opens ready to send,
-    a read gate derived from what it is about, a row in the queue, and nothing
+    a read gate derived from what it is about, a row in Notifications, and nothing
     raised of a reading that failed that the reading would not raise, as if a
     failure read as nothing there."""
 
@@ -431,7 +431,7 @@ def _show(shown: dict[str, set[tuple[str, str]]], every: Iterable[Finding]) -> N
 
 
 def _section(finding: Finding) -> str:
-    """Where the queue keeps ``finding``: its rule's section, else the estate's."""
+    """Where Notifications keeps ``finding``: its rule's section, else the estate's."""
 
     declared = rule_for(finding.rule)
     return (declared.domain if declared else "") or ESTATE

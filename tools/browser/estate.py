@@ -178,15 +178,15 @@ def is_report(path):
 
 
 # A list's toolbar boxes (a filter's options and its toggles), the sort its
-# server stands at, the links its headings sort by, and the queue's choices.
+# server stands at, the links its headings sort by, and Notifications' choices.
 _TOOLBAR_BOX = re.compile(r'<input type="checkbox" name="([^"]+)" value="([^"]*)"')
 _DEFAULT_SORT = re.compile(r'<select name="sort"[^>]*>.*?<option value="([^"]*)" selected>', re.DOTALL)
 _SORT_LINK = re.compile(r'<a class="table-sort-link"[^>]* href="([^"]+)"')
-_QUEUE_CHOICES = re.compile(r'<select name="(severity|source)"[^>]*>(.*?)</select>', re.DOTALL)
+_FILTER_CHOICES = re.compile(r'<select name="(severity|source)"[^>]*>(.*?)</select>', re.DOTALL)
 _OPTION = re.compile(r'<option value="([^"]+)"')
 _PRESSED_TOGETHER = """(rows) => rows.slice(0, 2).map((row) => {
   row.querySelector(".row-gutter").dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, metaKey: true }));
-  return row.querySelector("[data-attention-title]").textContent;
+  return row.querySelector("[data-notification-title]").textContent;
 })"""
 _RAISED_BY = re.compile(r'\sdata-origin="([^"]+)"')
 _FIRST_ROW = re.compile(r"<tbody\b[^>]*>\s*<tr[^>]*>(.*?)</tr>", re.DOTALL)
@@ -231,7 +231,7 @@ _FIRST_COLUMN = """(rows) => [...document.querySelectorAll(rows)]
 class ExampleEstateControlTests(BrowserGate):
     """Every kind of control on a list page does what it says when pressed, on
     the example estate at a phone's width and a laptop's: a filter, a search, a
-    heading that sorts, the queue's own filter and the menus that hold them.
+    heading that sorts, Notifications' own filter and the menus that hold them.
     The answers are rendered first, every address a press can ask for, keyed by
     what it asks (a blank field and the sort a list stands at by default ask
     nothing)."""
@@ -264,11 +264,11 @@ class ExampleEstateControlTests(BrowserGate):
 
             for path in (reverse("expenses:list"), reverse("projects:list")):
                 cls.ask_of_a_list(ask, path)
-            queue = reverse("action_items")
-            for name, options in _QUEUE_CHOICES.findall(ask(queue)):
+            listed = reverse("notifications")
+            for name, options in _FILTER_CHOICES.findall(ask(listed)):
                 for value in _OPTION.findall(options):
-                    ask(f"{queue}?{name}={value}")
-            for address in _RAISED_BY.findall(ask(queue)):
+                    ask(f"{listed}?{name}={value}")
+            for address in _RAISED_BY.findall(ask(listed)):
                 ask(unescape(address))
         return answers
 
@@ -466,7 +466,7 @@ class ExampleEstateControlTests(BrowserGate):
 
         for width in PRESSED_AT:
             with self.subTest(width=width):
-                self.visit(reverse("action_items"), width)
+                self.visit(reverse("notifications"), width)
                 rows = self.page.locator(self.css(SELECTORS["decisions"] + "[data-origin]"))
                 self.assertGreater(rows.count(), 0)
                 for place in range(rows.count()):

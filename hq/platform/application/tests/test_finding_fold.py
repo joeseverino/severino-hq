@@ -9,16 +9,16 @@ from django.utils import timezone
 
 from hq.platform.core.testing import READER, operator
 
-from ..action_items import dismiss_rows, named_rows, row_value, set_aside, with_aside_state
 from ..action_links import Press
-from ..attention import readable_by
 from ..automation_runs import capability_name
 from ..dashboard import finding_rows
 from ..findings import rules
 from ..findings.fold import beneath_causes, finding_key, one_per_cause, released
 from ..findings.model import Cause, Finding, Follows, Joined, Level, matter_key
 from ..findings.steps import Do, Plays, Yours
-from ..plugins import gather_attention
+from ..notification_sources import readable_by
+from ..notifications import dismiss_rows, named_rows, row_value, set_dismissed, with_dismissals
+from ..plugins import gather_notifications
 from ..references import Kind
 from ..security import Capability, web_principal
 from ..tone import Tone
@@ -67,8 +67,8 @@ class BeneathCausesTests(SimpleTestCase):
 
 
 class LeavingTests(TestCase):
-    """What becomes of what follows from a cause that leaves: set aside by a
-    person, held off the queue, or withheld from its reader."""
+    """What becomes of what follows from a cause that leaves: dismissed by a
+    person, held off Notifications, or withheld from its reader."""
 
     def setUp(self):
         self.user = operator(username="example-operator")
@@ -83,11 +83,11 @@ class LeavingTests(TestCase):
         return finding("example-unchecked", Kind.RESOURCE.of(name), crossed=crossed, follows=follows)
 
     def left(self, *followers: Finding) -> list[str]:
-        """What is still on the queue, by key, once the one item it holds for the cause and ``followers`` is set aside."""
+        """What Notifications still holds, by key, once its one item for the cause and ``followers`` is dismissed."""
 
         (item,) = rows = list(finding_rows("hq.findings", "Findings", beneath_causes((self.cause, *followers)), {}))
-        set_aside(self.user, [item["key"]], aside=True, current=rows)
-        found = with_aside_state(rows, web_principal(self.user))
+        set_dismissed(self.user, [item["key"]], dismissed=True, current=rows)
+        found = with_dismissals(rows, web_principal(self.user))
         return [finding_key(each["finding"]) for each in found if not each["dismissed"]]
 
     def test_a_dismissed_cause_takes_with_it_only_what_says_it_again(self):
@@ -138,9 +138,9 @@ class OneCauseTests(TestCase):
         return finding(rule, Kind.MACHINE.of(name), **said)
 
     def queued(self, *findings: Finding) -> list[dict]:
-        """The rows the queue gathers of ``findings`` from one source."""
+        """The rows Notifications gathers of ``findings`` from one source."""
 
-        gathered = gather_attention((("hq.example", "Example", lambda: findings, ()),))
+        gathered = gather_notifications((("hq.example", "Example", lambda: findings, ()),))
         return list(finding_rows("hq.findings", "Findings", [entry["finding"] for entry in gathered], {}))
 
     def test_several_things_one_rule_says_alike_of_are_one_item_naming_each_a_reader_may_read(self):
@@ -164,7 +164,7 @@ class OneCauseTests(TestCase):
         def waits(*findings: Finding) -> list[tuple[str, int]]:
             """Each row that still waits: what it is about, and how many it stands for."""
 
-            told = with_aside_state(self.queued(*findings), web_principal(user))
+            told = with_dismissals(self.queued(*findings), web_principal(user))
             return [(each["finding"].subject, each["count"]) for each in told if not each["dismissed"]]
 
         alpha, beta, gamma = map(self.alike, ("example-alpha", "example-beta", "example-gamma"))
@@ -186,7 +186,7 @@ class OneCauseTests(TestCase):
             with self.subTest(said):
                 self.assertEqual(waits(*findings), expected)
 
-        set_aside(user, [row["key"]], aside=False, current=self.queued(alpha, beta))
+        set_dismissed(user, [row["key"]], dismissed=False, current=self.queued(alpha, beta))
         self.assertEqual(waits(alpha, beta), [("", 2)])
 
     def test_a_playbook_each_machine_runs_is_one_run_over_them_all_and_two_steps_are_two_items(self):

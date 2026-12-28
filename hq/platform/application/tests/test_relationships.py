@@ -183,12 +183,12 @@ class ConnectionProblemTests(TestCase):
         with host_only():
             rows = connections_context(principal=cli_principal()).rows
             row = next(row for row in rows if row.instance.connection_ref == "example-broken")
-            queue = self.client.get(row.problems_url)
+            notified = self.client.get(row.problems_url)
             page = self.client.get(reverse("control_plane:connections"))
 
         self.assertGreaterEqual(row.problems, 1)
         self.assertEqual(
-            {item["subject"]["url"] for group in queue.context["view"].groups for item in group["items"]},
+            {item["subject"]["url"] for group in notified.context["view"].groups for item in group["items"]},
             {entity_link("connection", row.instance.label).url},
         )
         self.assertIn(row.problems_url, hrefs(page))

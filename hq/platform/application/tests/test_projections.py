@@ -211,10 +211,10 @@ class DashboardProjectionTests(TestCase):
 
         json.dumps(snapshot)
         # Keyed by the domain that raised it; the link travels with the entry.
-        items = {item["source_id"]: item for item in snapshot["priority"]}
+        items = {item["source_id"]: item for item in snapshot["notifications"]}
         self.assertEqual(items["hq.contacts"]["count"], 2)
         self.assertTrue(items["hq.contacts"]["url"])
-        # What a project has not produced yet is no queue entry.
+        # What a project has not produced yet is no notification.
         self.assertNotIn("hq.projects", items)
 
     def test_the_expenses_card_respects_fiscal_year_start(self):

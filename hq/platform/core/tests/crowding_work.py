@@ -36,7 +36,7 @@ FAILED = (
         "def view():\n    raise RuntimeError('The example provider answered 502.')\n",
     ),
 )
-# Gear handed down with no cost written, so the queue's item for it names
+# Gear handed down with no cost written, so the notification item for it names
 # several, each a button, and holds more than its line shows.
 HANDED_DOWN = (
     (300, "8-port gigabit switch <attic>", "networking"),
@@ -178,8 +178,8 @@ def failing(name: str) -> dict:
     passed = dict.fromkeys(("Lint", "Test", "Build"), "success")
     failed["check_runs"] = check_runs(**passed, License="failure", Scan="failure")
     failed["failures"] = {"License": denied, "Scan": failure}
-    # A critical alert a released version fixes, so the queue asks for
-    # it, among alerts too slight for the queue.
+    # A critical alert a released version fixes, so Notifications asks for
+    # it, among alerts too slight for Notifications.
     failed["alerts"] = {"dependabot": {"critical": 1}, "code_scanning": {"low": 2}}
     failed["dependabot_alerts"] = [
         {
@@ -227,7 +227,7 @@ def failing(name: str) -> dict:
 
 def open_work(name):
     """One update open with its checks passing and one failing, an alert no update answers
-    yet, and a serious one no version fixes yet, which the queue leaves out."""
+    yet, and a serious one no version fixes yet, which Notifications leaves out."""
 
     url = f"https://github.com/example/{name}"
     return {

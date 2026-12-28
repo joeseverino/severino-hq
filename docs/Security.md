@@ -90,7 +90,7 @@ What each subject holds, with `HELD_ONLY_AT` and `NEEDS_A_PERSON` applied on top
 | A person in the browser | their role's capabilities, as resolved at their last sign-in or renewal |
 | An agent a person signed in (a token naming them in `sub`) | its grant, within that person's role as its token's `groups` resolve it |
 | A person's own device (its client holds `own_device`) | its grant, within that person's role as its token's `groups` resolve it |
-| A machine's own token (its subject `client-<client_id>`) | its grant, less a person's own settings, pins and set-asides |
+| A machine's own token (its subject `client-<client_id>`) | its grant, less a person's own settings, pins and dismissals |
 | A person with no role, or a token naming one | nothing: a token is refused with 403 at either door |
 | Any other token naming no person (its subject its client, or none) | nothing: refused with 403 at either door |
 
@@ -741,7 +741,7 @@ is refused the audit log (`read_audit_log`) and the calendar
   (`test_agent_access.py`). An audit row names the client, so a client's
   recent activity is the same on each of its rows.
 - Held requests are read by their client, interface and person together,
-  including MCP tasks and the action queue. Queued operations keep the same
+  including MCP tasks and the notifications. Queued operations keep the same
   person key, so blocking one person's agent holds its approvals and work
   without stopping another person's use of that client. An operation with
   no recorded person has a null key: a block on any identity
@@ -872,7 +872,7 @@ is refused the audit log (`read_audit_log`) and the calendar
   code or device grant) is that agent's. Its client is the actor, and its
   grant is the client's own user-delegated grant, capped and paused as every
   agent's is. It acts for its person without standing as them: what it keeps
-  (`set_preferences`, `pin_favorites`, `set_aside_action_items`, the
+  (`set_preferences`, `pin_favorites`, `dismiss_notifications`, the
   `NEEDS_A_PERSON` capabilities in `security.py`) is that person's, found by
   the token's subject as `person_of` finds a device's, and its every act names
   its client. It is still an agent, so it is held where a hold applies and
@@ -1123,7 +1123,7 @@ is refused the audit log (`read_audit_log`) and the calendar
   as such
   (`Decision.overrides_a_hold`).
 - A held request writes and queues nothing. It is decided on its audit entry
-  (`/audit/?awaiting=1`), or from its action item, against a fingerprinted
+  (`/audit/?awaiting=1`), or from its notification, against a fingerprinted
   field-by-field diff. So a record that changes meanwhile supersedes the
   request: its press settles it stale, and no page offers its Approve, the
   card saying it changed in that place (`approvals.offers`, measured by

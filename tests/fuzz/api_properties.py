@@ -40,7 +40,6 @@ from hq.platform.application import agent_access, pins
 from hq.platform.application.answers.reading import record_filter
 from hq.platform.application.capabilities import CapabilitySpec, capability_spec
 from hq.platform.application.command_fields import Describe
-from hq.platform.application.domains import records_of
 from hq.platform.application.held_answer import HELD
 from hq.platform.application.input_errors import takes
 from hq.platform.application.integration_specs import STALE_WRITE_KEYWORD
@@ -48,6 +47,7 @@ from hq.platform.application.integration_testing import override_integration_gra
 from hq.platform.application.integrations import compile_integration_graph
 from hq.platform.application.linked_accounts import bind_sign_in, sign_in_subject
 from hq.platform.application.outward_links import offered_links
+from hq.platform.application.plugins import records_of
 from hq.platform.application.refusal_codes import Code
 from hq.platform.application.resources import resource_registry
 from hq.platform.application.sealed_secrets_testing import SEAL_PUBLIC_KEY

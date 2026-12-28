@@ -107,7 +107,7 @@ type AsRead = Annotated[
     dict[str, Any],
     Describe("An object in its source's own shape, passed on as HQ read it: its keys are the source's."),
 ]
-# An item of the action queue, which HQ's own problems are too.
+# A notification, which HQ's own problems are too.
 type Since = Annotated[
     str,
     Describe("When the matter began, an ISO 8601 date-time, where its source knows; empty when it does not."),

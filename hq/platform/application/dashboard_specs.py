@@ -1,16 +1,16 @@
-"""The dashboard's commands and the action queue it leads with."""
+"""The dashboard's commands and the notifications it leads with."""
 
 from pydantic import Field, create_model
 
 from hq.domains.control_plane.provider_adapters.declarations import MACHINE_KIND
 from hq.platform.core.demo_mode import showing_demo
 
-from . import action_items, dashboard_reads, derived_reads, glance, glance_refresh, pins
+from . import dashboard_reads, derived_reads, glance, glance_refresh, notifications, pins
 from .appearance import SET_THEME, ThemeCommand, set_theme
 from .contracts import Effect
 from .demo import SET_DEMO, DemoCommand, set_demo
-from .domains import queue_sources
-from .findings.told import ACTION_ITEM
+from .domains import notifying_domains
+from .findings.told import NOTIFICATION
 from .freshness import READ_AGAIN
 from .infrastructure import managed
 from .integration_specs import ON_ITS_PAGE, CapabilitySpec, Kept, ListRead, ResourceSpec
@@ -20,7 +20,7 @@ from .record_needs import SWITCHED_ON
 from .resources import BoundedQuery, HeldText, one_of
 from .security import Capability
 
-# What an item of the queue's list keeps where its caller names no field.
+# What an item of Notifications' list keeps where its caller names no field.
 ITEM_ROW = ("severity", "source", "title", "gist", "action", "url", "since", "doing", "dismissed")
 
 
@@ -68,31 +68,31 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             variants=((pins.DASHBOARD_LINK, "Edit"),),
         ),
         CapabilitySpec(
-            action_items.SET_ASIDE,
-            "Set action items aside for you until they get worse or change.",
+            notifications.DISMISS,
+            "Dismiss notifications until they get worse or change.",
             Effect.REMOTE_WRITE,
-            Capability.SET_ASIDE_ACTION_ITEMS,
-            action_items.SetAsideCommand,
-            action_items.set_items_aside,
+            Capability.DISMISS_NOTIFICATIONS,
+            notifications.DismissCommand,
+            notifications.dismiss,
             execution_notes=(
-                "Set each named row aside as it was drawn.",
-                "Set each named item aside as the queue holds it now.",
+                "Dismiss each named row as it was drawn.",
+                "Dismiss each named item as Notifications holds it now.",
             ),
-            label="Dismiss action items",
+            label="Dismiss notifications",
             verb="Dismiss",
-            variants=((action_items.ALL, "Dismiss all"),),
-            reached_from="action_items",
+            variants=((notifications.ALL, "Dismiss all"),),
+            reached_from="notifications",
         ),
         CapabilitySpec(
-            action_items.RESTORE,
+            notifications.RESTORE,
             "",
             Effect.REMOTE_WRITE,
-            Capability.SET_ASIDE_ACTION_ITEMS,
-            action_items.RestoreCommand,
-            action_items.restore,
-            label="Restore action items",
+            Capability.DISMISS_NOTIFICATIONS,
+            notifications.RestoreCommand,
+            notifications.restore,
+            label="Restore notifications",
             verb="Restore",
-            reached_from="action_items",
+            reached_from="notifications",
         ),
         CapabilitySpec(
             glance.DASHBOARD_SETTINGS,
@@ -169,13 +169,13 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
     )
 
 
-def action_item_query() -> type[BoundedQuery]:
-    """The queue's narrowing: a severity the queue holds, and a domain that raises
+def notification_query() -> type[BoundedQuery]:
+    """Notifications' narrowing: a severity Notifications holds, and a domain that raises
     items, as this composition declares them."""
 
-    sources = queue_sources()
+    sources = notifying_domains()
     return create_model(
-        "ActionItemQuery",
+        "NotificationQuery",
         __base__=BoundedQuery,
         query=(HeldText, ""),
         severity=(
@@ -192,21 +192,23 @@ def action_item_query() -> type[BoundedQuery]:
 def resources() -> tuple[ResourceSpec, ...]:
     return (
         ResourceSpec(
-            "action_items",
-            "Needs you",
-            "The composed action queue: what needs doing, from every domain.",
+            "notifications",
+            "Notifications",
+            "What needs doing, from every part of HQ.",
             Capability.READ,
-            listing=ListRead(derived_reads.list_action_items, action_item_query(), ACTION_ITEM.shape, fields=ITEM_ROW),
-            web_route="action_items",
+            listing=ListRead(
+                derived_reads.list_notifications, notification_query(), NOTIFICATION.shape, fields=ITEM_ROW
+            ),
+            web_route="notifications",
             pass_principal=True,
         ),
         ResourceSpec(
             "dashboard",
             "Dashboard",
-            "What needs doing: the figures, the cards and a page of the action queue, most urgent first.",
+            "What needs doing: the figures, the cards and a page of notifications, most urgent first.",
             Capability.READ,
             # Each item whole, with the steps that resolve it.
-            listing=ListRead(dashboard_reads.read_dashboard, dashboard_reads.GlanceQuery, ACTION_ITEM.shape),
+            listing=ListRead(dashboard_reads.read_dashboard, dashboard_reads.GlanceQuery, NOTIFICATION.shape),
             web_route="dashboard",
             pass_principal=True,
         ),

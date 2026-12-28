@@ -81,10 +81,10 @@ def _vouched(connection: Any) -> Notice | Cell:
 
 
 def contradicted(path: Any) -> tuple[Piece, ...]:
-    """What the request contradicts, each step as the queue's row."""
+    """What the request contradicts, each step as a notification row."""
 
     rows = {"items": path.finding_rows, "grouped": True, "here": True}
-    return (Piece(Partial.WORK_QUEUE, rows, ""),) if path.findings else ()
+    return (Piece(Partial.NOTIFICATIONS, rows, ""),) if path.findings else ()
 
 
 def panel(path: Any, posture: Any) -> tuple[Part, ...]:

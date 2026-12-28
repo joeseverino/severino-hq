@@ -159,7 +159,7 @@ a commit no repository holds, and its two machines stand busy on purpose.
 2. Report a mount's use: choose `scratch-host` and press it. Its run page
    goes from Running, claimed by `dev-worker`, to Done with its tasks and
    what it found.
-3. Ask for a change as an agent, with `hq_call` (below). Needs you holds
+3. Ask for a change as an agent, with `hq_call` (below). Notifications holds
    example-claude's ask to run "Write a note": press Approve. The row stays,
    Running, until the run ends, then shows it done for 15 minutes, with
    Dismiss.
@@ -869,7 +869,7 @@ A page named `finding/<rule>` is each example that raises the rule
 (`hq/platform/application/tests/finding_examples/`), drawn on that example's
 own estate at the moment the examples are read: the page of the record it is
 about, or the findings of its rule where it is about none, and its row on
-Needs you. `finding/<rule>/<n>` is the nth alone, the number a failing
+Notifications. `finding/<rule>/<n>` is the nth alone, the number a failing
 `test_finding_examples` names. No data set is written to see a finding, and
 no gate draws these pages.
 

@@ -49,7 +49,7 @@ class FindingEvidence(TypedDict):
 
 
 def matter_key(rule: str, about: str, part: str = "") -> str:
-    """What a finding is about, as its item in the queue is keyed: its rule,
+    """What a finding is about, as its item in Notifications is keyed: its rule,
     its subject (else its scope), and the one thing on that subject it names."""
 
     key = f"finding:{rule}:{about}"
@@ -58,7 +58,7 @@ def matter_key(rule: str, about: str, part: str = "") -> str:
 
 
 def rule_of(item_key: str) -> str:
-    """The rule a finding's key names (``matter_key``), or a queue item's
+    """The rule a finding's key names (``matter_key``), or a notification's
     behind its source; empty for any other item."""
 
     _, found, rest = item_key.partition("finding:")
@@ -93,7 +93,7 @@ class Notice:
     """What makes a notice new: the occurrence it tells of, such as the day of
     the last loaded leg session or the commit on its way to production.
 
-    A dismissed notice stays gone until this moves (``action_items.item_revision``),
+    A dismissed notice stays gone until this moves (``notifications.item_revision``),
     so its wording, its tone and its count never bring it back.
     """
 
@@ -120,7 +120,7 @@ class Level:
     """How urgent a finding is and the bar it crosses to stand there, a clause
     that holds once it is crossed: "free space is under 512 MB and 3% of the
     disk". Worded from the detector's own constants, so a card's why says what
-    was read and the bar it crossed (``attention.finding_why``)."""
+    was read and the bar it crossed (``notification_sources.finding_why``)."""
 
     severity: Tone
     # Every level of a rule says one; a finding no rule raises says one where it has a reason to give.
@@ -198,7 +198,7 @@ class Finding:
     # every page but its own, its subject's included.
     part_label: str = ""
     # What to read again so its check runs on fresh data, set by derivation
-    # where its reader may ask for it; the queue's Refresh asks it.
+    # where its reader may ask for it; Notifications' Refresh asks it.
     read_now: ControllerSweepCommand | None = None
     # When the reading it rests on was taken, where one reading dates it: a
     # card says how old what it claims is once it is out of date.
@@ -207,7 +207,7 @@ class Finding:
     # certificate to renew, the containers to upgrade.
     primary: ActionLink | None = None
     # How many things one finding stands for, where it counts a backlog of
-    # records: what the queue's row counts, and what brings a set-aside one back.
+    # records: what the notification row counts, and what brings a dismissed one back.
     count: int = 0
     # It says at once what each of its ``consequences`` says alone
     # (``fold.one_per_cause``), so each of those is what a person dismisses.
@@ -216,18 +216,18 @@ class Finding:
     # where that differs from finding to finding of its rule (``FindingRule.reads``).
     reads: str = ""
     # News or advice rather than a problem (a draft in hand, a deploy on its
-    # way, a coaching tip), and the occurrence it tells of: the queue keeps it
+    # way, a coaching tip), and the occurrence it tells of: Notifications keeps it
     # in its own section, below what needs doing, and out of every count.
     notice: Notice | None = None
     # Its only remedy does not exist yet (an alert no released version fixes):
-    # it stays a finding, and the queue leaves it out until one does.
+    # it stays a finding, and Notifications leaves it out until one does.
     awaiting_fix: bool = False
     # A request a person decides, by its Approve or Reject: it ends only when
-    # decided, so a reader can never set it aside, and a mark from before
+    # decided, so a reader can never dismiss it, and a mark from before
     # does not hide it.
     held: bool = False
     # Work already begun waits on a person's approval, so it is decided and
-    # never set aside, as a held request is.
+    # never dismissed, as a held request is.
     decided: bool = False
     # Where and on what a playbook that investigates it runs.
     look_into: LookInto = LookInto()
@@ -314,7 +314,7 @@ class Finding:
 
     @property
     def asks(self) -> bool:
-        """Whether someone has to act on it now: what the queue admits, and
+        """Whether someone has to act on it now: what Notifications admits, and
         what a page draws as needing attention."""
 
         return self.tone.acted_on

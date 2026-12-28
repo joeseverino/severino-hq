@@ -93,7 +93,7 @@ class FirstSeenTests(TestCase):
             with CaptureQueriesContext(database) as asked:
                 self.assertFalse(note_open_problems())
 
-        # The read of the stored look, and no look, which derives the queue and records it.
+        # The read of the stored look, and no look, which derives Notifications and records it.
         self.assertLessEqual(len(asked), 1)
 
     def test_a_problem_one_look_missed_keeps_its_start_and_one_two_missed_begins_again(self):

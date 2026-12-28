@@ -500,7 +500,7 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
         label="Approvals",
         description="Changes held until an operator decides them, and the work each approval started.",
         # No page in the navigation: a held change is decided on its own
-        # page, which its row on Needs you opens.
+        # page, which its row in Notifications opens.
         mounts=(Mount("approvals/", "hq.domains.control_plane.approval_urls"),),
         integration=PluginIntegration(
             capabilities=_provider("hq.platform.application.held_reads:capabilities"),

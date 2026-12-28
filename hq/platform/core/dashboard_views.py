@@ -14,7 +14,7 @@ from django.views.generic import FormView, TemplateView, UpdateView, View
 
 from hq.domains.calendars.services import calendar_choices
 from hq.domains.control_plane.models import DashboardConfiguration
-from hq.platform.application import action_items as queue_state, fragments, getting_started, section_choice
+from hq.platform.application import fragments, getting_started, notifications, section_choice
 from hq.platform.application.action_links import Press
 from hq.platform.application.asks import ASK, AskMixin
 from hq.platform.application.cadence import WorkerStanding, controller_standing
@@ -55,7 +55,7 @@ if TYPE_CHECKING:
 
 # What is urgent is read on the dashboard itself, beside the held requests
 # and the work a person set going, while all of it is this many or fewer.
-NEEDS_YOU_IN_PLACE = 3
+NOTIFICATIONS_IN_PLACE = 3
 # What the links chooser says above its boxes, in its dialog and on its page.
 LINKS_LEDE = "Leave all unchecked to show every link."
 
@@ -108,7 +108,7 @@ class DashboardLinkChoiceView(PageMixin, CapabilityCommandMixin, FormView):
 class DashboardView(PageMixin, TemplateView):
     """The day, what needs its reader, and each domain's leading figures.
 
-    Domains contribute through their cards, overviews and attention items;
+    Domains contribute through their cards, overviews and notifications;
     nothing here names one. A card with nothing to say is not there, so its
     row closes up.
     """
@@ -128,9 +128,9 @@ class DashboardView(PageMixin, TemplateView):
 
     @cached_property
     def waiting(self) -> tuple[list[Told], list[Told]]:
-        """What waits on its reader, and what the queue only tells them."""
+        """What waits on its reader, and what Notifications only tells them."""
 
-        return queue_state.split_waiting(self.snapshot["priority"])
+        return notifications.split_waiting(self.snapshot["notifications"])
 
     @override
     def get_page_title(self) -> str:
@@ -141,7 +141,7 @@ class DashboardView(PageMixin, TemplateView):
 
     @override
     def visit(self) -> PageVisit | None:
-        """What the queue is drawn from, asked for again once the page is
+        """What Notifications is drawn from, asked for again once the page is
         showing, when any of it is due."""
 
         return PageVisit("page", "dashboard") if worth_asking("page", "dashboard") else None
@@ -151,7 +151,7 @@ class DashboardView(PageMixin, TemplateView):
         found = dashboard_highlights(self.principal)
         top, below = found["highlights"], found["below"]
         return (
-            self._needs_you(),
+            self._notifications(),
             self._getting_started(),
             *map(_highlight, top),
             Section("Across HQ", Band(tuple(found["compact"]), size="line")),
@@ -163,12 +163,12 @@ class DashboardView(PageMixin, TemplateView):
             self._links(),
         )
 
-    def _needs_you(self) -> Section | None:
-        """A cut of the list Needs you draws (``action_items.at_a_glance``), so a row there is the row here."""
+    def _notifications(self) -> Section | None:
+        """A cut of the list Notifications draws (``notifications.at_a_glance``), so a row there is the row here."""
 
-        rows = queue_state.at_a_glance(self.waiting[0], NEEDS_YOU_IN_PLACE)
+        rows = notifications.at_a_glance(self.waiting[0], NOTIFICATIONS_IN_PLACE)
         drawn = {"items": rows, "grouped": True, "triage": True, "glance": True}
-        return Section("Needs you", Piece(Partial.WORK_QUEUE, drawn, words="")) if rows else None
+        return Section("Notifications", Piece(Partial.NOTIFICATIONS, drawn, words="")) if rows else None
 
     def _getting_started(self) -> Section | None:
         """The setup steps a new HQ has left, gone once they are done. Every
@@ -247,16 +247,15 @@ class DashboardView(PageMixin, TemplateView):
         doing, told = self.waiting
         controller = controller_standing()
         # What waits on this person, counted as the header's count endpoint counts it.
-        waits = queue_state.count_waiting(self.snapshot["priority"])
+        waits = notifications.count_waiting(self.snapshot["notifications"])
         context.update(
             last_read=last_read(),
-            action_queue_count=waits,
             # While work on a row is under way its count follows it, as the row does.
-            queue_moving=any(item.get("under_way") for item in doing),
+            notifications_moving=any(item.get("under_way") for item in doing),
             notice_count=len(told),
-            aside_count=sum(1 for item in self.snapshot["priority"] if item["dismissed"]),
-            profile_action_count=waits,
-            show_action_count=True,
+            dismissed_count=sum(1 for item in self.snapshot["notifications"] if item["dismissed"]),
+            notification_count=waits,
+            show_notification_count=True,
             **_glance(self.request, controller),
             page_dateline=timezone.localdate(),
             page_aside=DashboardGlanceView.template_name,

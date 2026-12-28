@@ -1,7 +1,7 @@
 """What the estate's derived facts read, declared once.
 
 Every model a derivation queries is named here, so the topology, the findings
-and the action queue agree on what a change to the estate is. A host table a
+and the notifications agree on what a change to the estate is. A host table a
 derivation reads without declaring is refused at that read under test. An installed
 extension's tables cannot be named here: a derivation learns those the first
 time it reads them and keys its answers on them from then on (``derivations``).
@@ -120,7 +120,7 @@ def repositories_told() -> tuple[str, ...]:
     "estate.repositories_judged", reads=("control_plane.InboundFact", "control_plane.ProviderInventory"), compared=True
 )
 def repositories_judged() -> tuple[str, ...]:
-    """What the findings, the queue and the dashboard draw of each repository
+    """What the findings, Notifications and the dashboard draw of each repository
     beside what the map does: what fails its default branch and why, the runs
     that wait on a reviewer, the run production's release came from, what
     updates its dependencies, and its last push."""
@@ -235,7 +235,7 @@ def runs_asked() -> tuple[tuple[str, datetime], ...]:
 
 @derivation("estate.first_seen", reads=("core.UpstreamReading",), compared=True)
 def first_seen_at() -> tuple[tuple[str, datetime], ...]:
-    """When each open item of the queue was first seen, by what it is about (``first_seen``)."""
+    """When each open item of Notifications was first seen, by what it is about (``first_seen``)."""
 
     return tuple(sorted(first_seen.stored_dates().items()))
 
@@ -270,7 +270,7 @@ FINDINGS_READS: tuple[str | Any, ...] = (
     runs_asked,
     first_seen_at,
     delivered,
-    # A held request is on the queue and never on the map, so an ask derives no map again.
+    # A held request is in Notifications and never on the map, so an ask derives no map again.
     "control_plane.ApprovalRequest",
     # The latest scan says which machines a playbook investigation can reach.
     "control_plane.SourceProposal",
@@ -296,19 +296,19 @@ FINDINGS_READS: tuple[str | Any, ...] = (
     "receipts.Receipt",
 )
 
-# The composed queue: the findings, whose read set holds each held request's
+# The composed notifications: the findings, whose read set holds each held request's
 # asker too (``history.asked_by``).
-QUEUE_READS: tuple[str | Any, ...] = FINDINGS_READS
+NOTIFICATION_READS: tuple[str | Any, ...] = FINDINGS_READS
 # What the setups that wait are read from (``automation_heads.setup_ahead``): of the workflows
 # a head's alone (``heads_filed``), so work filed in any other derives none again.
-SETUP_READS = tuple(each for each in QUEUE_READS if each != "control_plane.WorkflowInstance")
+SETUP_READS = tuple(each for each in NOTIFICATION_READS if each != "control_plane.WorkflowInstance")
 
-# The queue as one reader reads it (``attention.readable_by``): the composed
-# queue, whether each held request's asker is paused or blocked, which
+# Notifications as one reader reads it (``notification_sources.readable_by``): the composed
+# notifications, whether each held request's asker is paused or blocked, which
 # decides whether it is offered for approval (``approvals.refusals``), and
 # the person a credential signs in as (``security.person_of``).
-READER_QUEUE_READS: tuple[str | Any, ...] = (
-    *QUEUE_READS,
+READER_NOTIFICATION_READS: tuple[str | Any, ...] = (
+    *NOTIFICATION_READS,
     "core.AgentIdentity",
     "core.AgentDevice",
     "core.LinkedAccount",
@@ -324,13 +324,13 @@ READER_QUEUE_READS: tuple[str | Any, ...] = (
 )
 
 # What each person dismissed of it, and whose a mark is (``security.person_of``).
-MARK_READS = ("core.ActionItemRead", "core.LinkedAccount", "core.PersonRole", "auth.User")
+MARK_READS: tuple[str, ...] = ("core.DismissedNotification", "core.LinkedAccount", "core.PersonRole", "auth.User")
 
 
-# The dashboard's cards and overviews: the queue, whose items about HQ its own
+# The dashboard's cards and overviews: Notifications, whose items about HQ its own
 # service carries in its health, each record domain's headline reading,
 # which the findings read already, and the accounts linked to its reader.
-DASHBOARD_READS: tuple[str | Any, ...] = (*QUEUE_READS, "core.LinkedAccount")
+DASHBOARD_READS: tuple[str | Any, ...] = (*NOTIFICATION_READS, "core.LinkedAccount")
 
 
 def composed_variant() -> tuple[Any, ...]:
@@ -375,7 +375,7 @@ def estate_variant(principal: Principal | None = None) -> tuple[Any, ...]:
 def _reads() -> dict[str, tuple[str, ...]]:
     return {
         "estate": _labels(ESTATE_READS),
-        "queue": _labels(READER_QUEUE_READS),
+        "notifications": _labels(READER_NOTIFICATION_READS),
         "dashboard": _labels(DASHBOARD_READS),
         "run": (
             "jobs.Job",

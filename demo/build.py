@@ -447,7 +447,7 @@ class DemoBuild(TestCase):
             _hashed_static() as collected,
         ):
             kept = first_glance.settle(owner) if seed in first_glance.ESTATES else []
-            # Each thing left to do on purpose by where it is on Needs you, for the checks.
+            # Each thing left to do on purpose by where it is in Notifications, for the checks.
             (OUT / "__fragments__").mkdir()
             (OUT / "__fragments__" / "on-purpose.json").write_text(json.dumps({item_anchor(key): key for key in kept}))
             # Everything the estate raises, by the same anchors, so the checks know a problem drawn anywhere.
@@ -465,12 +465,12 @@ class DemoBuild(TestCase):
             self._save_dismissed(client)
 
     def _save_dismissed(self, client: Client) -> None:
-        """Needs you with every row dismissed, which demo.js draws each row
+        """Notifications with every row dismissed, which demo.js draws each row
         the reader dismisses from, as HQ draws it."""
 
         for part in ("doing", "told"):
-            client.post(f"{reverse('action_items_set_aside')}?part={part}", form_keyed(), secure=True)
-        response = client.get(reverse("action_items"))
+            client.post(f"{reverse('notifications_dismiss')}?part={part}", form_keyed(), secure=True)
+        response = client.get(reverse("notifications"))
         (OUT / "__fragments__" / "dismissed.html").write_bytes(_inject(response.content.decode(), response))
 
     def _crawl(self, client: Client, collected: Path, searched: set[str]) -> None:

@@ -1,6 +1,6 @@
 """What a call held for a person answers, typed once for every door that
 publishes it, and which held requests a principal reads, decided once for
-every reader of one: the ``approvals`` resource and its tasks, the queue each
+every reader of one: the ``approvals`` resource and its tasks, Notifications each
 door reads, and each workflow, which is handed a hold by ``held_in`` alone
 (``SequenceSpec.now``), so an instance says no more of a request than the
 request's own read does."""
@@ -157,7 +157,7 @@ def reads_every_hold(principal: Principal) -> bool:
     """Whether ``principal`` reads every held request, rather than only its own.
 
     A person who may open a held request's page reads them, and HQ composes
-    the person's queue, so both read them all. Another caller's requests, and
+    the person's notifications, so both read them all. Another caller's requests, and
     who made them, are not a credential's business.
     """
 

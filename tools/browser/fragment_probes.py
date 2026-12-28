@@ -23,7 +23,7 @@ from hq.platform.core.tests.browser.catalog.common import part_page
 # A live region that names its parts, a disclosure and a menu, a
 # placeholder behind a closed disclosure, and one whose address answers a
 # whole page.
-_FRAGMENT_PROBE = """<section data-fragment="/probe-strip/" data-fragment-live="queue">
+_FRAGMENT_PROBE = """<section data-fragment="/probe-strip/" data-fragment-live="notifications">
 <details data-fragment-part="first"><summary>First</summary>as drawn</details>
 <div data-fragment-part="second" data-menu><button popovertarget="second-panel">Second</button><div id="second-panel" popover>as drawn</div></div>
 </section>

@@ -133,4 +133,4 @@ class CleanPageTests(SignedInTestCase):
             clean = self.page()
         self.assertContains(clean, "The checks found no problems.")
         self.assertIn(f"{len(finding_rules())} checks, 1 machine, 0 services, read", plain(clean.content))
-        self.assertIn(("3 other things need you", reverse("action_items")), links(clean))
+        self.assertIn(("3 other notifications", reverse("notifications")), links(clean))

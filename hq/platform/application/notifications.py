@@ -1,10 +1,10 @@
-"""Which action items a person has set aside, and the queue under what each asks.
+"""Which notifications a person has dismissed, and Notifications under what each asks.
 
-An action item is open until its owner stops raising it. A person who will not
-act on one now sets it aside: it leaves their queue and their counts and waits
-below until the revision set aside (``item_revision``) moves or it is raised
-again after clearing. Setting one aside never touches another. A row that
-says several findings at once is set aside as each of them (``marks``), so how
+A notification is open until its owner stops raising it. A person who will not
+act on one now dismisses it: it leaves their notifications and their counts and waits
+below until the revision dismissed (``item_revision``) moves or it is raised
+again after clearing. Dismissing one never touches another. A row that
+says several findings at once is dismissed as each of them (``marks``), so how
 HQ groups or words them never brings one back.
 """
 
@@ -22,7 +22,7 @@ from pydantic import Field
 
 from hq.platform.core.audit import record_operation
 from hq.platform.core.demo_mode import stored_values
-from hq.platform.core.models import ActionItemRead
+from hq.platform.core.models import DismissedNotification
 
 from .asks import DONE, LIVE
 from .command_fields import Describe, RequiredText
@@ -41,18 +41,18 @@ lazy from .findings.model import Finding
 lazy from .findings.told import Told, of_those_left, standing_rows
 lazy from .workflow_contracts import ActionLink
 
-# How long a set-aside mark outlives its item before it is deleted. A mark
-# never hides an item raised again after it (``with_aside_state``).
+# How long a dismissal's mark outlives its item before it is deleted. A mark
+# never hides an item raised again after it (``with_dismissals``).
 FORGET_AFTER = timedelta(days=30)
 
-# The capabilities a person sets items aside, and brings them back, through.
-SET_ASIDE = "action_item.set_aside"
+# The capabilities a person dismisses notifications, and restores them, through.
+DISMISS = "notification.dismiss"
 # The route a family's one press posts to, which runs each item's own press as drawn.
-PRESS_EACH = "action_items_press_each"
-RESTORE = "action_item.restore"
-# Set-aside's mode that takes every row a part of the queue shows.
+PRESS_EACH = "notifications_press_each"
+RESTORE = "notification.restore"
+# Dismiss's mode that takes every row a part of Notifications shows.
 ALL = "all"
-AUDIT_LABEL = "Needs you"
+AUDIT_LABEL = "Notifications"
 # The longest key an item has, and the longest revision a row names.
 ITEM_KEY_LENGTH = 200
 REVISION_LENGTH = 16
@@ -63,26 +63,26 @@ type RowKey = Annotated[RequiredText, Field(max_length=ITEM_KEY_LENGTH), Describ
 type RowRevision = Annotated[
     str,
     Field(pattern=f"^[A-Za-z0-9]{{1,{REVISION_LENGTH}}}$"),
-    Describe("The row's revision when the queue showed it."),
+    Describe("The row's revision when Notifications showed it."),
 ]
 
 
 @dataclass(frozen=True, slots=True)
-class SetAsideCommand:
-    # Rows as each was drawn, key to revision (``row_value``): set aside at that revision.
+class DismissCommand:
+    # Rows as each was drawn, key to revision (``row_value``): dismissed at that revision.
     rows: Annotated[
         dict[RowKey, RowRevision],
-        Describe(api="Items as the queue showed them, each with its revision then."),
+        Describe(api="Items as Notifications showed them, each with its revision then."),
     ] = field(default_factory=dict)
-    # Items by key, set aside at the revision the queue holds now.
-    keys: Annotated[list[str], Describe(api="Items to set aside at their current revision.")] = field(
+    # Items by key, dismissed at the revision Notifications holds now.
+    keys: Annotated[list[str], Describe(api="Notifications to dismiss at their current revision.")] = field(
         default_factory=list
     )
 
 
 @dataclass(frozen=True, slots=True)
 class RestoreCommand:
-    keys: Annotated[list[str], Describe(api="The set-aside items to bring back into the queue.")]
+    keys: Annotated[list[str], Describe(api="The dismissed notifications to restore.")]
 
 
 def item_key(source_id: str, key: str) -> str:
@@ -99,16 +99,15 @@ def item_revision(finding: Finding) -> str:
     """
 
     seen = ["notice", finding.notice.written] if finding.notice else [finding.severity, finding.count or 1]
-    # A set-aside revision is stored as this digest of spaced JSON; on
-    # digest's form every item set aside would come back.
+    # A dismissal's revision is stored as this digest of spaced JSON; on
+    # digest's form every item dismissed would come back.
     return hashlib.sha256(json.dumps(seen).encode()).hexdigest()[:REVISION_LENGTH]
 
 
 def sortable(item: Mapping[str, Any]) -> bool:
-    """Whether a reader may set ``item`` aside: a held request, or begun work
-    that waits on an approval (``Finding.decided``), is decided, never set
-    aside, so it waits until decided, and work under way is followed until it
-    ends; no mark hides either."""
+    """Whether a reader may dismiss ``item``: a held request, or begun work
+    that waits on an approval (``Finding.decided``), is decided, never dismissed,
+    so it waits until decided, and work under way is followed until it ends; no mark hides either."""
 
     return not item.get("held") and not item.get("decided") and not item.get("under_way")
 
@@ -120,7 +119,7 @@ def _each(item: Mapping[str, Any]) -> list[Mapping[str, Any]]:
 
 
 def marks(item: Mapping[str, Any]) -> dict[str, str]:
-    """What setting ``item`` aside marks: each finding it says, by its own key, at its own revision."""
+    """What dismissing ``item`` marks: each finding it says, by its own key, at its own revision."""
 
     return {each["key"]: each["revision"] for each in _each(item) if sortable(each)}
 
@@ -129,54 +128,54 @@ def _person(reader: Principal) -> tuple[str, str, str]:
     return (reader.interface, reader.actor, reader.person_key)
 
 
-@derivation("attention.marks", reads=MARK_READS, vary=_person)
+@derivation("notifications.marks", reads=MARK_READS, vary=_person)
 def _marks(reader: Principal) -> dict[str, tuple[str, datetime]]:
-    """What ``reader``'s person set aside: each item's key, the revision they
-    set aside and when, one read however many parts of a page ask."""
+    """What ``reader``'s person dismissed: each item's key, the revision they
+    dismissed and when, one read however many parts of a page ask."""
 
-    held = ActionItemRead.objects.filter(user=person_of(reader))
+    held = DismissedNotification.objects.filter(user=person_of(reader))
     return {key: (revision, read_at) for key, revision, read_at in held.values_list("key", "revision", "read_at")}
 
 
-def with_aside_state(items: Iterable[Mapping[str, Any]], reader: Principal) -> list[dict[str, Any]]:
+def with_dismissals(items: Iterable[Mapping[str, Any]], reader: Principal) -> list[dict[str, Any]]:
     """The items as ``reader``'s person stands with them, and what follows
-    from each: whether they set it aside (``dismissed``), and without the work
+    from each: whether they dismissed it (``dismissed``), and without the work
     that ended well which they did, since nothing of it is left to show.
 
     A mark hides the revision it was made at, and only while the item stands
     as it stood then: one raised anew since (its ``since`` after the mark,
-    which a cleared item's return moves) is back in the queue. A row that
-    says several is set aside once each is; until then it says those that are
+    which a cleared item's return moves) is back in Notifications. A row that
+    says several is dismissed once each is; until then it says those that are
     not, and each that is stands as a row of its own. What follows
-    from one set aside, and was said beneath it, stands by itself
+    from one dismissed, and was said beneath it, stands by itself
     (``_released``).
     """
 
     held = _marks(reader) if has_a_person(reader) else {}
 
-    def aside(item: Mapping[str, Any]) -> bool:
+    def dismissed(item: Mapping[str, Any]) -> bool:
         return sortable(item) and all(sortable(each) and _hidden(each, held.get(each["key"])) for each in _each(item))
 
     def stood(found: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
-        told = [{**item, "dismissed": aside(item), "consequences": stood(item["consequences"])} for item in found]
+        told = [{**item, "dismissed": dismissed(item), "consequences": stood(item["consequences"])} for item in found]
         return [item for item in told if not (item["dismissed"] and (item.get("standing") or {}).get("state") == DONE)]
 
     def standing(found: Iterable[Mapping[str, Any]]) -> Iterator[Mapping[str, Any]]:
         for item in found:
-            left = [each for each in _each(item) if not aside(each)]
+            left = [each for each in _each(item) if not dismissed(each)]
             if sortable(item) and 0 < len(left) < len(_each(item)):
                 yield of_those_left(item, left)
-                yield from standing(filter(aside, _each(item)))
+                yield from standing(filter(dismissed, _each(item)))
                 continue
             yield item
-            if aside(item):
+            if dismissed(item):
                 yield from standing(row for each in _each(item) for row in _released(each))
 
     return stood(standing(items))
 
 
 def _released(item: Mapping[str, Any]) -> list[dict[str, Any]]:
-    """What stands by itself once ``item`` is set aside: what follows from it
+    """What stands by itself once ``item`` is dismissed: what follows from it
     that it said, and any more severe than it is on its own. One that only
     says it again of one record was answered with it (``Finding.quiet``)."""
 
@@ -223,7 +222,7 @@ def split_waiting[Item: Mapping[str, Any]](items: Iterable[Item]) -> tuple[list[
     """What waits, as what needs doing and what is only being told.
 
     The one place that draws the line, from what each item says of itself, so
-    the queue page, the dashboard and any count agree on it.
+    the Notifications page, the dashboard and any count agree on it.
     """
 
     waiting = [item for item in items if not item["dismissed"]]
@@ -234,30 +233,30 @@ def split_waiting[Item: Mapping[str, Any]](items: Iterable[Item]) -> tuple[list[
 
 
 @stored_values()
-def set_aside(user, keys, *, aside: bool, current: Iterable[Mapping[str, Any]]) -> None:
-    """Set the named items aside (at their current revision), or bring them back.
+def set_dismissed(user, keys, *, dismissed: bool, current: Iterable[Mapping[str, Any]]) -> None:
+    """Dismiss the named items (at their current revision), or restore them.
 
-    Only items that exist now can be set aside. Marks for items that have gone
+    Only items that exist now can be dismissed. Marks for items that have gone
     are kept for a while, then forgotten.
     """
 
-    named = {item["key"]: marks(item) for item in current if not aside or sortable(item)}
+    named = {item["key"]: marks(item) for item in current if not dismissed or sortable(item)}
     live = {key: revision for each in named.values() for key, revision in each.items()}
     # One a row says beside others is named by its own key too, as ``get_findings`` tells it.
     named = {key: {key: revision} for key, revision in live.items()} | named
     wanted = {key: revision for each in keys for key, revision in named.get(each, {}).items()}
     with transaction.atomic():
-        if aside:
+        if dismissed:
             dismiss_rows(user, wanted)
         else:
             restore_rows(user, wanted)
-        old = ActionItemRead.objects.filter(user=user, read_at__lt=timezone.now() - FORGET_AFTER)
+        old = DismissedNotification.objects.filter(user=user, read_at__lt=timezone.now() - FORGET_AFTER)
         old.exclude(key__in=live).delete()
 
 
 def by_doing(items: list[Told]) -> list[dict[str, Any]]:
-    """The queue under what each item asks of its reader (``decisions.doing``),
-    the urgent first whatever they ask, families folded, the queue's order
+    """Notifications under what each item asks of its reader (``decisions.doing``),
+    the urgent first whatever they ask, families folded, their order in Notifications
     kept within each."""
 
     urgent = str(Tone.SERIOUS.urgency)
@@ -268,7 +267,7 @@ def by_doing(items: list[Told]) -> list[dict[str, Any]]:
 
 
 def at_a_glance(items: list[Told], short: int) -> list[Told]:
-    """What a glance at the queue reads of ``items``, what waits: the held
+    """What a glance at Notifications reads of ``items``, what waits: the held
     requests, what else is yours to approve (``decisions.doing``) and the
     work a person set going, at any length, which stays from
     their press until its outcome was shown (``instances.OUTCOME_SHOWN``),
@@ -284,13 +283,13 @@ def at_a_glance(items: list[Told], short: int) -> list[Told]:
 
 
 def whole(items: list[Told], label: str = "") -> list[dict[str, Any]]:
-    """``items`` as the one group of a part of the queue, under ``label``, families folded."""
+    """``items`` as the one group of a part of Notifications, under ``label``, families folded."""
 
     return [{"id": slugify(label), "label": label, "items": items, "entries": families(items)}] if items else []
 
 
 def families(items: list[Told], *, fold: bool = True) -> list[dict[str, Any]]:
-    """``items`` as the queue's entries: each family of more than one folded
+    """``items`` as Notifications' entries: each family of more than one folded
     under its name where the first (and so its worst) of it stands, any other
     item an entry of its own. A fold is drawn under its family's name, so only
     a named family folds, and never what waits on a decision, each read before
@@ -372,7 +371,7 @@ def row_value(item: dict[str, Any]) -> str:
     (``marks``): the revision it was drawn with, then its key.
 
     Carrying the revision is what lets one item be dismissed without composing
-    the whole queue again to look it up.
+    every notification again to look it up.
     """
 
     return "\n".join(f"{revision} {key}" for key, revision in marks(item).items())
@@ -393,14 +392,14 @@ def named_rows(values) -> dict[str, str]:
 def dismiss_rows(user, rows: dict[str, str]) -> None:
     """Dismiss the named rows at the revisions they were drawn with.
 
-    Nothing is composed and nothing is checked against the live queue: a row
+    Nothing is composed and nothing is checked against what is raised now: a row
     names only itself, the mark is the reader's own, and one for a revision
     that is not the current one does not hide the item.
     """
 
     now = timezone.now()
-    ActionItemRead.objects.bulk_create(
-        [ActionItemRead(user=user, key=key, revision=revision, read_at=now) for key, revision in rows.items()],
+    DismissedNotification.objects.bulk_create(
+        [DismissedNotification(user=user, key=key, revision=revision, read_at=now) for key, revision in rows.items()],
         update_conflicts=True,
         unique_fields=["user", "key"],
         update_fields=["revision", "read_at"],
@@ -409,9 +408,9 @@ def dismiss_rows(user, rows: dict[str, str]) -> None:
 
 @stored_values()
 def restore_rows(user, keys) -> int:
-    """Bring the named items back, needing nothing but their keys; how many were set aside."""
+    """Restore the named items, needing nothing but their keys; how many were dismissed."""
 
-    return ActionItemRead.objects.filter(user=user, key__in=list(keys)).delete()[0]
+    return DismissedNotification.objects.filter(user=user, key__in=list(keys)).delete()[0]
 
 
 def filter_items(
@@ -467,11 +466,11 @@ def _audit(user, message: str, count: int) -> None:
     record_operation(AUDIT_LABEL, message, metadata={"count": count}, user=user)
 
 
-def set_items_aside(command: SetAsideCommand, *, principal: Principal) -> ItemsActedOn:
-    """Set items aside for the person asking: the ``action_item.set_aside`` capability.
+def dismiss(command: DismissCommand, *, principal: Principal) -> NotificationsActedOn:
+    """Dismiss notifications for the person asking: the ``notification.dismiss`` capability.
 
-    A row names itself and its revision, so it needs no queue. Items named by
-    key alone are set aside as the queue holds them now, which is read once
+    A row names itself and its revision, so it composes nothing. Items named by
+    key alone are dismissed as Notifications holds them now, which is read once
     and only for them.
     """
 
@@ -480,27 +479,27 @@ def set_items_aside(command: SetAsideCommand, *, principal: Principal) -> ItemsA
         dismiss_rows(user, command.rows)
         if command.keys:
             with projection_scope():
-                set_aside(user, command.keys, aside=True, current=dashboard.readable_queue(principal))
+                set_dismissed(user, command.keys, dismissed=True, current=dashboard.readable_notifications(principal))
         count = len(command.rows) + len(command.keys)
-        _audit(user, "Dismissed action items.", count)
+        _audit(user, "Dismissed notifications.", count)
     return {"ok": True, "count": count}
 
 
-class ItemsActedOn(TypedDict):
-    """How many items the call set aside or brought back."""
+class NotificationsActedOn(TypedDict):
+    """How many items the call dismissed or restored."""
 
     ok: Literal[True]
-    count: Annotated[int, Describe("How many items it set aside or brought back.")]
+    count: Annotated[int, Describe("How many items it dismissed or restored.")]
 
 
-def restore(command: RestoreCommand, *, principal: Principal) -> ItemsActedOn:
-    """Bring set-aside items back for the person asking: the ``action_item.restore`` capability."""
+def restore(command: RestoreCommand, *, principal: Principal) -> NotificationsActedOn:
+    """Restore dismissed notifications for the person asking: the ``notification.restore`` capability."""
 
     user = person(principal)
     with transaction.atomic():
         if restore_rows(user, command.keys) < len(set(command.keys)):
-            # A row that says several holds no mark of its own, so the queue says which it names.
+            # A row that says several holds no mark of its own, so Notifications says which it names.
             with projection_scope():
-                set_aside(user, command.keys, aside=False, current=dashboard.readable_queue(principal))
-        _audit(user, "Restored action items.", len(command.keys))
+                set_dismissed(user, command.keys, dismissed=False, current=dashboard.readable_notifications(principal))
+        _audit(user, "Restored notifications.", len(command.keys))
     return {"ok": True, "count": len(command.keys)}

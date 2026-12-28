@@ -88,7 +88,7 @@ every adapter:
 
 | Projection | Module | Also served as |
 |---|---|---|
-| Dashboard snapshot: each domain's cards, priority work, activity | `dashboard.py` | the `dashboard` resource |
+| Dashboard snapshot: each domain's cards, notifications, activity | `dashboard.py` | the `dashboard` resource |
 | A managed resource's allowed actions, removal mode, machines, services, readout, certificate expiry | `resource_context.py` | the `infrastructure` detail, and the record's page |
 | The tailnet page | `tailnet_context.py` | the `tailnet` resource |
 | The connections page | `connections/context.py` | the `connections` resource |
@@ -158,19 +158,19 @@ takes a row of its own. The calendar, recent projects and the rest share the
 next row, as many to a row as fit. The machine snapshot keeps flat cards; the
 grouping is presentation.
 
-### Priority work
+### Notifications
 
 Every domain's finding rules (`PluginIntegration.findings`), a host
 section's and an extension's alike, raise their `Finding`s under the domain,
-composed with the held requests by `domain_attention_items()`, and each row is built from its finding by
+composed with the held requests by `domain_notifications()`, and each row is built from its finding by
 `findings.told`, with nothing between the two.
-The dashboard preview, `/action-items/` and the machine snapshot project that
-one queue. Each item carries its finding's `presses`, `steps` and
+The dashboard preview, `/notifications/` and the machine snapshot project that
+one list. Each item carries its finding's `presses`, `steps` and
 `no_help_reason` beside its title, evidence, severity, count and URL. Neutral and good
-findings stay out of the queue; the contributing domain decides whether a
+findings stay out of Notifications; the contributing domain decides whether a
 reading needs a decision.
 
-The dashboard and the full queue share one row partial, whose steps are a
+The dashboard and the Notifications page share one row partial, whose steps are a
 `{% steps numbered=True %}` list of `_operator_step.html`. A press keeps its
 action URL, method and CSRF protection; drawing one neither runs it nor grants authority.
 
@@ -184,7 +184,7 @@ three kinds told apart by `kind` (`findings.steps.Step`):
 | `Do` (kind `do`) | what to do in words, the short words on its row's control, notes | the operator, elsewhere |
 
 A `ByHand` with no command or a `Do` with no words or no short words cannot be
-built, so a closed queue row with nothing to press offers its first step.
+built, so a closed notification row with nothing to press offers its first step.
 How a finding is settled is its rule's `remedy`, one of a closed set
 (`findings.steps.Remedy`): `Runs`, a command HQ runs on the finding's subject;
 `Plays`, the adopted playbook that lists the rule among those it `fixes`;
@@ -195,13 +195,13 @@ itself (a `Press`) is settled as `Runs`. Resolution
 refused with why where it cannot run now (held by a run, refused by its
 record, no playbook adopted on that machine). What is derived and stored holds
 presses; `offered_finding` asks `action_links.offer` of each for the reader
-being answered, on a page, the queue, the API and MCP alike. One who may not
+being answered, on a page, Notifications, the API and MCP alike. One who may not
 run it is told an operator can, and is never handed the call.
 `no_help_reason` is that refusal, while every press has one; `check` is the
 link that reads it again. A group of findings keeps one press where their
 rule `Plays` the same playbook on each machine, one run over all of them. An extension's finding
 with no step, remedy, page, reason or held decision is refused when its source
-is read (`plugins.checked_attention`), so the source reads as unreadable. The
+is read (`plugins.judged_notifications`), so the source reads as unreadable. The
 API's findings and MCP's `get_findings` carry the same steps, MCP writing each
 press as the tool call that runs it, `held` where that call waits for a person.
 
@@ -210,8 +210,8 @@ read and what makes that this urgent. The panel behind a card's
 urgency leads with it, then lists in view what raised it (the domain, a
 finding's rule, and the key), and closes on when its reading was taken and
 since when, in the modal's quiet foot line
-(`templates/partials/_origin_panel.html`, from `queue_table.raised_by`). A
-finding's is worded once, by `attention.finding_why`: its first readings, then
+(`templates/partials/_origin_panel.html`, from `notification_table.raised_by`). A
+finding's is worded once, by `notification_sources.finding_why`: its first readings, then
 the bar of the level it crossed (`FindingRule.levels`, each `Level` worded from the
 detector's own constants and refused at import with no bar), as in "Free on /: 400 MB of 30 GB (1.3%). Free space is under
 512 MB and 3% of the disk." A why never names its rating ("urgent once",
@@ -243,13 +243,13 @@ alone, a domain none of whose services serves one, each with no visitor counted)
 raised, unless its rule declares `unserved_names`, as a domain's mail and
 registration rules do.
 
-A domain, host section or extension, puts an item on "Needs you" only as a
+A domain, host section or extension, puts an item in "Notifications" only as a
 finding of a rule raised under it (`FindingRule.domain`: a rule it declares in
 `PluginIntegration.findings`, or one naming it, as `findings.repository`
 does), or, under Approvals, as a held request. A rule with no domain raises
 under Infrastructure. Its findings are gated by what the domain's resources
-need to be read, and `attention.raised(domain)` is what the queue reads for
-each. There is no second way onto the queue.
+need to be read, and `notification_sources.raised(domain)` is what Notifications reads for
+each. There is no second way into Notifications.
 A rule that reads HQ's own records rather than the projection is
 `gathered`: it runs before derivation (`findings.gathered`), only for a reader
 of its section, so deriving stays pure.
@@ -414,7 +414,7 @@ before its parameters (`page_costs.repeats`), as the release record counts it.
 
 The first request after a change derives what it needs and stores it, about
 five statements per derivation on top of the reads. One change of the estate
-costs five derivations in all, whichever pages ask first: the queue, the
+costs five derivations in all, whichever pages ask first: Notifications, the
 catalog, the relation graph, the topology and the findings.
 
 `test_page_budgets.py` pins both: each page's queries at two sizes, and the
@@ -436,7 +436,7 @@ answers "unchanged" with 304
 
 ### Derived once per change
 
-The topology, the service catalog, the findings and the action queue are
+The topology, the service catalog, the findings and the notifications are
 functions of a few tables, of who is reading, and of the clock. They are
 declared that way and computed once per change of those inputs:
 
@@ -521,7 +521,7 @@ the host's shell holding what a person holds (`derived_inputs.shared_reader`),
 so every person who holds the same shares it. A credential reads only what it
 asked for, so its answer is derived for it alone.
 A derivation that composes every domain varies by `composed_variant`, which
-adds the providers composing it. A person's pins and set-aside items are
+adds the providers composing it. A person's pins and dismissed items are
 applied after the derivation.
 
 **It fails toward deriving.** Unreadable revisions, a missing trigger, an
@@ -709,7 +709,7 @@ Meanwhile a page is served the older answer, and is told once the pass ends.
 A request whose stored answer qualifies takes it before it would wait on
 another thread deriving the same answer, so it never waits on the keeper's
 own derivation of it. An answer the request then derives from one it was
-served so (the queue from the findings, a count from the readable queue) is
+served so (Notifications from the findings, a count from the readable notifications) is
 served the same way: neither stored nor handed to a thread waiting on it, so
 no answer built from what no longer stands is ever kept as current. The
 keeper's pass asks every question first asked while it runs as well, so the
@@ -755,7 +755,7 @@ decorator and a page that reads it.
 derivation itself costs, and for tests that replace an input no stored answer
 varies by.
 
-**The header's count** (`/action-items/count/`) is `attention.count`, so
+**The header's count** (`/notifications/count/`) is `notifications.count`, so
 asking costs the table revisions and one stored number. Its `ETag` names the
 answer (the count and whose it is), not its inputs: a browser holding it gets
 `304` while the count is unchanged, whatever was written in between, with every
@@ -1958,7 +1958,7 @@ the playbooks](#scanning-the-playbooks)), and a sidecar names no playbook,
 revision or repository.
 
 A read-only playbook may declare `investigates` with the finding rule names it
-helps explain. Needs you offers its existing Run command when the adopted
+helps explain. Notifications offers its existing Run command when the adopted
 playbook can reach the finding's machine and the reader may run it: its
 subject, or for a finding about something on a machine (a controller, a
 connection, one of HQ's own jobs) the machine its detector names. The link
@@ -1996,7 +1996,7 @@ on Ansible's counts alone, never on the `changes` a recap may name),
 and it is still a preview of the playbook as adopted now
 (`automation_verdict.outdated`), and raises a finding until its head is applied or turned down.
 That step takes one press, `automation.run.apply` of the newest preview, which
-its page, its row on Needs you and an agent's held request each are. It queues
+its page, its row in Notifications and an agent's held request each are. It queues
 the same playbook as adopted then, on the same machines with the same inputs,
 acting, once for that preview, as AWX runs a check job's template. An apply that
 ended without succeeding is spent (`automation_runs.spent`): the way stands at
@@ -2072,7 +2072,7 @@ of the one playbook that applies app updates, as the approval's adoption leaves
 it, and it is the way's last step, Release; a commit with nothing to release has no such step. What it
 releases, on which machines, and what that interrupts is said beside the press
 (`app_update_approval.release_said`): on the way's page, the preview's, the
-held request's card and the row on Needs you.
+held request's card and the row in Notifications.
 
 The press adopts what the commit changes of HQ's own playbooks too, as one
 merge takes one approval (`automation_adoption.adopting`): every change of the
@@ -2203,7 +2203,7 @@ the call's consent:
 A filing grants nothing: who may make the call, and whether it waits for a
 person, are decided as for any call.
 
-Needs you, the dashboard and an agent read each instance as one row
+Notifications, the dashboard and an agent read each instance as one row
 (`instances.py`), from the first press or ask a person or their agent filed
 in it to its end, then how it ended for fifteen minutes (`OUTCOME_SHOWN`),
 dismissable like any row that is not a decision. An instance ends once
@@ -2215,7 +2215,7 @@ and one whose subject is gone from the work filed in it. A held request that is 
 press of no instance is filed as one of its own, of `change` (`change_flow`):
 its approval, then the work its call queued. Each held request is on the
 queue once, and its decisions are offered on the row it is evidence on to
-each reader who may see it (`attention.readable_by`).
+each reader who may see it (`notification_sources.readable_by`).
 
 A workflow says what a subject is in one function, `SequenceSpec.subject`,
 from what it is handed (`sequences.Filed`): the instance's key, its open row

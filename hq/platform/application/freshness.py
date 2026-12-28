@@ -155,7 +155,7 @@ def reading_age(
 # Cadence names for readings that are not observation kinds.
 SSH_PROBE = "connection.ssh_probe"
 PAGE_VISIT = "page.visit"
-FIRST_SEEN = "attention.first-seen"
+FIRST_SEEN = "notifications.first-seen"
 AVATAR = "auth.avatar"
 CONTROLLER = "controller.heartbeat"
 
@@ -217,7 +217,7 @@ def on_open(every: timedelta) -> ReadCadence:
 _NAMED: Mapping[str, Callable[[], ReadCadence]] = {
     PAGE_VISIT: lambda: on_open(VISIT_EVERY),
     SSH_PROBE: lambda: missed(ssh_probe_interval(), 2),
-    # A look at what is open derives the whole queue, so a report is followed
+    # A look at what is open derives every notification, so a report is followed
     # by one at most this often. A new item is dated by a look only while the
     # look before it is current, which it is while each read in use comes; past
     # that it began somewhere in a gap.

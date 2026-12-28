@@ -17,7 +17,7 @@ from ..app_update_open import FIX, fixes_due
 from ..app_updates import app_updates, update_state
 from ..capabilities import enveloped, run_capability
 from ..controller import ControllerReport, claim_next_operation, report_operation
-from ..dashboard import readable_queue
+from ..dashboard import readable_notifications
 from ..decisions import decision
 from ..github_estate_testing import check_runs
 from ..instance_rows import REFUSED, THEN
@@ -172,7 +172,7 @@ class ProposedFixTests(TestCase):
         self.arrange(privileged=True)
         self.assertTrue(self.propose(check="not-privileged")["ok"])
 
-        (row,) = [item for item in readable_queue(PERSON) if item["instance"] or "app:" in item["title"]]
+        (row,) = [item for item in readable_notifications(PERSON) if item["instance"] or "app:" in item["title"]]
         self.assertIn("Runs privileged", row["title"])
         self.assertTrue(row["asked_by"] and row["under_way"])
         self.assertFalse([press for press in decision(row)["actions"] if press.capability])

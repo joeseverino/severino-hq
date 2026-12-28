@@ -1,4 +1,4 @@
-"""The queue as a declared table (``WORK_QUEUE``'s rules): a row per item,
+"""Notifications as a declared table (``NOTIFICATIONS``'s rules): a row per item,
 its family folded under a row of its own, each said once by its decision
 (``application.decisions``)."""
 
@@ -8,7 +8,7 @@ from typing import Any
 
 from django.utils.text import slugify
 
-from hq.platform.application import action_items
+from hq.platform.application import notifications
 from hq.platform.application.action_links import offer, read_now
 from hq.platform.application.asks import Ask, Standing, read_ask
 from hq.platform.application.cadence import CONTROLLER_REFRESH, ControllerSweepCommand
@@ -29,28 +29,28 @@ from hq.platform.application.tables import Below, Cell, DataTable, Fact, Field, 
 from hq.platform.application.tone import Tone
 from hq.platform.application.ui import ended
 from hq.platform.application.url_query import with_query
-from hq.platform.core.included_queue import ICON_LINKS, INSIGHT_FACTS, OPERATOR_STEPS
+from hq.platform.core.included_notifications import ICON_LINKS, INSIGHT_FACTS, OPERATOR_STEPS
 from hq.platform.core.templatetags.action_tags import remedies, triage
 from hq.platform.core.templatetags.value_tags import _is_this_page
 
 _COLUMNS = (Field("Item"),)
-# A queue's rows are the rest of what a part says, each sizing its own controls.
-_QUEUE: dict[str, Any] = {"headed": False, "controls_per_row": True}
+# Its rows are the rest of what a part says, each sizing its own controls.
+_OPTIONS: dict[str, Any] = {"headed": False, "controls_per_row": True}
 
 
 def _shaped(where: Where) -> dict[str, Any]:
-    """The queue's table options, the cut drawn away from the queue (``glance``) marked so."""
+    """Notifications' table options, the cut drawn away from Notifications (``glance``) marked so."""
 
-    return {**_QUEUE, "data": {"line": "flat", **({"glance": ""} if where.glance else {})}}
+    return {**_OPTIONS, "data": {"line": "flat", **({"glance": ""} if where.glance else {})}}
 
 
 @dataclass(frozen=True, slots=True)
 class Where:
-    """Where the queue is drawn: under a domain's own heading (``grouped``),
+    """Where Notifications is drawn: under a domain's own heading (``grouped``),
     on the page of the thing it is about (``here``), where the reader sorts
-    their own queue (``triage``), away from the queue (``glance``), and, on
+    their own notifications (``triage``), away from Notifications (``glance``), and, on
     a page holding several, the id its families' rows keep apart (``prefix``)
-    with the address that dismisses a family whole (``aside_url``), the words
+    with the address that dismisses a family whole (``dismiss_url``), the words
     the heading over its rows says already (``heading``), and the keys of the
     rows whose own address says what raised them (``dashboard.rows_by_key``);
     any other row carries it."""
@@ -60,20 +60,20 @@ class Where:
     triage: bool = False
     glance: bool = False
     prefix: str = ""
-    aside_url: str = ""
+    dismiss_url: str = ""
     heading: str = ""
     answered: frozenset[str] = frozenset()
 
 
 def table(context: Any, items: Iterable[Told], where: Where, *, fold: bool = False) -> DataTable:
-    """The queue drawn whole: its entries, a family folded under its name when ``fold``."""
+    """Notifications drawn whole: its entries, a family folded under its name when ``fold``."""
 
-    found = action_items.families(list(items), fold=fold)
-    return DataTable("Queue", _COLUMNS, tuple(_entries(context, found, where)), **_shaped(where))
+    found = notifications.families(list(items), fold=fold)
+    return DataTable("Notifications", _COLUMNS, tuple(_entries(context, found, where)), **_shaped(where))
 
 
 def in_groups(context: Any, groups: Iterable[Any], where: Where, *, titled: bool = True) -> DataTable:
-    """The queue under what each item asks (``action_items.by_doing``), a
+    """Notifications under what each item asks (``notifications.by_doing``), a
     group each, headed with its count unless the card around it is."""
 
     # Untitled, a lone group's words head the section around it.
@@ -85,7 +85,7 @@ def in_groups(context: Any, groups: Iterable[Any], where: Where, *, titled: bool
         )
         for group in groups
     )
-    return DataTable("Queue", _COLUMNS, groups=bodies, **_shaped(where))
+    return DataTable("Notifications", _COLUMNS, groups=bodies, **_shaped(where))
 
 
 def _entries(context: Any, entries: Iterable[Mapping[str, Any]], where: Where) -> Iterable[Row]:
@@ -94,7 +94,7 @@ def _entries(context: Any, entries: Iterable[Mapping[str, Any]], where: Where) -
             yield from _rows(context, entry["items"], where)
             continue
         family = slugify(f"{where.prefix}-{entry['id']}")
-        away = triage(family=entry["id"], url=where.aside_url) if where.aside_url else triage(sorts=False)
+        away = triage(family=entry["id"], url=where.dismiss_url) if where.dismiss_url else triage(sorts=False)
         yield _family(context, entry, family, away, where)
         yield from _rows(context, entry["items"], where, folded=family)
 
@@ -107,7 +107,7 @@ def _family(context: Any, entry: Mapping[str, Any], family: str, away: Any, wher
     css = "is-mark" if _marked(severity, where) else "is-mark visually-hidden"
     words = Tone(severity).urgency
     mark = Cell.toned(words, "", css=css, tip=words)
-    gist = Cell(entry["summary"], shows="gist", data={"attention-detail": ""})
+    gist = Cell(entry["summary"], shows="gist", data={"notification-detail": ""})
     name = Cell(
         entry["family"], lead=True, count=len(entry["items"]), fold=True, parts=Listed(mark, gist, join="spaced")
     )
@@ -120,18 +120,18 @@ def _family(context: Any, entry: Mapping[str, Any], family: str, away: Any, wher
         put_away=away if lead else None,
         folds=family,
         heads=True,
-        data={"queue-family": ""},
+        data={"notification-family": ""},
     )
 
 
 def _rows(context: Any, items: Iterable[Told], where: Where, *, folded: str = "") -> Iterable[Row]:
     for entry in items:
         item = decision(entry, here=where.here)
-        # On its own thing's page a dismissed item still says all it says, and is brought back on the queue's.
+        # On its own thing's page a dismissed item still says all it says, and is brought back in Notifications'.
         away = triage(item, sorts=where.triage and not (item["dismissed"] and where.here))
         title = _title(context, item, where)
         if item["dismissed"] and away:
-            yield Row((title,), put_away=away, id=_id(item, where), data={"attention-item": ""}, folded=folded)
+            yield Row((title,), put_away=away, id=_id(item, where), data={"notification-row": ""}, folded=folded)
             continue
         row = _id(item, where)
         offers = tuple(remedies(context, item["actions"]))
@@ -146,12 +146,12 @@ def _rows(context: Any, items: Iterable[Told], where: Where, *, folded: str = ""
             id=row,
             # A row HQ is acting on is drawn again as that work moves, until it ends.
             data={
-                "attention-item": "",
+                "notification-row": "",
                 # What raised it opens from its row, asked for there unless the row carries it (app.js).
-                "origin": with_query(reverse("action_item_origin"), {"key": item["key"]})
+                "origin": with_query(reverse("notification_origin"), {"key": item["key"]})
                 if item["key"] in where.answered
                 else "",
-                **region("queue", bool(item.get("under_way"))),
+                **region("notifications", bool(item.get("under_way"))),
             },
             folded=folded,
         )
@@ -159,13 +159,13 @@ def _rows(context: Any, items: Iterable[Told], where: Where, *, folded: str = ""
 
 def _id(item: Mapping[str, Any], where: Where) -> str:
     # A row that follows its work is found by its id in each answer, the
-    # one that ends it included; a page holding several queues keeps them apart.
+    # one that ends it included; a page holding several lists keeps them apart.
     return item["anchor"] if where.triage or not where.prefix else f"{where.prefix}-{item['anchor']}"
 
 
 def _title(context: Any, item: Mapping[str, Any], where: Where) -> Cell:
     """What is wrong, linked to the thing it is about, or to the row's own
-    page away from the queue; plain on that thing's own page, which says it
+    page away from Notifications; plain on that thing's own page, which says it
     without naming the thing again."""
 
     # A row of work leads to the work itself, from anywhere it is drawn but its own page.
@@ -174,7 +174,7 @@ def _title(context: Any, item: Mapping[str, Any], where: Where) -> Cell:
     if work and _is_this_page(context, url):
         url = ""
     words = item["claim"] if _is_this_page(context, (item.get("subject") or {}).get("url", "")) else item["title"]
-    return Cell(words, url, role="prose", lead=True, data={"attention-title": "", **({"work": ""} if work else {})})
+    return Cell(words, url, role="prose", lead=True, data={"notification-title": "", **({"work": ""} if work else {})})
 
 
 def _refused(offers: tuple[PageAction, ...]) -> frozenset[str]:
@@ -216,7 +216,7 @@ def _said(item: Mapping[str, Any], title: Cell, where: Where, refused: frozenset
         said = Cell(
             words,
             shows="gist",
-            data={"attention-detail": "", **({"phrase": ""} if cut else {})},
+            data={"notification-detail": "", **({"phrase": ""} if cut else {})},
             title=words if cut else "",
             cut=cut,
             parts=Listed(late, join="spaced"),
@@ -228,7 +228,7 @@ def _said(item: Mapping[str, Any], title: Cell, where: Where, refused: frozenset
         line.append(Cell(piece=Piece(Partial.ORIGIN_PANEL, raised_by(item), words="")))
     # What the work does now, where its claim is not that work's own words, is said in its fold.
     doing = Cell(standing.note) if standing and standing.note and not item["says_its_work"] else None
-    # Away from the queue a row of work folds nothing: what it did is its page's.
+    # Away from Notifications a row of work folds nothing: what it did is its page's.
     below = () if where.glance and work else _below(item, refused, doing, where)
     return replace(title, parts=Listed(*line, join="spaced"), below=below)
 
@@ -297,7 +297,7 @@ def _below(item: Mapping[str, Any], refused: frozenset[str], doing: Cell | None,
     if item["steps"]:
         lines.append(Cell(piece=Piece(Partial.OPERATOR_STEPS, {"steps": item["steps"]}, words=OPERATOR_STEPS.about)))
     if item["reason"] and item["reason"] not in refused:
-        lines.append(Cell(item["reason"], data={"attention-reason": ""}))
+        lines.append(Cell(item["reason"], data={"notification-reason": ""}))
     if item.get("links"):
         lines.append(Cell(piece=Piece(Partial.ICON_LINKS, {"links": item["links"]}, words=ICON_LINKS.about)))
     facts = read_facts(item["facts"])
@@ -309,7 +309,7 @@ def _below(item: Mapping[str, Any], refused: frozenset[str], doing: Cell | None,
 
 
 def refresh(items: Iterable[Mapping[str, Any]], principal: Principal, here: str) -> Ask | None:
-    """The one press over a queue that reads again what its rows rest on
+    """The one press over the rows that reads again what its rows rest on
     (each item's ``read_now``), then shows ``here`` anew; None when no row
     rests on a reading or its reader may not ask for one.
 

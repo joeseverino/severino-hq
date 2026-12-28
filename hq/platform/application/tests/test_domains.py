@@ -46,7 +46,7 @@ class DomainRegistryTests(SimpleTestCase):
 
 
 class ComposedQueueTests(TestCase):
-    """The queue has to speak for every domain, not just the host's."""
+    """Notifications has to speak for every domain, not just the host's."""
 
     def test_the_card_row_reads_in_the_same_order_as_the_bar(self):
         ContentItem.objects.create(title="Half-written", slug="half-written", status=ContentItem.Status.DRAFT)

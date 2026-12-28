@@ -15,7 +15,7 @@ from hq.platform.core.example_estate.testing import as_production
 @tag("source")
 class SettleTests(TestCase):
     def test_each_estate_settles(self):
-        """A change that leaves the demo's queue unsettled, or a check of HQ's
+        """A change that leaves the demo's notifications unsettled, or a check of HQ's
         standard unmet or unread as the connection page reads it, fails here,
         where fast runs it, before the demo's build."""
 

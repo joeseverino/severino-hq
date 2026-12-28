@@ -1,4 +1,4 @@
-"""Which action items a person has set aside, how the queue groups the rest, and its page."""
+"""Which notifications a person has dismissed, how Notifications groups the rest, and its page."""
 
 from dataclasses import replace
 from datetime import timedelta
@@ -12,11 +12,19 @@ from django.utils import timezone
 from hq.domains.content.models import ContentItem
 from hq.platform.application.markup_testing import elements, select, text
 from hq.platform.application.plugin_testing import form_keyed
-from hq.platform.core.models import ActionItemRead
+from hq.platform.core.models import DismissedNotification
 from hq.platform.core.testing import operator
 from hq_sdk.testing import plain
 
-from ..action_items import (
+from ..asks import DONE, FAILED, IDLE, LIVE, QUEUED, RUNNING, Standing
+from ..dashboard import finding_rows, readable_notifications
+from ..decisions import decision
+from ..findings.derived import finding_key
+from ..findings.model import Finding, Level
+from ..findings.rules import rule_for
+from ..findings.steps import ByHand, Do, Why
+from ..instances import Stands
+from ..notifications import (
     FORGET_AFTER,
     by_doing,
     count_waiting,
@@ -24,18 +32,10 @@ from ..action_items import (
     item_revision,
     named_rows,
     row_value,
-    set_aside,
+    set_dismissed,
     whole,
-    with_aside_state,
+    with_dismissals,
 )
-from ..asks import DONE, FAILED, IDLE, LIVE, QUEUED, RUNNING, Standing
-from ..dashboard import finding_rows, readable_queue
-from ..decisions import decision
-from ..findings.derived import finding_key
-from ..findings.model import Finding, Level
-from ..findings.rules import rule_for
-from ..findings.steps import ByHand, Do, Why
-from ..instances import Stands
 from ..projection import projection_scope
 from ..security import cli_principal, web_principal
 from ..tone import Tone
@@ -79,14 +79,14 @@ class AsideStateTests(TestCase):
         self.user = operator(username="op")
 
     def aside(self, *items, user=None) -> list[str]:
-        """The keys of ``items`` a person has set aside."""
+        """The keys of ``items`` a person has dismissed."""
 
-        return [each["key"] for each in with_aside_state(items, web_principal(user or self.user)) if each["dismissed"]]
+        return [each["key"] for each in with_dismissals(items, web_principal(user or self.user)) if each["dismissed"]]
 
     def waiting(self, items) -> int:
-        """How many of ``items`` wait on the person, as each count of the queue asks it."""
+        """How many of ``items`` wait on the person, as each count of Notifications asks it."""
 
-        return count_waiting(with_aside_state(items, web_principal(self.user)))
+        return count_waiting(with_dismissals(items, web_principal(self.user)))
 
     def test_a_finding_is_what_it_is_about_and_news_only_once_it_is_worse_or_of_more(self):
         def finding(**fields):
@@ -101,52 +101,52 @@ class AsideStateTests(TestCase):
         self.assertNotEqual(item_revision(first), item_revision(finding(count=2, crossed=Level(Tone.SERIOUS))))
 
     def test_an_item_stays_aside_for_the_person_who_set_it_until_its_revision_moves(self):
-        set_aside(self.user, [ITEM["key"], "example:nothing"], aside=True, current=[ITEM, OTHER])
+        set_dismissed(self.user, [ITEM["key"], "example:nothing"], dismissed=True, current=[ITEM, OTHER])
 
         # Two items, whatever each carries: ITEM stands for two things, and says so on itself.
         self.assertEqual((self.aside(ITEM, OTHER), self.waiting([ITEM, OTHER])), ([ITEM["key"]], 1))
         self.assertEqual(self.aside(ITEM, OTHER, user=operator(username="other")), [])
         self.assertEqual(self.aside({**ITEM, "revision": "r2"}), [])
-        # Only an item the queue holds is marked, and marking one leaves the others.
-        set_aside(self.user, [OTHER["key"]], aside=True, current=[OTHER])
-        self.assertEqual(set(ActionItemRead.objects.values_list("key", flat=True)), {ITEM["key"], OTHER["key"]})
+        # Only an item Notifications holds is marked, and marking one leaves the others.
+        set_dismissed(self.user, [OTHER["key"]], dismissed=True, current=[OTHER])
+        self.assertEqual(set(DismissedNotification.objects.values_list("key", flat=True)), {ITEM["key"], OTHER["key"]})
 
     def test_a_dismissed_notice_stays_gone_until_what_it_tells_of_moves_then_returns_once(self):
         def told():
-            """The queue's notices as the operator sees them, and the queue they were drawn from."""
+            """Notifications' notices as the operator sees them, and Notifications they were drawn from."""
 
             with projection_scope():
-                queue = readable_queue(cli_principal())
-            return [item for item in with_aside_state(queue, web_principal(self.user)) if item["notice"]], queue
+                notified = readable_notifications(cli_principal())
+            return [item for item in with_dismissals(notified, web_principal(self.user)) if item["notice"]], notified
 
         ContentItem.objects.create(title="A draft", slug="a-draft")
-        [item], queue = told()
-        set_aside(self.user, [item["key"]], aside=True, current=queue)
+        [item], notified = told()
+        set_dismissed(self.user, [item["key"]], dismissed=True, current=notified)
 
         # Another word in the draft it tells of is not news.
         ContentItem.objects.filter(slug="a-draft").update(title="A draft, retitled")
         self.assertEqual([each["dismissed"] for each in told()[0]], [True])
 
         ContentItem.objects.create(title="A newer draft", slug="a-newer-draft")
-        [item], queue = told()
+        [item], notified = told()
         self.assertFalse(item["dismissed"])
 
-        set_aside(self.user, [item["key"]], aside=True, current=queue)
+        set_dismissed(self.user, [item["key"]], dismissed=True, current=notified)
         self.assertEqual([each["dismissed"] for each in told()[0]], [True])
 
     def test_a_mark_for_a_gone_item_is_forgotten_after_a_while(self):
-        set_aside(self.user, [ITEM["key"]], aside=True, current=[ITEM])
-        ActionItemRead.objects.update(read_at=timezone.now() - FORGET_AFTER - timedelta(days=1))
+        set_dismissed(self.user, [ITEM["key"]], dismissed=True, current=[ITEM])
+        DismissedNotification.objects.update(read_at=timezone.now() - FORGET_AFTER - timedelta(days=1))
 
-        set_aside(self.user, [OTHER["key"]], aside=True, current=[OTHER])
+        set_dismissed(self.user, [OTHER["key"]], dismissed=True, current=[OTHER])
 
-        self.assertEqual(list(ActionItemRead.objects.values_list("key", flat=True)), [OTHER["key"]])
+        self.assertEqual(list(DismissedNotification.objects.values_list("key", flat=True)), [OTHER["key"]])
 
     def test_an_item_raised_again_after_it_cleared_is_back_and_one_still_open_stays_dismissed(self):
         now = timezone.now()
         still_open = {**ITEM, "since": (now - timedelta(days=3)).isoformat()}
-        set_aside(self.user, [ITEM["key"], OTHER["key"]], aside=True, current=[still_open, OTHER])
-        ActionItemRead.objects.update(read_at=now - timedelta(days=2))
+        set_dismissed(self.user, [ITEM["key"], OTHER["key"]], dismissed=True, current=[still_open, OTHER])
+        DismissedNotification.objects.update(read_at=now - timedelta(days=2))
 
         # OTHER cleared after it was dismissed and is raised again, as it was.
         returned = {**OTHER, "since": (now - timedelta(days=1)).isoformat()}
@@ -155,7 +155,7 @@ class AsideStateTests(TestCase):
 
     def test_a_held_request_waits_until_decided_and_work_that_runs_or_ended_well_waits_on_no_one(self):
         held = {**OTHER, "held": True}
-        set_aside(self.user, [ITEM["key"], held["key"]], aside=True, current=[ITEM, held])
+        set_dismissed(self.user, [ITEM["key"], held["key"]], dismissed=True, current=[ITEM, held])
         self.assertEqual((self.aside(ITEM, held), self.waiting([ITEM, held])), ([ITEM["key"]], 1))
 
         def work(state, **fields):
@@ -277,41 +277,41 @@ class GroupTests(SimpleTestCase):
 class PageTests(TestCase):
     def setUp(self):
         self.user = operator(self.client, "op")
-        # The page and the header's count both read the queue through it.
-        self.queue([ITEM, OTHER])
+        # The page and the header's count both read Notifications through it.
+        self.notify([ITEM, OTHER])
 
-    def queue(self, items) -> None:
-        self.enterContext(mock.patch("hq.platform.application.dashboard.work_queue", return_value=items))
+    def notify(self, items) -> None:
+        self.enterContext(mock.patch("hq.platform.application.dashboard.composed_notifications", return_value=items))
 
     def page(self, **query):
-        return self.client.get(reverse("action_items"), query)
+        return self.client.get(reverse("notifications"), query)
 
     def shown(self, page, part="doing"):
         view = page.context["view"]
         doing, told = view.waiting
-        parts = {"doing": doing, "told": told, "aside": [item for item in view.queue[1] if item["dismissed"]]}
+        parts = {"doing": doing, "told": told, "dismissed": [item for item in view.notified[1] if item["dismissed"]]}
         return [item["title"] for item in parts[part]]
 
     def aside(self, *keys, **headers):
-        return self.client.post(reverse("action_items_set_aside"), form_keyed({"key": list(keys)}), headers=headers)
+        return self.client.post(reverse("notifications_dismiss"), form_keyed({"key": list(keys)}), headers=headers)
 
     def bring_back(self, *keys):
-        return self.client.post(reverse("action_items_bring_back"), form_keyed({"key": list(keys)}))
+        return self.client.post(reverse("notifications_restore"), form_keyed({"key": list(keys)}))
 
-    def test_a_row_is_set_aside_and_brought_back_by_its_own_button_and_every_count_follows(self):
-        self.assertTrue(select(self.page(), "formaction", reverse("action_items_set_aside")))
+    def test_a_row_is_dismissed_and_restored_by_its_own_button_and_every_count_follows(self):
+        self.assertTrue(select(self.page(), "formaction", reverse("notifications_dismiss")))
         self.aside(row_value(ITEM))
 
         page = self.page()
-        self.assertEqual((self.shown(page), self.shown(page, "aside")), ([OTHER["title"]], [ITEM["title"]]))
-        self.assertTrue(select(page, "formaction", reverse("action_items_bring_back")))
+        self.assertEqual((self.shown(page), self.shown(page, "dismissed")), ([OTHER["title"]], [ITEM["title"]]))
+        self.assertTrue(select(page, "formaction", reverse("notifications_restore")))
         # A dismissed item is not one the filters hid, so nothing is counted as hidden.
         self.assertNotContains(page, "data-filter-bar-shown")
         dashboard = self.client.get(reverse("dashboard"))
-        for counted in (page, dashboard, self.client.get(reverse("action_item_count"))):
-            self.assertEqual(counted.context["profile_action_count"], 1)
+        for counted in (page, dashboard, self.client.get(reverse("notification_count"))):
+            self.assertEqual(counted.context["notification_count"], 1)
         # One item waits, whatever number it carries.
-        self.assertIn("1 thing needs you", plain(dashboard.content))
+        self.assertIn("1 notification", plain(dashboard.content))
 
         # Bringing back names what it brings back, and restores no row it does not name.
         self.bring_back()
@@ -321,18 +321,18 @@ class PageTests(TestCase):
 
     def test_a_rows_address_says_what_raised_it_and_nothing_of_an_item_its_reader_may_not_be_told_of(self):
         gated = replace(OTHER["finding"], read_capabilities=("example.not_held",))
-        self.queue([ITEM, {**OTHER, "finding": gated}])
+        self.notify([ITEM, {**OTHER, "finding": gated}])
 
         (address,) = [row.attrs["data-origin"] for row in elements(self.page(), "tr") if row.attrs.get("data-origin")]
 
         self.assertIn(ITEM["key"], text(self.client.get(address)))
-        refused = self.client.get(reverse("action_item_origin"), {"key": OTHER["key"]})
+        refused = self.client.get(reverse("notification_origin"), {"key": OTHER["key"]})
         self.assertEqual(refused.status_code, 404)
 
     def test_a_command_run_by_hand_is_copied_by_its_rows_one_control_never_pressed_in_its_words(self):
         run = ByHand.on("example-host", "Restart", "systemctl restart example.service", Why.NOT_GRANTED)
         finding = Finding(rule="", crossed=Level(Tone.SERIOUS), claim="example.service failed", steps=run)
-        self.queue(finding_rows("x", "X", (finding,), {}))
+        self.notify(finding_rows("x", "X", (finding,), {}))
         page = self.page()
 
         (copy,) = [button for button in elements(page, "button") if button.attrs.get("data-copy")]
@@ -342,7 +342,7 @@ class PageTests(TestCase):
 
     def test_what_a_person_decides_offers_no_dismiss(self):
         held, begun = {**OTHER, "held": True}, {**OTHER, "key": "example:begun", "decided": True}
-        self.queue([ITEM, held, begun])
+        self.notify([ITEM, held, begun])
 
         offered = [button.attrs["value"] for button in select(self.page(), "formaction") if "value" in button.attrs]
 
@@ -350,7 +350,9 @@ class PageTests(TestCase):
         self.assertNotIn("Dismiss all", [each.text.strip() for each in elements(self.page(q="gadget"), "button")])
 
     def test_one_row_is_dismissed_without_composing_the_queue(self):
-        with mock.patch("hq.platform.application.dashboard.work_queue", side_effect=AssertionError("composed")):
+        with mock.patch(
+            "hq.platform.application.dashboard.composed_notifications", side_effect=AssertionError("composed")
+        ):
             reply = self.aside(row_value(ITEM), **{"x-requested-with": "XMLHttpRequest"})
 
         self.assertEqual(reply.status_code, 204)
@@ -367,7 +369,7 @@ class PageTests(TestCase):
         family = [
             {**ITEM, "key": f"example:advisory:{n}", "title": f"Advisory {n}", "family": "Advisories"} for n in range(3)
         ]
-        self.queue([*family, ITEM, OTHER])
+        self.notify([*family, ITEM, OTHER])
         page = self.page()
         (group,) = page.context["view"].groups
         # Only a named family folds.
@@ -387,16 +389,16 @@ class PageTests(TestCase):
 
     def test_a_notice_is_kept_apart_from_what_needs_doing_and_out_of_that_count(self):
         told = {**ITEM, "key": "example:run", "title": "A run drifted", "notice": True}
-        self.queue([ITEM, told])
+        self.notify([ITEM, told])
         page = self.page()
 
         self.assertEqual((self.shown(page), self.shown(page, "told")), ([ITEM["title"]], [told["title"]]))
-        self.assertEqual(page.context["profile_action_count"], 1)
+        self.assertEqual(page.context["notification_count"], 1)
         dashboard = plain(self.client.get(reverse("dashboard")).content)
-        self.assertIn("1 thing needs you", dashboard)
-        self.assertIn("1 notice", dashboard)
+        self.assertIn("1 notification", dashboard)
+        self.assertIn("1 needs no action", dashboard)
 
         # Dismissing the notices leaves what needs doing where it was.
         self.client.post(page.context["view"].dismiss_all("told").url, form_keyed())
         page = self.page()
-        self.assertEqual((self.shown(page), self.shown(page, "aside")), ([ITEM["title"]], [told["title"]]))
+        self.assertEqual((self.shown(page), self.shown(page, "dismissed")), ([ITEM["title"]], [told["title"]]))

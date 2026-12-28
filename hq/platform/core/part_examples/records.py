@@ -44,7 +44,7 @@ lazy from hq.platform.application.instances import Stands
 lazy from hq.platform.application.integration_specs import ListSort
 lazy from hq.platform.application.labels import Listed
 lazy from hq.platform.application.pieces import Partial
-lazy from hq.platform.application.plugins import gather_attention, unreadable_attention
+lazy from hq.platform.application.plugins import gather_notifications, unreadable_notification
 lazy from hq.platform.application.record_errors import Refused
 lazy from hq.platform.application.routes import reverse
 lazy from hq.platform.application.security import cli_principal, internal_principal
@@ -90,13 +90,13 @@ HOST_PAGE = f"/example/{HOST}/"
 
 
 def _rows(findings: Iterable[Finding], stands: Mapping[str, Stands] | None = None) -> list[Told]:
-    """``findings`` as an operator's rows of the queue, the work each is of standing as ``stands`` says."""
+    """``findings`` as an operator's rows of Notifications, the work each is of standing as ``stands`` says."""
 
     return offered_rows(finding_rows("example", "Example", findings, stands or {}), cli_principal())
 
 
 def _problems(*claims: str, about: str = HOST, family: str = "", status: Tone = Tone.ATTENTION) -> list[Told]:
-    """The queue's items about a thing, each with its meaning: on that
+    """Notifications' items about a thing, each with its meaning: on that
     thing's page each says its claim alone, and elsewhere the thing's name
     leads it."""
 
@@ -655,7 +655,7 @@ ICON = Example(context={"name": "check-circle"})
 ROW_FOLD = Example(context={"label": "Show all of example-host-01"})
 
 
-WORK_QUEUE = Example(
+NOTIFICATIONS = Example(
     context=lambda: {"items": _problems("Example certificate expires soon", "Example backup is late"), "grouped": True}
 )
 
@@ -752,7 +752,7 @@ def _on_its_page() -> list[Told]:
 
 
 def _wrapping() -> dict[str, Any]:
-    """The queue page's rows whose words do not fit a phone's line: one urgent
+    """The Notifications page's rows whose words do not fit a phone's line: one urgent
     whose title fills it, and one drawn from an old reading."""
 
     page, press = read_link("subject", HOST, HOST_PAGE), opens("Open example", HOST_PAGE)
@@ -830,7 +830,7 @@ ICON_LINKS_STATES = {
 
 
 def _glance() -> dict[str, Any]:
-    """The dashboard's short queue: rows of work titled by what the work is and where, two held
+    """The dashboard's short list: rows of work titled by what the work is and where, two held
     ones an agent asked for, the second's Approve refused since what it changes moved, and
     one a person ran in each state its run stands in (waiting,
     running, done, failed), each one line
@@ -910,32 +910,32 @@ def _unreadable() -> dict[str, Any]:
 
     def unreadable(source_id: str, label: str, error: Exception) -> Callable[[], Iterable[Finding]]:
         kept = ServerError(error_id=f"example-{type(error).__name__.lower()}", **ServerError.told(error))
-        return lambda: unreadable_attention(source_id, label, kept)
+        return lambda: unreadable_notification(source_id, label, kept)
 
-    gathered = gather_attention(
+    gathered = gather_notifications(
         (source_id, label, unreadable(source_id, label, error), ()) for source_id, label, error in raised
     )
     return {"items": offered_rows(gathered_rows(gathered, {}), cli_principal()), "grouped": True}
 
 
-WORK_QUEUE_STATES = {
+NOTIFICATIONS_STATES = {
     # Sections that could not be read, one row for each error.
-    "unreadable": Example('{% include "partials/_work_queue.html" %}', _unreadable),
+    "unreadable": Example('{% include "partials/_notifications.html" %}', _unreadable),
     # The dashboard's form, each row's meaning on its title's line.
-    "glance": Example('{% include "partials/_work_queue.html" %}', _glance),
+    "glance": Example('{% include "partials/_notifications.html" %}', _glance),
     # Rows whose words take a second line on a phone, Dismiss their last press.
-    "wrapping": Example('{% include "partials/_work_queue.html" %}', _wrapping),
-    # Rows opened as the queue page draws them: what each opens onto starts
+    "wrapping": Example('{% include "partials/_notifications.html" %}', _wrapping),
+    # Rows opened as the Notifications page draws them: what each opens onto starts
     # where its title does, commands in one column, a lone step close.
     "opened": Example(
-        '{% include "partials/_work_queue.html" %}', lambda: {"items": opened_problems(), "grouped": True}
+        '{% include "partials/_notifications.html" %}', lambda: {"items": opened_problems(), "grouped": True}
     ),
-    # Under a section's heading, the queue's one Refresh at its end, beside
+    # Under a section's heading, Notifications' one Refresh at its end, beside
     # what the heading says, where no row draws its own; the last says no more
     # than its title, its Dismiss beside it.
     "refresh": Example(
-        '{% section "Example" counts=items %}{% include "partials/_work_queue.html" %}'
-        '{% aside %}{% include "partials/_work_queue.html#refresh" %}{% endsection %}',
+        '{% section "Example" counts=items %}{% include "partials/_notifications.html" %}'
+        '{% aside %}{% include "partials/_notifications.html#refresh" %}{% endsection %}',
         lambda: {
             "items": [
                 *_problems("Example certificate expires soon", "Example backup is late"),

@@ -83,9 +83,9 @@ A thing has one name. Those a page most often reaches for:
 
 | Thing | Its one name |
 | --- | --- |
-| the queue | "Needs you" |
+| the list of what needs doing | "Notifications" |
 | search, and its box | "Search", "Find anything" |
-| a fresh read from a thing's page, or of what a queue's problems rest on | "Refresh" ("Refresh all" for everything) |
+| a fresh read from a thing's page, or of what the notifications rest on | "Refresh" ("Refresh all" for everything) |
 | a filter form's button | "Filter" |
 | making a new record, on its list, its form and its command | "Add" and the record: "Add an asset" (`labels.adding`) |
 | saving the form of a record that exists | "Save changes" (`labels.SAVE_CHANGES`) |
@@ -95,7 +95,7 @@ A thing has one name. Those a page most often reaches for:
 | letting go of what HQ watches | "Stop tracking" |
 | taking a live thing into HQ | "Manage in HQ" |
 | pushing what HQ says to a service | "Apply HQ's config" |
-| setting a queue item aside, and undoing it | "Dismiss", "Restore" |
+| dismissing a notification, and undoing it | "Dismiss", "Restore" |
 | the map opened at a thing | "Map" |
 | a wait | "shortly" |
 
@@ -482,7 +482,7 @@ fetched after it: a line that arrives late is a line that visibly changes.
 Beside it, whether the controller is still arriving: every reading on the
 page is the controller's, so one that has stopped leaves them all as they
 were. Nothing on the dashboard is fetched after it has rendered unless
-somebody opens it, or a reading its queue is drawn from is due (below).
+somebody opens it, or a reading its notifications are drawn from is due (below).
 
 **A read is a fragment.** A part of a page that is fetched after the page,
 refreshed in place or asked again is a *region*: an element that says where it
@@ -497,7 +497,7 @@ answers a request that names a part with the part alone
 (`hq.platform.application.fragments`). A view that does not know the name
 answers the page and the region is found in it by its id, so a region never
 depends on its server having been taught about it. A region a shared part
-draws on many pages (a work-queue row, a list's results, a workflow's steps)
+draws on many pages (a notification row, a list's results, a workflow's steps)
 names no part, and its id comes from what it draws (`Sequence.anchor`), so
 two on one page are each found alone. A region with no id is found as the
 answer whole, so its address answers it alone. A view may compose only
@@ -693,7 +693,7 @@ Alignment:
   cells keeps its padding; so does any filled box. A band of facts sizes its
   cells by what they hold.
 - A form fills its rows, controls in a row share one height, a wrapped bar of
-  controls fills its rows, and a section of queue cards ends its buttons at
+  controls fills its rows, and a section of notification cards ends its buttons at
   one edge.
 - A value sits beside its label wherever both fit on a line, a figure reads
   under its label, and an identifier takes the alignment of the box it sits

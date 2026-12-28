@@ -339,7 +339,7 @@ def silent_after(name: str) -> timedelta:
 
 
 # HQ's playbook workers' arrivals, one per privilege profile, each a reading
-# rather than a file beside the controller's: the findings and the queue that
+# rather than a file beside the controller's: the findings and Notifications that
 # say one is absent are derived from rows (``derivations``), so a row is what
 # moves them when it arrives.
 AUTOMATION = "automation"

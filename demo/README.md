@@ -44,7 +44,7 @@ few days ago, through the capabilities and controller reports HQ's own pages
 use: an app update approved, applied and live as a GitHub deployment, and the
 thumbnailer's Fix merged and applied. It then has the controller read what
 each read still asked for forces, so no read stands under way. It dismisses
-nothing, and a build whose queue holds anything but what is left on purpose stops.
+nothing, and a build whose notifications hold anything but what is left on purpose stops.
 
 Everything in the seeds is `example.*` and private address ranges; tailnet
 addresses are derived from the range HQ declares, never written out.
@@ -88,7 +88,7 @@ cannot do four things HQ relies on, and each is handled here, never in HQ:
   says which kind it was ("The demo can't sort"). Each page
   carries the policy HQ sends for its own route, so the API reference loads.
 - **Forms** have nowhere to post. Dismissals are kept in the browser's
-  localStorage, and Needs you is drawn with them: each dismissed row from a
+  localStorage, and Notifications is drawn with them: each dismissed row from a
   copy the build saves with every row dismissed, under its Dismissed fold.
   A read command's form (a lookup) says the demo can't run it,
   any other form shows "Demo only: nothing was saved" as an HQ message, and
@@ -144,9 +144,9 @@ so Scalar does not offer GitHub Pages as one.
   nonce saved into HTML is the same on every visit, and no tag carries one.
 - The first glance is healthy: no alarm on the dashboard, every control on
   the connection panel passing, and only the things left to do on purpose,
-  each offering a way to do it, and nothing else waiting on Needs you or
+  each offering a way to do it, and nothing else waiting in Notifications or
   dismissed there. No page draws anything else the estate raises. The
-  dashboard's Needs you holds one row, the agent's change to
+  dashboard's Notifications holds one row, the agent's change to
   photos.example.com: anything else the estate raises there is settled in
   `first_glance.py`.
 - Playbooks and Jobs show no warning, error or failed scan, and a playbook
@@ -156,13 +156,13 @@ so Scalar does not offer GitHub Pages as one.
 - Every place that describes the reader's connection says it is an example.
 - No line ends in a separator with nothing after it.
 - The agents page shows an agent seen recently and a refusal counted, and the
-  queue holds the change it asked for.
+  Notifications holds the change it asked for.
 - The dashboard keeps its readings once it settles, and no reading's caption
   runs past it at 402 and 1360px.
 - A machine's addresses read as one list that fits.
 - A dismissal survives a reload until Reset demo clears it.
 - About the demo stays in the bottom left corner at 390, 402, 820 and
-  1360px, the dashboard, a list and the queue end with room for it so no
+  1360px, the dashboard, a list and Notifications end with room for it so no
   control is left under it, and it opens the dialog by keyboard, which
   Escape closes. The dialog is read whole without scrolling on a 1360 by
   800 window and a 402px phone. Each thing to try in it is a page of the

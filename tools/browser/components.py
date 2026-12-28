@@ -153,7 +153,7 @@ class ComponentLayoutTests(LayoutBrowserTests):
 
         for width in WIDTHS:
             with self.subTest(width=width):
-                self.open("action-items", width)
+                self.open("notifications", width)
                 rows = self.page.locator(self.css(SELECTORS["decisions"]))
                 for row in rows.all():
                     for part in ("decision_title", "decision_detail", "decision_actions"):
@@ -169,7 +169,7 @@ class ComponentLayoutTests(LayoutBrowserTests):
 
         for width in (PHONE_SCREEN[0], WIDTHS[-1]):
             with self.subTest(width=width):
-                self.open("action-items", width)
+                self.open("notifications", width)
                 families = self.page.locator(self.css(SELECTORS["decision_family"]))
                 self.assertGreater(families.count(), 0)
                 for family in families.all():

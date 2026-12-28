@@ -54,7 +54,7 @@ class ToggleTests(TestCase):
 
     def test_it_returns_to_the_page_it_was_flipped_from_and_never_off_this_host(self):
         for asked, answered in (
-            (reverse("action_items"), reverse("action_items")),
+            (reverse("notifications"), reverse("notifications")),
             ("https://example.test/elsewhere", reverse("dashboard")),
         ):
             response = self.client.post(reverse("demo_mode"), form_keyed({"next": asked}))

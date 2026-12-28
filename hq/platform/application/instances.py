@@ -1,5 +1,5 @@
-"""Each workflow instance a person pressed or asked in, as the one row Needs
-you, the dashboard and an agent read of it: from the first press or ask HQ
+"""Each workflow instance a person pressed or asked in, as the one row
+Notifications, the dashboard and an agent read of it: from the first press or ask HQ
 filed in it to its end, then how it ended for ``OUTCOME_SHOWN``.
 
 A finding a domain raises of an instance (``Finding.instance``) is its
@@ -23,7 +23,7 @@ from hq.domains.control_plane.models import (
 
 from .asks import DONE, FAILED, QUEUED, Standing, waits_for_person
 from .derivations import derivation, stored_for_a_page
-from .derived_inputs import QUEUE_READS
+from .derived_inputs import NOTIFICATION_READS
 from .findings.model import Finding, FindingEstate, Level, Notice, matter_key, opens
 from .instance_rows import (
     asker,
@@ -94,9 +94,9 @@ class Instance:
 
 @projected
 def composer() -> Principal:
-    """HQ itself, which composes the one queue every reader's is cut from."""
+    """HQ itself, which composes the one list every reader's is cut from."""
 
-    return internal_principal("action-queue")
+    return internal_principal("notifications")
 
 
 @projected
@@ -159,7 +159,7 @@ def acting_on(url: str) -> tuple[str, ...]:
     )
 
 
-@derivation("instances.moved", reads=QUEUE_READS)
+@derivation("instances.moved", reads=NOTIFICATION_READS)
 def _moved() -> dict[str, tuple[str, ...]]:
     """The listed instances whose work acts on each machine, by its name, derived once per change."""
 
@@ -195,22 +195,22 @@ class Stands:
     said: str = ""
     # Whether the row's words are that work's own, which nothing in it repeats.
     own_words: bool = False
-    # Why its finding is not on Needs you, "" where nothing holds it back (``attention.held_back``).
+    # Why its finding is not in Notifications, "" where nothing holds it back (``notification_sources.held_back``).
     held_back: str = ""
 
 
 def stands(finding: Finding, *, queued: bool = False) -> Stands:
     """How the instance ``finding`` is the row of stands. ``queued``, it says
     who asked for its work and holds the one request that waits there (each
-    of several is a row of its own, ``asked_row``), which a reader's queue
-    keeps where they may read it (``attention.readable_by``)."""
+    of several is a row of its own, ``asked_row``), which a reader's notifications
+    keeps where they may read it (``notification_sources.readable_by``)."""
 
     names, waiting = names_of(finding), held_in(composer())
     # One instance is all the row says: the one that waits on a request, else the one listed.
     name = next((name for among in (waiting, instances()) for name in names if name in among), next(iter(names), ""))
     listed = instances().get(name)
     # What HQ lists holds a run, which any reader is told of. One that holds only
-    # a request is named where that request is read (``attention.readable_by``).
+    # a request is named where that request is read (``notification_sources.readable_by``).
     ran = listed is not None or any(row.runs for row in opened_from(finding) if ref(row) == name)
     public = ran or finding.instance == name
     workflow, _, key = (listed.row.name if listed is not None else name).partition(":")
@@ -587,7 +587,7 @@ def unoffered_as_drawn(capability: str, named: Named) -> Refused | None:
     return stored_for_a_page(_unoffered, capability, named if isinstance(named, str) else tuple(sorted(named.items())))
 
 
-@derivation("instances.unoffered", reads=QUEUE_READS)
+@derivation("instances.unoffered", reads=NOTIFICATION_READS)
 def _unoffered(capability: str, named: str | tuple[tuple[str, Any], ...]) -> Refused | None:
     return unoffered(capability, named if isinstance(named, str) else dict(named), cli_principal())
 

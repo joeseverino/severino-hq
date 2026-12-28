@@ -129,13 +129,13 @@ def _matching_ability_labels(spec: ConnectionSpec, query: str) -> tuple[str, ...
 
 def _command_item(spec: CapabilitySpec, executors: tuple[str, ...]) -> DiscoveryItem | None:
     """A command as search offers it: its form, or the page a person starts
-    it from (``reached_from``), Needs you for the press of a workflow's step
+    it from (``reached_from``), Notifications for the press of a workflow's step
     (``instances.taken_by``), whose form opens only from an instance;
     ``None`` for one only its own page sends."""
 
     url, destination = command_url(spec.name), ""
     if spec.reached_from or taken_by(spec.name):
-        start = starting_page(spec) if spec.reached_from else page_named("action_items")
+        start = starting_page(spec) if spec.reached_from else page_named("notifications")
         if start is None:
             return None
         destination, url = start

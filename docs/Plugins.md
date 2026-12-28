@@ -455,7 +455,7 @@ its records names it in `about`, the row's reference
 links the finding's title to the record's page, which draws it
 (`hq_sdk.pages.RecordPageMixin`), and leads its line elsewhere with the record's name.
 It tells the finding only to a reader the record is named to: one without the
-`requires` of its `Referable` is told nothing of it, and the queue holds it to
+`requires` of its `Referable` is told nothing of it, and Notifications holds it to
 that capability too. `part` tells apart several findings of one rule about one
 record.
 
@@ -503,18 +503,18 @@ refuses a command HQ does not have and one that is destructive. A rule emits `se
 `attention` only for a decision that needs the operator, and `neutral` or
 `good` for observations. A finding whose only remedy does not exist yet (an
 advisory no release fixes) sets `awaiting_fix=True`, read from the source's
-own field, and the queue leaves it out while its own page still shows it. The
+own field, and Notifications leaves it out while its own page still shows it. The
 title states what is wrong, with its count where it stands for several; the
-gist says what was read. Needs you groups items by what each asks of its
+gist says what was read. Notifications groups items by what each asks of its
 reader, never by domain. A page of its own draws
-the rows of its reader's queue, less what they dismissed on Needs you, that
-`plugin_attention_items(reader=request.user)` answers, its own alone as
-`plugin_attention_items(plugin.id, reader=request.user)`:
-`{% include "partials/_work_queue.html" with items=rows only %}`.
+the rows of its reader's notifications, less what they dismissed in Notifications, that
+`plugin_notifications(reader=request.user)` answers, its own alone as
+`plugin_notifications(plugin.id, reader=request.user)`:
+`{% include "partials/_notifications.html" with items=rows only %}`.
 A test reads what its rules raise, as every door reads it, with
 `hq_sdk.testing.raised_by(plugin.id)`.
 
-A finding's rule, what it is `about` and its `part` are what the queue knows
+A finding's rule, what it is `about` and its `part` are what Notifications knows
 it by: its row and its dismissal. Two findings of one rule about one record
 under one part are one item: HQ keeps the more urgent.
 
@@ -527,7 +527,7 @@ of the finding and the estate that answers the causes' keys, each built with
 of its own, HQ repairs nothing about it unattended, and the cause stands at the
 worst severity of the two. The cause's panel gives it a line, unless
 `quiet=True` says it only repeats its cause for one record. Where the cause
-leaves the queue (held back, dismissed, or not its reader's to read), it stands
+leaves Notifications (held back, dismissed, or not its reader's to read), it stands
 by itself again, but a quiet one no more severe than the cause goes with a
 dismissal. A cause no rule is, or rules that follow each other, are refused
 where the rules are composed.
@@ -549,7 +549,7 @@ same way (`read_source` in `hq/platform/application/plugins.py`), and
 the plugin check, which asks each provider over the records the extension's
 `demo_seed` plants, fails on each refused answer.
 
-Supply the help the shared card shows (`partials/_work_queue.html` in
+Supply the help the shared card shows (`partials/_notifications.html` in
 [Shared UI](Shared-UI.md#each-parts-rules)):
 
 | Field | For |
@@ -557,14 +557,14 @@ Supply the help the shared card shows (`partials/_work_queue.html` in
 | `Finding.gist` | what was read of this one, in a short sentence that answers its title: its numbers, versions, dates, the error it got ("Runs 1.102.3; 1.102.4 is out."). Never why it matters (its level's bar says that), a restatement of its claim or how HQ works; empty where the title says it all |
 | `Finding.steps` | what to do about it, in order: a `Press` names an HQ command, which HQ offers to a reader who may run it and says in words, as an operator's, to one who may not, and a `Do` says a step in words |
 | `Finding.primary` | the page the work is done on, as `opens(label, url)` |
-| `Finding.read_now` | the read its check rests on, which the queue's one Refresh asks for (derivation sets it) |
+| `Finding.read_now` | the read its check rests on, which Notifications' one Refresh asks for (derivation sets it) |
 | `Finding.since` | the moment it began, when that is known |
 | `Level.bar` | what makes it this urgent, a clause the panel says as a sentence after the gist and the Checks page after "urgent once". It says what the gist leaves unsaid, never its rating |
 | `FindingRule.clears` | what clears a finding a threshold raises, worded from that same threshold as a clause after "Clears once" ("a balance newer than 3 days arrives"); the API and MCP answer it with the item. A `Level` one thing clears and its rule's others another says its own `clears` |
 
-An item the queue shows with none of a fix, a step, a remedy, a page or a
+An item Notifications shows with none of a fix, a step, a remedy, a page or a
 held request's decision is refused when its source is read
-(`checked_attention` in `hq/platform/application/plugins.py`), so the source
+(`judged_notifications` in `hq/platform/application/plugins.py`), so the source
 reads as unreadable.
 
 **Capabilities.** HQ validates every `CapabilitySpec` before describing or

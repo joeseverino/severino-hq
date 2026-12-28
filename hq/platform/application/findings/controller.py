@@ -309,7 +309,7 @@ def _kind_never_swept(estate: FindingEstate) -> tuple[Finding, ...]:
         )
     # A kind with no observation at all has no newest to be behind, so the loop
     # above cannot see it. It is claimed once about the kind rather than once
-    # per record, which would bury the queue in copies of one claim.
+    # per record, which would bury Notifications in copies of one claim.
     for kind_key in sorted(estate.declared_kinds - set(estate.latest_by_kind)):
         if unswept(kind_key):
             continue

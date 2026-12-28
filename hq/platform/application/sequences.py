@@ -2,7 +2,7 @@
 goes through in order (``SequenceSpec``): each step read from the one record
 that holds its state, and moved on by the person or by a provider HQ admits,
 named by its key. A declaration turns its subject into a ``Sequence``, the
-one value the card, the queue, a finding, the API and MCP read (``read``,
+one value the card, Notifications, a finding, the API and MCP read (``read``,
 ``answer``), and the ``steps`` part draws. Each step stands as asked-for work
 does (``asks.Standing``), so a step done, under way, failed or waiting reads
 and colors the same wherever one is drawn. A step keeps no state of its own:
@@ -270,14 +270,14 @@ class Example:
     filed under, once that work moved the subject on), and the step it stands at
     with the state it stands in there; no step once every step is done; and
     the step whose press its pages offer there (``Sequence.yours``), None for
-    none; and where its row is on Needs you."""
+    none; and where its row is in Notifications."""
 
     seed: str
     key: str
     at: StepSpec[Any] | None = None
     state: str = ""
     yours: StepSpec[Any] | None = None
-    # The group of Needs you its one row stands under there (``decisions.Doing``), "" where it has none.
+    # The group of Notifications its one row stands under there (``decisions.Doing``), "" where it has none.
     row: str = ""
     # What that step, or its last once all are done, says of why it stands so, where the example is of that.
     says: str = ""

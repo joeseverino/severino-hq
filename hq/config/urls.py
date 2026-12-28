@@ -7,20 +7,14 @@ from django.contrib.auth.decorators import login_not_required
 from django.urls import URLPattern, include, path  # noqa: TID251 - the one module that mounts what each declares
 from mozilla_django_oidc.views import OIDCLogoutView
 
-from hq.platform.application.action_items import PRESS_EACH, RESTORE, SET_ASIDE
 from hq.platform.application.agent_access import SET_AGENT_ACCESS, SET_AGENT_BLOCK
 from hq.platform.application.agent_devices import APPROVE_AGENT_DEVICE, BLOCK_AGENT_DEVICE
 from hq.platform.application.appearance import SET_THEME
 from hq.platform.application.denials import REFUSED_CREDENTIALS
 from hq.platform.application.host_sections import HOST_DOMAINS
+from hq.platform.application.notifications import DISMISS, PRESS_EACH, RESTORE
 from hq.platform.application.plugins import installed_plugins
 from hq.platform.application.section_choice import SET_SECTION
-from hq.platform.core.action_item_views import (
-    ActionItemAsideView,
-    ActionItemCountView,
-    ActionItemOriginView,
-    ActionItemsView,
-)
 from hq.platform.core.agent_guide import AddAgentView
 from hq.platform.core.command_views import CommandView, commands
 from hq.platform.core.csp_views import csp_report
@@ -35,6 +29,12 @@ from hq.platform.core.demo_mode import stored_values
 from hq.platform.core.dev_sign_in import scratch_sign_in
 from hq.platform.core.health_views import health_live, health_ready
 from hq.platform.core.live import stream as live_stream
+from hq.platform.core.notification_views import (
+    NotificationCountView,
+    NotificationDismissalView,
+    NotificationOriginView,
+    NotificationsView,
+)
 from hq.platform.core.oidc import HANDSHAKE
 from hq.platform.core.oidc_logout import backchannel_logout
 from hq.platform.core.speculation import rules_document
@@ -108,19 +108,19 @@ urlpatterns = [
     path("apple-touch-icon.png", root_icon("img/apple-touch-icon.png")),
     path("apple-touch-icon-precomposed.png", root_icon("img/apple-touch-icon.png")),
     path("", DashboardView.as_view(), name="dashboard"),
-    path("action-items/", ActionItemsView.as_view(), name="action_items"),
-    path("action-items/count/", ActionItemCountView.as_view(), name="action_item_count"),
-    path("action-items/origin/", ActionItemOriginView.as_view(), name="action_item_origin"),
+    path("notifications/", NotificationsView.as_view(), name="notifications"),
+    path("notifications/count/", NotificationCountView.as_view(), name="notification_count"),
+    path("notifications/origin/", NotificationOriginView.as_view(), name="notification_origin"),
     path(
-        "action-items/set-aside/",
-        ActionItemAsideView.as_view(submits=SET_ASIDE),
-        name="action_items_set_aside",
+        "notifications/dismiss/",
+        NotificationDismissalView.as_view(submits=DISMISS),
+        name="notifications_dismiss",
     ),
-    path("action-items/press-each/<str:name>/", PressEach.as_view(), name=PRESS_EACH),
+    path("notifications/press-each/<str:name>/", PressEach.as_view(), name=PRESS_EACH),
     path(
-        "action-items/bring-back/",
-        ActionItemAsideView.as_view(submits=RESTORE),
-        name="action_items_bring_back",
+        "notifications/restore/",
+        NotificationDismissalView.as_view(submits=RESTORE),
+        name="notifications_restore",
     ),
     path("demo/", DemoModeView.as_view(), name="demo_mode"),
     path(

@@ -3,7 +3,7 @@
 Each switch is walked: with it off, every page the operator can reach is
 crawled over the example estate, which holds records of every section, and a
 link to a page that is not there fails the crawl. What the API, MCP, search
-and the queue are composed from is read beside it, with what outlives the
+and Notifications are composed from is read beside it, with what outlives the
 section: what the infrastructure raises, a request held about it, and a
 calendar entry that names one of its records.
 """
@@ -26,7 +26,6 @@ from hq.platform.core.example_estate.testing import throwaway_media
 from hq.platform.core.models import AuditLog, SectionChoice
 
 from .. import sweep_verdict, switched_on
-from ..attention import INFRASTRUCTURE, raised
 from ..capabilities import capability_registry, command_spec, execute_capability
 from ..dashboard import operating_snapshot
 from ..domains import domain_navigation, host_domains
@@ -34,6 +33,7 @@ from ..findings.rules import finding_rules
 from ..held_answer import request_url
 from ..host_work import declare_readings
 from ..integrations import held_graph
+from ..notification_sources import INFRASTRUCTURE, raised
 from ..references import reference_to
 from ..resources import resource_registry
 from ..section_choice import SWITCHES, SectionCommand, set_section
@@ -135,7 +135,7 @@ class SectionsOffTests(Crawl, TestCase):
                     self.assertFalse(gone & (ALWAYS | {rule.domain for rule in finding_rules()}))
                     self.assertEqual(estate_findings(), findings)
                     self.assertContains(self.client.get(request_url(asked.pk)), waits)
-                    self.assertContains(self.client.get(reverse("action_items")), str(asked.pk))
+                    self.assertContains(self.client.get(reverse("notifications")), str(asked.pk))
                     self.assertNotContains(self.client.get(entry.get_absolute_url()), linked_name)
                     cards = operating_snapshot(principal=web_principal(owner))["cards"]
                     self.assertEqual([card["id"] for card in cards if card["id"].startswith(tuple(gone))], [])

@@ -259,7 +259,7 @@ class ApproveUpdateTests(TestCase):
         from hq.platform.core.testing import connection, declare, operator
 
         from ..approval_review import change_said, preview
-        from ..attention import INFRASTRUCTURE, raised
+        from ..notification_sources import INFRASTRUCTURE, raised
 
         # Two apps run beside the update's own, and the machine states it releases web, never kuma.
         # Web is the machine's proxy, whose routes HQ reads through its login, and serves one name itself.
@@ -355,8 +355,8 @@ class ApproveUpdateTests(TestCase):
 
         from hq.platform.core.testing import operator
 
-        from ..action_items import PRESS_EACH
         from ..history import asked_by
+        from ..notifications import PRESS_EACH
         from ..url_query import with_query
 
         operator(self.client)

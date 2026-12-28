@@ -50,7 +50,7 @@ def render_reference():
         page = reverse("api_reference:reference")
         pages = {
             url.strip("/"): answered(client.get(url))
-            for url in (page, reverse("hq_api:openapi"), reverse("action_item_count"))
+            for url in (page, reverse("hq_api:openapi"), reverse("notification_count"))
         }
         client.post(reverse("theme"), form_keyed({"theme": "dark"}))
         pages[REFERENCE_DARK] = answered(client.get(page))

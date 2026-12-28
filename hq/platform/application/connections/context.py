@@ -137,7 +137,7 @@ class ConnectionRow:
 
     @property
     def problems(self) -> int:
-        """How many problems are open about it; ``problems_url`` is the queue showing only those."""
+        """How many problems are open about it; ``problems_url`` is Notifications showing only those."""
 
         return self.problem_counts().get(entity_link("connection", self.instance.label).url, 0)
 
@@ -150,7 +150,7 @@ class ConnectionRow:
     @property
     def problems_url(self) -> str:
         about = entity_link("connection", self.instance.label).url
-        return with_query(reverse("action_items"), {"about": about}) if self.problems else ""
+        return with_query(reverse("notifications"), {"about": about}) if self.problems else ""
 
     @property
     def reads(self) -> tuple[Read, ...]:

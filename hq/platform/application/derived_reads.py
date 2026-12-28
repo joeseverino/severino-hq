@@ -23,7 +23,6 @@ from .references import Kind
 from .security import Principal
 from .standards import CheckResult, Measurement
 lazy from . import dashboard, estate, machines
-lazy from .action_items import filter_items
 lazy from .answers.domain import DnsRecordPart, DomainRecord, DomainRow, InsightPart
 lazy from .answers.machine import LoadPart, MachineRecord, PeeringPart, PresencePart
 lazy from .answers.parts import CheckPart, MeasurementPart
@@ -37,11 +36,12 @@ lazy from .connections.credential_sight import credential_sight, standing
 lazy from .entity_links import entity_link, provider_label
 lazy from .estate import estate_reading
 lazy from .facts import stored_snapshot
-lazy from .findings.told import ACTION_ITEM
+lazy from .findings.told import NOTIFICATION
 lazy from .glance import machine_metrics
 lazy from .infrastructure import enabled_resources
 lazy from .machine_context import header_addresses
 lazy from .machine_ports import ports_and_ways_out
+lazy from .notifications import filter_items
 lazy from .paths import path_to
 lazy from .plugins import card_tone, carried, checked_cards
 lazy from .projection import iso
@@ -88,15 +88,15 @@ def list_estate(*, principal: Principal) -> ResourceCollection:
         )
 
 
-def list_action_items(
+def list_notifications(
     *, principal: Principal, query: str = "", severity: str | None = None, source: str | None = None, limit: int = 50
 ) -> ResourceCollection:
-    """The composed action queue as ``principal`` may read it, filtered the way the action items page filters it."""
+    """The notifications as ``principal`` may read it, filtered the way the notifications page filters it."""
 
     with projection_scope():
-        queue = dashboard.readable_queue(principal)
-        items = filter_items(queue, query=query, severity=severity or "", source=source or "")
-    return page_of(items, limit, each=ACTION_ITEM.of)
+        notified = dashboard.readable_notifications(principal)
+        items = filter_items(notified, query=query, severity=severity or "", source=source or "")
+    return page_of(items, limit, each=NOTIFICATION.of)
 
 
 # ----- Machines ---------------------------------------------------------------

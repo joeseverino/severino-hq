@@ -1,6 +1,6 @@
 """Every declared workflow's subjects, each read whole by its workflow's
 name and its own key (``sequences.SequenceSpec.answer``), with the row its
-instance is on Needs you as its reader reads it (``instances``): the one
+instance is in Notifications as its reader reads it (``instances``): the one
 answer the API, MCP and each page that draws a workflow share."""
 
 from collections.abc import Callable, Mapping
@@ -37,9 +37,9 @@ from .sequence_steps import PERSON, Sequence, Step
 from .sequences import SequenceSpec, declared, named
 from .tone import Toned
 from .ui import ended, unended
-from .work_runs import NEEDS_YOU
+from .work_runs import ACTION_NEEDED
 lazy from .capabilities import command_spec
-lazy from .dashboard import readable_queue
+lazy from .dashboard import readable_notifications
 
 if TYPE_CHECKING:
     from .findings.told import Told
@@ -99,7 +99,7 @@ class PressCall(TypedDict):
 
 
 class PressAnswer(TypedDict):
-    """The press of the person's next step, as the row on Needs you draws it."""
+    """The press of the person's next step, as the row in Notifications draws it."""
 
     capability: Annotated[str, Describe("The command the person's next step is taken by.")]
     offered: Annotated[bool, Describe("Whether its row offers it to you now.")]
@@ -116,14 +116,14 @@ class PressAnswer(TypedDict):
 
 class InstanceAnswer(SequenceAnswer):
     """One subject's way through a declared workflow, as its page draws it,
-    and the one row its instance is on Needs you."""
+    and the one row its instance is in Notifications."""
 
     instance: Annotated[
-        str, Describe("`<workflow>:<key>` as HQ files its work, the name a finding and a Needs you row carry.")
+        str, Describe("`<workflow>:<key>` as HQ files its work, the name a finding and a Notifications row carry.")
     ]
     row: Annotated[
         str,
-        Describe("Where its one row stands on Needs you: `run`, `approve`, `yours` or `waiting`; empty for none."),
+        Describe("Where its one row stands in Notifications: `run`, `approve`, `yours` or `waiting`; empty for none."),
     ]
     press: Annotated[
         PressAnswer | None, Describe("The press of the person's next step, as its row draws it; null for none.")
@@ -140,7 +140,7 @@ class Addressed:
     way: Sequence
     # The instance, None while its reader may read of no work filed in it.
     row: WorkflowInstance | None
-    # Its row on Needs you, the first where several wait there.
+    # Its row in Notifications, the first where several wait there.
     item: Told | None
     # The key and the subject it is of, None once that is gone or the instance ended.
     subject: tuple[str, Any] | None = None
@@ -151,8 +151,8 @@ class Addressed:
 
     @property
     def current(self) -> bool:
-        """Whether it is under way or waits for someone: its row is on Needs
-        you, or a step of it is live. One that runs on a clock of its own
+        """Whether it is under way or waits for someone: its row is in
+        Notifications, or a step of it is live. One that runs on a clock of its own
         (``SequenceSpec.clocked``) is at rest while it runs, and current once
         it failed, whose row may be folded under what caused it."""
 
@@ -193,7 +193,7 @@ def state_word(spec: SequenceSpec[Any], way: Sequence, row: WorkflowInstance | N
     if ended_as and ended_as != WorkflowEnd.DONE:
         return WorkflowEnd(ended_as)
     if at is None or ended_as:
-        return NEEDS_YOU if any(step.standing.mark is NEEDS_YOU for step in way.steps) else WorkflowEnd.DONE
+        return ACTION_NEEDED if any(step.standing.mark is ACTION_NEEDED for step in way.steps) else WorkflowEnd.DONE
     if (mark := at.standing.mark) is not None:
         return mark
     step = spec.declared(yours) if yours is not None else None
@@ -289,7 +289,7 @@ def list_sequences(*, principal: Principal, limit: int = 50, all: bool = False) 
     (``SequenceSpec.now``) that are ``current``, workflow by workflow, or ``all`` of them."""
 
     with projection_scope():
-        rows = {item["instance"]: item for item in reversed(readable_queue(principal))}
+        rows = {item["instance"]: item for item in reversed(readable_notifications(principal))}
         found = [
             _of_subject(spec, *each, spec.open().get, rows.get, principal)
             for spec in declared()
@@ -345,7 +345,7 @@ def _named(
 ) -> Addressed:
     """What ``address``, a workflow's name and a key, names, or ``row`` where
     its id did: one instance or each of a list's, by how ``stored`` reads them
-    and ``drawn`` their rows on Needs you."""
+    and ``drawn`` their rows in Notifications."""
 
     name, _, own = address.partition(":")
     if (spec := named(name)) is not None:
@@ -379,9 +379,9 @@ NO_WAY: Final = "No workflow's subject answers to that key."
 
 
 def _row(reader: Principal, instance: str) -> Told | None:
-    """The row of ``instance`` on Needs you as ``reader`` reads it, no other row's reader asked."""
+    """The row of ``instance`` in Notifications as ``reader`` reads it, no other row's reader asked."""
 
-    return next(iter(readable_queue(reader, only=lambda item: item["instance"] == instance)), None)
+    return next(iter(readable_notifications(reader, only=lambda item: item["instance"] == instance)), None)
 
 
 def _of_subject(
@@ -393,7 +393,7 @@ def _of_subject(
     reader: Principal,
 ) -> Addressed:
     """``subject``, whose key is ``key``, in the open instance ``row_of`` reads
-    by what files it, with the row on Needs you ``drawn`` reads by its name."""
+    by what files it, with the row in Notifications ``drawn`` reads by its name."""
 
     row = row_of(filed := spec.instance(key, subject))
     told = way(spec, row, reader) if row is not None else None
@@ -458,7 +458,7 @@ def resources() -> tuple[ResourceSpec, ...]:
             "Workflows",
             "Each workflow that crosses outside systems, such as an app update or a deploy: every step in order, "
             "with the state its record gives, linked to its run, the held request it waits on, the row it is on "
-            "Needs you, and whether its next press is offered. The list answers the subjects under way or waiting "
+            "Notifications, and whether its next press is offered. The list answers the subjects under way or waiting "
             "for you or an operator, and a unit on a timer only once it failed, so an empty list says nothing is under way; "
             "`all=true` answers every subject, those at rest too. Read one, at rest or not, by its own key or by "
             "its `instance`. Read-only.",

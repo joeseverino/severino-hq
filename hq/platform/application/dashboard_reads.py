@@ -1,7 +1,7 @@
 """HQ at a glance as a machine reads it: what needs doing, from the operating
 snapshot without the parts only its page reads.
 
-It keeps the cards and a page of the queue, and names the
+It keeps the cards and a page of Notifications, and names the
 resource that reads each other list.
 """
 
@@ -12,33 +12,33 @@ from pydantic import Field
 from .answers.page import ResourceCollection
 from .dashboard import operating_snapshot
 from .describe import Describe
-from .findings.told import ACTION_ITEM
+from .findings.told import NOTIFICATION
 from .projection import MAX_PAGE_SIZE, page_of
 from .resources import PageNumber, ResourceQuery, readable, resource_registry
 from .security import Principal
 lazy from .plugins import DashboardCard, carried
 
-# The queue's first page as a machine is answered it: every domain, an
-# extension's too, raises items into the queue, so the glance and MCP's
+# Notifications' first page as a machine is answered it: every domain, an
+# extension's too, raises items into Notifications, so the glance and MCP's
 # list_resource answer the most urgent few, and next the rest.
-ACTION_ITEMS_PAGE = 4
+NOTIFICATIONS_PAGE = 4
 
-# The glance's own page of the queue, smaller than every list's default.
+# The glance's own page of Notifications, smaller than every list's default.
 type GlanceLimit = Annotated[
     int,
     Field(
         ge=1,
         le=MAX_PAGE_SIZE,
-        description=f"How many queue items a page holds, 1 to {MAX_PAGE_SIZE}, most urgent first; `page` reads the "
+        description=f"How many notifications a page holds, 1 to {MAX_PAGE_SIZE}, most urgent first; `page` reads the "
         "ones after.",
     ),
 ]
 
 
 class GlanceQuery(ResourceQuery):
-    """A page of the queue, the most urgent first, beside the cards."""
+    """A page of Notifications, the most urgent first, beside the cards."""
 
-    limit: GlanceLimit = ACTION_ITEMS_PAGE
+    limit: GlanceLimit = NOTIFICATIONS_PAGE
     page: PageNumber = 1
 
 
@@ -50,7 +50,7 @@ class OtherList(TypedDict):
 
 
 class DashboardPage(ResourceCollection):
-    """A page of the queue, most urgent first, beside the cards."""
+    """A page of Notifications, most urgent first, beside the cards."""
 
     generated_at: Annotated[str, Describe("When it was asked for, an ISO 8601 date-time.")]
     cards: Annotated[list[DashboardCard], Describe("Each domain's headline readings, in the navigation's order.")]
@@ -77,11 +77,11 @@ def _lists(principal: Principal) -> dict[str, OtherList]:
 
 
 def read_dashboard(*, limit: int, principal: Principal) -> DashboardPage:
-    """The ``dashboard`` resource, its ``total`` counting the whole queue."""
+    """The ``dashboard`` resource, its ``total`` counting every notification."""
 
     snapshot = operating_snapshot(principal=principal)
     return {
-        **page_of(snapshot["priority"], limit, each=ACTION_ITEM.of),
+        **page_of(snapshot["notifications"], limit, each=NOTIFICATION.of),
         "generated_at": snapshot["generated_at"],
         "cards": [carried(card) for card in snapshot["cards"]],
         "unread": snapshot["unread"],

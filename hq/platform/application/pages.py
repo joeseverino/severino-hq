@@ -587,7 +587,7 @@ class PageMixin(FragmentMixin, ContextMixin):
         return None
 
     def problems(self) -> tuple[Told, ...]:
-        """The page's cut of the queue, framed above what it shows."""
+        """The page's cut of Notifications, framed above what it shows."""
 
         return ()
 
@@ -687,9 +687,9 @@ def page_capabilities(view: Callable[..., Any], named: Mapping[str, Any] = froze
     return tuple(dict.fromkeys((str(Capability.READ), str(declared))))
 
 
-# The pages the site header opens from every page: its search field, Needs
-# you, and the user menu's connection.
-HEADER_PAGES = frozenset({"search", "action_items", "connection"})
+# The pages the site header opens from every page: its search field,
+# Notifications, and the user menu's connection.
+HEADER_PAGES = frozenset({"search", "notifications", "connection"})
 
 
 def listed_routes() -> tuple[str, ...]:

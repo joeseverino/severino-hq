@@ -1,4 +1,4 @@
-"""What a finding says and offers reaches the queue whole, and the dashboard reads in place only what fits."""
+"""What a finding says and offers reaches Notifications whole, and the dashboard reads in place only what fits."""
 
 from datetime import timedelta
 from unittest.mock import patch
@@ -9,18 +9,18 @@ from django.utils import timezone
 from hq.domains.control_plane.models import CapabilityRule
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.application import cadence
-from hq.platform.application.action_items import set_aside
 from hq.platform.application.action_links import read_link
-from hq.platform.application.attention import rows as queued_rows
 from hq.platform.application.cadence import ControllerSweepCommand
 from hq.platform.application.capabilities import execute_capability
-from hq.platform.application.dashboard import offered_rows, work_queue
+from hq.platform.application.dashboard import composed_notifications, offered_rows
 from hq.platform.application.derivation_testing import uncached
 from hq.platform.application.findings.model import Finding, Level, opens
 from hq.platform.application.findings.steps import Do, OfferedPress
 from hq.platform.application.inventory_testing import asked_kinds
 from hq.platform.application.markup_testing import hrefs, select
-from hq.platform.application.plugins import gather_attention
+from hq.platform.application.notification_sources import rows as queued_rows
+from hq.platform.application.notifications import set_dismissed
+from hq.platform.application.plugins import gather_notifications
 from hq.platform.application.security import Capability, Principal, cli_principal
 from hq.platform.application.tests.writers import keyed, runbook
 from hq.platform.application.tone import Tone
@@ -55,7 +55,7 @@ MIXED = (
     Finding(
         rule="example-service",
         crossed=Level(Tone.SERIOUS),
-        claim="A service needs you",
+        claim="A service needs a person",
         gist="Inspect the dependency.",
         primary=opens("", "/infrastructure/services/"),
     ),
@@ -66,49 +66,49 @@ MIXED = (
 class DashboardQueueTests(SignedInTestCase):
     def setUp(self):
         super().setUp()
-        # The queue is replaced, not written: derive with the store bypassed.
+        # Notifications is replaced, not written: derive with the store bypassed.
         self.enterContext(uncached())
         self.holding(MIXED)
 
     def holding(self, findings, *beside):
-        entries = gather_attention((("example.utility", "Example", lambda: findings, ()), *beside))
-        self.enterContext(patch("hq.platform.application.dashboard.domain_attention_items", return_value=entries))
+        entries = gather_notifications((("example.utility", "Example", lambda: findings, ()), *beside))
+        self.enterContext(patch("hq.platform.application.dashboard.domain_notifications", return_value=entries))
 
     def test_an_item_keeps_its_severity_its_steps_and_what_reads_it_again(self):
-        urgent, calm = offered_rows(work_queue(), cli_principal())
+        urgent, calm = offered_rows(composed_notifications(), cli_principal())
 
         self.assertEqual((urgent["severity"], calm["severity"]), ("serious", "attention"))
         self.assertEqual((calm["action"], calm["presses"][0]["url"]), ("Reconcile the bill", "/example/evidence/"))
-        # The queue's one Refresh is a write: posted, never a link, and nothing is read until it is.
-        queue = self.client.get("/action-items/")
+        # Notifications' one Refresh is a write: posted, never a link, and nothing is read until it is.
+        notified = self.client.get("/notifications/")
         read = reverse("control_plane:read_now")
-        (refresh,) = [each for each in select(queue, "formaction") if each.attrs["formaction"].startswith(read)]
+        (refresh,) = [each for each in select(notified, "formaction") if each.attrs["formaction"].startswith(read)]
         self.assertIn("kind=github.repository", refresh.attrs["formaction"])
-        self.assertFalse([href for href in hrefs(queue) if href.startswith(read)])
+        self.assertFalse([href for href in hrefs(notified) if href.startswith(read)])
         self.assertEqual(asked_kinds(), [])
         # What it recommends finds it.
-        found = self.client.get("/action-items/", {"q": "Reconcile the bill"})
+        found = self.client.get("/notifications/", {"q": "Reconcile the bill"})
         self.assertContains(found, "Check the reading")
-        self.assertNotContains(found, "A service needs you")
+        self.assertNotContains(found, "A service needs a person")
 
     def test_the_dashboard_reads_in_place_what_is_urgent_and_fits_and_counts_the_rest(self):
         page = self.client.get("/")
-        (title,) = select(page, "data-attention-title")
+        (title,) = select(page, "data-notification-title")
         path, _, anchor = title.attrs["href"].partition("#")
-        self.assertEqual(path, "/action-items/")
+        self.assertEqual(path, "/notifications/")
         self.assertTrue(select(self.client.get(path), "id", anchor), "a card opens its whole card")
         self.assertIn(path, hrefs(page))
 
         self.holding(serious(4))
         page = self.client.get("/")
-        self.assertFalse(select(page, "data-attention-item"))
-        self.assertEqual(page.context["action_queue_count"], 4)
+        self.assertFalse(select(page, "data-notification-row"))
+        self.assertEqual(page.context["notification_count"], 4)
 
         # Set aside, it is counted as that, never as resolved.
-        items = work_queue()
-        set_aside(self.user, [item["key"] for item in items], aside=True, current=items)
+        items = composed_notifications()
+        set_dismissed(self.user, [item["key"] for item in items], dismissed=True, current=items)
         page = self.client.get("/")
-        self.assertEqual((page.context["action_queue_count"], page.context["aside_count"]), (0, 4))
+        self.assertEqual((page.context["notification_count"], page.context["dismissed_count"]), (0, 4))
 
     def test_the_dashboard_asks_for_what_its_queue_is_drawn_from_only_when_it_is_due(self):
         ask = f'action="{reverse("control_plane:visit")}"'
@@ -133,21 +133,21 @@ class DashboardQueueTests(SignedInTestCase):
         # Beside more findings than fit, it is read in place with its buttons.
         self.holding(serious(5), waiting)
         crowded = self.client.get("/")
-        self.assertEqual(len(select(crowded, "data-attention-item")), 1)
+        self.assertEqual(len(select(crowded, "data-notification-row")), 1)
         self.assertTrue(select(crowded, "formaction", approve))
-        self.assertIn("/action-items/", hrefs(crowded))
+        self.assertIn("/notifications/", hrefs(crowded))
 
         # A reader who may not see another caller's held request is not shown it.
         stranger = Principal("example-other", "mcp", frozenset({Capability.READ}))
         with patch("hq.platform.core.dashboard_views.web_principal", return_value=stranger):
             hidden = self.client.get("/")
         self.assertFalse(select(hidden, "formaction", approve))
-        self.assertFalse(select(hidden, "data-attention-item"))
+        self.assertFalse(select(hidden, "data-notification-row"))
 
-        # A short queue is read whole, the held request first.
+        # A short list is read whole, the held request first.
         self.holding(serious(2), waiting)
         short = self.client.get("/")
-        rows = select(short, "data-attention-item")
+        rows = select(short, "data-notification-row")
         self.assertEqual(len(rows), 3)
         (button,) = select(short, "formaction", approve)
         self.assertTrue(button.inside(rows[0]))

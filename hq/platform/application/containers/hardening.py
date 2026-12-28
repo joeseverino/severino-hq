@@ -497,7 +497,7 @@ def adopts(token: str) -> Press:
 
 def help_for(item: Container, check: Check) -> Help:
     """What a finding that ``item`` fails ``check`` offers, on its page and on
-    Needs you alike: the compose change that meets it, and the update that
+    Notifications alike: the compose change that meets it, and the update that
     adopts it or marks the check as one its job requires (``_intended``)."""
 
     from ..app_update_open import fix_press

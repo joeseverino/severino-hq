@@ -87,7 +87,7 @@ def chain_of(carried: str) -> str:
 
 def continued(carried: str, name: str) -> AbstractContextManager[Any]:
     """A span named ``name`` around the block, parented by the creation
-    context ``carried``: work taken off the queue continues the trace that
+    context ``carried``: work taken off Notifications continues the trace that
     queued it. A null context unless spans are sent."""
 
     sending = tracer()

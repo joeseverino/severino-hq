@@ -7,8 +7,8 @@ from operator import attrgetter
 
 from django.utils.text import get_text_list
 
-from ..attention import INFRASTRUCTURE, rated
 from ..labels import capfirst
+from ..notification_sources import INFRASTRUCTURE, rated
 from ..routes import reverse
 from ..security import Principal
 from ..tables import Cell, DataTable, Field, Group, Row

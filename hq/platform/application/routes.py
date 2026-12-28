@@ -1,7 +1,7 @@
 """Where a named route is, worked out once.
 
-Every node of the topology, the queue and the catalogs carries links to its own
-pages, so one queue asks for several hundred addresses, most of them the same
+Every node of the topology, Notifications and the catalogs carries links to its own
+pages, so one list asks for several hundred addresses, most of them the same
 few dozen, and Django works each out afresh. The routes are fixed for one
 choice of sections (``urlconf_in_force``), so ``reverse`` here is Django's, remembered, and ``routed_to``
 remembers what an address opens the same way. ``routed`` is the

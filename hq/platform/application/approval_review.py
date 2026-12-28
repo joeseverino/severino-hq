@@ -110,7 +110,7 @@ class ChangePreview:
     # What the card says where no row or line is shown, so an empty
     # comparison is never one left out; "" where nothing was compared to decide on.
     nothing: str = ""
-    # The rows a queue's row says, where its title says the others (a run's inputs,
+    # The rows a notification row says, where its title says the others (a run's inputs,
     # what a record still to be made holds).
     leads: tuple[ChangeRow, ...] = ()
     # The whole change where the rows show part of it (an update's files on
@@ -118,7 +118,7 @@ class ChangePreview:
     more_label: str = ""
     more_url: str = ""
     # What the change does beside the values it moves (an update's run), as
-    # the card's first facts, and as its queue row says it after the move.
+    # the card's first facts, and as its notification row says it after the move.
     facts: tuple[Fact, ...] = ()
     beside: str = ""
 
@@ -442,7 +442,7 @@ def _leads(
 
 def change_said(held: ApprovalRequest, reader: Principal | None = None) -> Phrase:
     """What approving ``held`` moves, as ``reader`` may read it (``preview``),
-    in the one phrase its queue row says: its one value from and to, or how
+    in the one phrase its notification row says: its one value from and to, or how
     many and then each one's name, so a line cut short never hides that there
     are more; every input of a run, or value of a record still to be made;
     that nothing changes; else when it was asked, for an act its title says

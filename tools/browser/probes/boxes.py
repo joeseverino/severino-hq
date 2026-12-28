@@ -528,7 +528,7 @@ CHECKS = {
         # neighbor are.
         plants=(
             Plant(
-                _GRID_ITEM.format("example-held", 'A name<div popover="manual">Why it needs you</div>')
+                _GRID_ITEM.format("example-held", 'A name<div popover="manual">Why it waits</div>')
                 + _GRID_ITEM.format("example-spilled", "A name long enough to run on under the button"),
                 setup=_SHOW_THE_HELD_PANEL,
                 premise=(_HELD_OVER_ITS_NEIGHBOR, None),

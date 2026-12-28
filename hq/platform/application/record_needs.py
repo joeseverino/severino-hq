@@ -3,7 +3,7 @@
 Each is one ``Check`` over a record or a declaration about to be written
 (``Declaration``): a command names those its record must meet
 (``CapabilitySpec.needs``), a change is held to those of each declaration it
-writes (``declaring``), and the queue asks a verb's again of every operation
+writes (``declaring``), and Notifications asks a verb's again of every operation
 it takes (``acting``), so no place says one its own way.
 """
 

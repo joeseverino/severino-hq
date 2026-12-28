@@ -590,7 +590,7 @@ AUTHENTICATION_BACKENDS = ["hq.platform.core.oidc.HQOIDCAuthenticationBackend"] 
     ["django.contrib.auth.backends.ModelBackend"] if SEVERINO_PASSWORD_LOGIN_ENABLED else []
 )
 
-# "advanced" lists each unmet check of HQ's standard in Needs you
+# "advanced" lists each unmet check of HQ's standard in Notifications
 # (docs/Posture.md). Any other value refuses to start.
 SEVERINO_POSTURE = env_str("SEVERINO_POSTURE").strip()
 if SEVERINO_POSTURE not in {"", "advanced"}:

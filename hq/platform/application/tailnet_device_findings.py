@@ -35,8 +35,8 @@ lazy from .tailnet import TAILNET_KIND, Device, devices, policy, route_words
 lazy from .tailnet_signers import signers
 lazy from .topology_estate import machine_node, stood_for
 
-# A node key lasts 180 days here, so a warning at 75 would sit in the queue for
-# more of the cycle than not, and a queue that is always non-empty is one nobody
+# A node key lasts 180 days here, so a warning at 75 would sit in Notifications for
+# more of the cycle than not, and a list that is never empty is one nobody
 # reads. Forty-five days is several unhurried weekends; fourteen is the point at
 # which it stops being a plan and starts being a date.
 KEY_EXPIRY_ATTENTION_DAYS = Threshold(45, "days")

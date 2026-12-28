@@ -262,7 +262,7 @@ def _finding(node, certificate: HeldCertificate, days: int, apart: tuple[str, st
         subject=node.id,
         claim=prose(label, title, tail, said),
         # One connection can hold several certificates for one name, each its
-        # own matter in the queue. The day stands for the expiry, since a key
+        # own matter in Notifications. The day stands for the expiry, since a key
         # holds no time stamp (display_words).
         part="|".join((kind, title, day, issuer, names)),
         # One that serves no name breaks nothing when it lapses: it is left

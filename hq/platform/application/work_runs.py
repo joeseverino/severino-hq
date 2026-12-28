@@ -82,7 +82,7 @@ class Problem(Toned):
     # It did all it could until a person approves what its server is to load.
     WAITS_FOR_APPROVAL = "Needs approval", Tone.ATTENTION
     # It did all it could, and what is left is a person's outside HQ, as its step says.
-    NEEDS_YOU = "Done, action needed", Tone.ATTENTION
+    ACTION_NEEDED = "Done, action needed", Tone.ATTENTION
 
 
 def run_word(label: str) -> JobState | Problem:
@@ -92,7 +92,7 @@ def run_word(label: str) -> JobState | Problem:
 
 
 PROBLEM_FOUND = Problem.PROBLEM_FOUND
-NEEDS_YOU = Problem.NEEDS_YOU
+ACTION_NEEDED = Problem.ACTION_NEEDED
 NOT_STARTED = Problem.NOT_STARTED
 # A kind of work whose latest run ended so is one to look at.
 ENDED_BADLY = (JobState.FAILED, JobState.LOST)

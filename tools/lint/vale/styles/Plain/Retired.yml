@@ -7,7 +7,18 @@ ignorecase: false
 nonword: true
 scope: [shown, ~comment & ~code]
 swap:
-  Action items: Needs you
+  Action items: Notifications
+  Action item: Notification
+  action items: notifications
+  action item: notification
+  Action queue: Notifications
+  action queue: notifications
+  'Needs you\b': Notifications
+  'Needs me\b': Notifications
+  'things need you\b': notifications
+  'thing needs you\b': notification
+  'Nothing needs you\b': No notifications
+  Notices: No action needed
   Command Center: Search
   Command center: Search
   Request fresh sweep: Refresh
@@ -48,8 +59,8 @@ swap:
   Apply config: Apply HQ's config
   Read Pocket ID now: Apply HQ's config
   Save note: Save changes
-  Set aside action items: Dismiss action items
-  Bring back action items: Restore action items
+  Set aside notifications: Dismiss notifications
+  Bring back notifications: Restore notifications
   Delete left-over: Remove left-over
   Delete challenge records: Remove challenge records
   Change record: Edit record

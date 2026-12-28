@@ -5,7 +5,7 @@ press, an agent's ask held for a person and decided, the controller's merge,
 the worker's apply and the container read after it, while the clock runs on.
 Each event comes through the door it comes through in HQ, with a fake GitHub,
 worker and clock. After every step that wrote or moved the clock, what the
-operator's Needs you, an agent's and the workflow answer are built from keeps
+operator's Notifications, an agent's and the workflow answer are built from keeps
 four promises: one row for each instance and each held request, filed with its
 work; at most one next action on a row, the reader's only where its group says
 so; every press offered opens on its own instance, and nothing else does; and an
@@ -52,7 +52,7 @@ from ..automation_runs import APPLY as APPLY_PREVIEW, capability_name
 from ..capabilities import run_capability
 from ..claims import release_lapsed
 from ..controller import ControllerReport, claim_next_operation, renew_operation, report_operation
-from ..dashboard import readable_queue
+from ..dashboard import readable_notifications
 from ..derivation_testing import frozen
 from ..derived_inputs import owed
 from ..firewall_change import REMOVE, SET
@@ -144,8 +144,8 @@ if HYPOTHESIS:
             self.git, self.machine, self.saw = Git(), ROOT, {}
             self._head = mock.patch(f"{automation_heads.__name__}.source_head", lambda: self.head)
             self._head.start()
-            # Each reader's Needs you as the last step left it, by reader.
-            self.queues: dict[str, list] = {}
+            # Each reader's Notifications as the last step left it, by reader.
+            self.notified: dict[str, list] = {}
             # Each press a reader was ever offered, by reader: one no row offers now is stale.
             self.offered: dict[str, set[tuple[str, str]]] = {}
             # Each instance a person pressed or asked in, listed at the last step.
@@ -258,7 +258,7 @@ if HYPOTHESIS:
             held = self._held()[0]
             links = [
                 link
-                for item in self.queues[self.test.person.actor]
+                for item in self.notified[self.test.person.actor]
                 if held == item["asked"]
                 for link in pressable(item)
                 if link.capability == decides
@@ -590,7 +590,7 @@ if HYPOTHESIS:
             who = getattr(self.test, by)
             drawn = [
                 link.url
-                for item in (self.queues[who.actor] if by == "person" else ())
+                for item in (self.notified[who.actor] if by == "person" else ())
                 for link in pressable(item)
                 if link.capability == REJECT_PREVIEW
             ]
@@ -726,14 +726,14 @@ if HYPOTHESIS:
             with projection_scope():
                 listed = instances()
                 for reader in (self.test.person, self.test.agent):
-                    queue = readable_queue(reader)
-                    offered = self._one_row_each(reader, queue, listed)
-                    self._one_next_action(reader, queue)
-                    self._presses_open_their_instance(reader, queue)
+                    notified = readable_notifications(reader)
+                    offered = self._one_row_each(reader, notified, listed)
+                    self._one_next_action(reader, notified)
+                    self._presses_open_their_instance(reader, notified)
                     self.offered.setdefault(reader.actor, set()).update(offered)
                     if reader is self.test.person:
-                        self._each_says_what_it_waits_on(listed, queue)
-                    self.queues[reader.actor] = queue
+                        self._each_says_what_it_waits_on(listed, notified)
+                    self.notified[reader.actor] = notified
                 self.listed = {each.row.pk for each in listed.values()}
                 self._presses_wait_their_turn()
                 self._a_head_is_applied_once()
@@ -763,7 +763,7 @@ if HYPOTHESIS:
 
             return {
                 link.url
-                for item in self.queues.get(self.test.person.actor, ())
+                for item in self.notified.get(self.test.person.actor, ())
                 for link in pressable(item)
                 if link.capability not in (*DECISIONS, REJECT_PREVIEW)
             }
@@ -960,7 +960,7 @@ class WorkflowTests(TestCase):
         with projection_scope():
             instances()
             for reader in (self.person, self.agent, self.other_agent):
-                readable_queue(reader)
+                readable_notifications(reader)
 
     def test_every_order_of_a_workflow_keeps_its_promises(self):
         # Each opening is walked every time, whatever the examples draw.

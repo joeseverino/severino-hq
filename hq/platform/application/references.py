@@ -285,7 +285,7 @@ class ReferenceField(models.CharField):
 
 
 def _reader() -> Principal:
-    """Who reads when no viewer does: the reader the queue derives the estate
+    """Who reads when no viewer does: the reader Notifications derives the estate
     for, so one stored topology answers both."""
 
     return cli_principal()
@@ -558,7 +558,7 @@ def authored(value: object, *, principal: Principal) -> str:
     A person names a kind by its noun: ``domain:example.com`` for a zone, and
     ``certificate:<key>`` for whichever certificate kind holds that key. Text
     that reads as no reference is kept as written, so a page can show it and
-    the queue can report it.
+    Notifications can report it.
     """
 
     reference = Reference.parse(value)

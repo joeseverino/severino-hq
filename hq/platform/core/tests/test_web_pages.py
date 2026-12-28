@@ -91,14 +91,14 @@ class DashboardWorkflowTests(SignedInTestCase):
         """A shape of the portfolio, not a decision waiting on anyone.
 
         Nothing clears "active work with nothing written about it yet" except
-        months of work, so as a queue entry it would be permanently the largest and
+        months of work, so as a notification it would be permanently the largest and
         permanently unactionable. The count still shows on the projects card.
         """
 
         Project.objects.create(name="Documentable lab", status=Project.Status.ACTIVE)
 
-        queue = self.client.get(reverse("action_items"))
-        self.assertNotIn(f"{reverse('projects:list')}?needs_output=1", hrefs(queue))
+        notified = self.client.get(reverse("notifications"))
+        self.assertNotIn(f"{reverse('projects:list')}?needs_output=1", hrefs(notified))
 
     def test_a_search_that_matches_nothing_is_an_empty_table_not_an_error(self):
         """A search matching nothing still carries `_search_rank`.

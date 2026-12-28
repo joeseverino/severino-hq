@@ -1,6 +1,6 @@
 """A section's part of a shared composition, derived once per change.
 
-What an extension contributes to a page many domains share (the queue, the
+What an extension contributes to a page many domains share (Notifications, the
 dashboard, the calendar), and what any section's finding rules find, is asked
 for on every request that composes one. The host therefore asks through a
 derivation of its own, named for the section and the provider: the answer is

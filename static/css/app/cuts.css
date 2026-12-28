@@ -21,7 +21,7 @@ input:where([type=text], [type=url], [type=email], [type=search], :not([type])) 
    words' width, up to the line's. */
 .fact-cut { display: block; contain: inline-size; padding-block: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .facts-inline .fact-cut { display: inline-block; contain: none; max-inline-size: 100%; vertical-align: top; }
-/* A row of work's latest word (`data-phrase`, queue_table): one line, cut to
+/* A row of work's latest word (`data-phrase`, notification_table): one line, cut to
    the room its line leaves and whole in its title and on the work's page its
    row's title links. It asks for a few words, or its own length where that is
    less, so where they do not fit beside it the presses take the next line and

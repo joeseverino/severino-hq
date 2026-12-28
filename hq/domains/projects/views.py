@@ -53,9 +53,8 @@ from hq.platform.application.ui import counted
 from hq.platform.application.url_query import with_query
 from hq.platform.application.web_addresses import web_url
 from hq.platform.application.where_it_runs import where_it_runs
-from hq.platform.core import queue_table
+from hq.platform.core import notification_table
 from hq.platform.core.writes import RecordDeleteMixin, RecordFormMixin, deletes
-lazy from hq.platform.application.attention import INFRASTRUCTURE, raised, standings_of
 lazy from hq.platform.application.cadence import ControllerSweepCommand
 lazy from hq.platform.application.connections.setup import docs_url
 lazy from hq.platform.application.dashboard import finding_rows, offered_rows
@@ -65,6 +64,7 @@ lazy from hq.platform.application.freshness import never_read
 lazy from hq.platform.application.github_estate import check_state, repositories, repository_for
 lazy from hq.platform.application.github_posture import STANDARD, features_of, posture_of, postures
 lazy from hq.platform.application.linked_accounts import linked_login
+lazy from hq.platform.application.notification_sources import INFRASTRUCTURE, raised, standings_of
 lazy from hq.platform.application.page_reads import Remedy
 lazy from hq.platform.core.models import LinkedAccount
 
@@ -665,6 +665,6 @@ class PostureView(PageMixin, TemplateView):
             return None
         return Section(
             "Failing",
-            Piece(Partial.WORK_QUEUE, {"items": rows, "grouped": True, "here": True}, "Failing"),
-            presses=(queue_table.refresh(rows, principal, self.request.get_full_path()),),
+            Piece(Partial.NOTIFICATIONS, {"items": rows, "grouped": True, "here": True}, "Failing"),
+            presses=(notification_table.refresh(rows, principal, self.request.get_full_path()),),
         )

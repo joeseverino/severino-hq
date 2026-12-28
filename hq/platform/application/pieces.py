@@ -1,6 +1,6 @@
 """The partials a table's cell draws as its value (`tables.Piece`), each named
 once here and declared as a Part's partial in core (`included_parts`,
-`included_queue`), so a table built in the application draws one without
+`included_notifications`), so a table built in the application draws one without
 importing the web half. A path here with no Part declaring it is refused by
 the template contract, as every partial no Part declares is."""
 
@@ -13,7 +13,7 @@ class Partial(StrEnum):
     ABOUT = "partials/_about.html"
     IDENTITY = "partials/_identity.html"
     TOPOLOGY_MAP = "partials/_topology_map.html"
-    WORK_QUEUE = "partials/_work_queue.html"
+    NOTIFICATIONS = "partials/_notifications.html"
     CHART = "partials/_chart.html"
     CHART_TABS = "partials/_chart_tabs.html"
     ACTIVITY_CALENDAR = "partials/_activity_calendar.html"

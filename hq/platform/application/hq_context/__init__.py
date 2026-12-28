@@ -36,13 +36,13 @@ from .work_part import (
     work,
 )
 lazy from .. import automation_findings, hq_self, releases
-lazy from ..attention import queue_findings
 lazy from ..controller_page import controller_keys
 lazy from ..entity_links import entity_link
 lazy from ..findings import backup as backup_findings
 lazy from ..findings.derived import finding_key
 lazy from ..findings.told import HQS_PROBLEM
 lazy from ..hq_self import hq_hostnames, own_machine, site_label
+lazy from ..notification_sources import notifying_findings
 lazy from ..page_reads import here
 lazy from ..problems import About, grouped, problems_by_part
 lazy from ..records import commands as records
@@ -189,7 +189,7 @@ RELEASE, WHERE, REACH, SIGHT, WORK = "release", "where", "reach", "sight", "work
 
 
 def _problems(machine: Any, container: Any, principal: Principal, *, reached: bool) -> tuple[tuple[str, Told], ...]:
-    """The queue's open items about HQ that ``principal`` may read, each with the part of the page it
+    """Notifications' open items about HQ that ``principal`` may read, each with the part of the page it
     belongs under: the repository under the release, the machine and
     container under where it runs, its hostnames under how it was reached (or
     where it runs, when no request says how), the controller under what it
@@ -203,9 +203,9 @@ def _problems(machine: Any, container: Any, principal: Principal, *, reached: bo
     names = [entity_link("service", name).url for name in hq_hostnames()]
     # A controller has no page of its own, so its findings are found by key,
     # and so are those about HQ's own work: its playbook workers and its
-    # off-site backup. They are the queue's own findings, which each item
+    # off-site backup. They are Notifications' own findings, which each item
     # drawn is raised from and narrowed to ``principal`` by.
-    found = queue_findings()
+    found = notifying_findings()
     keys = controller_keys(found)
     work = (automation_findings.RULE, backup_findings.RULE)
     work_keys = [finding_key(finding) for finding in found if finding.rule in work]

@@ -397,7 +397,7 @@ def _wiring_incomplete(estate: FindingEstate) -> tuple[Finding, ...]:
 
 def wiring_incomplete(hostname: str, faults: tuple[str, ...], *, url: str = "") -> Finding:
     """What is not set up right for ``hostname``, as its finding says it
-    wherever it is drawn: the queue, and the service's own page."""
+    wherever it is drawn: Notifications, and the service's own page."""
 
     claim, rest = _fault_said(faults)
     return Finding(

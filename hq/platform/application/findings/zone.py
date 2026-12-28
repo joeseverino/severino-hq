@@ -258,7 +258,7 @@ def _declared_zone(finding: Finding, node: TopologyRecord | None) -> str:
 
 
 # Ninety days, the window a certificate gets: long enough to act on a domain
-# whose renewal failed, short enough not to live in the queue.
+# whose renewal failed, short enough not to live in Notifications.
 WINDOW_DAYS = Threshold(90, "days")
 SERIOUS_DAYS = Threshold(30, "days")
 

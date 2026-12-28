@@ -130,7 +130,7 @@ class Raised:
     beneath: tuple[str, ...] = ()
     # The occurrence a notice tells of, as it is written; none for a problem.
     notice: str | None = None
-    # What its queue row asks of its reader (``decisions.doing``), where an example is about that.
+    # What its notification row asks of its reader (``decisions.doing``), where an example is about that.
     asks: Doing | None = None
 
     @property

@@ -20,7 +20,7 @@ lazy from hq.platform.core.models import AuditLog
 
 from .asks import Standing
 from .derivations import derivation
-from .derived_inputs import QUEUE_READS
+from .derived_inputs import NOTIFICATION_READS
 from .labels import dotted, short_commit
 from .linked import Linked
 from .page_body import Notice
@@ -319,9 +319,9 @@ def adopting_reads(kind: str) -> SourceProposal | None:
     return found if any(reads(each, kind) for each in brings) else None
 
 
-# Derived from what the queue's cards are, which say these same requests, so
+# Derived from what the notification cards are, which say these same requests, so
 # a page drawing it again reads the answer with the page's others.
-@derivation("automation.adopting_ends", reads=QUEUE_READS)
+@derivation("automation.adopting_ends", reads=NOTIFICATION_READS)
 def _ends() -> tuple[tuple[str, str], ...]:
     """Each held run adopting the scan that waits ends, as its card says it and its page."""
 

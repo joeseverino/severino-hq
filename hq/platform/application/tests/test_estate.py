@@ -1,4 +1,4 @@
-"""The estate on the surfaces an operator opens first: search, dashboard, queue."""
+"""The estate on the surfaces an operator opens first: search, dashboard, Notifications."""
 
 from datetime import timedelta
 from ipaddress import ip_network

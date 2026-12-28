@@ -10,7 +10,7 @@ that runs its own servers, containers, domains and services.
 - **It shows what you run.** HQ reads each provider you connect
   ([which ones](#what-it-works-with)) and joins what they say into one picture,
   with a page for every machine, service and domain.
-- **It says what needs you:** a certificate about to expire, an update to
+- **It says what needs doing:** a certificate about to expire, an update to
   approve, a container that stopped, each with what fixes it.
 - **It makes changes** (a DNS record, a proxy route, a container update)
   through one path that checks who asks, can wait for approval and records

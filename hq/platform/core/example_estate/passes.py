@@ -14,7 +14,7 @@ def passed() -> None:
         "estate.findings": Derived(41, 29, 2.38),
         "estate.relations": Derived(19, 17, 0.61),
         "dashboard.snapshot": Derived(41, 12, 0.44),
-        "attention.queue": Derived(41, 29, 0.27),
+        "notifications.raised": Derived(41, 29, 0.27),
         "calendar.deploys": Derived(74, 70, 0.21),
     }
     passes.PASSES = passes.Passes(since=monotonic() - 2 * passes.KEPT.total_seconds())

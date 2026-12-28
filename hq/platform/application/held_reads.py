@@ -221,7 +221,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             ),
             label="Approve a request",
             verb="Approve",
-            reached_from="action_items",
+            reached_from="notifications",
         ),
         CapabilitySpec(
             approvals.REJECT,
@@ -235,7 +235,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             execution_notes=("Record the refusal, who made it and the note, and apply nothing.",),
             label="Reject a request",
             verb="Reject",
-            reached_from="action_items",
+            reached_from="notifications",
         ),
         # The asker's own way out of a request it no longer wants. Its own
         # request only, so any caller that asked may: a person decides nothing here.

@@ -181,7 +181,7 @@ class WriteLockTests(TransactionTestCase):
 
         with (
             patch.object(problems, "look_due", return_value=True),
-            patch.object(problems.domains, "domain_attention_items", side_effect=derived),
+            patch.object(problems.domains, "domain_notifications", side_effect=derived),
         ):
             sweep._note_open_problems()
         self.assertEqual(seen, ["wrote"])
@@ -219,7 +219,7 @@ class WriteLockTests(TransactionTestCase):
             transaction.atomic(),
         ):
             refused = [another_writer()]
-            # Behind a writer already waiting, it gives up in the queue.
+            # Behind a writer already waiting, it gives up in Notifications.
             with write_queue.queued(connection.settings_dict["NAME"]):
                 refused.append(another_writer())
         for answer in refused:

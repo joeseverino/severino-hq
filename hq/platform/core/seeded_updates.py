@@ -8,10 +8,10 @@ from typing import Any
 lazy from django.contrib.auth.base_user import AbstractBaseUser
 lazy from django.utils import timezone
 
-lazy from hq.platform.application.action_items import set_aside
 lazy from hq.platform.application.app_update_flow import UPDATE as UPDATE_FLOW
-lazy from hq.platform.application.dashboard import readable_queue
+lazy from hq.platform.application.dashboard import readable_notifications
 lazy from hq.platform.application.derivation_testing import frozen
+lazy from hq.platform.application.notifications import set_dismissed
 lazy from hq.platform.application.projection import projection_scope
 lazy from hq.platform.application.security import web_principal
 lazy from hq.platform.core import example_estate
@@ -44,14 +44,14 @@ DISMISSED = ("container-image-update",)
 
 def applied_and_dismissed(owner: AbstractBaseUser) -> None:
     """The app update applied (``approved``), and its row and each problem
-    of ``DISMISSED`` dismissed, so the pages of what each is about and Needs
-    you draw what is left of it."""
+    of ``DISMISSED`` dismissed, so the pages of what each is about and
+    Notifications draw what is left of it."""
 
     approved("applied")(owner)
     with projection_scope():
-        queue = readable_queue(web_principal(owner))
+        notified = readable_notifications(web_principal(owner))
     rules = (UPDATE_FLOW.name, *DISMISSED)
-    set_aside(owner, [item["key"] for item in queue if item["rule"] in rules], aside=True, current=queue)
+    set_dismissed(owner, [item["key"] for item in notified if item["rule"] in rules], dismissed=True, current=notified)
 
 
 def unlisted(owner: AbstractBaseUser) -> None:

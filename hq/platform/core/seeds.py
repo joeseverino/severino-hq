@@ -24,8 +24,8 @@ from hq.platform.core import seeded_updates
 lazy from hq.config import sandbox
 lazy from hq.domains.content.models import ContentItem
 lazy from hq.platform.application import automation_adoption, section_choice, switched_on
-lazy from hq.platform.application.action_items import set_aside
-lazy from hq.platform.application.dashboard import readable_queue
+lazy from hq.platform.application.dashboard import readable_notifications
+lazy from hq.platform.application.notifications import set_dismissed
 lazy from hq.platform.application.plugins import installed_integrations
 lazy from hq.platform.application.projection import projection_scope
 lazy from hq.platform.application.security import web_principal
@@ -502,8 +502,8 @@ def _told_again(owner: AbstractBaseUser) -> None:
     example_estate.automation.unattended()
     ContentItem.objects.create(title="An example draft", slug="example-draft")
     with projection_scope():
-        queue = readable_queue(web_principal(owner))
-    set_aside(owner, [item["key"] for item in queue if item["notice"]], aside=True, current=queue)
+        notified = readable_notifications(web_principal(owner))
+    set_dismissed(owner, [item["key"] for item in notified if item["notice"]], dismissed=True, current=notified)
     ContentItem.objects.create(title="A second example draft", slug="example-second-draft")
 
 
@@ -531,15 +531,15 @@ def _restarting(stand: str) -> Callable[[Any], None]:
 def _restart_waits(owner: AbstractBaseUser) -> None:
     """The example estate with the machine's restart waiting and none
     scheduled, a playbook that restarts it adopted, and the first item its
-    owner may dismiss dismissed, so Needs you draws the restart's press, a
+    owner may dismiss dismissed, so Notifications draws the restart's press, a
     machine offered a Tailscale update it already runs, and its Dismissed fold."""
 
     example_estate.infra.restart_waiting()
     example_estate.automation.restarts(web_principal(owner))
     with projection_scope():
-        queue = readable_queue(web_principal(owner))
-    dismissed = next(item for item in queue if not item.get("held") and not item["notice"])
-    set_aside(owner, [dismissed["key"]], aside=True, current=queue)
+        notified = readable_notifications(web_principal(owner))
+    dismissed = next(item for item in notified if not item.get("held") and not item["notice"])
+    set_dismissed(owner, [dismissed["key"]], dismissed=True, current=notified)
 
 
 def _small(owner: AbstractBaseUser) -> None:
@@ -629,7 +629,7 @@ SEEDS: dict[str, Seed] = {
     "unattended": _on_estate(_unattended),
     "unreached": _on_estate(_unreached),
     # A fresh install whose playbook worker stopped reporting: the one serious
-    # item, so the dashboard's Needs you card holds it alone, with its actions.
+    # item, so the dashboard's Notifications card holds it alone, with its actions.
     "playbooks-stopped": Seed(lambda _owner: example_estate.automation.unattended()),
     "told-again": Seed(_told_again),
     "worker-image-missing": _on_estate(_worker_image_missing),

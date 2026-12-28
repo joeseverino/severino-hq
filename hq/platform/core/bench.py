@@ -882,7 +882,7 @@ def _operations(scale: float, resources: list[ManagedResource]) -> None:
                 requested_interface=CONTROLLER_INTERFACE if index % 3 == 0 else WEB_INTERFACE,
                 idempotency_key=f"example-operation-{index}",
                 result={"changed": index % 2 == 1},
-                # A few ended as their asker looks, so the queue still lists each.
+                # A few ended as their asker looks, so Notifications still lists each.
                 completed_at=now - (timedelta(minutes=1) if index % 8 == 1 else timedelta(hours=index)),
             )
             for index in range(_count(scale, 300))

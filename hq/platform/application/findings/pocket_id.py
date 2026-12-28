@@ -33,7 +33,7 @@ POCKET_ID_DEFAULT_POLICY = "Pocket ID's default claim-mapping policy"
 
 @dataclass(frozen=True, slots=True)
 class PocketIDLeft:
-    """One thing left to set in Pocket ID: its key in the queue, whose it is,
+    """One thing left to set in Pocket ID: its key in Notifications, whose it is,
     what is wrong, the steps that set it, and whether HQ read it right before."""
 
     key: str
@@ -229,7 +229,7 @@ def _pocket_id_drifted(estate: FindingEstate) -> tuple[Finding, ...]:
     return tuple(
         Finding(
             subject=held.placed["subject"],
-            # Each thing left is an item of its own in the queue, which keys
+            # Each thing left is an item of its own in Notifications, which keys
             # an item by its rule, subject and part.
             part=item.key,
             claim=item.claim,

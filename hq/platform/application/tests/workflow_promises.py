@@ -1,4 +1,4 @@
-"""What every workflow's walk holds after each step (``test_workflows``), and how it reads a queue row."""
+"""What every workflow's walk holds after each step (``test_workflows``), and how it reads a notification row."""
 
 import json
 from collections import Counter
@@ -25,7 +25,7 @@ from ..automation_runs import APPLY as APPLY_PREVIEW, NEVER_STARTED, applying, r
 from ..automation_sources import decisions, standing
 from ..automation_verdict import outdated
 from ..controller import renew_operation
-from ..dashboard import readable_queue
+from ..dashboard import readable_notifications
 from ..decisions import Doing, decision, doing
 from ..firewall_change import REMOVE, SET
 from ..held_answer import pending
@@ -123,8 +123,8 @@ class Promises:
         Its own asker is told why it was refused."""
 
         other = self.test.other_agent
-        queue = readable_queue(other)
-        told, hidden, own = [queue, list_sequences(principal=other)], set(), set()
+        notified = readable_notifications(other)
+        told, hidden, own = [notified, list_sequences(principal=other)], set(), set()
         for row in every_row().filter(approvals__isnull=False).distinct():
             asked = [held for held in row.requests if held.requested_actor == other.actor]
             own |= {held.decision_note for held in asked}
@@ -158,7 +158,7 @@ class Promises:
         said = json.dumps(told, default=str, ensure_ascii=False)
         leaked = [each for each in hidden - own - {""} if each in said]
         assert not leaked, f"{other.actor} is told {leaked} of requests it did not ask for"
-        for item in queue:
+        for item in notified:
             if (each := listed.get(item["instance"])) is None or not each.row.requests:
                 continue
             first = each.row.requests[-1]
@@ -175,8 +175,8 @@ class Promises:
         pairs = [(name, step.within) for name, step in beside(listed)]
         return dict(pairs) | {within: name for name, within in pairs}
 
-    def _one_row_each(self, reader: Principal, queue, listed) -> set[tuple[str, str]]:
-        for item in (each for each in queue if each["asked"]):
+    def _one_row_each(self, reader: Principal, notified, listed) -> set[tuple[str, str]]:
+        for item in (each for each in notified if each["asked"]):
             row = ApprovalRequest.objects.get(pk=item["asked"]).instance
             others = {each.sequence.about for each in listed.values() if each.row.name == row.name and each.row != row}
             own = (way(named_spec(row.workflow), row, self.test.person) or Sequence("", "", ())).about
@@ -184,32 +184,32 @@ class Promises:
         waits = pending(principal=self.test.person, limit=None)
         among = {name for name, held in Counter(held.instance.name for held in waits).items() if held > 1}
         # Several requests in one instance are a row each; anything else in it is one row.
-        named = [item["instance"] for item in queue if item["instance"]]
-        alone = [item["instance"] for item in queue if not (item["asked"] and item["instance"] in among)]
+        named = [item["instance"] for item in notified if item["instance"]]
+        alone = [item["instance"] for item in notified if not (item["asked"] and item["instance"] in among)]
         twice = sorted({name for name in alone if name and alone.count(name) > 1})
         assert not twice, f"{reader.actor} reads two rows of one instance: {twice}"
-        pairs = [Counter(link.capability for link in pressable(item)).most_common(1) for item in queue]
+        pairs = [Counter(link.capability for link in pressable(item)).most_common(1) for item in notified]
         assert all(count == 1 for pair in pairs for _name, count in pair), f"a row offers one decision twice: {pairs}"
         if reader is self.test.person:
             beside = self._beside(listed)
             rowless = sorted(name for name in listed if not {name, beside.get(name)} & set(named))
-            assert not rowless, f"an instance with no row on Needs you: {rowless}"
+            assert not rowless, f"an instance with no row in Notifications: {rowless}"
             unlisted = sorted(str(work.pk) for work in self._asked_work() if not self._listed(work, listed))
-            assert not unlisted, f"work asked with no instance on Needs you: {unlisted}"
+            assert not unlisted, f"work asked with no instance in Notifications: {unlisted}"
             split = self._filed().exclude(approval=None).exclude(instance=F("approval__instance"))
             # What a path's approval applies is filed on its head.
             split = split.exclude(action="run", approval__instance__workflow="firewall")
             assert not split, f"work filed in another workflow than the request that asked it: {split}"
-        asked = sorted(item["asked"] for item in queue if item["asked"])
+        asked = sorted(item["asked"] for item in notified if item["asked"])
         waiting = sorted(str(held.pk) for held in pending(principal=reader, limit=None))
         if reader is self.test.person:
             assert asked == waiting, f"{reader.actor} reads held requests {asked}, of {waiting} waiting"
         else:
             assert len(asked) == len(set(asked)), f"{reader.actor} reads a held request twice: {asked}"
-        return {(link.capability, link.url) for item in queue for link in pressable(item)}
+        return {(link.capability, link.url) for item in notified for link in pressable(item)}
 
-    def _one_next_action(self, reader: Principal, queue) -> None:
-        for item in queue:
+    def _one_next_action(self, reader: Principal, notified) -> None:
+        for item in notified:
             usable = pressable(item)
             presses = {link.capability for link in usable if link.capability not in (*DECISIONS, REJECT_PREVIEW)}
             assert len(presses) <= 1, f"{item['key']} offers {reader.actor} {sorted(presses)}"
@@ -220,8 +220,8 @@ class Promises:
                     f"{item['key']} offers {reader.actor} {[link.capability for link in usable]} under {group}"
                 )
 
-    def _presses_open_their_instance(self, reader: Principal, queue) -> None:
-        for item in queue:
+    def _presses_open_their_instance(self, reader: Principal, notified) -> None:
+        for item in notified:
             for link in pressable(item):
                 # A read asked for starts no work to file (``derived._filed``).
                 if link.capability in (*DECISIONS, REJECT_PREVIEW, READ_NOW_CAPABILITY):
@@ -240,8 +240,8 @@ class Promises:
                 forged = [
                     (link.capability, call, f"{name.partition(':')[0]}:example-forged"),
                     *((link.capability, each, name) for each in altered(call)),
-                    *((each, call, name) for each in self._other_commands(reader, queue, name)),
-                    *((link.capability, call, each) for each in self._other_instances(queue, link)),
+                    *((each, call, name) for each in self._other_commands(reader, notified, name)),
+                    *((link.capability, call, each) for each in self._other_instances(notified, link)),
                 ]
                 for capability, named, instance in forged:
                     try:
@@ -328,7 +328,7 @@ class Promises:
         saved = self.git.after(save.result["status"]["commit"]) if save.state == "succeeded" else ()
         since = runs.filter(created_at__gt=save.created_at, input__parameters__revision__in=saved)
         if saved and not since.exclude(input__has_key="check").exists():
-            waits = [item["instance"] or "" for item in readable_queue(self.test.person) if pressable(item)]
+            waits = [item["instance"] or "" for item in readable_notifications(self.test.person) if pressable(item)]
             if any(name.startswith("head_apply:") for name in waits):
                 return
             # A preview that has yet to come, or that nobody can apply, is waited for no longer than this.
@@ -356,9 +356,9 @@ class Promises:
                 assert not applies, f"{preview} was applied after {no} turned it down"
                 assert not self._drawn_applies(preview), f"the page of {preview} offers to apply it"
             name = f"{no.instance.workflow}:{no.instance.key}"
-            offers = [link for item in readable_queue(self.test.person) for link in pressable(item)]
+            offers = [link for item in readable_notifications(self.test.person) for link in pressable(item)]
             again = [link for link in offers if link.capability == APPLY_PREVIEW and instance_named(link.url) == name]
-            assert not again, f"Needs you offers to apply {name}, which {no} turned down"
+            assert not again, f"Notifications offers to apply {name}, which {no} turned down"
 
     def _one_head_waits_for_each_playbook(self) -> None:
         """Of a playbook's heads only the newest previewed is open, but one
@@ -456,28 +456,28 @@ class Promises:
                     raise AssertionError(f"{capability} opens on {instance_named(url)}, which waits on nobody")
 
     @staticmethod
-    def _other_commands(reader: Principal, queue, name: str) -> set[str]:
+    def _other_commands(reader: Principal, notified, name: str) -> set[str]:
         """The commands the rows offer that ``name`` does not."""
 
-        offered = {(link.capability, instance_named(link.url)) for item in queue for link in pressable(item)}
+        offered = {(link.capability, instance_named(link.url)) for item in notified for link in pressable(item)}
         here = {capability for capability, instance in offered if instance == name}
         return {capability for capability, instance in offered if instance} - here
 
     @staticmethod
-    def _other_instances(queue, link) -> set[str]:
+    def _other_instances(notified, link) -> set[str]:
         """The instances the rows offer another press of ``link``'s command, or another command, on."""
 
         offered = {
-            (instance_named(each.url), each.capability, each.target) for item in queue for each in pressable(item)
+            (instance_named(each.url), each.capability, each.target) for item in notified for each in pressable(item)
         }
         same = {name for name, *press in offered if press == [link.capability, link.target]}
         return {name for name, *_press in offered if name} - same
 
-    def _each_says_what_it_waits_on(self, listed, queue) -> None:
+    def _each_says_what_it_waits_on(self, listed, notified) -> None:
         for run in list_instances(principal=self.test.person)["items"]:
             twice = run["asked_by"] and run["asked_by"] in run["said"]
             assert not twice, f"Runs names {run['asked_by']} twice: {run['said']}"
-        rows = {item["instance"]: item for item in queue if item["instance"]}
+        rows = {item["instance"]: item for item in notified if item["instance"]}
         for name, item in rows.items():
             # The page names who started it, whoever pressed since; a held request's own row, who asks that.
             started = asker(listed[name].row, self.test.person) if name in listed and not item["held"] else ""
@@ -522,5 +522,5 @@ class Promises:
         for row in every_row().filter(pk__in=self.listed - {each.row.pk for each in listed.values()}):
             left = way(named_spec(row.workflow), row, self.test.person)
             assert left is None or left.unread or settled(left), (
-                f"{row.name} left Needs you with a step left: {left.at}"
+                f"{row.name} left Notifications with a step left: {left.at}"
             )

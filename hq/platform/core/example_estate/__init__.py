@@ -127,7 +127,7 @@ def _seed(owner):
 
 
 def looked():
-    """HQ's look at its queue, a cadence ago as a running HQ's is, so each item open now says since when."""
+    """HQ's look at its notifications, a cadence ago as a running HQ's is, so each item open now says since when."""
 
     first_seen.note_open((), now=timezone.now() - freshness.cadence(freshness.FIRST_SEEN).every)
     problems.note_open_problems()

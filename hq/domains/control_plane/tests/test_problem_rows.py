@@ -5,8 +5,8 @@ never loose between the page's cards."""
 from django.test import TestCase, tag
 from django.urls import reverse
 
-from hq.platform.application.action_items import row_value
 from hq.platform.application.markup_testing import Element, all_elements
+from hq.platform.application.notifications import row_value
 from hq.platform.application.plugin_testing import form_keyed
 from hq.platform.application.problems import problem_counts
 from hq.platform.application.projection import projection_scope
@@ -60,18 +60,18 @@ class ProblemRowTests(TestCase):
                 cards = [at for at, element in enumerate(page) if "card" in element.classes]
                 first = min((at for at in cards if page[at].attrs.get("id") != "problems-here"), default=len(page))
                 for at, element in enumerate(page):
-                    if "data-attention-item" in element.attrs and _in_card(element) is None:
+                    if "data-notification-row" in element.attrs and _in_card(element) is None:
                         self.assertLess(at, first, f"{element.words[:80]} sits outside a card, below one")
 
     def test_a_count_of_problems_is_the_list_its_link_opens(self):
-        # Each page's count of problems, beside Needs you narrowed to that
+        # Each page's count of problems, beside Notifications narrowed to that
         # page, before and after the reader dismisses one of them.
         def counted():
             with projection_scope():
                 return problem_counts(web_principal(self.owner))
 
         def listed(url):
-            return self.client.get(reverse("action_items"), {"about": url}).context["view"].waiting[0]
+            return self.client.get(reverse("notifications"), {"about": url}).context["view"].waiting[0]
 
         counts = counted()
         self.assertTrue(counts)
@@ -79,6 +79,6 @@ class ProblemRowTests(TestCase):
             with self.subTest(page=url):
                 self.assertEqual(count, len(listed(url)))
         url, count = next(iter(counts.items()))
-        self.client.post(reverse("action_items_set_aside"), form_keyed({"key": row_value(listed(url)[0])}))
+        self.client.post(reverse("notifications_dismiss"), form_keyed({"key": row_value(listed(url)[0])}))
         self.assertEqual(len(listed(url)), count - 1)
         self.assertEqual(counted().get(url, 0), count - 1)

@@ -8,7 +8,7 @@ valid:
   - 'self.assertNotContains(response, f"{name}")'
   - 'self.assertNotContains(response, OLD)'
   - 'self.assertNotContains(response, "Everyday")'
-  - 'self.assertNotContains(response, "data-attention-item")'
+  - 'self.assertNotContains(response, "data-notification-row")'
   - 'self.assertContains(response, "IRA")'
   - 'self.assertNotIn("Ira", text(response))'
   - 'self.assertNotIn("Power", page_tables(response.content).headings)'

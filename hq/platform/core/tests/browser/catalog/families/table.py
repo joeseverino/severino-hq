@@ -86,7 +86,7 @@ def _many_actions() -> DataTable:
 
 
 def _controls_per_row() -> DataTable:
-    """Two folds whose rows' actions differ in length, as the queue's families do."""
+    """Two folds whose rows' actions differ in length, as Notifications' families do."""
 
     groups = tuple(
         Group(
@@ -331,7 +331,7 @@ ENTRIES = {
     # alone, one refused, and a row whose note takes several lines, each set
     # on its row's first line.
     "table/row-actions": Example(_sectioned(messages="Example messages"), lambda: {"messages": _row_actions()}),
-    # A table with no headings, as the action queue draws, whose rows each
+    # A table with no headings, as the notifications draws, whose rows each
     # offer several actions with long labels beside words that wrap: the
     # actions keep their line while the table has room and wrap between
     # them where it has not.

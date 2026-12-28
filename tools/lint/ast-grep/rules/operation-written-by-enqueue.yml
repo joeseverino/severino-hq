@@ -1,4 +1,4 @@
-# An operation enters the queue through resource_operations.enqueue. Its key
+# An operation enters Notifications through resource_operations.enqueue. Its key
 # column is unique, and enqueue lets that column settle two writers on one
 # key; a caller that checks for the key and then creates the row has a race of
 # its own between the two. enqueue also answers a retry key's operation before

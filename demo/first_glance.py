@@ -7,16 +7,16 @@ from django.utils import timezone
 
 from hq.domains.control_plane.models import ApprovalRequest, OperationRequest
 from hq.domains.control_plane.provider_inventory import ProviderInventory
-from hq.platform.application.action_items import item_key
 from hq.platform.application.app_releases import PULLED
-from hq.platform.application.attention import APPROVALS, INFRASTRUCTURE
 from hq.platform.application.cadence import note_automation
 from hq.platform.application.change_flow import CHANGE
-from hq.platform.application.dashboard import estate_rows, readable_queue
+from hq.platform.application.dashboard import estate_rows, readable_notifications
 from hq.platform.application.derivation_testing import TICK, frozen
 from hq.platform.application.findings.derived import raised_findings
 from hq.platform.application.findings.model import matter_key
 from hq.platform.application.instance_rows import close_ended
+from hq.platform.application.notification_sources import APPROVALS, INFRASTRUCTURE
+from hq.platform.application.notifications import item_key
 from hq.platform.application.projection import projection_scope
 from hq.platform.application.refused_reports import READINGS_ACTION
 from hq.platform.application.report_testing import bridged
@@ -90,8 +90,8 @@ def _swept() -> None:
 
 
 def _left_on_purpose(person) -> list[str]:
-    """What the queue holds, which is what is left on purpose and nothing
-    else: a build whose queue holds another item, or lacks one kept on
+    """What Notifications holds, which is what is left on purpose and nothing
+    else: a build whose notifications hold another item, or lacks one kept on
     purpose, stops, since a page would then show it live."""
 
     held = ApprovalRequest.objects.filter(state=ApprovalRequest.State.PENDING)
@@ -100,18 +100,18 @@ def _left_on_purpose(person) -> list[str]:
         *(item_key(APPROVALS, matter_key(CHANGE.name, str(pk))) for pk in held.values_list("pk", flat=True)),
     ]
     with projection_scope():
-        keys = [item["key"] for item in readable_queue(person)]
+        keys = [item["key"] for item in readable_notifications(person)]
     if unsettled := sorted(set(keys) ^ set(kept)):
-        raise RuntimeError(f"The demo's queue differs from what it leaves on purpose: {unsettled}")
+        raise RuntimeError(f"The demo's notifications differ from what it leaves on purpose: {unsettled}")
     return keys
 
 
 def raised(owner) -> list[str]:
     """The key of everything the estate raises, as any page draws it: each
-    finding of its rules, those the queue leaves out included, and each item
-    on its owner's queue. A page drawing one of these that is not left on
-    purpose tells a story Needs you does not."""
+    finding of its rules, those Notifications leaves out included, and each item
+    in its owner's notifications. A page drawing one of these that is not left on
+    purpose tells a story Notifications does not."""
 
     with projection_scope():
         found = estate_rows(raised_findings(principal=cli_principal()), cli_principal())
-        return sorted({item["key"] for item in (*found, *readable_queue(web_principal(owner)))})
+        return sorted({item["key"] for item in (*found, *readable_notifications(web_principal(owner)))})

@@ -20,7 +20,7 @@ lazy from hq.platform.application.containers.facts import (
     source_facts,
     upgrade_facts,
 )
-lazy from hq.platform.application.containers.findings import UPDATE, needs_you
+lazy from hq.platform.application.containers.findings import UPDATE, asks_you
 lazy from hq.platform.application.containers.running import VULNERABLE, containers, standing_of
 lazy from hq.platform.application.containers.standard import HARDENING
 lazy from hq.platform.application.containers.tally import tally
@@ -120,7 +120,7 @@ class WatchedContainer:
 
     @cached_property
     def problems(self) -> dict[str, tuple[Any, ...]] | None:
-        """The queue's rows about the container, each where its page draws it:
+        """Notifications' rows about the container, each where its page draws it:
         a hardening one under Runtime and the rest its card holds under Source,
         each beside the notes of the checks no row there raises, and the others,
         its update's among them, above the page (``page``)."""
@@ -221,7 +221,7 @@ class WatchedContainer:
 class ContainerListView(PageMixin, TemplateView):
     """Led by what to act on: a version with an update (``has_update``, as
     its row, its finding and every count judge it), or a vulnerable one the
-    internet may reach (``needs_you``), each once however many containers run
+    internet may reach (``asks_you``), each once however many containers run
     it. Then every container, one row each."""
 
     page_title = "Containers"
@@ -277,7 +277,7 @@ class ContainerListView(PageMixin, TemplateView):
                 needs["Update now"].append(
                     {**group, "said": said, "act": act, "working": working, "unoffered": unoffered}
                 )
-            elif standing.state == VULNERABLE and needs_you(running):
+            elif standing.state == VULNERABLE and asks_you(running):
                 needs["No update yet"].append(group)
         return needs
 

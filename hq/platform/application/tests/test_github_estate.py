@@ -25,13 +25,13 @@ from hq.platform.application.markup_testing import hrefs, select
 from hq.platform.core.testing import SignedInTestCase
 
 from ..absence import NotRead
-from ..attention import INFRASTRUCTURE, raised
 from ..findings.derived import finding_key
 from ..findings.steps import ByHand
 from ..github_estate import Repository, repositories, workflow_run
 from ..github_estate_testing import check_runs
 from ..github_posture import EXAMPLES, STANDARD
 from ..inbound_testing import told
+from ..notification_sources import INFRASTRUCTURE, raised
 from ..report_testing import refused_part
 
 
@@ -162,7 +162,7 @@ class PostureViewTests(SignedInTestCase):
         store(private=True, access=kept(), variables=[])
         met = self.client.get(reverse("posture"))
         self.assertIn(project.get_absolute_url(), hrefs(met))
-        self.assertFalse(select(met, "data-attention-title"))
+        self.assertFalse(select(met, "data-notification-title"))
 
         store(private=True, access=kept(token="write"), variables=["DEPLOY_TOKEN"])
         response = self.client.get(reverse("posture"))
@@ -171,7 +171,7 @@ class PostureViewTests(SignedInTestCase):
         self.assertContains(response, "DEPLOY_TOKEN")
         # A failing check is titled by what is wrong, never by what passing is.
         gaps = [checks["token-read-only"].unmet, checks["no-secret-variables"].unmet]
-        self.assertEqual([element.words for element in select(response, "data-attention-title")], gaps)
+        self.assertEqual([element.words for element in select(response, "data-notification-title")], gaps)
 
 
 def pin(uses: str, sha: str = "a" * 40) -> dict[str, str]:

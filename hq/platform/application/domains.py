@@ -19,15 +19,15 @@ from django.urls import URLResolver
 
 from .composed_providers import DERIVED_PROVIDERS, answered_by
 from .derivations import derivation
-from .derived_inputs import DASHBOARD_READS, QUEUE_READS, composed_variant
+from .derived_inputs import DASHBOARD_READS, NOTIFICATION_READS, composed_variant
 from .plugins import (
     Composition,
     DashboardCard,
     NavigationGroup,
     NavigationItem,
     PluginIntegration,
-    gather_attention,
     gather_cards,
+    gather_notifications,
     installed_integrations,
     source_cards,
 )
@@ -37,7 +37,7 @@ from .record_errors import Sentence, worded
 from .records.declaration import Records
 from .routes import resolver_in_force, reverse, routed
 from .section_declarations import HOST_ORDER_MACHINERY, Viewed, load
-lazy from . import attention, plugins
+lazy from . import notification_sources, plugins
 lazy from .github_public import RepositoryKey, repository_key
 lazy from .integrations import held_graph
 lazy from .page_body import Section
@@ -319,19 +319,19 @@ def page_name(route: str) -> str:
     return _titles(resolver_in_force()).get(route, "")
 
 
-@derivation("attention.queue", reads=QUEUE_READS, vary=composed_variant)
-def domain_attention_items() -> tuple[dict[str, Any], ...]:
+@derivation("notifications.raised", reads=NOTIFICATION_READS, vary=composed_variant)
+def domain_notifications() -> tuple[dict[str, Any], ...]:
     """Everything, anywhere in HQ, that needs a decision: most urgent first.
 
-    The composed queue, derived once per change of what it reads: each
+    The composed notifications, derived once per change of what it reads: each
     domain's finding rules' findings, host sections and extensions alike,
     raised under the domain (``FindingRule.domain``), and the held requests,
     each entry attributed to its source and carrying its own url
-    (``gather_attention``).
+    (``gather_notifications``).
     """
 
-    raising = attention.raising_domains()
-    return gather_attention(
+    raising = notification_sources.raising_domains()
+    return gather_notifications(
         (domain.id, domain.label, _queue_of(domain.id), domain.read_capabilities)
         for domain in all_domains()
         if domain.id in raising
@@ -344,17 +344,17 @@ def resources_of(domain: str) -> tuple[str, ...]:
     return held_graph().sections.get(domain, ())
 
 
-def queue_sources() -> tuple[str, ...]:
-    """Every domain that raises items on the queue, by id."""
+def notifying_domains() -> tuple[str, ...]:
+    """Every domain that raises items in Notifications, by id."""
 
-    raising = attention.raising_domains()
+    raising = notification_sources.raising_domains()
     return tuple(domain.id for domain in all_domains() if domain.id in raising)
 
 
 def _queue_of(domain: str) -> Callable[[], tuple[Any, ...]]:
-    if domain == attention.APPROVALS:
-        return attention.rows
-    return partial(attention.raised, domain)
+    if domain == notification_sources.APPROVALS:
+        return notification_sources.rows
+    return partial(notification_sources.raised, domain)
 
 
 def domain_dashboard_cards(principal: Principal) -> tuple[DashboardCard, ...]:

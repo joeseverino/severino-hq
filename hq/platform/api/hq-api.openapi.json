@@ -18,99 +18,6 @@
       }
     },
     "parameters": {
-      "ActionItemPageFields": {
-        "description": "The fields to keep in each record: a name keeps that whole value (`observed_at`); a dotted path keeps only that part, in every element of a list (`items.waiting`); `*` keeps every field. Absent, a list keeps the fields `describe_resources` names as its `operations.list.fields`, and a read of one record keeps the whole record. Sent as one comma-separated value (`observed_at,items.waiting`).",
-        "explode": false,
-        "in": "query",
-        "name": "fields",
-        "required": false,
-        "schema": {
-          "items": {
-            "enum": [
-              "key",
-              "source_id",
-              "source",
-              "title",
-              "severity",
-              "gist",
-              "count",
-              "evidence",
-              "evidence.label",
-              "evidence.value",
-              "evidence.code",
-              "evidence.url",
-              "subject",
-              "subject.name",
-              "subject.label",
-              "subject.effect",
-              "subject.url",
-              "subject.method",
-              "subject.capability",
-              "subject.target",
-              "subject.sends",
-              "subject.reason",
-              "subject.recommended",
-              "subject.refusal",
-              "subject.fix_url",
-              "subject.settles",
-              "subject.held",
-              "url",
-              "action",
-              "presses",
-              "presses.name",
-              "presses.label",
-              "presses.effect",
-              "presses.url",
-              "presses.method",
-              "presses.capability",
-              "presses.target",
-              "presses.sends",
-              "presses.reason",
-              "presses.recommended",
-              "presses.refusal",
-              "presses.fix_url",
-              "presses.settles",
-              "presses.held",
-              "steps",
-              "steps.label",
-              "steps.command",
-              "steps.why",
-              "steps.machine",
-              "steps.notes",
-              "steps.kind",
-              "steps.text",
-              "steps.value",
-              "no_help_reason",
-              "links",
-              "links.name",
-              "links.label",
-              "links.effect",
-              "links.url",
-              "links.method",
-              "links.capability",
-              "links.target",
-              "links.sends",
-              "links.reason",
-              "links.recommended",
-              "links.refusal",
-              "links.fix_url",
-              "links.settles",
-              "links.held",
-              "instance",
-              "notice",
-              "since",
-              "observed_at",
-              "doing",
-              "dismissed",
-              "*"
-            ],
-            "type": "string"
-          },
-          "minItems": 1,
-          "type": "array"
-        },
-        "style": "form"
-      },
       "AddressIdentifier": {
         "description": "The record's `address`, as each item of the list carries it.",
         "example": "docker-host-01:jellyfin",
@@ -1248,7 +1155,7 @@
         "style": "form"
       },
       "GlanceLimit": {
-        "description": "How many queue items a page holds, 1 to 100, most urgent first; `page` reads the ones after.",
+        "description": "How many notifications a page holds, 1 to 100, most urgent first; `page` reads the ones after.",
         "explode": true,
         "in": "query",
         "name": "limit",
@@ -2066,6 +1973,99 @@
         "schema": {
           "type": "string"
         }
+      },
+      "NotificationPageFields": {
+        "description": "The fields to keep in each record: a name keeps that whole value (`observed_at`); a dotted path keeps only that part, in every element of a list (`items.waiting`); `*` keeps every field. Absent, a list keeps the fields `describe_resources` names as its `operations.list.fields`, and a read of one record keeps the whole record. Sent as one comma-separated value (`observed_at,items.waiting`).",
+        "explode": false,
+        "in": "query",
+        "name": "fields",
+        "required": false,
+        "schema": {
+          "items": {
+            "enum": [
+              "key",
+              "source_id",
+              "source",
+              "title",
+              "severity",
+              "gist",
+              "count",
+              "evidence",
+              "evidence.label",
+              "evidence.value",
+              "evidence.code",
+              "evidence.url",
+              "subject",
+              "subject.name",
+              "subject.label",
+              "subject.effect",
+              "subject.url",
+              "subject.method",
+              "subject.capability",
+              "subject.target",
+              "subject.sends",
+              "subject.reason",
+              "subject.recommended",
+              "subject.refusal",
+              "subject.fix_url",
+              "subject.settles",
+              "subject.held",
+              "url",
+              "action",
+              "presses",
+              "presses.name",
+              "presses.label",
+              "presses.effect",
+              "presses.url",
+              "presses.method",
+              "presses.capability",
+              "presses.target",
+              "presses.sends",
+              "presses.reason",
+              "presses.recommended",
+              "presses.refusal",
+              "presses.fix_url",
+              "presses.settles",
+              "presses.held",
+              "steps",
+              "steps.label",
+              "steps.command",
+              "steps.why",
+              "steps.machine",
+              "steps.notes",
+              "steps.kind",
+              "steps.text",
+              "steps.value",
+              "no_help_reason",
+              "links",
+              "links.name",
+              "links.label",
+              "links.effect",
+              "links.url",
+              "links.method",
+              "links.capability",
+              "links.target",
+              "links.sends",
+              "links.reason",
+              "links.recommended",
+              "links.refusal",
+              "links.fix_url",
+              "links.settles",
+              "links.held",
+              "instance",
+              "notice",
+              "since",
+              "observed_at",
+              "doing",
+              "dismissed",
+              "*"
+            ],
+            "type": "string"
+          },
+          "minItems": 1,
+          "type": "array"
+        },
+        "style": "form"
       },
       "PageLimit": {
         "description": "Records per page, 1 to 100; `page` reads the next ones.",
@@ -4336,21 +4336,6 @@
           }
         }
       },
-      "ItemsActedOnSuccess": {
-        "content": {
-          "application/json": {
-            "schema": {
-              "$ref": "#/components/schemas/ItemsActedOnSuccess"
-            }
-          }
-        },
-        "description": "Success.",
-        "headers": {
-          "Cache-Control": {
-            "$ref": "#/components/headers/CacheControl"
-          }
-        }
-      },
       "MachineRecordSuccess": {
         "content": {
           "application/json": {
@@ -4420,6 +4405,21 @@
           }
         },
         "description": "Not Found. `not_found` says HQ holds no such record or the caller may not see it.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/CacheControl"
+          }
+        }
+      },
+      "NotificationsActedOnSuccess": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/NotificationsActedOnSuccess"
+            }
+          }
+        },
+        "description": "Success.",
         "headers": {
           "Cache-Control": {
             "$ref": "#/components/headers/CacheControl"
@@ -5376,290 +5376,6 @@
             "$ref": "#/components/schemas/AbilityPart/properties/subject_resource"
           }
         },
-        "type": "object"
-      },
-      "ActionItem": {
-        "additionalProperties": false,
-        "description": "One action item: what needs doing, where, and the calls and commands that do it.",
-        "properties": {
-          "action": {
-            "$ref": "#/components/schemas/FindingAction"
-          },
-          "count": {
-            "$ref": "#/components/schemas/FindingCount"
-          },
-          "dismissed": {
-            "$ref": "#/components/schemas/FindingDismissed"
-          },
-          "doing": {
-            "$ref": "#/components/schemas/Doing"
-          },
-          "evidence": {
-            "$ref": "#/components/schemas/hq__platform__application__findings__told__FindingEvidence"
-          },
-          "gist": {
-            "$ref": "#/components/schemas/FindingGist"
-          },
-          "instance": {
-            "$ref": "#/components/schemas/FindingInstance"
-          },
-          "key": {
-            "$ref": "#/components/schemas/FindingKey"
-          },
-          "links": {
-            "$ref": "#/components/schemas/FindingLinks"
-          },
-          "no_help_reason": {
-            "$ref": "#/components/schemas/WrittenReason"
-          },
-          "notice": {
-            "$ref": "#/components/schemas/FindingNotice"
-          },
-          "observed_at": {
-            "$ref": "#/components/schemas/FindingObservedAt"
-          },
-          "presses": {
-            "$ref": "#/components/schemas/FindingPresses"
-          },
-          "severity": {
-            "$ref": "#/components/schemas/FindingSeverity"
-          },
-          "since": {
-            "$ref": "#/components/schemas/Since"
-          },
-          "source": {
-            "$ref": "#/components/schemas/FindingSource"
-          },
-          "source_id": {
-            "$ref": "#/components/schemas/FindingSourceId"
-          },
-          "steps": {
-            "$ref": "#/components/schemas/WrittenSteps"
-          },
-          "subject": {
-            "$ref": "#/components/schemas/FindingSubject"
-          },
-          "title": {
-            "$ref": "#/components/schemas/FindingTitle"
-          },
-          "url": {
-            "$ref": "#/components/schemas/FindingUrl"
-          }
-        },
-        "required": [
-          "key",
-          "source_id",
-          "source",
-          "title",
-          "severity",
-          "gist",
-          "count",
-          "evidence",
-          "subject",
-          "url",
-          "action",
-          "presses",
-          "steps",
-          "no_help_reason",
-          "links",
-          "instance",
-          "notice",
-          "since",
-          "observed_at",
-          "doing",
-          "dismissed"
-        ],
-        "type": "object"
-      },
-      "ActionItemPageSuccess": {
-        "additionalProperties": false,
-        "properties": {
-          "data": {
-            "additionalProperties": false,
-            "description": "The operation's result, in its response schema.",
-            "properties": {
-              "count": {
-                "$ref": "#/components/schemas/AnyPage/properties/count"
-              },
-              "items": {
-                "items": {
-                  "$ref": "#/components/schemas/ActionItemPartial"
-                },
-                "type": "array"
-              },
-              "next": {
-                "$ref": "#/components/schemas/AnyPage/properties/next"
-              },
-              "previous": {
-                "$ref": "#/components/schemas/AnyPage/properties/previous"
-              },
-              "total": {
-                "$ref": "#/components/schemas/AnyPage/properties/total"
-              },
-              "truncated": {
-                "$ref": "#/components/schemas/AnyPage/properties/truncated"
-              }
-            },
-            "required": [
-              "total",
-              "truncated",
-              "next",
-              "previous",
-              "items",
-              "count"
-            ],
-            "type": "object"
-          },
-          "ok": {
-            "$ref": "#/components/schemas/Outcome",
-            "const": true
-          }
-        },
-        "required": [
-          "ok",
-          "data"
-        ],
-        "type": "object"
-      },
-      "ActionItemPartial": {
-        "additionalProperties": false,
-        "description": "One action item: what needs doing, where, and the calls and commands that do it.",
-        "properties": {
-          "action": {
-            "$ref": "#/components/schemas/FindingAction"
-          },
-          "count": {
-            "$ref": "#/components/schemas/FindingCount"
-          },
-          "dismissed": {
-            "$ref": "#/components/schemas/FindingDismissed"
-          },
-          "doing": {
-            "$ref": "#/components/schemas/Doing"
-          },
-          "evidence": {
-            "$ref": "#/components/schemas/hq__platform__application__findings__told__FindingEvidencePartial"
-          },
-          "gist": {
-            "$ref": "#/components/schemas/FindingGist"
-          },
-          "instance": {
-            "$ref": "#/components/schemas/FindingInstance"
-          },
-          "key": {
-            "$ref": "#/components/schemas/FindingKey"
-          },
-          "links": {
-            "$ref": "#/components/schemas/FindingLinksPartial"
-          },
-          "no_help_reason": {
-            "$ref": "#/components/schemas/WrittenReason"
-          },
-          "notice": {
-            "$ref": "#/components/schemas/FindingNotice"
-          },
-          "observed_at": {
-            "$ref": "#/components/schemas/FindingObservedAt"
-          },
-          "presses": {
-            "$ref": "#/components/schemas/FindingPressesPartial"
-          },
-          "severity": {
-            "$ref": "#/components/schemas/FindingSeverity"
-          },
-          "since": {
-            "$ref": "#/components/schemas/Since"
-          },
-          "source": {
-            "$ref": "#/components/schemas/FindingSource"
-          },
-          "source_id": {
-            "$ref": "#/components/schemas/FindingSourceId"
-          },
-          "steps": {
-            "$ref": "#/components/schemas/WrittenStepsPartial"
-          },
-          "subject": {
-            "$ref": "#/components/schemas/FindingSubjectPartial"
-          },
-          "title": {
-            "$ref": "#/components/schemas/FindingTitle"
-          },
-          "url": {
-            "$ref": "#/components/schemas/FindingUrl"
-          }
-        },
-        "type": "object"
-      },
-      "ActionItemRestoreRequest": {
-        "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
-        "properties": {
-          "expected_updated_at": {
-            "$ref": "#/components/schemas/ExpectedUpdatedAt"
-          },
-          "instance": {
-            "$ref": "#/components/schemas/InstanceName"
-          },
-          "payload": {
-            "additionalProperties": false,
-            "description": "The command: the fields its input schema names.",
-            "properties": {
-              "keys": {
-                "description": "The set-aside items to bring back into the queue.",
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              }
-            },
-            "required": [
-              "keys"
-            ],
-            "type": "object"
-          }
-        },
-        "required": [
-          "payload"
-        ],
-        "type": "object"
-      },
-      "ActionItemSetAsideRequest": {
-        "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
-        "properties": {
-          "expected_updated_at": {
-            "$ref": "#/components/schemas/ExpectedUpdatedAt"
-          },
-          "instance": {
-            "$ref": "#/components/schemas/InstanceName"
-          },
-          "payload": {
-            "additionalProperties": false,
-            "description": "The command: the fields its input schema names.",
-            "properties": {
-              "keys": {
-                "description": "Items to set aside at their current revision.",
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              "rows": {
-                "additionalProperties": {
-                  "$ref": "#/components/schemas/RowRevision"
-                },
-                "description": "Items as the queue showed them, each with its revision then.",
-                "propertyNames": {
-                  "$ref": "#/components/schemas/RowKey"
-                },
-                "type": "object"
-              }
-            },
-            "type": "object"
-          }
-        },
-        "required": [],
         "type": "object"
       },
       "ActionLink": {
@@ -14173,7 +13889,7 @@
               },
               "items": {
                 "items": {
-                  "$ref": "#/components/schemas/ActionItemPartial"
+                  "$ref": "#/components/schemas/NotificationPartial"
                 },
                 "type": "array"
               },
@@ -15839,7 +15555,7 @@
         "type": "string"
       },
       "Doing": {
-        "description": "What an action item asks of the person it waits on, the group Needs\nyou lists it under, in that order: `run` a command HQ carries out,\n`approve` a change, `yours` to do outside HQ, or `waiting` on work under\nway or on a time it settles by itself.",
+        "description": "What a notification asks of the person it waits on, the group Notifications\nlists it under, in that order: `run` a command HQ carries out,\n`approve` a change, `yours` to do outside HQ, or `waiting` on work under\nway or on a time it settles by itself.",
         "enum": [
           "run",
           "approve",
@@ -17881,7 +17597,7 @@
         "type": "integer"
       },
       "FindingDismissed": {
-        "description": "Whether the person you act for dismissed it: it waits on nobody until it gets worse or changes, and Needs you keeps it under Dismissed.",
+        "description": "Whether the person you act for dismissed it: it waits on nobody until it gets worse or changes, and Notifications keeps it under Dismissed.",
         "type": "boolean"
       },
       "FindingGist": {
@@ -17901,7 +17617,7 @@
         "title": "Finding instance"
       },
       "FindingKey": {
-        "description": "Its key, the same at every read while it is open, which setting it aside names it by.",
+        "description": "Its key, the same at every read while it is open, which dismissing it names it by.",
         "type": "string"
       },
       "FindingLinks": {
@@ -18467,7 +18183,7 @@
         "type": "string"
       },
       "GlanceLimit": {
-        "description": "How many queue items a page holds, 1 to 100, most urgent first; `page` reads the ones after.",
+        "description": "How many notifications a page holds, 1 to 100, most urgent first; `page` reads the ones after.",
         "maximum": 100,
         "minimum": 1,
         "type": "integer"
@@ -21272,7 +20988,7 @@
       },
       "InstanceAnswer": {
         "additionalProperties": false,
-        "description": "One subject's way through a declared workflow, as its page draws it,\nand the one row its instance is on Needs you.",
+        "description": "One subject's way through a declared workflow, as its page draws it,\nand the one row its instance is in Notifications.",
         "properties": {
           "about": {
             "$ref": "#/components/schemas/SequenceAnswer/properties/about"
@@ -21284,7 +21000,7 @@
             "$ref": "#/components/schemas/SequenceAnswer/properties/audit"
           },
           "instance": {
-            "description": "`<workflow>:<key>` as HQ files its work, the name a finding and a Needs you row carry.",
+            "description": "`<workflow>:<key>` as HQ files its work, the name a finding and a Notifications row carry.",
             "type": "string"
           },
           "key": {
@@ -21309,7 +21025,7 @@
             "description": "The press of the person's next step, as its row draws it; null for none."
           },
           "row": {
-            "description": "Where its one row stands on Needs you: `run`, `approve`, `yours` or `waiting`; empty for none.",
+            "description": "Where its one row stands in Notifications: `run`, `approve`, `yours` or `waiting`; empty for none.",
             "type": "string"
           },
           "said": {
@@ -21394,7 +21110,7 @@
       },
       "InstanceAnswerPartial": {
         "additionalProperties": false,
-        "description": "One subject's way through a declared workflow, as its page draws it,\nand the one row its instance is on Needs you.",
+        "description": "One subject's way through a declared workflow, as its page draws it,\nand the one row its instance is in Notifications.",
         "properties": {
           "about": {
             "$ref": "#/components/schemas/SequenceAnswerPartial/properties/about"
@@ -21727,37 +21443,6 @@
         "required": [
           "ok",
           "error"
-        ],
-        "type": "object"
-      },
-      "ItemsActedOn": {
-        "additionalProperties": false,
-        "description": "How many items the call set aside or brought back.",
-        "properties": {
-          "count": {
-            "description": "How many items it set aside or brought back.",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "count"
-        ],
-        "type": "object"
-      },
-      "ItemsActedOnSuccess": {
-        "additionalProperties": false,
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/ItemsActedOn"
-          },
-          "ok": {
-            "$ref": "#/components/schemas/Outcome",
-            "const": true
-          }
-        },
-        "required": [
-          "ok",
-          "data"
         ],
         "type": "object"
       },
@@ -24836,6 +24521,321 @@
         "description": "Anything else worth keeping.",
         "type": "string"
       },
+      "Notification": {
+        "additionalProperties": false,
+        "description": "One notification: what needs doing, where, and the calls and commands that do it.",
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/FindingAction"
+          },
+          "count": {
+            "$ref": "#/components/schemas/FindingCount"
+          },
+          "dismissed": {
+            "$ref": "#/components/schemas/FindingDismissed"
+          },
+          "doing": {
+            "$ref": "#/components/schemas/Doing"
+          },
+          "evidence": {
+            "$ref": "#/components/schemas/hq__platform__application__findings__told__FindingEvidence"
+          },
+          "gist": {
+            "$ref": "#/components/schemas/FindingGist"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/FindingInstance"
+          },
+          "key": {
+            "$ref": "#/components/schemas/FindingKey"
+          },
+          "links": {
+            "$ref": "#/components/schemas/FindingLinks"
+          },
+          "no_help_reason": {
+            "$ref": "#/components/schemas/WrittenReason"
+          },
+          "notice": {
+            "$ref": "#/components/schemas/FindingNotice"
+          },
+          "observed_at": {
+            "$ref": "#/components/schemas/FindingObservedAt"
+          },
+          "presses": {
+            "$ref": "#/components/schemas/FindingPresses"
+          },
+          "severity": {
+            "$ref": "#/components/schemas/FindingSeverity"
+          },
+          "since": {
+            "$ref": "#/components/schemas/Since"
+          },
+          "source": {
+            "$ref": "#/components/schemas/FindingSource"
+          },
+          "source_id": {
+            "$ref": "#/components/schemas/FindingSourceId"
+          },
+          "steps": {
+            "$ref": "#/components/schemas/WrittenSteps"
+          },
+          "subject": {
+            "$ref": "#/components/schemas/FindingSubject"
+          },
+          "title": {
+            "$ref": "#/components/schemas/FindingTitle"
+          },
+          "url": {
+            "$ref": "#/components/schemas/FindingUrl"
+          }
+        },
+        "required": [
+          "key",
+          "source_id",
+          "source",
+          "title",
+          "severity",
+          "gist",
+          "count",
+          "evidence",
+          "subject",
+          "url",
+          "action",
+          "presses",
+          "steps",
+          "no_help_reason",
+          "links",
+          "instance",
+          "notice",
+          "since",
+          "observed_at",
+          "doing",
+          "dismissed"
+        ],
+        "type": "object"
+      },
+      "NotificationDismissRequest": {
+        "additionalProperties": false,
+        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
+        "properties": {
+          "expected_updated_at": {
+            "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
+          },
+          "payload": {
+            "additionalProperties": false,
+            "description": "The command: the fields its input schema names.",
+            "properties": {
+              "keys": {
+                "description": "Notifications to dismiss at their current revision.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "rows": {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/RowRevision"
+                },
+                "description": "Items as Notifications showed them, each with its revision then.",
+                "propertyNames": {
+                  "$ref": "#/components/schemas/RowKey"
+                },
+                "type": "object"
+              }
+            },
+            "type": "object"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "NotificationPageSuccess": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "additionalProperties": false,
+            "description": "The operation's result, in its response schema.",
+            "properties": {
+              "count": {
+                "$ref": "#/components/schemas/AnyPage/properties/count"
+              },
+              "items": {
+                "items": {
+                  "$ref": "#/components/schemas/NotificationPartial"
+                },
+                "type": "array"
+              },
+              "next": {
+                "$ref": "#/components/schemas/AnyPage/properties/next"
+              },
+              "previous": {
+                "$ref": "#/components/schemas/AnyPage/properties/previous"
+              },
+              "total": {
+                "$ref": "#/components/schemas/AnyPage/properties/total"
+              },
+              "truncated": {
+                "$ref": "#/components/schemas/AnyPage/properties/truncated"
+              }
+            },
+            "required": [
+              "total",
+              "truncated",
+              "next",
+              "previous",
+              "items",
+              "count"
+            ],
+            "type": "object"
+          },
+          "ok": {
+            "$ref": "#/components/schemas/Outcome",
+            "const": true
+          }
+        },
+        "required": [
+          "ok",
+          "data"
+        ],
+        "type": "object"
+      },
+      "NotificationPartial": {
+        "additionalProperties": false,
+        "description": "One notification: what needs doing, where, and the calls and commands that do it.",
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/FindingAction"
+          },
+          "count": {
+            "$ref": "#/components/schemas/FindingCount"
+          },
+          "dismissed": {
+            "$ref": "#/components/schemas/FindingDismissed"
+          },
+          "doing": {
+            "$ref": "#/components/schemas/Doing"
+          },
+          "evidence": {
+            "$ref": "#/components/schemas/hq__platform__application__findings__told__FindingEvidencePartial"
+          },
+          "gist": {
+            "$ref": "#/components/schemas/FindingGist"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/FindingInstance"
+          },
+          "key": {
+            "$ref": "#/components/schemas/FindingKey"
+          },
+          "links": {
+            "$ref": "#/components/schemas/FindingLinksPartial"
+          },
+          "no_help_reason": {
+            "$ref": "#/components/schemas/WrittenReason"
+          },
+          "notice": {
+            "$ref": "#/components/schemas/FindingNotice"
+          },
+          "observed_at": {
+            "$ref": "#/components/schemas/FindingObservedAt"
+          },
+          "presses": {
+            "$ref": "#/components/schemas/FindingPressesPartial"
+          },
+          "severity": {
+            "$ref": "#/components/schemas/FindingSeverity"
+          },
+          "since": {
+            "$ref": "#/components/schemas/Since"
+          },
+          "source": {
+            "$ref": "#/components/schemas/FindingSource"
+          },
+          "source_id": {
+            "$ref": "#/components/schemas/FindingSourceId"
+          },
+          "steps": {
+            "$ref": "#/components/schemas/WrittenStepsPartial"
+          },
+          "subject": {
+            "$ref": "#/components/schemas/FindingSubjectPartial"
+          },
+          "title": {
+            "$ref": "#/components/schemas/FindingTitle"
+          },
+          "url": {
+            "$ref": "#/components/schemas/FindingUrl"
+          }
+        },
+        "type": "object"
+      },
+      "NotificationRestoreRequest": {
+        "additionalProperties": false,
+        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
+        "properties": {
+          "expected_updated_at": {
+            "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
+          },
+          "payload": {
+            "additionalProperties": false,
+            "description": "The command: the fields its input schema names.",
+            "properties": {
+              "keys": {
+                "description": "The dismissed notifications to restore.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "keys"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "payload"
+        ],
+        "type": "object"
+      },
+      "NotificationsActedOn": {
+        "additionalProperties": false,
+        "description": "How many items the call dismissed or restored.",
+        "properties": {
+          "count": {
+            "description": "How many items it dismissed or restored.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "count"
+        ],
+        "type": "object"
+      },
+      "NotificationsActedOnSuccess": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/NotificationsActedOn"
+          },
+          "ok": {
+            "$ref": "#/components/schemas/Outcome",
+            "const": true
+          }
+        },
+        "required": [
+          "ok",
+          "data"
+        ],
+        "type": "object"
+      },
       "ObservedAccepted": {
         "additionalProperties": false,
         "description": "The record as saved from what its provider holds, and why that was asked.",
@@ -27553,7 +27553,7 @@
       },
       "PressAnswer": {
         "additionalProperties": false,
-        "description": "The press of the person's next step, as the row on Needs you draws it.",
+        "description": "The press of the person's next step, as the row in Notifications draws it.",
         "properties": {
           "call": {
             "anyOf": [
@@ -27595,7 +27595,7 @@
       },
       "PressAnswerPartial": {
         "additionalProperties": false,
-        "description": "The press of the person's next step, as the row on Needs you draws it.",
+        "description": "The press of the person's next step, as the row in Notifications draws it.",
         "properties": {
           "call": {
             "$ref": "#/components/schemas/PressAnswer/properties/call"
@@ -32901,7 +32901,7 @@
         "type": "string"
       },
       "RowRevision": {
-        "description": "The row's revision when the queue showed it.",
+        "description": "The row's revision when Notifications showed it.",
         "pattern": "^[A-Za-z0-9]{1,16}$",
         "type": "string"
       },
@@ -39635,7 +39635,6 @@
             "required": false,
             "schema": {
               "enum": [
-                "action_items",
                 "analytics",
                 "app_updates",
                 "approvals",
@@ -39657,6 +39656,7 @@
                 "inbound_events",
                 "infrastructure",
                 "machines",
+                "notifications",
                 "playbook_scans",
                 "playbooks",
                 "projects",
@@ -39717,155 +39717,6 @@
         "tags": [
           "hq.api"
         ]
-      }
-    },
-    "/api/v2/capabilities/action_item.restore/": {
-      "post": {
-        "operationId": "actionItemRestoreV2",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/IdempotencyKey"
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ActionItemRestoreRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "$ref": "#/components/responses/ItemsActedOnSuccess"
-          },
-          "202": {
-            "$ref": "#/components/responses/AwaitingApprovalAccepted"
-          },
-          "400": {
-            "$ref": "#/components/responses/UntargetedChangeBadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/ChangeForbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/ChangeNotFound"
-          },
-          "405": {
-            "$ref": "#/components/responses/MethodNotAllowed"
-          },
-          "409": {
-            "$ref": "#/components/responses/ChangeConflict"
-          },
-          "413": {
-            "$ref": "#/components/responses/RequestTooLarge"
-          },
-          "415": {
-            "$ref": "#/components/responses/UnsupportedMediaType"
-          },
-          "429": {
-            "$ref": "#/components/responses/ChangeTooManyRequests"
-          },
-          "500": {
-            "$ref": "#/components/responses/InternalServerError"
-          },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
-          }
-        },
-        "security": [
-          {
-            "bearer": [
-              "set_aside_action_items"
-            ]
-          }
-        ],
-        "summary": "Restore action items",
-        "tags": [
-          "hq.dashboard"
-        ],
-        "x-hq-capability": "action_item.restore",
-        "x-hq-effect": "remote_write"
-      }
-    },
-    "/api/v2/capabilities/action_item.set_aside/": {
-      "post": {
-        "description": "Set action items aside for you until they get worse or change.",
-        "operationId": "actionItemSetAsideV2",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/IdempotencyKey"
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ActionItemSetAsideRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "$ref": "#/components/responses/ItemsActedOnSuccess"
-          },
-          "202": {
-            "$ref": "#/components/responses/AwaitingApprovalAccepted"
-          },
-          "400": {
-            "$ref": "#/components/responses/UntargetedChangeBadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/ChangeForbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/ChangeNotFound"
-          },
-          "405": {
-            "$ref": "#/components/responses/MethodNotAllowed"
-          },
-          "409": {
-            "$ref": "#/components/responses/ChangeConflict"
-          },
-          "413": {
-            "$ref": "#/components/responses/RequestTooLarge"
-          },
-          "415": {
-            "$ref": "#/components/responses/UnsupportedMediaType"
-          },
-          "429": {
-            "$ref": "#/components/responses/ChangeTooManyRequests"
-          },
-          "500": {
-            "$ref": "#/components/responses/InternalServerError"
-          },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
-          }
-        },
-        "security": [
-          {
-            "bearer": [
-              "set_aside_action_items"
-            ]
-          }
-        ],
-        "summary": "Dismiss action items",
-        "tags": [
-          "hq.dashboard"
-        ],
-        "x-hq-capability": "action_item.set_aside",
-        "x-hq-effect": "remote_write"
       }
     },
     "/api/v2/capabilities/app_update.apply/": {
@@ -44395,6 +44246,155 @@
         "x-hq-effect": "read"
       }
     },
+    "/api/v2/capabilities/notification.dismiss/": {
+      "post": {
+        "description": "Dismiss notifications until they get worse or change.",
+        "operationId": "notificationDismissV2",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotificationDismissRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/NotificationsActedOnSuccess"
+          },
+          "202": {
+            "$ref": "#/components/responses/AwaitingApprovalAccepted"
+          },
+          "400": {
+            "$ref": "#/components/responses/UntargetedChangeBadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/ChangeForbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/ChangeNotFound"
+          },
+          "405": {
+            "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "409": {
+            "$ref": "#/components/responses/ChangeConflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "429": {
+            "$ref": "#/components/responses/ChangeTooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "dismiss_notifications"
+            ]
+          }
+        ],
+        "summary": "Dismiss notifications",
+        "tags": [
+          "hq.dashboard"
+        ],
+        "x-hq-capability": "notification.dismiss",
+        "x-hq-effect": "remote_write"
+      }
+    },
+    "/api/v2/capabilities/notification.restore/": {
+      "post": {
+        "operationId": "notificationRestoreV2",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotificationRestoreRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/NotificationsActedOnSuccess"
+          },
+          "202": {
+            "$ref": "#/components/responses/AwaitingApprovalAccepted"
+          },
+          "400": {
+            "$ref": "#/components/responses/UntargetedChangeBadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/ChangeForbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/ChangeNotFound"
+          },
+          "405": {
+            "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "409": {
+            "$ref": "#/components/responses/ChangeConflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "429": {
+            "$ref": "#/components/responses/ChangeTooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "dismiss_notifications"
+            ]
+          }
+        ],
+        "summary": "Restore notifications",
+        "tags": [
+          "hq.dashboard"
+        ],
+        "x-hq-capability": "notification.restore",
+        "x-hq-effect": "remote_write"
+      }
+    },
     "/api/v2/capabilities/pin.choose/": {
       "post": {
         "description": "Choose exactly which things of one type you pin.",
@@ -45973,8 +45973,6 @@
             "required": true,
             "schema": {
               "enum": [
-                "action_item.restore",
-                "action_item.set_aside",
                 "app_update.apply",
                 "app_update.approve",
                 "app_update.open",
@@ -46035,6 +46033,8 @@
                 "infrastructure.zone.tls.update",
                 "lookup.address.read",
                 "lookup.name.read",
+                "notification.dismiss",
+                "notification.restore",
                 "pin.choose",
                 "pin.move",
                 "pin.toggle",
@@ -46374,7 +46374,6 @@
             "required": false,
             "schema": {
               "enum": [
-                "action_items",
                 "analytics",
                 "app_updates",
                 "approvals",
@@ -46396,6 +46395,7 @@
                 "inbound_events",
                 "infrastructure",
                 "machines",
+                "notifications",
                 "playbook_scans",
                 "playbooks",
                 "projects",
@@ -46459,129 +46459,6 @@
         "tags": [
           "hq.api"
         ]
-      }
-    },
-    "/api/v2/resources/action_items/": {
-      "get": {
-        "description": "The composed action queue: what needs doing, from every domain.",
-        "operationId": "listActionItemsV2",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/HeldText"
-          },
-          {
-            "description": "Only the items this urgent; absent, every item.",
-            "explode": true,
-            "in": "query",
-            "name": "severity",
-            "required": false,
-            "schema": {
-              "enum": [
-                "serious",
-                "attention"
-              ],
-              "type": "string"
-            },
-            "style": "form"
-          },
-          {
-            "description": "Only the items from this section; absent, every section's.",
-            "explode": true,
-            "in": "query",
-            "name": "source",
-            "required": false,
-            "schema": {
-              "enum": [
-                "hq.approvals",
-                "hq.assets",
-                "hq.calendar",
-                "hq.contacts",
-                "hq.content",
-                "hq.errors",
-                "hq.estate",
-                "hq.expenses",
-                "hq.infrastructure",
-                "hq.receipts",
-                "hq.self",
-                "hq.sites"
-              ],
-              "type": "string"
-            },
-            "style": "form"
-          },
-          {
-            "$ref": "#/components/parameters/PageLimit"
-          },
-          {
-            "$ref": "#/components/parameters/PageNumber"
-          },
-          {
-            "$ref": "#/components/parameters/ActionItemPageFields"
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ActionItemPageSuccess"
-                }
-              }
-            },
-            "description": "Success.",
-            "headers": {
-              "Cache-Control": {
-                "$ref": "#/components/headers/CacheControl"
-              }
-            },
-            "links": {
-              "listActionItemsV2": {
-                "operationId": "listActionItemsV2",
-                "parameters": {
-                  "query.fields": "$request.query.fields",
-                  "query.limit": "$request.query.limit",
-                  "query.page": "$response.body#/data/next",
-                  "query.query": "$request.query.query",
-                  "query.severity": "$request.query.severity",
-                  "query.source": "$request.query.source"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/InvalidInput"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "405": {
-            "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
-          },
-          "429": {
-            "$ref": "#/components/responses/TooManyRequests"
-          },
-          "500": {
-            "$ref": "#/components/responses/InternalServerError"
-          },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
-          }
-        },
-        "security": [
-          {
-            "bearer": [
-              "read"
-            ]
-          }
-        ],
-        "summary": "Needs you: the list",
-        "tags": [
-          "hq.dashboard"
-        ],
-        "x-hq-resource": "action_items"
       }
     },
     "/api/v2/resources/analytics/": {
@@ -48711,7 +48588,7 @@
     },
     "/api/v2/resources/dashboard/": {
       "get": {
-        "description": "What needs doing: the figures, the cards and a page of the action queue, most urgent first.",
+        "description": "What needs doing: the figures, the cards and a page of notifications, most urgent first.",
         "operationId": "listDashboardV2",
         "parameters": [
           {
@@ -48721,7 +48598,7 @@
             "$ref": "#/components/parameters/PageNumber"
           },
           {
-            "$ref": "#/components/parameters/ActionItemPageFields"
+            "$ref": "#/components/parameters/NotificationPageFields"
           }
         ],
         "responses": {
@@ -50668,6 +50545,129 @@
         ],
         "x-hq-identifier": "name",
         "x-hq-resource": "machines"
+      }
+    },
+    "/api/v2/resources/notifications/": {
+      "get": {
+        "description": "What needs doing, from every part of HQ.",
+        "operationId": "listNotificationsV2",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/HeldText"
+          },
+          {
+            "description": "Only the items this urgent; absent, every item.",
+            "explode": true,
+            "in": "query",
+            "name": "severity",
+            "required": false,
+            "schema": {
+              "enum": [
+                "serious",
+                "attention"
+              ],
+              "type": "string"
+            },
+            "style": "form"
+          },
+          {
+            "description": "Only the items from this section; absent, every section's.",
+            "explode": true,
+            "in": "query",
+            "name": "source",
+            "required": false,
+            "schema": {
+              "enum": [
+                "hq.approvals",
+                "hq.assets",
+                "hq.calendar",
+                "hq.contacts",
+                "hq.content",
+                "hq.errors",
+                "hq.estate",
+                "hq.expenses",
+                "hq.infrastructure",
+                "hq.receipts",
+                "hq.self",
+                "hq.sites"
+              ],
+              "type": "string"
+            },
+            "style": "form"
+          },
+          {
+            "$ref": "#/components/parameters/PageLimit"
+          },
+          {
+            "$ref": "#/components/parameters/PageNumber"
+          },
+          {
+            "$ref": "#/components/parameters/NotificationPageFields"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationPageSuccess"
+                }
+              }
+            },
+            "description": "Success.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControl"
+              }
+            },
+            "links": {
+              "listNotificationsV2": {
+                "operationId": "listNotificationsV2",
+                "parameters": {
+                  "query.fields": "$request.query.fields",
+                  "query.limit": "$request.query.limit",
+                  "query.page": "$response.body#/data/next",
+                  "query.query": "$request.query.query",
+                  "query.severity": "$request.query.severity",
+                  "query.source": "$request.query.source"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "405": {
+            "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "Notifications: the list",
+        "tags": [
+          "hq.dashboard"
+        ],
+        "x-hq-resource": "notifications"
       }
     },
     "/api/v2/resources/playbook_scans/": {
@@ -52670,7 +52670,7 @@
     },
     "/api/v2/resources/sequences/": {
       "get": {
-        "description": "Each workflow that crosses outside systems, such as an app update or a deploy: every step in order, with the state its record gives, linked to its run, the held request it waits on, the row it is on Needs you, and whether its next press is offered. The list answers the subjects under way or waiting for you or an operator, and a unit on a timer only once it failed, so an empty list says nothing is under way; `all=true` answers every subject, those at rest too. Read one, at rest or not, by its own key or by its `instance`. Read-only.",
+        "description": "Each workflow that crosses outside systems, such as an app update or a deploy: every step in order, with the state its record gives, linked to its run, the held request it waits on, the row it is on Notifications, and whether its next press is offered. The list answers the subjects under way or waiting for you or an operator, and a unit on a timer only once it failed, so an empty list says nothing is under way; `all=true` answers every subject, those at rest too. Read one, at rest or not, by its own key or by its `instance`. Read-only.",
         "operationId": "listSequencesV2",
         "parameters": [
           {
@@ -53837,7 +53837,6 @@
             "required": true,
             "schema": {
               "enum": [
-                "action_items",
                 "analytics",
                 "app_updates",
                 "approvals",
@@ -53859,6 +53858,7 @@
                 "inbound_events",
                 "infrastructure",
                 "machines",
+                "notifications",
                 "playbook_scans",
                 "playbooks",
                 "projects",

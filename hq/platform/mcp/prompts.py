@@ -35,12 +35,12 @@ PROMPTS = {
     prompt.name: prompt
     for prompt in (
         Prompt(
-            "needs-me",
-            "What needs me",
-            "What HQ's action queue holds for you, most urgent first.",
-            "What needs me in HQ, most urgent first? For each, say what it is, the one thing to do, and "
-            "HQ's page for it. Read every page of the queue.",
-            ({"tool": "list_resource", "arguments": {"name": "action_items", "limit": 20}},),
+            "notifications",
+            "Notifications",
+            "HQ's notifications, most urgent first.",
+            "List HQ's notifications, most urgent first. For each, say what it is, the one thing to do, and "
+            "HQ's page for it. Read every page.",
+            ({"tool": "list_resource", "arguments": {"name": "notifications", "limit": 20}},),
             READS,
         ),
         Prompt(

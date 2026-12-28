@@ -1,4 +1,4 @@
-/* Cards: pills, the KPI grid, the tooltip, the insight grid, the queue and
+/* Cards: pills, the KPI grid, the tooltip, the insight grid, Notifications and
    steps side by side. The section part is drawn in surfaces.css. */
 
 @layer components {
@@ -107,18 +107,18 @@
 .insight-action { margin: 0; font-size: var(--text-sm); line-height: 1.5; color: var(--muted); }
 
 
-/* ── The queue ──────────────────────────────────────────────────────
+/* ── Notifications ──────────────────────────────────────────────────────
    What awaits a decision, scanned top-down in severity order. Its rows are
-   the table's own (queue_table): the words in the cell that
+   the table's own (notification_table): the words in the cell that
    names the row, what can be pressed in its row's actions (tables.css). What
-   stays here is the queue's alone: the urgency's word, what a row holds
+   stays here is Notifications' alone: the urgency's word, what a row holds
    beneath, and a row dismissed in place. */
 
 /* What raised an item, opened from its row: a small modal over the page,
    titled with the item it explains. */
 .modifier-held [data-origin] .is-mark { cursor: pointer; text-decoration: underline; text-underline-offset: 2px; outline: 1px solid var(--tone-line, var(--line)); outline-offset: 1px; }
-/* A queue row opens it from anywhere on it but a link or button (app.js). */
-.modifier-held [data-attention-item][data-origin] > .row-gutter { cursor: pointer; }
+/* A notification row opens it from anywhere on it but a link or button (app.js). */
+.modifier-held [data-notification-row][data-origin] > .row-gutter { cursor: pointer; }
 /* Hide the tooltip while the origin panel is open: it would cover the panel. */
 :root:has(.origin-panel:popover-open) .chart-tip { display: none; }
 /* One of HQ's modals; what it lists sits flat inside it. */
@@ -126,7 +126,7 @@
 /* The urgency, one quiet word after the title only when urgent (the pill
    keeps its word for a screen reader and its tip). */
 .pill.is-mark { padding: 0 var(--space-3); font-size: var(--text-xs); font-weight: 600; }
-.attention-clear { margin: var(--space-2) 0 0; color: var(--muted); font-size: var(--text-sm); }
+.notifications-clear { margin: var(--space-2) 0 0; color: var(--muted); font-size: var(--text-sm); }
 /* Steps done in order ({% steps %}), each its number and what it says: as many
    columns as fit, up to three, filled in rows, so no column stands empty
    beside a step taller than the rest and a short run fills a wide frame. */

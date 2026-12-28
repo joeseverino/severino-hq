@@ -207,7 +207,7 @@ CARD = Part(
     reads, never a class written inside an `{% if %}`. No template writes `class="card"` itself
     (`test_only_the_tag_draws_a_card`). A card is never wider than the column or track it is placed in
     (`.card { min-inline-size: 0 }`), so on a phone what it holds wraps inside it. A card holding only
-    a table region (a thing's problems, the dashboard's short queue) has no inset at its sides, so the
+    a table region (a thing's problems, the dashboard's short list) has no inset at its sides, so the
     table's rows reach them as a section's do (`:has()` in surfaces.css decides; a page picks
     nothing).
 

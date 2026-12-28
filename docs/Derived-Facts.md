@@ -580,7 +580,7 @@ about (`exposure.status_at`):
 
 This applies to container advisories and container posture failures, and the
 item says which container is most exposed and how. Information stays off the
-action queue. The services list gives each name its reach in a few words, with the
+notifications. The services list gives each name its reach in a few words, with the
 route as its title.
 
 ## History
@@ -759,7 +759,7 @@ container that runs it, with one step for each compose project
 make raises its update alone, which carries what the move fixes of what runs
 and is as urgent as that is where it reaches more than attention; an advisory
 is raised only where the release that fixes it is no move to make. Every
-door names a finding by its queue key, so two findings a page tells apart never
+door names a finding by its notification key, so two findings a page tells apart never
 share one.
 - `certificate-expiring`: any certificate-facet reading within 21 days of
   expiry, by `expiry.days_until`, on the connection that read it
@@ -771,7 +771,7 @@ share one.
 
 The machine, service, domain and declaration pages render the section, with
 the node's investigations ("Map" and "Impact",
-`action_links.topology_investigation_links`), which a queue row whose title
+`action_links.topology_investigation_links`), which a notification row whose title
 opens the page leaves to it, one "Not readable" line linking to the
 connections page, and each source's raw records under a disclosure.
 
@@ -940,7 +940,7 @@ sweep (`ContainerCount`): the machine page, the machines list, the containers
 page and the dashboard all read it.
 
 The containers page, each container's page and each machine's container table
-show one `ImageStanding`. The action queue holds one item per affected image
+show one `ImageStanding`. Notifications holds one item per affected image
 and version, and one for every image with a newer release.
 
 With a `HEAD` of the manifest, the refresh also resolves the digest each
@@ -1214,7 +1214,7 @@ secret kept in an Actions variable (a name that says it holds a credential and
 not that it is public). A public one is also held to what GitHub gives it besides:
 pull requests required, the default branch protected from force pushes and
 deletion, secret scanning, push protection, code scanning. What a plan does
-not offer is "not available", never a failure. The queue holds one item per
+not offer is "not available", never a failure. Notifications holds one item per
 check not met, naming every repository that misses it.
 
 The `workflow_pins` part reads the `uses:` lines not pinned to a commit, in
@@ -1340,8 +1340,7 @@ and search read `Machine.roles`.
 
 `hq.platform.application.estate.estate_reading` reads the machine catalog,
 the service catalog, the zone names, the connection rows and the joined
-readings once per projection. The dashboard's estate card, the estate action
-items (offline machines, managed certificates in their renewal window) and the
+readings once per projection. The dashboard's estate card, the estate notifications (offline machines, managed certificates in their renewal window) and the
 command center's estate results read it. Every derived read is a registered
 resource, so the API, MCP, CLI and SDK answer what the page shows
 ([API](API.md#what-each-surface-exposes)).

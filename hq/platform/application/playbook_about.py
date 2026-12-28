@@ -212,7 +212,7 @@ def run_preview(held: ApprovalRequest) -> ChangePreview:
         # A run of the commit adopted says it once, as the input it was asked with.
         adopted = None if revision == adopted else adopted
         parameters[REVISION_INPUT] = short_commit(revision)
-    # Its title names the playbook and its machines, so its queue row says the inputs.
+    # Its title names the playbook and its machines, so its notification row says the inputs.
     leads = (
         *changed_words({}, {str(PREVIEW.title): held.baseline.get(CHECK) or None}),
         *changed_words({}, parameters, schema=json_schema(manifest.input_type) if manifest else None),

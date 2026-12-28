@@ -426,7 +426,7 @@ class RenderedPageTests(Crawl, SignedInTestCase):
         with _answers_held(problems) as ran:
             crawled.update(self.crawl(problems, asked))
             # Two answers no page asks: the count a page polls, and the held runs a waiting playbook scan ends.
-            self.client.get(reverse("action_item_count"))
+            self.client.get(reverse("notification_count"))
             with projection_scope():
                 automation_sources._ends()
         self.assertEqual(self.derived() - ran.keys(), set(), "no page asks these derivations")

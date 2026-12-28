@@ -575,7 +575,7 @@ class RequestPath:
 
     @property
     def finding_rows(self) -> list[Told]:
-        """Each step this request contradicts, as the queue's row: the step, what
+        """Each step this request contradicts, as a notification row: the step, what
         disagrees, and the step that resolves it as what to do.
 
         A finding of this request alone, never an estate rule's: a rule reads

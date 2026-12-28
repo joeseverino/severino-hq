@@ -226,7 +226,7 @@ APPROVAL = StepSpec("Change approval", _approval, PERSON)
 SAVED = StepSpec("Commit", _saved, GITHUB, asked=PERSON, then=Then(OperationRequest.Action.SAVE, _merged))
 UNDONE = StepSpec("Undone", _undone, GITHUB, asked=PERSON)
 PREVIEW = StepSpec("Preview", _preview, HOST, asked=SAVED, stalls_after=timedelta(hours=2))
-# Decided on its head's own way, whose row on Needs you has the press.
+# Decided on its head's own way, whose row in Notifications has the press.
 APPROVE = StepSpec("Apply approval", _approve, PERSON)
 APPLIED = StepSpec(
     "Apply", _applied, HOST, asked=PREVIEW, on=lambda changing: changing.filed.key.partition("/")[0], retried=True
