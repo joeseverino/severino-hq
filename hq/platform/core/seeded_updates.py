@@ -183,17 +183,26 @@ def conflicted(owner: AbstractBaseUser) -> None:
     update_steps.conflicted()
 
 
-def ahead_of_setup(owner: AbstractBaseUser) -> None:
-    """The updated app's update open in the playbooks' repository, whose newest
-    head changes another app and what sets their machine up (``head_asked``),
-    which no apply brought there yet; the agent's approval of it waits."""
+# How ``ahead_of_setup`` leaves the setup: waiting for a person, its apply failed, or turned down.
+SETUPS = ("ahead-of-setup", "setup-failed", "setup-rejected")
 
-    automation, work = example_estate.automation, example_estate.work
-    automation.head_asked(web_principal(owner))
-    example_estate.docker.update_out()
-    name = automation.SOURCE_REPOSITORY.partition("/")[2]
-    work.update_opened(name)
-    automation.asks_to_approve(work.app_update(name), automation.SOURCE_REPOSITORY)
+
+def ahead_of_setup(at: str) -> Callable[[Any], None]:
+    """The updated app's update open in the playbooks' repository, which holds
+    a setup of two machines left as ``at`` says and changes to an app of each
+    and to a third since (``app_ahead_of_setup``)."""
+
+    def seed(owner: AbstractBaseUser) -> None:
+        automation, person = example_estate.automation, web_principal(owner)
+        automation.app_ahead_of_setup(person)
+        example_estate.docker.update_out()
+        example_estate.work.update_opened(automation.SOURCE_REPOSITORY.partition("/")[2])
+        if at == "setup-failed":
+            automation.apply_failed(person)
+        elif at == "setup-rejected":
+            automation.reject_preview(person, "The journal keeps its size for now.")
+
+    return seed
 
 
 def settings_changed(owner: AbstractBaseUser) -> None:

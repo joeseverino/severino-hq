@@ -59,7 +59,7 @@ from .security import (
 )
 lazy from . import agent_registry, automation_runs
 lazy from .cadence import ringing
-lazy from .instances import filed_for, taken_by, unoffered
+lazy from .instances import filed_for, taken_by, unoffered, unoffered_as_drawn
 lazy from .private_fields import NAME, Kind, private_in
 lazy from .record_needs import declaring
 lazy from .records.saves import read_at
@@ -145,7 +145,7 @@ def refused_now(
     return (
         would_store_stand_ins(spec, named)
         or unmet(spec, named, None if drawn else asker, command, drawn=drawn)
-        or unoffered(spec.name, named, asker)
+        or (unoffered_as_drawn(spec.name, named) if drawn else unoffered(spec.name, named, asker))
     )
 
 

@@ -19,7 +19,7 @@ lazy from hq.platform.core.audit import audited_labels
 lazy from hq.platform.core.models import AuditLog
 
 from .asks import Standing
-from .derivations import derivation
+from .derivations import derivation, stored_for_a_page
 from .derived_inputs import QUEUE_READS
 from .labels import dotted, short_commit
 from .linked import Linked
@@ -372,13 +372,18 @@ def entry_url(proposal: SourceProposal) -> str:
     changes and offers a person's decision on it; the scan's run page for
     one read before its rows were kept. Read once for every row that links it."""
 
+    entry = read_once(f"automation_sources.entry:{proposal.pk}", lambda: stored_for_a_page(_entry, proposal.pk))
+    return reverse("core:audit_detail", args=[entry]) if entry else run_url(str(proposal.operation_id))
+
+
+@derivation("automation.scan_entry", reads=("core.AuditLog",))
+def _entry(proposal: int) -> int | None:
     entries = AuditLog.objects.filter(
         object_type=audited_labels()[playbook_models.SourceProposal],
-        object_id=str(proposal.pk),
+        object_id=str(proposal),
         action=AuditLog.Action.CREATED,
     )
-    entry = read_once(f"automation_sources.entry:{proposal.pk}", entries.values_list("pk", flat=True).first)
-    return reverse("core:audit_detail", args=[entry]) if entry else run_url(str(proposal.operation_id))
+    return entries.values_list("pk", flat=True).first()
 
 
 def of_audit_entry(event: AuditLog) -> Reviewed | None:

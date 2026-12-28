@@ -198,47 +198,49 @@ def named_on(hosts: Iterable[str], revision: str) -> list[str]:
 
 @projected
 def under_way() -> frozenset[str]:
-    """Each commit a release under way applies, or that a setup under way
-    hands on to the release after it, in ``named_on``'s lines."""
+    """Each commit a release under way applies, in ``named_on``'s lines."""
 
-    playbooks = {
-        resource_key(manifest.id): releases_apps(manifest)
-        for manifest in operation_registry().values()
-        if releases_apps(manifest) or sets_up_apps(manifest)
-    }
-    runs = OperationRequest.objects.filter(resource__key__in=playbooks, state__in=UNENDED).exclude(input__has_key=CHECK)
-    found = set[str]()
-    for run in runs.select_related("instance"):
-        asked = run.input or {}
-        if playbooks[resource_key(str(asked.get("operation")))]:
-            revision = str((asked.get("parameters") or {}).get(REVISION, ""))
-            found.update(named_on(asked.get("hosts") or (), revision))
-        else:
-            found.update(handed(run).get("commits") or ())
-    return frozenset(found)
+    keys = [resource_key(manifest.id) for manifest in operation_registry().values() if releases_apps(manifest)]
+    runs = OperationRequest.objects.filter(resource__key__in=keys, state__in=UNENDED).exclude(input__has_key=CHECK)
+    return frozenset(
+        line
+        for asked in runs.values_list("input", flat=True)
+        for line in named_on(asked.get("hosts") or (), str((asked.get("parameters") or {}).get(REVISION, "")))
+    )
 
 
-def release_of(setup: AdoptedProcedure, revision: str, adoption: Adoption | None = None) -> dict[str, Any]:
-    """The release that follows a run of ``setup`` at ``revision``, as its
-    approval binds it, where it is one apps stand on (``sets_up_apps``): the
-    one playbook that releases apps, as that approval's ``adoption`` leaves
-    it, and what it applies on each machine that runs an app of
-    the repository ``revision`` is of, where that is something or HQ cannot
-    tell. {} for none, and where no one playbook does."""
+def released_after(
+    setup: AdoptedProcedure, revision: str, adoption: Adoption | None = None
+) -> tuple[AdoptedProcedure, tuple[str, ...]] | None:
+    """The one playbook that releases apps, as ``adoption`` leaves it, and
+    each machine ``setup`` hands it at ``revision``: one it runs on that runs an
+    app of the repository ``revision`` is of. None where ``setup`` is none apps
+    stand on (``sets_up_apps``), or no one playbook releases them."""
 
     if not sets_up_apps(setup):
-        return {}
+        return None
     try:
         manifest = applier(adoption.catalog if adoption is not None else None)
     except PolicyError:
-        return {}
+        return None
     holding = {name for name, each in repositories().items() if any(revision == at["sha"] for at in each.history)}
     hosts = {
         normalized_hostname(item.machine.name)
         for item, managed in managed_containers()
         if managed.repository in holding
     }
-    found = {host: carries((host,), revision) for host in sorted(hosts) if manifest.admits(MACHINE_KIND, host)}
+    return manifest, tuple(host for host in sorted(hosts) if manifest.admits(MACHINE_KIND, host))
+
+
+def release_of(setup: AdoptedProcedure, revision: str, adoption: Adoption | None = None) -> dict[str, Any]:
+    """The release that follows a run of ``setup`` at ``revision``, as its
+    approval binds it with its ``adoption`` (``released_after``): what it
+    applies on each machine, where that is something or HQ cannot tell. {} for none."""
+
+    if (after := released_after(setup, revision, adoption)) is None:
+        return {}
+    manifest, hosts = after
+    found = {host: carries((host,), revision) for host in hosts}
     # A machine whose every app is past the revision has nothing to release.
     found = {host: carried for host, carried in found.items() if carried.keys() - {UNDOES}}
     return {**binding(manifest, tuple(found)), "commits": found} if found else {}

@@ -3,6 +3,7 @@ package host
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -21,9 +22,8 @@ type keeping struct {
 	*launch
 	// tried is the document the provider was last asked with.
 	tried connections.Document
-	// probed is whether HQ can ask this provider at all, and reads whether HQ
-	// is up.
-	probed, reads bool
+	// reads is whether HQ is up.
+	reads bool
 }
 
 const refusedToken = "sentinel-refused"
@@ -53,7 +53,7 @@ func (f *fakeHost) keeps(machine string) {
 
 func newKeeping(t *testing.T) *keeping {
 	t.Helper()
-	k := &keeping{launch: newLaunch(t), probed: true, reads: true}
+	k := &keeping{launch: newLaunch(t), reads: true}
 	k.f.keeps("one")
 	put(t, k.f.machine.ReleasePath(), running+"\n")
 	k.f.Over(func(c hosttest.Call) (bool, error) {
@@ -63,9 +63,6 @@ func newKeeping(t *testing.T) *keeping {
 			var err error
 			if k.tried, err = connections.Decode([]byte(k.box().files[controllerConnections])); err != nil {
 				return true, c.Fails(err.Error())
-			}
-			if !k.probed {
-				return true, c.Says(`{"ok":true,"connections":[{"ok":true,"probed":false}]}`)
 			}
 			if token := k.tried.Connections[0].APIToken; token != nil && token.APIToken.Reveal() == refusedToken {
 				return true, c.Exits(1, `{"ok":false,"connections":[{"ok":false,"probed":true,"detail":"Portainer refused the credential.","cause":"HTTP 401"}]}`, "")
@@ -145,9 +142,9 @@ func TestAnOperatorConnectsAProviderWithOneCommand(t *testing.T) {
 			asked:  []string{"(no echo) GitHub App failure_log_identity (Enter leaves it out): "},
 			prints: "GitHub App took it: 2 environments.\nGitHub App is connected as github_app.\nHQ reads its connections on its next pass.\n",
 			holds:  project.Kept{Provider: "github_app", Settings: map[string]string{"APP_ID": "1", "SIGNING_KEY": strings.TrimSpace(key.OpenSSH)}}},
-		{why: "a private key, for a provider HQ cannot ask", provider: "ssh", piped: &key.OpenSSH, before: func() { k.probed, k.reads = false, true },
+		{why: "a private key, for a login", provider: "ssh", piped: &key.OpenSSH, before: func() { k.reads = true },
 			given:  []string{"connection_ref=edge", "host=edge.example.com", "port=22", "user=deploy", "host_key=" + connecttest.HostKey()},
-			prints: "SSH cannot be asked first, so HQ finds out as it uses it.\nSSH is connected as edge.\nHQ is reading its connections now.\n"},
+			prints: "SSH took it: 2 environments.\nSSH is connected as edge.\nHQ is reading its connections now.\n"},
 	} {
 		if step.before != nil {
 			step.before()
@@ -201,7 +198,6 @@ func TestAnOperatorConnectsAProviderWithOneCommand(t *testing.T) {
 			t.Errorf("two damaged files are not both named with what to run, wanted %q: %v", want, err)
 		}
 	}
-	k.probed = true
 	var asked []string
 	err = k.controller.Connect(t.Context(), typed(&asked, "sentinel-four", "https://portainer.example.com"), "portainer", nil)
 	if err == nil || !strings.Contains(err.Error(), SecretsUnit+" did not read what this host now keeps") || !strings.Contains(err.Error(), "/edge does not open") || strings.Contains(err.Error(), "/portainer") {
@@ -269,5 +265,56 @@ func TestAConnectionRefusedChangesNothing(t *testing.T) {
 		if kept, _ := os.ReadDir(k.f.machine.KeptDir); len(kept) != 1 || text(file) != before {
 			t.Fatalf("%q changed what the host keeps", want)
 		}
+	}
+}
+
+// The release's controller itself, on what it is lent to try a connection with:
+// a provider that does not answer is a refusal, one no probe asks is kept, and
+// a controller that could not ask says why.
+func TestTheControllerTriesAConnectionOnWhatItIsLent(t *testing.T) {
+	program := filepath.Join(t.TempDir(), "hq-controller")
+	if out, err := exec.CommandContext(t.Context(), "go", "build", "-o", program, "../cmd/hq-controller").CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	k := newKeeping(t)
+	root := filepath.Join(k.controller.CertStore, "example.crt")
+	if err := os.Remove(root); err != nil {
+		t.Fatal(err)
+	}
+	k.f.Over(func(c hosttest.Call) (bool, error) {
+		if !c.Is("docker run ") {
+			return false, nil
+		}
+		k.f.keep(c.Args[1:])
+		box, inside := k.box(), t.TempDir()
+		for path, body := range box.files {
+			put(t, filepath.Join(inside, path), body)
+		}
+		run := exec.CommandContext(c.Ctx, program, box.args[slices.Index(box.args, running)+1:]...)
+		for name, value := range box.told() {
+			if filepath.IsAbs(value) {
+				value = filepath.Join(inside, value)
+			}
+			run.Env = append(run.Env, name+"="+value)
+		}
+		run.Stdout, run.Stderr = c.Stdout, c.Stderr
+		return true, run.Run()
+	})
+	connect := func(provider string, given ...string) string {
+		k.f.out.Reset()
+		if err := k.controller.Connect(t.Context(), Operator{Piped: strings.NewReader("sentinel-one")}, provider, given); err != nil {
+			return err.Error()
+		}
+		return k.f.out.String()
+	}
+	if said := connect("portainer", "url=https://127.0.0.1:9"); !strings.HasPrefix(said, "Portainer did not take it: ") || !strings.HasSuffix(said, ". Nothing was changed") {
+		t.Errorf("a provider that does not answer: %s", said)
+	}
+	if said := connect("cloudflare_events", "url=wss://events.example.com/socket"); !strings.HasPrefix(said, "Cloudflare inbound events cannot be asked first, so HQ finds out as it uses it.\nCloudflare inbound events is connected as cloudflare_events.\n") {
+		t.Errorf("a provider no probe asks: %s", said)
+	}
+	put(t, root, "no certificate")
+	if said := connect("portainer", "url=https://127.0.0.1:9"); said != "Portainer could not be asked: HQ's CA bundle could not be loaded. Nothing was changed" {
+		t.Errorf("a controller that cannot ask: %s", said)
 	}
 }

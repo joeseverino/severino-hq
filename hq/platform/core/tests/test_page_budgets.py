@@ -339,13 +339,16 @@ class ListedPageTests(TestCase):
     maxDiff = None
 
     def test_no_listed_page_sends_a_statement_twice(self):
-        # As a process that has just started and visited each page once.
-        forget()
-        with throwaway_media(), seeds.built("showcase"):
-            self.assertGreater(page_costs.visit_listed(), 1)
-            with closing(page_costs.as_operator(page_costs.listed_pages())) as walked:
-                found = [_repeated(client, [url]) for url, client in walked]
-        self.assertEqual([each for each in found if each], [])
+        # The second is a day a merged setup waits to be applied, with the app updates after it.
+        with throwaway_media():
+            for name, _owner in seeds.each_built(("showcase", "app-update-ahead-of-setup")):
+                with self.subTest(name):
+                    # As a process that has just started and visited each page once.
+                    forget()
+                    self.assertGreater(page_costs.visit_listed(), 1)
+                    with closing(page_costs.as_operator(page_costs.listed_pages())) as walked:
+                        found = [_repeated(client, [url]) for url, client in walked]
+                    self.assertEqual([each for each in found if each], [])
 
     def test_runs_costs_the_same_however_many_workflows_are_open(self):
         """What an open row says is read live: a head's commits, an update's work and who

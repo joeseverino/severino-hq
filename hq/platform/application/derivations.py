@@ -19,6 +19,7 @@ from contextvars import Context, ContextVar, copy_context
 from dataclasses import dataclass, field
 from datetime import datetime
 from functools import cache, partial, wraps
+from inspect import unwrap
 from operator import attrgetter
 from typing import Any
 
@@ -299,6 +300,13 @@ def _compared(declared: Derivation) -> str:
     """The answer of ``declared`` as it keys a reader."""
 
     return repr(declared._answer[0]())
+
+
+def stored_for_a_page[**P, T](answer: Callable[P, T], *args: P.args, **kwargs: P.kwargs) -> T:
+    """The derivation ``answer`` read with a page's other stored answers, or
+    worked out afresh inside another derivation, which reads less than it declares."""
+
+    return (answer if FRAME.get() is None else unwrap(answer))(*args, **kwargs)
 
 
 def every_revision() -> str | None:

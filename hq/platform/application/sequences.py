@@ -748,9 +748,11 @@ class SequenceSpec[Subject]:
         weighs = [(bool(each.tone), each.answer.beside(each.label)) for each in now.weighed] if now else []
         leads, rest = ([said for toned, said in weighs if toned is first] for first in (True, False))
         lead = self.opens(self.instance(key, subject))
+        mends = finds.mends(at) if finds.mends and lines.failed else None
+        remedy = mends or finds.remedy
         # A press decided on a page of its own (a preview's) leads there, by the control its remedy names.
-        if press and at.standing.url and isinstance(finds.remedy, Yours):
-            lead = finding_model.opens(finds.remedy.step.label, at.standing.url)
+        if press and at.standing.url and isinstance(remedy, Yours):
+            lead = finding_model.opens(remedy.step.label, at.standing.url)
         return finding_model.Finding(
             **held.placed,
             claim=lines.claim,
@@ -766,7 +768,7 @@ class SequenceSpec[Subject]:
             else (),
             since=since,
             instance=f"{self.name}:{self.instance(key, subject)}",
-            remedy=finds.mends(at) if finds.mends and lines.failed else None,
+            remedy=mends,
             notice=finding_model.Notice(finds.notice(subject)) if finds.notice and not lines.failed else None,
         )
 

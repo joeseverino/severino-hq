@@ -1,7 +1,6 @@
 package host
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -393,8 +392,8 @@ func rendering(registry project.Registry, kept map[string]project.Kept) (project
 }
 
 // try asks the provider label names whether it takes the one connection of
-// rendered, as a probe pass asks (Probe), in a container of the release's
-// controller that is given nothing else, and answers what it said.
+// rendered, in a container of the release's controller that is given nothing
+// else, HQ's bridge included, and answers what it said.
 func (c *Controller) try(ctx context.Context, label string, rendered project.Output) (string, error) {
 	run, err := os.MkdirTemp(c.SecretDir, "run.")
 	if err != nil {
@@ -428,8 +427,7 @@ func (c *Controller) try(ctx context.Context, label string, rendered project.Out
 	defer own.end()
 	box := passContainer(image, run)
 	box.role, box.label = "controller", own.label()
-	// Named, as every pass must be told, and lent to none here.
-	box.tell("SEVERINO_BRIDGE_SOCKET", BridgeSocket)
+	box.args = []string{"try"}
 	box.lendOp(c.LookPath)
 	if err := c.roots(run, &box); err != nil {
 		return "", err
@@ -438,8 +436,15 @@ func (c *Controller) try(ctx context.Context, label string, rendered project.Out
 	defer cancel()
 	// It exits failing where the provider refused, having said why.
 	said, ended := c.Command(ctx, "docker", box.arguments()...).Said()
-	var answer runtime.ProbePassOutput
-	if err := json.NewDecoder(bytes.NewReader([]byte(said))).Decode(&answer); err != nil || len(answer.Connections) != 1 {
+	var answer struct {
+		runtime.ProbePassOutput
+		// Message is why it asked nothing.
+		Message string `json:"message"`
+	}
+	if err := json.Unmarshal([]byte(said), &answer); err != nil || len(answer.Connections) != 1 {
+		if answer.Message != "" {
+			ended = errors.New(answer.Message)
+		}
 		return "", fmt.Errorf("%s could not be asked: %w", label, cmp.Or(ended, errors.New("the controller did not answer")))
 	}
 	found := answer.Connections[0]

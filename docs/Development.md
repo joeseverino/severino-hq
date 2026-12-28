@@ -135,10 +135,10 @@ loopback and the tailnet range; scratch refuses anything but loopback.
 
 The scratch server's `Open:` link signs in its throwaway account
 (`hq/platform/core/dev_sign_in.py`, as Jupyter's token URL does). It works
-once and expires after its `LIFETIME`, and each worker a reload starts
-prints a new one. The account's password is in the log above, for a second
-browser. From the environment, the link is routed only on a scratch server
-with DEBUG on and bound to loopback, and answers a caller on loopback alone.
+once and expires after its `LIFETIME`, and each start, a reload's included,
+prints a new one. The account has no password. From the environment, the link
+is routed only on a scratch server with DEBUG on and bound to loopback, and
+answers a caller on loopback alone.
 
 `hq/config/trial.py` makes the scratch database, its key and its account, and
 is what the image runs as `hq-trial`, README's line to try HQ

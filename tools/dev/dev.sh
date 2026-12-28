@@ -143,7 +143,7 @@ if [ "$profile" = secure ]; then
     export DJANGO_SECRET_KEY
 fi
 
-if [ "$profile" = scratch ] && [ ! -f "$state/login" ]; then
+if [ "$profile" = scratch ] && [ ! -f "$state/seed.env" ]; then
     # The trial the image runs, on this checkout's database.
     uv run python -m hq.config.trial make "$state" "${usage_seed:-empty}" --owner "${HQ_DEV_ACCOUNT:?}"
 else
@@ -158,7 +158,6 @@ if [ "$profile" = scratch ]; then
     # shellcheck source=/dev/null
     . "$state/seed.env"
     set +a
-    echo "Sign in as: $(cat "$state/login")" >&2
 fi
 
 # Uvicorn watches with watchfiles (the dev group), the reloader that reads --reload-dir.

@@ -110,7 +110,9 @@ class HeadApplyTests(TestCase):
         self.assertEqual((way.at.title, way.next.title), ("Approve", "Approve"))
         self.assertIn(str(again.pk), way.next.standing.url)
 
-    def test_applying_a_passed_preview_runs_it_acting_at_the_same_revision_once_unless_cancelled_before_it_ran(self):
+    def test_applying_a_passed_preview_runs_it_acting_at_the_same_revision_once_unless_that_run_ended_badly(self):
+        from ..automation_heads import again as run_again
+
         self.swept()
         preview = self.worked(stated=recap(1))
 
@@ -128,6 +130,15 @@ class HeadApplyTests(TestCase):
         self.assertTrue(again["queued"], again)
         self.assertNotEqual(again["operation"]["id"], str(applied.pk))
         self.assertEqual(self.way().at.title, "Apply")
+
+        # Failed, its page and its step offer that same press once more, and it is refused while the second runs.
+        failed = self.worked(stated=recap(1), success=False)
+        self.assertEqual((self.way().at.title, self.way().yours.title), ("Apply", "Apply"))
+        press = run_again(failed)
+        self.assertEqual((press.capability, press.sends), (APPLY, {"operation_id": str(preview.pk)}))
+        self.assertTrue(self.apply(preview, key="example-apply-once-more")["queued"])
+        self.assertFalse(self.apply(preview, key="example-apply-twice")["ok"])
+        self.assertIsNone(run_again(failed), "its head is on its way, so its run offers nothing that does less")
 
     def test_a_head_that_changes_hqs_playbooks_is_applied_only_by_one_who_may_adopt_them(self):
         from hq.domains.control_plane.models import ApprovalRequest

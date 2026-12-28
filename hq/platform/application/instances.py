@@ -22,7 +22,7 @@ from hq.domains.control_plane.models import (
 )
 
 from .asks import DONE, FAILED, QUEUED, Standing, waits_for_person
-from .derivations import derivation
+from .derivations import derivation, stored_for_a_page
 from .derived_inputs import QUEUE_READS
 from .findings.model import Finding, FindingEstate, Level, Notice, matter_key, opens
 from .instance_rows import (
@@ -44,7 +44,7 @@ from .moments import rewords
 from .projection import projected, read_once
 from .quoted import Quoted
 from .record_errors import HostRefusal, PolicyError, RecordNotFound
-from .security import AGENT_SURFACES, OPERATOR_INTERFACES, internal_principal
+from .security import AGENT_SURFACES, OPERATOR_INTERFACES, cli_principal, internal_principal
 from .sequence_steps import Flow, Sequence, Step
 from .sequences import Finds, SequenceSpec, declared, lines_of, named, own_flow
 from .tone import Tone
@@ -574,6 +574,19 @@ def unoffered(capability: str, call: Named, reader: Principal) -> Refused | None
     # A call naming nothing the workflow holds is its command's to answer (a record not there).
     found = spec.refusing(capability, call)
     return found[1] if found is not None else None
+
+
+def unoffered_as_drawn(capability: str, named: Named) -> Refused | None:
+    """``unoffered`` as a page draws the press, whoever reads it (``stored_for_a_page``)."""
+
+    if taken_by(capability) is None:
+        return None
+    return stored_for_a_page(_unoffered, capability, named if isinstance(named, str) else tuple(sorted(named.items())))
+
+
+@derivation("instances.unoffered", reads=QUEUE_READS)
+def _unoffered(capability: str, named: str | tuple[tuple[str, Any], ...]) -> Refused | None:
+    return unoffered(capability, named if isinstance(named, str) else dict(named), cli_principal())
 
 
 def record_way(kind: str) -> SequenceSpec[Any] | None:

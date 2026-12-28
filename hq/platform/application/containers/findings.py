@@ -119,8 +119,8 @@ def _offered(running: list[Container], subject: str) -> Iterator[tuple[str, Find
     lead = _lead(running)
     if (state := update_state(lead)) is None:
         return
-    # One that waits on someone outside asks nothing of anyone here: its
-    # pages say why. One whose work a person set going is under way is its
+    # One that waits on someone outside, or on its machine's setup, asks nothing
+    # of anyone here: its pages say why. One whose work a person set going is under way is its
     # workflow instance's row until that work ends, and a fix HQ proposed is
     # the row of the finding it was pressed on. One read too long ago waits
     # on HQ's next read, which its machine's own finding asks for. One that a

@@ -94,32 +94,26 @@ class Door:
         return await self.app(scope, receive, send)
 
 
-def _keep(path: Path, text: str) -> None:
-    """``text`` in a new file only this account reads."""
-
-    path.touch(0o600)
-    path.write_text(text)
-
-
 def _settings(path: Path) -> dict[str, str]:
     return dict(line.split("=", 1) for line in path.read_text().splitlines())
 
 
-def make(state: Path, seed: str, owner: str, password: str = "") -> None:
+def make(state: Path, seed: str, owner: str) -> None:
     """A new database, where the environment names it, holding ``seed``.
 
     ``state`` keeps what its server runs under: the key in ``secret.env``, and
-    the set's name and settings in ``seed.env``. An owner given no
-    ``password`` signs in by the link alone.
+    the set's name and settings in ``seed.env``, last, so it is there once the
+    database is whole. The owner has no password and signs in by the link alone.
     """
 
     key = secrets.token_hex(32)
-    _keep(state / "secret.env", f"DJANGO_SECRET_KEY={key}\n")
-    given = {"DJANGO_SUPERUSER_PASSWORD": password} if password else {}
+    kept = state / "secret.env"
+    kept.touch(0o600)
+    kept.write_text(f"DJANGO_SECRET_KEY={key}\n")
     # A process of its own, so the server holds none of the memory seeding took.
     seeded = subprocess.run(  # noqa: S603 - this interpreter, on HQ's own manage.py
         [sys.executable, MANAGE, "seed", seed, "--owner", owner, "--env-file", state / "seed.env", "--verbosity", "0"],
-        env={**os.environ, "DJANGO_SECRET_KEY": key, **given},
+        env={**os.environ, "DJANGO_SECRET_KEY": key},
         check=False,
     )
     if seeded.returncode:
@@ -167,10 +161,7 @@ def main() -> None:
     making.add_argument("--owner", required=True)
     asked = parser.parse_args()
     if asked.asked:
-        password = secrets.token_hex(12)
-        make(asked.state, asked.seed, asked.owner, password)
-        # For a second browser, since the link signs in once.
-        _keep(asked.state / "login", f"{asked.owner} {password}\n")
+        make(asked.state, asked.seed, asked.owner)
         return
     if refused := refusal(os.environ, Path("/proc/self/mountinfo").read_text()):
         sys.exit(refused)

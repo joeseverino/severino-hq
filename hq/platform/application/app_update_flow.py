@@ -660,9 +660,25 @@ UPDATE = SequenceSpec(
         # Its branch conflicts with its base, so GitHub would refuse the merge its approval asks.
         "conflicted": Example("app-update-conflicted", _UPDATED, APPROVE, IDLE, APPROVE, row="yours"),
         "to-approve": Example("app-updates", _UPDATED, APPROVE, IDLE, APPROVE, row="approve"),
-        # Its release applies a commit whose setup its machine has not applied, which it says and waits for nothing on.
-        "ahead-of-setup": Example(
-            "app-update-ahead-of-setup", "example/playbooks#58", APPROVE, IDLE, APPROVE, row="approve"
+        # Open while its machine waits for a setup, which its release would come before: nothing is asked of it yet.
+        "ahead-of-setup": Example("app-update-ahead-of-setup", "example/playbooks#58", APPROVE, IDLE, APPROVE),
+        # Merged with that setup, on the machine it runs on and on another it sets up: the setup's row is the one for both.
+        "after-setup": Example("app-update-ahead-of-setup", "example/playbooks:forgejo", APPLY, IDLE, APPLY),
+        "after-setup-elsewhere": Example(
+            "app-update-ahead-of-setup", "example/playbooks:uptime-kuma", APPLY, IDLE, APPLY
+        ),
+        # Merged since that setup, whose release is not of it.
+        "after-setup-since": Example("app-update-ahead-of-setup", "example/playbooks:jellyfin", APPLY, IDLE, APPLY),
+        # That setup's apply failed, so its apps still wait for it; turned down, they wait no more and say so.
+        "setup-failed": Example("app-update-setup-failed", "example/playbooks:forgejo", APPLY, IDLE, APPLY),
+        "setup-rejected": Example(
+            "app-update-setup-rejected",
+            "example/playbooks:uptime-kuma",
+            APPLY,
+            IDLE,
+            APPLY,
+            row="run",
+            says="1 setup not applied",
         ),
         # A change to the sources its host builds its image from is approved as a pin's is.
         "source-to-approve": Example("app-update-source", _SOURCE, APPROVE, IDLE, APPROVE, row="approve"),

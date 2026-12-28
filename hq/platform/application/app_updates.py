@@ -26,6 +26,8 @@ from .card_items import Answer
 from .containers.image_findings import Aim, ranked
 from .containers.running import Container, ImageStanding, aim_of, published_digest, running_containers, standing_of
 from .containers.words import UPDATE_AVAILABLE, named
+from .derivations import derivation
+from .derived_inputs import QUEUE_READS
 from .display_words import Code
 from .entity_links import EntityLink
 from .github_estate import CommitChecks, PullChecks, Repository, pull_checks, repositories, repository_for
@@ -487,8 +489,8 @@ class Approval:
     login: bool = False
     # The run that shows why, where one holds it back (its checks).
     run: ActionLink | None = None
-    # Held by what waits on someone outside (a fixed image), so nothing is
-    # anyone's here until its pull request's head moves: no finding raises it.
+    # Held by what waits on someone outside (a fixed image) or by a setup, which
+    # is asked for on its own row: nothing here is anyone's yet, so no finding raises it.
     waits: bool = False
 
 
@@ -948,13 +950,19 @@ def leaves_image(item: Container, files: Iterable[str]) -> bool:
 def brought(item: Container) -> Brought:
     """What the default branch brings ``item``'s app beside its pins, since its machine last released it."""
 
-    return _brought(item.machine.name, managed) if (managed := managed_by(item)) is not None else Brought()
+    return _brought().get(item.address, Brought())
 
 
-@projected
-def _brought(machine: str, managed: Managed) -> Brought:
-    reads = partial(files_released, f"{PurePosixPath(managed.file).parent}/")
-    return brought_by(_holding(managed), managed.app, applied_at(machine, managed.app), reads)
+@derivation("apps.brought", reads=QUEUE_READS)
+def _brought() -> dict[str, Brought]:
+    """What each container's app is brought, by its address where that is anything, derived once per change."""
+
+    found = {
+        item.address: brought_by(_holding(managed), managed.app, applied_at(item.machine.name, managed.app), reads)
+        for item, managed in managed_containers()
+        for reads in [partial(files_released, f"{PurePosixPath(managed.file).parent}/")]
+    }
+    return {address: each for address, each in found.items() if each.commit}
 
 
 def _holding(managed: Managed) -> Repository:

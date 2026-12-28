@@ -78,7 +78,7 @@ lazy from .app_updates import (
 lazy from .approval_review import ChangePreview, asked_with
 lazy from .approval_subjects import Change, every_call
 lazy from .automation_adoption import ADOPTION, adopts_said
-lazy from .automation_heads import ahead_of_setup
+lazy from .automation_heads import setup_ahead
 lazy from .automation_procedures import AdoptedProcedure
 lazy from .automation_runs import queue_run
 lazy from .automation_verdict import runnable
@@ -225,9 +225,9 @@ def carried_said(
 ) -> tuple[tuple[str, Answer], ...]:
     """What ``carried_by`` found, as facts say it: each commit by its subject,
     linked, beside its app, said where a release of ``items`` applies it
-    ``ahead_of_setup``, and each app HQ cannot tell of, with why."""
+    ahead of its setup (``setup_ahead``), and each app HQ cannot tell of, with why."""
 
-    ahead = set[str]().union(*(ahead_of_setup(normalized_hostname(item.machine.name)) for item in items))
+    ahead = set[str]().union(*(setup_ahead(normalized_hostname(item.machine.name)).commits for item in items))
     said = []
     for label in (APPLIES, UNDOES):
         each = tuple(
@@ -862,7 +862,8 @@ def apply_of(repository: str, head: str, items: tuple[Container, ...]) -> Approv
 def _approval(items: tuple[Container, ...], does: str, refused: Approval | None = None) -> Approval:
     """Its press held back while no one playbook applies it, it is
     ``refused`` already, that playbook does not run where
-    ``items`` run, or a run of it could not be asked (``runnable``)."""
+    ``items`` run, a machine there waits for its setup (``setup_ahead``), or
+    a run of it could not be asked (``runnable``)."""
 
     try:
         manifest = applier()
@@ -872,6 +873,10 @@ def _approval(items: tuple[Container, ...], does: str, refused: Approval | None 
         return refused
     try:
         hosts = applied_on(manifest, items)
+        if (first := next((setup for host in hosts if (setup := setup_ahead(host)).url), None)) is not None:
+            after = Refused("It is released after its machine's setup is applied.", settles=first.applying)
+            page = opens("Open setup", first.url)
+            return Approval(after, clears="Released after the setup", run=page, waits=True)
         runnable(manifest, hosts)
     except ReleasedElsewhere as refusal:
         return Approval(Refused(str(refusal)), clears="Released by another playbook")

@@ -1677,7 +1677,8 @@ the transport every provider's client shares (`controller/runtime/repeat.go`). A
 query sent as a POST carries `runtime.OnlyReads` to be one of those reads.
 
 A probe pass, the one with no flag, asks every connection whether it answers
-and claims nothing. An apply pass schedules due work, then claims only
+and claims nothing. `hq-controller try` asks the same of a connection HQ does
+not hold yet, for `hq-host connect`, and reaches no HQ. An apply pass schedules due work, then claims only
 supported kind and action pairs.
 
 The validated capability document declares which actions are automatic. A
@@ -1979,7 +1980,13 @@ and it is still a preview of the playbook as adopted now
 That step takes one press, `automation.run.apply` of the newest preview, which
 its page, its row on Needs you and an agent's held request each are. It queues
 the same playbook as adopted then, on the same machines with the same inputs,
-acting, once for that preview, as AWX runs a check job's template. A preview
+acting, once for that preview, as AWX runs a check job's template. An apply that
+ended without succeeding is spent (`automation_runs.spent`): the way stands at
+Apply, the same press is offered once more, on its row, its page and that run's page
+(`automation_heads.again`), and it does all the approval did, the adoption and
+the release after it included. A second press is told from a repeat of the first
+by that run alone: while it is under way or once it succeeded, the press is
+refused, and once it is spent the press queues another. A preview
 that found nothing to change, that a newer one replaced, or whose playbook was
 adopted anew since is refused, wherever it is drawn or asked; one that could
 not tell is offered. The preview's page draws what each machine would change,
@@ -2017,7 +2024,7 @@ machines have the list that person saw, the head's differs in this change
 alone, and no other run that changes a machine, such as a rollback, was asked
 meanwhile. HQ decides that once, as the preview ends, and applies a save at
 most once: never again after its apply was cancelled or failed, nor after a
-preview of it was rejected. What HQ cannot tell waits, with the reason on the
+preview of it was rejected; a person's own press may apply it once more. What HQ cannot tell waits, with the reason on the
 change's Approve step. Where the preview finds the machine in sync, nothing is
 applied, and a path that is no longer as it was saved is told as undone. The apply is the save's next step, so an agent's change
 takes one approval and runs while its approver may still run the playbook
@@ -2028,7 +2035,8 @@ names it (`SequenceSpec.beside`), so the two are one row and end together.
 The press approves the release of the commit's apps too, where the playbook sets
 up what they stand on (`app_release_runs.sets_up_apps`: its `paths` take a file
 in the folder of an app its repository holds) and the commit is of a repository that holds apps and some machine has one to release, or one HQ
-cannot tell of (`app_release_runs.release_of`). The release is a second run,
+cannot tell of (`app_release_runs.release_of`). Those are the machines the
+setup reaches (`app_release_runs.released_after`), whichever machine its playbook runs on. The release is a second run,
 of the one playbook that applies app updates, as the approval's adoption leaves
 it, and it is the way's last step, Release; a commit with nothing to release has no such step. What it
 releases, on which machines, and what that interrupts is said beside the press
@@ -2522,13 +2530,18 @@ part. The card links each by its subject. The hardening Fix's approval is bound 
 too, and one landing before its checks pass ends the press unmerged. Where HQ has no released revision, or
 one older than that history, the card says the app's commits are unknown.
 
-A commit released before its machine was set up for it says "setup not
-applied" beside its app, on the card, the update's page and its row
-(`automation_heads.ahead_of_setup`): it changed the `paths` of a playbook that
-sets up what the apps stand on (`app_release_runs.sets_up_apps`), as the scans of it and its parent read them, and that
-playbook has neither succeeded there with it since nor previewed nothing to
-change. It is read as each is drawn and refuses nothing, and where a scan or an
-apply is missing, nothing is said.
+An app on a machine that waits for a setup is released after it. A machine
+waits while that setup goes on to release apps there, or while a commit a
+release there would apply changed the `paths` of a playbook that sets up what
+the apps stand on (`automation_heads.setup_ahead`), as the scans of it and its
+parent read them, and that playbook has neither succeeded with it since nor
+previewed nothing to change. Until then Approve, Apply and Fix are each refused
+for every app there, by the one rule that says whether an apply may be asked
+(`app_update_approval._approval`). The app's page says so and links the setup,
+whose row is the one row for them all. A setup whose apply failed still holds
+them, and one that was turned down holds nothing back: its commit then says
+"setup not applied" beside the app, on the card, the update's page and its row.
+Where a scan or an apply is missing, nothing is said.
 
 An image built on its host is classified once, where its standing is decided
 (`containers._built_here`): the machine's copy holds no registry digest, and

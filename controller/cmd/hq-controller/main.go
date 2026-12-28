@@ -36,6 +36,9 @@ var commands = []struct {
 	run func(ctx context.Context, values []string, stdout io.Writer) int
 }{
 	{usage.Form{Words: "", Does: "ask every connection whether it answers, and change nothing"}, passing(probed)},
+	{usage.Form{Words: "try", Does: "the same, of connections HQ does not hold yet, asking HQ nothing"}, func(ctx context.Context, _ []string, stdout io.Writer) int {
+		return try(ctx, stdout)
+	}},
 	{usage.Form{Words: "--apply", Does: "claim and execute what is queued, and sweep"}, passing(applied)},
 	{usage.Form{Words: "--glance", Does: "read only the dashboard panels HQ is waiting on, so a refresh never waits for a sweep"}, passing(glanced)},
 	{usage.Form{Words: "job NAME", Does: "ask HQ for one piece of scheduled work, done by the running process"}, func(ctx context.Context, values []string, stdout io.Writer) int {
@@ -321,6 +324,27 @@ func ready(ctx context.Context, socket, address string, stdout io.Writer) int {
 		return failed(stdout, errors.New(response.Status))
 	}
 	return 0
+}
+
+// try is a probe pass on what the launcher lent alone. No probe reads what HQ
+// declares, so it is given an empty registry and needs no bridge.
+func try(ctx context.Context, stdout io.Writer) int {
+	env, supplied, err := load(os.Environ())
+	if err != nil {
+		return failed(stdout, err)
+	}
+	roots, err := runtime.Roots(env.CAFile)
+	if err != nil {
+		return failed(stdout, err)
+	}
+	registry := providers.New(env, supplied, runtime.NewHTTPClient(roots), roots)
+	registry.Commands.Log = mask.Logger(os.Stderr)
+	worker := runtime.Worker{Providers: providers.NewController(registry, runtime.ControllerRegistry{}), Output: stdout}
+	code, err := worker.Probe(ctx)
+	if err != nil {
+		return failed(stdout, err)
+	}
+	return code
 }
 
 // pass is what a run of the controller does with what HQ holds.

@@ -347,11 +347,10 @@ class Image:
         """The set, owned by the operator, as dev:scratch --seed makes it, written before the web
         boots: the web's boot writes records of its own, which a seed refuses to merge with."""
 
-        password = {"DJANGO_SUPERUSER_PASSWORD": os.urandom(12).hex()}
         # A composed image's extensions write their demos only in a development
         # process (hq.platform.core.seeds), and the image names a database of its
         # own, which SEVERINO_SANDBOX leaves as it is: DEBUG says this one is.
-        self._manage("seed", self.seed, "--owner", USER, env={**password, "DJANGO_DEBUG": "1"}, release=True)
+        self._manage("seed", self.seed, "--owner", USER, env={"DJANGO_DEBUG": "1"}, release=True)
 
     def _published(self) -> str:
         address = self._docker("port", self.name, f"{PORT}/tcp").split()[0]

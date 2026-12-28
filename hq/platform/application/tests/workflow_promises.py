@@ -7,7 +7,7 @@ from datetime import timedelta
 from itertools import pairwise
 from urllib.parse import parse_qs, urlsplit
 
-from django.db.models import F
+from django.db.models import F, Q
 
 from hq.domains.control_plane.models import (
     ApprovalRequest,
@@ -261,7 +261,8 @@ class Promises:
             assert setup.filter(state=OperationRequest.State.SUCCEEDED).exists(), f"{release} follows no setup"
         for preview in self._previews():
             since = preview.instance.operations.filter(created_at__gt=preview.created_at).exclude(NEVER_STARTED)
-            acted = since.exclude(input__has_key="check").order_by("created_at")
+            failed = Q(completed_at__isnull=False) & ~Q(state=OperationRequest.State.SUCCEEDED)
+            acted = since.exclude(input__has_key="check").exclude(failed).order_by("created_at")
             assert not acted.filter(idempotency_key=applying(preview))[:1] or acted[0].idempotency_key == applying(
                 preview
             ), f"{preview} was applied over a run that applied its head"

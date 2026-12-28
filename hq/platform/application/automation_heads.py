@@ -33,13 +33,15 @@ lazy from hq.domains.control_plane.provider_adapters.declarations import MACHINE
 lazy from hq.platform.core.attribution import hqs_own
 
 from . import automation_adoption
-from .app_release_runs import after_setup, carries, named_on, release_of, released_since, sets_up_apps
+from .app_release_runs import after_setup, carries, named_on, release_of, released_after, released_since
 from .asks import DONE, FAILED, IDLE, RUNNING, Standing, decided
 from .automation_manifest import REVISION_INPUT as REVISION, selects
-from .automation_runs import APPLY as APPLY_PRESS
+from .automation_runs import AGAIN, APPLY as APPLY_PRESS
 from .automation_sources import commits_between, entry_url, source_head, subject_of
+from .derivations import derivation
+from .derived_inputs import QUEUE_READS
 from .findings.steps import Do, Yours
-from .host_recap import Changes, InSync, NotTold, only_moves
+from .host_recap import Changes, InSync, NotTold, hosts_said, only_moves
 from .instance_rows import did_again
 from .labels import dotted, say
 from .projection import projected, read_once
@@ -57,17 +59,20 @@ lazy from .automation_runs import (
     CHECK,
     NEVER_STARTED,
     applying,
+    capability_name,
     manifest_of,
     queue_own,
     rejecting,
     resource_key,
     run_title,
+    spent,
 )
 lazy from .automation_verdict import OUTDATED, outdated, told
 lazy from .doors import NOBODY, Attribution
+lazy from .entity_links import entity_link
 lazy from .github_estate import repositories
 lazy from .history import asking, who_did_each
-lazy from .instance_rows import Carried, Weighed, handed, refusal, replacing
+lazy from .instance_rows import Carried, Place, Weighed, handed, refusal, replacing
 lazy from .instances import flow_of
 lazy from .problems import grouped
 lazy from .resource_operations import answering
@@ -112,6 +117,24 @@ class HeadWay:
 
         return _previews().get(self.record.key, (None, None, None))
 
+    @property
+    def applied(self) -> OperationRequest | None:
+        """The run that applies its head, under way or done; None once one
+        failed (``spent``), which leaves its head to be applied again."""
+
+        apply = self.asked[1]
+        return None if apply is None or spent(apply) else apply
+
+    @property
+    def failed(self) -> bool:
+        """Whether its apply failed and its own press does it again: its
+        preview still says what that would change, nobody turned it down, and no later run settled it (``did_again``)."""
+
+        preview, apply, _release = self.asked
+        if preview is None or preview.instance is None or apply is None or self.applied is not None:
+            return False
+        return preview.instance.ended_at is None and self.told is not None and self.rejected is None
+
     @cached_property
     def stands(self) -> tuple[Standing | None, ...]:
         """How its preview, its apply and its release stand, read once for every step."""
@@ -124,7 +147,7 @@ class HeadWay:
         """What its apply goes on to release, {} for nothing: as its approval
         named it once applied, else as it stands now (``release_of``)."""
 
-        if (apply := self.asked[1]) is not None:
+        if (apply := self.applied) is not None:
             return hands if "operation" in (hands := handed(apply)) else {}
         manifest = None if isinstance(self.told, InSync) else self.manifest
         return release_of(manifest, self.head, self.adoption) if manifest is not None and self.head else {}
@@ -139,7 +162,7 @@ class HeadWay:
     def adopts_alone(self) -> Adoption | None:
         """What waits to be adopted by a decision of its own: nothing is left to apply that would adopt it."""
 
-        apply = self.asked[1]
+        apply = self.applied
         applied = (
             apply.state == OperationRequest.State.SUCCEEDED if apply is not None else isinstance(self.told, InSync)
         )
@@ -167,9 +190,9 @@ class HeadWay:
 
     @cached_property
     def rejected(self) -> Rejection | None:
-        """Who turned its head down, None while nobody did, or once a run acted at it since."""
+        """Who turned its head down, None while nobody did, or once a run applied it since."""
 
-        return rejection(self.asked[0]) if self.asked[0] is not None and self.asked[1] is None else None
+        return rejection(self.asked[0]) if self.asked[0] is not None and self.applied is None else None
 
     @cached_property
     def told(self) -> InSync | Changes | NotTold | None:
@@ -226,10 +249,10 @@ def _approve(way: HeadWay) -> Read | None:
         return Read(Standing(IDLE))
     if isinstance(way.told, InSync):
         return Read(Standing(DONE, word="Nothing to approve", ended=preview.completed_at))
-    if apply is not None:
-        return Read.approved(apply)
     if (found := way.rejected) is not None:
         return found.read
+    if apply is not None:
+        return Read.approved(apply)
     # Its preview's page shows what would change, or all it left, beside the press that applies it.
     return Read(Standing(IDLE, way.told.said, url=run_url(str(preview.pk))), yours=True)
 
@@ -239,7 +262,7 @@ def _apply(way: HeadWay) -> Read | None:
         return None
     apply = way.stands[1]
     if apply is not None:
-        return Read(replace(apply, note=apply.note or way.playbook))
+        return Read(replace(apply, note=apply.note or way.playbook), yours=way.failed)
     if way.stands[0] is None or not isinstance(way.told, InSync):
         return Read(Standing(IDLE))
     return Read(Standing(DONE, word="Nothing to apply", ended=way.stands[0].ended))
@@ -275,11 +298,21 @@ def _carries(way: HeadWay) -> Carried | None:
     """What its reader weighs before they approve it (``applies_said``), kept
     as approved once applied but for what is then left to adopt."""
 
-    if (applied := way.asked[1] is not None) and way.adopts_alone is None:
+    if (applied := way.applied is not None) and way.adopts_alone is None:
         return None
     adopts = way.adoption.bound if way.adoption is not None else {}
     said = applies_said({} if applied else way.commits, {} if applied else way.release, adopts)
-    return Carried(weighed=tuple(Weighed.of(label, answer) for label, answer in said))
+    return Carried(on=_acts_on(way), weighed=tuple(Weighed.of(label, answer) for label, answer in said))
+
+
+def _acts_on(way: HeadWay) -> tuple[Place, ...]:
+    """Each machine its playbook runs on, then each other its preview says it would change."""
+
+    if (preview := way.asked[0]) is None:
+        return ()
+    changes = (host for host, each in hosts_said(preview).items() if each.changed != 0)
+    hosts = dict.fromkeys((*(preview.input or {}).get("hosts", ()), *changes))
+    return tuple(Place(name=host, url=entity_link("machine", host).url) for host in hosts)
 
 
 def _about(way: HeadWay) -> str:
@@ -424,11 +457,26 @@ def acted(preview: OperationRequest) -> OperationRequest | None:
     """The run that did what ``preview`` showed, however asked, None while none did."""
 
     if (way := _way_of(preview)) is not None:
-        return way[1]
-    once = applying(preview)
-    run = answering([(None, OperationRequest.Action.RUN, once)]).get(once)
-    # One that ended before a worker took it did nothing (``NEVER_STARTED``).
-    return None if run is None or (run.completed_at and run.claimed_at is None) else run
+        run = way[1]
+    else:
+        once = applying(preview)
+        run = answering([(None, OperationRequest.Action.RUN, once)]).get(once)
+    return None if run is None or spent(run) else run
+
+
+def again(run: OperationRequest) -> Press | None:
+    """The press that does again what ``run``, which ended, was asked: of one
+    that failed to apply a head, that head's own Apply, with all its approval
+    does, and none once it was applied or replaced; of any other, its playbook as it was asked."""
+
+    asked, record, flow = run.input or {}, run.resource, flow_of(run)
+    manifest = operation_registry().get(str(asked.get("operation")))
+    if manifest is None or record is None:
+        return None
+    if CHECK in asked or not spent(run) or not manifest.previews_head or flow is None:
+        return Press(capability_name(manifest.id), given={AGAIN: str(run.pk)}, variant=AGAIN)
+    way = HeadWay(record)
+    return way.press if flow.key == way.filed and way.failed else None
 
 
 @dataclass(frozen=True)
@@ -536,24 +584,66 @@ def _applied() -> Mapping[str, tuple[tuple[datetime, dict[str, Any]], ...]]:
     return grouped((key, (at, asked)) for key, at, asked in kept.values_list("resource__key", "created_at", "input"))
 
 
-@projected
-def ahead_of_setup(host: str) -> frozenset[str]:
-    """The page of each commit a release on ``host`` applies that also changes
-    what the apps there stand on (``sets_up_apps``), not applied there
-    yet; none HQ cannot tell of, by its scans and the applies it reads back to."""
+@dataclass(frozen=True, slots=True)
+class SetupAhead:
+    """What a setup waiting to be applied means for the apps of one machine it hands a release to."""
 
-    head = source_head()
+    # The page of each commit a release there applies that also changes what the apps there stand on, not
+    # applied for it yet; none HQ cannot tell of, by its scans and the applies it reads back to.
+    commits: frozenset[str] = frozenset()
+    # The setup's page while the apps there wait for it, "" once it was turned down.
+    url: str = ""
+    # Whether it is being applied.
+    applying: bool = False
+
+
+def setup_ahead(host: str) -> SetupAhead:
+    """What the apps of ``host`` wait for, whichever machine the setup's playbook runs on."""
+
+    return _setups_ahead().get(host, SetupAhead())
+
+
+@derivation("automation.setups_ahead", reads=QUEUE_READS)
+def _setups_ahead() -> dict[str, SetupAhead]:
+    """The setup each machine it hands a release to (``released_after``) waits for, derived once per change."""
+
+    head, found = source_head(), dict[str, SetupAhead]()
+    for manifest in operation_registry().values():
+        if (after := released_after(manifest, head)) is None:
+            continue
+        preview, *_ = _previews().get(resource_key(manifest.id), (None,))
+        way = HeadWay(preview.resource) if preview is not None and preview.resource is not None else None
+        waits = way if way is not None and way.rejected is None else None
+        apply = waits.applied if waits is not None else None
+        done = apply is not None and apply.state == OperationRequest.State.SUCCEEDED
+        hands = waits.release.get("hosts", ()) if waits is not None and not done else ()
+        for host in after[1]:
+            commits = _set_up_by(manifest, host, head)
+            if commits or host in hands:
+                held = found.get(host, SetupAhead())
+                found[host] = SetupAhead(
+                    held.commits | commits,
+                    held.url or (HEAD.url(waits.filed) if waits is not None else ""),
+                    held.applying or (apply is not None and not done),
+                )
+    return found
+
+
+def _set_up_by(manifest: AdoptedProcedure, host: str, head: str) -> frozenset[str]:
+    """The page of each commit a release at ``head`` applies on ``host`` that ``manifest`` has yet to set it up for."""
+
     released = {page for each in carries((host,), head).get(APPLIES, {}).values() for page in each}
     parents = {each["sha"]: each.get("parents") for held in repositories().values() for each in held.history}
+    # One that does not run on the machine sets it up from each it runs on.
+    on = (host,) if manifest.admits(MACHINE_KIND, host) else manifest.hosts
+    waits = commits_applied(manifest, head, on, in_sync=True).get(APPLIES, {}) if released else {}
     return frozenset(
         page
-        for manifest in (operation_registry().values() if released else ())
-        if sets_up_apps(manifest) and manifest.admits(MACHINE_KIND, host)
-        for waits in commits_applied(manifest, head, (host,), in_sync=True).get(APPLIES, {}).values()
-        for page in released & waits.keys()
+        for each in waits.values()
+        for page in released & each.keys()
         for sha in [page.rpartition("/")[2]]
-        if (before := scanned_files(next(iter(parents[sha] or ()), ""))) and (after := scanned_files(sha))
-        if _changes(manifest, before, after)
+        if (before := scanned_files(next(iter(parents[sha] or ()), ""))) and (now := scanned_files(sha))
+        if _changes(manifest, before, now)
     )
 
 
@@ -617,10 +707,14 @@ def preview_heads() -> None:
             )
 
 
+_READ = Yours(Do("Read on its preview's page what would change, and apply it there.", label="Open preview"))
+_FAILED = Yours(Do("Read on its run's page why it failed.", label="Open run"))
+
 WAITS = Finds(
     "head-change-waits",
     "Merged changes waiting to apply",
-    remedy=Yours(Do("Read on its preview's page what would change, and apply it there.", label="Open preview")),
+    remedy=_READ,
+    mends=lambda step: _READ if step.turned_down else _FAILED,
     clears="its apply runs, it is rejected, or a newer head previews with nothing to change",
     under_way="a merge to its branch changes the machines a playbook runs on once applied",
     failed="its preview, its apply or the release after it failed",
@@ -640,7 +734,7 @@ PREVIEW = StepSpec("Preview", _preview, HOST, waiting="Once HQ reads the new hea
 APPROVE = StepSpec("Approve", _approve, PERSON, takes=APPLY_PRESS, finds=WAITS)
 # Each of these two, once failed, is settled by a later run of its playbook, however asked, so its way stays open for one.
 APPLY = StepSpec(
-    "Apply", _apply, HOST, asked=APPLY_PRESS, then=Then(OperationRequest.Action.RUN, after_setup), retried=True
+    "Apply", _apply, HOST, takes=APPLY_PRESS, then=Then(OperationRequest.Action.RUN, after_setup), retried=True
 )
 # The apply adopts it, and a person where nothing is left to apply.
 ADOPT = StepSpec("Adopt", _adopt, PERSON, takes=automation_adoption.ADOPT, finds=ADOPTION_WAITS)
@@ -660,7 +754,7 @@ HEAD = SequenceSpec(
     called=_called,
     carries=_carries,
     # A head is applied once, by whichever command asked, and its preview never once turned down.
-    needs=lambda way, capability: way.asked[1] is None and (capability != APPLY_PRESS or way.rejected is None),
+    needs=lambda way, capability: way.applied is None and (capability != APPLY_PRESS or way.rejected is None),
     again=did_again,
     finds=WAITS,
     examples={
@@ -714,8 +808,8 @@ HEAD = SequenceSpec(
         "release-unread": Example(
             "head-release-unread", "automation-homelab-host_apply", APPROVE, IDLE, APPROVE, row="approve"
         ),
-        # That apply failed, so nothing is released.
-        "failed": Example("head-apply-failed", "automation-homelab-host_apply", APPLY, FAILED, row="yours"),
+        # That apply failed, so nothing is released: the same press applies it again, with all its approval did.
+        "failed": Example("head-apply-failed", "automation-homelab-host_apply", APPLY, FAILED, APPLY, row="approve"),
     },
 )
 RULES = HEAD.rules()
