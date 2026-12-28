@@ -4487,6 +4487,11 @@
       "example": 21,
       "type": "integer"
      },
+     "html_url": {
+      "type": "string",
+      "example": "https://github.com/github/hello-world/runs/4",
+      "nullable": true
+     },
      "status": {
       "description": "The phase of the lifecycle that the check is currently in. Statuses of waiting, requested, and pending are reserved for GitHub Actions check runs.",
       "example": "queued",
@@ -4557,6 +4562,7 @@
     "required": [
      "id",
      "name",
+     "html_url",
      "status",
      "conclusion",
      "started_at",

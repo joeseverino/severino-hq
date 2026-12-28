@@ -264,7 +264,7 @@ func failingHead(names ...string) replies {
 	checks, said := []map[string]any{}, replies{}
 	for i, name := range names {
 		job := strconv.Itoa(81 + i)
-		checks = append(checks, map[string]any{"id": 81 + i, "name": name, "status": "completed", "conclusion": "failure", "check_suite": map[string]any{"id": 80}})
+		checks = append(checks, map[string]any{"id": 81 + i, "name": name, "status": "completed", "conclusion": "failure", "html_url": "https://github.com/example/app/actions/runs/50/job/" + job, "check_suite": map[string]any{"id": 80}})
 		said[appAt+"/actions/jobs/"+job] = []byte(`{"id":` + job + `,"steps":[{"name":"Check","status":"completed","conclusion":"failure","number":2}]}`)
 		said[appAt+"/actions/jobs/"+job+"/steps/2/logs"] = []byte(`{"$status":302,"$headers":{"Location":"https://logs.example.com/61?sig=example"}}`)
 	}
@@ -290,6 +290,10 @@ func TestFailingJobsReadOnlyTheLogsKept(t *testing.T) {
 	}
 	if len(record.Failures) != githubFailuresKept || read != githubFailuresKept {
 		t.Errorf("kept %d, read %d", len(record.Failures), read)
+	}
+	// Its page names the run a job is of, whose result says whether the job fails the branch.
+	if page := record.CheckRuns[0].URL; !strings.Contains(page, "/actions/runs/50/") {
+		t.Errorf("job's page = %q", page)
 	}
 }
 

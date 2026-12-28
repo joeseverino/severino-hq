@@ -2618,6 +2618,7 @@ type CheckRun struct {
 		ID int `json:"id"`
 	} `json:"check_suite"`
 	Conclusion CheckRunConclusion `json:"conclusion"`
+	HTMLURL    string             `json:"html_url"`
 
 	// ID The id of the check.
 	ID int `json:"id"`
