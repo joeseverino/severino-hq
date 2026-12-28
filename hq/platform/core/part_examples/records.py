@@ -753,7 +753,8 @@ def _on_its_page() -> list[Told]:
 
 def _wrapping() -> dict[str, Any]:
     """The Notifications page's rows whose words do not fit a phone's line: one urgent
-    whose title fills it, and one drawn from an old reading."""
+    whose title fills it, one drawn from an old reading, and one whose sentence holds a word longer
+    than the line."""
 
     page, press = read_link("subject", HOST, HOST_PAGE), opens("Open example", HOST_PAGE)
     urgent = Finding(
@@ -776,7 +777,16 @@ def _wrapping() -> dict[str, Any]:
         subject_link=page,
         primary=press,
     )
-    return {"items": _rows((urgent, late)), "triage": True}
+    unbroken = Finding(
+        rule="example",
+        subject="image",
+        claim="Example image refused",
+        crossed=Level(Tone.ATTENTION),
+        gist=f"HQ refuses registry.example.com/{'example-' * 12}app.",
+        subject_link=page,
+        primary=press,
+    )
+    return {"items": _rows((urgent, late, unbroken)), "triage": True}
 
 
 def _opened(key: str) -> Callable[[], dict[str, Any]]:

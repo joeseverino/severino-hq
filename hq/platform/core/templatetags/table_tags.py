@@ -246,21 +246,16 @@ DATA_TABLE = Part(
     **A table fits its box, at every width.** No screen width is asked anywhere in the table
     primitive, and nothing is measured: a table is a grid of its columns' tracks, each row a subgrid
     of them, the same with script and without, so every cell stands under its column's heading and a
-    column is one width down the table. No width is computed in Python. Its columns are sized as
-    Primer's DataTable sizes its own (`auto` beside `grow`): each column starts at its widest value
-    whole, up to its share (`--share`: its region's width over one more than the count of columns it
-    shows, `data-columns`), every column grows alike toward its values whole, and the room left past every
-    column's values goes to the column that names the rows, which is `auto` where every other is
+    column is one width down the table. No width is computed in Python. Its columns are sized by the
+    grid itself: every column grows alike from nothing toward its values whole, so short ones stand
+    whole and long ones share the rest, and the room left past every column's values goes to the column that names the rows, which is `auto` where every other is
     `fit-content(100%)` (tables.css). A table of a few short values read beside their names (a
     change's fields) is `DataTable(packed=True)`: its naming column is as wide as its values too, and
     that room goes to a last track no cell stands in, which each row's rule still crosses. The grid has a track for each of `table_layout.TRACKS` columns
     after a row's tick-box, a row's controls among them, and a table that declares more is refused,
     so no column is drawn over another. A figure, a date and a row's controls keep their line, so their
-    columns start whole past any share. A column of chips a row cuts (below) starts at half the spare
-    share more where no row's controls need it, since a cut value loses what a wrapped one keeps. The columns counted are a table's
-    headings, or with none its widest row, less one with nothing in any row, one ranked to leave at
-    the region's width and a `wide-only` one in a narrow box, so together they never start wider than
-    the region, and a value wraps, or a chip is cut, only where the table has no room for it.
+    columns start whole. A value wraps, or a chip is cut, only where the table has no room for it, and
+    no word is long enough to make a table wider than its region.
 
     A run of short parts in a cell (a project's technologies, what a connection reads) is
     `Cell(fit=True, parts=...)`, a dotted run. No count decides how many show: its first three size
