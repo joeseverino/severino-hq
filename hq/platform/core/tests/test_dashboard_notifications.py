@@ -17,7 +17,7 @@ from hq.platform.application.derivation_testing import uncached
 from hq.platform.application.findings.model import Finding, Level, opens
 from hq.platform.application.findings.steps import Do, OfferedPress
 from hq.platform.application.inventory_testing import asked_kinds
-from hq.platform.application.markup_testing import hrefs, select
+from hq.platform.application.markup_testing import hrefs, links, select
 from hq.platform.application.notification_sources import rows as queued_rows
 from hq.platform.application.notifications import set_dismissed
 from hq.platform.application.plugins import gather_notifications
@@ -97,7 +97,9 @@ class DashboardQueueTests(SignedInTestCase):
         path, _, anchor = title.attrs["href"].partition("#")
         self.assertEqual(path, "/notifications/")
         self.assertTrue(select(self.client.get(path), "id", anchor), "a card opens its whole card")
-        self.assertIn(path, hrefs(page))
+        # The one it leaves out is said under the one it shows, so the two add up to the head's count.
+        self.assertEqual(page.context["notification_count"], 2)
+        self.assertIn(("1 more", path), links(page))
 
         self.holding(serious(4))
         page = self.client.get("/")

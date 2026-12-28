@@ -164,11 +164,15 @@ class DashboardView(PageMixin, TemplateView):
         )
 
     def _notifications(self) -> Section | None:
-        """A cut of the list Notifications draws (``notifications.at_a_glance``), so a row there is the row here."""
+        """A cut of the list Notifications draws (``notifications.at_a_glance``), so a row there is the
+        row here, and how many more of those the page's head counts it leaves out."""
 
         rows = notifications.at_a_glance(self.waiting[0], NOTIFICATIONS_IN_PLACE)
-        drawn = {"items": rows, "grouped": True, "triage": True, "glance": True}
-        return Section("Notifications", Piece(Partial.NOTIFICATIONS, drawn, words="")) if rows else None
+        if not rows:
+            return None
+        rest = notifications.count_waiting(item for item in self.waiting[0] if item not in rows)
+        drawn = {"items": rows, "grouped": True, "triage": True, "glance": True, "rest": rest}
+        return Section("Notifications", Piece(Partial.NOTIFICATIONS, drawn, words=""))
 
     def _getting_started(self) -> Section | None:
         """The setup steps a new HQ has left, gone once they are done. Every

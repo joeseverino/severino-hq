@@ -92,6 +92,7 @@ def notification_table(
     here: object = False,
     triage: object = False,
     glance: object = False,
+    rest: int = 0,
     prefix: str | None = "",
 ) -> DataTable:
     """``{% notification_table items ... as table %}``: Notifications as its declared
@@ -104,6 +105,7 @@ def notification_table(
         here=bool(here),
         triage=bool(triage),
         glance=bool(glance),
+        rest=rest,
         prefix=prefix or "",
         answered=frozenset(rows_by_key((item["key"] for item in drawn), web_principal(user))) if user else frozenset(),
     )
