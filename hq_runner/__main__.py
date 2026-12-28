@@ -165,6 +165,7 @@ def drain(
         conditions = outcome.report.get("conditions") or [{}]
         ending = (outcome.report.get("outcome") or {}).get("ending") or conditions[0].get("reason", "Failed")
         ended = "succeeded" if outcome.report["success"] else f"ended {ending}"
+        ended += f", but {outcome.refused}" if outcome.refused else ""
         print(f"hq_runner: operation {outcome.operation} {ended}", flush=True)
 
 

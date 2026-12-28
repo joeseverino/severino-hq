@@ -188,7 +188,7 @@ def _routed_to_stopped(estate: FindingEstate) -> tuple[Finding, ...]:
         for route in path_to(name).routes:
             for machine, container, state in _dead_ends(route):
                 if container:
-                    claim = f"Leads to {container} on {machine}, which is {state}"
+                    claim = f"Points to {container} on {machine}, which is {state}"
                     shown = ("Container", state)
                     steps: tuple[Advice, ...] = _start(machine, container)
                 else:
@@ -281,7 +281,7 @@ def _split_horizon_finding(
 ) -> Finding:
     return Finding(
         **_about(estate, name, min(public)),
-        claim=f"Goes to {', '.join(sorted(public))} from the internet and {', '.join(sorted(internal))} from home",
+        claim=f"Resolves to {', '.join(sorted(public))} publicly and {', '.join(sorted(internal))} on your network",
         evidence=tuple(("Path", route.line) for route in routes),
         steps=(
             *(_update(key, intent="Edit internal record") for key in _declared(name, _dns_kinds(public=False))),
@@ -421,7 +421,7 @@ WIRING_INCOMPLETE = FindingRule(
 RULES: tuple[FindingRule, ...] = (
     FindingRule(
         "served-certificate-not-held",
-        "Another certificate served",
+        "Different certificate served",
         (Level(Tone.SERIOUS, "a site serves a certificate HQ does not hold for it"),),
         _served_not_held,
         gathered=True,
@@ -435,11 +435,11 @@ RULES: tuple[FindingRule, ...] = (
     ),
     FindingRule(
         "public-name-served-by-nothing",
-        "Public name leads nowhere",
+        "No service behind this name",
         (Level(Tone.ATTENTION, "a public name has no proxy route behind it"),),
         _answered_by_nothing,
         gathered=True,
-        claim="Leads nowhere",
+        claim="No service behind this name",
         remedy=Yours(
             Do("Remove the public record, or add the proxy route that serves the name.", label="Remove public record")
         ),
@@ -447,7 +447,7 @@ RULES: tuple[FindingRule, ...] = (
     ),
     FindingRule(
         "route-to-stopped-container",
-        "Route to nothing running",
+        "Route to a stopped or unpublished container",
         (_STOPPED, _UNPUBLISHED),
         _routed_to_stopped,
         gathered=True,
@@ -472,7 +472,7 @@ RULES: tuple[FindingRule, ...] = (
     ),
     FindingRule(
         "split-horizon-disagrees",
-        "One name, two machines",
+        "Internal and public DNS disagree",
         (Level(Tone.ATTENTION, "a name's internal and public records point at different machines"),),
         _split_horizon,
         gathered=True,

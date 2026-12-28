@@ -48,6 +48,10 @@ type checkHost struct {
 	// webKeyShown prints it; webGone fails the inspect.
 	web     string
 	webGone bool
+	// health is what docker last heard of HQ's health, and renderer how the
+	// renderer's last run left its unit.
+	health   string
+	renderer Unit
 	// workerd is what the installed workerd says its version is.
 	workerd string
 }
@@ -55,7 +59,7 @@ type checkHost struct {
 func newCheckHost(t *testing.T) *checkHost {
 	t.Helper()
 	root := t.TempDir()
-	h := &checkHost{t: t, verify: "The host is its release.", probe: ranAt(time.Now().Add(time.Minute), true),
+	h := &checkHost{t: t, health: "healthy", verify: "The host is its release.", probe: ranAt(time.Now().Add(time.Minute), true),
 		groups: []string{"signer", TPMGroup},
 		tables: "table inet host_filter\ntable ip filter\ntable inet " + EgressTable + "\n",
 		// nft lists with a tab per level and wraps a long set.
@@ -72,7 +76,7 @@ func newCheckHost(t *testing.T) *checkHost {
 		SignKeys: filepath.Join(root, "keys"), SignSockets: filepath.Join(root, "sockets"),
 		Account:    func(string) (uint32, []string, error) { return uint32(os.Getuid()), h.groups, h.account },
 		GroupID:    func(string) (uint32, error) { return uint32(os.Getgid()), nil },
-		HostConfig: config, Workerd: filepath.Join(root, "workerd", "workerd"),
+		HostConfig: config, Workerd: filepath.Join(root, "workerd", "workerd"), OnTailnet: func() bool { return true },
 	}
 	h.installWorkerd([]byte("the pinned workerd"))
 	for _, caller := range SignCallers {
@@ -126,7 +130,7 @@ func (h *checkHost) link(to, path string) {
 }
 
 func (h *checkHost) Unit(_ context.Context, name string) (Unit, error) {
-	return map[string]Unit{DriftUnit: h.drift, SignProbeOf(SignWeb): h.probe, SignProbeOf(SignController): h.probe}[name], nil
+	return map[string]Unit{DriftUnit: h.drift, SecretsUnit: h.renderer, SignProbeOf(SignWeb): h.probe, SignProbeOf(SignController): h.probe}[name], nil
 }
 
 func (h *checkHost) Loaded(context.Context, string) ([]string, error) { return nil, nil }
@@ -139,6 +143,8 @@ func (h *checkHost) answer(c hosttest.Call) error {
 		return c.Says(h.workerd + "\n")
 	case c.Is("docker inspect --format ") && h.webGone:
 		return c.Fails("Error: No such object: severino-hq\n")
+	case c.Is("docker inspect --format {{.State.Health.Status}} "):
+		return c.Says(h.health + "\n")
 	case c.Is("docker inspect --format "):
 		return c.Says(h.web + "\n")
 	case c.Is("sudo -n nft list") && h.nftDenied, strings.HasSuffix(c.Line, "/deploy/bin/hq-host verify") && h.password:
@@ -193,7 +199,7 @@ func TestACurrentHostIsReady(t *testing.T) {
 
 	out := h.check(CheckReady)
 
-	for _, line := range []string{"the host is the release it runs, the runner's sudo rules with it",
+	for _, line := range []string{"HQ answers its health check", "the host is the release it runs, the runner's sudo rules with it",
 		h.lib("deploy/bin/hq-host") + " is root's alone",
 		h.checker.Workerd + " is workerd " + WorkerdVersion, "the Renovate egress table is the one hq-host renders",
 		SignerOf(SignWeb) + " is in signer, " + TPMGroup, SignerOf(SignController) + " is in signer, " + TPMGroup,
@@ -202,6 +208,49 @@ func TestACurrentHostIsReady(t *testing.T) {
 	}
 	if strings.Contains(out, "severino-hq-sign-probe") {
 		t.Errorf("a probe with nothing to say is printed:\n%s", out)
+	}
+
+	// Root asks as itself, on a host with no sudo among them.
+	h.checker.Root = true
+	h.Over(func(c hosttest.Call) (bool, error) {
+		if c.Args[0] == "sudo" {
+			t.Errorf("root asked through sudo: %s", c.Line)
+		}
+		if !c.Is("nft ") {
+			return false, nil
+		}
+		c.Line = "sudo -n " + c.Line
+		return true, h.answer(c)
+	})
+	h.check(CheckReady)
+}
+
+// Which devices HQ answers is said, with what lets another network in, and
+// an HQ that answers none a person has is not well.
+func TestTheNetworksLetInAreSaid(t *testing.T) {
+	const letsIn = "'sudo hq-host install --network NETWORK' lets"
+	for name, c := range map[string]struct {
+		settings  string
+		onTailnet bool
+		want      int
+		says      string
+	}{
+		"the tailnet":         {"", true, CheckReady, "ok      HQ lets in devices on your tailnet"},
+		"a network":           {`"settings": {"SEVERINO_TRUSTED_NETWORKS": "10.0.0.0/24"},`, false, CheckReady, "ok      HQ lets in devices on 10.0.0.0/24"},
+		"a tailnet not there": {"", false, CheckFailed, "FAIL    HQ lets in your tailnet alone, and this machine is on none"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newCheckHost(t)
+			h.checker.OnTailnet = func() bool { return c.onTailnet }
+			put(t, h.checker.HostConfig, strings.Replace(hostJSON, "{", "{"+c.settings, 1))
+
+			out := h.check(c.want)
+
+			h.says(out, c.says)
+			if !strings.Contains(out, letsIn) {
+				t.Errorf("it says no way to let a network in:\n%s", out)
+			}
+		})
 	}
 }
 
@@ -242,6 +291,8 @@ func TestEachThingFoundOnAHostIsSaidAndCounted(t *testing.T) {
 		says string
 	}{
 		"a full disk":                        {func(h *checkHost) { h.checker.FreeBytes = 1 << 62 }, CheckFailed, "MiB free on /; the deploy needs "},
+		"an HQ that does not answer":         {func(h *checkHost) { h.health = "unhealthy" }, CheckFailed, "FAIL    HQ is unhealthy; 'journalctl -u " + hostcore.WebUnit},
+		"a renderer that failed":             {func(h *checkHost) { h.renderer.ActiveState = "failed" }, CheckFailed, "FAIL    the renderer failed"},
 		"a host that is not its release":     {verify("drift: deploy/bin/hq-host differs from the image's\n"), CheckFailed, "FAIL    deploy/bin/hq-host differs from the image's"},
 		"a runner sudo rule verify finds":    {verify("drift: deployer may run any command through sudo\n"), CheckFailed, "FAIL    deployer may run any command through sudo"},
 		"a sudo target others can write":     {open("deploy/bin/hq-host", 0o775), CheckFailed, "hq-host is writable by its group or others"},

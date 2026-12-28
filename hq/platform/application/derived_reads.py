@@ -347,7 +347,7 @@ def list_request_path(*, principal: Principal | None = None) -> RequestPathPage:
     if request is None:
         return {
             **page_of([]),
-            "unread": ["not read: request, because this caller made no HTTP request to describe"],
+            "unread": ["request not read: this caller made no HTTP request to describe"],
             "hostname": "",
             "connection": None,
             "addresses": [],

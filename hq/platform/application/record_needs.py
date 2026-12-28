@@ -75,7 +75,7 @@ def _as_its_source_wrote(each: Declaration) -> bool:
     return was is not None and (each.kind, each.key, each.spec) == (was.kind, was.key, was.spec)
 
 
-WRITABLE = Need("connection-writes", _connection, "The connection for this change only lets HQ read")
+WRITABLE = Need("connection-writes", _connection, "The connection for this change is read-only")
 PUBLIC_DNS = Need(
     "public-dns",
     lambda _record: settings.SEVERINO_INFRASTRUCTURE_ENABLE_PUBLIC_DNS,
@@ -95,17 +95,13 @@ STAYS = Need(
     "A removal is in progress",
 )
 # The controller asks a unit only through root's socket on its own machine.
-UNIT_IN_REACH = Need(
-    "unit-in-reach", _reachable, "A systemd unit runs this container, and HQ asks a unit only on the machine HQ runs on"
-)
-EDITED_HERE = Need(
-    "edited-here", lambda record: not spec_withheld(record.kind), "This record is changed from its own page, not here"
-)
+UNIT_IN_REACH = Need("unit-in-reach", _reachable, "HQ can't control a systemd unit on another machine")
+EDITED_HERE = Need("edited-here", lambda record: not spec_withheld(record.kind), "Edit this on its own page")
 # A record only its source writes keeps what that source wrote.
 OF_ITS_SOURCE = Need(
     "of-its-source",
     _as_its_source_wrote,
-    "HQ writes this record itself. Here it is only switched off or on",
+    "Managed by HQ. You can only turn it on or off",
     applies=lambda each: (
         not each.anchors and not {each.kind, each.was.kind if each.was else each.kind} <= {*AUTHORED_KINDS}
     ),
@@ -144,9 +140,7 @@ def _same_record(each: Declaration) -> bool:
     )
 
 
-SAME_RECORD = Need(
-    "same-record", _same_record, "That would make it another record. Add the new one, then remove this one"
-)
+SAME_RECORD = Need("same-record", _same_record, "This can't be changed. Add a new record, then remove this one")
 # Whoever moves one of these names receives every session and sign-in sent to it.
 OWN_NAMES = Need(
     "own-names",

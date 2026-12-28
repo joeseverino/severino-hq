@@ -32,8 +32,6 @@
      row or control scrolled to the top keeps clear of while the heading sticks. */
   --heading-line: calc(1.5 * var(--text-xs));
   --heading-height: calc(var(--heading-line) + 2 * var(--row-pad));
-  /* A row's tick-box. */
-  --tick-box: 16px;
   /* What stands before a row's first cell of words, at the table's start: the tick-boxes' column where rows are selected (below). A row of one cell across the table, and an open line, start past it. */
   --row-lead: 0px;
   /* A column's share of its region while every column stands: the region's width over the table's count of columns, read from its headings and one spare, less a cell's padding. A column starts at no more than that share, so the table's columns together never ask more than their region, and the spare is kept for the chips a row cuts (below). */
@@ -158,7 +156,6 @@
 .data-table > tbody > tr > td :is(select, textarea, input:not([type=checkbox], [type=radio], [type=hidden])) { box-sizing: border-box; inline-size: 100%; min-inline-size: 0; }
 /* A choice's words are its value, so its column holds them on one line: a field at a share of its cell asks its column for nothing (Chromium sizes it as CSS Sizing's compressible boxes), and a column of controls is as narrow as what it asks. */
 .data-table > tbody > tr:not(.row-detail) > td select { min-inline-size: max-content; }
-.data-table input[type=checkbox] { inline-size: var(--tick-box); block-size: var(--tick-box); accent-color: var(--accent); }
 
 /* A filter is its button and the panel it opens in the top layer, placed against the button (its anchor, below): the scope keeps each panel to its own button. */
 .table-filter-menu { display: grid; anchor-scope: --filter; }
@@ -179,11 +176,11 @@
 /* Hung below its button from the button's left edge; one that would cross the screen's right edge hangs from the button's right edge instead, which the browser decides against the viewport the top layer places it in. */
 .table-filter-options { position-anchor: --filter; inset: auto; top: calc(anchor(bottom) + 4px); left: anchor(left); position-try-fallbacks: flip-inline; margin: 0; min-width: min(220px, anchor-size(width)); max-width: calc(100vw - 32px); max-height: 280px; gap: var(--space-1); }
 .table-filter-options:popover-open { display: grid; }
-.table-filter-options label { display: flex; gap: var(--space-4); align-items: center; padding: var(--space-3); border-radius: var(--radius-sm); font-size: var(--text-sm); }
+.table-filter-options label { padding: var(--space-3); border-radius: var(--radius-sm); font-size: var(--text-sm); }
 .table-filter-options label:hover { background: var(--surface-2); }
 /* A menu of fields (a span's two bounds, a typed value), each its word and its field, the fields lined up at the end. Each field takes the panel's room and gives it back where the screen is narrower than the field's own width. */
 .table-fields { grid-template-columns: minmax(0, 1fr); }
-.table-fields label { justify-content: space-between; }
+.table-fields label { display: flex; justify-content: space-between; align-items: center; gap: var(--space-4); }
 .table-fields input { flex: 1 1 auto; min-inline-size: 0; }
 .filter-count { min-width: 18px; padding: 1px var(--space-2); border-radius: var(--radius-pill); background: var(--accent); color: var(--accent-ink); font-size: var(--text-2xs); text-align: center; }
 .table-sort select { --chevron-inset: 0px; block-size: auto; min-block-size: 0; padding-inline-start: 0; background-color: transparent; color: inherit; }
@@ -222,10 +219,9 @@ a:hover > .scope-chip { color: var(--ink); border-color: var(--muted-2); text-de
 .data-table:not(:has(> thead)) > tbody:first-of-type > tr:first-child:has(> [data-kind="control"] .btn) > :not([data-kind="control"]) { --row-content-start: calc(var(--row-pad) + var(--control-rise)); padding-block-start: var(--row-content-start); }
 .data-table > tbody:last-of-type > tr:nth-last-child(1 of :not(.row-detail)) > [data-kind="control"]:has(.btn) { padding-block-end: var(--row-pad); }
 .data-table > tbody:last-of-type > tr:nth-last-child(1 of :not(.row-detail)):has(> [data-kind="control"] .btn) > :not([data-kind="control"]) { padding-block-end: calc(var(--row-pad) + var(--control-rise)); }
-/* The tick-boxes' column is their box and the room beside it, no row control, so each box stands centered under the heading's; its width the table's `--row-lead`, in every engine, whose own margins around a checkbox differ. */
+/* The tick-boxes' column is their box and the room beside it, no row control, so each box stands centered under the heading's; its width is the table's `--row-lead`. */
 .data-table:has(> * > tr > .select-column) { --row-lead: calc(var(--tick-box) + 2 * var(--space-4)); }
 .data-table > * > tr > .select-column { inline-size: var(--row-lead); text-align: center; padding-inline: 0; }
-.data-table > * > tr > .select-column > input { margin-inline: 0; }
 /* A row of one cell spans the tick-boxes' column too, and what it says starts where the names beside the tick-boxes do. */
 .data-table:has(> * > tr > .select-column) > tbody > tr:not(.row-detail) > td[colspan]:only-child > :first-child { margin-inline-start: var(--row-lead); }
 /* A row with nothing to press gives its words the room the cell's padding would keep. */

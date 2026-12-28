@@ -317,10 +317,10 @@ jobs:
       - name: Name the release
         # Last, so a release's name never says an image that is not yet signed.
         # Each is the verified manifest byte for byte, under its commit, by which
-        # a deploy finds the composition. `latest` is the public image's alone.
+        # a deploy finds the composition. Release (release.yml) moves `latest`.
         if: github.ref == 'refs/heads/main'
         run: |
           set -euo pipefail
           tools/pipeline/docker-image.sh promote "$IMAGE" "${IMAGE%@*}:$HEAD_SHA"
-          tools/pipeline/docker-image.sh promote "$HOST_IMAGE" "${HOST_IMAGE%@*}:$HEAD_SHA" "${HOST_IMAGE%@*}:latest"
+          tools/pipeline/docker-image.sh promote "$HOST_IMAGE" "${HOST_IMAGE%@*}:$HEAD_SHA"
           echo "Released \`$HOST_IMAGE\` and \`$IMAGE\`." >> "$GITHUB_STEP_SUMMARY"

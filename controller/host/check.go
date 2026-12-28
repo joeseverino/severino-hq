@@ -27,12 +27,16 @@ const (
 	CheckUnverified = 3
 )
 
-// Checker is the deploy host's half of a preflight: run there by the
+// Checker says whether this host's HQ is well: it answers, its secrets were
+// rendered, and the host is the release it runs, set up as that release sets it
+// up. It is also the deploy host's half of a preflight: run there by the
 // operator's own account from a build of the release being checked, so what
 // is checked is what that release needs. Read-only: it changes nothing, and
 // prints verdicts, never file contents, and of sudo's rules only a command
 // it fails. Its sudo never prompts.
 type Checker struct {
+	// Root is that root runs it, which asks as itself rather than through sudo.
+	Root bool
 	// Lib is where the tree is installed.
 	Lib string
 	// RootUID owns every program a sudo rule names, and the directories
@@ -53,6 +57,8 @@ type Checker struct {
 	GroupID               func(name string) (uint32, error)
 	// HostConfig is host.json, which names what holds the web's key.
 	HostConfig string
+	// OnTailnet is whether this machine is on a tailnet (OnTailnet on a host).
+	OnTailnet func() bool
 	// Workerd is where the install puts the events Worker's runtime
 	// (WorkerdProgram).
 	Workerd string
@@ -79,6 +85,7 @@ func (c *Checker) skip(format string, args ...any) {
 
 // Check runs every check and returns the exit it adds up to.
 func (c *Checker) Check(ctx context.Context) int {
+	c.answers(ctx)
 	c.verified(ctx)
 	c.signers(ctx)
 	c.webKey(ctx)
@@ -95,6 +102,31 @@ func (c *Checker) Check(ctx context.Context) int {
 	return CheckReady
 }
 
+// asRoot is a command run as root, which fails where sudo would prompt.
+func (c *Checker) asRoot(ctx context.Context, name string, args ...string) *hostcore.Cmd {
+	if c.Root {
+		return c.Command(ctx, name, args...)
+	}
+	return c.Command(ctx, "sudo", append([]string{"-n", name}, args...)...)
+}
+
+// answers: HQ answers its own health check, as Docker last asked it, so no
+// port is opened here; and the renderer's last run wrote what HQ reads.
+func (c *Checker) answers(ctx context.Context) {
+	docker := func(ctx context.Context, args ...string) *hostcore.Cmd { return c.Command(ctx, "docker", args...) }
+	switch health := hostcore.Health(ctx, docker, hostcore.Container); health {
+	case "healthy":
+		c.ok("HQ answers its health check")
+	case "":
+		c.skip("Docker shows no health of HQ's here; 'systemctl status %s' says whether it runs", hostcore.WebUnit)
+	default:
+		c.bad("HQ is %s; 'journalctl -u %s' says why", health, hostcore.WebUnit)
+	}
+	if state, err := c.Units.Unit(ctx, SecretsUnit); err == nil && state.ActiveState == "failed" {
+		c.bad("the renderer failed, so HQ and the controller go on with what it last wrote; 'journalctl -u %s' says why", SecretsUnit)
+	}
+}
+
 // hostRelative is HostProgram's path in the tree.
 var hostRelative = strings.TrimPrefix(HostProgram, Lib+"/")
 
@@ -105,7 +137,7 @@ var hostRelative = strings.TrimPrefix(HostProgram, Lib+"/")
 // provided it started after this release was installed: every deploy
 // rewrites the tree's .source, and verify compares the two.
 func (c *Checker) verified(ctx context.Context) {
-	out, err := c.Command(ctx, "sudo", "-n", filepath.Join(c.Lib, "deploy", "bin", "hq-host"), "verify").CombinedOutput()
+	out, err := c.asRoot(ctx, filepath.Join(c.Lib, hostRelative), "verify").CombinedOutput()
 	if err == nil {
 		c.ok("the host is the release it runs, the runner's sudo rules with it")
 		return
@@ -204,6 +236,7 @@ func (c *Checker) webKey(ctx context.Context) {
 		c.bad("%v; 'sudo hq-host install --config FILE' installs one this release reads", err)
 		return
 	}
+	c.admits(config)
 	shown, err := c.Command(ctx, "docker", "inspect", "--format", webKeyShown, hostcore.Container).Said()
 	if err != nil {
 		c.skip("the running web cannot be inspected here, so its key holder is not compared with %s's", c.HostConfig)
@@ -237,6 +270,20 @@ func (c *Checker) webKey(ctx context.Context) {
 		}
 		c.bad("the running web holds its sign-in key as %s, and %s names %s; 'sudo systemctl restart %s' there starts it so",
 			held, c.HostConfig, want.mode, hostcore.WebUnit)
+	}
+}
+
+// admits: HQ answers some network a device can be on, and which, since a
+// refused one is told only what its operator runs.
+func (c *Checker) admits(config Config) {
+	const another = "'sudo hq-host install --network NETWORK' lets another in"
+	switch named := config.Settings[networksEnv]; {
+	case named != "":
+		c.ok("HQ lets in devices on %s, and refuses every other; %s", named, another)
+	case c.OnTailnet():
+		c.ok("HQ lets in devices on your tailnet, and refuses every other; %s", another)
+	default:
+		c.bad("HQ lets in your tailnet alone, and this machine is on none, so every other device is refused; 'sudo hq-host install --network NETWORK' lets in the network yours are on, such as 10.0.0.0/24")
 	}
 }
 
@@ -287,7 +334,7 @@ func (c *Checker) held(path string, owner uint32, group int64, mode os.FileMode,
 // without it, so an absent table (a firewall reload flushes it) is waiting for
 // the next run, and only a different one is a fault.
 func (c *Checker) egress(ctx context.Context) {
-	tables, err := c.Command(ctx, "sudo", "-n", "nft", "list", "tables").Said()
+	tables, err := c.asRoot(ctx, "nft", "list", "tables").Said()
 	if err != nil {
 		c.skip("the Renovate egress table cannot be read without root here; each run refuses to start without it")
 		return
@@ -296,7 +343,7 @@ func (c *Checker) egress(ctx context.Context) {
 		c.ok("the Renovate egress table is not loaded; each run loads it before it starts")
 		return
 	}
-	listed, err := c.Command(ctx, "sudo", "-n", "nft", "list", "table", "inet", EgressTable).Said()
+	listed, err := c.asRoot(ctx, "nft", "list", "table", "inet", EgressTable).Said()
 	switch {
 	case err != nil:
 		c.bad("the Renovate egress table %s cannot be listed", EgressTable)

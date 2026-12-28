@@ -66,7 +66,7 @@ for other in 192.0.2.5 laptop.example.com 127.0.0.1 localhost.example.com; do
 done
 
 ask --location --cookie-jar "${work}/jar" --dump-header "${work}/headers" --output "${work}/page" "${link}"
-grep -q 'Example data that is not kept' "${work}/page" || fail "The link did not sign in to a page that says its data is an example."
+grep -q 'Example data' "${work}/page" || fail "The link did not sign in to a page that says its data is an example."
 # Safari keeps no Secure cookie from an http address.
 ! grep -qi '^set-cookie:.*secure' "${work}/headers" || fail "It set a cookie Safari would drop."
 [ "$(ask --output /dev/null --write-out '%{http_code}' "${link}")" = 403 ] || fail "The link signed in twice."

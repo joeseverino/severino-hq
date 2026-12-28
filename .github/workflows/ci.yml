@@ -777,6 +777,18 @@ jobs:
       proven: ${{ needs.proven.outputs.composition }}
     secrets: *extensions
 
+  # The public image just signed, installed on a new server as docs/Install.md
+  # says. Nothing waits for it here; Release offers no image it fails on.
+  install:
+    name: Install
+    needs: [build, release]
+    if: ${{ !cancelled() && needs.release.result == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    uses: ./.github/workflows/install-walk.yml
+    permissions:
+      contents: read
+    with:
+      image: ${{ needs.build.outputs.image }}
+
   # Deploy is a run of its own, so its approval holds up nothing here.
   start-deploy:
     name: Start Deploy

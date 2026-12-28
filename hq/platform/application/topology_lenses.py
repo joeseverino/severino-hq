@@ -109,35 +109,35 @@ TOPOLOGY_LENSES: tuple[TopologyLens, ...] = (
     TopologyLens("attention", "Has a problem", "Everything with a problem right now.", _needs_attention),
     TopologyLens(
         "unobserved-resources",
-        "In HQ but not found by any connection",
+        "Not found",
         "Records HQ keeps that no connection reports using.",
         _unobserved_resources,
     ),
     TopologyLens(
         "ungoverned-resources",
-        "In HQ but no connection can change it",
+        "Read-only",
         "Records HQ keeps that none of its connections can change.",
         _ungoverned_resources,
     ),
     TopologyLens(
         "unobserved-abilities",
-        "Things HQ could read but currently cannot",
+        "Unreadable",
         "What a service offers that no working connection reads now.",
         _unobserved_abilities,
     ),
     TopologyLens(
         "unresolved-dependencies",
-        "Reached by a connection but not in HQ",
+        "Not in HQ",
         "Things a connection uses that HQ keeps no record of.",
         _unresolved_dependencies,
     ),
     TopologyLens(
         "stale-observations",
-        "Not read as recently as the rest",
+        "Out of date",
         "Things last read well before others of the same type.",
         _stale_observations,
     ),
-    TopologyLens("isolated", "Connected to nothing", "Things with no link to anything else.", _isolated),
+    TopologyLens("isolated", "Unconnected", "Things with no link to anything else.", _isolated),
 )
 
 _LENS_BY_NAME = {lens.name: lens for lens in TOPOLOGY_LENSES}

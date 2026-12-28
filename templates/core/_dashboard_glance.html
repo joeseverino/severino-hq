@@ -28,9 +28,9 @@ with the strip, found by its id.
   Nothing needs you. <a{{ queue_url|href }}>{{ notice_count|counted:"notice,notices" }}</a>
 {% elif aside_count %}
   Nothing needs you. <a{{ queue_url|href }}>{{ aside_count|measured:"dismissed" }}</a>
-{% elif not controller.known %}
-  {% comment %}An empty queue the controller never filled is not a clear one.{% endcomment %}
-  HQ has read nothing yet.
+{% elif not last_read %}
+  {% comment %}An empty queue over nothing read is not a clear one.{% endcomment %}
+  Nothing read yet.
 {% else %}
   Nothing needs you.
 {% endif %}</span>

@@ -26,6 +26,7 @@ from hq.platform.application.connections.setup import docs_url
 from hq.platform.application.dashboard import dashboard_highlights, operating_snapshot
 from hq.platform.application.derivations import every_revision
 from hq.platform.application.entity_links import entity_link, page_url
+from hq.platform.application.facts import last_read
 from hq.platform.application.glance import DASHBOARD_SETTINGS, controller_fact, glance_context
 from hq.platform.application.glance_refresh import DASHBOARD_REFRESH, DASHBOARD_REFRESH_STALE
 from hq.platform.application.labels import SAVE_CHANGES, dotted
@@ -59,7 +60,7 @@ if TYPE_CHECKING:
 # and the work a person set going, while all of it is this many or fewer.
 NEEDS_YOU_IN_PLACE = 3
 # What the links chooser says above its boxes, in its dialog and on its page.
-LINKS_LEDE = "None checked shows them all."
+LINKS_LEDE = "Leave all unchecked to show every link."
 
 
 def _links_form(user, data=None):
@@ -316,7 +317,7 @@ class DashboardView(PageMixin, TemplateView):
         # What waits on this person, counted as the header's count endpoint counts it.
         waits = queue_state.count_waiting(self.snapshot["priority"])
         context.update(
-            controller=controller,
+            last_read=last_read(),
             action_queue_count=waits,
             # While work on a row is under way its count follows it, as the row does.
             queue_moving=any(item.get("under_way") for item in doing),

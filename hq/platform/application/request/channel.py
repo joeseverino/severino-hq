@@ -3,9 +3,12 @@
 from dataclasses import dataclass
 from typing import Final
 
-from hq.platform.core.network import PROXY, client_ip, forwarded_hops, split_host_port
+from django.conf import settings
 
-from ..reach import NETWORKS, network_of
+from hq.config.networks import is_loopback
+from hq.platform.core.network import PROXY, admits_any, client_ip, forwarded_hops, split_host_port, strict_host, within
+
+from ..reach import NETWORKS, TAILNET, network_of
 from ..tone import Tone
 
 
@@ -24,9 +27,10 @@ class Channel:
     beside: Tone
 
     def private_way(self, *, tailnet_here: bool) -> bool:
-        """Whether this is the private way in: the tailnet, or the home network of an install without one."""
+        """Whether this is the private way in: the tailnet, or the network
+        an install without one lets in, or no network at all."""
 
-        return self.id == ("tailnet" if tailnet_here else "network")
+        return self.id in {"here", "tailnet" if tailnet_here else "network"}
 
     def tone(self, *, tailnet_here: bool) -> Tone:
         """What the network says of a caller on it, on an install with a tailnet or without."""
@@ -35,7 +39,15 @@ class Channel:
 
     @property
     def private(self) -> bool:
-        return self.id in {"tailnet", "network", "loopback"}
+        return self.id in {"here", "tailnet", "network", "loopback"}
+
+
+def by_tailnet(asked: bool) -> bool:
+    """Whether a tailnet is this install's private way in: it is ``asked`` of
+    one (``posture.asked``) and lets it in. Where the operator named another
+    network instead, that is the way in, whatever HQ reads."""
+
+    return asked and admits_any(TAILNET)
 
 
 TAILNET_CHANNEL = Channel("tailnet", NETWORKS["tailnet"], "", Tone.GOOD)
@@ -45,6 +57,10 @@ NETWORK_CHANNEL = Channel(
     "",
     Tone.ATTENTION,
 )
+# A browser on the computer HQ answers at an address of that computer alone:
+# the request crosses no network, so there is nothing to encrypt.
+HERE_CHANNEL = Channel("here", "This computer", "", Tone.GOOD)
+# HQ's own machine under any other name: a proxy that does not say who called.
 LOOPBACK_CHANNEL = Channel("loopback", NETWORKS["loopback"], "", Tone.ATTENTION)
 OPAQUE_CHANNEL = Channel(
     "opaque",
@@ -55,7 +71,7 @@ OPAQUE_CHANNEL = Channel(
 ELSEWHERE_CHANNEL = Channel(
     "elsewhere", "Unrecognized", "This address is in none of the ranges HQ accepts.", Tone.SERIOUS
 )
-CHANNELS = (TAILNET_CHANNEL, NETWORK_CHANNEL, LOOPBACK_CHANNEL, ELSEWHERE_CHANNEL, OPAQUE_CHANNEL)
+CHANNELS = (HERE_CHANNEL, TAILNET_CHANNEL, NETWORK_CHANNEL, LOOPBACK_CHANNEL, ELSEWHERE_CHANNEL, OPAQUE_CHANNEL)
 # What HQ does with the chain a peer outside its trusted proxies forwarded.
 UNTRUSTED_FORWARDER: Final = "Not a trusted proxy, so HQ ignores the address it forwarded."
 
@@ -65,6 +81,8 @@ def encryption(channel: Channel, secure: bool) -> str:
 
     if channel.id == "tailnet":
         return "WireGuard + TLS" if secure else "WireGuard only"
+    if channel.id == "here" and not secure:
+        return "Stays on this computer"
     return "TLS" if secure else "Encryption not confirmed"
 
 
@@ -99,6 +117,23 @@ class Forwarding:
     # ``(address, role)`` for each address that handled the request, in the
     # order the hops occurred, the socket peer last.
     hops: tuple[tuple[str, str], ...] = ()
+    # The name asked for, as the Host header gives it.
+    host: str = ""
+
+    @property
+    def here(self) -> bool:
+        """The caller is on this computer and asked for an address of it alone,
+        through no proxy. False on an HQ with an address of its own, where a
+        proxy that passes on neither the caller nor the name looks the same. A
+        trial's callers arrive from the container runtime's gateway, which it
+        names (hq/config/trial.py)."""
+
+        return (
+            not self.forwarded
+            and is_loopback(settings.SEVERINO_SITE_HOST)
+            and is_loopback(strict_host(self.host))
+            and within(self.client, settings.SEVERINO_SCRATCH_CALLERS)
+        )
 
     @property
     def peer(self) -> str:
@@ -146,13 +181,15 @@ class Forwarding:
     def channel(self) -> Channel:
         """The caller's channel; a chain that never named the caller is its own answer."""
 
+        if self.here:
+            return HERE_CHANNEL
         return OPAQUE_CHANNEL if self.opaque else channel_of(self.client)
 
 
 def forwarding_of(request) -> Forwarding:
     """How ``request`` was forwarded to HQ."""
 
-    return Forwarding(client_ip(request), forwarded_hops(request))
+    return Forwarding(client_ip(request), forwarded_hops(request), request.META.get("HTTP_HOST", ""))
 
 
 def channel_for_request(request) -> Channel:

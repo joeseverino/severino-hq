@@ -114,7 +114,8 @@ def _loopback_finding(node, grants: tuple[LoopbackGrant, ...]) -> Finding:
     entries = {entry.entry for item in grants for entry in item.ports}
     return Finding(
         subject=node.id,
-        claim=f"Its policy opens {entries.pop() if len(entries) == 1 else counted(len(entries), 'port')} to nothing",
+        claim=f"Policy allows {next(iter(entries)) if len(entries) == 1 else counted(len(entries), 'port')}, "
+        f"which only {agreed(len(entries), 'listens', 'listen')} on the machine itself",
         gist=f"{where} {agreed(len(held), 'answers', 'answer')} only on the machine itself.",
         offers=_manages(),
         evidence=tuple(

@@ -47,14 +47,53 @@ not a new ingress for applications, a replacement for disk encryption, or a
 boundary against host root. The certificate publisher uses a separate cloud
 service account because Connect's file API does not support uploads.
 
+### Setting up 1Password Connect
+
+1. Follow 1Password's guide, [Get started with a 1Password Connect
+   server](https://www.1password.dev/connect/get-started), as far as its first
+   step: create the Secrets Automation workflow, its
+   `1password-credentials.json` and a token that can read only HQ's vault. Keep
+   recovery copies in a vault this Connect cannot read. HQ runs the server
+   itself, so skip the rest of the guide.
+2. Encrypt both from standard input, so neither reaches a command line or
+   shell history. Paste the file, then the token, each ended with Enter and
+   Ctrl-D:
+
+   ```sh
+   sudo install -d -m 0700 /etc/credstore.encrypted && sudo systemd-creds encrypt --name=op_connect_server - /etc/credstore.encrypted/op_connect_server
+   ```
+
+   ```sh
+   sudo systemd-creds encrypt --name=op_connect_token - /etc/credstore.encrypted/op_connect_token
+   ```
+
+3. In a copy of `/etc/severino-hq/host.json`, beside `address`, add the
+   vault's name and an empty `connect`, then `sudo hq-host install --config`
+   that copy:
+
+   ```json
+   "vault": "Example Vault",
+   "connect": {}
+   ```
+
+HQ then runs Connect (`severino-hq-connect-api.service` and
+`severino-hq-connect-sync.service`) from 1Password's images, pinned by digest,
+on `127.0.0.1:880`. To have HQ read a Connect you run yourself instead, name
+its service `unit`, its loopback `url` and the `credential` its token is
+encrypted under in `connect`; its port must be below 1024
+([why](#network-and-execution-boundaries)).
+
+An extension that reads its settings from the environment takes them from one
+item more, named by `env_item`: a field's label is the variable's name, in
+UPPER_SNAKE_CASE, and its value the value. A variable that `settings` in
+`host.json` names too is refused.
+
+`sudo hq-host check` says whether it rendered. Each connection is then an item
+in the vault ([Connections](#connections)).
+
 ### Bootstrap and ownership
 
-The steps for a new host are in [Install](Install.md); this section is the
-rules they keep.
-
-The host's own values live in `/etc/severino-hq/host.json`, field by field in
-[Install](Install.md#5-install-the-runner-and-write-hostjson).
-The host's setup ([Host setup](Deployment.md#host-setup)) renders them into
+The host's own values live in `/etc/severino-hq/host.json`. The host's setup ([Host setup](Deployment.md#host-setup)) renders them into
 drop-ins for `severino-hq-secrets.service` (`10-estate.conf`,
 `20-connect.conf`). `hq-host` refuses a value systemd would read as something
 else, or a Connect that is not on `127.0.0.1`. The tmpfs is `deploy/systemd/run-severino\x2dhq\x2dsecrets.mount`,

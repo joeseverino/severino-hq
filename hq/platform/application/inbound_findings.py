@@ -107,7 +107,7 @@ def _refusing(estate: FindingEstate) -> tuple[Finding, ...]:
 RULES: tuple[FindingRule, ...] = (
     FindingRule(
         RULE,
-        "Event channel silent",
+        "Events stopped arriving",
         (Level(Tone.ATTENTION, "a channel that reports events stopped reporting"),),
         _silent,
         gathered=True,
@@ -121,12 +121,12 @@ RULES: tuple[FindingRule, ...] = (
     ),
     FindingRule(
         BEHIND,
-        "Events Worker behind",
+        "Events Worker out of date",
         (Level(Tone.ATTENTION, "the deployed Worker carries other routes than HQ generates"),),
         _behind,
         gathered=True,
         reads=WORKER_KIND,
-        claim="The events Worker is behind HQ's routes",
+        claim="The events Worker is out of date",
         remedy=Yours(
             Do(
                 "Run Deploy Worker, which deploys the events Worker from the commit production runs.",
@@ -138,7 +138,7 @@ RULES: tuple[FindingRule, ...] = (
     ),
     FindingRule(
         REFUSING,
-        "Events Worker refusing",
+        "Events rejected",
         (Level(Tone.ATTENTION, "every request to a route in the last hour was refused for its signature or token"),),
         _refusing,
         gathered=True,

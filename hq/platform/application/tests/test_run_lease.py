@@ -9,6 +9,7 @@ from itertools import count
 from unittest.mock import patch
 
 from django.db import transaction
+from django.db.models import F
 from django.test import TestCase
 from django.utils import timezone
 
@@ -19,7 +20,7 @@ from hq.domains.control_plane.observations.host import RENDER_STATUS_KIND
 from hq.domains.control_plane.tests import bridge_client
 from hq.domains.jobs.models import Job, JobState
 from hq.platform.core.models import AuditLog
-from hq.platform.core.testing import AGENT, declare, managing_everything
+from hq.platform.core.testing import AGENT, declare, managing_everything, run_ended
 
 from ..automation_logins import TRY, ask_logins, next_try
 from ..capabilities import execute_capability, run_capability
@@ -188,6 +189,8 @@ class EndedRunTests(LeasedRunTestCase):
     def test_a_try_of_the_logins_carries_its_machines_and_says_whose_login_it_tried_and_how_many_let_it_in(self):
         # As HQ's schedule asks it.
         asked = ask_logins(internal_principal("scheduler"), asked_in="example-job")["asked"]
+        # Its playbook is adopted anew while it waits.
+        ManagedResource.objects.filter(kind="automation.operation").update(generation=F("generation") + 1)
         claimed = self.ask(capability=["automation.operation:try-logins"])
         self.assertEqual(claimed["input"]["hosts"], asked[READ_PROFILE])
         self.assertEqual(asked[READ_PROFILE], [APP, DB, EDGE])
@@ -200,7 +203,7 @@ class EndedRunTests(LeasedRunTestCase):
 
         report_operation(
             claimed["operation"]["id"],
-            ControllerReport(success=True, observed_generation=claimed["input"]["generation"], logins=tried),
+            ControllerReport(success=True, observed_generation=claimed["resource"]["generation"], logins=tried),
             controller_id=WORKER,
         )
 
@@ -266,12 +269,17 @@ class EndedRunTests(LeasedRunTestCase):
                 self.claim()
                 self.lapse()
                 lapsed = self.word()
+                following = self.asked() if repeated else None
                 # It worked until its lease ran out, wherever that is said, whether or not HQ has ended it.
                 self.assertEqual(get_run(self.operation_id)["duration_seconds"], 300)
 
+                # Put back, it waits behind the run asked after it, on the same machines.
                 again = self.claim()
+                self.assertEqual(again and again["id"], following)
+                if following:
+                    run_ended(following, WORKER)
+                    self.assertEqual(self.claim()["id"], self.operation_id)
 
-                self.assertEqual(again is not None, repeated)
                 operation = self.operation()
                 self.assertEqual(operation.attempt_count, 1 + repeated)
                 if not repeated:
@@ -383,32 +391,6 @@ class SwitchedOffTests(TestCase):
             controller_id=WORKER,
         )
         operation.refresh_from_db()
-
-    def lapsed(self, operation):
-        OperationLease.objects.update(expires_at=timezone.now() - timedelta(seconds=1))
-        self.assertIsNone(claim_next_operation(WORKER, capabilities=((self.REWRITE, "reconcile"),))["operation"])
-        operation.refresh_from_db()
-
-    def test_work_switched_off_during_its_claim_is_cancelled_however_its_worker_lets_it_go(self):
-        for let_go in (self.lapsed, self.rate_limited):
-            with self.subTest(let_go.__name__), transaction.atomic():
-                operation = self.resource.operations.get(action="reconcile")
-                claim_next_operation(WORKER, capabilities=((self.REWRITE, "reconcile"),), attempt="first")
-                self.switch_off()
-                before = AuditLog.objects.latest("pk").pk
-                let_go(operation)
-                self.assertEqual(operation.state, OperationRequest.State.CANCELLED)
-                self.assertEqual(operation.result["reason"], "SwitchedOff")
-                self.assertIsNotNone(operation.completed_at)
-                self.assertFalse(OperationLease.objects.exists())
-                self.assertFalse(operation.claim_attempt)
-                self.assertFalse(operation.claimed_by)
-                self.assertIsNone(operation.claimed_at)
-                (ended,) = AuditLog.objects.filter(pk__gt=before, object_id=str(operation.pk))
-                self.assertEqual(ended.action, AuditLog.Action.DONE)
-                self.assertTrue(ended.message.startswith("Cancelled"), ended.message)
-                self.assertIsNotNone(operation.instance.ended_at)
-                transaction.set_rollback(True)
 
     def test_a_spent_allowance_puts_back_a_removal_of_a_record_switched_off(self):
         self.switch_off()

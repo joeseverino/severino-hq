@@ -5,7 +5,7 @@ a saved copy (SEVERINO_RENDERED_COPY), on a trial or seeded scratch server
 rendered, which is when it was saved; a running HQ has none.
 Each thing to try is a fact band's cell that leads to the page it names.
 {% endcomment %}
-<p class="modal-lede">HQ runs a homelab from one place: its machines, sites, firewalls and updates, for the people who keep it and the agents that act for them. {% if saved_copy %}This one holds sample data, and what you do here stays in this browser.{% else %}This one holds sample data: a change or a read it asks of a provider is never sent, and nothing you do here is kept.{% endif %}</p>
+<p class="modal-lede">HQ runs a homelab from one place: its machines, sites, firewalls and updates, for the people who keep it and the agents that act for them. {% if saved_copy %}This one holds sample data, and what you do here stays in this browser.{% else %}This one holds sample data: a change or a read it asks of a provider is never sent.{% endif %}</p>
 {% section "Things to try" %}
   {% demo_facts as things %}{% facts layout="band" items=things %}
 {% endsection %}

@@ -378,7 +378,7 @@ class Freshness:
     def label(self) -> str:
         if self.absent is not None:
             return self.absent.head
-        return {CURRENT: "Current", DUE: "Current", STALE: OUT_OF_DATE}[self.state]
+        return {CURRENT: "Up to date", DUE: "Up to date", STALE: OUT_OF_DATE}[self.state]
 
 
 def reader(kind: str) -> str:

@@ -6,6 +6,7 @@ from typing import override
 from django.urls import reverse_lazy
 from django.views.generic import TemplateView
 
+from hq.platform.application.cadence import controller_possible
 from hq.platform.application.dashboard import estate_rows, waiting
 from hq.platform.application.findings.checks import checks
 from hq.platform.application.findings.derived import estate_findings
@@ -91,7 +92,8 @@ def _none_found(elsewhere: int) -> Empty:
 
     read = coverage()
     if read.absent:
-        return Empty(read.absent, remedy=PageAction("Start the controller", reverse("control_plane:controller")))
+        start = PageAction("Start the controller", reverse("control_plane:controller"))
+        return Empty(read.absent, remedy=start if controller_possible() else None)
     waits = counted(elsewhere, "other thing needs you", "other things need you")
     return Empty(
         "The checks found no problems.",

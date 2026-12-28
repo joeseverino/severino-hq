@@ -469,7 +469,7 @@ class OperationState(models.TextChoices):
 
 
 # A claimed operation whose lease has run out is nobody's: the next claim
-# puts it back or ends it (``controller.release_lapsed``), and until then it
+# puts it back or ends it (``claims.release_lapsed``), and until then it
 # reads as stopped early.
 OPERATION_LAPSE = Lapse(((OperationState.CLAIMED, "lease__expires_at", timedelta(0)),))
 # The states of an operation that has yet to end: waiting its turn or claimed.

@@ -1,14 +1,19 @@
 # Development
 
-Setup, the gates, and where things live. Read [`AGENTS.md`](../AGENTS.md)
-first: it is the engineering contract, with the architecture map, placement
-rules, the host/extension boundary and the definition of done.
-How agents work on HQ through these gates: [AI](AI.md).
+Setup, the gates, and where things live.
 
 ## Setup
 
-Install [mise](https://mise.jdx.dev) and a `python3`; `mise install` brings uv
-with the other tools `fast` and `check` run.
+Install [mise](https://mise.jdx.dev) and a `python3`, then run README's lines
+under [Working on it](../README.md#working-on-it): `mise install` brings uv
+with the other tools `fast` and `check` run, and `dev:scratch` serves this
+checkout, its log ending on an `Open:` link that signs a browser in as the
+throwaway account.
+
+Before a change, read [`AGENTS.md`](../AGENTS.md): it is the engineering
+contract, with the architecture map, placement rules, the host/extension
+boundary and the definition of done. How agents work on HQ through these gates
+is in [AI](AI.md).
 
 A tool only a heavier gate needs (Scorecard, age) is `lazy` in `mise.toml`: its
 first use installs it, checked against `mise.lock` like the rest. The audit
@@ -20,24 +25,7 @@ Go is the one tool `mise.toml` does not pin itself. It reads the release from
 `go.mod`'s `toolchain` line, which Renovate moves, so mise loads
 `mise.toml` only beside that file.
 
-```sh
-git clone https://github.com/joeseverino/severino-hq.git
-cd severino-hq
-mise trust && mise install
-mise run dev:scratch --seed showcase
-```
-
-To see a change run before installing the rest, uv is the only tool the
-server needs:
-
-```sh
-git clone --depth 1 https://github.com/joeseverino/severino-hq.git && cd severino-hq && mise trust && MISE_ENABLE_TOOLS=uv mise run dev:scratch --seed showcase
-```
-
-The log ends on an `Open:` link at `http://localhost:<port>`, which signs a
-browser in as the throwaway account; without `--seed`, the line before it
-says the database is empty. Nothing reads a `.env` file:
-production's configuration is in [Deployment](Deployment.md#configuration).
+Nothing reads a `.env` file: production's configuration is in [Deployment](Deployment.md#configuration).
 
 ## Tasks
 
@@ -102,11 +90,13 @@ database it opens; `tools/dev/dev.sh` refuses what env cannot express.
 
 | Server | For |
 | --- | --- |
-| `dev:scratch` | a throwaway server on this checkout's scratch database, loopback only |
+| `dev:scratch` | a throwaway server on this checkout's scratch database, loopback only, on port 8020 |
+| `dev:scratch --port 0` | one beside a server of another checkout, on any free port |
+| `dev:scratch --fresh --seed <seed>` | one on a new database filled with that set, the last one deleted; without `--fresh`, each start opens the database as the last one left it |
 | `dev:scratch --no-reload` | one that only needs to answer: one process instead of three |
 | `dev:scratch --runner` | one with the automation worker beside it, to walk Playbooks end to end ([The automation worker beside a development server](#the-automation-worker-beside-a-development-server)) |
 | `dev` | the long-lived server behind a TLS proxy, configured by the gitignored `dev.local.toml` (copy `tools/dev/dev.local.example.toml`), with the automation worker always beside it |
-| `dev --sign-in-key` | prints the Issuer, Subject, Audience and public key `dev`'s sign-in client registers at the identity provider ([Single sign-on](Install.md#single-sign-on)), its key kept beside `dev`'s database |
+| `dev --sign-in-key` | prints the Issuer, Subject, Audience and public key `dev`'s sign-in client registers at the identity provider ([Single sign-on](Single-Sign-On.md)), its key kept beside `dev`'s database |
 
 Every one collects versioned assets and runs Uvicorn with reload on the
 production ASGI path, through `tools/dev/serve.py`, which answers a loopback
@@ -129,8 +119,9 @@ until a controller answers it.
 
 Only `dev` reads `dev.local.toml`, and a new worktree does not copy it, so the
 others never take its bind or database. Each checkout has its own scratch
-database, so servers in different worktrees run side by side; a second server
-on one database is refused. `dev` refuses a linked worktree and a bind past
+database, so servers in different worktrees run side by side, each on a port of
+its own; a second server on one database is refused, and so is a port that is
+taken. `dev` refuses a linked worktree and a bind past
 loopback and the tailnet range; scratch refuses anything but loopback.
 
 The scratch server's `Open:` link signs in its throwaway account
@@ -143,8 +134,7 @@ answers a caller on loopback alone.
 `hq/config/trial.py` makes the scratch database, its key and its account, and
 is what the image runs as `hq-trial`, README's line to try HQ
 ([The trial](Security.md#the-trial)). Every page of either says from its
-corner that its data is an example that is not kept, unless the set is
-`empty`. `image:verify:trial`, one of the checks `mise run build` runs, reads
+corner that its data is an example, unless the set is `empty`. `image:verify:trial`, one of the checks `mise run build` runs, reads
 that line from README and runs it on the image just built.
 
 Every loopback server shares the browser's cookies for one host name whatever
@@ -163,7 +153,7 @@ A workflow is walked to its end on a fresh install, the `empty` set
 worker as it starts, which no seed can hold: the commit of the local
 playbooks, and the machine this server runs on. The showcase's catalog names
 a commit no repository holds, and its two machines stand busy on purpose.
-`mise run dev:scratch --runner`, then:
+`mise run dev:scratch --fresh --runner`, then:
 
 1. Playbooks shows the local commit waiting for adoption: press Adopt all.
 2. Report a mount's use: choose `scratch-host` and press it. Its run page

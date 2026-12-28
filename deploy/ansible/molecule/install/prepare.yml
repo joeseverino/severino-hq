@@ -1,0 +1,88 @@
+# What the page walked says a person has first: Docker Engine from Docker's own
+# packages, as docs.docker.com/engine/install has it, and Tailscale, the one
+# thing faked (tailscale.py), or Caddy from its own, as
+# caddyserver.com/docs/install has it.
+- name: Give the machine what an install needs
+  hosts: all
+  gather_facts: false
+  become: true
+  vars_files: [vars/person.yml]
+  tasks:
+    - name: Wait until it answers
+      ansible.builtin.wait_for_connection:
+        timeout: 300
+
+    - name: Wait until its first boot is over
+      ansible.builtin.command:
+        argv: [cloud-init, status, --wait]
+      changed_when: false
+      # 2 is a boot that ended with a warning of the image's own.
+      register: booted
+      failed_when: booted.rc not in [0, 2]
+
+    - name: Read which distribution it is
+      ansible.builtin.setup:
+        gather_subset: [distribution, distribution_release]
+
+    - name: Fetch Docker's signing key
+      ansible.builtin.get_url:
+        url: "https://download.docker.com/linux/{{ ansible_facts.distribution | lower }}/gpg"
+        dest: /etc/apt/keyrings/docker.asc
+        mode: "0644"
+
+    - name: Name Docker's packages
+      ansible.builtin.copy:
+        content: |
+          Types: deb
+          URIs: https://download.docker.com/linux/{{ ansible_facts.distribution | lower }}
+          Suites: {{ ansible_facts.distribution_release }}
+          Components: stable
+          Signed-By: /etc/apt/keyrings/docker.asc
+        dest: /etc/apt/sources.list.d/docker.sources
+        mode: "0644"
+
+    # pexpect types for the person.
+    - name: Install Docker Engine
+      ansible.builtin.apt:
+        name: [docker-ce, docker-ce-cli, containerd.io, docker-buildx-plugin, python3-pexpect]
+        state: present
+        update_cache: true
+
+    - name: Put the stand-in for Tailscale there
+      ansible.builtin.copy:
+        src: tailscale.py
+        dest: /usr/bin/tailscale
+        mode: "0755"
+      when: way == 'tailscale'
+
+    - name: Find the machine by its name on the tailnet
+      ansible.builtin.lineinfile:
+        path: /etc/hosts
+        line: 127.0.0.1 box.example.ts.net
+      when: way == 'tailscale'
+
+    - name: Fetch Caddy's signing key
+      ansible.builtin.get_url:
+        url: https://dl.cloudsmith.io/public/caddy/stable/gpg.key
+        dest: /etc/apt/keyrings/caddy.asc
+        mode: "0644"
+      when: way == 'network'
+
+    - name: Name Caddy's packages
+      ansible.builtin.copy:
+        content: |
+          Types: deb
+          URIs: https://dl.cloudsmith.io/public/caddy/stable/deb/debian
+          Suites: any-version
+          Components: main
+          Signed-By: /etc/apt/keyrings/caddy.asc
+        dest: /etc/apt/sources.list.d/caddy.sources
+        mode: "0644"
+      when: way == 'network'
+
+    - name: Install Caddy
+      ansible.builtin.apt:
+        name: caddy
+        state: present
+        update_cache: true
+      when: way == 'network'

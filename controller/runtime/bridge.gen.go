@@ -3261,7 +3261,7 @@ type GitHubProposalRefusal string
 
 // GitHubProposalSpec One edit of one service in one app's Compose file, proposed as a pull request from a branch of HQ's own: one per branch, so asking again answers the pull request already open.
 type GitHubProposalSpec struct {
-	// Body The pull request's description: what the change can break.
+	// Body What the change can break, which its pull request says too.
 	Body string `json:"body"`
 
 	// Branch The branch it is proposed from, under HQ's own prefix; never the default branch.
@@ -3908,6 +3908,12 @@ type KindReport struct {
 	Unconnected bool `json:"unconnected,omitempty"`
 }
 
+// Landed What a claimed change to git says there, beside what it changes.
+type Landed struct {
+	// Body The description of its pull request and of its commit, in Markdown, whole: the controller adds nothing.
+	Body string `json:"body"`
+}
+
 // LastEvent The last event HQ took of a source's log, which its listener resumes after; 0 for none.
 type LastEvent struct {
 	LastEventID int64 `json:"last_event_id"`
@@ -3996,7 +4002,7 @@ type PassPhases struct {
 
 // Pending The operation a claim leased, with the contract version and resource it is of. verification is the action's declared verification policy, when it has one; input is what claimed work binds to.
 type Pending struct {
-	// Input What a claimed run, try of the logins, approval of routes, publish of a route or save of a firewall's path binds to; a claim of any other work carries none.
+	// Input What a claimed run, try of the logins, approval of routes, publish of a route, save of a firewall's path or proposal binds to; a claim of any other work carries none.
 	Input         *Pending_Input `json:"input,omitempty"`
 	OK            bool           `json:"ok"`
 	Operation     *Operation     `json:"operation"`
@@ -4007,7 +4013,7 @@ type Pending struct {
 	Verification *Verification `json:"verification,omitempty"`
 }
 
-// Pending_Input What a claimed run, try of the logins, approval of routes, publish of a route or save of a firewall's path binds to; a claim of any other work carries none.
+// Pending_Input What a claimed run, try of the logins, approval of routes, publish of a route, save of a firewall's path or proposal binds to; a claim of any other work carries none.
 type Pending_Input struct {
 	union json.RawMessage
 }
@@ -4497,6 +4503,11 @@ type Problem struct {
 	Type   string `json:"type,omitempty"`
 }
 
+// ProposeInput What a claimed proposal says of itself; what it changes is its record's spec.
+type ProposeInput struct {
+	Body string `json:"body"`
+}
+
 // ProxyCertificate The certificate a proxy serves its names with: its public facts alone.
 type ProxyCertificate struct {
 	Domains   []string `json:"domains"`
@@ -4505,8 +4516,8 @@ type ProxyCertificate struct {
 	Provider  string   `json:"provider"`
 }
 
-// PublishInput What a claimed publish of a route changes in git, as it was asked for. The files are a server's own (“controller/providers/caddy_publish.go“ says where), so nothing here names a path or a branch.
-type PublishInput struct {
+// PublishAsked What a publish of a route changes in git, as it was asked for. The files are a server's own (“controller/providers/caddy_publish.go“ says where), so nothing here names a path or a branch.
+type PublishAsked struct {
 	// Approved The Caddyfile an operator approved, by its git blob; blank where none was.
 	Approved string `json:"approved"`
 
@@ -4521,6 +4532,16 @@ type PublishInput struct {
 
 	// Was The site as whoever asked saw it in git, under the name it had; null where it held none of that name. Git holding another refuses it.
 	Was *CaddySite `json:"was"`
+}
+
+// PublishInput What a claimed publish of a route changes in git, as it was asked for. The files are a server's own, so nothing here names a path or a branch.
+type PublishInput struct {
+	Approved   string     `json:"approved"`
+	Body       string     `json:"body"`
+	Now        *CaddySite `json:"now"`
+	Repository string     `json:"repository"`
+	Server     string     `json:"server"`
+	Was        *CaddySite `json:"was"`
 }
 
 // PublishedFact What writing a certificate's facts to one item did: written, already current (neither written nor a detail), or not written, for the reason “detail“ says.
@@ -4837,13 +4858,20 @@ type RuntimeMount struct {
 	Type        string `json:"type"`
 }
 
-// SaveInput What a claimed save of a server's firewall path changes in git, as it was asked for.
-type SaveInput struct {
+// SaveAsked What a save of a server's firewall path changes in git, as it was asked for.
+type SaveAsked struct {
 	// Now The path as git is to hold it; null takes it out.
 	Now *FirewallEntry `json:"now"`
 
 	// Was The path as whoever asked saw it, each port it opened said; git holding another refuses it. Null for a new one.
 	Was *FirewallEntry `json:"was"`
+}
+
+// SaveInput What a claimed save of a server's firewall path changes in git, as it was asked for.
+type SaveInput struct {
+	Body string         `json:"body"`
+	Now  *FirewallEntry `json:"now"`
+	Was  *FirewallEntry `json:"was"`
 }
 
 // ScannedFile A file of the repository, by its path and the git object id that names its content.
@@ -5838,6 +5866,32 @@ func (t *Pending_Input) FromSaveInput(v SaveInput) error {
 
 // MergeSaveInput performs a merge with any union data inside the Pending_Input, using the provided SaveInput
 func (t *Pending_Input) MergeSaveInput(v SaveInput) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsProposeInput returns the union data inside the Pending_Input as a ProposeInput
+func (t Pending_Input) AsProposeInput() (ProposeInput, error) {
+	var body ProposeInput
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromProposeInput overwrites any union data inside the Pending_Input as the provided ProposeInput
+func (t *Pending_Input) FromProposeInput(v ProposeInput) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeProposeInput performs a merge with any union data inside the Pending_Input, using the provided ProposeInput
+func (t *Pending_Input) MergeProposeInput(v ProposeInput) error {
 	b, err := runtime.JSONMarshal(v)
 	if err != nil {
 		return err

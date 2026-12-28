@@ -106,11 +106,23 @@ var commands = []command{
 	{usage.Form{Words: "replace --overlap ANSWER IMAGE", Does: "release's second half: switch HQ to IMAGE, a digest this host holds, verified by nothing here, install it, or roll back; ANSWER is what its rehearsal said of the overlap"}, false, func(ctx context.Context, c call, values []string) int {
 		return c.ended(deployer(c.stdout).Replace(ctx, values[1], values[0]))
 	}},
+	{usage.Form{Words: "install IMAGE", Does: "make this a host that runs IMAGE: check what HQ needs of it, verify and pull IMAGE, set it up, have Tailscale serve HQ and make its first operator"}, false, func(ctx context.Context, c call, values []string) int {
+		return c.ended(deployer(c.stdout).InstallImage(ctx, values[0], host.Place{}, operator(c)))
+	}},
+	{usage.Form{Words: "install --address ADDRESS IMAGE", Does: "the same, with HQ at ADDRESS, which a proxy of yours on this host serves to the network it asks for"}, false, func(ctx context.Context, c call, values []string) int {
+		return c.ended(deployer(c.stdout).InstallImage(ctx, values[1], host.Place{Address: values[0]}, operator(c)))
+	}},
+	{usage.Form{Words: "install --address ADDRESS --network NETWORK IMAGE", Does: "the same, to the devices on NETWORK, such as 10.0.0.0/24"}, false, func(ctx context.Context, c call, values []string) int {
+		return c.ended(deployer(c.stdout).InstallImage(ctx, values[2], host.Place{Address: values[0], Networks: values[1]}, operator(c)))
+	}},
 	{usage.Form{Words: "install", Does: "set the host up for the release in the root-owned tree"}, false, func(ctx context.Context, c call, _ []string) int {
 		return c.ended(deployer(c.stdout).Install(ctx))
 	}},
 	{usage.Form{Words: "install --config FILE", Does: "the same, with FILE made host.json first, once this release reads it"}, false, func(ctx context.Context, c call, values []string) int {
 		return c.ended(deployer(c.stdout).Configure(ctx, values[0]))
+	}},
+	{usage.Form{Words: "install --network NETWORK", Does: "let the devices on NETWORK reach the HQ installed here too, and restart it on that"}, false, func(ctx context.Context, c call, values []string) int {
+		return c.ended(deployer(c.stdout).Admit(ctx, values[0]))
 	}},
 	{usage.Form{Words: "install --check", Does: "print what an install would change, changing nothing"}, false, func(ctx context.Context, c call, _ []string) int {
 		drift, err := machine(c.stdout).SetupDrift(ctx, host.Lib)
@@ -149,12 +161,15 @@ var commands = []command{
 	{usage.Form{Words: "sync IMAGE", Does: "replace the root-owned tree with IMAGE's"}, false, func(ctx context.Context, c call, values []string) int {
 		return c.ended(machine(c.stdout).Sync(ctx, values[0]))
 	}},
-	{usage.Form{Words: "verify", Does: "report where the host differs from its release"}, false, func(ctx context.Context, c call, _ []string) int {
+	{usage.Form{Words: "verify", Does: "report where the host differs from its release, which check asks too (severino-hq-script-drift.service)"}, false, func(ctx context.Context, c call, _ []string) int {
 		drift, err := machine(c.stdout).Verify(ctx)
 		return c.drifted(drift, err, "The host is its release: the tree, its setup, the runner's sudo rules and nothing else.")
 	}},
 	{usage.Form{Words: "backup", Does: "back up HQ: its volumes (database, uploads and exports) and its secrets"}, false, func(ctx context.Context, c call, _ []string) int {
 		return c.ended(machine(c.stdout).Backup(ctx, c.getenv))
+	}},
+	{usage.Form{Words: "backup --key", Does: "back HQ up every night from now on: make the key that opens its backups, print it once, and make the first"}, false, func(ctx context.Context, c call, _ []string) int {
+		return c.ended(machine(c.stdout).SetUpBackup(ctx, host.BackupSettingsFile))
 	}},
 	{usage.Form{Words: "restore ARCHIVE", Does: "put HQ back as ARCHIVE, a decrypted one or the directory it was extracted to, holds it, or change nothing and say why"}, false, func(ctx context.Context, c call, values []string) int {
 		return c.ended(deployer(c.stdout).Restore(ctx, values[0], func(asked string) bool {
@@ -166,8 +181,8 @@ var commands = []command{
 	{usage.Form{Words: "unit --serve", Does: "stop, start or restart the unit a container names, as one request on stdin asks (package unit)"}, true, func(ctx context.Context, c call, _ []string) int {
 		return unit.Main(ctx, c.euid, c.stdin, c.stdout, systemd.Units())
 	}},
-	{usage.Form{Words: "check", Does: "the deploy host's half of a preflight"}, true, func(ctx context.Context, c call, _ []string) int {
-		return hostChecker(c.stdout).Check(ctx)
+	{usage.Form{Words: "check", Does: "say whether HQ here is well: it answers, its secrets were rendered, and the host is its release"}, true, func(ctx context.Context, c call, _ []string) int {
+		return hostChecker(c.stdout, c.euid).Check(ctx)
 	}},
 	{usage.Form{Words: "events", Does: "tell HQ of each change to a container and each failed job here, until stopped"}, false, func(ctx context.Context, c call, _ []string) int {
 		hostevents.New(hostevents.TellHQ, c.log, hostevents.Docker(hostevents.DockerSocket, c.log), hostevents.Systemd()).Run(ctx)
@@ -388,14 +403,15 @@ func handOver(ctx context.Context, c call) error {
 	return host.Asks(host.WebAsksDir).Ask(ctx, pid, time.Second)
 }
 
-func hostChecker(out io.Writer) *host.Checker {
+func hostChecker(out io.Writer, euid int) *host.Checker {
 	return &host.Checker{
-		Lib: host.Lib, RootUID: 0,
+		Root: euid == 0,
+		Lib:  host.Lib, RootUID: 0,
 		FreeBytes: host.DeployFreeBytes,
 		Command:   hostcore.Command, Units: systemd.Units(), Out: out,
 		SignKeys: host.SignKeyDir, SignSockets: host.SignSocketDir,
 		Account: host.SystemAccount, GroupID: host.SystemGroupID,
-		HostConfig: host.ConfigFile, Workerd: host.WorkerdProgram,
+		HostConfig: host.ConfigFile, Workerd: host.WorkerdProgram, OnTailnet: host.OnTailnet,
 	}
 }
 
@@ -548,6 +564,9 @@ func deployer(stdout io.Writer) *host.Deployer {
 		Poll:      5 * time.Second,
 		FreeBytes: host.DeployFreeBytes,
 		FreeOn:    "/",
+		Port:      host.WebPort,
+		Local:     host.LocalNetwork,
+		OnTailnet: host.OnTailnet,
 		Rehearsal: host.Rehearsal{
 			SecretDir: hostcore.SecretDir, ACME: host.ACMEDir,
 			LookPath: exec.LookPath, Poll: 250 * time.Millisecond, Ready: host.RehearsalReady, Migrate: host.ReleaseBound,

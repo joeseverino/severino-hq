@@ -1,0 +1,23 @@
+# What a device on the other network is answered at HQ's address.
+- name: Ask from the other network
+  ansible.builtin.command:
+    argv:
+      - sudo
+      - ip
+      - netns
+      - exec
+      - visitor
+      - curl
+      - --silent
+      - --show-error
+      - --cacert
+      - "{{ walk.trusts }}"
+      - --write-out
+      - "%{http_code}"
+      - "{{ walk.address }}/accounts/login/"
+  register: visited
+  changed_when: false
+  # HQ restarts on a network let in.
+  until: visited is succeeded and visited.stdout[-3:] == expected
+  retries: 12
+  delay: 10

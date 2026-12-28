@@ -661,6 +661,13 @@ def kinds_read() -> dict[str, datetime]:
     }
 
 
+def last_read() -> datetime | None:
+    """When anything was last read with an answer, whoever read it: the one
+    moment every page that says HQ has read, or has not, goes by."""
+
+    return max(kinds_read().values(), default=None)
+
+
 def every_snapshot() -> Iterator[ProviderInventory]:
     """Every stored snapshot, connected or not, from the same read."""
 

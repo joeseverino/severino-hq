@@ -249,7 +249,7 @@ def mint_command(
             arguments += [minter.account_flag, accounts[0]]
         else:
             blocking.append(
-                "HQ has not read the account id yet."
+                "The account id is not read yet."
                 if not accounts
                 else f"HQ has read {len(accounts)} accounts and cannot tell which one this is."
             )

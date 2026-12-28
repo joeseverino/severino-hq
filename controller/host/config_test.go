@@ -38,6 +38,13 @@ func TestTheHostConfigurationIsReadStrictly(t *testing.T) {
 		t.Errorf("HQ's own grant is not first: %+v", grants)
 	}
 	for name, change := range map[string][2]string{
+		"a setting HQ has not":        {`"vault"`, `"settings": {"EXAMPLE": "1"}, "vault"`},
+		"a secret as a setting":       {`"vault"`, `"settings": {"DJANGO_SECRET_KEY": "example"}, "vault"`},
+		"debug as a setting":          {`"vault"`, `"settings": {"DJANGO_DEBUG": "1"}, "vault"`},
+		"the internet let in":         {`"vault"`, `"settings": {"SEVERINO_TRUSTED_NETWORKS": "10.0.0.0/24, 0.0.0.0/0"}, "vault"`},
+		"agents of the internet":      {`"vault"`, `"settings": {"SEVERINO_MCP_ALLOWED_NETWORKS": "::/0"}, "vault"`},
+		"a private range and more":    {`"vault"`, `"settings": {"SEVERINO_TRUSTED_NETWORKS": "192.168.0.0/15"}, "vault"`},
+		"a setting of two lines":      {`"vault"`, `"settings": {"SEVERINO_SITE_NAME": "a\nb"}, "vault"`},
 		"an unknown field":            {`"vault"`, `"extra": 1, "vault"`},
 		"a quote in a value":          {`"Example Vault"`, `"Example \" Vault"`},
 		"a newline in a value":        {`"example env"`, `"example\nenv"`},
@@ -101,6 +108,10 @@ func TestTheHostConfigurationIsReadStrictly(t *testing.T) {
 	example, err := ReadConfig([]byte(text(filepath.Join("..", "..", "deploy", "host.example.json"))))
 	if err != nil || len(example.Grants) == 0 || example.Automation == nil || example.Automation.Grant == "" {
 		t.Errorf("deploy/host.example.json declares no worker with a grant: %v", err)
+	}
+	own, err := ReadConfig([]byte(`{"address": "https://hq.example.com", "vault": "Example Vault", "connect": {}}`))
+	if err != nil || *own.Connect != ownConnect {
+		t.Errorf("a host that has HQ run Connect: %+v, %v", own.Connect, err)
 	}
 	// The address is one value wherever a file says it, so a host that names
 	// its signer's origin alone has it, and one that names it alone needs

@@ -1,0 +1,28 @@
+# Who installs HQ, on a machine that is thrown away after.
+person:
+  name: ana
+  password: example-walk-password
+# Which page they follow, by the way in it has, and what it has them answer.
+way: "{{ lookup('ansible.builtin.env', 'WAY') }}"
+walk: "{{ ways[way] }}"
+ways:
+  tailscale:
+    steps: ["2"]
+    address: https://box.example.ts.net
+    # Enter takes the address Tailscale gives the machine.
+    answers:
+      "HQ's address \\[https://box\\.example\\.ts\\.net\\]: ": ""
+    # What serves HQ, which a second install leaves alone.
+    serves: /var/lib/example-tailscale
+    # Where the person opens HQ, and what they trust its certificate by.
+    device: []
+    trusts: /var/lib/example-tailscale/certificate.pem
+  network:
+    # 3 and 4 are Caddy's.
+    steps: ["2", "3", "4", "6"]
+    address: https://hq.example.com
+    answers:
+      "Network to let in: ": 10.0.0.0/24
+    serves: /etc/caddy
+    device: [sudo, ip, netns, exec, laptop]
+    trusts: /home/ana/hq-root.crt

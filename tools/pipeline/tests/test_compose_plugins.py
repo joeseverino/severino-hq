@@ -55,6 +55,8 @@ class ComposeCandidateTests(SimpleTestCase):
         locked = json.loads(staged["plugin-lock.json"])["plugins"]
         self.assertEqual([entry["plugin"] for entry in locked], ["example.alpha", "example.beta"])
         self.assertEqual({entry["source_commit"] for entry in locked}, {"c" * 40})
+        named = json.loads(staged["extension-lock.json"])["extensions"]
+        self.assertEqual([{"plugin": entry.pop("extension"), **entry} for entry in named], locked)
         self.assertEqual(locked[0]["artifact_sha256"], compose_plugins.sha256(self.alpha))
         self.assertEqual(staged["references"], "example_alpha.plugin:plugin,example_beta.plugin:plugin\n")
         self.assertEqual(json.loads(staged["plugin-retired.json"]), ["example.gamma"])

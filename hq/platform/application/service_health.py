@@ -157,7 +157,7 @@ def _undeclared(service: Any) -> Health:
 
 
 def _dns_state(gap: str) -> str:
-    return "DNS not read" if gap.startswith("not read:") else "No DNS record"
+    return "DNS not read" if " not read: " in gap else "No DNS record"
 
 
 def _with_own_findings(found: Health) -> Health:

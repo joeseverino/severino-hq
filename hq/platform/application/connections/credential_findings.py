@@ -132,9 +132,9 @@ def missing_permissions(estate: FindingEstate) -> tuple[Finding, ...]:
         found.append(
             Finding(
                 subject=node.id,
-                claim=f"Its token is missing {counted(len(missing), 'permission')}"
+                claim=f"Missing {counted(len(missing), 'permission')}"
                 if missing
-                else f"Its token holds {counted(len(surplus), 'write')} HQ does not use",
+                else counted(len(surplus), "unused write permission", "unused write permissions"),
                 gist=ended(f"Missing {get_text_list(list(missing), 'and')}") if missing else unused,
                 evidence=(
                     *(("Missing", name) for name in missing),
@@ -185,7 +185,7 @@ RULES: tuple[FindingRule, ...] = (
         gathered=True,
         remedy=Outside(
             Do(
-                "Grant the missing permissions, or take back what HQ does not use, by the step on the connection's page.",
+                "Add the missing permissions or remove the unused ones.",
                 label="Fix permissions",
             ),
             _granted_on,

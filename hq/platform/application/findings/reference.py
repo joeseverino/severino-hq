@@ -73,7 +73,7 @@ def _missing_parents(resources: Iterable[Any]) -> dict[str, tuple[str, str]]:
 def _no_connection(held: Held, ref: str, reported: tuple[str, ...]) -> Finding:
     return Finding(
         **held.placed,
-        claim="Uses a connection no controller has",
+        claim="Uses a missing connection",
         gist=ended(f"Names {ref}; the controllers have {counted(len(reported), 'connection')}"),
         evidence=(
             ("Connection it names", entity_link("connection", ref)),
@@ -85,7 +85,7 @@ def _no_connection(held: Held, ref: str, reported: tuple[str, ...]) -> Finding:
 def _no_parent(held: Held, kind: str, missing: str) -> Finding:
     return Finding(
         **held.placed,
-        claim=f"In {missing}, which HQ does not have",
+        claim=f"In {missing}, which doesn't exist",
         evidence=((f"{capfirst(PROVIDERS[kind].label)} it names", missing),),
     )
 

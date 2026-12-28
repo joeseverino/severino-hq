@@ -15,24 +15,29 @@ Your domains and their public DNS records, your site's visits and contact-form m
 
 A custom API token in the Cloudflare dashboard, under My Profile, API Tokens. [Setup page](https://dash.cloudflare.com/profile/api-tokens)
 
-Permissions, and no others:
+Give it these permissions, and no others.
+
+Only to read:
 
 - `API Tokens Read (user)`
-- `Access: Apps and Policies Read (account)`
 - `Access: Service Tokens Read (account)`
 - `Account Analytics Read (account)`
 - `Account Settings Read (account)`
 - `Cloudflare Tunnel Read (account)`
-- `D1 Read (account)`
-- `DNS Read (zone)`
 - `Notifications Read (account)`
 - `Page Rules Read (zone)`
 - `Registrar Domains Read (account)`
 - `SSL and Certificates Read (zone)`
 - `Single Redirect Read (zone; API: Dynamic URL Redirects Read)`
-- `Workers Scripts Read (account)`
 - `Zone Read (zone)`
-- `Zone Settings Read (zone)`
+
+To make changes, with manages on (without it, the read level of each that has one):
+
+- `Access: Apps and Policies Write (account)`
+- `D1 Edit (account; API: D1 Write)`
+- `DNS Write (zone)`
+- `Workers Scripts Write (account)`
+- `Zone Settings Write (zone)`
 
 Kept by the host:
 
@@ -43,7 +48,7 @@ sudo hq-host connect cloudflare_api
 | Setting | What it is |
 | --- | --- |
 | `api_token` | Asked for, and not shown. |
-| `manages=yes` | Optional. Lets HQ make changes. With it, the credential also needs Access: Apps and Policies Write (account), D1 Edit (account; API: D1 Write), DNS Write (zone), Workers Scripts Write (account) and Zone Settings Write (zone). |
+| `manages=yes` | Optional. Lets HQ make changes. |
 
 In the 1Password vault, as an API Credential item:
 
@@ -53,9 +58,9 @@ In the 1Password vault, as an API Credential item:
 | `provider` | `cloudflare_api` |  |
 | `credential` | the secret |  |
 | `website` | `https://api.cloudflare.com/client/v4` |  |
-| `manages` | `1` | Optional. Lets HQ make changes. With it, the credential also needs Access: Apps and Policies Write (account), D1 Edit (account; API: D1 Write), DNS Write (zone), Workers Scripts Write (account) and Zone Settings Write (zone). |
+| `manages` | `1` | Optional. Lets HQ make changes. |
 
-`mise run mint:cloudflare` issues one with exactly these permissions into that item.
+`mise run mint:cloudflare` issues one to read into that item, and with `--manages` one that also makes changes.
 
 ## Portainer
 
@@ -93,17 +98,22 @@ Your tailnet's devices, who may reach what, and its DNS.
 
 An OAuth client in the Tailscale admin console, under Settings, Trust credentials. [Setup page](https://tailscale.com/kb/1215/oauth-clients)
 
-Permissions, and no others:
+Give it these permissions, and no others.
 
-- `devices:core:read`
+Only to read:
+
 - `devices:posture_attributes:read`
-- `devices:routes:read`
 - `dns:read`
 - `feature_settings:read`
 - `networking_settings:read`
-- `policy_file:read`
 - `services:read`
 - `users:read`
+
+To make changes, with manages on (without it, the read level of each that has one):
+
+- `devices:core`
+- `devices:routes`
+- `policy_file`
 
 Kept by the host:
 
@@ -115,7 +125,7 @@ sudo hq-host connect tailscale client_id=CLIENT_ID
 | --- | --- |
 | `client_id` |  |
 | `client_secret` | Asked for, and not shown. |
-| `manages=yes` | Optional. Lets HQ make changes. With it, the credential also needs devices:core, devices:routes and policy_file. |
+| `manages=yes` | Optional. Lets HQ make changes. |
 
 In the 1Password vault, as an API Credential item:
 
@@ -125,9 +135,9 @@ In the 1Password vault, as an API Credential item:
 | `provider` | `tailscale` |  |
 | `username` | yours |  |
 | `credential` | the secret |  |
-| `manages` | `1` | Optional. Lets HQ make changes. With it, the credential also needs devices:core, devices:routes and policy_file. |
+| `manages` | `1` | Optional. Lets HQ make changes. |
 
-`mise run mint:tailscale` issues one with exactly these permissions into that item.
+`mise run mint:tailscale` issues one to read into that item, and with `--manages` one that also makes changes.
 
 ## SSH
 
@@ -211,21 +221,27 @@ Repo rules on your repositories, and HQ's deploys waiting for your approval.
 
 A GitHub App on your account; mise run wire-github-app records its ID, stores its key and points its webhook at the inbound-events Worker. [Setup page](https://github.com/settings/apps/new)
 
-Permissions, and no others:
+Give it these permissions, and no others.
+
+Only to read:
 
 - `Actions: Read-only`
 - `Administration: Read-only`
-- `Checks: Read-only`
 - `Code scanning alerts: Read-only (API: security_events)`
-- `Commit statuses: Read-only (API: statuses)`
-- `Contents: Read-only`
 - `Dependabot alerts: Read-only (API: vulnerability_alerts)`
-- `Deployments: Read-only`
-- `Issues: Read-only`
 - `Metadata: Read-only`
-- `Pull requests: Read-only`
 - `Secret scanning alerts: Read-only`
 - `Variables: Read-only (API: actions_variables)`
+
+To make changes, with manages on (without it, the read level of each that has one):
+
+- `Checks: Read & write`
+- `Commit statuses: Read & write (API: statuses)`
+- `Contents: Read & write`
+- `Deployments: Read & write`
+- `Issues: Read & write`
+- `Pull requests: Read & write`
+- `Workflows: Read & write`
 
 Kept by the host:
 
@@ -238,7 +254,7 @@ sudo hq-host connect github_app app_id=APP_ID < KEY_FILE
 | `app_id` |  |
 | `failure_log_identity` | The age identity that opens a failed run's sealed failure logs, and nothing else. Optional. Asked for when the command is run again without < KEY_FILE. |
 | `KEY_FILE` | The file holding the private key, which has no passphrase. |
-| `manages=yes` | Optional. Lets HQ make changes. With it, the credential also needs Checks: Read & write, Commit statuses: Read & write (API: statuses), Contents: Read & write, Deployments: Read & write, Issues: Read & write, Pull requests: Read & write and Workflows: Read & write. |
+| `manages=yes` | Optional. Lets HQ make changes. |
 
 In the 1Password vault, as an item of any type:
 
@@ -249,7 +265,7 @@ In the 1Password vault, as an item of any type:
 | `app_id` | yours |  |
 | `failure_log_identity` | the secret | The age identity that opens a failed run's sealed failure logs, and nothing else. Optional. |
 | `signing_key` | yours | The ID or title of the SSH key item holding the app's private key, never the key itself. |
-| `manages` | `1` | Optional. Lets HQ make changes. With it, the credential also needs Checks: Read & write, Commit statuses: Read & write (API: statuses), Contents: Read & write, Deployments: Read & write, Issues: Read & write, Pull requests: Read & write and Workflows: Read & write. |
+| `manages` | `1` | Optional. Lets HQ make changes. |
 
 ## 1Password
 
@@ -313,9 +329,11 @@ An off-site copy of each nightly backup, in a bucket whose lock refuses overwrit
 
 An R2 API token in the Cloudflare dashboard, under R2, Manage API tokens, on the backup bucket alone: its Access Key ID, Secret Access Key and the account's S3 endpoint. [Setup page](https://developers.cloudflare.com/r2/api/tokens/)
 
-Permissions, and no others:
+Give it these permissions, and no others.
 
-- `Object Read only (bucket; API: Workers R2 Storage Bucket Item Read)`
+To make changes, with manages on (without it, the read level of each that has one):
+
+- `Object Read & Write (bucket; API: Workers R2 Storage Bucket Item Write)`
 
 Kept by the host:
 
@@ -329,7 +347,7 @@ sudo hq-host connect r2 access_key_id=ACCESS_KEY_ID bucket=BUCKET url=URL
 | `bucket` |  |
 | `secret_access_key` | Asked for, and not shown. |
 | `url` | The service's address. |
-| `manages=yes` | Optional. Lets HQ make changes. With it, the credential also needs Object Read & Write (bucket; API: Workers R2 Storage Bucket Item Write). |
+| `manages=yes` | Optional. Lets HQ make changes. |
 
 In the 1Password vault, as an API Credential item:
 
@@ -341,7 +359,7 @@ In the 1Password vault, as an API Credential item:
 | `bucket` | yours |  |
 | `credential` | the secret |  |
 | `website` | yours |  |
-| `manages` | `1` | Optional. Lets HQ make changes. With it, the credential also needs Object Read & Write (bucket; API: Workers R2 Storage Bucket Item Write). |
+| `manages` | `1` | Optional. Lets HQ make changes. |
 
 ## Cloudflare inbound events
 

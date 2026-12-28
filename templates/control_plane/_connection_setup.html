@@ -10,17 +10,19 @@ derived from the provider's own declaration.
   {% step %}
     <strong>Create</strong>
     <p>{{ setup.create }}{% if setup.create_url|web_url %} {% entity setup.create_url|outside label="Setup page" %}{% endif %}</p>
-    {% if setup.permissions %}
-      <p>Give it these permissions, and no others:</p>
-      {% list kind="codes" %}{% for permission in setup.permissions %}<li><code>{{ permission }}</code></li>{% endfor %}{% endlist %}
-    {% elif setup.reaches %}
+    {% if setup.asked %}<p>Only these permissions:</p>{% endif %}
+    {% for heading, names in setup.asked %}
+      <p>{{ heading }}</p>
+      {% list kind="codes" %}{% for name in names %}<li><code>{{ name }}</code></li>{% endfor %}{% endlist %}
+    {% endfor %}
+    {% if setup.reaches %}
       {% muted element="p" %}{{ setup.reaches }}{% endmuted %}
     {% endif %}
     {% if setup.guide_url|web_url %}
       <p>See {% entity setup.guide_url|outside label=setup.guide.0 %}.</p>
     {% endif %}
     {% if setup.mint and not connect %}
-      <p>Or have the script issue one with exactly these:</p>
+      <p>Or create one with the script. Add <code>--manages</code> for write access.</p>
       {% command text=setup.mint %}
     {% endif %}
   {% endstep %}
@@ -29,7 +31,7 @@ derived from the provider's own declaration.
     <strong>Connect</strong>
     <p>On HQ's machine:</p>
     {% command text=connect %}
-    <p>It takes or asks for:</p>
+    <p>Settings:</p>
     {% data_table settings %}
   {% endstep %}
   {% else %}
@@ -40,7 +42,7 @@ derived from the provider's own declaration.
   {% endstep %}
   {% step %}
     <strong>Then</strong>
-    <p>Read every hour, or now:</p>
+    <p>HQ reads it hourly. To read it now:</p>
     {% for step in read_vault %}{% include "partials/_operator_step.html#said" with place=setup.provider %}{% endfor %}
   {% endstep %}
   {% endif %}

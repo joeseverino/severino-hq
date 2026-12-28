@@ -21,9 +21,12 @@ type Config struct {
 	// and the identity provider alike. A host that names none answers itself
 	// alone.
 	Address string `json:"address,omitempty"`
-	// Vault and EnvItem are the 1Password vault HQ's secrets come from and
-	// the item in it that holds its settings, read through Connect. A host
-	// without Connect renders no secret.
+	// Settings are HQ's own that this host chooses, by name.
+	Settings Settings `json:"settings,omitempty"`
+	// Vault is the 1Password vault HQ's secrets come from, read through
+	// Connect; a host without Connect keeps its connections itself. EnvItem is
+	// the item in it that holds what extensions read from the environment,
+	// and any setting Settings does not name.
 	Vault   string         `json:"vault,omitempty"`
 	EnvItem string         `json:"env_item,omitempty"`
 	Connect *ConnectConfig `json:"connect,omitempty"`
@@ -90,7 +93,8 @@ type SignerConfig struct {
 	Manager string `json:"manager"`
 }
 
-// ConnectConfig is the local 1Password Connect server the renderer reads.
+// ConnectConfig is the local 1Password Connect server the renderer reads:
+// HQ's own (ownConnect) where host.json names none of its fields.
 type ConnectConfig struct {
 	// Unit is the service that runs Connect, which the renderer is ordered
 	// after: Connect unlocks on the first authenticated request.
@@ -100,6 +104,10 @@ type ConnectConfig struct {
 	// Credential is the encrypted systemd credential holding the token.
 	Credential string `json:"credential"`
 }
+
+// ownConnect is the Connect HQ's own units run, and the credential its reader
+// token is kept under.
+var ownConnect = ConnectConfig{Unit: "severino-hq-connect-api.service", URL: "http://127.0.0.1:880", Credential: "op_connect_token"}
 
 // RunnerConfig is the Actions runner that deploys to this host.
 type RunnerConfig struct {
@@ -149,6 +157,13 @@ func ReadConfig(data []byte) (Config, error) {
 	if err := checkAddress(&config); err != nil {
 		return Config{}, err
 	}
+	if err := checkSettings(config.Settings); err != nil {
+		return Config{}, err
+	}
+	if config.Connect != nil && *config.Connect == (ConnectConfig{}) {
+		own := ownConnect
+		config.Connect = &own
+	}
 	if err := checkConnect(config); err != nil {
 		return Config{}, err
 	}
@@ -194,7 +209,7 @@ func checkConnect(config Config) error {
 		}
 		return nil
 	}
-	for name, value := range map[string]string{"vault": config.Vault, "env_item": config.EnvItem} {
+	for name, value := range map[string]string{"vault": config.Vault, "env_item": cmp.Or(config.EnvItem, "none")} {
 		if !plainValue.MatchString(value) {
 			return fmt.Errorf("%s must be set, on one line, without quotes, backslashes, %% or $", name)
 		}

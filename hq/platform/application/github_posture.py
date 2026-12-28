@@ -202,7 +202,7 @@ STANDARD: tuple[_Check, ...] = (
         "Every deploy key is in use",
         BOTH,
         _on_access(_keys_in_use),
-        f"A key unused for {Span(KEY_IDLE)} is access nothing needs.",
+        f"A key unused for {Span(KEY_IDLE)} is unneeded access.",
         Do("Delete the key, or find what stopped using it.", label="Delete unused key"),
         unmet=f"A deploy key has gone unused for {Span(KEY_IDLE)}",
         breaks=({"access": {"deploy_keys": [{"title": "deploy", "read_only": True, "last_used": "2000-01-01"}]}},),
@@ -289,7 +289,7 @@ STANDARD: tuple[_Check, ...] = (
         "The default branch cannot be deleted",
         PUBLIC,
         _rule("blocks_deletion"),
-        "Deleting the default branch takes every deploy with it.",
+        "Deploys fail without a default branch.",
         Do("Block deletion in the default branch's ruleset.", label="Block deletion"),
         unmet="The default branch can be deleted",
         breaks=({"rules": {"blocks_deletion": False}},),
@@ -299,7 +299,7 @@ STANDARD: tuple[_Check, ...] = (
         "Leaked credentials are scanned for",
         PUBLIC,
         _security(_SCANNING),
-        "A credential committed to a public repository is found by others first.",
+        "Credentials leaked to a public repository are found within minutes.",
         Do("Turn on secret scanning.", label="Turn on secret scanning"),
         unmet="Leaked credentials are not scanned for",
         breaks=({"access": {"security": {"secret_scanning": "disabled"}}},),
@@ -517,12 +517,12 @@ COMMANDS: dict[str, Callable[[Repository], Runs]] = {
 }
 # Said beside a pinning plan for a repository whose workflows were not read.
 PINS_UNREAD = (
-    "HQ has not read its workflows, so it cannot list the uses: lines to pin. "
+    "Its workflows are not read yet, so the uses: lines to pin can't be listed. "
     "Requiring pinning first would stop every run that uses a tag."
 )
 # Said once on a pinning plan where a repository calls another's workflows.
 # Which workflows is the list of steps under it.
-PINS_CALLED = "It calls another repository's workflow, which HQ has not read, so HQ does not offer to require pinning."
+PINS_CALLED = "It calls another repository's workflow, which is not read, so requiring pinning is not offered."
 
 
 def left_out(check: _Check, missing: list[Repository]) -> str:

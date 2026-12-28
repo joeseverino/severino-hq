@@ -597,7 +597,7 @@ def dashboard_panels(
             specs["infrastructure"],
             id=panel_id,
             label=name or specs["infrastructure"].label,
-            empty="Not read yet." if resource.pk in routes else "HQ has no way to read this machine yet.",
+            empty="Not read yet." if resource.pk in routes else "No way to read this machine yet.",
         )
         machine = reading
         found = machine_named(str(resource.spec.get("name") or resource.key))
@@ -645,7 +645,7 @@ def _standing(payload: dict[str, Any], *, refreshing: bool) -> Standing:
     if refreshing:
         return Standing(RUNNING, REFRESHING)
     if failed := payload.get("refresh_failed"):
-        return Standing(FAILED, f"The last reading failed ({failed}).")
+        return Standing(FAILED, f"Last refresh failed ({failed}).")
     return Standing()
 
 

@@ -79,20 +79,20 @@ class Code(StrEnum):
     APPROVAL_SUBJECT_UNREADABLE = (
         auto(),
         404,
-        "the record it names could not be read to show the person deciding",
+        "record not readable, so no one could review it",
         (Door.HOLD,),
     )
     # A held call that could not be made to wait; its kinds say why.
-    REFUSED_HOLD = auto(), 409, "it could not be held for a person to decide", (Door.HOLD,)
+    REFUSED_HOLD = auto(), 409, "couldn't be sent for approval", (Door.HOLD,)
     # A held call an operator rejected: asking again the same way gets the same answer.
     OPERATOR_REJECTED = auto(), 403, "an operator rejected it", (Door.DECISION,)
     # A held call nobody decided in time, or whose subject moved before it ran.
-    EXPIRED = auto(), 409, "nobody decided it in time", (Door.DECISION,)
+    EXPIRED = auto(), 409, "expired before anyone decided", (Door.DECISION,)
     STALE = auto(), 409, "what it acts on changed before it ran", (Door.DECISION,)
     # A held call its asker took back before anybody decided it.
-    WITHDRAWN = auto(), 409, "its asker withdrew it", (Door.DECISION,)
+    WITHDRAWN = auto(), 409, "withdrawn", (Door.DECISION,)
     CONFLICT = auto(), 409, "what it acts on changed since it was read", (Door.CAPABILITY, Door.STALE_WRITE)
-    IDEMPOTENCY_CONFLICT = auto(), 409, "its retry key was sent before with a different request", (Door.RETRY_KEY,)
+    IDEMPOTENCY_CONFLICT = auto(), 409, "retry key already used for a different request", (Door.RETRY_KEY,)
     # The request is valid; the state it acts on refuses it until it changes.
     PRECONDITION = auto(), 409, "what it acts on does not allow it yet", (Door.CAPABILITY,)
     # The domain refused the command as sent (a confirmation that does not match).
@@ -115,11 +115,11 @@ class Code(StrEnum):
     # Nothing is wrong with the request. This client is holding more decisions
     # than a person has answered, so the honest status is the one that says
     # "later", not the one that says "malformed".
-    TOO_MANY_PENDING_APPROVALS = auto(), 429, "it is holding more requests than a person has answered", (Door.HOLD,)
+    TOO_MANY_PENDING_APPROVALS = auto(), 429, "too many requests waiting for approval", (Door.HOLD,)
     # The agent is calling faster than its rate, or has as many calls in
     # flight as it, or every agent together, may have: later, never malformed.
-    RATE_LIMITED = auto(), 429, "it is calling faster than its rate", (Door.ADMISSION,), LATER
-    TOO_MANY_CALLS = auto(), 429, "it has as many calls in flight as it may", (Door.ADMISSION,), LATER
+    RATE_LIMITED = auto(), 429, "rate limit exceeded", (Door.ADMISSION,), LATER
+    TOO_MANY_CALLS = auto(), 429, "too many calls at once", (Door.ADMISSION,), LATER
     # The token is missing, malformed, expired or not HQ's.
     INVALID_TOKEN = auto(), 401, "its access token is missing, malformed, expired or not HQ's", (Door.ADMISSION,)
     # A good token that grants nothing HQ can use, or lacks a permission its
@@ -136,7 +136,7 @@ class Code(StrEnum):
     AGENT_BLOCKED = auto(), 403, "the operator blocked this client", (Door.ADMISSION,)
     # A tailnet device nobody approved for this agent, or one a person blocked:
     # approving or allowing it on the Agents page gets it through.
-    DEVICE_AWAITING_APPROVAL = auto(), 403, "nobody has approved it on this device yet", (Door.ADMISSION,)
+    DEVICE_AWAITING_APPROVAL = auto(), 403, "device not approved", (Door.ADMISSION,)
     DEVICE_BLOCKED = auto(), 403, "it is blocked on this device", (Door.ADMISSION,)
     # The tailnet could not place the call: no device sent it, so nothing can be
     # approved, or tailscaled did not answer, so asking again may.

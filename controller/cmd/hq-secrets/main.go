@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -61,6 +62,7 @@ func configure(args []string, getenv func(string) string) (secrets.Config, error
 	return secrets.Config{
 		Vault:             getenv("SEVERINO_SECRETS_VAULT"),
 		EnvItem:           getenv("SEVERINO_ENV_ITEM"),
+		HostSettings:      strings.Fields(getenv("SEVERINO_HOST_SETTINGS")),
 		Endpoint:          getenv("OP_CONNECT_HOST"),
 		CredentialsDir:    getenv("CREDENTIALS_DIRECTORY"),
 		ConnectCredential: getenv("SEVERINO_CONNECT_CREDENTIAL"),

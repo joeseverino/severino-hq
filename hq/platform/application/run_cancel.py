@@ -22,7 +22,7 @@ from .run_outcome import OUTCOME, Ending, ended_as
 from .security import Capability, Principal
 lazy from . import held_answer
 lazy from .automation_sources import PLAYBOOKS
-lazy from .controller import release_lapsed
+lazy from .claims import release_lapsed
 lazy from .instance_rows import CALLED_OFF, REFUSED, go_on, waits
 lazy from .resource_operations import RunAsked, end, operation_asked, serialize_operation
 lazy from .work_runs import CANCEL, cancel_authority

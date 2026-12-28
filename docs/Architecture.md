@@ -1426,7 +1426,8 @@ reach, and why: [Security](Security.md#the-inbound-events-worker).
 Controllers claim operations with an expiring lease and receive a minimal,
 versioned, desired-only JSON contract. A controller resolves connection
 references, runs provider adapters, verifies each declared consumer, and
-reports only public status and conditions. Expired claims return to the queue,
+reports only public status and conditions. The queue takes untried work first, then
+by when it was asked (`claims.QUEUE_ORDER`). Expired claims return to it,
 all but a run's (below); only one queued or claimed operation may exist per
 resource and action.
 
@@ -1458,9 +1459,14 @@ into a job's rows. It answers `continue: false` once the asker is
 held by the pause or a block (the lease is still extended, so the worker has
 time to stop and report) or the operation was cancelled. A run whose lease
 lapses, its worker unheard, may have changed machines. So the next claim, or the next ask for a
-run (`controller.release_lapsed`, the one rule for a lapsed lease), ends it
+run (`claims.release_lapsed`, the one rule for a lapsed lease), ends it
 `cancelled` with `reason: OutcomeUnknown` instead of queuing it again, unless
-its playbook's `retry` is `safe`. `observe_first` ends the same way, and the
+its playbook's `retry` is `safe`. Work claimed `claims.TRIES` times without an end
+ends `failed` when its lease lapses again. A playbook worker does one thing at a
+time and names its claims, so its claim under a new name also lets go of what it
+claimed before, however long that lease had to run. A report HQ refuses, for its
+shape or for what it says, ends its work `failed` with the refusal
+(`claims.refuse_report`), and the worker or the controller claims the next. `observe_first` ends the same way, and the
 observation is the worker's to make. A worker that reports
 `OutcomeUnknown` itself ends its run the same way, so a run that stopped
 reporting reads "Stopped early", its result "Stopped reporting"
@@ -2611,6 +2617,15 @@ commit HQ made passed, the sweep queues the merge as the person who pressed
 Fix, and the apply follows as above. A head that moved since stops
 it, said on the update's Approve step. Its security properties are that
 module's.
+
+Every change HQ makes in git, that proposal, a site's line or a firewall's path,
+says what it changes, why, who asked and approved, and its workflow's address in
+HQ. `landings.landing_body` composes it as the work is claimed, from what the
+kind's `ProviderSpec.lands` names, and the controller uses it whole as the pull
+request's description and the commit's message. A value in it is data: it stands
+in a code span, which GitHub formats nothing within, and what would open a
+mention, a reference or an address is also split by a space of no width, since a
+commit's message is no Markdown.
 
 The press is the update finding's one remedy and the container page's Upgrade
 band, beside the pull request it reviews. The merge's `input` holds the head,

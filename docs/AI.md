@@ -13,7 +13,7 @@ so a change that passes on a laptop passes in CI
 
 | To | Run |
 | --- | --- |
-| Try a change in a browser, beside servers in other checkouts | `mise run dev:scratch`, on loopback with a database of its own ([Development servers](Development.md#development-servers)) |
+| Try a change in a browser, beside servers in other checkouts | `mise run dev:scratch --port 0`, on loopback with a database of its own ([Development servers](Development.md#development-servers)) |
 | See what a page change looks like | `mise run dev:look`, screenshots as the browser gates draw them |
 | Check a change while editing | `mise run fast`, the quick gates and the tests named for what changed |
 | Prove a change | a draft pull request from its branch into the integration branch (`pass/...`) it lands on: CI runs every leg the change reaches |

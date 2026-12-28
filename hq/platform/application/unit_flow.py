@@ -19,6 +19,7 @@ from .moments import moment
 from .sequences import Example, Read, SequenceSpec, StepSpec
 lazy from .facts import stored_snapshots
 lazy from .findings import unit as units
+lazy from .findings.backup import BACKUP_UNIT
 lazy from .projection import read_once
 
 if TYPE_CHECKING:
@@ -64,15 +65,30 @@ def _schedule(way: UnitWay) -> Read | None:
     return Read(Standing(DONE, since=last, word="On schedule", ended=last))
 
 
+def _skipped(unit: UnitState) -> bool:
+    """Whether systemd last skipped the unit's start for a condition it needs.
+    It answers "no" for a unit it has not started since boot too, with no time."""
+
+    return unit.condition == "no" and bool(unit.condition_at)
+
+
+def backup_waits() -> bool:
+    """Whether HQ's backup is skipped until someone sets it up, which is its
+    one condition (docs/Backup.md)."""
+
+    unit = _rows().get(BACKUP_UNIT)
+    return unit is not None and _skipped(unit)
+
+
 def _run(way: UnitWay) -> Read | None:
     unit = way.ran
     if unit is None:
         return None
     if unit.failed:
         return Read(Standing(FAILED, word="Failed"))
-    # systemd answers "no" for a unit it has not started since boot, with no
-    # time: only a condition it checked was not met.
-    if unit.condition == "no" and unit.condition_at:
+    if _skipped(unit) and unit.unit == BACKUP_UNIT:
+        return Read(Standing(IDLE, word="Not set up"))
+    if _skipped(unit):
         return Read(
             Standing(FAILED, f"{unit.named} was skipped because a condition it needs was not met", word="Skipped")
         )

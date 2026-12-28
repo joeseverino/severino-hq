@@ -41,6 +41,8 @@ type Web struct {
 	StartPeriod time.Duration
 	// Address is where HQ is reached (Config.Address).
 	Address string
+	// Settings are HQ's own that the host chooses (Config.Settings).
+	Settings Settings
 	// SecretKey is the key HQ signs with (SecretKeyFile), "" for a copy whose
 	// application environment holds one of its own.
 	SecretKey string
@@ -126,8 +128,12 @@ const WebSocketDir = "/run/hq-web"
 // does.
 const (
 	ProbeSocket = WebSocketDir + "/ready.sock"
-	readyURL    = "http://127.0.0.1:8000/health/ready/"
+	readyURL    = "http://" + WebPort + "/health/ready/"
 )
+
+// WebPort is the address HQ listens on, loopback alone, which systemd holds
+// (severino-hq-web.socket).
+const WebPort = "127.0.0.1:8000"
 
 // webSocketTmpfs is the --tmpfs value for WebSocketDir.
 func webSocketTmpfs() string {
@@ -157,7 +163,7 @@ func (m *Machine) copied(image string, as Copy) Web {
 	as.AppEnv = m.AppEnv
 	// One that does not read was refused before a copy is run.
 	config, _ := LoadConfig(m.HostConfig)
-	web.Address = config.Address
+	web.Address, web.Settings = config.Address, config.Settings
 	if _, err := os.Lstat(m.SecretKey); err == nil {
 		web.SecretKey = m.SecretKey
 	}
@@ -235,6 +241,9 @@ func (w Web) container() container {
 			"SEVERINO_APP_ENV_PATH=" + appEnv,
 			AddressEnv + "=" + w.Address,
 		},
+	}
+	for _, name := range w.Settings.names() {
+		box.tell(name, w.Settings[name])
 	}
 	runDir, appEnvSource := hostcore.RunDir, filepath.Join(WebSecretDir, hostcore.AppEnvName)
 	if w.Copy != nil {

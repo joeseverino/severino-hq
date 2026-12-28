@@ -640,6 +640,11 @@ class ProviderSpec[R: ObservationRecord = Any]:
     # and the operation keeps its history, so a record that anchored one
     # piece of work is never listed among what HQ declares after it.
     ends_with: str = ""
+    # What a change of this kind the controller commits to git says there, as
+    # ``module:attribute`` of a function from the operation to its ``Landing``
+    # (``landings``), late-bound as ``choices`` is. Every kind whose claimed
+    # input carries a ``Landed`` body declares one.
+    lands: str = ""
     # Whether other resources resolve against this one. Saving it changes what
     # they mean without touching what they say, so their desired state has to be
     # recomputed, otherwise a certificate reports itself in sync against a

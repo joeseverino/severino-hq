@@ -33,9 +33,10 @@ POCKET_ID_DEFAULT_POLICY = "Pocket ID's default claim-mapping policy"
 
 @dataclass(frozen=True, slots=True)
 class PocketIDLeft:
-    """One thing left to set in Pocket ID: whose it is, what is wrong, the
-    steps that set it, and whether HQ read it right before."""
+    """One thing left to set in Pocket ID: its key in the queue, whose it is,
+    what is wrong, the steps that set it, and whether HQ read it right before."""
 
+    key: str
     owner: str
     claim: str
     steps: tuple[Do, ...]
@@ -53,7 +54,9 @@ def public_key_step(public_key: str) -> Do:
     )
 
 
-def _pocket_id_keys(client: PocketIDClient, owner: str, key_id: str, public_key: str) -> Iterator[PocketIDLeft]:
+def _pocket_id_keys(
+    client: PocketIDClient, subject: str, owner: str, key_id: str, public_key: str
+) -> Iterator[PocketIDLeft]:
     # A key HQ does not know (a sign-in key no file or TPM holds here) is
     # judged by the credential pinning one key alone.
     other = [key for key in client.keys if key != key_id] if key_id else client.keys[1:]
@@ -82,17 +85,17 @@ def _pocket_id_keys(client: PocketIDClient, owner: str, key_id: str, public_key:
             for address in client.addresses
         ),
     ]
-    claim = "Pocket ID takes a key HQ does not sign with" if other or client.addresses else "Pocket ID lacks HQ's key"
-    yield PocketIDLeft(owner, f"{claim}, where it took HQ's key alone before" if held else claim, tuple(steps), held)
+    claim = "Pocket ID has an extra key" if other or client.addresses else "Pocket ID lacks HQ's key"
+    yield PocketIDLeft(f"{subject}:keys", owner, claim, tuple(steps), held)
 
 
-def _pocket_id_replay(client: PocketIDClient, owner: str) -> Iterator[PocketIDLeft]:
+def _pocket_id_replay(client: PocketIDClient, subject: str, owner: str) -> Iterator[PocketIDLeft]:
     if client.replay or not (client.keys or client.addresses):
         return
-    claim = "Replay protection is off"
     yield PocketIDLeft(
+        f"{subject}:replay",
         owner,
-        f"{claim}, where it was on before" if client.held_replay else claim,
+        "Replay protection is off",
         (
             Do(
                 "On the client's Credentials tab, under Advanced, turn Replay protection on and "
@@ -122,19 +125,20 @@ def _delete_secret(secret: PocketIDSecret) -> Iterator[Do]:
         )
 
 
-def _pocket_id_secrets(client: PocketIDClient, owner: str) -> Iterator[PocketIDLeft]:
+def _pocket_id_secrets(client: PocketIDClient, subject: str, owner: str) -> Iterator[PocketIDLeft]:
     if not client.secrets:
         return
     claim = capfirst(f"{agreed(len(client.secrets), 'holds a secret', 'holds secrets')} HQ does not use")
     yield PocketIDLeft(
+        f"{subject}:secrets",
         owner,
-        f"{claim}, where it held none before" if client.held_alone else claim,
+        claim,
         tuple(step for secret in client.secrets for step in _delete_secret(secret)),
         client.held_alone,
     )
 
 
-def _pocket_id_claims(policy: PocketIDPolicy, owner: str) -> Iterator[PocketIDLeft]:
+def _pocket_id_claims(policy: PocketIDPolicy, subject: str, owner: str) -> Iterator[PocketIDLeft]:
     if not policy.missing:
         return
     claim = "Agents' access tokens lack the claims their role is read from"
@@ -158,7 +162,7 @@ def _pocket_id_claims(policy: PocketIDPolicy, owner: str) -> Iterator[PocketIDLe
         ),
         *((Do("Make the copy default.", label="Make default"),) if built_in else ()),
     )
-    yield PocketIDLeft(owner, f"{claim}, which they carried before" if policy.held else claim, steps, policy.held)
+    yield PocketIDLeft(f"{subject}:claims", owner, claim, steps, policy.held)
 
 
 def pocket_id_roles(status: PocketIDAPIStatus) -> tuple[tuple[str, PocketIDClient], ...]:
@@ -176,20 +180,20 @@ def pocket_id_left(status: PocketIDAPIStatus, sign_in: sign_in_key.Standing) -> 
         return ()
     found: list[PocketIDLeft] = []
     keys = {
-        POCKET_ID_SIGN_IN: (sign_in.key_id, sign_in.public_key),
-        POCKET_ID_MANAGER: (status.key_id, status.public_key),
+        POCKET_ID_SIGN_IN: ("sign-in", sign_in.key_id, sign_in.public_key),
+        POCKET_ID_MANAGER: ("manager", status.key_id, status.public_key),
     }
     for owner, client in pocket_id_roles(status):
-        key_id, public_key = keys[owner]
+        subject, key_id, public_key = keys[owner]
         if client.found:
             found += [
-                *_pocket_id_keys(client, owner, key_id, public_key),
-                *_pocket_id_replay(client, owner),
-                *_pocket_id_secrets(client, owner),
+                *_pocket_id_keys(client, subject, owner, key_id, public_key),
+                *_pocket_id_replay(client, subject, owner),
+                *_pocket_id_secrets(client, subject, owner),
             ]
-    found += _pocket_id_claims(status.policy, POCKET_ID_DEFAULT_POLICY)
+    found += _pocket_id_claims(status.policy, "default-policy", POCKET_ID_DEFAULT_POLICY)
     for agent in status.agents:
-        found += _pocket_id_claims(agent.policy, f"{agent.client}'s claim-mapping policy")
+        found += _pocket_id_claims(agent.policy, f"agent:{agent.client}", f"{agent.client}'s claim-mapping policy")
     return tuple(found)
 
 
@@ -227,7 +231,7 @@ def _pocket_id_drifted(estate: FindingEstate) -> tuple[Finding, ...]:
             subject=held.placed["subject"],
             # Each thing left is an item of its own in the queue, which keys
             # an item by its rule, subject and part.
-            part=f"{item.owner}: {item.claim}",
+            part=item.key,
             claim=item.claim,
             part_label=item.owner,
             steps=item.steps,
@@ -240,7 +244,7 @@ def _pocket_id_drifted(estate: FindingEstate) -> tuple[Finding, ...]:
 RULES: tuple[FindingRule, ...] = (
     FindingRule(
         "pocket-id-drifted",
-        "Pocket ID changed from what HQ read before",
+        "Pocket ID settings changed",
         (Level(Tone.SERIOUS, "HQ read it right in Pocket ID before and reads it wrong now"),),
         _pocket_id_drifted,
         remedy=Yours(Do("Set it in Pocket ID as the steps say.", label="Set in Pocket ID")),

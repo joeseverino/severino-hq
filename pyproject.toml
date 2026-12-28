@@ -636,6 +636,8 @@ check-typed-exception = true
 # ssh), each as an argument list, and execs a known command in its own place.
 # A shell string (S602, S604, S605) stays refused here too.
 "tools/**" = ["S603", "S606", "S607"]
+# So does what stands in for Tailscale on the install walk's machine.
+"deploy/ansible/molecule/install/tailscale.py" = ["S603", "S607"]
 # The browser gate and dev:look are tests the runner runs, each a TestCase over
 # the example estate, so they patch and resolve a route as a test does.
 "tools/browser/**" = ["TID251"]

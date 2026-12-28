@@ -110,10 +110,12 @@ class ConnectionListView(PageMixin, TemplateView):
         found = self._connections
         checks = found.estate_posture.checks
         table = connections_table(found, self.request) if found.groups else Empty("No connection types installed.")
-        every = bool(found.groups) and not found.to_connect
+        every = bool(found.groups and found.again) and not found.to_connect
         return (
             table,
-            self._setup("Add a connection", found.setups, found.unconfigured) if found.groups else None,
+            self._setup("Add a connection", found.setups, found.unconfigured)
+            if found.groups and (found.to_connect or found.again)
+            else None,
             self._manager_client(),
             self._sign_in_client(),
             self._pocket_id(),
@@ -178,14 +180,14 @@ class ConnectionListView(PageMixin, TemplateView):
             return None
         shown: tuple[Body, ...]
         if held.unusable:
-            shown = (Notice("HQ's manager key cannot be used", held.unusable, tone="error"), *_steps(held.fix))
+            shown = (Notice("HQ's manager key doesn't work", held.unusable, tone="error"), *_steps(held.fix))
         elif held.refused:
-            refused = "Your sign-in refuses HQ's manager key, which it took before"
+            refused = "Pocket ID rejected HQ's manager key"
             shown = (Notice(refused, None, tone="error"), *_steps(held.steps))
         elif held.registered:
             shown = (held.facts,)
         else:
-            shown = _steps(held.steps) or (Cell("HQ's controller makes its key at its next apply."),)
+            shown = _steps(held.steps) or (Cell("The key is created at the next apply."),)
         # Checking is applying it: Pocket ID takes the manager's assertion or
         # refuses it. It leads only while its last change is not yet applied.
         check = PageAction.of(

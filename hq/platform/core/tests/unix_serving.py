@@ -11,6 +11,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
+from hq.config.serve import GRACEFUL_SHUTDOWN_SECONDS
 from hq.platform.core.unix_server import serving
 
 
@@ -36,7 +37,7 @@ def served(application: Any, path: Path) -> Iterator[None]:
         state["loop"] = asyncio.get_running_loop()
         state["stop"] = asyncio.Event()
         try:
-            async with serving(application, str(path)):
+            async with serving(application, str(path), graceful=GRACEFUL_SHUTDOWN_SECONDS):
                 ready.set()
                 await state["stop"].wait()
         except Exception as exc:  # noqa: BLE001 - handed to the test's thread

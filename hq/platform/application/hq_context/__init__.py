@@ -109,7 +109,7 @@ class HQContext:
         """Its container: how it is doing and how it is run."""
 
         if (container := self.container) is None:
-            missing = Fact("Container", Cell("Not found among the containers HQ reads.", muted=True))
+            missing = Fact("Container", Cell("Not found", muted=True))
             return (missing,) if here(("portainer",)) else ()
         running, runtime, posture = container.running, container.runtime, container.posture
         health = (runtime and runtime.health) or (running.check and running.check.said) or running.status

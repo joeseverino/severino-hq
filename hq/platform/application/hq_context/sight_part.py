@@ -30,7 +30,7 @@ from ..ui import counted
 lazy from ..action_links import Press
 lazy from ..automation_runs import HERE, READS, capability_name, readers
 lazy from ..automation_sources import adopting_reads, entry_url
-lazy from ..cadence import own_clock, swept
+lazy from ..cadence import controller_standing, own_clock, swept
 lazy from ..connections.rows import connection_rows
 lazy from ..facts import stored_snapshots
 lazy from ..inbound_events import covers
@@ -107,6 +107,12 @@ class HqSight:
         return sum(_owed(row) for row in self.rows)
 
     @property
+    def late(self) -> int:
+        """Those owed and not taken, though a controller arrives to take them."""
+
+        return sum(_late(row) for row in self.rows)
+
+    @property
     def failing(self) -> int:
         """Kinds a connection tried and could not read; not-connected ones are not failures."""
 
@@ -119,7 +125,7 @@ class HqSight:
         return dotted(
             Phrase(f"{self.stale} {OUT_OF_DATE.lower()}", Tone.ATTENTION) if self.stale else None,
             Phrase(f"{self.failing} could not be read", Tone.ATTENTION) if self.failing else None,
-            Phrase(f"{self.owed} never read", Tone.ATTENTION) if self.owed else None,
+            Phrase(f"{self.late} not read yet", Tone.ATTENTION) if self.late else None,
         )
 
     @property
@@ -127,8 +133,11 @@ class HqSight:
         """How current the readings are, in the one wording HQ's page and the
         Controller's say it, and its tone."""
 
-        behind = self.behind
-        return Phrase(str(behind), Tone.ATTENTION) if behind else Phrase("All current", Tone.GOOD)
+        if behind := self.behind:
+            return Phrase(str(behind), Tone.ATTENTION)
+        if self.owed:
+            return Phrase(f"{self.read} of {self.sees} read")
+        return Phrase("All current", Tone.GOOD)
 
     @property
     def anchor(self) -> str:
@@ -273,7 +282,7 @@ def _age(row: Standing) -> Cell:
 def _state(row: Standing) -> Cell:
     """Its state, in the tone the page's head counts it in (``HqSight.behind``)."""
 
-    behind = row.stale or row.failed or _owed(row)
+    behind = row.stale or row.failed or _late(row)
     return Cell.toned(row.label, Tone.ATTENTION) if behind else Cell(row.label)
 
 
@@ -282,6 +291,10 @@ def _owed(row: Standing) -> bool:
     owed nothing until someone asks."""
 
     return row.sight.state == NEVER_SWEPT and not asked_when(row.sight.kind)
+
+
+def _late(row: Standing) -> bool:
+    return _owed(row) and controller_standing().known
 
 
 _SEES_COLUMNS = (

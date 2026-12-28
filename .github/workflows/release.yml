@@ -1,0 +1,151 @@
+name: Release
+
+# The release a person installs: the public image of the commit production
+# runs, once a week, so what is offered has run somewhere first. It is named
+# YYYY.M.N, its page carries docs/Install.md's two blocks with its digest in
+# them, and `latest` is moved to it last.
+#
+# Nothing is built or signed here. The image is the one Compose signed on main
+# (compose.yml), checked again by the signature and commit a host checks, and
+# installed on a new machine as the page says (install-walk.yml) before it is
+# offered.
+on:
+  schedule:
+    - cron: "17 14 * * 3"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  choose:
+    name: Choose
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    # deployments: read, to read the commit production runs.
+    permissions:
+      contents: read
+      deployments: read
+      packages: read
+    outputs:
+      image: ${{ steps.choose.outputs.image }}
+      commit: ${{ steps.choose.outputs.commit }}
+      version: ${{ steps.choose.outputs.version }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      # Every commit without its files, to order two of them.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - uses: ./.github/actions/host-tool
+        with:
+          host: .
+          tool: cosign
+      - &registry
+        name: Log in to GHCR
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - name: Choose the image production runs
+        id: choose
+        run: |
+          set -euo pipefail
+          nothing() {
+            echo "::notice title=Nothing released::$1"
+            exit 0
+          }
+          commit=$(python3 -m tools.pipeline.production running --if-live)
+          [ -n "$commit" ] || nothing "no release of HQ is live."
+          last=$(gh release list --limit 1000 --json tagName --jq '[.[].tagName | select(test("^[0-9]{4}[.][0-9]+[.][0-9]+$"))][0] // ""')
+          if [ -n "$last" ]; then
+            released=$(gh api "repos/$GH_REPO/commits/$last" --jq .sha)
+            [ "$released" != "$commit" ] || nothing "production runs $last."
+            # Production rolled back behind it, and nobody is offered an older release.
+            git merge-base --is-ancestor "$released" "$commit" || nothing "production runs a commit older than $last."
+          fi
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          digest=$(docker buildx imagetools inspect "$image:$commit" --format '{{.Manifest.Digest}}')
+          image="$image@${digest:?}"
+          cosign verify \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+            --certificate-identity "https://github.com/$GITHUB_REPOSITORY/.github/workflows/compose.yml@refs/heads/main" \
+            --certificate-github-workflow-repository "$GITHUB_REPOSITORY" \
+            --certificate-github-workflow-ref refs/heads/main \
+            --certificate-github-workflow-sha "$commit" \
+            "$image" >/dev/null
+          month=$(date -u +%Y.%-m)
+          count=$(gh release list --limit 1000 --json tagName --jq "[.[].tagName | select(startswith(\"$month.\"))] | length")
+          {
+            echo "commit=$commit"
+            echo "image=$image"
+            echo "version=$month.$((count + 1))"
+          } >> "$GITHUB_OUTPUT"
+
+  walk:
+    name: Install
+    needs: choose
+    if: ${{ !cancelled() && needs.choose.result == 'success' && needs.choose.outputs.image != '' }}
+    uses: ./.github/workflows/install-walk.yml
+    permissions:
+      contents: read
+    with:
+      image: ${{ needs.choose.outputs.image }}
+
+  release:
+    name: Release
+    needs: [choose, walk]
+    if: ${{ !cancelled() && needs.walk.result == 'success' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    # HQ's app key, on an environment only main's workflows can name.
+    environment:
+      name: hq-app
+      deployment: false
+    # Names in the registry alone: the release is written with the app's token.
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ${{ needs.choose.outputs.image }}
+      COMMIT: ${{ needs.choose.outputs.commit }}
+      VERSION: ${{ needs.choose.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - *registry
+      - name: Name the image by its version
+        run: |
+          # docker-image.sh pushes the signed bytes themselves under the name.
+          tools/pipeline/docker-image.sh promote "$IMAGE" "${IMAGE%@*}:$VERSION"
+      - name: Mint a token that can write the release
+        id: app
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ secrets.HQ_APP_CLIENT_ID }}
+          private-key: ${{ secrets.HQ_APP_KEY }}
+          permission-contents: write
+          # GitHub asks it of a tag on a commit whose workflows are not main's.
+          permission-workflows: write
+      - name: Release it
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          python3 -m tools.pipeline.install_blocks "$IMAGE" --repository "$GITHUB_REPOSITORY" > "$RUNNER_TEMP/notes.md"
+          gh release create "$VERSION" --target "$COMMIT" --title "$VERSION" --latest --notes-file "$RUNNER_TEMP/notes.md"
+      # Last, so it never names an image no page says how to install.
+      - name: Move latest to it
+        run: |
+          set -euo pipefail
+          tools/pipeline/docker-image.sh promote "$IMAGE" "${IMAGE%@*}:latest"
+          echo "Released \`$IMAGE\` as $VERSION." >> "$GITHUB_STEP_SUMMARY"

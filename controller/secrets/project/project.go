@@ -47,7 +47,9 @@ type Input struct {
 	// EnvItem is the title or identifier of the application environment item,
 	// "" on a host that has none, whose application environment sets nothing.
 	EnvItem string
-	Items   []connectapi.FullItem
+	// HostSettings are the variables host.json sets.
+	HostSettings []string
+	Items        []connectapi.FullItem
 	// HoldsConnections reports whether the installed connections document holds
 	// any, or cannot be shown not to. If so, a read that resolves none keeps them,
 	// so an emptied vault never silently replaces a good inventory.
@@ -150,6 +152,9 @@ func appEnvironment(input Input) ([]byte, int, error) {
 		if seen[label] {
 			// Which one wins would depend on who reads the file.
 			return nil, 0, refuse("Refusing: an application variable is set twice.")
+		}
+		if slices.Contains(input.HostSettings, label) {
+			return nil, 0, refuse("Refusing: ", label, " is set in host.json's settings and on the application environment item; remove it from the item.")
 		}
 		seen[label] = true
 		// Whatever the field's type, the web reads it as its configuration,

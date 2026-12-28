@@ -38,6 +38,25 @@ class ReadFromTheEstateTests(TestCase):
         results = connection(request or a_request()).checks.results
         return next((result for result in results if result.check.id == layer_id), None)
 
+    def test_a_network_the_operator_named_is_the_private_way_in_whatever_hq_reads(self):
+        from ..tone import Tone
+
+        # Advanced posture asks everything of an install, a tailnet among it.
+        for named, tone, asked in (
+            (["10.0.0.0/24"], Tone.GOOD, False),
+            (["10.0.0.0/24", "100.64.0.0/10"], Tone.ATTENTION, True),
+        ):
+            with (
+                self.subTest(named=named),
+                override_settings(SEVERINO_TRUSTED_NETWORKS=named, SEVERINO_POSTURE="advanced"),
+            ):
+                found = connection(a_request(A_LAN_ADDRESS))
+
+                self.assertEqual(found.channel.tone(tailnet_here=found.facts.tailnet_here), tone)
+                held = {result.check.id for result in found.checks.results}
+                self.assertEqual({"channel", "policy"} <= held, asked)
+                self.assertEqual({"channel", "policy"} & held != set(), asked)
+
     def test_a_published_name_is_not_treated_as_a_defense(self):
         published = {"zone": "example.test", "name": "hq.example.test", "record_type": "A", "content": "203.0.113.7"}
         self.assertIsNone(self.layer("name"), "nothing here reads public DNS")
@@ -55,6 +74,13 @@ class ReadFromTheEstateTests(TestCase):
 
         policed = [layer for layer in found.checks.results if layer.check.boundary == "Zero trust policy"]
         self.assertEqual(len(policed), 1)
+
+    def test_only_an_hq_of_this_computer_alone_takes_a_caller_on_loopback_as_crossing_no_network(self):
+        # What a proxy that passes on neither the caller nor the name hands HQ.
+        unnamed = a_request("127.0.0.1", host="localhost:8000", secure=False)
+        for address, judged in (("localhost", True), ("hq.example.test", False)):
+            with self.subTest(address), override_settings(SEVERINO_SITE_HOST=address, ALLOWED_HOSTS=["localhost"]):
+                self.assertIs(self.layer("transport", unnamed).met, judged)
 
     def test_the_lock_is_judged_only_from_a_reading_of_it_or_of_the_device(self):
         # No reading is not a reading of "off".

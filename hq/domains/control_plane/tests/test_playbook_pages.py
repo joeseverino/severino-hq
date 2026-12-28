@@ -127,6 +127,18 @@ class PlaybooksPageTests(TestCase):
         self.assertRedirects(answer, entry_url(newest()), fetch_redirect_response=False)
         self.assertEqual(AdoptedCatalog.objects.first().digest, before)
 
+    def test_the_first_scan_is_said_to_run_until_it_ends(self):
+        """A first scan under way read as none asked for."""
+
+        scans = OperationRequest.objects.filter(action=OperationRequest.Action.SCAN)
+        first = scans.first()
+        scans.exclude(pk=first.pk).delete()
+        self.assertNotIn("Scanning the playbooks", self.page())
+
+        scans.update(state=OperationRequest.State.QUEUED, completed_at=None, claimed_by="", claimed_at=None)
+
+        self.assertIn("Scanning the playbooks", self.page())
+
     def test_a_viewer_is_offered_no_decision(self):
         viewer = operator()
         assign(viewer, Role.VIEWER)

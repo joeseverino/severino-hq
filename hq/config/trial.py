@@ -148,7 +148,7 @@ def show(state: Path) -> None:
     listener = socket.create_server(("", PORT))
     server = serve.Server(serve.config(Door(migrated_application())))
     # The link stays the last line said, unless something goes wrong.
-    for said in ("uvicorn.error", "uvicorn.access", "severino.host"):
+    for said in ("uvicorn.error", "uvicorn.access"):
         logging.getLogger(said).setLevel(logging.WARNING)
     server.run(sockets=[listener])
 

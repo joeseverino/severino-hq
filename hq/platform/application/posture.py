@@ -3,7 +3,7 @@
 With ``SEVERINO_POSTURE=advanced`` each unmet check is also a finding.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from django.conf import settings
@@ -23,7 +23,7 @@ from .findings.steps import Do, Yours
 from .freshness import OUT_OF_DATE
 from .standards import Measurement, measure
 from .tone import Tone
-from .ui import counted
+from .ui import counted, ended
 from .url_query import with_query
 lazy from . import cadence, page_reads, tailnet
 lazy from .connections.catalog import connection_catalog
@@ -87,12 +87,12 @@ def _not_read(kinds: tuple[str, ...], *, held: str = "") -> Reading:
     answer."""
 
     if labels := page_reads.unconnected(kinds):
-        return Reading.unavailable(
-            note=f"No {labels} connection reads it", fix=f"connect {labels}", fix_url=_setup_url()
+        return _offered(
+            Reading.unavailable(note=f"No {labels} connection reads it", fix=f"connect {labels}", fix_url=_setup_url())
         )
     if not cadence.controller_standing().known:
-        return Reading.unavailable(
-            "HQ has not read it", fix="run the controller", fix_url=reverse("control_plane:controller")
+        return _offered(
+            Reading.unavailable("Not read yet", fix="run the controller", fix_url=reverse("control_plane:controller"))
         )
     stored = stored_snapshots()
     rows = [row for kind in kinds for row in stored.get(kind, ())]
@@ -104,6 +104,12 @@ def _not_read(kinds: tuple[str, ...], *, held: str = "") -> Reading:
         return Reading.unavailable(note=held.rstrip(".") or f"The reading of {labels} has no data for this check")
     waited = " or ".join(dict.fromkeys(registry_label(kind) for kind in kinds)) or "it"
     return Reading.unavailable(note=f"Waiting on the first read of {waited}")
+
+
+def _offered(reading: Reading) -> Reading:
+    """``reading`` with the step a controller needs only where one can run."""
+
+    return reading if cadence.controller_possible() else replace(reading, fix="", fix_url="")
 
 
 def _setup_url() -> str:
@@ -195,17 +201,19 @@ def _scope(inputs) -> Reading:
             read_capabilities=_gates_of(group for group, _connection in (*missing, *broad, *surplus)),
             note="A credential lacks a permission HQ needs."
             if missing
-            else "A credential has full account access where its service offers a scoped token."
+            else "A credential has full account access. Use a scoped token."
             if broad
-            else f"A credential holds {unused}, which nothing HQ does uses.",
+            else ended(f"A credential has unused permissions: {unused}"),
             counts=counts,
             stated_by=stated,
             fix=MISSING_PERMISSIONS_TITLE if stated else "",
             fix_url=with_query(reverse("control_plane:findings"), {"rule": stated}) if stated else "",
         )
     if not pairs:
-        return Reading.unavailable(
-            "No connection reads or changes anything yet", fix="add a connection", fix_url=_setup_url()
+        return _offered(
+            Reading.unavailable(
+                "No connection reads or changes anything yet", fix="add a connection", fix_url=_setup_url()
+            )
         )
     # Each connection counted once, by what its own row says of its
     # credential (``ConnectionView.authority``), so the parts add up to them.

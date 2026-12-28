@@ -137,6 +137,22 @@ func TestAConfigurationIsInstalledOnlyOnceThisReleaseReadsIt(t *testing.T) {
 	if !slices.ContainsFunc(f.Lines(), isSetup) {
 		t.Error("the host was not set up on its configuration")
 	}
+
+	// The web is told its settings as it starts, so a change of one restarts it.
+	const restarts = "systemctl restart severino-hq-web.service"
+	if f.called(restarts) {
+		t.Error("another vault restarted the web")
+	}
+	put(t, candidate, strings.Replace(read, "{", `{"settings": {"SEVERINO_SITE_NAME": "Example HQ"},`, 1))
+	if err := d.Configure(context.Background(), candidate); err != nil {
+		t.Fatalf("%v\n%s", err, f.out.String())
+	}
+	if !f.called(restarts) {
+		t.Error("the web was left running on its former settings")
+	}
+	if args := f.machine.copied(next, Copy{}).Args(); !slices.Contains(args, "SEVERINO_SITE_NAME=Example HQ") {
+		t.Errorf("a web is not told the host's setting: %q", args)
+	}
 }
 
 // An install waits on each signer's probe and fails with what a failed one

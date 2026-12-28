@@ -92,7 +92,7 @@ UNIT = ProviderSpec(
     listed_whole=lambda spec: "",
     identity=_unit_identity,
     key_hint=lambda spec: key_from(spec.get("unit", "")),
-    removal_note=lambda _spec: "The next reading records it again.",
+    removal_note=lambda _spec: "It comes back on the next read.",
     declaration_only=True,
 )
 

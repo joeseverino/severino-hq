@@ -860,8 +860,8 @@ def links_to_nothing(
 
     return FindingRule(
         name,
-        "Links to nothing",
-        (Level(Tone.ATTENTION, "a record links to something HQ no longer has"),),
+        "Broken links",
+        (Level(Tone.ATTENTION, "a record links to something that no longer exists"),),
         detect,
         remedy=Yours(Do("Choose something else for the link, or clear it.", label="Edit link")),
     )
@@ -891,7 +891,7 @@ def _dangling(field: ReferenceField, row: models.Model, source: Callable[[models
     name = Quoted(getattr(row, field.name_attname) or getattr(row, field.attname))
     about = reference_to(row) if _keys_of(field.model) else None
     return Dangling(
-        title=say(t"{t'Links' if about else t'{Quoted(source(row))} links'} to {name}, which HQ does not have"),
+        title=say(t"{t'Links' if about else t'{Quoted(source(row))} links'} to {name}, which doesn't exist"),
         url=entity_links.page_of(row),
         kind=str(field.model._meta.verbose_name),
         key=f"reference:{field.model._meta.label_lower}:{row.pk}:{field.attname}",

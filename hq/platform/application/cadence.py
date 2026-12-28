@@ -276,10 +276,10 @@ class WorkerStanding:
 
     def cannot(self, doing: Sentence) -> Sentence:
         """Why work asked of it now would wait for nothing, as the sentence
-        a refusal says ("Cannot refresh: no controller reports to this HQ."),
+        a refusal says ("Cannot refresh: no controller connected."),
         or, with ``doing`` empty, what work already queued for it waits for:
         nothing expires a queued run, so it starts once one reports ("Starts
-        when a playbook worker reports; 3 hours since one last did."). "" while it
+        when a playbook worker reports; last seen 3 hours ago."). "" while it
         reports. The one wording of an absent or late worker, whichever
         worker it is."""
 
@@ -288,13 +288,13 @@ class WorkerStanding:
         named = self.named
         if self.seen_at is None:
             if not doing:
-                return worded(say(t"Starts when a {named} reports; none ever has."))
-            return worded(say(t"Cannot {doing}: no {named} reports to this HQ."))
+                return worded(say(t"Starts when a {named} connects."))
+            return worded(say(t"Cannot {doing}: no {named} connected."))
         # Kept as the moment it was, worded as an age wherever it is drawn.
         late = Age("length", self.seen_at)
         if not doing:
-            return worded(say(t"Starts when a {named} reports; {late} since one last did."))
-        return worded(say(t"Cannot {doing}: {late} since a {named} last reported."))
+            return worded(say(t"Starts when a {named} reports; last seen {late} ago."))
+        return worded(say(t"Cannot {doing}: {named} last seen {late} ago."))
 
 
 def controller_standing() -> WorkerStanding:
@@ -305,6 +305,14 @@ def controller_standing() -> WorkerStanding:
 
     beat = heard(_CONTROLLER)
     return WorkerStanding(seen_at=None, silent=False) if beat is None else WorkerStanding.beat(beat)
+
+
+def controller_possible() -> bool:
+    """Whether a controller can ever reach this HQ. None can reach a trial or a
+    scratch server, whose machine is given none, so neither offers to start one
+    or to connect a provider, whose credential only a controller holds."""
+
+    return not settings.SEVERINO_SCRATCH_ACCOUNT
 
 
 def heard(name: str) -> readings.Heard | None:

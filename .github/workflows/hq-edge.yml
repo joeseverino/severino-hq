@@ -66,7 +66,7 @@ jobs:
           released=$(gh release list --limit 1000 --json tagName --jq "any(.[]; .tagName == \"$tag\")")
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           if [ "$released" = false ] && [ "$APP_SET_UP" != true ]; then
-            echo "::notice title=Not released::HQ's GitHub App is not set up here: docs/Install.md, Set up the repository."
+            echo "::notice title=Not released::HQ's GitHub App is not set up here: docs/Blueprint-Setup.md, From a copy to a release."
             exit 0
           fi
           echo "released=$released" >> "$GITHUB_OUTPUT"
@@ -91,6 +91,7 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           TAG: ${{ steps.build.outputs.tag }}
+        # Latest is HQ's own release (release.yml), which docs/Install.md links.
         run: >-
-          gh release create "$TAG" var/hq-edge/* --target "$GITHUB_SHA" --title "$TAG"
+          gh release create "$TAG" var/hq-edge/* --target "$GITHUB_SHA" --title "$TAG" --latest=false
           --notes "The receiver HQ manages a server's Caddy through. How to install and prove it: docs/Deployment.md, Remote targets."

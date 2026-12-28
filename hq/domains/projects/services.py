@@ -104,7 +104,7 @@ class ProjectCommand:
     name: ProjectName
     slug: Slug = ""
     category: ProjectCategory = "other"
-    status: ProjectStatus = Project.Status.IDEA
+    status: ProjectStatus = Project.Status.ACTIVE
     description: ProjectDescription = ""
     technologies_used: TechnologiesUsed = ""
     repository_url: RepositoryUrl = ""
@@ -233,7 +233,7 @@ def _updates_refusal(project: Project) -> str:
 
     repository = repository_for(project.repository_url)
     if (updater := updated_by(False, repository)) is None and repository is not None:
-        return "HQ has not read this repository's workflows yet. Turn it on once it has."
+        return "This repository's workflows are not read yet. Turn it on after they are."
     if updater not in {Updater.NONE, None}:
         return f"{updater.label} already updates this repository's dependencies."
     posture = posture_of(repository) if repository is not None else None

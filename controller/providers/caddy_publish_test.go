@@ -66,6 +66,10 @@ type repository struct {
 	must string
 }
 
+// landedWords is what HQ says of each change, which GitHub here takes no pull
+// request and no merge without.
+const landedWords = "- Site: `photos.example.com`"
+
 type pull struct {
 	branch, head, merged string
 	number               int
@@ -174,6 +178,8 @@ func (g *repository) writes(at, sent string) *answered {
 		ExpectedHeadOid string
 		FileChanges     struct{ Additions []struct{ Contents []byte } }
 		Approved, Must  string
+		Body            string
+		Message         string `json:"commit_message"`
 	}
 	_ = json.Unmarshal([]byte(sent), &body)
 	refused := says(http.StatusUnprocessableEntity, nil)
@@ -202,7 +208,7 @@ func (g *repository) writes(at, sent string) *answered {
 			}
 		}
 		return says(200, map[string]any{"data": map[string]any{"createCommitOnBranch": map[string]any{"commit": map[string]string{"oid": made}}}})
-	case at == "POST pulls":
+	case at == "POST pulls" && body.Body == landedWords:
 		for _, p := range g.pulls {
 			if p.branch == body.Head && p.merged == "" {
 				return refused
@@ -210,7 +216,7 @@ func (g *repository) writes(at, sent string) *answered {
 		}
 		g.pulls = append(g.pulls, &pull{branch: body.Head, head: g.branches[body.Head], number: len(g.pulls) + 1})
 		return says(201, map[string]any{"number": len(g.pulls)})
-	case strings.HasSuffix(at, "/merge"):
+	case strings.HasSuffix(at, "/merge") && body.Message == landedWords:
 		if g.merging != nil {
 			g.merging()
 			g.merging = nil
@@ -278,7 +284,7 @@ func (g *repository) publishes(was, now *runtime.CaddySite) (status runtime.Cadd
 	g.t.Helper()
 	spec := runtime.CaddyRouteSpec{ConnectionRef: "edge", Domain: "photos.example.com"}
 	var input runtime.Pending_Input
-	if err := input.FromPublishInput(runtime.PublishInput{Repository: "example/app", Server: "edge", Was: was, Now: now, Approved: g.approved}); err != nil {
+	if err := input.FromPublishInput(runtime.PublishInput{Repository: "example/app", Server: "edge", Was: was, Now: now, Approved: g.approved, Body: landedWords}); err != nil {
 		g.t.Fatal(err)
 	}
 	var result Result

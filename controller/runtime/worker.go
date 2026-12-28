@@ -243,7 +243,11 @@ func (q *queue) applyOne(ctx context.Context) (bool, *ProviderError, error) {
 		Limited:            refusal != nil && refusal.Limited,
 	}
 	if err := q.report(func() error { return w.report(ctx, pending.Operation.ID, report) }); err != nil {
-		return true, nil, err
+		if _, refused := errors.AsType[*BridgeRefusal](err); !refused {
+			return true, nil, err
+		}
+		// HQ ended this one with why, so the next is claimed.
+		return true, nil, w.emit(RefusedOperationOutput{OK: false, Operation: pending.Operation.ID, Resource: resource.Key, Message: ReportText(err.Error())})
 	}
 	var output any = AppliedOperationOutput{OK: true, Operation: pending.Operation.ID, Resource: resource.Key, Changed: result.Changed}
 	if refusal != nil {

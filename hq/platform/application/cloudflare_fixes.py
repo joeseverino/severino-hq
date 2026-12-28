@@ -46,9 +46,7 @@ REMOVE_ACCESS_NAME = "infrastructure.access_name.remove"
 
 WORKER_ACCOUNT = Need(
     "worker-account",
-    lambda worker: (
-        Reading.met() if worker.account_id else Reading.unavailable("HQ has not read which account the Worker runs in.")
-    ),
+    lambda worker: Reading.met() if worker.account_id else Reading.unavailable("The Worker's account is not read yet."),
     "No account runs the Worker",
 )
 CUSTOM_DOMAIN = Need(

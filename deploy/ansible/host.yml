@@ -16,9 +16,10 @@
   gather_facts: false
   vars:
     units: "{{ shipped | reject('search', '/') | list }}"
-    # The drop-ins, the credential mount the renderer requires, the renderer,
-    # HQ and its port: what HQ's restart and the render before it need.
-    first: "{{ shipped | select('search', '/|\\.mount$') | list + [secrets_unit, web_socket_unit, web_unit] }}"
+    # The drop-ins, the credential mount the renderer requires, the Connect it
+    # may, the renderer, HQ and its port: what HQ's restart and the render
+    # before it need.
+    first: "{{ shipped | select('search', '/|\\.mount$|-connect-') | list + [secrets_unit, web_socket_unit, web_unit] }}"
     # The units an earlier release installed and this one dropped, once found.
     retired: "{{ installed.files | map(attribute='path') | map('basename') | difference(units) }}"
     # Each file in a prefix drop-in directory this release does not ship, and
@@ -149,11 +150,14 @@
 
     # Where sudo looks for a command, so what HQ prints runs as it is typed.
     # The runner's sudo rule names the program in the tree, so it gains none.
+    # A first install runs from a copy taken out of the image, which the link
+    # replaces.
     - name: Give an operator hq-host by its name
       ansible.builtin.file:
         src: "{{ host_program }}"
         dest: /usr/local/sbin/hq-host
         state: link
+        force: true
 
     # In the directories the rule made, before the units start, so the
     # events Worker starts on its certificate.
@@ -278,6 +282,16 @@
       ansible.builtin.systemd_service:
         daemon_reload: true
       changed_when: false
+
+    # Only the renderer starts it, and nothing else stops it. A unit that does
+    # not run is left as it is.
+    - name: Stop HQ's own Connect where host.json names another or none
+      ansible.builtin.command:
+        argv: "{{ ['systemctl', 'stop'] + connects }}"
+      changed_when: false
+      when: host.connect is none or host.connect.unit not in connects
+      vars:
+        connects: "{{ units | select('search', '-connect-') | list }}"
 
     # systemd_service takes one unit a call, so the units are read and acted
     # on by systemctl, each verb once for all of them. is-enabled and

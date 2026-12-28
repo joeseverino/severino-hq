@@ -301,6 +301,9 @@ ENV SEVERINO_HQ_REQUIRE_PLUGIN_ADMISSION=1 \
 COPY <<EOF /opt/severino/plugin-lock.json
 {"schema_version": 1, "host": "severino-hq", "plugins": []}
 EOF
+COPY <<EOF /opt/severino/extension-lock.json
+{"schema_version": 1, "host": "severino-hq", "extensions": []}
+EOF
 COPY <<EOF /opt/severino/plugin-retired.json
 []
 EOF

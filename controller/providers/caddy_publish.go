@@ -222,7 +222,7 @@ func (p *publishing) run(ctx context.Context, r *Registry, asked runtime.Publish
 	if err := g.writesAs(ctx, githubMergeWrite); err != nil {
 		return false, "", err
 	}
-	merged, at, err := p.landing(verb, title, "", was, now).land(ctx)
+	merged, at, err := p.landing(verb, title, asked.Body, was, now).land(ctx)
 	if err != nil {
 		return false, "", err
 	}
@@ -231,7 +231,7 @@ func (p *publishing) run(ctx context.Context, r *Registry, asked runtime.Publish
 	answer, err := p.serve(ctx, asked, at)
 	if err != nil {
 		if merged != nil && answer.Outcome == edge.SitesRefused {
-			err = p.putBack(ctx, merged.Commit, title, now, was, err)
+			err = p.putBack(ctx, merged.Commit, title, asked.Body, now, was, err)
 		}
 		return false, "", err
 	}
@@ -394,8 +394,9 @@ func (p *publishing) changes(ctx context.Context, files serverFolder, stood edge
 
 // putBack undoes in git the change merged as commit, which the server refused,
 // by landing the site as it was before it. A file changed since is left alone:
-// the server's refusal may be of that change.
-func (p *publishing) putBack(ctx context.Context, commit, title string, now, was *edge.Site, refusal error) error {
+// the server's refusal may be of that change. It says what the change it undoes
+// said, whose workflow in HQ holds the refusal.
+func (p *publishing) putBack(ctx context.Context, commit, title, body string, now, was *edge.Site, refusal error) error {
 	runtime.Reached(ctx, p.status)
 	var merged *runtime.GitMerge
 	held, err := p.front(ctx)
@@ -403,7 +404,7 @@ func (p *publishing) putBack(ctx context.Context, commit, title string, now, was
 		if last := held.DefaultBranchRef.Target.History.Nodes; len(last) == 0 || last[0].Oid != commit {
 			err = &ProviderError{Message: sitesFile(p.server) + " changed again since"}
 		} else {
-			merged, _, err = p.landing(putBackVerb, "Put back: "+title, refusal.Error(), now, was).land(ctx)
+			merged, _, err = p.landing(putBackVerb, "Put back: "+title, body, now, was).land(ctx)
 		}
 	}
 	if err != nil {

@@ -285,7 +285,7 @@ def run_said(result: Mapping[str, Any], evidence: RunEvidence) -> str:
         case Ending.LEASE_LOST:
             said = str(dotted("Stopped when its lease could not be renewed", message))
         case Ending.UNKNOWN:
-            said = STOPPED_REPORTING
+            said = message or STOPPED_REPORTING
     return str(dotted(said, result.get(LEFT_OUT) or ""))
 
 

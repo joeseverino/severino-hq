@@ -530,10 +530,11 @@ PARTS = (
         **A form's fields take as many columns as fit.** Fields flow in reading order across as many
         columns as hold a field of 18rem, so a wide frame gains columns rather than stretching each input,
         and a phone's is one. A textarea, a group of choices, a field marked wide, errors, a command's
-        confirmation and the actions take the row. A group of checkboxes reads across. A field marked
+        confirmation and the actions take the row. A group of checkboxes reads across. Every box stands on
+        the middle of the first line of its words, by one rule (`base.css`), so a form sets none. A field marked
         `starts_pair` (a range's start) begins a row and the field after it ends the pair there, so the
         two read across together and a third column never splits them. A command's form is this grid too:
-        `.form` is the one form layout. *Catalog:* `form/page-pairs`.
+        `.form` is the one form layout. *Catalog:* `form/page-pairs`, `form/boxes`.
 
         **Every form a page is about is drawn one way.** A page that is a record's form or a command's
         returns the `Form` it is: one card spanning its column holding this one partial. It draws the

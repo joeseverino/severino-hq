@@ -236,7 +236,7 @@ def _steps(manager: str, origin: str, public_key: str) -> tuple[Do, ...]:
         *_keyed_client(origin, name="Severino HQ manager", client_id=manager),
         public_key_step(public_key),
         Do(
-            "On its Access tab, open Advanced, press Add API, choose Pocket ID, tick these permissions As itself, and "
+            "On its Access tab, open Advanced, press Add API, choose Pocket ID, select these permissions As itself, and "
             "press Save access. Pocket ID asks for your passkey again.",
             value=" ".join(scope.api for scope in MANAGER_SCOPES),
             label="Permissions",

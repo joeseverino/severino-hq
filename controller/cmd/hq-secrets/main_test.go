@@ -35,7 +35,6 @@ func TestConfigurationRefusals(t *testing.T) {
 		"a service token in the env":  {func(e map[string]string) { e["OP_SERVICE_ACCOUNT_TOKEN"] = sentinel }, 0, nil, "Remove OP_SERVICE_ACCOUNT_TOKEN"},
 		"not root":                    {func(map[string]string) {}, 10001, nil, "must run as root"},
 		"no vault":                    {func(e map[string]string) { delete(e, "SEVERINO_SECRETS_VAULT") }, 0, nil, "SEVERINO_SECRETS_VAULT is required"},
-		"no environment item":         {func(e map[string]string) { delete(e, "SEVERINO_ENV_ITEM") }, 0, nil, "SEVERINO_ENV_ITEM is required"},
 		"no credential name":          {func(e map[string]string) { delete(e, "SEVERINO_CONNECT_CREDENTIAL") }, 0, nil, "SEVERINO_CONNECT_CREDENTIAL is required"},
 		"no endpoint":                 {func(e map[string]string) { delete(e, "OP_CONNECT_HOST") }, 0, nil, "IPv4 loopback"},
 		"a remote endpoint":           {func(e map[string]string) { e["OP_CONNECT_HOST"] = "https://example.com" }, 0, nil, "IPv4 loopback"},

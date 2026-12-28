@@ -290,7 +290,7 @@ def _gains(before: AdoptedProcedure, after: AdoptedProcedure, named: str) -> lis
     if after.privilege and after.privilege != before.privilege:
         gained.append(ended(f"{named} gains {access_words(after.privilege)}"))
     if after.previews_head and not before.previews_head:
-        gained.append(f"HQ previews {named} by itself at each new head of its branch.")
+        gained.append(f"{named} is previewed at every new commit.")
     # A change to a machine is previewed and approved each time. A read runs with nobody asked again, so a
     # change to its files that no person looked at could make it read anything its login can.
     if not after.effect.changes and (before.files, before.shared) != (after.files, after.shared):

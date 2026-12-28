@@ -213,6 +213,13 @@ func (c *Controller) Run(ctx context.Context, pass Pass) (err error) {
 	// What the pass leaves out of what it finds (RunsDir).
 	box.lend(readOnly(c.Runs, RunsDir))
 	box.tell("HQ_CONTROLLER_RUNS", RunsDir)
+	config, err := LoadConfig(c.HostConfig)
+	if err != nil {
+		return err
+	}
+	if id := config.Settings[controllerIDEnv]; id != "" {
+		box.tell(controllerIDEnv, id)
+	}
 	if pass == Listen {
 		// It reaches only public addresses: the Worker, and the resolvers
 		// that name it. Nothing on this host, the LAN or the tailnet.

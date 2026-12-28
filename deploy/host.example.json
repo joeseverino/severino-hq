@@ -1,5 +1,8 @@
 {
   "address": "https://hq.example.com",
+  "settings": {
+    "DJANGO_TIME_ZONE": "America/New_York"
+  },
   "vault": "Example Vault",
   "env_item": "example env",
   "connect": {

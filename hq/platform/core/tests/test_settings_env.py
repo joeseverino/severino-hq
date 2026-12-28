@@ -507,6 +507,10 @@ class ConfigurationTableTests(SimpleTestCase):
         )
         self.assertEqual(sorted(name for name in listed if listed.count(name) > 1), [])
         self.assertEqual({name: who for name, who in rows if who not in SET_BY}, {})
+        # What host.json takes is the installer's rows, and none is a secret.
+        takes = json.loads((REPO_ROOT / "controller/host/settings.json").read_text(encoding="utf-8"))
+        self.assertEqual(takes, sorted(name for name, who in rows if who == "installer"))
+        self.assertEqual([name for name in takes if f"{name}_FILE" in read], [])
 
     def test_a_variable_missing_from_the_table_or_left_in_it_fails(self):
         source = (

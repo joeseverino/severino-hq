@@ -665,7 +665,7 @@ WORKERS_DEV = ProviderSpec(
     CloudflareWorkersDevSpec,
     actions={"reconcile": applies(automatic=True)},
     reports={"reconcile": CloudflareWorkersDevStatus},
-    label="Worker held to its domains",
+    label="Worker off workers.dev",
     connection_providers=("cloudflare_api",),
     public_effect=True,
     # A second public address of the Worker, so each change waits for a person.

@@ -324,6 +324,7 @@ form:not([data-changed]) .save-bar .btn.primary { background: var(--surface); co
   content: ""; position: absolute; inset: min(0px, calc(50% - var(--target-min) / 2));
 }
 @media (pointer: coarse) {
+  :root { --tick-box: 20px; }
   [data-hit=coarse],
   main summary { position: relative; }
   :is([data-hit], .btn.quiet, .pill:is([href], [tabindex]))::after {
@@ -332,7 +333,6 @@ form:not([data-changed]) .save-bar .btn.primary { background: var(--surface); co
   }
   /* A disclosure's whole line is its target, above and below. */
   main summary { padding-block: var(--space-3); margin-block: calc(-1 * var(--space-3)); }
-  input[type=checkbox], input[type=radio] { inline-size: 20px; block-size: 20px; }
 }
 
 /* ── Menus ────────────────────────────────────────────────────────

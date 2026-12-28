@@ -2,17 +2,19 @@
 part of it: neither side is a fake of the other, so a promise between them is
 held as production keeps it."""
 
+import json
 import tempfile
 from collections.abc import Callable
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
+from hq.domains.control_plane.models import OperationRequest
 from hq.domains.control_plane.tests import bridge_client
 from hq.platform.application.derivation_testing import frozen
 from hq.platform.application.tests.procedures import APP
 from hq.platform.application.tests.test_run_lease import LeasedRunTestCase
-from hq_runner.bridge import Bridge, BridgeError
+from hq_runner.bridge import Bridge, BridgeError, BridgeRefused
 from hq_runner.connections import Target
 from hq_runner.journal import Journal
 from hq_runner.tests import fakes
@@ -36,9 +38,11 @@ class HQ(Bridge):
             self.away -= 1
             self.missed.append(action)
             raise BridgeError("HQ is not serving the bridge: no socket at its path")
-        named = {name.replace("-", "_"): value for name, value in query.items()}
-        answer: dict[str, Any] = bridge_client.call(action, payload, app=bridge_client.worker(), **named)
-        return answer
+        sent = json.dumps(payload).encode() if payload is not None else b""
+        answer = bridge_client.request(f"/{action}", query=dict(query), body=sent, app=bridge_client.worker())
+        if answer.status != 200:
+            raise (BridgeRefused if answer.status < 500 else AssertionError)(answer.json()["detail"])
+        return dict(answer.json())
 
 
 class InterruptedRunTests(LeasedRunTestCase):
@@ -111,3 +115,26 @@ class InterruptedRunTests(LeasedRunTestCase):
         self.work()
 
         self.assertEqual(self.ended(), ("succeeded", "succeeded"))
+
+    def test_a_run_whose_report_hq_refuses_ends_with_why_and_the_worker_takes_the_next(self):
+        def moved():
+            asked = {**self.operation().input, "generation": 99}
+            OperationRequest.objects.filter(pk=refused).update(input=asked)
+
+        refused, following = self.operation_id, self.asked()
+
+        self.work(moved)
+        self.assertEqual([run.operation for run in self.work().runs], [following])
+
+        self.assertEqual(self.ended(), ("failed", "errored"))
+        self.assertIn("generation", self.operation().result["outcome"]["message"])
+        self.operation_id = following
+        self.assertEqual(self.ended(), ("succeeded", "succeeded"))
+
+    def test_a_run_its_worker_went_on_without_ends_at_that_workers_next_claim(self):
+        self.ask(capability=["automation.operation:run"], profile=self.privilege, attempt="given-up")
+        self.assertEqual(self.operation().state, "claimed")
+
+        self.work()
+
+        self.assertEqual(self.ended(), ("cancelled", "unknown"))

@@ -206,7 +206,7 @@ EXAMPLES = (
         fires=(
             Example(
                 given=lambda: note("inventory", "example-controller", 422, "/adguard.rewrite/ok: not a boolean"),
-                raises=(on("example-controller", "HQ refuses the controller's inventory report"),),
+                raises=(on("example-controller", "Controller's inventory report rejected"),),
             ),
         ),
         quiet=(Example(),),
@@ -243,7 +243,7 @@ EXAMPLES = (
         fires=(
             Example(
                 given=lambda: connection("ssh", "example-ssh", failing_steps=[{"step": "Deploy", "reason": "exit 1"}]),
-                raises=(on("SSH", "Work through it keeps failing"),),
+                raises=(on("SSH", "Runs through it keep failing"),),
             ),
         ),
         quiet=(Example(given=lambda: connection("ssh", "example-ssh")),),

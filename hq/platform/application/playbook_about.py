@@ -55,9 +55,9 @@ lazy from .work_runs import recent_runs, run_url
 # What a manifest's ``retry`` lets a run that stopped without a known
 # outcome do, in every page's words.
 RETRY_WORDS = {
-    "never": "Never",
-    "observe_first": "Only once the machines are looked at",
-    "safe": "Safe to run again",
+    "never": "No",
+    "observe_first": "After checking the machines",
+    "safe": "Yes",
 }
 
 
@@ -151,7 +151,7 @@ def about(manifest: AdoptedProcedure, principal: Principal) -> CommandAbout:
         # The machines a run of it can be asked on now.
         Fact("Runs on", Listed(*(entity_link("machine", host) for host in reachable(manifest)))),
         *(Fact(field_words(name), in_line(said)) for name, said in terms(manifest).items()),
-        Fact("Previews", "Each new head of its branch, which you approve to apply" if manifest.previews_head else None),
+        Fact("Previews", "Every new commit" if manifest.previews_head else None),
         Fact("Adopted commit", short_commit(manifest.revision)),
         Fact("Playbook file", Quoted(manifest.playbook)),
     )

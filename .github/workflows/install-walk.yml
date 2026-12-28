@@ -1,0 +1,49 @@
+name: Install walk
+
+# A new server walks docs/Install.md with a signed public image, by its own
+# blocks, on each distribution the page names, and Install-Without-Tailscale.md
+# on one (mise-tasks/image/walk). CI walks
+# each release of main as it is signed, and Release the one it is about to
+# offer. An installer takes an image signed on main alone, so no pull request
+# can walk its own.
+on:
+  workflow_call:
+    inputs:
+      image:
+        description: The public image, by its digest.
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      image:
+        description: The public image, by its digest.
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  walk:
+    name: ${{ matrix.distro }}, ${{ matrix.way }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        distro: [ubuntu, debian]
+        way: [tailscale]
+        include:
+          - distro: ubuntu
+            way: network
+    env:
+      IMAGE: ${{ inputs.image }}
+      DISTRO: ${{ matrix.distro }}
+      WAY: ${{ matrix.way }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/toolchain
+      - name: Walk it
+        run: mise run image:walk

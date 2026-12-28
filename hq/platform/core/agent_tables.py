@@ -71,9 +71,9 @@ def _agent(standing: AgentStanding, actions: Any, editor: RowEditor | None, valu
     if standing.in_force:
         access.append(Cell(_how_much(standing), muted=True))
         if standing.beyond_role:
-            access.append(Cell(f"{len(standing.beyond_role)} beyond its person's role", muted=True))
+            access.append(Cell(f"{len(standing.beyond_role)} above the user's role", muted=True))
         if standing.missing:
-            access.append(Cell(f"{len(standing.missing)} more after a new sign-in", muted=True))
+            access.append(Cell(f"{len(standing.missing)} more after signing in again", muted=True))
     if standing.undeclared:
         access.append(Cell(f"{len(standing.undeclared)} more in Pocket ID", muted=True))
     cells = (
@@ -182,7 +182,7 @@ def _fix(standing: AgentStanding) -> Cell | None:
 
     admission = standing.admission
     if admission is Admission.SIGN_IN_AGAIN or (admission is Admission.ALLOWED and standing.missing):
-        return Cell("Sign it in again.", data={"missing": ""})
+        return Cell("Sign in again", data={"missing": ""})
     if admission is not Admission.NOT_GRANTED or standing.grant:
         return None
     grant = Listed(
@@ -221,7 +221,7 @@ def _activity(activity: Activity, streams: Streams | None) -> Cell:
     lines = [Cell(counted(activity.changes, "change"))]
     if activity.refused:
         refused = Cell.toned(measured(activity.refused, "refused"), "attention")
-        too_much = "for calling too much"
+        too_much = "rate limited"
         if activity.limited and activity.limited != activity.refused:
             too_much = f"{activity.limited} {too_much}"
         reason = Listed(Cell(too_much, muted=True) if activity.limited else None, join="spaced")
@@ -230,7 +230,7 @@ def _activity(activity: Activity, streams: Streams | None) -> Cell:
         full = Cell.toned(
             f"{streams.open} of {counted(streams.cap, 'stream')} open", "attention", data={"streams": "full"}
         )
-        lines.append(replace(full, parts=Listed(Cell("so another is refused", muted=True), join="spaced")))
+        lines.append(replace(full, parts=Listed(Cell("stream limit reached", muted=True), join="spaced")))
     return Cell(lines=tuple(lines), sort=str(activity.changes))
 
 

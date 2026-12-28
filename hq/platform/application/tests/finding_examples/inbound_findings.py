@@ -37,7 +37,7 @@ def heard(
     return Example(readings={UNITS: units} if units else {}, given=given, raises=raises)
 
 
-BEHIND = "The events Worker is behind HQ's routes"
+BEHIND = "The events Worker is out of date"
 WORKER = "cloudflare.worker"
 
 

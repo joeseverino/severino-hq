@@ -54,6 +54,12 @@ func TestEachServiceIsConfinedButForWhatItIsGiven(t *testing.T) {
 	signs := func(account string) []string {
 		return []string{"User=" + account, "DeviceAllow=" + TPMDevice + " rw", "DevicePolicy=closed", "PrivateDevices=no", "LoadCredential=" + ConfigCredential + ":" + ConfigFile}
 	}
+	// Connect's credential is given to its container's account, and docker runs it.
+	connects := func(name string) []string {
+		box := "severino-hq-connect-" + name
+		return []string{"CapabilityBoundingSet=CAP_CHOWN", owns[1], "LoadCredentialEncrypted=op_connect_server", "RuntimeDirectory=" + box, "RuntimeDirectoryMode=0700",
+			"ExecStop=/usr/bin/docker stop " + box, "ExecStopPost=-/usr/bin/docker rm --force " + box}
+	}
 	key := func(name, path string) string { return name + ":" + path }
 	want := map[string][]string{
 		AutomationUnit: with(confines, "ReadWritePaths="+hostcore.SecretDir+" "+hostcore.RunDir+" "+RunsDir),
@@ -61,9 +67,11 @@ func TestEachServiceIsConfinedButForWhatItIsGiven(t *testing.T) {
 		listenerUnit:   with(confines, "ReadWritePaths=/run"),
 		// A glance's container dials out through docker's network, never the
 		// unit's own.
-		GlanceUnit: with(owns, "ReadWritePaths=/run"),
+		GlanceUnit:                         with(owns, "ReadWritePaths=/run"),
+		"severino-hq-connect-api.service":  connects("api"),
+		"severino-hq-connect-sync.service": connects("sync"),
 		"severino-hq-backup.service": with(owns, "ReadWritePaths="+BackupDir+" -/var/lib/docker/volumes/severino-hq_severino_data/_data", "UMask=0077",
-			"Environment=SEVERINO_BACKUP_RETENTION_DAYS=30", "EnvironmentFile=-/etc/severino-hq/backup.env"),
+			"Environment=SEVERINO_BACKUP_RETENTION_DAYS=30", "EnvironmentFile="+BackupSettingsFile),
 		RenovateUnit: with(netfilter, "CapabilityBoundingSet=CAP_NET_ADMIN", "ReadWritePaths=/run/severino-hq-renovate "+RunsDir,
 			"LogsDirectory=severino-hq", "LogsDirectoryMode=0700", "StateDirectory=severino-hq/renovate", "StateDirectoryMode=0700", "UMask=0077"),
 		// It reads Connect on this host's loopback, and the port floor.

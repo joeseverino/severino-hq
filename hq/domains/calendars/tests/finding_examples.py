@@ -10,7 +10,7 @@ EXAMPLES = (
         fires=(
             holding(
                 lambda: Entry.objects.create(title="Check", starts_on=date(2026, 3, 1), about="asset:gone"),
-                raises=("Check links to asset:gone, which HQ does not have",),
+                raises=("Check links to asset:gone, which doesn't exist",),
             ),
         ),
         quiet=(holding(lambda: Entry.objects.create(title="Check", starts_on=date(2026, 3, 1))),),

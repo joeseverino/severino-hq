@@ -117,7 +117,7 @@ OPERATION = ProviderSpec(
     name=_title,
     # It arrives with its adopted catalog, so nobody adds one from the picker.
     created_from="automation",
-    removal_note=lambda _spec: "The next read records it again while it is adopted.",
+    removal_note=lambda _spec: "It comes back on the next read while it is adopted.",
 )
 
 
@@ -150,7 +150,7 @@ SOURCE = ProviderSpec(
     # scan, so no person edits or removes it by hand.
     sourced=lambda resource: resource.spec.get("named_by") == "host",
     created_from="automation",
-    removal_note=lambda _spec: "The next scan records its results again.",
+    removal_note=lambda _spec: "Its results come back on the next scan.",
 )
 
 DEFINITIONS = (OPERATION, SOURCE)

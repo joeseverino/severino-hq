@@ -8,11 +8,13 @@ the sockets to Uvicorn's server and reloader. The bound port goes in
 
 import argparse
 import contextlib
-import logging
+import errno
 import os
 import socket
+import sys
 
 from uvicorn import Config, Server
+from uvicorn.config import LOGGING_CONFIG
 from uvicorn.supervisors import ChangeReload
 
 from hq.config.networks import is_loopback
@@ -20,6 +22,8 @@ from hq.config.serve import GRACEFUL_SHUTDOWN_SECONDS
 
 APPLICATION = "hq.config.dev_asgi:migrated_application"
 LOOPBACK = ("127.0.0.1", "::1")
+# The steps of its own start and stop go unsaid; a reload and a failure do not.
+QUIET = LOGGING_CONFIG | {"loggers": LOGGING_CONFIG["loggers"] | {"uvicorn.error": {"level": "WARNING"}}}
 
 
 def listeners(host: str, port: int) -> list[socket.socket]:
@@ -54,6 +58,7 @@ def main() -> None:
     config = Config(
         APPLICATION,
         factory=True,
+        log_config=QUIET,
         proxy_headers=False,
         reload=asked.reload,
         # A template edit restarts it too: with DEBUG off, as `dev` runs,
@@ -65,14 +70,20 @@ def main() -> None:
         # A reload stops the server as a deploy stops the image's.
         timeout_graceful_shutdown=GRACEFUL_SHUTDOWN_SECONDS,
     )
-    sockets = listeners(asked.host, asked.port)
+    try:
+        sockets = listeners(asked.host, asked.port)
+    except OSError as refused:
+        if refused.errno != errno.EADDRINUSE:
+            raise
+        another = "; --port 0 takes any free one" if os.environ.get("HQ_DEV_PROFILE") == "scratch" else ""
+        sys.exit(f"Port {asked.port} on this computer is taken{another}.")
     port = sockets[0].getsockname()[1]
     os.environ["UVICORN_PORT"] = str(port)
     hosts = (
         f"[{sock.getsockname()[0]}]" if sock.family == socket.AF_INET6 else sock.getsockname()[0] for sock in sockets
     )
     addresses = " and ".join(f"http://{host}:{port}" for host in hosts)
-    logging.getLogger("uvicorn.error").info("Uvicorn running on %s (Press CTRL+C to quit)", addresses)
+    print(f"Serving on {addresses}. Ctrl-C stops it.", file=sys.stderr, flush=True)
 
     server = Server(config)
     # Ctrl-C ends the server as uvicorn's own command does, without a traceback.

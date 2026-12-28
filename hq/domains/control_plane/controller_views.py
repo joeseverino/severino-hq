@@ -8,7 +8,7 @@ from django.views.generic import TemplateView
 
 from hq.domains.control_plane.models import InboundSource
 from hq.platform.application.asks import FAILED, Standing
-from hq.platform.application.cadence import CONTROLLER_REFRESH
+from hq.platform.application.cadence import CONTROLLER_REFRESH, controller_possible
 from hq.platform.application.connections.setup import docs_url
 from hq.platform.application.controller_page import ControllerPage, controller_page, controller_problems
 from hq.platform.application.findings.steps import ByHand, Why
@@ -55,13 +55,16 @@ class ControllerView(PageMixin, TemplateView):
     @override
     def body(self):
         seen, known = self.controller.sight, self.controller.standing.known
+        starts = controller_possible() and not known
+        # A link to the readings opens the steps instead while they wait on them.
+        waits = seen.absent and not known
         return (
             # How current the readings are, counted as HQ's own page counts them.
             Section("Controller status", Band(_facts(self.controller, seen.said))),
-            None if known else _starting(seen.anchor),
+            _starting(seen.anchor if waits else "start") if starts else None,
             self._pending(),
             # Each reading's row is where a link to that reading leads (``sight_part.readings_url``).
-            Section("Readings", Empty(seen.absent) if seen.absent else seen.table, id=seen.anchor) if known else None,
+            None if waits else Section("Readings", Empty(seen.absent) if seen.absent else seen.table, id=seen.anchor),
         )
 
     def _pending(self) -> Section:
@@ -84,12 +87,11 @@ def _read_cells(read: AskedRead, standing: Standing) -> tuple[tuple[Cell, ...], 
 
 def _starting(anchor: str) -> Section:
     """How to start the controller and see why it has not arrived, from the
-    unit HQ ships (deploy/systemd/severino-hq-controller.*). A link to the
-    readings opens it, since they wait on it."""
+    unit HQ ships (deploy/systemd/severino-hq-controller.*)."""
 
-    guide = docs_url("Install.md", "11-the-controllers-first-reading")
+    guide = docs_url("Install.md", "is-it-well")
     steps = (
-        ByHand("Install it", "sudo /usr/local/lib/severino-hq/deploy/bin/hq-host install", Why.SUDO),
+        ByHand("Install it", "sudo hq-host install", Why.SUDO),
         ByHand("Start it", "sudo systemctl start severino-hq-controller.service", Why.SUDO),
         ByHand("If nothing arrives", "sudo journalctl -u severino-hq-controller.service -n 50", Why.SUDO),
     )
@@ -106,11 +108,12 @@ def _facts(controller: ControllerPage, current: Phrase) -> tuple[Fact, ...]:
     read is, and when it reads next."""
 
     standing, listener = controller.standing, channel_standing(InboundSource.WORKER)
+    possible = controller_possible()
     seen: str = ""
     if standing.known:
         seen = say(t"Last connected {when(standing.seen_at)}.")
     else:
-        seen = "No controller has connected to this HQ yet."
+        seen = "No controller has connected to this HQ yet." if possible else "This HQ is given none."
     if standing.known and standing.silent:
         seen = say(t"Last connected {when(standing.seen_at)}. Nothing has been read or changed since.")
     if listener.known:
@@ -118,13 +121,13 @@ def _facts(controller: ControllerPage, current: Phrase) -> tuple[Fact, ...]:
     else:
         guide = setup_guide(InboundSource.WORKER, listener)
         heard = Linked("Setup guide", guide) if guide else None
-    read = Cell.reading(at=controller.swept_at)
-    reading = Fact("Reading", current, read, icon="eye") if controller.swept_at else Fact("Reading", read, icon="eye")
+    read = Cell.reading(at=controller.read_at)
+    reading = Fact("Reading", current, read, icon="eye") if controller.read_at else Fact("Reading", read, icon="eye")
     return (
         Fact("Controller", Cell.state(standing.state, dot=True, ink="context"), seen, icon="activity"),
         Fact(capfirst(listener.named), Cell.state(listener.state, dot=True, ink="context"), heard, icon="bell"),
         reading,
-        Fact("Next read", *_next_read(controller), icon="clock"),
+        *((Fact("Next read", *_next_read(controller), icon="clock"),) if possible or standing.known else ()),
     )
 
 

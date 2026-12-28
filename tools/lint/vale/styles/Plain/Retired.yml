@@ -60,3 +60,27 @@ swap:
   Change setting: Edit setting
   Change compose file: Edit compose file
   Change plan: Edit plan
+  Nothing new.: No changes.
+  Show the newer reading: Show latest
+  applies it shortly: Applying shortly.
+  only lets HQ read: is read-only
+  Links to nothing: Broken links
+  Connected to nothing: No connections
+  attached to nothing: unattached
+  Leads nowhere: No service behind this name
+  leads nowhere: no service behind this name
+  Something broke: Something went wrong
+  That could not be sent: Couldn't send
+  The last reading failed: Last refresh failed
+  Listed none: None found
+  none listed: none found
+  Confirmed current: Checked
+  "None, on purpose": None (intentional)
+  "Nothing, on purpose": None (intentional)
+  beyond its person's role: above the user's role
+  Sign it in again: Sign in again
+  in no group HQ admits: not in a group with access
+  Back HQ up: Set up backups
+  Show all of this row: Expand row
+  Show less of this row: Collapse row
+  has no way to reach: can't reach

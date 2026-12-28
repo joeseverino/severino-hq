@@ -256,6 +256,8 @@ def _device_check(found: Connection) -> HopCheck | None:
             "Every hop is a trusted proxy, so HQ has no address for you.",
             Do("Have the proxy pass the client's address in X-Forwarded-For.", label="Forward client address"),
         )
+    if channel == "here":
+        return None
     if channel == "tailnet":
         return _tailnet_device_check(found)
     if channel in {"network", "loopback"}:
@@ -320,7 +322,7 @@ def _dns(hop: Hop, context: _Context):
 def _network(hop: Hop, context: _Context):
     found = context.found
     # A caller off every private range arrived from the internet.
-    arrived = {"elsewhere": "public"}.get(found.channel.id, found.channel.id)
+    arrived = {"elsewhere": "public", "here": "loopback"}.get(found.channel.id, found.channel.id)
     expected = network_of(str(hop.detail))
     here = NETWORKS.get(expected, expected).lower()
     evidence = (Evidence("Arrived from", found.address, found.channel.label),)

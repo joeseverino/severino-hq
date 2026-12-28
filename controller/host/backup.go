@@ -25,6 +25,10 @@ import (
 // BackupDir is where a host keeps its archives.
 const BackupDir = "/srv/severino-hq/backups"
 
+// BackupSettingsFile is what the backup unit is told, and the condition it
+// runs on, so a host with none backs nothing up and fails nothing.
+const BackupSettingsFile = "/etc/severino-hq/backup.env"
+
 // ArchivePrefix and archiveSuffix name every archive.
 const (
 	ArchivePrefix = "severino-hq-"
@@ -75,6 +79,31 @@ func ReadBackupSettings(getenv func(string) string) (BackupSettings, error) {
 	}
 	settings.Retention = time.Duration(count) * 24 * time.Hour
 	return settings, nil
+}
+
+// SetUpBackup makes the key HQ's backups are encrypted to, has the unit
+// encrypt to it at file, and makes the first backup. The identity that opens
+// them is printed once and kept nowhere here: it opens every secret HQ holds.
+func (m *Machine) SetUpBackup(ctx context.Context, file string) error {
+	if _, err := os.Lstat(file); !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("backups are set up here already, by %s", file)
+	}
+	if _, err := m.Command(ctx, "sqlite3", "--version").Said(); err != nil {
+		return errors.New("a backup copies the database with sqlite3, which is not here: sudo apt install sqlite3")
+	}
+	identity, err := age.GenerateHybridIdentity()
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(m.Out, "Keep this key somewhere other than this server, as in your password manager. It alone opens HQ's backups, and it is not shown again:\n\n%s\n\n", identity)
+	if err := atomicfile.WriteFile(file, fmt.Appendf(nil, "SEVERINO_BACKUP_AGE_RECIPIENTS=%s\n", identity.Recipient()), 0o600); err != nil {
+		return err
+	}
+	if err := m.run(ctx, "systemctl", "start", BackupUnit); err != nil {
+		return fmt.Errorf("the key is made, and the first backup failed; 'journalctl -u %s' says why: %w", BackupUnit, err)
+	}
+	fmt.Fprintf(m.Out, "HQ is backed up in %s, and will be every night.\n", m.Backups)
+	return nil
 }
 
 // parseRecipient admits only a post-quantum hybrid recipient (ML-KEM-768 with

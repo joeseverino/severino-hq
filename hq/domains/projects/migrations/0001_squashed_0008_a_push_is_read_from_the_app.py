@@ -59,7 +59,7 @@ class Migration(migrations.Migration):
                             ("published", "Published"),
                             ("archived", "Archived"),
                         ],
-                        default="idea",
+                        default="active",
                         max_length=20,
                     ),
                 ),

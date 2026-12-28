@@ -196,7 +196,7 @@ def _room(_subject: Any) -> bool:
 
 # What HQ must hold for a message to be changed.
 CHANGEABLE = (
-    Need("inbox-writes", _through, "The connection for this change only lets HQ read", applies=_acts),
+    Need("inbox-writes", _through, "The connection for this change is read-only", applies=_acts),
     Need(
         "backlog-room",
         _room,

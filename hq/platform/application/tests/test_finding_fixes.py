@@ -5,7 +5,6 @@ from unittest import mock
 
 from django.test import TestCase
 from django.urls import reverse
-from django.utils import timezone
 
 from hq.domains.control_plane.models import ManagedResource
 from hq.platform.application.markup_testing import links
@@ -14,7 +13,7 @@ from hq_sdk.testing import plain
 
 from .. import hq_self
 from ..absence import NotRead
-from ..cadence import WorkerStanding
+from ..cadence_testing import controller_arrived
 from ..capabilities import execute_capability
 from ..findings.rules import finding_rules
 from ..inventory_testing import store
@@ -119,21 +118,19 @@ class PolicyAmendmentTests(TestCase):
 
 
 class CleanPageTests(SignedInTestCase):
-    def page(self, seen_at):
-        standing = WorkerStanding(seen_at=seen_at, silent=False)
-        with mock.patch("hq.platform.application.cadence.controller_standing", return_value=standing):
-            return self.client.get(reverse("control_plane:findings"))
+    def page(self):
+        return self.client.get(reverse("control_plane:findings"))
 
     def test_no_problems_is_said_only_of_what_was_read_with_what_else_waits(self):
-        unread = self.page(None)
+        unread = self.page()
         self.assertContains(unread, NotRead.HEAD)
         self.assertNotContains(unread, "found no problems")
 
         declare("example-box", "machine", {"name": "example-box"})
+        controller_arrived()
+        store("cloudflare.tunnel")
         with mock.patch("hq.domains.control_plane.finding_views.waiting", return_value=3):
-            clean = self.page(timezone.now())
+            clean = self.page()
         self.assertContains(clean, "The checks found no problems.")
-        self.assertIn(
-            f"{len(finding_rules())} checks over 1 machine and 0 services, from readings", plain(clean.content)
-        )
+        self.assertIn(f"{len(finding_rules())} checks, 1 machine, 0 services, read", plain(clean.content))
         self.assertIn(("3 other things need you", reverse("action_items")), links(clean))

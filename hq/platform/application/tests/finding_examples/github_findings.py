@@ -132,7 +132,7 @@ EXAMPLES = (
                 (0, 100, 40),
                 (5, 140 + 700, 40),
                 (10, 880 + 400, 40),
-                raises=(on("GitHub App", "Something besides HQ spent 1,100 GitHub requests on example"),),
+                raises=(on("GitHub App", "1,100 GitHub requests not made by HQ on example"),),
             ),
         ),
         quiet=(
@@ -153,7 +153,7 @@ EXAMPLES = (
                     Raised(
                         on("GitHub App", "1 webhook delivery never reached HQ"),
                         evidence=(
-                            ("Answer", "401 Unauthorized"),
+                            ("Response", "401 Unauthorized"),
                             ("Event", "push"),
                             ("Delivered", "10\xa0minutes ago"),
                         ),
@@ -186,8 +186,8 @@ EXAMPLES = (
                         on("GitHub App", "The GitHub App does not send deployment_review"),
                         steps=(
                             Do(
-                                "Tick deployment_review under Subscribe to events, then save.",
-                                label="Tick events",
+                                "Select deployment_review under Subscribe to events, then save.",
+                                label="Select events",
                             ),
                         ),
                     ),

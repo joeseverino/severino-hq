@@ -30,7 +30,7 @@ from ..observations.github import PROVIDER
 from ..observations.github_pulls import FAILING_CONCLUSIONS
 from ..permissions import GitHub, Permission
 from ..provider_spec import ConnectionKind, ProviderModel, ProviderSpec, ReadoutRow, SharedValue, applies, locked
-from .contracts import GitMerge
+from .contracts import GitMerge, Landed
 
 KIND = "github.delivery"
 # Shared values (``SHARED``): the controller reports a sweep's record with the
@@ -222,9 +222,14 @@ class GitHubProposalSpec(ProviderModel):
     title: Annotated[str, Describe(api="The pull request's title, and its commit's message.")] = Field(
         min_length=1, max_length=200, title="Title"
     )
-    body: Annotated[str, Describe(api="The pull request's description: what the change can break.")] = Field(
+    body: Annotated[str, Describe(api="What the change can break, which its pull request says too.")] = Field(
         default="", max_length=4000, title="Description"
     )
+
+
+@MESSAGE
+class ProposeInput(Landed):
+    """What a claimed proposal says of itself; what it changes is its record's spec."""
 
 
 class GitHubProposalStatus(ProviderModel):
@@ -257,6 +262,7 @@ PROPOSAL = ProviderSpec(
     console_label="Open pull requests on GitHub",
     declaration_only=True,
     ends_with=PROPOSE,
+    lands="hq.platform.application.app_update_open:landing",
 )
 
 
@@ -278,13 +284,18 @@ class GitHubFirewallPathSpec(ProviderModel):
 
 
 @MESSAGE
-class SaveInput(TypedDict):
-    """What a claimed save of a server's firewall path changes in git, as it was asked for."""
+class SaveAsked(TypedDict):
+    """What a save of a server's firewall path changes in git, as it was asked for."""
 
     was: FirewallEntry | None
     """The path as whoever asked saw it, each port it opened said; git holding another refuses it. Null for a new one."""
     now: FirewallEntry | None
     """The path as git is to hold it; null takes it out."""
+
+
+@MESSAGE
+class SaveInput(SaveAsked, Landed):
+    """What a claimed save of a server's firewall path changes in git, as it was asked for."""
 
 
 class GitHubFirewallPathStatus(ProviderModel):
@@ -307,6 +318,7 @@ FIREWALL_PATH = ProviderSpec(
     key_hint=lambda spec: f"{spec.get('server', '')}-{spec.get('name', '')}",
     declaration_only=True,
     ends_with=SAVE,
+    lands="hq.platform.application.firewall_change:landing",
 )
 DEPLOYMENT_KIND = "github.deployment"
 # What HQ asks a deployment to say of its apply: under way while the run

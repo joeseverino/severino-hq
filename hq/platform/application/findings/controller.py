@@ -389,12 +389,8 @@ def drift_evidence(node: TopologyRecord) -> tuple[tuple[str, str], ...]:
     near = fact_values(node, "drift-near")
     return (
         ("Changed", when(first) if first else since[0]),
-        *(("What else happened around then", item) for item in near),
-        *(
-            (("What else happened around then", "Nothing else was recorded in the six hours before or after."),)
-            if not near
-            else ()
-        ),
+        *(("Other changes nearby", item) for item in near),
+        *((("Other changes nearby", "None within 6 hours"),) if not near else ()),
     )
 
 
@@ -561,7 +557,7 @@ def _reconciled_but_still_wrong(estate: FindingEstate) -> tuple[Finding, ...]:
             if certificate is not None and places_at_fault(certificate)
             else (),
         )
-        for held, claim, explanation in _faults(estate, ("Still differs after HQ applied it", ""))
+        for held, claim, explanation in _faults(estate, ("Still differs after applying", ""))
         for certificate in (certificates.get(held.record.key),)
         if (node := held.record).applied is Applied.CHECKED and not _reports_itself(node)
     )
@@ -605,7 +601,7 @@ def _unchecked(estate: FindingEstate) -> tuple[Finding, ...]:
             **held.placed,
             gist=(say(t"{LAST_READ} {when(node.observed_at)}.") if node.observed_at else "Never read.")
             if node.status_label != NotRead.HEAD
-            else "Its reading reports no state of its own.",
+            else "No status reported.",
             evidence=(_when(LAST_READ, node.observed_at or None),),
         )
         for held in estate.records()
@@ -754,7 +750,7 @@ def _report_refused(estate: FindingEstate) -> tuple[Finding, ...]:
         Finding(
             subject=node.id,
             part=refusal.action,
-            claim=f"HQ refuses the controller's {refusal.action} report",
+            claim=f"Controller's {refusal.action} report rejected",
             gist=ended(refusal.detail),
             evidence=(
                 ("Report", refusal.action),
@@ -794,7 +790,7 @@ RULES: tuple[FindingRule, ...] = (
     FindingRule(
         "report-refused",
         "Controller report refused",
-        (Level(Tone.SERIOUS, "HQ refuses the controller's report, so nothing new is read"),),
+        (Level(Tone.SERIOUS, "the controller's report is rejected, so nothing new is read"),),
         _report_refused,
         gathered=True,
         remedy=Yours(
@@ -819,10 +815,10 @@ RULES: tuple[FindingRule, ...] = (
     ),
     FindingRule(
         "work-that-keeps-failing",
-        "Work that keeps failing",
+        "Runs keep failing",
         (Level(Tone.ATTENTION, "work through a connection that answers keeps failing"),),
         _WORK_THAT_KEEPS_FAILING,
-        claim="Work through it keeps failing",
+        claim="Runs through it keep failing",
         remedy=Yours(Do("Read the controller's log and fix the error it reports.", label="Read controller log")),
     ),
     FindingRule(
@@ -918,7 +914,7 @@ RULES: tuple[FindingRule, ...] = (
     ),
     FindingRule(
         "fact-not-saved",
-        "Facts not saved",
+        "Details not saved",
         (Level(Tone.SERIOUS, "the controller could not write a fact where its record says to"),),
         _not_saved,
         gathered=True,

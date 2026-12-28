@@ -41,8 +41,20 @@ lower case, and `hq-host` deploys either (`images` in
   the extensions.
 
 On `main`, once every gate passed, Compose's Sign job signs them, attests
-their SBOMs, and only then tags each with its full commit, and the public image
-`latest` too. The `sha-` tags name what a run built, which says nothing of
+their SBOMs, and only then tags each with its full commit. CI then has a new
+Debian and a new Ubuntu server install the public one by
+[Install](Install.md)'s own blocks, and a new Ubuntu by those of
+[Install without Tailscale](Install-Without-Tailscale.md), opened from a laptop on the
+network let in and refused from another (`mise-tasks/image/walk`).
+
+Release (`release.yml`), weekly and by hand, offers the public image of the
+commit production runs: it checks the image's signature and commit as a host
+does, walks Install with it, names it `YYYY.M.N` in the registry and as a GitHub
+release whose text is Install's blocks with its digest, and moves `latest` to it
+last. It offers nothing where production runs the last release already, or a
+commit older than it.
+
+The `sha-` tags name what a run built, which says nothing of
 whether it passed. How Compose fetches, checks and assembles the extensions is in
 [Extensions](Plugins.md#composition). It stamps the released commit into the image
 (`SEVERINO_HQ_REVISION`), so production reports the commit it runs.
@@ -301,7 +313,7 @@ extensions' repository are masked as every secret is.
 One app, registered with the permissions in
 [`deploy/github-apps.json`](../deploy/github-apps.json) (a test holds them to
 what HQ asks for), its webhook the inbound-events Worker's
-([Install step 12](Install.md#12-hear-providers-events)), installed on the
+([Provider Events](Provider-Events.md)), installed on the
 host repository, every extension and each repository a host grant names
 ([Tokens on the host](#tokens-on-the-host)). Each use mints an hour-long token
 for only what it does:
@@ -461,16 +473,18 @@ no argument, it prints them. A test holds the first column here to it.
 | `rehearse IMAGE` | verifies the signature and pulls as `deploy` does, then runs the half of the release's rehearsal that needs no approval and changes nothing live ([A rehearsal before approval](#a-rehearsal-before-approval)). Its verdict is all of its standard output |
 | `release IMAGE`, `release --stage DIR IMAGE`, `release --forward --stage DIR IMAGE` | with `--forward`, which `deploy` passes where no person named the image, first refuses one built before the release running then. It verifies the worker image the release pins against the compose workflow's identity and pulls it, before anything live is held. A pin that is not the source's signed runner image refuses the release. Then it syncs the tree, applies the setup's `web` tag (the web unit, the credential mount, the renderer and every drop-in), hands HQ over to the image or restarts it on it ([How a deploy runs](#how-a-deploy-runs), step 8) and applies the whole setup. Any failure rolls back, the database too when HQ restarted on a release that migrated it. Once the release stands it runs `severino-hq-script-drift.service`, so the release is verified at once. Drift fails the deploy without rolling it back, since what verify finds is the host's, and `journalctl -u severino-hq-script-drift.service` there names it |
 | `replace --overlap ANSWER IMAGE` | release's second half, from step 7: switches HQ to IMAGE, a digest-pinned image the host already holds, or rolls back, verifying and rehearsing nothing. ANSWER is what a rehearsal says of the overlap, `yes` or why not. The boot drill's; the runner's sudo rule does not reach it |
-| `install`, `install --config FILE`, `install --check` | installs root's verifier, verifies and pulls the runner image the tree pins, and applies the host's setup in it ([Host setup](#host-setup)); a failed run puts every unit file back. `--config` first makes `FILE` `host.json`, once this release reads it ([A new host](#a-new-host)). `--check` prints what an apply would change and changes nothing |
+| `install IMAGE`, `install --address ADDRESS IMAGE`, `install --address ADDRESS --network NETWORK IMAGE` | makes this a host that runs IMAGE ([Install](Install.md)): checks everything HQ needs of the machine and names all it lacks together, verifies and pulls IMAGE, writes `host.json` with HQ's address, makes HQ's keys, records the release and installs it, then has Tailscale serve HQ to the tailnet and asks for HQ's first operator. `--address` names where a proxy of your own on this host serves HQ, and leaves Tailscale's serve alone, and `--network` whose devices HQ answers there, which it asks for where it is left out ([Without Tailscale](Install-Without-Tailscale.md)). With no terminal it reads the operator's name and password from stdin, a line each. Run again it changes nothing. On a host that runs another release it is `deploy IMAGE`, refused where IMAGE was built before that release ([`controller/host/newhost.go`](../controller/host/newhost.go)) |
+| `install`, `install --config FILE`, `install --network NETWORK`, `install --check` | installs root's verifier, verifies and pulls the runner image the tree pins, and applies the host's setup in it ([Host setup](#host-setup)); a failed run puts every unit file back. `--config` first makes `FILE` `host.json`, once this release reads it ([A new host](#a-new-host)). `--network` adds NETWORK to `SEVERINO_TRUSTED_NETWORKS` there, beside the networks HQ answers already, and refuses one with an address that is not private. `--check` prints what an apply would change and changes nothing |
 | `setup RUNNER`, `setup --vars`, `setup --tls` | install's second half: applies the tree's setup in RUNNER, a digest-pinned image the host already holds, verifying nothing. The runner's sudo rule does not reach it. `setup --vars` prints the variables it applies the playbook with, which the playbook's Molecule scenarios apply it with. `setup --tls` applies only the playbook's `tls` tag, in the runner the tree pins, and restarts the events Worker on a certificate it issues (`severino-hq-workerd-tls.timer`) |
 | `connect PROVIDER [NAME=VALUE...]`, `connect` | on a host with no `connect` in host.json, has HQ use a credential of PROVIDER's: asks for it with no echo, or reads it from stdin, has the provider try it, and keeps it encrypted in `/etc/severino-hq/secrets`. `connect` alone prints what the host keeps and fails naming a file that does not open |
 | `disconnect NAME` | removes the connection NAME the host keeps. Its credential works at the provider until it is revoked there |
 | `sync IMAGE` | replaces the tree with the image's, refusing a unit that names a path the tree lacks |
 | `verify` | reports where the host differs from its release: the tree, each file the setup would change (a check run of it), and the Actions runner's sudo rules. It holds them to one runner unit, not root, with its NOPASSWD rule for `hq-host deploy *` and `hq-host rehearse *`, no unrestricted rule, and no command `sudo -l` lists that HQ does not render. A failure names the command and the grep that finds its file. Root alone can list another account's rules, so the rules are checked here (`severino-hq-script-drift.timer`, daily) |
 | `backup` | snapshots and archives HQ's volumes, where docker says they are, with no network; the next applying controller pass copies the archive off-site ([Backup](Backup.md)) |
+| `backup --key` | sets the nightly backup up: makes the key that opens its archives, prints it once, names its recipient to the unit and makes the first archive ([Backup](Backup.md#turning-it-on)) |
 | `restore ARCHIVE` | puts HQ back as a decrypted archive, or the directory it was extracted to, holds it, or changes nothing and says why ([Backup](Backup.md#restore)) |
 | `unit --serve` | answers one request on the unit socket: stops, starts or restarts the systemd unit a container names in its `severino-hq.unit` label, once that unit's own start commands are found to run the container ([Architecture](Architecture.md#a-container-its-unit-runs)); or starts, restarts, clears or enables a unit the installed release ships, unless a deploy holds the deploy lock ([Architecture](Architecture.md#hqs-own-units)) |
-| `check` | the host's half of `mise run check --release`, as any account and read-only. It runs `verify`, and with it the runner's sudo rules (or, where sudo asks for a password, the drift unit's run since the release was installed). It checks free disk, and that the program a sudo rule names is root's alone. Where sudo lets it read nftables, it checks that a loaded Renovate egress table is the one `hq-host` renders (an absent one waits for the next run, which loads it). `mise run check:host`, which `check --release` runs, builds it from HEAD for the host's platform and runs it from a temporary directory over SSH on `SEVERINO_HQ_DEPLOY_HOST`, so the release being checked is the one checking. Exits 0 ready, 1 a fault, 3 unverified |
+| `check` | says whether HQ here is well, as any account and read-only: it answers its health check, the renderer's last run did not fail, and the host is its release. It is also the host's half of `mise run check --release`. It runs `verify`, and with it the runner's sudo rules (or, where sudo asks for a password, the drift unit's run since the release was installed). It checks free disk, and that the program a sudo rule names is root's alone. Where sudo lets it read nftables, it checks that a loaded Renovate egress table is the one `hq-host` renders (an absent one waits for the next run, which loads it). `mise run check:host`, which `check --release` runs, builds it from HEAD for the host's platform and runs it from a temporary directory over SSH on `SEVERINO_HQ_DEPLOY_HOST`, so the release being checked is the one checking. Exits 0 ready, 1 a fault, 3 unverified |
 | `events` | tells HQ of each container change and each start job systemd ends on the host (`severino-hq-events.service`, [Security](Security.md#the-worker-on-hqs-host)) |
 | `sign --provision CLIENT`, `sign --renew CLIENT`, `sign --serve CLIENT`, `sign --probe CLIENT` | makes (`--provision`), replaces (`--renew`) and serves (`--serve`) a client's key in the host's TPM, and proves the TPM still signs (`--probe`) ([TPM](Security.md#tpm)) |
 | `mint-keys DIR LIST` | mints once each secret the events Worker on the host shares with its senders and the listener (`severino-hq-workerd-keys.service`) |
@@ -563,6 +577,7 @@ that reads a file of the tree at its start names it as its trigger.
 | `severino-hq-web.socket` | HQ's port, held from boot to shutdown and handed to the web unit. A request that comes while HQ is stopped starts it, so to keep HQ stopped, stop this unit, which stops the web unit too |
 | `severino-hq-web.service` | the web container; the only thing that starts it. Once HQ is ready, a health poll that reads unhealthy stops it and fails the unit, which restarts it, and a supervisor or health read that hangs for 90 seconds misses the watchdog (`WatchdogSec=`), which does the same |
 | `severino-hq-secrets.service` / `.timer` | `hq-secrets`, hourly ([Secrets](Secrets.md)) |
+| `severino-hq-connect-api.service`, `severino-hq-connect-sync.service` | 1Password Connect's two containers, started by the renderer alone, where `host.json` has HQ run it ([Secrets](Secrets.md#setting-up-1password-connect)) |
 | `severino-hq-controller.service` / `.timer` | `hq-host controller --apply`, when HQ rings the doorbell (work queued or a pass due), else 15 minutes after each run ends. It starts the pass's container only when a grant's token is due or `hq-controller pass-due` in the web container says a pass is (`cadence.pass_due`), or when HQ cannot say; that ask counts as the controller arriving. A pass under way hears a ring through the doorbell's directory, lent read-only, and claims the work at once beside its sweep; the ring still stands when it ends, so the path unit starts the next pass, which finds nothing due when the work was claimed |
 | `severino-hq-glance.service` | `hq-host controller --glance`, the only pass that reads a dashboard panel, beside any controller pass, when HQ creates the glance doorbell (a Refresh press, or a page opening on a due reading). The pass removes the doorbell before it reads; one created while it reads still stands when it ends, and the path unit starts it again. It reads while HQ is still waiting on a panel, up to three times, and never counts as the controller arriving |
 | `severino-hq-listener.service` | `hq-host controller --events`, which runs `hq-controller listen`, resident: it holds the inbound-events Worker's socket open, outbound, and posts what it hears to the events bridge. It stops and starts with the web unit (`PartOf=`) and restarts where that goes over to another release, so it runs the image HQ runs, and is started again five seconds after it fails. With no events connection it idles until stopped, holding nothing. The secrets render restarts it when it puts a changed connections document in place ([Secrets](Secrets.md)) |
@@ -571,7 +586,7 @@ that reads a file of the tree at its start names it as its trigger.
 | `severino-hq-ring@.path` | starts `severino-hq-<name>.service` when HQ creates `/run/severino-hq/<name>-doorbell`, one instance for each service HQ rings (the controller, the glance and the automation worker), which `paths.target.d/severino-hq-ring.conf` wants, so systemd starts each at boot and an install starts each |
 | `severino-hq-automation.service` / `.timer` | `hq-host automation`, when HQ creates the automation doorbell (a run or a scan queued), at each setup on a host with an `automation` entry, else 15 minutes after each worker ends. The worker removes the doorbell before it claims; one created while it works still stands when it ends, and the path unit starts it again. It first asks `hq-controller waiting` in the web container which profiles HQ holds a queued run or scan for, and starts only those profiles' containers, none when nothing is queued, or every one when HQ cannot say |
 | `var-lib-severino\x2dhq-automation.mount` | the worker's journal over itself, `noexec`, `nosuid`, `nodev`, when the worker's unit starts (`RequiresMountsFor`) |
-| `severino-hq-backup.service` / `.timer` | `hq-host backup`, nightly ([Backup](Backup.md)) |
+| `severino-hq-backup.service` / `.timer` | `hq-host backup`, nightly once it is set up ([Backup](Backup.md)) |
 | `severino-hq-script-drift.service` / `.timer` | `hq-host verify`, daily |
 | `severino-hq-workerd.socket` / `.service` | the inbound-events Worker in workerd for the senders on this host, on the sockets systemd binds: the listener's, and the senders' HTTPS ([The Worker on HQ's host](Security.md#the-worker-on-hqs-host)) |
 | `severino-hq-workerd-keys.service` | `hq-host mint-keys`, before the Worker starts: each key it shares, made once and kept |
@@ -942,7 +957,7 @@ directory is not its account's alone. The design is in
 
 ## A new host
 
-[Install](Install.md) brings up a new host, step by step.
+[Install](Install.md) brings up a new host.
 The playbook's Molecule scenario does the setup past its signature checks,
 and `tools/pipeline/host-boot-drill.sh` the web unit's part, and a controller
 pass's reading of the host's units, on the host it set up, on every image CI
@@ -960,22 +975,29 @@ and written once that release is deployed.
 
 Every setting is a value in [`hq/config/settings.py`](../hq/config/settings.py).
 The environment carries only what differs per installation or is secret, and
-these are all the variables HQ reads. An installer sets the *installer* rows on
-the application-environment item ([Install](Install.md#6-create-the-application-environment));
-the image, the composition and `hq-host run-web` set the *platform* rows; the
-*development* rows are for a checkout, its gates and CI. A real environment
-variable wins over the rendered file, so a platform row set on the item
-changes nothing. A secret marked `_FILE` may instead be read from the file
+these are all the variables HQ reads. An installer sets the *installer* rows
+under `settings` in `host.json`, each value text, in a copy that
+`sudo hq-host install --config FILE` checks, installs and restarts HQ on:
+
+```json
+{
+  "address": "https://hq.example.com",
+  "settings": {"SEVERINO_SITE_NAME": "Example HQ"}
+}
+```
+
+A name outside those rows is refused, and no secret is among them. The image, the composition and `hq-host run-web` set the *platform* rows; the
+*development* rows are for a checkout, its gates and CI. A secret marked `_FILE` may instead be read from the file
 that variable names. `test_settings_env.py` holds this table to the code.
 
 | Variable | Set by | Does |
 | :--- | :--- | :--- |
 | `SEVERINO_ADDRESS` | platform | where HQ is reached, from `address` in `host.json`: the hosts it answers, the origin it trusts, its name on pages, exports and MCP, and with https the secure cookies and the redirect of a request that did not arrive over HTTPS; unset, HQ answers its own machine alone |
 | `DJANGO_SECRET_KEY`, `DJANGO_SECRET_KEY_FILE` | platform | signs sessions; HQ will not start without it. `hq-host` makes it on the host and names its file ([Security](Security.md#signing-key)), and a file named wins over a value |
-| `DJANGO_DEBUG` | installer | `0` in production; `1` turns on development's defaults |
-| `DJANGO_TIME_ZONE` | installer | the time zone dates are shown in, such as `America/New_York`; `America/Chicago` by default |
+| `DJANGO_DEBUG` | development | `1` turns on development's defaults |
+| `DJANGO_TIME_ZONE` | installer | the time zone dates are shown in, such as `America/New_York`; the install writes the machine's own |
 | `SEVERINO_SITE_NAME` | installer | the name in page titles and the header |
-| `SEVERINO_TRUSTED_NETWORKS` | installer | who may reach HQ at all, as CIDR ranges; loopback and Tailscale's ranges by default |
+| `SEVERINO_TRUSTED_NETWORKS` | installer | who may reach HQ at all beside its own machine, as private CIDR ranges; Tailscale's by default. `hq-host install --network NETWORK` adds one |
 | `SEVERINO_TRUSTED_PROXIES` | installer | the proxy's exact address, the only source whose `X-Forwarded-For` and `X-Forwarded-Proto` HQ believes; loopback by default |
 | `SEVERINO_SEAL_PUBLIC_KEY`, `SEVERINO_SEAL_PUBLIC_KEY_FILE` | platform | the controller's public sealing key, which `hq-host run-web` binds from root's file ([Secrets](Secrets.md#sealing-to-the-controller)); seals the secrets an operator hands HQ; unset, HQ holds none |
 | `SEVERINO_POSTURE` | installer | `advanced` lists each unmet check of HQ's standard in Needs you ([Posture](Posture.md)) |
@@ -1019,7 +1041,7 @@ that variable names. `test_settings_env.py` holds this table to the code.
 | `HQ_DEV_ACCOUNT` | development | the scratch server's throwaway account, which its sign-in link signs in; set by mise.toml |
 | `UVICORN_HOST` | platform | the address the server listens on, which places HQ's own machine; set by the image's server before it serves, and for a development server by its task; the scratch sign-in link is routed only on loopback |
 | `UVICORN_PORT` | platform | the port the server listens on, which HQ's own path and the scratch sign-in link name; set by the image's server before it serves, and by `tools/dev/serve.py` once it has bound it |
-| `HQ_DEV_SEED` | development | the data set the scratch database was seeded with; `empty` adds a line to the server's log naming the command that fills it, and any other marks each page as example data; set by `hq/config/trial.py` |
+| `HQ_DEV_SEED` | development | the data set the scratch database was seeded with; any but `empty` marks each page as example data; set by `hq/config/trial.py` |
 | `HQ_WATCH_URL` | development | the HQ address `mise run watch` signs in to and streams from ([Watching a resource](Development.md#watching-a-resource)) |
 | `HQ_WATCH_CLIENT` | development | the identity provider client `mise run watch` signs in as, a person's own device |
 | `XDG_STATE_HOME` | development | where `mise run watch` keeps the device's tokens, under `hq-watch`; `~/.local/state` when unset |

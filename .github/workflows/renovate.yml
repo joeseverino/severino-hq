@@ -36,7 +36,7 @@ jobs:
         run: |
           echo "is=$SET_UP" >> "$GITHUB_OUTPUT"
           if [ "$SET_UP" != true ]; then
-            echo "::notice title=Renovate skipped::HQ's GitHub App is not set up here: docs/Install.md, Set up the repository."
+            echo "::notice title=Renovate skipped::HQ's GitHub App is not set up here: docs/Blueprint-Setup.md, From a copy to a release."
           fi
       - if: steps.app-set-up.outputs.is == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

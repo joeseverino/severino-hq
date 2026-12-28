@@ -308,7 +308,7 @@ class PathTests(TestCase):
             self.walk(name) for name in ("example.net", "app.example.com", "nothing.example.org")
         )
 
-        self.assertEqual(why_unread("cloudflare.redirect"), "not read: Redirect, because Authentication error")
+        self.assertEqual(why_unread("cloudflare.redirect"), "Redirect not read: Authentication error")
         self.assertEqual(refused.primary.hops[-1].step, "origin")
         self.assertIn(why_unread("cloudflare.redirect"), refused.gaps)
         last = missing.primary.hops[-1]

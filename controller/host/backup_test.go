@@ -53,6 +53,32 @@ func (f *fakeHost) volumes(t *testing.T) (map[string]string, *age.HybridIdentity
 	}, identity
 }
 
+// The one identity printed opens what the unit is told to encrypt to, and a
+// key that is there is never replaced, since the archives it opens remain.
+func TestSettingBackupsUpPrintsTheKeyThatOpensThem(t *testing.T) {
+	f := newFakeHost(t)
+	file := filepath.Join(t.TempDir(), "backup.env")
+	if err := f.machine.SetUpBackup(t.Context(), file); err != nil {
+		t.Fatal(err)
+	}
+	said := f.out.String()
+	start := strings.Index(said, "AGE-SECRET-KEY-PQ-1")
+	if start < 0 {
+		t.Fatalf("no identity is printed:\n%s", said)
+	}
+	identity, err := age.ParseHybridIdentity(strings.Fields(said[start:])[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	held := text(file)
+	if held != "SEVERINO_BACKUP_AGE_RECIPIENTS="+identity.Recipient().String()+"\n" || !f.called("systemctl start "+BackupUnit) {
+		t.Errorf("the unit is told %q", held)
+	}
+	if err := f.machine.SetUpBackup(t.Context(), file); err == nil || text(file) != held {
+		t.Error("the key was replaced")
+	}
+}
+
 func hybridIdentity(t *testing.T) *age.HybridIdentity {
 	t.Helper()
 	identity, err := age.GenerateHybridIdentity()

@@ -20,7 +20,7 @@ lazy from hq.platform.application.findings.derived import offered
 lazy from hq.platform.mcp import address as mcp_address
 
 TITLE = "Add an agent"
-OFF = "Off: agents cannot connect until HQ's settings name the address their tokens are issued for."
+OFF = "Agent access is off. Set the token address in HQ's settings."
 
 
 def lede() -> str:
@@ -63,7 +63,7 @@ def guide(user: Any) -> tuple[Section | Empty, ...]:
     address = mcp_address()
     if not address:
         return (Empty(OFF),)
-    alone = "One that signs in as itself"
+    alone = "Service agent"
     itself = offered(pocket_id_manager.agent_steps(), web_principal(user))
     steps = _steps(alone, itself) if itself else Cell("Register HQ's manager client", pocket_id_manager.manager_url())
     return *_signed_in(address), Section(alone, steps, id="add-itself", folded=True, lede="A nightly job, a bot")

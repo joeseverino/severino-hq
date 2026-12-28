@@ -187,6 +187,10 @@ class Scratch:
         self.port = free_port()
         self.url = f"http://127.0.0.1:{self.port}"
         self.server: subprocess.Popen | None = None
+        # A ref's own dev:scratch says whether it keeps its database unless told to begin anew.
+        begins_anew = 'flag "--keep"' in (tree / "mise.toml").read_text(encoding="utf-8")
+        self.anew: tuple[str, ...] = () if begins_anew else ("--fresh",)
+        self.again: tuple[str, ...] = ("--keep",) if begins_anew else ()
 
     def _mise(self, *args: str) -> list[str]:
         return ["mise", "-C", str(self.tree), "run", *args]
@@ -208,7 +212,7 @@ class Scratch:
     def __enter__(self) -> Scratch:
         self.log.write_text("", encoding="utf-8")
         try:
-            self._start("--seed", self.seed)
+            self._start(*self.anew, "--seed", self.seed)
             wait_ready(self.url, FIRST_BOOT_S, self._alive)
         except BaseException:
             self.stop()
@@ -257,7 +261,7 @@ class Scratch:
 
         self.stop()
         started = time.monotonic()
-        self._start("--keep")
+        self._start(*self.again)
         wait_ready(self.url, BOOT_S, self._alive)
         return (time.monotonic() - started) * 1000
 

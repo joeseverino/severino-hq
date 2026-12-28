@@ -202,7 +202,7 @@ EXAMPLES = (
                 tags=("tag:example",),
                 raises=(
                     Raised(
-                        on("Tailscale", "Its token is missing 1 permission"),
+                        on("Tailscale", "Missing 1 permission"),
                         evidence=(("Missing", "devices:core"),),
                         steps=(
                             ByHand(
@@ -222,7 +222,7 @@ EXAMPLES = (
                 store={"vault": "Example Vault", "item": "exampleitem02"},
                 raises=(
                     Raised(
-                        on("Tailscale", "Its token is missing 1 permission"),
+                        on("Tailscale", "Missing 1 permission"),
                         steps=(
                             Do(
                                 "Set TAILSCALE_BOOTSTRAP_CLIENT_ID and TAILSCALE_BOOTSTRAP_CLIENT_SECRET to the "
@@ -250,7 +250,7 @@ EXAMPLES = (
                 GRANTS_A_WRITE,
                 raises=(
                     Raised(
-                        on("Cloudflare API", "Its token holds 1 write HQ does not use"),
+                        on("Cloudflare API", "1 unused write permission"),
                         evidence=(("Not used", "Page Rules Write (zone)"),),
                         steps=(
                             ByHand(
@@ -268,7 +268,7 @@ EXAMPLES = (
                 store={"vault": "Example Vault", "item": "exampleitem01"},
                 raises=(
                     Raised(
-                        on("Cloudflare API", "Its token holds 1 write HQ does not use"),
+                        on("Cloudflare API", "1 unused write permission"),
                         steps=(
                             Do(
                                 "On the token under My Profile, API Tokens, remove Page Rules Write from a Zone policy, then save.",
@@ -285,7 +285,7 @@ EXAMPLES = (
                 tags=("tag:example",),
                 raises=(
                     Raised(
-                        on("Tailscale", "Its token holds 1 write HQ does not use"),
+                        on("Tailscale", "1 unused write permission"),
                         evidence=(("Not used", "auth_keys"),),
                         steps=(
                             ByHand(
@@ -298,13 +298,13 @@ EXAMPLES = (
                     ),
                 ),
             ),
-            connected(SOME_REFUSED, raises=(on("Cloudflare API", "Its token is missing 11 permissions"),)),
+            connected(SOME_REFUSED, raises=(on("Cloudflare API", "Missing 11 permissions"),)),
             # Its own policies lack a write HQ asks for, added to the token it has by the command.
             connected(
                 held("D1 Write (account)"),
                 raises=(
                     Raised(
-                        on("Cloudflare API", "Its token is missing 1 permission"),
+                        on("Cloudflare API", "Missing 1 permission"),
                         evidence=(("Missing", "D1 Edit (account; API: D1 Write)"),),
                         steps=(ADDS,),
                     ),
@@ -316,7 +316,7 @@ EXAMPLES = (
                 store={"vault": "Example Vault", "item": "exampleitem01"},
                 raises=(
                     Raised(
-                        on("Cloudflare API", "Its token is missing 1 permission"),
+                        on("Cloudflare API", "Missing 1 permission"),
                         steps=(
                             Do(
                                 "On the token under My Profile, API Tokens, add DNS Write in a Zone policy, then save.",
@@ -332,7 +332,7 @@ EXAMPLES = (
                 VERIFIED,
                 raises=(
                     Raised(
-                        on("Cloudflare API", "Its token is missing 1 permission"),
+                        on("Cloudflare API", "Missing 1 permission"),
                         evidence=(("Missing", "API Tokens Read (user)"),),
                         steps=(ADDS,),
                     ),
@@ -343,7 +343,7 @@ EXAMPLES = (
                 READ | {TOKEN: REFUSED},
                 raises=(
                     Raised(
-                        on("Cloudflare API", "Its token is missing 1 permission"),
+                        on("Cloudflare API", "Missing 1 permission"),
                         steps=(
                             Do(
                                 "On the token under My Profile, API Tokens, add API Tokens Read in a User policy, then save.",
@@ -361,7 +361,7 @@ EXAMPLES = (
                 {},
                 raises=(
                     Raised(
-                        on(APP, "Its token is missing 1 permission"),
+                        on(APP, "Missing 1 permission"),
                         steps=(Do(f"Accept {ACCEPT}", label=GRANT),),
                         primary=("Open the installation's settings", f"{INSTALLATIONS}/0"),
                     ),
@@ -372,7 +372,7 @@ EXAMPLES = (
                 {"deployments": "read"},
                 raises=(
                     Raised(
-                        on(APP, "Its token is missing 1 permission"),
+                        on(APP, "Missing 1 permission"),
                         evidence=(("Missing", "Deployments: Read & write"),),
                         steps=(
                             Do(

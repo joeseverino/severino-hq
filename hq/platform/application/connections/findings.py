@@ -180,6 +180,6 @@ RULES: tuple[FindingRule, ...] = (
         "Certificate not checked",
         (_UNSEEN, _STILL_SERVED),
         _unreachable_consumer,
-        remedy=Yours(Do("Settle what stops its server, then apply HQ's config again.", label="Fix server")),
+        remedy=Yours(Do("Fix the server, then apply HQ's config.", label="Fix server")),
     ),
 )

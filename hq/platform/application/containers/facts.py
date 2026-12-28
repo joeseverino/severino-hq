@@ -201,7 +201,7 @@ def source_facts(item: Container, managed: Any, edit: PageAction | None) -> tupl
         Fact("Packages", standing.packages, checked)
         if standing.packages
         else Fact("Packages", "None listed by its publisher" if unlisted else None),
-        Fact("Known in them", _known_said(standing) if standing.findings else None),
+        Fact("Vulnerabilities", _known_said(standing) if standing.findings else None),
     )
 
 
@@ -239,9 +239,7 @@ def runtime_facts(item: Container) -> tuple[Fact, ...]:
         _serves(item.serves),
         Fact("Mounts", tuple(_mount(mount, shared.get(mount.source, ())) for mount in item.mounts or ())),
         *(_usage(usage) if usage else ()),
-        Fact(
-            "Checks not read", replace(Cell.saying(posture.unread), tip="\n".join(unread)), "Until its runtime is read"
-        )
+        Fact("Checks not read", replace(Cell.saying(posture.unread), tip="\n".join(unread)))
         if posture.measured < len(posture.results)
         else Fact("Checks not read"),
     )
@@ -271,7 +269,7 @@ def _usage(usage: Usage) -> tuple[Fact, Fact]:
             "CPU",
             "Not measured yet" if taken is None else f"{measured(taken, '%', -1)} of one core",
             (
-                "Measured once HQ has read it twice" if taken is None else None,
+                "Available after the next read" if taken is None else None,
                 f"Limit {measured(usage.cpu_limit, 'CPUs', -2)}" if usage.cpu_limit else "No limit",
             ),
         ),

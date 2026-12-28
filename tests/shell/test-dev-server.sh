@@ -1,5 +1,5 @@
 #!/bin/sh
-# A scratch start removes its database's directory, so a server refuses a
+# A scratch start told to begin anew removes its database's directory, so a server refuses a
 # scratch database anywhere but var/dev/scratch, one that climbs out of it too.
 set -eu
 

@@ -23,9 +23,6 @@ from uvicorn.protocols.http.h11_impl import H11Protocol
 
 from hq_bridge.protocol import peer_uid
 
-# Lazily: the image's server is built on this module's listener and protocol.
-lazy from hq.config.serve import GRACEFUL_SHUTDOWN_SECONDS
-
 logger = logging.getLogger("severino.unix_server")
 
 SOCKET_MODE = 0o600
@@ -140,14 +137,15 @@ def remove_bound(path: str, bound: tuple[int, int]) -> None:
 
 
 @contextlib.asynccontextmanager
-async def serving(application: Any, path: str) -> AsyncIterator[None]:
+async def serving(application: Any, path: str, *, graceful: int) -> AsyncIterator[None]:
     """Serve ``application`` on the private socket at ``path`` for the life of the block.
 
     The server runs on a thread and an event loop of its own, so it shares
     neither a listener nor a routing table with whatever the caller serves.
     It is accepting when the block is entered, at ``path`` once this process
     answers for HQ (``ANSWERING``), and the socket it bound is gone when the
-    block is left, unless another server has bound the path since.
+    block is left, unless another server has bound the path since. A call in
+    flight then has ``graceful`` seconds to finish.
     """
 
     beside = path + ".next"
@@ -166,7 +164,7 @@ async def serving(application: Any, path: str) -> AsyncIterator[None]:
         log_config=None,
         limit_concurrency=CONCURRENT_CALLS,
         # The web's lifespan ends with this server, so HQ's stop waits on it.
-        timeout_graceful_shutdown=GRACEFUL_SHUTDOWN_SECONDS,
+        timeout_graceful_shutdown=graceful,
     )
     server = uvicorn.Server(config)
     thread = threading.Thread(target=server.run, kwargs={"sockets": [listener]}, name="unix-server", daemon=True)

@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/joeseverino/severino-hq/controller/connections"
@@ -35,6 +36,8 @@ type Config struct {
 	// Vault is the vault's name or identifier; EnvItem the application
 	// environment item's title or identifier. Both are host configuration.
 	Vault, EnvItem string
+	// HostSettings are the variables host.json sets, which the item may not.
+	HostSettings []string
 	// Endpoint is Connect, on IPv4 loopback.
 	Endpoint string
 	// CredentialsDir is systemd's CREDENTIALS_DIRECTORY; ConnectCredential the
@@ -195,8 +198,6 @@ func (r *Runner) validate() error {
 		return nil
 	case config.Vault == "":
 		return RefuseConfig("SEVERINO_SECRETS_VAULT is required")
-	case config.EnvItem == "":
-		return RefuseConfig("SEVERINO_ENV_ITEM is required")
 	case config.ConnectCredential == "":
 		return RefuseConfig("SEVERINO_CONNECT_CREDENTIAL is required")
 	case r.open == nil && connect.CheckEndpoint(config.Endpoint) != nil:
@@ -285,7 +286,7 @@ func (r *Runner) inputs(salt string, registry []byte) string {
 	// too.
 	return digest(salt, []byte("hq-secrets/1"), registry, []byte(config.Vault), []byte(config.EnvItem),
 		[]byte(config.Layout.RuntimeDir), []byte(config.Layout.WebDir),
-		[]byte(strconv.Itoa(connections.SchemaVersion)))
+		[]byte(strconv.Itoa(connections.SchemaVersion)), []byte(strings.Join(config.HostSettings, " ")))
 }
 
 // Run renders once. It returns after the lock is released and the staging
@@ -453,7 +454,7 @@ func (r *Runner) render(ctx context.Context, tree *install.Tree, status *secrets
 	if err != nil {
 		return Result{}, err
 	}
-	input := project.Input{Registry: registry, EnvItem: config.EnvItem}
+	input := project.Input{Registry: registry, EnvItem: config.EnvItem, HostSettings: config.HostSettings}
 	var from source
 	if config.connects() {
 		from, err = r.fromVault(ctx, tree, status, registryBytes)

@@ -25,7 +25,7 @@ from hq.domains.control_plane.models import OperationRequest
 from hq.domains.control_plane.names import HOSTNAME_LENGTH, SITE_NAME_PATTERN, normalized_hostname
 from hq.domains.control_plane.observations.caddy import SERVER_KIND, CaddySite
 from hq.domains.control_plane.observations.github import REPOSITORY_KIND
-from hq.domains.control_plane.provider_adapters.caddy import NOTE, SITE_UPSTREAM, SNIPPET, PublishInput
+from hq.domains.control_plane.provider_adapters.caddy import NOTE, SITE_UPSTREAM, SNIPPET, PublishAsked
 lazy from hq.domains.control_plane.models import ManagedResource
 lazy from hq.platform.core.attribution import hqs_own, own_operation
 
@@ -86,6 +86,7 @@ lazy from .entity_links import entity_link
 lazy from .hq_self import hq_hostnames, sign_in_hostname
 lazy from .infrastructure import save_carried
 lazy from .instance_rows import REFUSED, WAITS, Carried, Move, Place, Weighed, carried, go_on, named_by
+lazy from .landings import Landing
 lazy from .pins import follow
 lazy from .sequence_steps import Flow
 
@@ -498,11 +499,23 @@ def _route(names: Mapping[str, str], acting: Principal, site: CaddySite | None =
 
 def _input(
     names: Mapping[str, str], *, approved: str = "", was: CaddySite | None = None, now: CaddySite | None = None
-) -> PublishInput:
+) -> PublishAsked:
     """What the controller is asked to change in git before the server is
     brought to it, whole, so nothing it writes is read from a record since."""
 
-    return PublishInput(repository=names["repository"], server=names["server"], was=was, now=now, approved=approved)
+    return PublishAsked(repository=names["repository"], server=names["server"], was=was, now=now, approved=approved)
+
+
+def landing(work: OperationRequest) -> Landing:
+    """What a publish says in git: the site's line and the note above it, as the file holds them."""
+
+    asked = cast(PublishAsked, work.input)
+    was, now = asked["was"], asked["now"]
+    said = (
+        ("Site", line_of(was), line_of(now)),
+        ("Note", was["note"] if was else "", now["note"] if now else ""),
+    )
+    return Landing(tuple(Move(what=what, before=old, after=new) for what, old, new in said if old != new))
 
 
 def site_answers(operation: OperationRequest) -> dict[str, Any]:
@@ -614,10 +627,10 @@ def waits_on(named: Mapping[str, Any]) -> OperationRequest | None:
     return waits.work if waits is not None and waits.waits_for == named.get("caddyfile") else None
 
 
-def _whole(work: OperationRequest, *, approved: str = "") -> tuple[Mapping[str, str], PublishInput, Flow]:
+def _whole(work: OperationRequest, *, approved: str = "") -> tuple[Mapping[str, str], PublishAsked, Flow]:
     """What ``work`` was asked for, to be asked again: what its workflow names, its input and its workflow."""
 
-    names, asked = named_by(work), cast(PublishInput, work.input)
+    names, asked = named_by(work), cast(PublishAsked, work.input)
     given = _input(names, was=asked["was"], now=asked["now"], approved=approved or asked["approved"])
     return names, given, Flow(WORKFLOW, names["hostname"], carried(work.instance) if work.instance else None)
 

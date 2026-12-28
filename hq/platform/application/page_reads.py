@@ -25,6 +25,7 @@ lazy from hq.domains.control_plane.providers import PROVIDERS
 from .derivations import derivation
 from .process_caches import kept
 from .routes import reverse, routed
+lazy from .cadence import controller_possible
 lazy from .connections.rows import connection_rows
 lazy from .entity_links import NODE_KINDS
 lazy from .facts import stored_snapshots
@@ -112,7 +113,8 @@ def remedy(names: Iterable[str]) -> Remedy | None:
     """The connection that would fill a page made of ``names``.
 
     The first that is already connected, at its row, since its state there says
-    why nothing arrived; else how to connect the first that reads them.
+    why nothing arrived; else how to connect the first that reads them, where
+    this HQ can be given a connection.
     """
 
     providers = readers(names)
@@ -127,6 +129,8 @@ def remedy(names: Iterable[str]) -> Remedy | None:
     for provider in providers:
         if provider in connected and page is not None:
             return Remedy(f"{CONNECTION_LABELS[provider]} connection", page(connected[provider]))
+    if not controller_possible():
+        return None
     return Remedy(f"Connect {CONNECTION_LABELS[providers[0]]}", setup_url(providers[0]))
 
 

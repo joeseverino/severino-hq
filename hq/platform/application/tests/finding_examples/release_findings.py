@@ -200,7 +200,7 @@ EXAMPLES = (
                 raises=(
                     Raised(
                         on("Release aaaaaaa", "1 page heavier than the release before"),
-                        evidence=(("/search/", "Derives estate.findings on every visit"),),
+                        evidence=(("/search/", "Recomputes estate.findings on every visit"),),
                     ),
                 ),
             ),

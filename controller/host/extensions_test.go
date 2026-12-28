@@ -11,12 +11,14 @@ import (
 )
 
 // lockOf is a lock carrying ids, as a composition writes one.
-func lockOf(ids ...string) string {
-	plugins := []map[string]string{}
+func lockOf(ids ...string) string { return lockNaming("extensions", "extension", ids) }
+
+func lockNaming(list, each string, ids []string) string {
+	locked := []map[string]string{}
 	for _, id := range ids {
-		plugins = append(plugins, map[string]string{"plugin": id})
+		locked = append(locked, map[string]string{each: id})
 	}
-	data, _ := json.Marshal(map[string]any{"schema_version": 1, "host": "severino-hq", "plugins": plugins})
+	data, _ := json.Marshal(map[string]any{"schema_version": 1, "host": "severino-hq", list: locked})
 	return string(data)
 }
 
@@ -31,7 +33,8 @@ func extensionDeploy(t *testing.T, runs, carries, retired []string) (*fakeHost, 
 		nextFiles[RetiredExtension] = string(data)
 	}
 	f.files = map[string]map[string]string{
-		running: {ExtensionLock: lockOf(runs...)},
+		// The running release may be one that has only today's lock.
+		running: {PluginLock: lockNaming("plugins", "plugin", runs)},
 		next:    nextFiles,
 	}
 	return f, newDeployer(f).Deploy(context.Background(), next, "", nil)
@@ -86,8 +89,10 @@ func TestADeployKnowsWhatItWouldDrop(t *testing.T) {
 		arrange func(f *fakeHost)
 		deploys bool
 	}{
-		"the first release":        {func(f *fakeHost) { _ = os.Remove(f.machine.ReleasePath()) }, true},
-		"a lock it cannot read":    {func(f *fakeHost) { f.files[next] = map[string]string{ExtensionLock: `{"plugins": "not a list"}`} }, false},
+		"the first release": {func(f *fakeHost) { _ = os.Remove(f.machine.ReleasePath()) }, true},
+		"a lock it cannot read": {func(f *fakeHost) {
+			f.files[next] = map[string]string{ExtensionLock: `{"extensions": "not a list"}`, PluginLock: lockNaming("plugins", "plugin", []string{"example.alpha"})}
+		}, false},
 		"a running image not held": {func(f *fakeHost) { f.fail = []string{opensCall(running)} }, false},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -108,7 +113,8 @@ func TestADeployKnowsWhatItWouldDrop(t *testing.T) {
 }
 
 func TestTheLockAndTheDeclarationAreReadStrictly(t *testing.T) {
-	for _, bad := range []string{`{}`, `{"plugins": null}`, `{"plugins": [{"plugin": ""}]}`, `{"PLUGINS": [{"plugin": "example.alpha"}]}`} {
+	for _, bad := range []string{`{}`, `{"plugins": null}`, `{"plugins": [{"plugin": ""}]}`, `{"PLUGINS": [{"plugin": "example.alpha"}]}`,
+		`{"extensions": [{"plugin": "example.alpha"}]}`, `{"extensions": [], "plugins": [{"plugin": "example.alpha"}]}`} {
 		if _, err := lockedIDs([]byte(bad)); err == nil {
 			t.Errorf("read %s as a lock", bad)
 		}
@@ -143,10 +149,14 @@ func FuzzLockedIDs(f *testing.F) {
 		if json.Unmarshal(data, &lock) != nil {
 			t.Fatalf("read %v from what is not a JSON object", ids)
 		}
-		entries, _ := lock["plugins"].([]any)
+		list, each := "extensions", "extension"
+		if lock[list] == nil {
+			list, each = "plugins", "plugin"
+		}
+		entries, _ := lock[list].([]any)
 		var want []string
 		for _, entry := range entries {
-			plugin, _ := entry.(map[string]any)["plugin"].(string)
+			plugin, _ := entry.(map[string]any)[each].(string)
 			want = append(want, plugin)
 		}
 		heldToTheRuntime(t, ids, want)

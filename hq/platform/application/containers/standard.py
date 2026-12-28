@@ -210,7 +210,7 @@ STANDARD: tuple[Check, ...] = (
         ),
         serious=True,
         raised_by=HARDENING,
-        unmet="Holds the Docker socket",
+        unmet="Mounts the Docker socket",
         breaks=({"mounts": [_bind(DOCKER_SOCKETS[0], read_only=True)]},),
     ),
     Check(

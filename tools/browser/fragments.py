@@ -335,7 +335,7 @@ class FragmentBrowserTests(BrowserGate):
         # The reader opened the card's fold (tables.js) before pressing.
         opens = "() => document.getElementById('probe-card').toggleAttribute('data-open', true)"
         for name, said, before in (
-            ("Broken", "That could not be sent.", "() => {}"),
+            ("Broken", "Couldn't send. Try again.", "() => {}"),
             # Sent on to another page.
             ("Refused", _REFUSED, "() => {}"),
             ("Declined", _DECLINED, "() => {}"),

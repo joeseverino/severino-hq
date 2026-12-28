@@ -69,11 +69,10 @@ EXAMPLES = (
                 replay=False,
                 missing=ROLE_CLAIMS,
                 raises=pocket_id_says(
-                    "HQ's manager client: Pocket ID takes a key HQ does not sign with, where it took HQ's key alone "
-                    "before",
-                    "HQ's manager client: Replay protection is off, where it was on before",
+                    "HQ's manager client: Pocket ID has an extra key",
+                    "HQ's manager client: Replay protection is off",
                     "Pocket ID's default claim-mapping policy: Agents' access tokens lack the claims their role is "
-                    "read from, which they carried before",
+                    "read from",
                 ),
             ),
             # Pocket ID lists a secret it carried over from before it kept
@@ -83,7 +82,7 @@ EXAMPLES = (
                 sign_in_secrets=({"prefix": "", "created": "2025-03-04T15:30:00Z"}, {"prefix": "7Fq2"}),
                 raises=pocket_id_says(
                     Raised(
-                        "HQ's sign-in client: Holds secrets HQ does not use, where it held none before",
+                        "HQ's sign-in client: Holds secrets HQ does not use",
                         steps=(
                             Do(
                                 "On the client's Credentials tab, under Client secrets, delete the secret created on "

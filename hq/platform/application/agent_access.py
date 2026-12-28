@@ -699,7 +699,7 @@ class AgentGrantCommand:
     ] = False
     machine: Annotated[
         tuple[str, ...],
-        Field(title="What it may do"),
+        Field(title="Permissions"),
         Describe(api="The permissions it holds as itself, each by its key."),
     ] = ()
 

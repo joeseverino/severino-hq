@@ -81,6 +81,8 @@ type setupVars struct {
 type hostVars struct {
 	Vault   string `json:"vault"`
 	EnvItem string `json:"env_item"`
+	// Settings are the names host.json sets, which the item may not set too.
+	Settings []string `json:"settings"`
 	// Connect and Runner are null on a host without one, for which the
 	// playbook renders nothing and removes what it rendered before.
 	Connect    *ConnectConfig `json:"connect"`
@@ -141,7 +143,7 @@ func (m *Machine) SetupVariables(ctx context.Context, tree string) ([]byte, erro
 		Background: background, SecretsUnit: SecretsUnit, WebUnit: hostcore.WebUnit, WebSocketUnit: WebSocketUnit, AutomationUnit: AutomationUnit,
 		HostProgram: HostProgram, KeptLoad: project.KeptLoad, Container: hostcore.Container,
 		Host: hostVars{
-			Vault: config.Vault, EnvItem: config.EnvItem, Connect: config.Connect, Runner: runner,
+			Vault: config.Vault, EnvItem: config.EnvItem, Settings: config.Settings.names(), Connect: config.Connect, Runner: runner,
 			Automation: config.Automation != nil, LocalEvents: config.LocalEvents.Address(),
 		},
 	})

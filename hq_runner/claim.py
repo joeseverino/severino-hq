@@ -114,13 +114,10 @@ def claimed(pending: Mapping[str, Any]) -> Claimed | None:
         return None
     if not isinstance(operation, Mapping) or not isinstance(operation.get("id"), str):
         raise Refused("Unrunnable", "The claim's answer names no operation id.")
-    # A run's report names the generation it was asked of, any other work's
-    # the generation of its record.
-    named = pending.get("input") if operation.get("action") == RUN_ACTION else pending.get("resource")
+    named = pending.get("resource")
     generation = named.get("generation") if isinstance(named, Mapping) else None
     if not isinstance(generation, int) or isinstance(generation, bool):
-        # Without the generation its report cannot be accepted, so there is
-        # nothing to say back; the lease lapses and HQ ends it as unknown.
+        # Without the generation HQ refuses its report, and ends it with that.
         generation = -1
     return Claimed(operation["id"], generation, pending)
 

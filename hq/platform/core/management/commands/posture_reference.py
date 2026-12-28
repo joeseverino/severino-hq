@@ -21,7 +21,7 @@ enabled**, with a lock.
 
 ## Turning it on
 
-Set `SEVERINO_POSTURE=advanced` in HQ's settings
+Set `"SEVERINO_POSTURE": "advanced"` under `settings` in `host.json`
 ([Deployment](Deployment.md#configuration)). HQ will not start on any other
 value.
 

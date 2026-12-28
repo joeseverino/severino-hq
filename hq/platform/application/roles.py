@@ -172,6 +172,12 @@ def assign(user, role: str, at: datetime | None = None) -> None:
     user.person_role = row
 
 
+def has_operator() -> bool:
+    """Whether anyone who may sign in holds HQ's operator role."""
+
+    return PersonRole.objects.filter(role=Role.OPERATOR, user__is_active=True).exists()
+
+
 def give_operator(user) -> None:
     """An operator row for an account the host's own shell made, without an audit row of its own.
 

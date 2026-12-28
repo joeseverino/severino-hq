@@ -1,0 +1,28 @@
+[Unit]
+Description=1Password Connect's copy of Severino HQ's vault, kept current
+Documentation=https://github.com/joeseverino/severino-hq/blob/main/docs/Secrets.md
+# In the other container's network, so it starts and stops with it.
+BindsTo=severino-hq-connect-api.service
+After=severino-hq-connect-api.service
+
+[Service]
+LoadCredentialEncrypted=op_connect_server
+RuntimeDirectory=severino-hq-connect-sync
+RuntimeDirectoryMode=0700
+ExecStartPre=/usr/bin/install -m 0400 %d/op_connect_server %t/severino-hq-connect-sync/1password-credentials.json
+ExecStartPre=/usr/bin/chown 999:999 %t/severino-hq-connect-sync/1password-credentials.json
+ExecStartPre=-/usr/bin/docker rm --force severino-hq-connect-sync
+ExecStartPre=/usr/bin/docker run --detach --name severino-hq-connect-sync --log-driver local \
+  --user 999:999 --cap-drop ALL --security-opt no-new-privileges:true --read-only \
+  --memory 256m --pids-limit 256 --tmpfs /tmp:noexec,nosuid,nodev \
+  --network container:severino-hq-connect-api \
+  --mount type=bind,source=%t/severino-hq-connect-sync/1password-credentials.json,target=/home/opuser/.op/1password-credentials.json,readonly \
+  --mount type=volume,source=severino-hq_connect,target=/home/opuser/.op/data \
+  --env OP_HTTP_PORT=8081 --env OP_BUS_PORT=11221 --env OP_BUS_PEERS=localhost:11220 \
+  1password/connect-sync:1.8.5@sha256:3e4210b2fd11871782d4aaf9c46c132787c97456f2c857986b38dd0465527020
+ExecStart=/usr/bin/docker attach --no-stdin --sig-proxy=false severino-hq-connect-sync
+ExecStop=/usr/bin/docker stop severino-hq-connect-sync
+ExecStopPost=-/usr/bin/docker rm --force severino-hq-connect-sync
+Restart=always
+RestartSec=5s
+TimeoutStartSec=5min

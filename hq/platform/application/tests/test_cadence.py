@@ -379,7 +379,7 @@ class AnsweredReadTests(TestCase):
         def standing():
             return [(each.kind, each.subject) for each in read_requests.asked_reads()]
 
-        for report, said in ((read, asks.REFRESHED), (unchanged, "Nothing new.")):
+        for report, said in ((read, asks.REFRESHED), (unchanged, "No changes.")):
             with self.subTest(said), frozen(self.start) as clock:
                 cadence.note_controller()
                 bridge_client.call("sweep-due", **controller)

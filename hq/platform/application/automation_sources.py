@@ -237,12 +237,11 @@ def scan_notices(scan: Reviewed) -> tuple[Notice, ...]:
 
 @dataclass(frozen=True, slots=True)
 class SourceStanding:
-    """Where the automation source stands: its newest scan and how it went,
+    """Where the automation source stands: how its newest scan went,
     the newest proposal reviewed, and the catalog adopted now."""
 
-    scan: OperationRequest | None
     # How the newest scan that ended went: whether HQ's worker reached the
-    # repository.
+    # repository. Before any has, how the first one stands.
     reach: Standing
     proposal: Reviewed | None
     catalog: AdoptedCatalog | None
@@ -349,10 +348,11 @@ def standing(proposal: int | None = None) -> SourceStanding:
     scan = scans.first()
     # While a newer scan has not ended, started or not, what the page says of
     # the repository's reach is still the last one that ended.
-    reached = scans.exclude(state__in=UNENDED).first() if scan is not None and scan.state in UNENDED else scan
+    reached = scan
+    if scan is not None and scan.state in UNENDED:
+        reached = scans.exclude(state__in=UNENDED).first() or scan
     catalog = automation_adoption.adopted()
     return SourceStanding(
-        scan=scan,
         reach=standings((reached,))[0] if reached is not None else asks.Standing(),
         proposal=reviewed(found) if found is not None else None,
         catalog=catalog,

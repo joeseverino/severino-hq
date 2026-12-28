@@ -19,6 +19,9 @@ lazy from .bridge_actions import DECLARED, LINES, BridgeBody, Problem
 lazy from .bridge_registry import REFERENCE, connections_document, paths, schemas
 lazy from .connection_kinds import renderer_registry
 lazy from .observations.contract import member_names, schema_nodes
+lazy from .provider_adapters.caddy import PublishAsked
+lazy from .provider_adapters.contracts import Landed
+lazy from .provider_adapters.github import SaveAsked
 
 INFO = {
     "title": "HQ controller bridge",
@@ -42,7 +45,9 @@ def contract() -> dict[str, Any]:
     """
 
     registry = schemas()
-    found, messages = paths(DECLARED.values(), (Problem, BridgeBody, StatedBytes, *LINES), registry)
+    found, messages = paths(
+        DECLARED.values(), (Problem, BridgeBody, StatedBytes, Landed, PublishAsked, SaveAsked, *LINES), registry
+    )
     document: dict[str, Any] = {
         "openapi": "3.2.0",
         "info": INFO,

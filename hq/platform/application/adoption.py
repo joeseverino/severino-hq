@@ -60,7 +60,7 @@ NO_CONNECTION: Final = (
     "No connection for this change has reported, so HQ cannot make it. The Connections page says how to set one up."
 )
 ONLY_READS: Final = (
-    "The connection for this change only lets HQ read. "
+    "The connection for this change is read-only. "
     "The Connections page says how to allow changes and which permissions a change needs."
 )
 
@@ -508,7 +508,7 @@ FOUND_SERVICE = Addressed(
 SERVICE_MANAGED = Need(
     "service-managed",
     lambda found: not found.observed_only,
-    "HQ reads that name only through connections that only read",
+    "Every connection that reads that name is read-only",
 )
 
 
@@ -570,8 +570,7 @@ ADOPTABLE = (
     Need(
         "read-to-manage",
         lambda found: not found.observed_only,
-        "This record is read through a connection that only reads. "
-        "Its setup guide says how to let HQ make changes through it, which adopting needs",
+        "This record's connection is read-only. Its setup guide says how to allow changes, which adopting needs",
     ),
 )
 

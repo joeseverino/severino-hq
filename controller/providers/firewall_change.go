@@ -50,10 +50,10 @@ func (r *Registry) firewallSave(ctx context.Context, spec runtime.GitHubFirewall
 		return Result{}, err
 	}
 	merged, at, err := landing{
-		g: g, tree: firewallTree, path: firewallFolder + "/" + spec.Server + "/" + firewallPathsFile,
-		branch: firewallBranch + spec.Server + "/change/" + spec.Name,
-		title:  saveTitle(asked) + " " + spec.Server + "'s firewall",
-		edited: func(files serverFolders) (*string, error) {
+		g, firewallTree, firewallFolder + "/" + spec.Server + "/" + firewallPathsFile,
+		firewallBranch + spec.Server + "/change/" + spec.Name,
+		saveTitle(asked) + " " + spec.Server + "'s firewall", asked.Body,
+		func(files serverFolders) (*string, error) {
 			return files.firewallList(spec.Server).changed(asked.Was, asked.Now)
 		},
 	}.land(ctx)

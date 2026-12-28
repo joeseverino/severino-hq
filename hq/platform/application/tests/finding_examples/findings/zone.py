@@ -135,7 +135,7 @@ EXAMPLES = (
         fires=(
             left_over(""),
             left_over(
-                "HQ reads this domain through a connection that only observes, so it deletes nothing there.",
+                "This domain's connection is read-only, so nothing there can be deleted.",
                 manages=False,
             ),
             left_over(

@@ -14,6 +14,7 @@ instance has ended, or its row says what it waits on, and leaves only once ended
 breaks it.
 """
 
+import re
 from contextlib import suppress
 from dataclasses import replace
 from datetime import timedelta
@@ -49,7 +50,8 @@ from .. import app_update_approval, automation_adoption, automation_heads
 from ..approvals import lapse_expired
 from ..automation_runs import APPLY as APPLY_PREVIEW, capability_name
 from ..capabilities import run_capability
-from ..controller import ControllerReport, claim_next_operation, release_lapsed, renew_operation, report_operation
+from ..claims import release_lapsed
+from ..controller import ControllerReport, claim_next_operation, renew_operation, report_operation
 from ..dashboard import readable_queue
 from ..derivation_testing import frozen
 from ..derived_inputs import owed
@@ -649,7 +651,7 @@ if HYPOTHESIS:
             path = self.git.paths(self.git.tip).get(PATH) or self.git.paths(ROOT)[PATH]
             sends = {
                 "port": path | {"ports": [8443] if path["ports"] == [8080] else [8080]},
-                "reason": path | {"reason": f"People open it ({self._key()})."},
+                "reason": path | {"reason": f"It fixes #12 for @example ({self._key()})."},
                 "remove": None,
                 "undo": self.git.paths(self.git.before(self.git.tip) or ROOT).get(PATH),
             }[how]
@@ -662,7 +664,8 @@ if HYPOTHESIS:
             """Its commit on the branch, where git still holds the path as it was asked over, and HQ's read of that."""
 
             claims = (("github.firewall_path", "save"),)
-            self._acting(lambda: claim_next_operation(CONTROLLER, capabilities=claims, attempt=self._key()))
+            claim = self._acting(lambda: claim_next_operation(CONTROLLER, capabilities=claims, attempt=self._key()))
+            self._says_itself(claim["input"]["body"])
             save, tip = self._held_runs(OperationRequest.Action.SAVE)[0], self.git.tip
             status = {}
             if success and self.git.paths(tip).get(PATH) == save.input["was"]:
@@ -676,6 +679,18 @@ if HYPOTHESIS:
             report = ControllerReport(success=bool(status), observed_generation=save.input["generation"], status=status)
             self._acting(lambda: report_operation(str(save.pk), report, controller_id=CONTROLLER))
             self._read_git()
+
+        def _says_itself(self, body):
+            """The words of its pull request: why the path is open, who asked, and its page, with a
+            reason that would mention someone or close an issue held in a code span and split."""
+
+            save = self._held_runs(OperationRequest.Action.SAVE)[0]
+            assert save.requested_actor in body, body
+            assert body.endswith(f"/jobs/workflows/{save.instance_id}/"), body
+            written = save.input["now"] or save.input["was"]
+            held = "".join(re.findall("`([^`]*)`", body)).replace("\N{ZERO WIDTH SPACE}", "")
+            assert written["reason"] in held, body
+            assert not re.search(r"[@#]\w", body), body
 
         @precondition(lambda self: self.head)
         @rule(changes=sampled_from(("more", "path")))

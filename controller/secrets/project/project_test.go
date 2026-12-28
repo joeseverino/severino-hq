@@ -490,6 +490,9 @@ func TestApplicationEnvironment(t *testing.T) {
 	refused(t, missing, "exactly one item; found 0")
 	twice := input(t, apiToken(1, "example", "EXAMPLE"), item{ID: id(901), Title: "example env", Fields: base})
 	refused(t, twice, "exactly one item; found 2")
+	both := input(t, apiToken(1, "example", "EXAMPLE"))
+	both.HostSettings = []string{"DJANGO_TIME_ZONE"}
+	refused(t, both, "DJANGO_TIME_ZONE is set in host.json's settings")
 	byID := input(t, apiToken(1, "example", "EXAMPLE"))
 	byID.EnvItem = id(900)
 	if _, err := Project(byID); err != nil {

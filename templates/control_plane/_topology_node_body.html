@@ -18,7 +18,7 @@ how many links it has, how it stands and the way to its own page.
   {% if item.relations %}
     {% include "partials/_relation_list.html" with relations=item.relations only %}
   {% else %}
-    {% muted element="p" %}Connected to nothing.{% endmuted %}
+    {% muted element="p" %}No connections.{% endmuted %}
   {% endif %}
 
   {% if topology_trace_focus and item.hop %}{% muted element="p" %}{{ item.hop|counted:"step" }} from {{ topology_trace_focus }}{% endmuted %}{% endif %}

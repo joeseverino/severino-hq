@@ -189,7 +189,7 @@ def _name_below(row: Any) -> tuple[Below, ...]:
     said = row.sight.credential_refusal_detail if row.sight else ""
     return (
         *((Below("Said", (Cell(Quoted(said)),)),) if said else ()),
-        *((Below("Also sees", tuple(Cell(line) for line in row.more_scope)),) if row.more_scope else ()),
+        *((Below("Also has access to", tuple(Cell(line) for line in row.more_scope)),) if row.more_scope else ()),
         *(
             (Below("To fix", (Cell(piece=Piece(Partial.CREDENTIAL_FIX, {"fix": row.fix}, row.fix.words)),)),)
             if row.fix and row.fix.words

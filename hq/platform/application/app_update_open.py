@@ -63,6 +63,7 @@ from functools import partial
 from typing import TYPE_CHECKING, Annotated, Any, NamedTuple
 
 from django.db import transaction
+from django.utils.text import get_text_list
 from pydantic import Field
 
 from hq.domains.control_plane.models import OperationRequest, WorkflowInstance
@@ -94,6 +95,7 @@ lazy from .findings.model import matter_key
 lazy from .infrastructure import save_carried
 lazy from .instance_rows import REFUSED, WAITS, Carried, Move, go_on, named_by, refusal, waits
 lazy from .labels import dotted
+lazy from .landings import Landing
 lazy from .resource_operations import (
     OperationAsked,
     carry_on,
@@ -278,6 +280,18 @@ def proposal_of(item: Any, check_id: str) -> dict[str, Any]:
         "title": f"{check.label}: {hardening.service}"[:200],
         "body": "\n".join(f"- {caution}" for caution in edit.cautions)[:4000],
     }
+
+
+def landing(work: OperationRequest) -> Landing:
+    """What a proposal says in git: the keys of the service it sets and removes, and what that can break."""
+
+    spec = work.resource.spec if work.resource is not None else {}
+    said = (
+        ("Service", spec["service"]),
+        ("Sets", spec["set"]),
+        ("Removes", get_text_list(spec["remove"], "and")),
+    )
+    return Landing(tuple(Move(what=what, after=value) for what, value in said if value), breaks=spec["body"])
 
 
 @transaction.atomic

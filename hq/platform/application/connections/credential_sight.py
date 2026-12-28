@@ -49,7 +49,7 @@ class SightState(TonedChoices):
     UNREADABLE = "unreadable", Tone.SERIOUS, "Could not be read"
     # Read, and listed none of a machine's records it listed before
     # (``emptied``): the listing failed there.
-    EMPTIED = "emptied", Tone.SERIOUS, "Listed none"
+    EMPTIED = "emptied", Tone.SERIOUS, "None found"
     NOT_CONNECTED = "not_connected", Tone.NEUTRAL, "Not connected"
     NEVER_SWEPT = "never_swept", Tone.NEUTRAL, "Never read"
 
@@ -137,9 +137,7 @@ class Sight:
         if self.state == EMPTIED:
             parts = get_text_list([found.part for found in self.emptied if found.part], "and")
             since = max(found.listed_at for found in self.emptied)
-            return say(
-                t"{Phrase(self.label)}: none listed{t' on {Phrase(parts)}' if parts else ''} {since_when(since)}"
-            )
+            return say(t"{Phrase(self.label)}: none found{t' on {Phrase(parts)}' if parts else ''} {since_when(since)}")
         return f"{self.label}: {lower_first(self.error) if self.error else 'could not be read'}"
 
     @property

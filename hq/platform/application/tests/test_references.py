@@ -328,7 +328,7 @@ class PageTests(TestCase):
         response = self.client.get(shelf.get_absolute_url())
 
         self.assertIn("Recent changes", " ".join(texts(response, "h2")))
-        self.assertIn("Links to machine:gone, which HQ does not have", text(response))
+        self.assertIn("Links to machine:gone, which doesn't exist", text(response))
 
     def test_an_asset_page_links_what_it_is_and_lists_what_names_it(self):
         entry = Entry.objects.create(title="Replace the fan", starts_on=date(2026, 3, 1), about="asset:a-server")

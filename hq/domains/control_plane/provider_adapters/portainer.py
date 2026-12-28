@@ -50,7 +50,7 @@ class PortainerContainerSpec(ProviderModel):
     )
     by_design: dict[CheckId, Annotated[str, Field(pattern=r"\S")]] = Field(
         default_factory=dict,
-        title="Checks its job requires",
+        title="Accepted failures",
         description='Such as {"not-root": "It binds port 53."}, each check with its reason.',
     )
 

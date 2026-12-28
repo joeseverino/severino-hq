@@ -43,12 +43,13 @@ from hq.platform.core.lapses import LEASE_SECONDS
 lazy from hq.domains.control_plane.bridge_contract import declared_names
 lazy from hq.domains.control_plane.provider_adapters.caddy import PublishInput
 lazy from hq.domains.control_plane.provider_adapters.declarations import DELIVERY_TARGET_KIND
-lazy from hq.domains.control_plane.provider_adapters.github import SaveInput
+lazy from hq.domains.control_plane.provider_adapters.github import ProposeInput, SaveInput
 lazy from hq.domains.control_plane.secret_shapes import struck
 
 from . import agent_access
 from .adoption import manages_through, observes_only
 from .automation_catalog import SourceCatalog
+from .claims import QUEUE_ORDER, Claiming, release_lapsed, stopped
 from .conditions import DRIFTED, PROBLEMS, Condition, holding, stamped
 from .infrastructure import controller_contract, resolved_spec, serialize_resource
 from .inventory import keep_stated, read_as, reads_since, strike_removed, tried_since
@@ -56,19 +57,15 @@ from .plugin_admission import admitted_sources
 from .projection import iso, serialized_reads
 from .resource_operations import (
     FOLLOWED,
-    RELEASED,
     REPLACES,
     Prepared,
     answering,
     asked_fields,
-    call_off,
-    drop_leases,
     end,
     enqueue,
     follow,
     requeue,
     serialize_operation,
-    switched_off,
 )
 from .run_outcome import (
     LEFT_OUT,
@@ -96,6 +93,7 @@ lazy from .dependency_updates import plan as dependency_updates
 lazy from .findings.derived import auto_remediable
 lazy from .github_profile import plan as github_profiles
 lazy from .github_repositories import plan as github_repositories
+lazy from .landings import landing_body
 lazy from .moments import today
 lazy from .reading_due import Clock, Reach, Row
 lazy from .resource_operations import RoutesInput
@@ -164,50 +162,6 @@ def _confirm_delivery_targets(resource: ManagedResource) -> None:
     )
 
 
-def _stopped(operation: OperationRequest, result: dict[str, Any], *, lapsed: bool = False) -> None:
-    """End a run whose lease ``lapsed``, or whose worker stopped before it
-    reported, as one whose outcome is unknown, whatever the worker said."""
-
-    said = {**result, OUTCOME: ended_as(Ending.UNKNOWN)}
-    end(operation, OperationRequest.State.CANCELLED, said, lapsed=lapsed)
-
-
-def _repeats(run: OperationRequest) -> bool:
-    return run.resource is not None and run.resource.spec.get("retry") == "safe"
-
-
-def release_lapsed(now) -> None:
-    """Put back the work whose lease ran out, or end it.
-
-    Asked before every claim, so work nobody is doing never holds a playbook or
-    a machine. A run its manifest does not call safe to repeat (``_repeats``)
-    may have changed machines before its worker stopped, so running it again
-    could act twice: it ends as one whose outcome is unknown, and its
-    playbook's page says what its retry (``AdoptedProcedure.retry``) lets it do
-    next (``RETRY_WORDS``). Work for a switched-off record is called off. Each
-    ending is saved under its own id.
-    """
-
-    waits: list[OperationRequest] = []
-    claims = OperationRequest.objects.select_for_update().select_related("resource")
-    for operation in claims.filter(OPERATION_LAPSE.q(now)):
-        run = operation.action == OperationRequest.Action.RUN
-        with own_operation(operation):
-            if run and not _repeats(operation):
-                _stopped(operation, {RUN_EVENTS: list(run_events(operation))}, lapsed=True)
-            elif switched_off(operation):
-                call_off(operation)
-            else:
-                waits.append(operation)
-                if run:
-                    ask(doorbell="automation")
-    if waits:
-        OperationRequest.objects.filter(pk__in=[each.pk for each in waits]).update(
-            state=OperationRequest.State.QUEUED, **RELEASED
-        )
-        drop_leases(*(each.lease_id for each in waits))
-
-
 def _performs(capabilities: tuple[tuple[str, str], ...]) -> Q:
     """The operations one of ``capabilities`` performs. A caller naming none
     is offered none: a claim says what it can do, so a worker never takes
@@ -250,18 +204,30 @@ def _pending(operation: OperationRequest) -> dict[str, Any]:
     # (the bridge's ``Pending.input``) and nothing else of the row, a run's
     # the parameters and hosts it was asked and approved for, a try of the
     # logins the machines it was asked to try, an approval of routes the routes,
-    # a publish and a save what each changes in git.
+    # a publish, a save and a proposal what each changes in git and says there.
     inputs: dict[str, Any] = {
         OperationRequest.Action.RUN: RunInput,
         OperationRequest.Action.TRY_LOGINS: LoginsInput,
         OperationRequest.Action.APPROVE_ROUTES: RoutesInput,
         OperationRequest.Action.PUBLISH: PublishInput,
         OperationRequest.Action.SAVE: SaveInput,
+        OperationRequest.Action.PROPOSE: ProposeInput,
     }
     if (shape := inputs.get(operation.action)) is not None:
         named = shape.__required_keys__ | shape.__optional_keys__
         pending["input"] = {name: value for name, value in (operation.input or {}).items() if name in named}
+        if "body" in named:
+            pending["input"]["body"] = landing_body(operation)
     return pending
+
+
+def _contract(operation: OperationRequest) -> dict[str, Any]:
+    """The record ``operation`` is for, at the generation it was asked on:
+    the one its report names back, whatever moved the record while it waited."""
+
+    contract = controller_contract(operation.resource)
+    contract["resource"]["generation"] = operation.input["generation"]
+    return contract
 
 
 def _automatic_reconcile(resource: ManagedResource, rechecks: Rechecks) -> tuple[bool, str, str]:
@@ -464,13 +430,13 @@ def _check_lease(lease_seconds: int) -> None:
 
 def claimable(capabilities: tuple[tuple[str, str], ...], profile: str | None = None):
     """The queued operations a claim naming ``capabilities`` and ``profile`` is
-    offered, oldest first: what a claim takes, and what makes a pass due
+    offered, in the queue's order (``QUEUE_ORDER``): what a claim takes, and what makes a pass due
     (``cadence.pass_due``)."""
 
     operations = (
         OperationRequest.objects.select_related("resource")
         .filter(state=OperationRequest.State.QUEUED)
-        .order_by("created_at", "pk")
+        .order_by(*QUEUE_ORDER)
     )
     for hold, _said in _holds(capabilities, agent_access.held_askers()):
         operations = operations.exclude(hold)
@@ -559,7 +525,7 @@ def claim_next_operation(
     attempt: str = "",
     profile: str | None = None,
 ) -> dict[str, Any]:
-    """Lease the oldest queued operation one of ``capabilities`` performs,
+    """Lease the next queued operation one of ``capabilities`` performs,
     of ``profile`` alone when it is a playbook run and the claim names one.
 
     ``attempt`` names this claim, so a claim retried after its answer was
@@ -575,7 +541,8 @@ def claim_next_operation(
     if len(attempt) > _ATTEMPT_LENGTH:
         raise ValueError(f"A claim attempt is at most {_ATTEMPT_LENGTH} characters.")
     now = timezone.now()
-    release_lapsed(now)
+    claiming = Claiming(controller_id, profile, attempt) if profile is not None and attempt else None
+    release_lapsed(now, claiming=claiming)
     if attempt:
         held = (
             OperationRequest.objects.select_related("resource")
@@ -585,7 +552,7 @@ def claim_next_operation(
         )
         if held is not None:
             result = _pending(held)
-            result.update(controller_contract(held.resource))
+            result.update(_contract(held))
             return result
     operation, contract = _next_resolvable(claimable(capabilities, profile).select_for_update(skip_locked=True))
     if operation is None:
@@ -637,7 +604,7 @@ def _next_resolvable(operations):
                 end(operation, OperationRequest.State.FAILED, _unstarted(operation, standing, DRIFTED))
             continue
         try:
-            return operation, controller_contract(operation.resource)
+            return operation, _contract(operation)
         except (KeyError, TypeError, ValueError) as exc:
             with own_operation(operation):
                 end(operation, OperationRequest.State.FAILED, _unstarted(operation, str(exc), "Unresolvable"))
@@ -689,7 +656,9 @@ def _leased(operation_id: str, controller_id: str, *, or_cancelled: bool = False
         raise ValueError(f"Operation {operation_id!r} was not found.") from exc
     if operation.claimed_by and operation.claimed_by != controller_id:
         raise ValueError("Operation is leased by a different controller.")
-    given_up = operation.state == OperationRequest.State.CANCELLED and (or_cancelled or operation.claim_attempt)
+    # Only an ending its lapse brought keeps the claim's name (``resource_operations.end``).
+    lapsed = operation.completed_at is not None and operation.claim_attempt
+    given_up = lapsed or (or_cancelled and operation.state == OperationRequest.State.CANCELLED)
     if operation.state != OperationRequest.State.CLAIMED and not given_up:
         raise ValueError(f"Operation is {operation.state!r}, not claimed.")
     return operation
@@ -844,9 +813,9 @@ def _settle_run(operation: OperationRequest, report: ControllerReport, outcome: 
         for host, text in report.preview.items():
             OperationHost.objects.filter(operation=operation, host=host).update(preview=struck(text)[0])
     ending = outcome["ending"]
-    # Ended as a run whose lease lapsed is (``release_lapsed``).
+    # Ended as a run whose lease lapsed is (``claims.release_lapsed``).
     if ending == Ending.UNKNOWN:
-        _stopped(operation, result)
+        stopped(operation, result)
     elif ending == Ending.CANCELLED:
         end(operation, OperationRequest.State.CANCELLED, result)
     else:

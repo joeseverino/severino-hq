@@ -88,12 +88,13 @@ FROM extended
 # it releases.
 ARG HQ_REVISION
 LABEL org.opencontainers.image.revision=${HQ_REVISION}
-COPY --chown=severino:severino build/composition/plugin-lock.json /opt/severino/plugin-lock.json
+COPY --chown=severino:severino build/composition/plugin-lock.json build/composition/extension-lock.json /opt/severino/
 # The extensions this composition removed on purpose. Only a deploy reads it:
 # production refuses an image that drops an extension it runs unless it is
 # named here (controller/host/extensions.go).
 COPY build/composition/plugin-retired.json /opt/severino/plugin-retired.json
 RUN test -s /opt/severino/plugin-lock.json \
+    && test -s /opt/severino/extension-lock.json \
     && test -s /opt/severino/plugin-retired.json
 ENV SEVERINO_HQ_REVISION=${HQ_REVISION}
 # Collected again under the release's settings, as the candidate's is.

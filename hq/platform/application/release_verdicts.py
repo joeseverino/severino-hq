@@ -246,7 +246,7 @@ def _answers_kept(taken: ReleaseReading, before: ReleaseReading) -> Iterator[Mov
 
     for page, (name, moved) in taken.unsettled.items():
         if page in before.pages and not moved and before.unsettled.get(page, ("", ""))[0] != name:
-            yield Moved(PAGE, page, f"Derives {name} on every visit", True)
+            yield Moved(PAGE, page, f"Recomputes {name} on every visit", True)
 
 
 def _units_moved(taken: ReleaseReading, before: ReleaseReading) -> Iterator[Moved]:

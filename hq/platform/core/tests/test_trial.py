@@ -21,4 +21,6 @@ class MarkTests(TestCase):
                 override_settings(SEVERINO_SCRATCH_ACCOUNT=account, SEVERINO_SCRATCH_SEED=seed),
             ):
                 page = self.client.get(reverse("projects:list"))
-                self.assertEqual(["not kept" in mark.words for mark in with_class(page, "demo-about")], [True] * marked)
+                self.assertEqual(
+                    ["Example data" in mark.words for mark in with_class(page, "demo-about")], [True] * marked
+                )

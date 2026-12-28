@@ -4,7 +4,8 @@
 
 - An internal app for its operator and the few people they let in, each
   holding a role ([Roles](#roles)).
-- Reachable over Tailscale only, with no path from the public internet.
+- Reachable over Tailscale only, or from [a network its operator
+  names](#a-network-let-in), with no path from the public internet.
 - HQ states the tailnet-only rule itself as well as inheriting it from the
   network. The shipped `SEVERINO_TRUSTED_NETWORKS` default is Tailscale's IPv4
   and IPv6 ranges plus loopback, and leaves out RFC 1918 on purpose. A LAN
@@ -27,6 +28,47 @@
   flags are shown in the account menu and the connection panel and authorize
   nothing; what a person may do is their role. A superuser the host's shell
   creates holds `operator` until a sign-in resolves its role.
+
+## A network let in
+
+An operator without a tailnet, or beside one, lets a network in by naming it
+(`hq-host install --network`, kept as `SEVERINO_TRUSTED_NETWORKS` in
+`host.json`). It takes the place of the tailnet as the boundary, so every device
+on it, a guest's among them, is one that may try to sign in.
+
+- **What it opens is the sign-in.** Before it signs in, an admitted device
+  reaches only `PUBLIC_SURFACE` ([Posture](#posture)) and `/static/`: the sign-in
+  form, or the way to the identity provider, whether HQ is healthy, and files the
+  public image holds. It reads no record. The machine API still asks for a token,
+  and MCP answers its own networks alone (`SEVERINO_MCP_ALLOWED_NETWORKS`,
+  Tailscale's by default), which letting a network in does not widen. Once signed
+  in, a person holds their role, on that network as on any.
+- **What limits guessing there is the account and the address.** Five failed
+  sign-ins within 15 minutes, for one name or from one address, bar that name
+  from everywhere and that address for every name, until 15 minutes after the
+  last failure (`hq/platform/core/throttle.py`). More devices win no more guesses
+  at one account. A barred attempt is refused before its password is checked. A
+  password holds 12 characters or more, and is not a common one, all digits or
+  close to its account's name. Each failure is audited with its address.
+- **What is left to an admitted device** is to keep a name it knows barred, by
+  failing on purpose. [Single Sign-On](Single-Sign-On.md) ends that, and guessing at
+  HQ, since the password form is then off.
+- **No range can hold the internet.** `hq-host` refuses a network with any address
+  that is not private wherever it is written: an option, an answer or an edit of
+  `host.json`. An address that opens HQ from elsewhere is refused before any page,
+  query or audit row.
+- **A refused device learns nothing of this HQ.** One at a private address is told
+  the command that lets a network in, in one sentence the same everywhere: no
+  network let in, no address, no name. One at a public address gets `Forbidden.`.
+- **The proxy says who calls.** HQ listens on loopback alone and believes
+  `X-Forwarded-For` from loopback alone, so the network's devices reach it only
+  through the proxy on its machine. A proxy that sends no such header has every
+  device count as the server, and one that passes on a header its client sent lets
+  a device choose its address. Caddy sets it itself and ignores the client's.
+- **A certificate Caddy signed itself** is trusted because each laptop was told to
+  trust that Caddy's authority, whose key is on the server. Whoever holds the server
+  can then sign for any site to those laptops. A certificate of the company's
+  avoids that.
 
 ## Roles
 
@@ -1159,7 +1201,7 @@ Providers' webhooks reach a Cloudflare Worker (`worker/`), never HQ. HQ's
 listener dials out to it and holds the socket, so HQ itself still has no
 path from the public internet. A sender on HQ's own host reaches the same
 Worker run on the host ([below](#the-worker-on-hqs-host)). Setting it up is
-[Install step 12](Install.md#12-hear-providers-events).
+[Provider Events](Provider-Events.md).
 
 - It answers on a name of the operator's own zone, a Workers custom domain.
   Its `workers.dev` address, which names the Cloudflare account, is off
@@ -1301,7 +1343,7 @@ code unchanged, runs on the host in workerd (`severino-hq-workerd.service`),
 from the binary `worker/package-lock.json` locks with wrangler, configured by
 `deploy/workerd/hq-events.capnp`, which `manage.py inbound_worker` writes
 beside `wrangler.jsonc` from the same declarations and the drift gate holds.
-Setting it up is [Senders on this host](Install.md#senders-on-this-host).
+Setting it up is [Senders on this host](Provider-Events.md#senders-on-this-host).
 
 - Each copy serves only its own senders' routes, by the `SENDERS` each is
   given, so a host route is never answered from the internet, and Cloudflare's
@@ -1499,8 +1541,9 @@ nothing leaked.
       directory of root's (`controller/host/handover.go`).
 - [ ] Caddy or Tailscale Serve terminates TLS.
 - [ ] A co-located proxy is the only member of `SEVERINO_TRUSTED_PROXIES`
-      (`127.0.0.1/32,::1/128`). `SEVERINO_TRUSTED_NETWORKS` contains loopback
-      and Tailscale's IPv4/IPv6 ranges, with no RFC 1918 blanket allowance.
+      (`127.0.0.1/32,::1/128`). `SEVERINO_TRUSTED_NETWORKS` is unset,
+      for Tailscale's IPv4/IPv6 ranges, or names only the networks people sign in
+      from, with no RFC 1918 blanket allowance.
 - [ ] If the Tailnet login and OIDC principal use different namespaces,
       the Pocket ID user has a `tailscale_principal` custom claim and the
       connection page reports `SSO-signed principal link` as its evidence.

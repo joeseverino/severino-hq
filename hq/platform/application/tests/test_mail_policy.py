@@ -109,13 +109,13 @@ class SummaryTests(SimpleTestCase):
 
         for said, expected in (
             (_receiving(()).answer, "Nobody"),
-            (_receiving((mx("."),)).answer, "None, on purpose"),
+            (_receiving((mx("."),)).answer, "None (intentional)"),
             (_receiving((mx("mx1.example.net", 10), mx("mx2.example.net", 20))).answer, "example.net"),
             (_senders(parse_spf("v=spf1 -all")), "Nobody"),
             (_senders(parse_spf("v=spf1 redirect=b.example")), "Set by b.example"),
             (_senders(parse_spf("v=spf1 include:example.net -all")), "1 rule"),
             (_signing(())[0], "Nothing"),
-            (_signing((dkim("*", ""),))[0], "Nothing, on purpose"),
+            (_signing((dkim("*", ""),))[0], "None (intentional)"),
             (_signing((dkim("s1", "MIIBIjANBg"), dkim("s2", "MIIBIjANBg")))[0], "2 keys"),
         ):
             self.assertEqual(said, expected)

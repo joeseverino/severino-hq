@@ -5923,7 +5923,7 @@
         "type": "object"
       },
       "AddressNetwork": {
-        "description": "The network the address is on, `tailnet`, `network`, `loopback`, `elsewhere` or `opaque`: `elsewhere` is a range HQ does not accept, and `opaque` a request whose proxies passed on no address of the caller.",
+        "description": "The network the address is on, `here`, `tailnet`, `network`, `loopback`, `elsewhere` or `opaque`: `elsewhere` is a range HQ does not accept, and `opaque` a request whose proxies passed on no address of the caller.",
         "type": "string"
       },
       "AdminNotes": {
@@ -23070,7 +23070,7 @@
           "caddy.route": "Proxy host",
           "cloudflare.access_names": "Access application names",
           "cloudflare.dns_record": "Public DNS record",
-          "cloudflare.workers_dev": "Worker held to its domains",
+          "cloudflare.workers_dev": "Worker off workers.dev",
           "cloudflare.zone": "Domain",
           "cloudflare.zone_tls": "Domain TLS settings",
           "github.delivery": "HQ deploys",
@@ -27202,7 +27202,7 @@
                 "ports-bound"
               ]
             },
-            "title": "Checks its job requires",
+            "title": "Accepted failures",
             "type": "object"
           },
           "connection_ref": {
@@ -27918,7 +27918,7 @@
               },
               "status": {
                 "$ref": "#/components/schemas/ProjectStatus",
-                "default": "idea",
+                "default": "active",
                 "enum": [
                   "idea",
                   "active",
@@ -36176,7 +36176,7 @@
           "cloudflare.redirect": "Redirect",
           "cloudflare.tunnel": "Tunnel",
           "cloudflare.worker": "Worker",
-          "cloudflare.workers_dev": "Worker held to its domains",
+          "cloudflare.workers_dev": "Worker off workers.dev",
           "cloudflare.zone": "Domain",
           "cloudflare.zone_tls": "Domain TLS settings",
           "dns.reverse": "Reverse DNS",
@@ -36969,7 +36969,7 @@
             "type": "integer"
           },
           "state": {
-            "description": "The state, in words: `Readable`, `Partly read`, `Refused`, `Could not be read`, `Listed none`, `Not connected` or `Never read`.",
+            "description": "The state, in words: `Readable`, `Partly read`, `Refused`, `Could not be read`, `None found`, `Not connected` or `Never read`.",
             "type": "string"
           }
         },
@@ -39015,15 +39015,15 @@
       "Why": {
         "description": "Why a command is a person's to run rather than HQ's: the closed set of\nreasons, each said as the sentence a reader is shown.",
         "enum": [
-          "It asks for a sudo password HQ does not hold.",
-          "It asks for Touch ID, which only you can give.",
-          "It asks for a sign-in only you can make.",
-          "It runs on a machine HQ has no way to reach.",
-          "HQ is not set up there yet, so nothing of HQ's can run it.",
-          "It restores the way HQ reaches the machine, so HQ cannot do it through that way.",
-          "HQ is not granted this.",
-          "HQ has no command that does this.",
-          "No playbook HQ has adopted does it on this machine."
+          "Needs your sudo password.",
+          "Needs Touch ID.",
+          "Needs your sign-in.",
+          "HQ can't reach this machine.",
+          "HQ isn't set up there yet.",
+          "This restores how HQ reaches the machine.",
+          "HQ doesn't have permission.",
+          "HQ can't run this.",
+          "No adopted playbook does this on this machine."
         ],
         "type": "string"
       },

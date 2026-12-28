@@ -337,8 +337,8 @@ def _operating_snapshot(principal) -> Glance:
 
 
 # A part an answer leaves out is said in its ``unread``, as the path reads say it.
-WITHHELD_ACTIVITY = "not read: recent_activity, because this caller may not read the audit log"
-WITHHELD_CONTACTS = "not read: unread_contacts, because this caller may not read the contact inbox"
+WITHHELD_ACTIVITY = "recent_activity not read: this caller may not read the audit log"
+WITHHELD_CONTACTS = "unread_contacts not read: this caller may not read the contact inbox"
 
 
 def _activity(principal) -> _Activity:

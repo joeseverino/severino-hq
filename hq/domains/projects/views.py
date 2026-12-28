@@ -433,7 +433,9 @@ class WatchingView(PageMixin, TemplateView):
     @override
     def body(self):
         if not self.login:
-            claim = Remedy("Add your GitHub login to your sign-in", docs_url("Install.md", "your-github-account"))
+            claim = Remedy(
+                "Add your GitHub login to your sign-in", docs_url("Single-Sign-On.md", "your-github-account")
+            )
             return (Empty("No GitHub account is linked to your sign-in.", remedy=claim),)
         if not (read := profile(self.login)):
             return (Empty("Not read from GitHub yet."),)

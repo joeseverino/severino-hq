@@ -6,6 +6,7 @@ the application itself who it serves.
 """
 
 from asgiref.sync import async_to_sync
+from django.conf import settings
 from django.core.handlers.asgi import ASGIRequest
 from django.test import SimpleTestCase, override_settings
 
@@ -91,7 +92,15 @@ class ServedNetworksTests(SimpleTestCase):
                 with self.subTest(peer=peer, path=path):
                     answer = _answered(peer, path)
 
-                    self.assertEqual((answer.status_code, answer.text), (403, "Forbidden."))
+                    self.assertEqual(answer.status_code, 403)
+                    # A person on a private network is told what lets it in, an outsider nothing.
+                    told = "sudo hq-host install --network" in answer.text
+                    self.assertEqual(told, peer in {"10.9.9.9", "172.20.4.4", "192.168.0.0"})
+                    self.assertEqual(answer.text == "Forbidden.", not told)
+                    self.assertEqual(answer.headers["content-type"], "text/plain; charset=utf-8")
+                    # Not even that person learns which networks are, or which address was judged.
+                    for held in (peer, *settings.SEVERINO_TRUSTED_NETWORKS):
+                        self.assertNotIn(held, answer.text)
 
     def test_the_tailnet_loopback_and_a_network_the_deployment_names_are_served(self):
         for peer in ("127.0.0.1", TAILNET_CALLER, "fd7a:115c:a1e0::1"):

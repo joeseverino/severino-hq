@@ -1,14 +1,15 @@
 """Where a request came from, and whether that place may reach HQ at all.
 
-HQ is meant to be reachable from a private network and a VPN, never from the
-internet, and whether a deployment is so lives in its DNS, firewall and router,
-which the application cannot see. So it states the rule itself: private ranges,
-the VPN's and the healthcheck's loopback are served, and anywhere else refused.
+HQ is meant to be reachable from a VPN or a private network its operator names,
+never from the internet, and whether a deployment is so lives in its DNS,
+firewall and router, which the application cannot see. So it states the rule
+itself: those and its own machine are served, and anywhere else refused.
 """
 
 import logging
+from collections.abc import Iterable
 from functools import cache
-from ipaddress import IPv4Address, IPv6Address, ip_address, ip_network
+from ipaddress import IPv4Address, IPv4Network, IPv6Address, IPv6Network, ip_address, ip_network
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -17,6 +18,7 @@ from django.http import HttpResponseForbidden
 lazy from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from hq.platform.application.lists import split_list
+lazy from hq.platform.application.reach import network_of
 
 from .write_bounds import NOTHING, writes
 
@@ -264,6 +266,30 @@ def is_trusted_address(address: str) -> bool:
     return within(address, tuple(settings.SEVERINO_TRUSTED_NETWORKS))
 
 
+def admits_any(ranges: Iterable[IPv4Network | IPv6Network]) -> bool:
+    """Whether HQ's trusted networks let in any address of ``ranges``."""
+
+    admitted = _networks(tuple(settings.SEVERINO_TRUSTED_NETWORKS))
+    return any(network.overlaps(each) for each in ranges for network in admitted)
+
+
+# What a refused device is told: what its person can hand to whoever runs HQ.
+# One sentence for all, so it says no network let in, address or name of this
+# HQ, and only to a private address, since a public one is an outsider's.
+_REFUSED = """This device's network is not let in here.
+
+Whoever runs this server lets it in by running, on the server:
+
+    sudo hq-host install --network NETWORK
+
+NETWORK is the one this device is on, such as 10.0.0.0/24.
+"""
+
+
+def refusal(address: str) -> str:
+    return _REFUSED if network_of(address) in {"network", "tailnet"} else "Forbidden."
+
+
 def is_trusted_client(request) -> bool:
     return is_trusted_address(client_ip(request))
 
@@ -283,7 +309,7 @@ class TrustedNetworkASGI:
         if (
             scope["type"] == "http"
             and settings.SEVERINO_ENFORCE_TRUSTED_NETWORK
-            and not is_trusted_address((scope.get("client") or ("",))[0])
+            and not is_trusted_address(caller := (scope.get("client") or ("",))[0])
         ):
             await send(
                 {
@@ -292,18 +318,17 @@ class TrustedNetworkASGI:
                     "headers": [(b"content-type", b"text/plain; charset=utf-8")],
                 }
             )
-            await send({"type": "http.response.body", "body": b"Forbidden."})
+            await send({"type": "http.response.body", "body": refusal(caller).encode()})
             return
         await self.app(scope, receive, send)
 
 
 @writes(NOTHING)
 class TrustedNetworkMiddleware:
-    """Refuse anything arriving from outside the LAN, the tailnet or loopback.
+    """Refuse anything arriving from outside the trusted networks.
 
     First in the chain, so an address that may not talk to HQ reaches no login
-    form, spends no query and leaves no audit row. A refusal names no range it
-    would have accepted, which would hand a scanner the map.
+    form, spends no query and leaves no audit row (``refusal``).
     """
 
     def __init__(self, get_response):
@@ -311,5 +336,5 @@ class TrustedNetworkMiddleware:
 
     def __call__(self, request):
         if settings.SEVERINO_ENFORCE_TRUSTED_NETWORK and not is_trusted_client(request):
-            return HttpResponseForbidden("Forbidden.")
+            return HttpResponseForbidden(refusal(client_ip(request)), content_type="text/plain; charset=utf-8")
         return self.get_response(request)

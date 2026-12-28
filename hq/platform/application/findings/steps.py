@@ -35,15 +35,15 @@ class Why(StrEnum):
     """Why a command is a person's to run rather than HQ's: the closed set of
     reasons, each said as the sentence a reader is shown."""
 
-    SUDO = "It asks for a sudo password HQ does not hold."
-    TOUCH_ID = "It asks for Touch ID, which only you can give."
-    LOGIN = "It asks for a sign-in only you can make."
-    OTHER_MACHINE = "It runs on a machine HQ has no way to reach."
-    FIRST_INSTALL = "HQ is not set up there yet, so nothing of HQ's can run it."
-    CHANNEL = "It restores the way HQ reaches the machine, so HQ cannot do it through that way."
-    NOT_GRANTED = "HQ is not granted this."
-    NO_COMMAND = "HQ has no command that does this."
-    NO_PLAYBOOK = "No playbook HQ has adopted does it on this machine."
+    SUDO = "Needs your sudo password."
+    TOUCH_ID = "Needs Touch ID."
+    LOGIN = "Needs your sign-in."
+    OTHER_MACHINE = "HQ can't reach this machine."
+    FIRST_INSTALL = "HQ isn't set up there yet."
+    CHANNEL = "This restores how HQ reaches the machine."
+    NOT_GRANTED = "HQ doesn't have permission."
+    NO_COMMAND = "HQ can't run this."
+    NO_PLAYBOOK = "No adopted playbook does this on this machine."
 
 
 @dataclass(frozen=True, slots=True)

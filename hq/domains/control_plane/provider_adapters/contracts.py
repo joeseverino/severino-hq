@@ -3,6 +3,9 @@ facts an observed record states about its names."""
 
 from dataclasses import dataclass
 from datetime import datetime
+from typing import TypedDict
+
+from hq.platform.application.json_schemas import MESSAGE
 
 from ..provider_spec import ProviderModel
 
@@ -38,6 +41,14 @@ class ServedCertificate:
     expires_on: datetime | None = None
     unread: str = ""
     issuer: str = ""
+
+
+@MESSAGE
+class Landed(TypedDict):
+    """What a claimed change to git says there, beside what it changes."""
+
+    body: str
+    """The description of its pull request and of its commit, in Markdown, whole: the controller adds nothing."""
 
 
 class GitMerge(ProviderModel):

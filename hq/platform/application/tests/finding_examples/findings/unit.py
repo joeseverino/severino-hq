@@ -476,6 +476,11 @@ EXAMPLES = (
                 service(condition="no", condition_at="", started_at="", ended_at="", main_code=0),
                 timer(last_trigger_at=""),
             ),
+            # HQ's backup is skipped until it is set up, which Get started asks for.
+            units(
+                service("severino-hq-backup.service", condition="no", started_at="", ended_at=""),
+                timer("severino-hq-backup.timer", activates="severino-hq-backup.service"),
+            ),
             # A monotonic schedule has no next elapse and is not late.
             units(service(), timer(next_elapse_at=""), timer("example-b.timer", sub="running", next_elapse_at="")),
             # A run an hour into its start.

@@ -27,7 +27,7 @@ from ..standards import CheckResult, Measurement
 from ..tables import Cell, Fact, Piece, Said, codes
 from ..tone import Phrase, Tone
 from ..ui import counted
-from .channel import Channel, encryption, forwarding_of
+from .channel import Channel, by_tailnet, encryption, forwarding_of
 from .identity import Identity, identity_of
 from .standard import RequestFacts, ServingDeviceResolution, measure_request
 lazy from ..entity_links import entity_link
@@ -481,7 +481,7 @@ def request_facts(request, *, edge=None, firewall=None, principal=None) -> Reque
         names=names,
         edge=edge,
         firewall=firewall,
-        tailnet_here=asked(TAILNET_TOOLS),
+        tailnet_here=by_tailnet(asked(TAILNET_TOOLS)),
     )
 
 

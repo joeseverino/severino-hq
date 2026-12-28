@@ -27,6 +27,7 @@ from hq.domains.control_plane.bridge_actions import (
     Action,
     Unread,
     controller_of,
+    worded,
 )
 from hq.domains.control_plane.bridge_contract import declared_names
 from hq.domains.control_plane.secret_shapes import struck
@@ -142,14 +143,11 @@ def endpoint(action: Action) -> Callable[[Request], Awaitable[Response]]:
             return problem(refusal.status, refusal.detail)
         except ClientDisconnect:
             return problem(HTTPStatus.BAD_REQUEST, "The caller went away.")
-        except ValidationError as exc:
-            # Its text repeats the input it refused; its refusal never does.
-            return problem(HTTPStatus.BAD_REQUEST, pydantic_refusal(action.name, exc.errors()).message)
         except ValueError as exc:
             # What an action raises for input it will not take, said in its
             # own words. A value it repeats is one the controller sent, struck
             # of every secret at the door above, so the echo holds none.
-            return problem(HTTPStatus.BAD_REQUEST, str(exc))
+            return problem(HTTPStatus.BAD_REQUEST, worded(action.name, exc))
         except Exception:  # the log keeps the trace
             # Its text can be anything inside HQ: a query, a path, a value.
             logger.exception("bridge.action_failed action=%s", action.name)

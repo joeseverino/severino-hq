@@ -17,6 +17,7 @@ lazy from starlette.routing import Mount, Route
 lazy from starlette_compress import CompressMiddleware
 
 from hq.config.imports import lazily
+lazy from hq.config.serve import GRACEFUL_SHUTDOWN_SECONDS
 lazy from hq.domains.control_plane import bridge_application
 lazy from hq.platform.application import agent_admission, cadence, host_work, tokens
 lazy from hq.platform.application.security import MCP_INTERFACE, MCP_OPERATION
@@ -153,7 +154,8 @@ async def bridge_serving():
             (bridge_application.events_application, settings.SEVERINO_EVENTS_BRIDGE_SOCKET),
         ):
             if path:
-                await listening.enter_async_context(unix_server.serving(served, path))
+                server = unix_server.serving(served, path, graceful=GRACEFUL_SHUTDOWN_SECONDS)
+                await listening.enter_async_context(server)
         yield
 
 

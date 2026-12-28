@@ -42,14 +42,25 @@ So a restore, onto a new machine too, needs no secret entered again. An
 identity that opens an archive therefore opens every secret HQ holds, and signs
 as HQ: keep it as you keep those secrets.
 
-`severino-hq-backup.timer` runs it nightly as root and keeps 30 days of
-archives. Every archive is encrypted, and only to post-quantum hybrid
-recipients (`age1pq1...`, ML-KEM-768 with X25519). A run with no recipient,
-or with a classic `age1...` X25519 one, is refused before anything is
-written. Make the key on the operator's machine with `age-keygen -pq` (age
-1.3 or later) and keep the identity off the host. Set its recipient
-(comma-separated for more than one) and the retention in
-`/etc/severino-hq/backup.env`, root-owned, mode `0600`:
+### Turning it on
+
+```sh
+sudo hq-host backup --key
+```
+
+It makes the key, prints the identity that opens the archives once, writes the
+key's recipient to `/etc/severino-hq/backup.env` and makes the first archive.
+Keep the identity off the host.
+
+`severino-hq-backup.timer` then runs it nightly as root and keeps 30 days of
+archives. Until that file is there each run is skipped, which fails nothing,
+and Get started offers to back HQ up.
+
+Every archive is encrypted, and only to post-quantum hybrid recipients
+(`age1pq1...`, ML-KEM-768 with X25519). A run with a classic `age1...` X25519
+one is refused before anything is written. To use a key of your own, made
+with `age-keygen -pq` (age 1.3 or later), or another retention, write the file
+yourself, root-owned, mode `0600`, more than one recipient separated by commas:
 
 ```sh
 SEVERINO_BACKUP_AGE_RECIPIENTS=age1pq1...

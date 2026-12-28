@@ -588,7 +588,7 @@ STATES = (
     update(
         pull(moves=[moved()]),
         silent=True,
-        raises=(held_by("Cannot run: 1\xa0hour since a playbook worker last reported."),),
+        raises=(held_by("Cannot run: playbook worker last seen 1\xa0hour ago."),),
     ),
     # Another run holds its playbook: its press is held back, beside that run and when it was asked.
     update(pull(moves=[moved()]), queued=False, raises=(Raised(APP, gist="v1.2.0 to v1.2.1", presses=(APPROVE,)),)),
@@ -818,7 +818,7 @@ EXAMPLES = (
                 declared={"web": {}},
                 raises=(
                     Raised(
-                        on("web", "Runs privileged, holds the Docker socket"),
+                        on("web", "Runs privileged, mounts the Docker socket"),
                         presses=("Open container",),
                         reason="",
                     ),
@@ -844,9 +844,9 @@ EXAMPLES = (
                 ),
                 declared={"web": {}},
                 raises=(
-                    Raised("kuma: Holds the Docker socket", presses=(ADOPT,)),
+                    Raised("kuma: Mounts the Docker socket", presses=(ADOPT,)),
                     Raised(
-                        on("web", "Holds the Docker socket"),
+                        on("web", "Mounts the Docker socket"),
                         presses=("infrastructure.resource.update",),
                         opens="/infrastructure/example-box-web/",
                     ),

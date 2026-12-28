@@ -28,6 +28,13 @@ import (
 // githubPropose opens the pull request a proposal names, or answers the one
 // already open from its branch.
 func (r *Registry) githubPropose(ctx context.Context, spec runtime.GitHubProposalSpec, _ Object) (Result, error) {
+	asked, err := runtime.AskedFrom(ctx, runtime.Pending_Input.AsProposeInput)
+	if err != nil {
+		return Result{}, err
+	}
+	if asked == nil || asked.Body == "" {
+		return Result{}, &ProviderError{Message: "HQ said nothing of this change, so nothing was proposed"}
+	}
 	prefix := string(runtime.GitHubPullBranchProposal)
 	if !strings.HasPrefix(spec.Branch, prefix) || len(spec.Branch) == len(prefix) || strings.Contains(spec.Branch, "..") {
 		return Result{}, &ProviderError{Message: "a proposed change's branch is one of HQ's own, under " + prefix}
@@ -88,11 +95,11 @@ func (r *Registry) githubPropose(ctx context.Context, spec runtime.GitHubProposa
 	if err := g.branched(ctx, spec.Branch, head.Sha); err != nil {
 		return Result{}, err
 	}
-	commit, err := g.committed(ctx, spec.Branch, head.Sha, spec.Path, edited, spec.Title, "")
+	commit, err := g.committed(ctx, spec.Branch, head.Sha, spec.Path, edited, spec.Title, asked.Body)
 	if err != nil {
 		return Result{}, err
 	}
-	opened, err := json201(g.create(ctx, spec.Branch, base, spec.Title, spec.Body))
+	opened, err := json201(g.create(ctx, spec.Branch, base, spec.Title, asked.Body))
 	if err != nil {
 		return Result{}, err
 	}

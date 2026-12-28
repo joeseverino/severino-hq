@@ -539,7 +539,7 @@ def _senders(spf: SpfPolicy) -> str:
 def _receiving(mx: tuple[Any, ...]) -> MailSection:
     null_mx = is_null_mx(mx)
     if null_mx:
-        answer = "None, on purpose"
+        answer = "None (intentional)"
         detail = "A null MX tells senders at once that this domain takes no mail."
     elif mx:
         # Who has the mailbox, each operator once: the servers are the section's records.
@@ -581,7 +581,7 @@ def _signing(dkim: tuple[Any, ...]) -> tuple[str, str]:
         )
     if dkim:
         return (
-            "Nothing, on purpose",
+            "None (intentional)",
             "The DKIM record publishes an empty key, so no signature claiming this domain verifies.",
         )
     return "Nothing", "No DKIM record, so nothing signs mail from this domain."

@@ -207,7 +207,7 @@ def _hardening(posture: Any) -> Cell:
 NEED_COLUMNS = (
     Field("Image", kind="identifier"),
     Field("Change", drop=2),
-    Field("Known", kind="status", drop=1),
+    Field("Vulnerabilities", kind="status", drop=1),
     Field("Runs as", css="key-col"),
 )
 

@@ -8,9 +8,11 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 
 	"github.com/joeseverino/severino-hq/controller/internal/atomicfile"
+	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
 )
 
 // Install sets the host up for the release its tree holds, as a deploy does
@@ -51,21 +53,43 @@ func (d *Deployer) Configure(ctx context.Context, candidate string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := ReadConfig(data); err != nil {
-		return fmt.Errorf("%s is left as it is: %s: %w; a field this release does not know is written once the release that adds it is deployed", d.HostConfig, candidate, err)
+	return d.configure(ctx, data, candidate)
+}
+
+// configure is Configure on data, which from names.
+func (d *Deployer) configure(ctx context.Context, data []byte, from string) error {
+	config, err := ReadConfig(data)
+	if err != nil {
+		return fmt.Errorf("%s is left as it is: %s: %w; a field this release does not know is written once the release that adds it is deployed", d.HostConfig, from, err)
 	}
-	// The mode the operator gave it, else root's alone.
+	runs, unread := LoadConfig(d.HostConfig)
+	_, absent := os.Lstat(d.HostConfig)
+	if err := d.configured(data); err != nil {
+		return err
+	}
+	if err := d.Install(ctx); err != nil {
+		return err
+	}
+	// The web is told these as it starts, which a first install has just had
+	// it do. A signer changed is restarted for by hand, once its key is made.
+	told := func(c Config) any { return []any{c.Address, c.Settings} }
+	if absent != nil || unread == nil && reflect.DeepEqual(told(runs), told(config)) {
+		return nil
+	}
+	return d.run(ctx, "systemctl", "restart", hostcore.WebUnit)
+}
+
+// configured writes data, which this release reads, as host.json: with the
+// mode the operator gave the one there, else root's alone.
+func (m *Machine) configured(data []byte) error {
 	mode := fs.FileMode(0o600)
-	if held, err := os.Stat(d.HostConfig); err == nil {
+	if held, err := os.Stat(m.HostConfig); err == nil {
 		mode = held.Mode().Perm()
 	}
-	if err := os.MkdirAll(filepath.Dir(d.HostConfig), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(m.HostConfig), 0o755); err != nil {
 		return err
 	}
-	if err := atomicfile.WriteFile(d.HostConfig, data, mode); err != nil {
-		return err
-	}
-	return d.Install(ctx)
+	return atomicfile.WriteFile(m.HostConfig, data, mode)
 }
 
 // probed waits on each signer's probe, which the setup queued without

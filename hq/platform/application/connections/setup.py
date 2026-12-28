@@ -13,7 +13,6 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 lazy from django.conf import settings
-lazy from django.utils.text import get_text_list
 
 from hq.domains.control_plane.connection_kinds import CONNECTION_KINDS
 from hq.domains.control_plane.credential_reads import credential_permissions
@@ -22,7 +21,6 @@ from hq.domains.control_plane.provider_spec import ConnectionKind, ConnectionSha
 from .contracts import ConnectionSpec
 lazy from ..labels import prose
 lazy from ..page_reads import need
-lazy from ..ui import ended
 lazy from ..web_addresses import web_url
 lazy from .credential_sight import credential_sight
 
@@ -52,7 +50,10 @@ class ProviderSetup:
     credential: str
     create: str
     create_url: str
+    # Every permission its reads take, each at its level, but one a change
+    # includes, and beside them those only a connection that manages takes.
     permissions: tuple[str, ...]
+    changes: tuple[str, ...]
     # What the credential reaches, where no permission narrows it.
     reaches: str
     guide: tuple[str, str, str] | None
@@ -73,6 +74,14 @@ class ProviderSetup:
         if self.item_type == "any item type":
             return "an item of any type"
         return f"{'an' if self.item_type[0] in 'AEIOU' else 'a'} {self.item_type} item"
+
+    @property
+    def asked(self) -> tuple[tuple[str, tuple[str, ...]], ...]:
+        """The permissions its credential takes and no others, those that only read apart from those that change."""
+
+        return tuple(
+            (heading, names) for heading, names in ((READS, self.permissions), (CHANGES, self.changes)) if names
+        )
 
     @property
     def guide_url(self) -> str:
@@ -146,13 +155,17 @@ def setups(exclude: frozenset[str] = frozenset()) -> tuple[ProviderSetup, ...]:
 def _setup(provider: str, sight) -> ProviderSetup:
     kind = CONNECTION_KINDS[provider]
     minter = kind.minter
+    asked = credential_permissions(provider, manages=True) if kind.credential == "scoped" else ()
+    changes = tuple(name for name in asked if not name.reads(name.api))
+    included = {name.reading for name in changes}
     return ProviderSetup(
         provider=provider,
         label=kind.label,
         credential=kind.credential,
         create=kind.create,
         create_url=kind.create_url,
-        permissions=credential_permissions(provider, manages=False) if kind.credential == "scoped" else (),
+        permissions=tuple(name for name in asked if name not in included and name not in changes),
+        changes=changes,
         reaches=_reaches(kind) if kind.credential == "coarse" else "",
         guide=kind.shape.guide,
         mint=" ".join(minter.invocation) if minter else "",
@@ -188,18 +201,14 @@ def _fields(provider: str, kind: ConnectionKind) -> tuple[ItemField, ...]:
         ItemField("connection_ref", provider.replace("_", "-"), "Unique among connections."),
         ItemField("provider", provider, ""),
         *(_field(setting, kind.address) for setting in kind.shape.settings),
-        ItemField(MANAGES_FIELD, "1", _changes(provider, kind)),
+        ItemField(MANAGES_FIELD, "1", _changes(kind)),
     )
 
 
-def _changes(provider: str, kind: ConnectionKind) -> str:
-    """What letting HQ make changes through a connection does, with the
-    permissions a scoped credential then needs beside its reads."""
+def _changes(kind: ConnectionKind) -> str:
+    """What letting HQ make changes through a connection does."""
 
-    reads = credential_permissions(provider, manages=False)
-    writes = [str(name) for name in credential_permissions(provider, manages=True) if name not in reads]
-    needs = ended(f"With it, the credential also needs {get_text_list(writes, 'and')}") if writes else ""
-    return prose(f"{kind.shape.manages} Lets HQ make changes.", needs)
+    return f"{kind.shape.manages} Lets HQ make changes."
 
 
 def _settings(provider: str, kind: ConnectionKind) -> tuple[ItemField, ...]:
@@ -228,7 +237,7 @@ def _settings(provider: str, kind: ConnectionKind) -> tuple[ItemField, ...]:
         elif setting.optional:
             said = prose(said, "Optional.")
         found.append(ItemField(name, "" if setting.optional else setting.name, said))
-    return (*found, ItemField(f"{MANAGES_FIELD}=yes", "", _changes(provider, kind)))
+    return (*found, ItemField(f"{MANAGES_FIELD}=yes", "", _changes(kind)))
 
 
 def _field(setting: Setting, address: str) -> ItemField:
@@ -240,6 +249,11 @@ def _field(setting: Setting, address: str) -> ItemField:
         return ItemField("website", "", prose("The service's address.", optional), setting.secret)
     value = address if setting.name == "URL" else ""
     return ItemField(setting.label, value, prose(setting.holds, optional), setting.secret)
+
+
+# What each half of a credential's permissions is for, as the page and the reference head it.
+READS = "Only to read:"
+CHANGES = f"To make changes, with {MANAGES_FIELD} on (without it, the read level of each that has one):"
 
 
 REFERENCE_HEADER = """# Connections
@@ -263,9 +277,11 @@ def reference_markdown() -> str:
 
 def _reference_section(setup: ProviderSetup) -> str:
     lines = ["", f"## {setup.label}", "", setup.gives, "", f"{setup.create} [Setup page]({setup.create_url})", ""]
-    if setup.permissions:
-        lines += ["Permissions, and no others:", "", *(f"- `{permission}`" for permission in setup.permissions), ""]
-    elif setup.reaches:
+    if setup.asked:
+        lines += ["Give it these permissions, and no others.", ""]
+    for heading, names in setup.asked:
+        lines += [heading, "", *(f"- `{name}`" for name in names), ""]
+    if setup.reaches:
         lines += [setup.reaches, ""]
     if setup.guide:
         label, page, section = setup.guide
@@ -283,5 +299,8 @@ def _reference_section(setup: ProviderSetup) -> str:
         value = f"`{field.value}`" if field.value else ("the secret" if field.secret else "yours")
         lines.append(f"| `{field.name}` | {value} | {field.note} |")
     if setup.mint:
-        lines += ["", f"`{setup.mint}` issues one with exactly these permissions into that item."]
+        lines += [
+            "",
+            f"`{setup.mint}` issues one to read into that item, and with `--manages` one that also makes changes.",
+        ]
     return "\n".join(lines) + "\n"

@@ -269,15 +269,11 @@ SEVERINO_ENFORCE_TRUSTED_NETWORK = True
 #
 # Spelled out as the default rather than left to configuration, so a deployment
 # that sets nothing is closed to everything but its VPN. A deployment whose
-# network genuinely is the boundary adds its ranges explicitly, so opening
-# one is a decision rather than a default.
-SEVERINO_TRUSTED_NETWORKS = env_list(
-    "SEVERINO_TRUSTED_NETWORKS",
-    default=[
-        "127.0.0.0/8",
-        "::1/128",
-        *TAILNET_RANGES,
-    ],
+# network genuinely is the boundary names its ranges, so opening one is a
+# decision rather than a default. Loopback is in whatever it names, or the
+# healthcheck would find HQ dead.
+SEVERINO_TRUSTED_NETWORKS = list(
+    dict.fromkeys(("127.0.0.0/8", "::1/128", *env_list("SEVERINO_TRUSTED_NETWORKS", default=list(TAILNET_RANGES))))
 )
 # Whose `X-Forwarded-For` HQ believes. Narrower than the networks above on
 # purpose: this is not "who may connect", it is "who may *name someone else*",

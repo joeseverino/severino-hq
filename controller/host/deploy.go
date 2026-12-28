@@ -86,9 +86,15 @@ type Deployer struct {
 	*Machine
 	// Source is the repository whose signed releases are deployable.
 	Source Source
-	// Forward is that no person named the image Release is given, so it may
-	// only go forward (goesForward).
+	// Forward is that this may only go forward (goesForward): no person named
+	// the image Release is given, or an install did (InstallImage).
 	Forward bool
+	// Port is the address HQ listens on (WebPort on a host).
+	Port string
+	// Local is the network this machine is on (LocalNetwork on a host).
+	Local func(context.Context) string
+	// OnTailnet is whether this machine is on a tailnet (OnTailnet on a host).
+	OnTailnet func() bool
 	// Cosign is root's own verifier, outside the tree a deploy replaces.
 	Cosign string
 	// Drain bounds the wait for a run that started before the deploy.
@@ -201,7 +207,7 @@ func (d *Deployer) Deploy(ctx context.Context, image, asker string, piped io.Rea
 	// release's code runs, and by the release again (Release), which alone
 	// knows what it replaces. One from before --forward refuses the argument.
 	handover := []string{"release"}
-	if named := approved || given.terminal; !named {
+	if named := approved || given.terminal; d.Forward || !named {
 		if err := d.goesForward(ctx, image); err != nil {
 			return err
 		}

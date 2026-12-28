@@ -31,6 +31,7 @@ from ..standards import Measurement, measure
 from ..ui import counted, ended
 from .channel import (
     ELSEWHERE_CHANNEL,
+    HERE_CHANNEL,
     LOOPBACK_CHANNEL,
     NETWORK_CHANNEL,
     OPAQUE_CHANNEL,
@@ -161,7 +162,7 @@ class RequestFacts:
 def measure_request(facts: RequestFacts) -> Measurement:
     """``facts`` against the request standard."""
 
-    return measure(facts, REQUEST_STANDARD)
+    return measure(facts, HERE_STANDARD if facts.channel == HERE_CHANNEL else REQUEST_STANDARD)
 
 
 # ----- The checks -----------------------------------------------------------------
@@ -529,8 +530,10 @@ def _canonical(_facts: RequestFacts) -> Reading:
 
 def _transport(facts: RequestFacts) -> Reading:
     tls = facts.secure
-    over_tailnet = facts.channel.id == "tailnet"
-    if over_tailnet and tls:
+    over_tailnet, here = facts.channel.id == "tailnet", facts.channel.id == "here"
+    if here:
+        detail = "This request came from the computer HQ runs on and crossed no network."
+    elif over_tailnet and tls:
         detail = "WireGuard encrypts the link, and TLS encrypts the request inside it."
     elif over_tailnet:
         detail = "WireGuard encrypts this request. There is no TLS inside it."
@@ -538,7 +541,7 @@ def _transport(facts: RequestFacts) -> Reading:
         detail = f"TLS encrypts this request.{' The caller is not on the tailnet.' if facts.tailnet_here else ''}"
     else:
         detail = "This request reached HQ without TLS."
-    return Reading.judged(tls or over_tailnet, evidence=encryption(facts.channel, tls), note=detail)
+    return Reading.judged(tls or over_tailnet or here, evidence=encryption(facts.channel, tls), note=detail)
 
 
 GATE = Check(
@@ -609,6 +612,7 @@ REQUEST_STANDARD: tuple[Check, ...] = (
         _channel,
         "",
         None,
+        applies=lambda facts: facts.tailnet_here,
         unmet="The address is not on the tailnet",
         tools=TAILNET_TOOLS,
         hop="network",
@@ -630,7 +634,7 @@ REQUEST_STANDARD: tuple[Check, ...] = (
         _policy,
         "",
         None,
-        applies=lambda facts: not _proxied(facts),
+        applies=lambda facts: facts.tailnet_here and not _proxied(facts),
         unmet="The tailnet policy does not allow this device",
         tools=TAILNET_TOOLS,
         hop="network",
@@ -826,6 +830,10 @@ REQUEST_STANDARD: tuple[Check, ...] = (
     ),
 )
 
+
+# What is asked of a request from the computer HQ runs on, which crossed no
+# network and holds no HTTPS cookie: who HQ admits, and what its pages allow.
+HERE_STANDARD = tuple(check for check in REQUEST_STANDARD if check.id in ("gate", "transport", "browser"))
 
 _CHANNELS = {
     channel.id: channel

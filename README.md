@@ -38,10 +38,11 @@ and nothing in it is kept. The image is built for amd64, which `--platform`
 tells an Apple silicon Mac. To change HQ, start from
 [Working on it](#working-on-it).
 
-**Run it for real.** A deployment needs a Linux host with systemd and Docker on
-a [Tailscale](https://tailscale.com) network, which is the only place HQ
-answers; a proxy on that host that serves HTTPS; and a 1Password vault for the
-credentials HQ reads. [Install](docs/Install.md) is the steps, in order.
+**Run it for real.** [Install](docs/Install.md) is two pasted blocks on a Linux
+server: x86-64, with Docker and systemd 257 or later (Debian 13 or Ubuntu
+26.04), on a [Tailscale](https://tailscale.com) network, which is where HQ
+answers by default, or on [a network you name](docs/Install-Without-Tailscale.md).
+It takes no fork and no other account.
 
 ![The Severino HQ dashboard on the demo's example homelab: a change an agent asked for waits for approval, above the estate, the calendar and the projects](docs/images/dashboard.png)
 
@@ -151,6 +152,9 @@ mise trust && mise install
 mise run dev:scratch --seed showcase
 ```
 
+It ends on an `Open:` link, and each start opens the data the last one left;
+`--fresh` deletes it and begins anew.
+
 `mise tasks` lists every verb, each with when to reach for it. Agents work in
 their own worktrees on `mise run dev:scratch` and pass the same gates. [`AGENTS.md`](AGENTS.md) is the engineering contract: placement rules, the
 boundary, frontend standards and the definition of done. How agents build HQ
@@ -162,7 +166,10 @@ gates in full.
 
 | | |
 | :--- | :--- |
-| [Install](docs/Install.md) | self-hosting HQ, from a new host to its first reading |
+| [Install](docs/Install.md) | HQ on a server of yours, in two pasted blocks |
+| [Install without Tailscale](docs/Install-Without-Tailscale.md) | the same on a company or home network, over HTTPS at a name of yours |
+| [Single Sign-On](docs/Single-Sign-On.md) | signing in through Pocket ID, with passkeys |
+| [Provider Events](docs/Provider-Events.md) | hearing from providers as things change |
 | [Connections](docs/Connections.md) | what to create for each provider, and the 1Password item it goes in |
 | [Glossary](docs/Glossary.md) | the words these docs use for HQ's own parts |
 | [Architecture](docs/Architecture.md) | one application core, every interface, and the infrastructure control plane |
@@ -181,7 +188,7 @@ gates in full.
 | [Security](docs/Security.md) | the security design and the production checklist |
 | [Posture](docs/Posture.md) | the checks every HQ enforces, and the standard Advanced HQ Posture holds it to |
 | [Backup](docs/Backup.md) | the nightly backup and a restore |
-| [Blueprint Setup](docs/Blueprint-Setup.md) | every instance-specific value, for running your own |
+| [Blueprint Setup](docs/Blueprint-Setup.md) | running images from your own copy, and every value it changes |
 | [Roadmap](docs/Roadmap.md) | what is next, and what is not planned |
 
 ## License

@@ -272,7 +272,7 @@ class ReadParityTests(TestCase):
         served = list_resource("request.path", {}, principal=reader)
 
         self.assertEqual(served["count"], 0)
-        self.assertTrue(served["unread"][0].startswith("not read: request, because"))
+        self.assertTrue(served["unread"][0].startswith("request not read:"))
 
     def test_the_page_renders_every_hop_and_every_layer(self):
         operator(self.client, "someone")

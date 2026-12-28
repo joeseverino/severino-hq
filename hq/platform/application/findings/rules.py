@@ -65,9 +65,9 @@ from .model import (
     opens,
 )
 from .steps import Do, Yours
-lazy from .. import cadence
 lazy from ..domains import all_domains
 lazy from ..estate import estate_reading
+lazy from ..facts import last_read
 lazy from ..moments import when
 lazy from ..plugins import composition
 lazy from ..references import resolve_many
@@ -237,7 +237,7 @@ def detected(declared: FindingRule, estate: FindingEstate) -> tuple[Finding, ...
                 part=declared.name,
                 claim=f"{declared.title} not checked",
                 crossed=COULD_NOT_RUN.levels[0],
-                gist=ended(f"It raised {type(error).__name__}"),
+                gist=ended(f"Failed with {type(error).__name__}"),
                 evidence=(("Error", type(error).__name__),),
                 primary=opens("Open errors", reverse("errors:list")),
             ),
@@ -270,20 +270,20 @@ class Coverage:
     rules: int
     machines: int
     services: int
-    # When the controller last reported; None when it never has.
+    # When HQ last read anything (``facts.last_read``).
     read_at: datetime | None
 
     @property
     def absent(self) -> NotRead | None:
-        """Why nothing was checked, where the controller never reported."""
+        """Why nothing was checked, where nothing was read."""
 
         return unswept() if self.read_at is None else None
 
     @property
     def sentence(self) -> str:
         return say(
-            t"{counted(self.rules, 'check')} over {counted(self.machines, 'machine')} and "
-            t"{counted(self.services, 'service')}, from readings {when(self.read_at)}."
+            t"{counted(self.rules, 'check')}, {counted(self.machines, 'machine')}, "
+            t"{counted(self.services, 'service')}, read {when(self.read_at)}."
         )
 
 
@@ -291,9 +291,7 @@ def coverage() -> Coverage:
     """The checks counted over the machines and services their pages list."""
 
     estate = estate_reading()
-    return Coverage(
-        len(finding_rules()), len(estate.machines), len(estate.services), cadence.controller_standing().seen_at
-    )
+    return Coverage(len(finding_rules()), len(estate.machines), len(estate.services), last_read())
 
 
 def rule_for(name: str) -> FindingRule | None:

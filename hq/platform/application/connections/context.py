@@ -21,7 +21,7 @@ lazy from hq.platform.application.routes import reverse
 lazy from hq.platform.application.url_query import with_query
 
 from ..action_links import offer, read_now
-from ..cadence import ControllerSweepCommand
+from ..cadence import ControllerSweepCommand, controller_possible
 from ..derived_inputs import owed
 from ..derived_reads import serialize_check, serialize_measurement, tally
 from ..entity_links import EntityLink, entity_link
@@ -462,7 +462,8 @@ def connections_context(*, principal: Principal) -> ConnectionsContext:
         }
         pending, everything = _pending_reads()
         rows = _rows(groups, controller_refs, principal, pending)
-        every = setups()
+        possible = controller_possible()
+        every = setups() if possible else ()
         connected = frozenset(controller_refs.values())
         available = tuple(setup for setup in every if setup.provider not in connected)
         inputs = estate_inputs(groups)
@@ -475,7 +476,8 @@ def connections_context(*, principal: Principal) -> ConnectionsContext:
             unconfigured=tuple(
                 group
                 for group in groups
-                if not group.connections and not (group.spec.name == CONTROLLER_CONNECTIONS and available)
+                if not group.connections
+                and not (group.spec.name == CONTROLLER_CONNECTIONS and (available or not possible))
             ),
             setups=available,
             again=tuple(setup for setup in every if setup.provider in connected),

@@ -28,7 +28,7 @@ from hq.domains.control_plane.observations.firewall import (
     FirewallName,
     FirewallPath,
 )
-from hq.domains.control_plane.provider_adapters.github import FIREWALL_PATH_KIND, SaveInput
+from hq.domains.control_plane.provider_adapters.github import FIREWALL_PATH_KIND, SaveAsked
 
 from .action_links import Press
 from .approval_subjects import Change, Declaration, every_call
@@ -47,7 +47,8 @@ lazy from .approval_review import ChangePreview, compared_with
 lazy from .capabilities import Consented, consent
 lazy from .entity_links import entity_link
 lazy from .infrastructure import save_carried
-lazy from .instance_rows import Carried, Move, Place
+lazy from .instance_rows import Carried, Move, Place, named_by
+lazy from .landings import Landing
 lazy from .locate import machines_index
 lazy from .machine_ports import list_held
 lazy from .sequence_steps import Flow
@@ -238,6 +239,24 @@ def undone(server: str, was: FirewallEntry | None, now: FirewallEntry | None) ->
     return left is not None and not left[1]
 
 
+def landing(work: OperationRequest) -> Landing:
+    """What a save says in git: each field it changes, as the path's page says it, and the path's reason."""
+
+    asked = cast(SaveAsked, work.input)
+    was, now = asked["was"], asked["now"]
+    left = _left(named_by(work).get("machine", ""), was, now)
+    # The names alone, where HQ can read the list no more.
+    held = left[0] if left is not None else cast(FirewallList, {})
+    before, after = said(held, was), said(held, now)
+    moves = tuple(
+        Move(what=each, before=before.get(each, ""), after=after.get(each, ""))
+        for each in after or before
+        if before.get(each) != after.get(each)
+    )
+    entry = now or was
+    return Landing(moves, entry["reason"] if entry is not None else "")
+
+
 def key_of(machine: str, name: str) -> str:
     return f"{machine}/{name}"
 
@@ -377,7 +396,7 @@ def save_path(command: SetPathCommand | RemovePathCommand, *, consented: Consent
     change = planned(command)
     save = partial(save_carried, principal=consent(consented).principal)
     record, _ = declare_one(FIREWALL_PATH_KIND, change.spec, save)
-    carries = SaveInput(was=change.was, now=change.now)
+    carries = SaveAsked(was=change.was, now=change.now)
     return request_step(
         record, OperationRequest.Action.SAVE, consented=consented, flow=change.flow, carries={**carries}
     )

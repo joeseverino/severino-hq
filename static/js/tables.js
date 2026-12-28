@@ -145,7 +145,7 @@
     if (expanding) fill(row);
     row.classList.toggle("is-expanded", expanding);
     button?.setAttribute("aria-expanded", String(expanding));
-    button?.setAttribute("aria-label", expanding ? "Show less of this row" : "Show all of this row");
+    button?.setAttribute("aria-label", expanding ? "Collapse row" : "Expand row");
     // Open what was folded, and on the way back close only what this opened.
     row.querySelectorAll(":is(td, th) details").forEach((details) => {
       if (expanding && !details.open) {

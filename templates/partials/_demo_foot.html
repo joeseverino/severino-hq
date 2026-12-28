@@ -6,7 +6,7 @@ ends with, so nothing stays under it. Without script it is a link to the
 demo's README, so no page is made for it alone; with script it opens the
 dialog drawn beside it, so a page that ends without this footer draws neither.
 {% endcomment %}
-{% with label=saved_copy|yesno:"About the demo,Example data that is not kept" %}
+{% with label=saved_copy|yesno:"About the demo,Example data" %}
 <footer class="demo-foot">
   {% outside_link url=HQ_REPOSITORY|add:"/blob/main/demo/README.md" css="demo-about" modal="demo-about" %}<span class="swatch demo-about-dot" aria-hidden="true"></span>{{ label }}{% endoutside_link %}
 </footer>
