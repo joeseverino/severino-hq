@@ -90,10 +90,10 @@ class FigureDrawingTests(SimpleTestCase):
         whole = Dots((Dot(filled=None), Dot(filled=False), Dot(filled=True, url="/example/", tip="alpha")))
         self.assertEqual([dot.filled for dot in whole.shown], [True, False, None])
         # Two rows hold a run, so where they cannot hold all, a row of one
-        # keeps the hollow and the unread, and the filled needs a row of two.
+        # keeps the hollow and the filled, and the unread needs a row of two.
         fact = Fact("Machines", "1", url="/machines/", drawing=whole)
         drawn = Template("{% facts items=items %}").render(Context({"items": (fact,)}))
-        self.assertEqual([dot.attrs["data-need"] for dot in with_class(drawn, "figure-dot")], ["2", "1", "1"])
+        self.assertEqual([dot.attrs["data-need"] for dot in with_class(drawn, "figure-dot")], ["1", "1", "2"])
         self.assertEqual(hrefs(drawn), ["/machines/", "/example/"])
         self.assertEqual([need for _dot, need in Dots(whole.dots[:2] * 3, ordered=True).drawn], [3, 3, 2, 2, 1, 1])
         # Of a history, every run, in its order.

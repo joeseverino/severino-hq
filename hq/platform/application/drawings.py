@@ -93,14 +93,14 @@ class Dots:
     @property
     def drawn(self) -> tuple[tuple[Dot, int], ...]:
         """Each dot as drawn, with how many dots a row must hold for it to be drawn: beside a value
-        a run holds two rows (``partials/_dots.html``), so the dots kept are those that need a
-        reader, the hollow then those nothing read, and of a history the latest."""
+        a run holds two rows (``partials/_dots.html``), so the dots kept are the hollow, which need
+        a reader, then the filled, those nothing read last, and of a history the latest."""
 
         shown = self.shown
         if self.ordered:
             kept = list(range(len(shown) - 1, -1, -1))
         else:
-            kept = sorted(range(len(shown)), key=lambda at: (shown[at].filled is not False, shown[at].filled is True))
+            kept = sorted(range(len(shown)), key=lambda at: (shown[at].filled is None, shown[at].filled is True))
         needs = {at: rank // 2 + 1 for rank, at in enumerate(kept)}
         return tuple((dot, needs[at]) for at, dot in enumerate(shown))
 
