@@ -9,7 +9,8 @@ container, with no account anywhere else. HQ does not install, run or update it.
 
 - **HQ installed** on the server ([Install](Install.md)), with Docker Compose.
 - **A Caddy in Docker**, in a container named `caddy` on the host's network
-  (`network_mode: host`), [set up for HQ](Deployment.md#connecting-a-caddy-server).
+  (`network_mode: host`), [set up for HQ](Deployment.md#connecting-a-caddy-server)
+  and connected under the server's name, here `box`.
 - **A name for it**, `git.` and your domain, that the server and your devices find
   the server by.
 
@@ -75,16 +76,8 @@ Then have the server take its files from it, as
 its commits are signed with is the signing key `setup.sh` printed:
 
 ```sh
-echo '* namespaces="git" ssh-ed25519 KEY' | sudo install -o root -g root -m 0644 /dev/stdin /etc/severino-hq-edge.allowed_signers
-echo '{"repository":"https://git.example.com/operator/servers","folder":"reverse-proxy/box"}' | sudo install -o root -g root -m 0644 /dev/stdin /etc/severino-hq-edge.json
-```
-
-Connect HQ to the server's [receiver](Deployment.md#installing-the-receiver) under the
-name you gave `setup.sh`, since HQ finds the server's folder by it. `KEY_FILE`
-holds the private key of the receiver's login:
-
-```sh
-sudo hq-host connect ssh connection_ref='box' host='10.0.0.5' host_key="$(cut -d' ' -f1,2 /etc/ssh/ssh_host_ed25519_key.pub)" port='22' user='hq-controller' role='caddy' manages=yes < KEY_FILE
+echo '* namespaces="git" ssh-ed25519 KEY' | sudo tee /etc/severino-hq-edge.allowed_signers >/dev/null
+echo '{"repository":"https://git.example.com/operator/servers","folder":"reverse-proxy/box"}' | sudo tee /etc/severino-hq-edge.json >/dev/null
 ```
 
 HQ then asks for the new `Caddyfile` to be approved. A pull request you merge in

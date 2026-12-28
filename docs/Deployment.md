@@ -1212,7 +1212,7 @@ them:
    ```sh
    sudo install -d -o root -g root -m 0755 /etc/ssh/authorized_keys &&
    echo "restrict,command=\"/usr/local/sbin/severino-hq-edge-dispatch\" $(cat hq-controller.pub)" |
-     sudo install -o root -g root -m 0644 /dev/stdin /etc/ssh/authorized_keys/hq-controller
+     sudo tee /etc/ssh/authorized_keys/hq-controller >/dev/null
    ```
 
 6. That file as the account's only way in. `TrustedUserCAKeys none` keeps a
@@ -1220,7 +1220,7 @@ them:
 
    ```sh
    printf '%s\n' 'Match User hq-controller' '  AuthorizedKeysFile /etc/ssh/authorized_keys/%u' '  TrustedUserCAKeys none' |
-     sudo install -o root -g root -m 0644 /dev/stdin /etc/ssh/sshd_config.d/severino-hq-edge.conf &&
+     sudo tee /etc/ssh/sshd_config.d/severino-hq-edge.conf >/dev/null &&
    sudo sshd -t && sudo systemctl reload ssh
    ```
 
@@ -1246,13 +1246,30 @@ so no deploy can replace the receiver.
    server mounted: `/opt/apps/caddy/conf` at `/etc/caddy`, and
    `/opt/apps/caddy/certs` where its `Caddyfile` loads `fullchain.pem` and
    `privkey.pem`, if HQ gives it a certificate. It need not have started yet.
+   A server that has none starts one so, here with HQ's own site. Caddy's
+   authority, which `tls internal` signs with, is kept in the volume `caddy`:
+
+   ```sh
+   sudo install -d /opt/apps/caddy/conf /opt/apps/caddy/certs
+   sudo tee /opt/apps/caddy/conf/Caddyfile >/dev/null <<'EOF'
+   hq.example.com {
+     tls internal
+     reverse_proxy 127.0.0.1:8000
+   }
+   EOF
+   sudo docker run --detach --name caddy --restart unless-stopped --network host \
+     --volume /opt/apps/caddy/conf:/etc/caddy --volume /opt/apps/caddy/certs:/certs:ro \
+     --volume caddy:/data caddy:2
+   ```
+
 2. [Install the receiver](#installing-the-receiver), its login with it.
-3. Connect it, on HQ's server beside the key. `HOST` is the Caddy server's
-   address, and `HOST_KEY` what `cut -d' ' -f1,2 /etc/ssh/ssh_host_ed25519_key.pub`
+3. Connect it, on HQ's server beside the key. `SERVER` is the server's name in
+   HQ, which its [folder in git](#sites-from-git) has too, `HOST` its address,
+   and `HOST_KEY` what `cut -d' ' -f1,2 /etc/ssh/ssh_host_ed25519_key.pub`
    prints on it. [Connections](Connections.md#ssh) says what each setting is.
 
    ```sh
-   sudo hq-host connect ssh host='HOST' host_key='HOST_KEY' port='22' user='hq-controller' role='caddy' manages=yes < hq-controller
+   sudo hq-host connect ssh connection_ref='SERVER' host='HOST' host_key='HOST_KEY' port='22' user='hq-controller' role='caddy' manages=yes < hq-controller
    ```
 
    HQ keeps the key, so delete the file: `rm hq-controller`. A Caddy whose sites
@@ -1315,13 +1332,13 @@ It is the only way HQ writes a server's Caddy. A server's first load, in order:
    | SSH, as Forgejo can | `/etc/severino-hq-edge.allowed_signers` | a line `* namespaces="git" ssh-ed25519 …` | `openssh-client` |
 
    ```sh
-   curl -fsS https://github.com/web-flow.gpg | sudo install -o root -g root -m 0644 /dev/stdin /etc/severino-hq-edge.asc
+   curl -fsS https://github.com/web-flow.gpg | sudo tee /etc/severino-hq-edge.asc >/dev/null
    ```
 
    Then name the repository's https address and the server's folder in it:
 
    ```sh
-   echo '{"repository":"https://github.com/example/apps","folder":"reverse-proxy/example-edge"}' | sudo install -o root -g root -m 0644 /dev/stdin /etc/severino-hq-edge.json
+   echo '{"repository":"https://github.com/example/apps","folder":"reverse-proxy/example-edge"}' | sudo tee /etc/severino-hq-edge.json >/dev/null
    ```
 
    The server fetches from that address alone and follows no redirect: GitHub

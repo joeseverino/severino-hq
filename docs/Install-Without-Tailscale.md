@@ -64,6 +64,8 @@ sudo systemctl reload caddy
   gets a certificate every device trusts, and opens no port.
 - **With Caddy in a container** on the host's network, add that site to the
   `Caddyfile` it reads and run `sudo docker exec caddy caddy reload --config /etc/caddy/Caddyfile`.
+  HQ publishes sites only through such a Caddy. If you want that, start
+  [one set up for HQ](Deployment.md#connecting-a-caddy-server) here instead of the package.
 - **With another proxy**, set `X-Forwarded-For` to the device's address, or every
   device counts as the server, and `X-Forwarded-Proto` to `https`.
 

@@ -12,7 +12,8 @@ HQ's sign-in settings (`SEVERINO_OIDC_*`) go under `settings` in `host.json`
 
 Where an authority of your own signed Pocket ID's certificate, have HQ's server
 trust it first, which HQ reads as it starts. `ca.crt` is the authority's
-certificate:
+certificate, for Caddy's `tls internal` the
+[`hq-root.crt`](Install-Without-Tailscale.md#4-trust-it) your devices trust:
 
 ```sh
 sudo install -m 0644 ca.crt /usr/local/share/ca-certificates/example-ca.crt && sudo update-ca-certificates
@@ -71,8 +72,9 @@ Configuration, Features), which shows the section of a client's Credentials
 tab that holds them; there, under Advanced, add a credential with that Issuer,
 Subject and Audience, choose Public keys, paste the key, press Add public key,
 and save with Replay protection on. A client created Confidential also holds a secret, which nothing uses: remove
-it. Then add the settings to a copy of `host.json` and
-`sudo hq-host install --config` it, which restarts HQ on them:
+it. Then add the settings to a copy of `host.json`
+(`sudo cat /etc/severino-hq/host.json > host.json`) and
+`sudo hq-host install --config host.json`, which restarts HQ on them:
 
 ```json
 "settings": {
