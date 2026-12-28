@@ -19,7 +19,7 @@ from hq.platform.application.page_body import Band, Choice, Empty, Section, Swit
 from hq.platform.application.pages import PageMixin
 from hq.platform.application.short_lists import shares
 from hq.platform.application.tables import Cell, Fact
-from hq.platform.application.ui import counted
+from hq.platform.application.ui import counted, ended
 from hq.platform.application.url_query import with_query
 
 # Each vital by the name a reader knows it by, its abbreviation after it.
@@ -84,7 +84,7 @@ class AnalyticsOverviewView(PageMixin, TemplateView):
                     if each["rows"]
                     # A visit may name none of it, as a direct one names no referrer.
                     else Empty(
-                        f"No {plural(each['label'].lower())}."
+                        ended(f"No {plural(each['label'].lower())}")
                         if found["totals"]["pageviews"]
                         else "No visits in this window."
                     ),
