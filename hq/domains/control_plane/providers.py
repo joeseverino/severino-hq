@@ -80,6 +80,13 @@ def operator_label(kind: str) -> str:
     return CONNECTION_LABELS[spec.connection_providers[0]] if spec.connection_providers else spec.label
 
 
+def edge_operator(kind: str) -> str:
+    """Who a record of ``kind`` puts in front of a name, as its traffic knows them."""
+
+    spec = PROVIDERS.get(kind)
+    return (spec.edge if spec is not None else "") or operator_label(kind)
+
+
 def _registry() -> dict[str, ProviderSpec]:
     registry: dict[str, ProviderSpec] = {}
     for definition in DECLARATIONS:

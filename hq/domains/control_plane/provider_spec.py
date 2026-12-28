@@ -557,6 +557,9 @@ class ProviderSpec[R: ObservationRecord = Any]:
     # proxied Cloudflare record. A reading whose ``fronted_by`` names this kind
     # applies to a name only where this says so.
     fronts: str = ""
+    # What that provider is called as a stop on a request's way, where its
+    # connection is named for how HQ reads it.
+    edge: str = ""
     # What decides whether two records of this kind on one name replace each
     # other: they do when this answers the same. A name's A and AAAA records sit
     # side by side (dual stack), so a DNS kind answers its record type. Unset:

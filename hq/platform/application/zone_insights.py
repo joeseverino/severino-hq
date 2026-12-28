@@ -28,7 +28,7 @@ from .facts import Subject, readings as stored_readings, records_of, refusals_ab
 from .mail_policy import is_null_mx, mail_overview
 from .moments import expiry_words, moment
 from .service_declarations import declared_names
-from .ui import counted, ended
+from .ui import counted, ended, urgencies
 from .zones import ZONE_KIND, ZoneInsight
 lazy from . import zones
 lazy from .certificate_renewal import RENEWAL, RENEWALS
@@ -71,7 +71,6 @@ def services(zone) -> ZoneInsight | None:
             links=(("Served by", serving),) if serving else (),
         )
     parked = [service for service in inside if service.origin and service.origin.parked]
-    unhealthy = [service for service in inside if service.faults]
     open_to = ""
     if len(parked) == len(members):
         handlers = sorted({service.provider_answers for service in parked} - {""})
@@ -79,7 +78,7 @@ def services(zone) -> ZoneInsight | None:
         detail = ended(f"Handled at {', '.join(handlers)}") if handlers else "Nothing answers there."
     else:
         value = counted(len(members), "service")
-        detail = f"{len(unhealthy)} incomplete." if unhealthy else "All set up."
+        detail = ended(str(dotted(*urgencies(service.tone for service in inside)))) or "All set up."
         open_to = _audiences(inside)
     # A count, with the list one click beneath it: the number opens onto the
     # whole list, and ``url`` reaches a page that does the same job.

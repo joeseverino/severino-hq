@@ -250,6 +250,9 @@ class ObservationSpec[R: ObservationRecord = Any]:
     # Whether a record's hostnames are names something answers at, so each
     # is a service even where nothing declares it.
     names_services: bool = False
+    # The paths a record covers of a hostname it names, where it can cover
+    # some and leave the rest: () for all of it, None where it does not say.
+    paths_on: Callable[[R, str], tuple[str, ...] | None] | None = None
     # The hostname a record sends its names to, or "": a redirect.
     redirects_to: Callable[[R], str] = _blank
     # The status a redirect answers with; None where the record states none.

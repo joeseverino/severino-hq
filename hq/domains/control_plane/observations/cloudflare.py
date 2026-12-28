@@ -17,7 +17,7 @@ from hq.platform.application.tone import Phrase, Tone
 from ..certificate_authorities import authority_name
 from ..consoles import cloudflare_dashboard, cloudflare_zero_trust
 from ..dns_record_types import DNS_RECORD_TYPES_BY_ID
-from ..names import normalized_hostname
+from ..names import access_covers, normalized_hostname
 from ..permissions import Cloudflare
 from .contract import Instant, ObservationRecord, ObservationSpec, ReadingPart, Stamp
 from .join_keys import Address, Hostname, Upstream
@@ -322,6 +322,21 @@ class AccessAppRecord(ObservationRecord):
 
         return (self.domain.partition("/")[0], *self.destinations)
 
+    def paths_on(self, hostname: str) -> tuple[str, ...] | None:
+        """The paths it covers on ``hostname``, () when it covers all of it, or
+        None when its domain does not name it.
+
+        A gate scoped as ``host/wp-admin*`` protects that path, not the name: the
+        rest of the site answers anyone. Only a bare host, ``host/`` or ``host/*``
+        stands in front of everything. Its host names ``hostname`` as
+        Cloudflare Access matches it, wildcards included.
+        """
+
+        host, _, path = self.domain.partition("/")
+        if not host or not access_covers(host, hostname):
+            return None
+        return () if path in ("", "*") else (f"/{path}",)
+
 
 class AccessAppRef(ObservationRecord):
     id: str = ""
@@ -496,6 +511,7 @@ OBSERVATIONS = (
         title=lambda record: record.name,
         relation="Behind Access",
         names_services=True,
+        paths_on=AccessAppRecord.paths_on,
         request_header="Cf-Access-Jwt-Assertion",
         console=lambda record: cloudflare_zero_trust(record.account_id, "access", "apps"),
     ),

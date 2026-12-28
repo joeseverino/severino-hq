@@ -12,7 +12,7 @@ from hq.domains.control_plane.observations.caddy import CaddyServerRecord
 from hq.domains.control_plane.observations.github import ComposeImage
 from hq.domains.control_plane.observations.portainer import ContainerRecord, RuntimeRecord
 from hq.platform.application.labels import dotted
-from hq.platform.core.network import host_of, join_endpoint, parse_ip, split_endpoint
+from hq.platform.core.network import host_of, join_endpoint, split_endpoint
 
 from .connections.rows import connection_rows
 from .containers.state import ContainerState
@@ -28,7 +28,7 @@ lazy from .facts import last_held, sightings
 lazy from .github_public import repository_key
 lazy from .known_hosts import operator
 lazy from .machines import running_on
-lazy from .reach import is_documentation, network_of
+lazy from .reach import answers_nothing, network_of
 lazy from .request.path import own_container_id
 
 
@@ -58,15 +58,9 @@ class Origin:
     @computed_field  # type: ignore[prop-decorator]
     @property
     def parked(self) -> Annotated[bool, Describe("Whether it is an address where nothing can answer.")]:
-        """Whether the name points at an address where nothing answers: a documentation one, or 0.0.0.0."""
+        """Whether the name points at an address where nothing answers (``answers_nothing``)."""
 
-        found = parse_ip(host_of(self.address))
-        return (
-            not self.known
-            and not self.serving
-            and found is not None
-            and (found.is_unspecified or is_documentation(str(found)))
-        )
+        return not self.known and not self.serving and answers_nothing(host_of(self.address))
 
     @computed_field  # type: ignore[prop-decorator]
     @property

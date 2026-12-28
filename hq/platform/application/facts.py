@@ -158,6 +158,17 @@ class Joined[R: ObservationRecord = ObservationRecord]:
     def title(self) -> str:
         return self.spec.title(self.record)
 
+    def part_of(self, about: str) -> str:
+        """Its title led by the paths it covers, as a page about ``about``
+        says it; "" where it covers whole sites, which its title alone says."""
+
+        name = next((name for name in self.on.hostnames if name != about), about)
+        paths = self.spec.paths_on(self.record, name) if self.spec.paths_on is not None else None
+        if not paths:
+            return ""
+        where = ", ".join(path if name == about else f"{name}{path}" for path in paths)
+        return f"{where}: {self.title}" if self.title else where
+
     @property
     def expires(self) -> datetime | None:
         return self.spec.expires(self.record)

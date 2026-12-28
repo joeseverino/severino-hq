@@ -22,7 +22,8 @@ DOCUMENTATION = (
     ip_network("203.0.113.0/24"),
     ip_network("2001:db8::/32"),
 )
-# The same ranges, fixed: `DOCUMENTATION` is what fixtures narrow.
+DISCARD = ip_network("100::/64")
+# The documentation ranges, fixed: `DOCUMENTATION` is what fixtures narrow.
 _DOCUMENTATION_RANGES = DOCUMENTATION
 
 
@@ -64,6 +65,17 @@ def public_label(address: str) -> str:
     if found.version == 6:
         return str(ip_network(f"{found}/64", strict=False))
     return str(found)
+
+
+def answers_nothing(address: str) -> bool:
+    """Whether nothing can answer at an address: 0.0.0.0, a documentation
+    one, or one of IPv6's discard range (RFC 6666)."""
+
+    try:
+        found = ip_address(str(address or "").strip())
+    except ValueError:
+        return False
+    return found.is_unspecified or found in DISCARD or is_documentation(str(found))
 
 
 def is_documentation(address: str) -> bool:

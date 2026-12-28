@@ -2,11 +2,13 @@
 network, every app behind it published on loopback alone, so Docker's ports say
 neither which proxy answers nor, for an app beside it, what the app answers on."""
 
+from datetime import timedelta
 from typing import Any
 
 from hq.domains.control_plane.models import ManagedResource
-from hq.domains.control_plane.observations.cloudflare import DnsRecordRecord
+from hq.domains.control_plane.observations.cloudflare import ACCESS_APP_KIND, DnsRecordRecord
 from hq.domains.control_plane.observations.portainer import CONTAINER_KIND, NETWORK_KIND, RUNTIME_KIND
+from hq.domains.control_plane.observations.r2 import BACKUP_KIND
 from hq.domains.control_plane.providers import record_spec
 from hq.platform.application.known_hosts import OPERATORS
 
@@ -14,6 +16,7 @@ from . import docker, infra, network
 from .names import (
     ADGUARD,
     BUILT,
+    CLOUDFLARE,
     CONTAINERS,
     EDGE,
     EDGE_PORT,
@@ -24,8 +27,12 @@ from .names import (
     PORTAINER,
     SERVICES,
     SSH,
+    VIEWER_PHONE_NAME,
     ZONE,
     container_id,
+    hexed,
+    iso,
+    stamp,
     tailnet_v4,
 )
 from .sweep import amend
@@ -67,7 +74,9 @@ ADDED: dict[str, tuple[str, bool, str, tuple[int, ...], tuple[int, ...]]] = {
 def behind_loopback():
     """The estate's two machines so run, with a name for each way one is
     served: by an app, by one that is stopped, by one behind a sign-in, by the proxy itself, by
-    a Worker behind the record its provider keeps for it, and by GitHub."""
+    a Worker behind the record its provider keeps for it, and by GitHub. One
+    path of the site is behind a sign-in, HQ's last backup off-site is days old,
+    and one phone is away."""
 
     for name, *_rest in ADDED.items():
         spec: dict[str, Any] = {"connection_ref": PORTAINER, "host": MACHINE, "name": name}
@@ -85,7 +94,22 @@ def behind_loopback():
     amend(NETWORK_KIND, change=lambda held: {**held, "containers": [*({*held["containers"]} - {docker.FRONT_DOOR})]})
     _routes()
     _records()
+    amend(ACCESS_APP_KIND, _sign_in("Site admin", f"{ZONE}/admin*"))
+    amend(BACKUP_KIND, change={"uploaded_at": stamp(timedelta(days=5))})
+    amend("tailscale.device", change={"online": False, "last_seen": iso(timedelta(days=40))}, name=VIEWER_PHONE_NAME)
     infra.observe(ManagedResource.objects.filter(key__in=[f"{name}-container" for name in ADDED]))
+
+
+def _sign_in(name, domain):
+    return {
+        "connection_ref": CLOUDFLARE,
+        "account_id": "0123abcd",
+        "id": hexed("access-app", name, length=32),
+        "name": name,
+        "type": "self_hosted",
+        "domain": domain,
+        "session_duration": "24h",
+    }
 
 
 def _listed(name):

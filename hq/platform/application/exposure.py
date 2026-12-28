@@ -9,7 +9,7 @@ docs/Derived-Facts.md#exposure.
 from collections.abc import Iterable
 from dataclasses import dataclass
 
-from hq.domains.control_plane.names import access_covers, normalized_hostname
+from hq.domains.control_plane.names import normalized_hostname
 from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.domains.control_plane.providers import PROVIDERS
 lazy from hq.domains.control_plane.observations.cloudflare import AccessAppRecord
@@ -180,26 +180,10 @@ def path_gates_of(hostname: str) -> tuple[str, ...]:
 
 def _gates(hostname: str) -> tuple[tuple[str, tuple[str, ...]], ...]:
     return tuple(
-        (f"{joined.relation}: {joined.title}".rstrip(": "), gated_paths(joined.record, hostname) or ())
+        (f"{joined.relation}: {joined.title}".rstrip(": "), joined.record.paths_on(hostname) or ())
         for joined in readings().about(Subject.of(hostnames=(hostname,)))
         if joined.on.hostnames and isinstance(joined.record, AccessAppRecord)
     )
-
-
-def gated_paths(application: AccessAppRecord, hostname: str) -> tuple[str, ...] | None:
-    """The paths a gate's scopes cover on ``hostname``, () when one covers all
-    of it, or None when none names it.
-
-    A gate scoped as ``host/wp-admin*`` protects that path, not the name: the
-    rest of the site answers anyone. Only a bare host, ``host/`` or ``host/*``
-    stands in front of everything. A scope's host names ``hostname`` as
-    Cloudflare Access matches it, wildcards included.
-    """
-
-    host, _, path = application.domain.partition("/")
-    if not host or not access_covers(host, hostname):
-        return None
-    return () if path in ("", "*") else (f"/{path}",)
 
 
 def public_name(route: Route) -> bool:

@@ -18,6 +18,8 @@ from hq.platform.application.resource_context import record_status
 from hq.platform.application.security import cli_principal
 from hq.platform.application.service_context import missing_facets
 from hq.platform.application.service_list import listed_service, listed_services
+from hq.platform.application.topology import topology_as_told
+from hq.platform.application.topology_lenses import apply_lens, lens_for
 from hq.platform.application.whereabouts import ports_held
 from hq.platform.core import seeds
 from hq.platform.core.example_estate.docker import FRONT_DOOR
@@ -59,7 +61,7 @@ class WhatServesWhatTests(TestCase):
                     self.assertTrue(end.container, end.address)
                     self.assertIn(service.hostname, serving[end.machine, end.container])
             with self.subTest("that it is answered", name=service.hostname):
-                self.assertFalse(answered and service.health.label == "DNS record only")
+                self.assertFalse(answered and service.health.label == "Nothing serves it")
                 self.assertFalse(answered and "runtime" in missing)
             with self.subTest("the certificate it is served", name=service.hostname):
                 if any(hop.certificate and hop.certificate.name for hop in route.hops):
@@ -76,6 +78,13 @@ class WhatServesWhatTests(TestCase):
                     for page in (service.url, *([app.url] if app else [])):
                         links = {link.attrs.get("href") for link in elements(self.client.get(page), "a")}
                         self.assertIn(site, links, page)
+
+    def test_the_map_shows_a_problem_on_whatever_an_open_finding_is_about(self):
+        whole = topology_as_told(principal=cli_principal())
+        shown = {node.id for node in apply_lens(whole, lens_for("attention")).nodes}
+        about = {whole.holding(each.subject) for each in raised_findings(principal=cli_principal()) if each.asks}
+        self.assertTrue(about - {""})
+        self.assertLessEqual(about - {""}, shown)
 
     def test_a_container_says_how_docker_last_found_it_and_holds_a_port_only_while_it_runs(self):
         records = {
