@@ -7,6 +7,7 @@ from urllib.parse import parse_qs, urlsplit
 from django.test import TestCase
 from django.urls import reverse
 
+from hq.domains.control_plane.bridge_actions import CONTROLLER
 from hq.domains.control_plane.observations.github import RepositoryRecord
 from hq.domains.docs_index.models import DocumentationRecord
 from hq.domains.projects import services as projects
@@ -18,10 +19,11 @@ from hq.platform.application.plugin_testing import ComposedPluginTestCase, sibli
 from hq.platform.application.plugins import NavigationItem
 from hq.platform.application.projection import projection_scope
 from hq.platform.application.record_errors import RecordConflict
-from hq.platform.application.security import cli_principal
+from hq.platform.application.security import CONTROLLER_INTERFACE, cli_principal, internal_principal
 from hq.platform.application.tests.test_github_estate import store
 from hq.platform.application.tests.test_relationships import estate
 from hq.platform.application.where_it_runs import named_links, where_it_runs
+from hq.platform.core.bindings import operation_context
 from hq.platform.core.testing import connection, declare, operator
 from hq_sdk.pages import built_from
 
@@ -103,6 +105,34 @@ class RepositoryReadTests(TestCase):
                 page = self.client.get(reverse("projects:detail", args=[name]))
                 asked = [parse_qs(urlsplit(each.attrs["formaction"]).query) for each in select(page, "formaction")]
                 self.assertEqual({ref for sent in asked for ref in sent.get("connection_ref", ())}, reads)
+
+
+class ArchivedRepositoryTests(TestCase):
+    """A project follows its repository in and out of the archive, until someone chooses its status."""
+
+    def swept(self, *, archived: bool) -> str:
+        store(archived=archived)
+        with operation_context(interface=CONTROLLER_INTERFACE, actor=CONTROLLER, operation="bridge.sweep"):
+            projects.sync_repositories(principal=internal_principal(CONTROLLER))
+        return Project.objects.get().status
+
+    def test_a_project_is_archived_and_active_again_as_its_repository_is(self):
+        Project.objects.create(name="Alpha", slug="alpha", repository_url="https://github.com/example/alpha")
+        self.assertEqual(
+            [self.swept(archived=each) for each in (True, False, True)], ["archived", "active", "archived"]
+        )
+
+    def test_a_status_someone_chose_stays(self):
+        made = Project.objects.create(
+            name="Alpha", slug="alpha", repository_url="https://github.com/example/alpha", status="archived"
+        )
+        self.assertEqual(self.swept(archived=False), "archived", "it was made archived")
+        for chosen, archived in (("active", True), ("archived", False), ("paused", True)):
+            with self.subTest(chosen):
+                made.refresh_from_db()
+                made.status = chosen
+                made.save()
+                self.assertEqual(self.swept(archived=archived), chosen)
 
 
 class RefusedRepositoryTests(TestCase):

@@ -732,6 +732,15 @@ def made_in(record: Model) -> tuple[str, str]:
     return ("" if operation == str(record.pk) else operation), chain
 
 
+def last_set(record: Model, name: str) -> AuditLog | None:
+    """The event that last set the field ``name`` of ``record``: the change that
+    moved it, else the one that made the record; None where no row says."""
+
+    told = AuditLog.objects.filter(object_type=_AUDITED_MODELS[type(record)], object_id=str(record.pk))
+    sets = Q(action=AuditLog.Action.CREATED) | Q(**{f"metadata__changes__{name}__isnull": False})
+    return told.filter(sets).order_by("-created_at", "-pk").first()
+
+
 @dataclass(frozen=True, slots=True)
 class Outcome:
     """How a piece of work ended: ``seconds`` how long it took where that was
