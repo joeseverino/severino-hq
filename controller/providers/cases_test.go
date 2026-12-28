@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"os"
 	"reflect"
@@ -133,6 +134,9 @@ func (c actionCase) holds(t *testing.T, key actionKey) {
 	applied, err := run(controller, c.Seen)
 	if (err == nil) != (c.Error == "") || err != nil && !strings.Contains(err.Error(), c.Error) {
 		t.Fatalf("applied: %v, want %q", err, c.Error)
+	}
+	if strings.Contains(fmt.Sprint(err), neverSaid) {
+		t.Errorf("it says a secret: %v", err)
 	}
 	wrote := e.wrote(0)
 	for i := range max(len(wrote), len(c.Sends)) {

@@ -130,6 +130,9 @@ const estateMachine = "hq-node"
 // stagedPath is the directory a command is handed files in, new for each.
 var stagedPath = regexp.MustCompile(`/[^\s=]*hq-tls-[^/\s]+`)
 
+// draftedBranch is a branch Forgejo is asked for, named anew each time.
+var draftedBranch = regexp.MustCompile(`(hq/sites/asked)-[a-z2-7]{8}\b`)
+
 // composedCommit is the commit of its one extension that the estate runs.
 const composedCommit = "1111111111111111111111111111111111111111"
 
@@ -276,8 +279,8 @@ func (e *estate) connections() runtime.Connections {
 		serviceAccountConnection("vault", "synthetic"),
 		sshConnection("edge", connections.SSHTransport{Host: "192.0.2.9", User: "hq", Port: "7722", HostKey: "ssh-ed25519 AAAA", Role: caddyRole}),
 		sshConnection("hq", connections.SSHTransport{Host: "192.0.2.8", User: "hq", Port: "7722", HostKey: "ssh-ed25519 AAAA"}),
-		connections.Connection{Ref: "git", Provider: string(runtime.ConnectionProviderForgejo), GitRepository: &connections.GitRepository{
-			URL: "https://git.example.com", Repository: "operator/servers", ReadToken: secret.New("synthetic-read"), WriteToken: secret.New("synthetic-write")}},
+		connections.Connection{Ref: "git", Provider: string(runtime.ConnectionProviderForgejo), Manages: true, GitRepository: &connections.GitRepository{
+			URL: "https://git.example.com", Repository: "operator/servers", ReadToken: secret.New(neverSaid + "-read"), WriteToken: secret.New(neverSaid + "-write")}},
 		connections.Connection{Ref: "r2", Provider: string(runtime.ConnectionProviderR2),
 			S3Bucket: &connections.S3Bucket{URL: r2Server().URL, Bucket: r2Name, AccessKeyID: e.r2KeyID(), SecretAccessKey: secret.New(r2SecretKey)}},
 	)
@@ -475,7 +478,8 @@ func (e *estate) RoundTrip(req *http.Request) (*http.Response, error) {
 		req = req.Clone(req.Context())
 		req.URL.Path, sent = graphQLCommit, commit
 	}
-	ask := asked{request: requestName(req, sent), sent: string(sent), credential: req.Header.Get("Authorization"), holds: req.Header.Get("If-Match")}
+	drafted := func(said string) string { return draftedBranch.ReplaceAllString(said, "$1-new") }
+	ask := asked{request: drafted(requestName(req, sent)), sent: drafted(string(sent)), credential: req.Header.Get("Authorization"), holds: req.Header.Get("If-Match")}
 	// A query says it only reads, so a failed one is asked again; a write
 	// never does, since it would be sent twice.
 	if _, marked := req.Header[runtime.OnlyReads]; marked != queries.MatchString(ask.request) {

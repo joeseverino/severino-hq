@@ -88,10 +88,9 @@ func (l landing) land(ctx context.Context) (merged *runtime.GitMerge, at string,
 }
 
 // merged merges the proposal, asked again while its host answers that it cannot
-// be merged yet, and while neither it nor a read of it is answered, for as long
-// as a check of it takes. The host's own answer for the proposal says what
-// became of it, a merge whose answer was lost included, and a check that failed
-// ends it by its name. moved is another commit heading the proposal, or a
+// be merged yet, for as long as a check of it takes, and never before a read of
+// it says it is not merged. That read says what became of it, a merge whose
+// answer was lost included, and a check that failed ends it by its name. moved is another commit heading the proposal, or a
 // default branch no longer at base.
 func (l landing) merged(ctx context.Context, proposal gitProposal, base string) (made string, moved bool, err error) {
 	number := proposal.Number
@@ -102,6 +101,12 @@ func (l landing) merged(ctx context.Context, proposal gitProposal, base string) 
 			return made, answer == squashMoved, err
 		}
 		now, unread := l.git.state(ctx, proposal)
+		for unread != nil && time.Now().Before(ends) {
+			if err := clock.Sleep(ctx, time.Second); err != nil {
+				return "", false, err
+			}
+			now, unread = l.git.state(ctx, proposal)
+		}
 		if unread == nil {
 			if now.Merged != "" {
 				return now.Merged, false, nil
@@ -113,11 +118,10 @@ func (l landing) merged(ctx context.Context, proposal gitProposal, base string) 
 				return "", false, refusedChange("#%d fails its check: %s.", number, strings.Join(now.Failing, ", "))
 			}
 		}
-		over := !time.Now().Before(ends)
-		if answer == squashUnanswered && (unread == nil || over) {
+		if answer == squashUnanswered {
 			return "", false, err
 		}
-		if over {
+		if !time.Now().Before(ends) {
 			return "", false, refusedChange("#%d was not merged in %s: %v", number, mergeWait, err)
 		}
 		if err := clock.Sleep(ctx, time.Second); err != nil {
