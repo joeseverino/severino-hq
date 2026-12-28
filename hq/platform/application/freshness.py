@@ -157,6 +157,7 @@ SSH_PROBE = "connection.ssh_probe"
 PAGE_VISIT = "page.visit"
 FIRST_SEEN = "notifications.first-seen"
 AVATAR = "auth.avatar"
+DOCS_EXPORT = "documentation.export"
 CONTROLLER = "controller.heartbeat"
 
 # What a page about one thing is assembled from is re-read when that page is
@@ -225,6 +226,8 @@ _NAMED: Mapping[str, Callable[[], ReadCadence]] = {
     # A session is renewed every few minutes and each renewal is a sign-in, so
     # a picture is asked for again only once it is a day old.
     AVATAR: lambda: missed(timedelta(days=1), 2),
+    # The vault's list of docs, which its owner sends.
+    DOCS_EXPORT: lambda: missed(timedelta(days=7), 2),
     # The controller's arrival, whose moment is what its fact says: silent
     # past the longest a healthy controller goes between arrivals.
     CONTROLLER: lambda: ReadCadence(CONTROLLER_SILENT_AFTER, CONTROLLER_SILENT_AFTER, heartbeat=True),

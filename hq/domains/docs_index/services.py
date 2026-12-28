@@ -3,6 +3,7 @@
 import re
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
+from datetime import datetime
 from typing import Annotated, Any, Literal, NotRequired, Required, TypeAliasType, TypedDict, final
 
 from django.db.models import Count, QuerySet
@@ -40,11 +41,13 @@ from hq.platform.application.refusal_codes import Code
 from hq.platform.application.security import Principal
 from hq.platform.application.sensitivity import readable_records, reads_whole
 from hq.platform.application.ui import counted
-from hq.platform.core.audit import record_event
+from hq.platform.core.audit import audit_events, record_event
 from hq.platform.core.models import AuditLog
 
 MAX_MANIFEST_ITEMS = 2000
 SYNC = "documentation.sync"
+# What the audit log files a doc's events under.
+AUDIT_TYPE = "DocumentationRecord"
 
 # A project's own note in the vault is ``project-<slug>``: the document that
 # stands for the project, so a page links the project and not the note.
@@ -426,6 +429,13 @@ class DocumentationSynced(DocumentationSync):
     message: CallMessage
 
 
+def last_synced() -> datetime | None:
+    """When the vault's docs were last synced into HQ, off the event that records it; None before any."""
+
+    synced = audit_events().filter(action=AuditLog.Action.IMPORTED, object_type=AUDIT_TYPE)
+    return synced.order_by("-created_at").values_list("created_at", flat=True).first()
+
+
 def sync_documentation(command: DocumentationSyncCommand) -> DocumentationSynced:
     """Validate and atomically synchronize vault metadata into HQ."""
 
@@ -449,7 +459,7 @@ def sync_documentation(command: DocumentationSyncCommand) -> DocumentationSynced
     )
     record_event(
         action=AuditLog.Action.IMPORTED,
-        type_label="DocumentationRecord",
+        type_label=AUDIT_TYPE,
         message="Updated the list of docs.",
         metadata={"stats": stats},
     )
