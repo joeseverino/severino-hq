@@ -57,8 +57,9 @@ git.example.com {
 With a certificate of your own, name it there and in the new `Caddyfile`.
 
 Sign in at `https://git.example.com` as `operator`. Then add every other site your
-Caddy serves, HQ first, to the new `Caddyfile` with a pull request: once
-connected, the server runs that file in place of its own.
+Caddy serves, HQ first, to the new `Caddyfile` with a pull request, a line each:
+`import home hq.example.com 8000`. Once connected, the server runs that file in
+place of its own.
 
 ## 3. Connect it in HQ
 
@@ -77,6 +78,18 @@ its commits are signed with is the signing key `setup.sh` printed:
 echo '* namespaces="git" ssh-ed25519 KEY' | sudo install -o root -g root -m 0644 /dev/stdin /etc/severino-hq-edge.allowed_signers
 echo '{"repository":"https://git.example.com/operator/servers","folder":"front-door/box"}' | sudo install -o root -g root -m 0644 /dev/stdin /etc/severino-hq-edge.json
 ```
+
+Connect HQ to the server's [receiver](Deployment.md#installing-the-receiver) under the
+name you gave `setup.sh`, since HQ finds the server's folder by it. `KEY_FILE`
+holds the private key of the receiver's login:
+
+```sh
+sudo hq-host connect ssh connection_ref='box' host='10.0.0.5' host_key="$(cut -d' ' -f1,2 /etc/ssh/ssh_host_ed25519_key.pub)" port='22' user='hq-controller' role='caddy' manages=yes < KEY_FILE
+```
+
+HQ then asks for the new `Caddyfile` to be approved. A pull request you merge in
+Forgejo waits for HQ's next reading: press **Refresh** beside Forgejo, under
+**Connections**, to have it read now.
 
 ## Update it
 

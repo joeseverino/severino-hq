@@ -77,13 +77,13 @@ refusal under its name, beside the change it asked for next:
 
 The **Agents** page (`/agents/`) adds an agent, and lists each one, with its
 person, their role, what of its grant is in force and what is beyond that
-role. Beside each action, a column per agent sets it on, ask me first, or
-off, over the default. A rule only narrows the identity provider's grant. An
+role. Beside each action, a column per agent sets it to Allow, Ask or
+Block, over the default. A rule only narrows the identity provider's grant. An
 approval takes a person, never the agent that asked. The operator's switch
 pauses every agent and fails closed
 ([Security](Security.md#what-hq-enforces)).
 
-![The Agents page: agents allowed, a button to pause all agents, three agents each with its person or its own sign-in, its permissions and its last call, their latest entries, each agent's approved device, and the ops agent's three rules: managing a record on, editing a record asks first, and allowing a blocked Tailscale connection off](images/ai/agents.png)
+![The Agents page: agents allowed, a button to pause all agents, three agents each with its person or its own sign-in, its permissions and its last call, their latest entries, each agent's approved device, and the ops agent's three rules: Allow for managing a record, Ask for editing one, and Block for allowing a Tailscale connection](images/ai/agents.png)
 
 A held call waits in the audit log's approvals queue (`/audit/?awaiting=1`)
 and on the "Notifications" list, where a person approves or rejects it. In the
