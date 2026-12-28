@@ -165,13 +165,6 @@ def remedies(context: Context, actions: Iterable[ActionLink | PageAction] | None
     ]
 
 
-def offer_markup(offer: PageAction, *, look: str = "") -> SafeString:
-    """The button ``button`` draws for ``offer``, for Python that builds a
-    page's markup."""
-
-    return _posting(offer.label, offer, classes=button_classes(look or offer.look))
-
-
 def _posting(
     label: object,
     offer: object,

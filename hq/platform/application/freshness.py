@@ -14,7 +14,6 @@ failed.
 from collections.abc import Callable, Mapping
 from dataclasses import KW_ONLY, dataclass, replace
 from datetime import datetime, timedelta
-from functools import cache
 from typing import TYPE_CHECKING, Final
 
 lazy from django.core.exceptions import ImproperlyConfigured
@@ -290,10 +289,10 @@ def cadence(kind: str = "") -> ReadCadence:
         # A clock the controller keeps waits for its next sweep, however long that is while HQ is idle.
         slowest = slowest_sweep_interval() if spec.read_by == "controller" else spec.every
         return ReadCadence(spec.every, max(spec.every, slowest) * 2)
-    if spec is None and (read := _read_through().get(kind)):
+    if spec is None and (read := keyless_reads().get(kind)):
         # A connection HQ reaches itself is judged by the readings through it:
         # by the slowest it reads on a clock, else by one asked for on open.
-        return max((cadence(item) for item in read), key=lambda found: (not found.on_open, found.stale_after))
+        return max((cadence(item.kind) for item in read), key=lambda found: (not found.on_open, found.stale_after))
     if spec is None and kind and (declared := _extension_cadence(kind)) is not None:
         return declared
     if (provider := PROVIDERS.get(kind)) is not None and not provider.sweeps:
@@ -306,13 +305,6 @@ def cadence(kind: str = "") -> ReadCadence:
     # A controller reads on the sweep, whose slowest interval is the idle one;
     # a reading is stale once it has missed a whole sweep, not when one is due.
     return missed(slowest_sweep_interval(), 2)
-
-
-@cache
-def _read_through() -> dict[str, tuple[str, ...]]:
-    """The kinds of reading through each connection HQ reaches with no credential."""
-
-    return {provider: tuple(read.kind for read in reads) for provider, reads in keyless_reads().items()}
 
 
 def stale_after(kind: str = "") -> timedelta:

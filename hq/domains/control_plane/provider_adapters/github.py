@@ -29,7 +29,16 @@ from ..observations.firewall import FirewallEntry
 from ..observations.github import PROVIDER
 from ..observations.github_pulls import FAILING_CONCLUSIONS
 from ..permissions import GitHub, Permission
-from ..provider_spec import ConnectionKind, ProviderModel, ProviderSpec, ReadoutRow, SharedValue, applies, locked
+from ..provider_spec import (
+    ConnectionKind,
+    ForSection,
+    ProviderModel,
+    ProviderSpec,
+    ReadoutRow,
+    SharedValue,
+    applies,
+    locked,
+)
 from ..works_with import WorksWith
 from .contracts import GitMerge, Landed
 
@@ -504,7 +513,9 @@ CONNECTIONS = {
         # makes and its statuses, an extension's admission check run, a
         # comment on a pull request, and a merge (its contents and the pull request).
         writes=(GitHub.CHECKS_WRITE, GitHub.CONTENTS_WRITE, GitHub.DEPLOYMENTS_WRITE, GitHub.PULL_REQUESTS_WRITE),
-        gives="Repo rules on your repositories, and HQ's deploys waiting for your approval.",
+        gives="HQ's deploys waiting for your approval.",
+        # What an account starred is read under the App's allowance, with no permission of it.
+        sections={"Projects": ForSection(gives="repo rules on your repositories", kinds=(readings.PROFILE_KIND,))},
         grants=Grants(readings.InstallationRecord, _short, _surplus, _grant, registration=readings.WebhookRecord),
     ),
 }

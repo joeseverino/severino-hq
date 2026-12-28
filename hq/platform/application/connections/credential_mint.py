@@ -19,8 +19,8 @@ from typing import Any
 
 from django.core.exceptions import ImproperlyConfigured
 
-from hq.domains.control_plane.connection_kinds import CONNECTION_KINDS, projections
-from hq.domains.control_plane.credential_reads import credential_permissions, reads_alone
+from hq.domains.control_plane.connection_kinds import connection_kinds, projections
+from hq.domains.control_plane.credential_reads import credential_permissions, permissions_with, reads_alone, without
 from hq.domains.control_plane.credential_spec import Extender, Granted, Minter, OperatorTask
 from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.domains.control_plane.observations.contract import ObservationRecord
@@ -30,6 +30,7 @@ lazy from hq.domains.control_plane.provider_spec import expiry_phrase
 from ..answer_clock import reached
 from ..findings.steps import ByHand, Do, Why, told
 from ..projection import projected
+from ..switched_on import EVERY
 from ..ui import ended
 lazy from ..facts import records_for_connection, snapshots_of
 lazy from .credential_sight import sight_by_connection
@@ -224,8 +225,10 @@ def _reference(vault: str, item: str, variable: str) -> str:
     return f"op://{vault}/{item}/{projection_field(variable)}"
 
 
-# What has a mint task ask for a connection's writes, by whether it manages.
-_MANAGING: Mapping[bool, tuple[str, ...]] = {True: ("--manages",), False: ()}
+def _asking(provider: str, *, manages: bool) -> tuple[str, ...]:
+    """The flags that have a mint task ask for what a connection needs now."""
+
+    return (*(("--manages",) if manages else ()), *without(provider, manages=manages))
 
 
 def mint_command(
@@ -242,7 +245,7 @@ def mint_command(
 
     blocking: list[str] = []
     before: list[Prerequisite] = []
-    arguments = [*minter.invocation, *_MANAGING[manages]]
+    arguments = [*minter.invocation, *_asking(provider, manages=manages)]
     if minter.account_flag:
         accounts = _accounts(provider)
         if len(accounts) == 1:
@@ -273,14 +276,16 @@ def mint_command(
     return command, (*bootstrap, *before), ()
 
 
-def extend_command(extender: Extender, store: Mapping[str, str], identifier: str, *, manages: bool) -> str:
+def extend_command(
+    extender: Extender, provider: str, store: Mapping[str, str], identifier: str, *, manages: bool
+) -> str:
     """The operator command that grants a credential what it lacks in place;
     "" for an id HQ would not put in a command, or where the item names no
     bootstrap it could read, so the provider's own step stands instead."""
 
     if not ITEM_ID.match(identifier):
         return ""
-    asked = (*extender.invocation, *_MANAGING[manages], extender.id_flag, identifier, extender.act_flag)
+    asked = (*extender.invocation, *_asking(provider, manages=manages), extender.id_flag, identifier, extender.act_flag)
     words = [shlex.quote(part) for part in asked]
     command, before = _bootstrapped(extender, store, words)
     return "" if before else command
@@ -330,19 +335,24 @@ class _Ungranted:
 
 
 def _ungranted(
-    kind: Any, connection_ref: str, asked: tuple[Any, ...], refused: tuple[Any, ...], proven: tuple[Any, ...]
+    kind: Any,
+    row: Any,
+    asked: tuple[Any, ...],
+    refused: tuple[Any, ...],
+    proven: tuple[Any, ...],
 ) -> _Ungranted:
     """What a credential lacks of ``asked``: what its service ``refused``
     and, where its provider states its grants, what they state it lacks
     (``ConnectionKind.grants``), or, for a grant read without its details,
     what reading them needs, which their absence proves missing; and the
-    writes they give beyond ``asked``. A permission a read through it has
+    writes they give beyond what every section of HQ uses, so disabling one
+    asks nobody to take back what enabling it would ask for again. A permission a read through it has
     ``proven`` is never lacked, whatever its grants state."""
 
     grants = kind.grants if kind else None
     if grants is None:
         return _Ungranted(refused)
-    records = records_for_connection(grants.record, connection_ref)
+    records = records_for_connection(grants.record, row.connection_ref)
     shorts = [grants.short(record, asked) for record in records]
     unread = (
         tuple(name for name in OBSERVATIONS[KIND_OF_RECORD[grants.record]].requires if name in asked)
@@ -352,21 +362,22 @@ def _ungranted(
     lacked = (name for short in shorts for name in short or () if name not in proven)
     missing = tuple(dict.fromkeys((*refused, *unread, *lacked)))
     stated = bool(records) and None not in shorts
-    surplus = tuple(dict.fromkeys(name for record in records for name in grants.surplus(record, asked)))
+    used = permissions_with(EVERY, row.provider, manages=row.manages)
+    surplus = tuple(dict.fromkeys(name for record in records for name in grants.surplus(record, used)))
     if not (missing or surplus) or grants.grant is None:
         return _Ungranted(missing, stated=stated, records=records, surplus=surplus)
-    registered = records_for_connection(grants.registration, connection_ref) if grants.registration else ()
+    registered = records_for_connection(grants.registration, row.connection_ref) if grants.registration else ()
     return _Ungranted(missing, grants.grant(records, registered, missing, surplus), stated, records, surplus)
 
 
 def _fix(row: Any, sight: Any) -> CredentialFix:
-    kind = CONNECTION_KINDS.get(row.provider)
+    kind = connection_kinds().get(row.provider)
     minter = kind.minter if kind else None
     permissions = credential_permissions(row.provider, manages=row.manages)
     refused = sight.missing if sight else ()
     ungranted = _ungranted(
         kind,
-        row.connection_ref,
+        row,
         permissions,
         refused if row.manages else reads_alone(refused),
         sight.granted if sight else (),
@@ -394,7 +405,7 @@ def _fix(row: Any, sight: Any) -> CredentialFix:
     ids = {grants.identifier(record) for record in ungranted.records} if grants and extender else set()
     off = fix.missing or fix.surplus
     if extender and off and not (fix.refused or fix.expiring) and len(ids) == 1:
-        adds = extend_command(extender, store_references(row.store), ids.pop(), manages=row.manages)
+        adds = extend_command(extender, row.provider, store_references(row.store), ids.pop(), manages=row.manages)
         if adds:
             return replace(fix, adds=adds, by_hand="", pages=())
     if kind is None or not (fix.refused or fix.expiring or (off and not ungranted.step)):

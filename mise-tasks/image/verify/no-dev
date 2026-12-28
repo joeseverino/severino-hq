@@ -7,7 +7,7 @@
 set -eu
 image="${IMAGE:-severino-hq:ci-local}"
 docker run --rm --entrypoint python "$image" -c \
-    "import importlib.util, sys; sys.exit(importlib.util.find_spec('debug_toolbar') is not None)"
+    "import importlib.util, sys; sys.exit(importlib.util.find_spec('watchfiles') is not None)"
 
 # tools/ is development and CI, and the host's tree is hq/config and deploy
 # alone: a program under scripts/ or tools/ is one nothing in the image runs.

@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
-lazy from hq.domains.control_plane.connection_kinds import CONNECTION_KINDS, LOGS_IN
+lazy from hq.domains.control_plane.connection_kinds import LOGS_IN, connection_kinds
 lazy from hq.domains.control_plane.models import InboundSource, ManagedResource
 lazy from hq.domains.control_plane.providers import PROVIDERS
 lazy from hq.platform.core.network import host_of
@@ -107,7 +107,7 @@ def _use(provider: str) -> Use | None:
         issued = (moment(report.not_before) for record in records if (report := served(record)))
         newest = max(filter(None, issued), default=None)
         return Use(newest, "issued") if newest else None
-    held = CONNECTION_KINDS.get(provider)
+    held = connection_kinds().get(provider)
     if held is None or not held.hears:
         return None
     beat = heard(channel(InboundSource(held.hears)))

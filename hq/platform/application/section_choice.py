@@ -10,9 +10,11 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Annotated, Literal, TypedDict
 
+from django.core.exceptions import ImproperlyConfigured
 from django.db import transaction
 from pydantic import Field
 
+from hq.domains.control_plane.provider_adapters import CONNECTIONS
 lazy from hq.platform.core.audit import say_on_save
 lazy from hq.platform.core.models import SectionChoice
 
@@ -22,6 +24,7 @@ from .host_sections import HOST_DOMAINS
 from .integration_specs import CapabilitySpec
 from .security import Capability, Principal
 from .switched_on import catch_up, held
+lazy from .host_work import declare_readings
 
 SET_SECTION = "section.set"
 
@@ -40,6 +43,9 @@ SWITCHES = tuple(
     for group in dict.fromkeys(each.switch for each in HOST_DOMAINS if each.switch)
 )
 GROUPS = tuple(each.group for each in SWITCHES)
+
+if unknown := {group for kind in CONNECTIONS.values() for group in kind.sections}.difference(GROUPS):
+    raise ImproperlyConfigured(f"A connection serves sections with no switch: {', '.join(sorted(unknown))}.")
 
 
 @dataclass(frozen=True, slots=True)
@@ -67,8 +73,15 @@ def set_section(command: SectionCommand, *, principal: Principal) -> SectionSet:
 
     with transaction.atomic():
         switch([command.section], on=command.on)
-        transaction.on_commit(catch_up)
+        transaction.on_commit(_composed_anew)
     return {"ok": True, "section": command.section, "on": command.on}
+
+
+def _composed_anew() -> None:
+    """What only the sections enabled now show is due at once, and what only the others do is read no more."""
+
+    catch_up()
+    declare_readings()
 
 
 def switch(groups: Iterable[str], *, on: bool) -> None:

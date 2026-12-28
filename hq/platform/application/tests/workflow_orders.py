@@ -313,7 +313,15 @@ OPENINGS = {
         *_PREVIEWED[1:],
         ("path_is_changed", "agent", "port"),
     ),
-    "a path saved, whose preview never comes": (*_SAVED, ("time_passes", 6 * 60)),
+    "a path saved, whose preview comes late, and its playbook adopted anew before that starts": (
+        *_SAVED,
+        ("time_passes", 6 * 60),
+        ("worker_scans_the_head",),
+        ("person_runs_the_head",),
+        ("playbook_adopted_anew", HOST_APPLY.id),
+        ("time_passes", 25 * 60),
+        ("worker_arrives",),
+    ),
     "an agent's apply of a head and its run of the playbook there, applied by a person": (
         ("github_reads_the_playbooks_head", HEADS[0]),
         ("worker_scans_the_head",),

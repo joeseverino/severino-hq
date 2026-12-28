@@ -88,13 +88,6 @@ class _Whole(PublishedSchema):
     closed = False
 
 
-def whole_schema(kind: Any) -> Schema:
-    """``kind``'s schema as a tool would list it with each ``Written`` part
-    typed whole, as the API document types it, before any default is stated."""
-
-    return _schema(kind, _Whole)
-
-
 def omission_schema(kind: Any) -> Schema:
     """What ``omitted`` reads ``kind``'s answers by: its whole schema, each
     default stated."""

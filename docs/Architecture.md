@@ -294,8 +294,8 @@ and search read the stored result. A review or deletion waits in the
 
 ### What a process loads
 
-Every HQ process imports lazily (PEP 810). `manage.py` and the ASGI and WSGI
-applications call `hq.config.imports.lazily()` before anything else. A module
+Every HQ process imports lazily (PEP 810). `manage.py` and the ASGI
+application call `hq.config.imports.lazily()` before anything else. A module
 loads when a name it binds is first used, so a process holds only what its work
 reached.
 
@@ -1211,6 +1211,14 @@ import, and so does a connection HQ does nothing through: each is a kind's
 `connection_providers` or `issued_by`, a reading's provider, or names what it
 `observes`, which together are the abilities its row on the Connections page
 lists (`USES`).
+
+What a connection holds only for an optional section (a reading, a write, the
+words of what it gives) is declared under that menu group's name in its
+`sections`, and HQ does not load where that group has no switch.
+`connection_kinds()`, `provider_reads()` and `unread_kinds()` answer for the
+sections enabled now, so a disabled one's reading is not taken and its
+permission not asked for. A write a credential already holds for a disabled
+section is not called unused.
 
 `WORKS_WITH` says in a few words what HQ reads from a provider and changes
 there, each phrase naming the kinds it stands for. README's table is written

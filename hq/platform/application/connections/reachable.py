@@ -11,7 +11,12 @@ from typing import Annotated, Any, NotRequired, TypedDict
 
 from pydantic import Field, create_model
 
-from hq.domains.control_plane.connection_kinds import CONNECTION_KINDS, CONNECTION_LABELS, connection_credential
+from hq.domains.control_plane.connection_kinds import (
+    CONNECTION_LABELS,
+    connection_credential,
+    connection_kinds,
+    unread_kinds,
+)
 from hq.domains.control_plane.models import ManagedResource, ProviderConnection
 from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.domains.control_plane.provider_adapters import USES
@@ -52,7 +57,6 @@ from .setup import GUIDE, documentation
 lazy from .. import derived_reads
 lazy from ..answers.path import HopRow
 lazy from ..answers.reading import ReadingItem, ReadingRow, RecordItem, RecordQuery
-lazy from ..domains import disabled_resources
 lazy from ..infrastructure import enabled_resources
 lazy from ..machines import machine_catalog, machine_index
 lazy from ..resource_refusals import READINGS
@@ -206,7 +210,7 @@ def _change_grant(kind: str, spec: ProviderSpec) -> dict:
     things (``ConnectionKind.writes``), else the whole account. A kind that is
     only declared changes nothing at them, so it asks a scoped one for nothing."""
 
-    held = [CONNECTION_KINDS[provider] for provider in (*spec.connection_providers, spec.issued_by) if provider]
+    held = [connection_kinds()[provider] for provider in (*spec.connection_providers, spec.issued_by) if provider]
     writes = {each.writes for each in held if each.credential == "scoped"}
     if len(writes) > 1:
         raise ValueError(f"{kind} acts through scoped credentials that need different permissions to change it.")
@@ -230,9 +234,9 @@ def _needs_writes(kind: str, provider: str) -> bool:
 
 def _controller_contract() -> tuple[tuple[ConnectionAbility, ...], Mapping[str, tuple[str, ...]]]:
     """Every ability a controller's connection may have, and each provider's
-    by name (``provider_adapters.USES``); none that reads for a section that is disabled."""
+    by name (``provider_adapters.USES``); none that serves only a section that is disabled."""
 
-    disabled = disabled_resources()
+    unread, carrying = unread_kinds(), connection_kinds()
     abilities = [
         ConnectionAbility(
             name=kind,
@@ -244,7 +248,7 @@ def _controller_contract() -> tuple[tuple[ConnectionAbility, ...], Mapping[str, 
             **_change_grant(kind, spec),
         )
         for kind, spec in sorted(PROVIDERS.items())
-        if spec.connection_providers or spec.issued_by
+        if kind not in unread and (spec.connection_providers or spec.issued_by)
     ]
     # Readers, which derive from no kind: a kind says what a credential may
     # change, an observer what it may look at.
@@ -259,9 +263,8 @@ def _controller_contract() -> tuple[tuple[ConnectionAbility, ...], Mapping[str, 
             asks_no_scope=observer.asks_no_scope,
             grant=carried.credential,
         )
-        for carried in CONNECTION_KINDS.values()
+        for carried in carrying.values()
         for observer in carried.observes
-        if observer.subject_resource not in disabled
     )
     # Every reading a provider feeds is something its credential lets HQ see.
     abilities.extend(
@@ -272,10 +275,10 @@ def _controller_contract() -> tuple[tuple[ConnectionAbility, ...], Mapping[str, 
             effect=Effect.READ,
             required_scopes=tuple(reading.requires),
             asks_no_scope=reading.asks_no_scope,
-            grant=reading.credential or CONNECTION_KINDS[reading.provider].credential,
+            grant=reading.credential or carrying[reading.provider].credential,
         )
         for kind, reading in sorted(OBSERVATIONS.items())
-        if reading.provider
+        if reading.provider and kind not in unread
     )
     known = {ability.name for ability in abilities}
     return tuple(abilities), {

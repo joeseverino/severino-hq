@@ -36,6 +36,7 @@ from hq.domains.control_plane.models import (
 from hq.domains.control_plane.provider_adapters.automation import OPERATION_KIND, SOURCE_KIND
 from hq.platform.core.duties import Duty, earliest
 lazy from hq.domains.control_plane.bridge_contract import declared_names
+lazy from hq.domains.control_plane.connection_kinds import unread_kinds
 lazy from hq.domains.control_plane.observations import OBSERVATIONS
 lazy from hq.domains.control_plane.observations.github import REPOSITORY_KIND
 lazy from hq.domains.control_plane.provider_adapters.github import KIND as GITHUB_KIND
@@ -495,9 +496,12 @@ def swept(kind: str) -> bool:
     """Whether the controller's sweep is what reads ``kind``.
 
     The one place that says so: the sweep's own clock and a page asking for a
-    reading both go by it. A kind nothing declares is not swept.
+    reading both go by it. A kind nothing declares is not swept, nor one only a
+    disabled section shows.
     """
 
+    if kind in unread_kinds():
+        return False
     reading = OBSERVATIONS.get(kind)
     if reading is not None:
         return reading.read_by == "controller" and not reading.on_open

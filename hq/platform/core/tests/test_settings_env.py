@@ -6,7 +6,6 @@ env file itself, so a bare ``python -c`` starts as the server does.
 """
 
 import ast
-import importlib.util
 import json
 import os
 import re
@@ -18,7 +17,6 @@ from unittest import mock
 
 from django.test import SimpleTestCase, override_settings, tag
 
-from hq.config.devtools import DEBUG_TOOLBAR_APP, DEBUG_TOOLBAR_MIDDLEWARE, TRUSTED_TYPES_DIRECTIVES
 from hq.platform.application.code_identity import HOST
 from hq.platform.application.tests.facts import TOP, Found, grouped, imports, package_of, scan
 from hq.platform.core import checks
@@ -89,8 +87,6 @@ DECIDED_HERE = (
     "SEVERINO_APP_ENV_PATH",
     "SEVERINO_CLIENT_KEY",
     "SEVERINO_DATABASE_PATH",
-    "SEVERINO_DEBUG_TOOLBAR",
-    "SEVERINO_DEBUG_TOOLBAR_IPS",
     "SEVERINO_FINDINGS_AUTO_REMEDY",
     "SEVERINO_OIDC_ISSUER",
     "SEVERINO_SANDBOX",
@@ -190,21 +186,6 @@ class StartedSettingsTests(SimpleTestCase):
                     "from hq.config import settings", drop=DECIDED_HERE, **REQUIRED, SEVERINO_ADDRESS=refused
                 )
                 self.assertIn("SEVERINO_ADDRESS is a scheme and a name", result.stderr)
-
-    def test_the_debug_toolbar_is_installed_only_with_debug_and_its_flag_where_it_is_importable(self):
-        importable = importlib.util.find_spec(DEBUG_TOOLBAR_APP) is not None
-        names = ("SEVERINO_DEBUG_TOOLBAR", "INSTALLED_APPS", "MIDDLEWARE", "SECURE_CSP")
-        for debug, flag, installed in (("0", "1", False), ("1", "maybe", False), ("1", "1", importable)):
-            with self.subTest(debug=debug, flag=flag):
-                read = settings_of(*names, **REQUIRED, DJANGO_DEBUG=debug, SEVERINO_DEBUG_TOOLBAR=flag)
-                held = {
-                    read["SEVERINO_DEBUG_TOOLBAR"],
-                    DEBUG_TOOLBAR_APP in read["INSTALLED_APPS"],
-                    DEBUG_TOOLBAR_MIDDLEWARE in read["MIDDLEWARE"],
-                    # Its panels need markup the policy refuses.
-                    not set(read["SECURE_CSP"]) & TRUSTED_TYPES_DIRECTIVES,
-                }
-                self.assertEqual(held, {installed})
 
     def test_no_server_starts_without_its_signing_key_or_database(self):
         for debug in ("0", "1"):

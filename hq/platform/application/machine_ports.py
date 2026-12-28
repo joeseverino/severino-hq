@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, NamedTuple
 from hq.config.networks import is_loopback
 from hq.domains.control_plane.observations.firewall import FirewallEnd, FirewallList, FirewallPath
 lazy from hq.config.serve import LISTENS_AT
-lazy from hq.domains.control_plane.connection_kinds import CONNECTION_KINDS
+lazy from hq.domains.control_plane.connection_kinds import connection_kinds
 lazy from hq.domains.control_plane.observations.portainer import RuntimeRecord
 lazy from hq.domains.control_plane.provider_adapters.declarations import MACHINE_KIND
 lazy from hq.platform.core.network import host_of, split_endpoint
@@ -187,7 +187,7 @@ class _Evidence:
     def __init__(self):
         rows = connection_rows()
         self.shells = [row for row in rows if points_at_host(row.endpoint)]
-        self.services = [row for row in rows if row.provider in CONNECTION_KINDS and not points_at_host(row.endpoint)]
+        self.services = [row for row in rows if row.provider in connection_kinds() and not points_at_host(row.endpoint)]
 
     def logins(self, machine) -> set[int]:
         """The ports HQ's connections open a shell on it at."""

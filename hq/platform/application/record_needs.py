@@ -31,6 +31,7 @@ from .inventory import record_identity
 from .projection import read_once
 from .security import Principal, is_interactive
 lazy from .connections.rows import offered_rows
+lazy from .connections.setup import docs_url
 lazy from .hq_self import hq_hostnames, sign_in_hostname
 lazy from .infrastructure import AUTHORED_KINDS
 lazy from .machines import supervision
@@ -76,10 +77,18 @@ def _as_its_source_wrote(each: Declaration) -> bool:
 
 
 WRITABLE = Need("connection-writes", _connection, "The connection for this change is read-only")
+
+
+def _public_dns(_record) -> Reading:
+    if settings.SEVERINO_INFRASTRUCTURE_ENABLE_PUBLIC_DNS:
+        return Reading.met()
+    return Reading.unmet(fix_url=docs_url("Deployment.md", "configuration"))
+
+
 PUBLIC_DNS = Need(
     "public-dns",
-    lambda _record: settings.SEVERINO_INFRASTRUCTURE_ENABLE_PUBLIC_DNS,
-    "Public DNS changes are off on this server",
+    _public_dns,
+    "Public DNS changes are disabled on this server",
     applies=_seen_by_the_public,
 )
 SWITCHED_ON = Need("switched-on", lambda record: record.enabled, "It is disabled in HQ")

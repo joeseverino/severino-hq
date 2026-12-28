@@ -1,7 +1,7 @@
 """Every value a template of HQ prints is held to ``application.printable``.
 
 ``install`` gates the names Django prints through. A template outside HQ's
-directories is a third party's (Django's widgets, the debug toolbar, an error
+directories is a third party's (Django's widgets, an error
 page built from a string) and prints as it always has.
 """
 

@@ -125,10 +125,6 @@ class Renewing(Operating):
     )
 
 
-class Capable(Query):
-    capability: list[str] = Field([], description="A kind:action the controller can perform.")
-
-
 class Claiming(Reporting):
     lease_seconds: LeaseSeconds = Field(LEASE_SECONDS, alias="lease-seconds", description="Lease length in seconds.")
     capability: list[str] = Field([], description="A kind:action the controller can perform.")

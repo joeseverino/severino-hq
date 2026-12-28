@@ -17,7 +17,7 @@ from playwright.sync_api import Browser, Page, expect, sync_playwright
 
 from demo.examples import examples, own
 from demo.serve import serving
-from hq.platform.core.source import REPOSITORY, in_repository
+from hq.platform.core.source import REPOSITORY
 from tools import demo_pages
 from tools.browser.uncaught import Uncaught
 from tools.browser.widths import PHONE_SCREEN, WIDTHS
@@ -553,8 +553,8 @@ class DemoSiteTests(unittest.TestCase):
                     path = urlsplit(link).path
                     self.assertTrue((OUT / path.lstrip("/") / "index.html").is_file(), f"{path} is a page of the demo")
                     continue
-                self.assertTrue(link.startswith(in_repository("")), link)
-                file = link.removeprefix(in_repository("")).partition("#")[0]
+                self.assertTrue(link.startswith(f"{REPOSITORY}/blob/main/"), link)
+                file = link.removeprefix(f"{REPOSITORY}/blob/main/").partition("#")[0]
                 self.assertTrue((_ROOT / file).is_file(), f"{file} is in the repository")
         # The day it was saved, written the way HQ writes a day.
         self.assertRegex(about.group(0) if about else "", r'saved <time datetime="[^"]+" title="[^"]+">[^<]+</time>')

@@ -5,7 +5,7 @@ so a provider imports its vocabulary without the registry in
 
 import re
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from functools import cache
 from typing import TYPE_CHECKING, Annotated, Any, Literal, NamedTuple, get_args, get_type_hints
@@ -28,6 +28,7 @@ from hq.platform.application.moments import expiry_words, moment, when_day
 from hq.platform.application.record_errors import Sentence, worded
 from hq.platform.application.routes import reverse
 from hq.platform.application.tone import Phrase
+from hq.platform.application.ui import ended
 
 from .credential_spec import Grants, Minter
 from .glance_shapes import GlanceObservation
@@ -36,6 +37,8 @@ from .observations.contract import ObservationRecord, ReadingPart, ServiceFacet
 from .permissions import Permission
 
 if TYPE_CHECKING:
+    from hq.platform.application.switched_on import SwitchedOn
+
     from .provider_adapters.contracts import ServedCertificate
 
 
@@ -182,6 +185,19 @@ class Observes:
 
 
 @dataclass(frozen=True, slots=True)
+class ForSection:
+    """What of a connection serves only one menu group's optional sections, so
+    nothing asks for it while they are disabled."""
+
+    # As it follows what the connection gives without them.
+    gives: str = ""
+    # The readings and resource kinds only they show.
+    kinds: tuple[str, ...] = ()
+    writes: tuple[Permission, ...] = ()
+    observes: tuple[Observes, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
 class ConnectionKind:
     """One connection provider: its name on the page, and how its credential is held."""
 
@@ -203,7 +219,7 @@ class ConnectionKind:
     # whose address each connection states.
     address: str = ""
     # Permissions a scoped credential needs to change what HQ manages through
-    # it, beside the reads its readings declare (``observer_permissions``).
+    # it, beside the reads its readings declare (``credential_reads``).
     writes: tuple[Permission, ...] = ()
     # What connecting it gives the owner, in one line of his own words: the
     # Connections page offers it by this, never by the names of its kinds.
@@ -219,9 +235,24 @@ class ConnectionKind:
     grants: Grants | None = None
     # What it is carried for beside the kinds it reconciles.
     observes: tuple[Observes, ...] = ()
+    # What it holds beside all that for an optional section, by the menu group
+    # it is enabled with (``connection_kinds`` adds each that is).
+    sections: Mapping[str, ForSection] = frozendict()
     # The event channel its credential opens, as ``InboundSource`` names it.
     # No probe reads it, so that channel's heartbeat proves it works.
     hears: Literal["", "worker", "local"] = ""
+
+    def composed(self, on: SwitchedOn) -> ConnectionKind:
+        """It as HQ uses it with the menu groups ``on`` enabled."""
+
+        there = [part for group, part in self.sections.items() if on is None or group in on]
+        gives = [self.gives.removesuffix("."), *(part.gives for part in there if part.gives)]
+        return replace(
+            self,
+            gives=ended(", and ".join(gives)),
+            writes=tuple(sorted({*self.writes, *(name for part in there for name in part.writes)})),
+            observes=(*self.observes, *(each for part in there for each in part.observes)),
+        )
 
 
 class ProviderModel(Closed):

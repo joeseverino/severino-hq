@@ -7,6 +7,7 @@ from typing import Any
 
 from hq.domains.control_plane.provider_adapters.pocket_id import in_words
 from hq.platform.application.agent_activity import CLIENT_SETUP, Activity, Admission, AgentStanding, DeviceRow, Streams
+from hq.platform.application.connections.setup import docs_url
 from hq.platform.application.doors import interface_label
 from hq.platform.application.labels import Listed, capfirst
 from hq.platform.application.moments import when
@@ -188,7 +189,7 @@ def _fix(standing: AgentStanding) -> Cell | None:
     grant = Listed(
         _code(standing.identity.client_id),
         Cell("in your sign-in service, then sign it in again."),
-        Cell("Client setup", CLIENT_SETUP, external=True),
+        Cell("Client setup", docs_url(*CLIENT_SETUP), external=True),
         join="spaced",
     )
     return Cell("Grant HQ's permissions to", parts=grant, data={"missing": ""})

@@ -11,7 +11,7 @@ from django.db.models import F
 from pydantic import Field
 
 from hq.domains.control_plane.bridge_names import FailureClass
-from hq.domains.control_plane.connection_kinds import CONNECTION_KINDS
+from hq.domains.control_plane.connection_kinds import connection_kinds
 from hq.domains.control_plane.models import ProviderConnection
 from hq.domains.control_plane.observations.host import RENDER_STATUS_KIND, HostRenderStatusRecord
 from hq.platform.application.json_schemas import MESSAGE
@@ -185,7 +185,7 @@ def record_connections(payload: list[dict[str, Any]], *, admitted: Admitted) -> 
     stored = []
     for connection in payload:
         connection_ref = connection["connection_ref"].strip()
-        if not connection_ref or connection["provider"] not in CONNECTION_KINDS:
+        if not connection_ref or connection["provider"] not in connection_kinds():
             continue
         endpoint = connection["endpoint"][:500]
         if endpoint and endpoint_has_private_parts(endpoint):

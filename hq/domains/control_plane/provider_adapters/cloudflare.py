@@ -25,6 +25,7 @@ from ..permissions import Cloudflare, Permission
 from ..provider_spec import (
     SAVED_ONLY,
     ConnectionKind,
+    ForSection,
     NameContext,
     Observes,
     ProviderModel,
@@ -808,15 +809,13 @@ CONNECTIONS = {
         create="A custom API token in the Cloudflare dashboard, under My Profile, API Tokens.",
         create_url=_TOKENS,
         address="https://api.cloudflare.com/client/v4",
-        # Changing a contact message's status, notes or presence (the
-        # cloudflare.contact_inbox declaration), a domain's DNS records and
-        # the ACME challenges a certificate order writes there, and a
-        # domain's TLS settings (its cloudflare.zone declaration), a Worker's
-        # workers.dev switches (cloudflare.workers_dev) and the names on an
-        # Access application (cloudflare.access_names).
+        # Changing a domain's DNS records and the ACME challenges a certificate
+        # order writes there, a domain's TLS settings (its cloudflare.zone
+        # declaration), a Worker's workers.dev switches
+        # (cloudflare.workers_dev) and the names on an Access application
+        # (cloudflare.access_names).
         writes=(
             Cloudflare.ACCESS_APPS_AND_POLICIES_WRITE,
-            Cloudflare.D1_EDIT,
             Cloudflare.DNS_WRITE,
             Cloudflare.WORKERS_SCRIPTS_WRITE,
             Cloudflare.ZONE_READ,
@@ -830,25 +829,33 @@ CONNECTIONS = {
             extender=_EXTENDER,
             identifier=lambda token: token.id,
         ),
-        gives="Your domains and their public DNS records, your site's visits and contact-form messages, its tunnels, Access apps and Workers.",
+        gives="Your domains and their public DNS records, tunnels, Access apps and Workers.",
         minter=Minter(
             task="mint:cloudflare",
             stores=(("--store", "API_TOKEN"),),
             bootstrap=_BOOTSTRAP,
             account_flag="--account",
         ),
-        observes=(
-            Observes(
-                name="analytics.read",
-                label="Site analytics",
-                summary=(
-                    "Reads site traffic (pages, referrers, countries, devices, "
-                    "browsers, operating systems) and Core Web Vitals."
+        sections={
+            "Web": ForSection(
+                gives="your site's visits and contact-form messages",
+                kinds=(readings.CONTACT_SUBMISSION_KIND, CONTACT_INBOX_KIND),
+                # Changing a contact message's status, notes or presence.
+                writes=(Cloudflare.D1_EDIT,),
+                observes=(
+                    Observes(
+                        name="analytics.read",
+                        label="Site analytics",
+                        summary=(
+                            "Reads site traffic (pages, referrers, countries, devices, "
+                            "browsers, operating systems) and Core Web Vitals."
+                        ),
+                        subject_resource="analytics",
+                        requires=(Cloudflare.ACCOUNT_ANALYTICS_READ,),
+                    ),
                 ),
-                subject_resource="analytics",
-                requires=(Cloudflare.ACCOUNT_ANALYTICS_READ,),
-            ),
-        ),
+            )
+        },
     ),
     # The host's listener alone is lent it (hq-host controller --events): the
     # Worker's socket address (wss://, ending /socket) and the SOCKET_TOKEN

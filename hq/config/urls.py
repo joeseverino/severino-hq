@@ -7,10 +7,6 @@ from django.contrib.auth.decorators import login_not_required
 from django.urls import URLPattern, include, path  # noqa: TID251 - the one module that mounts what each declares
 from mozilla_django_oidc.views import OIDCLogoutView
 
-# Development only (config/devtools.py): the image has no toolbar, so the name
-# is bound lazily and imported only when the setting below calls it.
-lazy from debug_toolbar.toolbar import debug_toolbar_urls
-
 from hq.platform.application.action_items import PRESS_EACH, RESTORE, SET_ASIDE
 from hq.platform.application.agent_access import SET_AGENT_ACCESS, SET_AGENT_BLOCK
 from hq.platform.application.agent_devices import APPROVE_AGENT_DEVICE, BLOCK_AGENT_DEVICE
@@ -193,9 +189,6 @@ urlpatterns = [
 # Not routed at all off the scratch server (config/devtools.py).
 if settings.SEVERINO_SCRATCH_ACCOUNT:
     urlpatterns.append(path("dev/sign-in/<str:token>/", scratch_sign_in, name="scratch_sign_in"))
-
-if settings.SEVERINO_DEBUG_TOOLBAR:
-    urlpatterns.extend(debug_toolbar_urls())
 
 handler403 = "hq.platform.core.error_views.permission_denied"
 handler404 = "hq.platform.core.error_views.page_not_found"

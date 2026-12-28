@@ -14,7 +14,10 @@ from django.utils import timezone
 
 from hq.domains.assets.models import Asset
 from hq.domains.calendars.models import Entry
+from hq.domains.control_plane.credential_reads import credential_permissions
 from hq.domains.control_plane.models import ApprovalRequest, CapabilityRule
+from hq.domains.control_plane.provider_adapters import CONNECTIONS
+from hq.domains.control_plane.reading_due import ReadingDue
 from hq.domains.expenses.models import Expense
 from hq.domains.projects.models import Project
 from hq.platform.api.openapi import document
@@ -22,18 +25,19 @@ from hq.platform.core import seeds
 from hq.platform.core.example_estate.testing import throwaway_media
 from hq.platform.core.models import AuditLog, SectionChoice
 
-from .. import switched_on
+from .. import sweep_verdict, switched_on
 from ..attention import INFRASTRUCTURE, raised
 from ..capabilities import capability_registry, command_spec, execute_capability
 from ..dashboard import operating_snapshot
 from ..domains import domain_navigation, host_domains
 from ..findings.rules import finding_rules
 from ..held_answer import request_url
+from ..host_work import declare_readings
 from ..integrations import held_graph
 from ..references import reference_to
 from ..resources import resource_registry
-from ..section_choice import SWITCHES
-from ..security import Principal, operator_capabilities, web_principal
+from ..section_choice import SWITCHES, SectionCommand, set_section
+from ..security import Principal, cli_principal, operator_capabilities, web_principal
 from ..web_writes import RETRY_KEY_FIELD
 from .test_rendered import Crawl
 from .writers import keyed
@@ -60,6 +64,14 @@ def composed() -> dict[str, set[str]]:
         "permissions": {str(each) for each in operator_capabilities()},
         "API": set(document()["paths"]),
     }
+
+
+def through_connections() -> set[tuple[str, str]]:
+    """What HQ asks each connection's credential for, and what the controller's next passes read."""
+
+    asked = {(provider, name) for provider in CONNECTIONS for name in credential_permissions(provider, manages=True)}
+    rows = set(ReadingDue.objects.values_list("kind", flat=True))
+    return asked | {("read", kind) for kind in rows.intersection(sweep_verdict.clocks())}
 
 
 def estate_findings() -> set[tuple[str, str, str]]:
@@ -95,6 +107,8 @@ class SectionsOffTests(Crawl, TestCase):
             whole, sections, records = composed(), {each.id for each in host_domains()}, Expense.objects.count()
             self.assertEqual(set(OF_EACH), {each.group for each in SWITCHES})
             findings, linked_name = estate_findings(), "A name only its record gives"
+            declare_readings()
+            connected = through_connections()
             for switch in SWITCHES:
                 capability, payload, model = OF_EACH[switch.group]
                 asked = held(capability, payload)
@@ -116,6 +130,8 @@ class SectionsOffTests(Crawl, TestCase):
                         (self.assertLessEqual if surface == "findings" else self.assertLess)(
                             left[surface], names, surface
                         )
+                    serves = any(switch.group in kind.sections for kind in CONNECTIONS.values())
+                    (self.assertLess if serves else self.assertEqual)(through_connections(), connected)
                     self.assertFalse(gone & (ALWAYS | {rule.domain for rule in finding_rules()}))
                     self.assertEqual(estate_findings(), findings)
                     self.assertContains(self.client.get(request_url(asked.pk)), waits)
@@ -132,6 +148,7 @@ class SectionsOffTests(Crawl, TestCase):
 
                     self.switch(switch.group, on=True)
                     self.assertEqual(composed(), whole)
+                    self.assertEqual(through_connections(), connected)
             self.assertEqual(Expense.objects.count(), records)
             said = AuditLog.objects.filter(object_type="Sections").count()
             self.assertEqual(said, 2 * len(SWITCHES))
@@ -140,6 +157,14 @@ class SectionsOffTests(Crawl, TestCase):
         SectionChoice.objects.all().delete()
         switched_on.catch_up()
         self.assertEqual({each.id for each in host_domains() if each.label in _optional()}, set())
+        # Its first boot asks for no reading of theirs, and enabling them has the next pass take each.
+        declare_readings()
+        before = set(sweep_verdict.clocks())
+        for switch in SWITCHES:
+            with self.captureOnCommitCallbacks(execute=True):
+                set_section(SectionCommand(switch.group, on=True), principal=cli_principal())
+        self.assertLess(before, set(sweep_verdict.clocks()))
+        self.assertLessEqual(set(sweep_verdict.clocks()), set(ReadingDue.objects.values_list("kind", flat=True)))
 
 
 def _optional() -> set[str]:

@@ -317,9 +317,10 @@ def changed_on(run: OperationRequest) -> dict[str, tuple[Line, ...]]:
 def would_change(preview: OperationRequest) -> InSync | Changes | NotTold:
     """What ``preview``, which passed, says would change on the machines it
     ran on, and on any other its playbook reached, which counts as theirs do.
-    One of its machines no recap names cannot be told, unless it stated all it had to (``states_all``)."""
+    One of its own machines no recap names cannot be told: a run that passed
+    ran a task on each of them (``worker._ended``), so its recap is short of what it did there."""
 
-    machines = () if states_all(preview) else (preview.input or {}).get("hosts") or ()
+    machines = (preview.input or {}).get("hosts") or ()
     recaps = _recaps(recapped(preview))
     told = {str(record.get("host") or "") for record in recaps}
     stopped = [str(record.get("host") or "") for record in recaps if _changed(record) is None]

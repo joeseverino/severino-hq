@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, NamedTuple
 
 from django.utils.text import get_text_list
 
-from hq.domains.control_plane.connection_kinds import CONNECTION_CREDENTIALS, CONNECTION_LABELS
+from hq.domains.control_plane.connection_kinds import CONNECTION_CREDENTIALS, CONNECTION_LABELS, unread_kinds
 from hq.domains.control_plane.observations import OBSERVATIONS, ObservationRecord
 from hq.domains.control_plane.provider_adapters.contracts import (
     CREDENTIAL_REFUSAL,
@@ -573,7 +573,15 @@ def _sight(provider: str, connection_ref: str, inventory: dict[str, ProviderInve
                 key=lambda seen: (seen.source, seen.label),
             )
         ),
-        tuple(sorted({spec.label for spec in PROVIDERS.values() if provider in spec.connection_providers})),
+        tuple(
+            sorted(
+                {
+                    spec.label
+                    for kind, spec in PROVIDERS.items()
+                    if provider in spec.connection_providers and kind not in unread_kinds()
+                }
+            )
+        ),
         *(refused or ()),
     )
 

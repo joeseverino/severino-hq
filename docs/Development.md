@@ -1119,20 +1119,6 @@ names, its output kept in `<run>.<side>.log`.
 With `--base`, one page takes about 40 s and every page about two and a half
 minutes.
 
-### Debug toolbar
-
-The Django Debug Toolbar is in the `dev` group and never in the image. It is on
-when `DJANGO_DEBUG` is on and `SEVERINO_DEBUG_TOOLBAR=1`:
-
-```sh
-SEVERINO_DEBUG_TOOLBAR=1 mise run dev:scratch
-```
-
-It shows to loopback clients, or the addresses in
-`SEVERINO_DEBUG_TOOLBAR_IPS`. While it is on, the two Trusted Types
-directives are dropped from the CSP, because its panels use `innerHTML`
-(`hq/config/devtools.py`).
-
 ### Tracing
 
 A request, the capability it runs and an automation worker's pass can be
@@ -1168,7 +1154,7 @@ its own module.
 
 ```text
 hq/
-  config/                 settings, URLs and ASGI/WSGI entrypoints
+  config/                 settings, URLs and the ASGI entrypoint
   platform/
     application/          use cases, authorization and integration contracts
     core/                 platform persistence, rendering and authentication

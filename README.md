@@ -209,7 +209,6 @@ alike work to [`AGENTS.md`](AGENTS.md), the engineering contract.
 | [Dependencies](docs/Dependencies.md) | where every pin lives and how to move one |
 | [Structural Gate](docs/Structural-Gate.md) | how the duplication gate classifies source |
 | [Deployment](docs/Deployment.md) | the pipeline, the host, `hq-host`, a new host |
-| [Release Checklist](docs/Release-Checklist.md) | from a branch to live, and rolling back |
 | [Secrets](docs/Secrets.md) | the vault, the renderer, connections and credentials |
 | [Security](docs/Security.md) | the security design and the production checklist |
 | [Posture](docs/Posture.md) | the checks every HQ enforces, and the standard Advanced HQ Posture holds it to |

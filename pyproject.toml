@@ -74,9 +74,6 @@ DEP003 = [
 ]
 # Development dependencies host code imports.
 DEP004 = [
-    # hq/config/urls.py mounts the toolbar only when SEVERINO_DEBUG_TOOLBAR is
-    # on, which development alone sets; the image installs no toolbar.
-    "debug_toolbar",
     # hq/platform/core/test_runner.py registers the Hypothesis profiles when
     # the suite starts, and does nothing in the image, which has no Hypothesis.
     "hypothesis",
@@ -482,7 +479,6 @@ default-groups = ["dev", "tools", "source-tests"]
 
 [dependency-groups]
 dev = [
-    "django-debug-toolbar==9.0.0",
     # Spans for a trace viewer on this machine (hq/platform/core/tracing.py,
     # hq_runner/tracing.py), sent only while OTEL_EXPORTER_OTLP_ENDPOINT is
     # set; no image installs them. OTLP over HTTP, which needs no grpcio.
@@ -623,7 +619,6 @@ check-typed-exception = true
 # An entrypoint's imports are lazy so they wait for lazily(), which must run before
 # any of them loads; the application it builds then resolves them at once.
 "hq/config/asgi.py" = ["TID255"]
-"hq/config/wsgi.py" = ["TID255"]
 # Test code and the test-support modules tests and demos stand in with, which
 # the bans on production code leave alone: a test patches, and one fixture
 # stands in for an extension that reads over urllib.

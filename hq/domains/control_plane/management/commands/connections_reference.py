@@ -11,6 +11,7 @@ lazy from hq.domains.control_plane.providers import PROVIDERS, provider_reads
 lazy from hq.domains.control_plane.works_with import WorksWith
 lazy from hq.platform.application.connections.setup import reference_markdown, setups
 lazy from hq.platform.application.labels import capfirst
+lazy from hq.platform.application.switched_on import EVERY
 
 # README is written by hand around the table, which stands between these.
 BEGIN = "<!-- Written by `mise run fix` from each adapter's WORKS_WITH. -->\n"
@@ -32,7 +33,7 @@ def _unsaid(rows: dict[str, WorksWith]) -> list[str]:
     # What each connection is used for, and under "" what needs none, which any row may say.
     reads = {provider: {read.kind for read in provider_reads().get(provider, ())} for provider in CONNECTIONS}
     for provider, connection in CONNECTIONS.items():
-        reads[provider] |= {observer.name for observer in connection.observes}
+        reads[provider] |= {observer.name for observer in connection.composed(EVERY).observes}
     reads[""] = {kind for kind, reading in OBSERVATIONS.items() if reading.provider and reading.provider not in reads}
     changes: dict[str, set[str]] = {provider: set() for provider in reads}
     for kind, spec in PROVIDERS.items():
@@ -57,7 +58,8 @@ def works_with_markdown() -> str:
     """README's table: each provider, what HQ reads from it and what it changes there."""
 
     rows: dict[str, WorksWith] = admitted(ADMITTED, "WORKS_WITH")
-    known = {*PROVIDERS, *OBSERVATIONS, *(each.name for kind in CONNECTIONS.values() for each in kind.observes)}
+    observed = (each.name for kind in CONNECTIONS.values() for each in kind.composed(EVERY).observes)
+    known = {*PROVIDERS, *OBSERVATIONS, *observed}
     phrases = (kinds for row in rows.values() for kinds in (*row.reads.values(), *row.changes.values()))
     if gone := sorted({kind for kinds in phrases for kind in kinds} - known):
         raise CommandError(f"A WORKS_WITH names {get_text_list(gone, 'and')}, which no adapter declares.")

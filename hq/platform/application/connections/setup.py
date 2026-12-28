@@ -14,8 +14,9 @@ from dataclasses import dataclass
 
 lazy from django.conf import settings
 
-from hq.domains.control_plane.connection_kinds import CONNECTION_KINDS
-from hq.domains.control_plane.credential_reads import credential_permissions
+from hq.domains.control_plane.connection_kinds import connection_kinds
+from hq.domains.control_plane.credential_reads import credential_permissions, for_sections, without
+from hq.domains.control_plane.permissions import Permission
 from hq.domains.control_plane.provider_spec import ConnectionKind, ConnectionShape, Setting
 
 from .contracts import ConnectionSpec
@@ -52,8 +53,8 @@ class ProviderSetup:
     create_url: str
     # Every permission its reads take, each at its level, but one a change
     # includes, and beside them those only a connection that manages takes.
-    permissions: tuple[str, ...]
-    changes: tuple[str, ...]
+    permissions: tuple[Permission, ...]
+    changes: tuple[Permission, ...]
     # What the credential reaches, where no permission narrows it.
     reaches: str
     guide: tuple[str, str, str] | None
@@ -76,7 +77,7 @@ class ProviderSetup:
         return f"{'an' if self.item_type[0] in 'AEIOU' else 'a'} {self.item_type} item"
 
     @property
-    def asked(self) -> tuple[tuple[str, tuple[str, ...]], ...]:
+    def asked(self) -> tuple[tuple[str, tuple[Permission, ...]], ...]:
         """The permissions its credential takes and no others, those that only read apart from those that change."""
 
         return tuple(
@@ -109,7 +110,7 @@ def connect_command(provider: str, said: Mapping[str, str]) -> str:
     is run on, saying each setting of ``said``. It asks for the secret, or
     reads a private key from its file."""
 
-    key = any(setting.names_key for setting in CONNECTION_KINDS[provider].shape.settings)
+    key = any(setting.names_key for setting in connection_kinds()[provider].shape.settings)
     given = (f"{name}={shlex.quote(value)}" for name, value in said.items())
     return " ".join(("sudo hq-host connect", provider, *given, *(("< KEY_FILE",) if key else ())))
 
@@ -146,14 +147,14 @@ def setups(exclude: frozenset[str] = frozenset()) -> tuple[ProviderSetup, ...]:
 
     return tuple(
         sorted(
-            (_setup(provider, sight.get(provider)) for provider in CONNECTION_KINDS if provider not in exclude),
+            (_setup(provider, sight.get(provider)) for provider in connection_kinds() if provider not in exclude),
             key=order,
         )
     )
 
 
 def _setup(provider: str, sight) -> ProviderSetup:
-    kind = CONNECTION_KINDS[provider]
+    kind = connection_kinds()[provider]
     minter = kind.minter
     asked = credential_permissions(provider, manages=True) if kind.credential == "scoped" else ()
     changes = tuple(name for name in asked if not name.reads(name.api))
@@ -168,7 +169,7 @@ def _setup(provider: str, sight) -> ProviderSetup:
         changes=changes,
         reaches=_reaches(kind) if kind.credential == "coarse" else "",
         guide=kind.shape.guide,
-        mint=" ".join(minter.invocation) if minter else "",
+        mint=shlex.join((*minter.invocation, *without(provider, manages=True))) if minter else "",
         item_type=_item_type(kind.shape),
         fields=_fields(provider, kind),
         settings=_settings(provider, kind),
@@ -266,6 +267,9 @@ each one not yet connected. A test fails when this file falls behind.
 A host keeps its connections itself, given to it by one command run there, or
 reads them from a 1Password vault where its `host.json` names `connect`. How
 each works is in [Secrets](Secrets.md#connections).
+
+Some permissions serve only one of HQ's optional sections, named beside them.
+HQ asks for each while that section is enabled.
 """
 
 
@@ -275,12 +279,21 @@ def reference_markdown() -> str:
     return REFERENCE_HEADER + "".join(_reference_section(setup) for setup in setups())
 
 
+def _only_for(provider: str, name: Permission) -> str:
+    """The section ``name`` is asked for, and what is enough without it."""
+
+    group = for_sections(provider, manages=True).get(name)
+    if group is None:
+        return ""
+    return f" for {group}" + (f"; without it, `{name.reading}`" if name.reading not in (None, name) else "")
+
+
 def _reference_section(setup: ProviderSetup) -> str:
     lines = ["", f"## {setup.label}", "", setup.gives, "", f"{setup.create} [Setup page]({setup.create_url})", ""]
     if setup.asked:
         lines += ["Give it these permissions, and no others.", ""]
     for heading, names in setup.asked:
-        lines += [heading, "", *(f"- `{name}`" for name in names), ""]
+        lines += [heading, "", *(f"- `{name}`{_only_for(setup.provider, name)}" for name in names), ""]
     if setup.reaches:
         lines += [setup.reaches, ""]
     if setup.guide:

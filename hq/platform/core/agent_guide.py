@@ -8,13 +8,13 @@ from django.views.generic import TemplateView
 
 from hq.platform.application import agent_activity
 from hq.platform.application.agent_devices import placement_posture
+from hq.platform.application.connections.setup import docs_url
 from hq.platform.application.findings.steps import ByHand
 from hq.platform.application.page_body import Empty, Section
 from hq.platform.application.pages import PageDialog, PageMixin
 from hq.platform.application.pieces import Partial
 from hq.platform.application.security import web_principal
 from hq.platform.application.tables import Cell, Piece
-from hq.platform.application.web_addresses import web_url
 lazy from hq.platform.application import pocket_id_manager
 lazy from hq.platform.application.findings.derived import offered
 lazy from hq.platform.mcp import address as mcp_address
@@ -45,7 +45,7 @@ def _signed_in(address: str) -> Iterator[Section]:
         "Another agent",
         _code(address),
         lede="Pocket ID must allow the agent's metadata document.",
-        aside=Cell("Caller guide", web_url(agent_activity.CLIENT_SETUP), external=True),
+        aside=Cell("Caller guide", docs_url(*agent_activity.CLIENT_SETUP), external=True),
     )
 
 

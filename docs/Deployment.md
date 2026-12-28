@@ -1037,8 +1037,6 @@ that variable names. `test_settings_env.py` holds this table to the code.
 | `SEVERINO_LOG_LEVEL` | development | a standard Python log level; `INFO` by default. What the host program waits to read (`severino.host`) is said at any |
 | `DJANGO_TEMPLATE_CACHE` | development | whether rendered templates are cached; on unless `DJANGO_DEBUG` |
 | `DJANGO_WHITENOISE_AUTOREFRESH` | development | serves static files from the source trees, uncached; refused with `DJANGO_DEBUG` off in a deployment check |
-| `SEVERINO_DEBUG_TOOLBAR` | development | `1` with `DJANGO_DEBUG` shows Django Debug Toolbar |
-| `SEVERINO_DEBUG_TOOLBAR_IPS` | development | who sees the toolbar; loopback by default |
 | `HQ_DEV_PROFILE` | development | the development server's profile, `secure` for `dev` or `scratch` for `dev:scratch`; set by mise.toml |
 | `HQ_DEV_ACCOUNT` | development | the scratch server's throwaway account, which its sign-in link signs in; set by mise.toml |
 | `UVICORN_HOST` | platform | the address the server listens on, which places HQ's own machine; set by the image's server before it serves, and for a development server by its task; the scratch sign-in link is routed only on loopback |

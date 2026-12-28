@@ -24,7 +24,7 @@ lazy from django.conf import settings
 lazy from starlette.responses import PlainTextResponse
 
 from hq.config.imports import lazily
-from hq.config.networks import is_loopback
+from hq.config.networks import PRIVATE_IPV4_RANGES, is_loopback
 lazy from hq.config import serve
 lazy from hq.config.dev_asgi import migrated_application
 lazy from hq.platform.core.network import strict_host
@@ -57,7 +57,7 @@ ADDRESS = f"http://localhost:{PORT}"
 # Who a request to a published port comes from: the container runtime's
 # gateway, at an address each runtime chooses (Docker Engine's is not Docker
 # Desktop's) in a private range. ``Door`` keeps out the rest of such a range.
-CALLERS = ("127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
+CALLERS = PRIVATE_IPV4_RANGES
 
 
 def refusal(environ: Mapping[str, str], mountinfo: str) -> str:

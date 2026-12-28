@@ -270,14 +270,14 @@ FIREWALL = SequenceSpec(
         **{
             at: Example(f"firewall-{at}", _KEY, APPROVE, IDLE, APPROVE, says=why)
             for at, why in {
-                "waits": "More changes than this path",
-                "two-paths": "More changes than this path",
-                "unapproved": "No one approved it in HQ",
-                "not-told": "What changes on edge-01 is not told",
-                "other-machine": "edge-01 changes too",
-                "behind": "The machine does not have the list this changed",
-                "other-file": "Its commits change more than this list",
-                "git-moved": "The list changed in git since",
+                "waits": "Includes other changes",
+                "two-paths": "Includes other changes",
+                "unapproved": "Not approved in HQ",
+                "not-told": "Can't tell what changes on edge-01",
+                "other-machine": "Also changes edge-01",
+                "behind": "The machine's firewall list is out of date",
+                "other-file": "Includes other commits",
+                "git-moved": "Firewall list changed since",
             }.items()
         },
     },

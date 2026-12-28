@@ -585,10 +585,13 @@ create nothing: a secret goes into 1Password and nowhere else.
   and creates a user-owned token with an expiry and optional client IP ranges.
   A user permission (API Tokens Read) is granted on the bootstrap token's own
   user, which its policies name.
-  `--list-groups` prints the current names.
+  `--list-groups` prints the current names. `--without Web` leaves out what
+  only that optional section uses. HQ's own commands name each section that is
+  disabled, since the task runs in a checkout that cannot know. A token that
+  already holds such a permission keeps it.
 - `mise run mint:cloudflare --token <id>` adds to the connection's existing
-  token what HQ asks and it lacks, and takes back each write group HQ does not
-  ask for, in place: the same bootstrap reads the token's details, adds each
+  token what HQ asks and it lacks, and takes back each write group no section
+  of HQ uses, in place: the same bootstrap reads the token's details, adds each
   missing permission group to the token's first allow policy at its level
   (user, account or zone), removes each write group no line names from its
   allow policies (a Read beyond what HQ asks stays), and writes the token back
@@ -616,7 +619,7 @@ create nothing: a secret goes into 1Password and nowhere else.
 Both lists are `credential_permissions` in
 `hq.domains.control_plane.credential_reads`: the `requires` of every reading
 for that provider, the reads that are not readings yet, and the `writes` its
-connection kind declares (D1 Edit for the contact inbox, `devices:core`,
+connection kind declares (D1 Edit for the contact inbox while Web is enabled, `devices:core`,
 `devices:routes` and `policy_file` for the tailnet), the same list the
 setup card and a credential fix name. Each task is its connection kind's
 `minter`. `--permissions` and

@@ -10,17 +10,10 @@ from dataclasses import dataclass
 from ipaddress import IPv4Network, IPv6Network, ip_address, ip_network
 from pathlib import Path
 
-from hq.config.networks import TAILNET_RANGES
+from hq.config.networks import PRIVATE_IPV4_RANGES, TAILNET_RANGES
 
 TAILNET = tuple(ip_network(network) for network in TAILNET_RANGES)
-PRIVATE = (
-    ip_network("10.0.0.0/8"),
-    ip_network("172.16.0.0/12"),
-    ip_network("192.168.0.0/16"),
-    ip_network("127.0.0.0/8"),
-    ip_network("::1/128"),
-    ip_network("fc00::/7"),
-)
+PRIVATE = tuple(ip_network(network) for network in (*PRIVATE_IPV4_RANGES, "::1/128", "fc00::/7"))
 # Reserved for documentation. Nothing answers at one: a name pointed there is
 # parked.
 DOCUMENTATION = (

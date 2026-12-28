@@ -88,7 +88,7 @@ EXAMPLES = (
                 refused="edge refused ccccccc: caddy adapt failed at line 12 of Caddyfile.",
                 holds=_BEFORE,
                 title="Config rejected",
-                claim="Caddy adapt failed at line 12 of Caddyfile. It still serves what it did.",
+                claim="Caddy adapt failed at line 12 of Caddyfile. Still running the previous config.",
             ),
             _stood(
                 _LOADED,
@@ -96,7 +96,7 @@ EXAMPLES = (
                 refused="GitHub did not answer.",
                 holds=_BEFORE,
                 title="Not loaded",
-                claim="GitHub did not answer. HQ tries again by itself.",
+                claim="GitHub did not answer. Retrying automatically.",
             ),
             # Whether or not it holds what git does.
             _stood(_LOADED, says={"running": False}, title="Caddy is not running"),

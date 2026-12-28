@@ -9,9 +9,12 @@ A host keeps its connections itself, given to it by one command run there, or
 reads them from a 1Password vault where its `host.json` names `connect`. How
 each works is in [Secrets](Secrets.md#connections).
 
+Some permissions serve only one of HQ's optional sections, named beside them.
+HQ asks for each while that section is enabled.
+
 ## Cloudflare API
 
-Your domains and their public DNS records, your site's visits and contact-form messages, its tunnels, Access apps and Workers.
+Your domains and their public DNS records, tunnels, Access apps and Workers, and your site's visits and contact-form messages.
 
 A custom API token in the Cloudflare dashboard, under My Profile, API Tokens. [Setup page](https://dash.cloudflare.com/profile/api-tokens)
 
@@ -34,7 +37,7 @@ Only to read:
 To make changes, with manages on (without it, the read level of each that has one):
 
 - `Access: Apps and Policies Write (account)`
-- `D1 Edit (account; API: D1 Write)`
+- `D1 Edit (account; API: D1 Write)` for Web; without it, `D1 Read (account)`
 - `DNS Write (zone)`
 - `Workers Scripts Write (account)`
 - `Zone Settings Write (zone)`
@@ -217,7 +220,7 @@ In the 1Password vault, as a Login item:
 
 ## GitHub App
 
-Repo rules on your repositories, and HQ's deploys waiting for your approval.
+HQ's deploys waiting for your approval, and repo rules on your repositories.
 
 A GitHub App on your account; mise run wire-github-app records its ID, stores its key and points its webhook at the inbound-events Worker. [Setup page](https://github.com/settings/apps/new)
 

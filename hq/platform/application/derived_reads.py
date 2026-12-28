@@ -9,6 +9,7 @@ so none can be returned.
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
+from hq.domains.control_plane.connection_kinds import unread_kinds
 from hq.domains.control_plane.names import is_hostname, normalized_hostname
 from hq.domains.control_plane.observations import OBSERVATIONS
 
@@ -392,7 +393,8 @@ def _rows(kinds) -> dict[str, ProviderInventory]:
 def list_readings(*, provider: str | None = None, limit: int = 50) -> ResourceCollection:
     """Every registered reading kind and whether its last read succeeded."""
 
-    kinds = [kind for kind, spec in OBSERVATIONS.items() if provider is None or spec.provider == provider]
+    listed = {kind: spec for kind, spec in OBSERVATIONS.items() if kind not in unread_kinds()}
+    kinds = [kind for kind, spec in listed.items() if provider is None or spec.provider == provider]
     rows = _rows(kinds)
     return page_of(kinds, limit, each=lambda kind: _reading(kind, rows.get(kind)))
 

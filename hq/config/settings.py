@@ -20,11 +20,7 @@ from django.core.exceptions import ImproperlyConfigured
 from django.utils.csp import CSP
 
 from hq.config.devtools import (
-    DEBUG_TOOLBAR_APP,
-    DEBUG_TOOLBAR_MIDDLEWARE,
-    debug_toolbar_enabled,
     scratch_account,
-    without_trusted_types,
 )
 
 from . import sandbox
@@ -417,8 +413,6 @@ TEMPLATES = [
 # Forms render through the template loaders, so templates/django/forms/ holds
 # HQ's field markup and every {{ form }} or {{ field.as_field_group }} wears it.
 FORM_RENDERER = "django.forms.renderers.TemplatesSetting"
-
-WSGI_APPLICATION = "hq.config.wsgi.application"
 
 
 # ----- Caches ------------------------------------------------------------------
@@ -922,26 +916,6 @@ for _d in (
     # a clear error from Django when the resource is actually accessed.
     with contextlib.suppress(OSError):
         _d.mkdir(parents=True, exist_ok=True)
-
-# ----- Development only: Django Debug Toolbar ---------------------------------
-
-# See config/devtools.py. Installed from the dev dependency group, which the image
-# never installs; enabled only with DEBUG on and the flag set, outside the suite.
-SEVERINO_DEBUG_TOOLBAR = debug_toolbar_enabled(
-    debug=DEBUG, requested=env_bool("SEVERINO_DEBUG_TOOLBAR"), testing=RUNNING_TESTS
-)
-if SEVERINO_DEBUG_TOOLBAR:
-    INSTALLED_APPS.append(DEBUG_TOOLBAR_APP)
-    # Inside the policy middleware, so the nonce on the toolbar's scripts is the
-    # one the header states.
-    MIDDLEWARE.insert(
-        MIDDLEWARE.index("django.middleware.csp.ContentSecurityPolicyMiddleware") + 1,
-        DEBUG_TOOLBAR_MIDDLEWARE,
-    )
-    SECURE_CSP = without_trusted_types(SECURE_CSP)
-# Who sees the toolbar: loopback, unless a developer behind a proxy names more.
-# Empty, Django's default, whenever it is off.
-INTERNAL_IPS = env_list("SEVERINO_DEBUG_TOOLBAR_IPS", ["127.0.0.1", "::1"]) if SEVERINO_DEBUG_TOOLBAR else []
 
 # The throwaway account the scratch server's sign-in link signs in
 # (core/dev_sign_in.py); empty, and the link not routed, on any other server.

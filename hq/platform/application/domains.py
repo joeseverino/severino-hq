@@ -156,13 +156,6 @@ def disabled_with(capability: str) -> Sentence:
     return worded("")
 
 
-def disabled_resources() -> frozenset[str]:
-    """The resources of the sections that are disabled, by name."""
-
-    providers = (section.integration.resources for section in plugins.composition().off)
-    return frozenset(spec.name for provider in providers if provider is not None for spec in provider())
-
-
 # What a whole host means by "recent". A week, so a quiet Tuesday does not read
 # as a site nobody visits: long enough to be a shape, short enough to still be
 # news. A writeup earns its traffic over months (analytics' own content window);

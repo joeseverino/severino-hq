@@ -1,30 +1,15 @@
 """Development-only layers. Off unless asked for, and never on an install.
 
-The Debug Toolbar comes from the dev dependency group, which the image never
-installs, and the environment routes the scratch sign-in link only on the
-scratch profile on loopback, so neither can reach production. The image's
-trial routes the link in code (hq/config/trial.py).
+The environment routes the scratch sign-in link only on the scratch profile on
+loopback, so it cannot reach production. The image's trial routes the link in
+code (hq/config/trial.py).
 """
-
-import importlib.util
 
 from hq.config.networks import is_loopback
 
-DEBUG_TOOLBAR_APP = "debug_toolbar"
-DEBUG_TOOLBAR_MIDDLEWARE = "debug_toolbar.middleware.DebugToolbarMiddleware"
-
-# The toolbar renders its panels by assigning fetched HTML to `innerHTML`,
-# which Trusted Types refuses. These directives are dropped while it is on;
-# every other directive, the nonce included, stays as production sends it.
+# What the API reference's policy drops, since its bundle assigns markup to
+# `innerHTML`, which Trusted Types refuses.
 TRUSTED_TYPES_DIRECTIVES = frozenset({"require-trusted-types-for", "trusted-types"})
-
-
-def debug_toolbar_enabled(*, debug: bool, requested: bool, testing: bool) -> bool:
-    """Whether the settings may install the toolbar."""
-
-    if not (debug and requested) or testing:
-        return False
-    return importlib.util.find_spec(DEBUG_TOOLBAR_APP) is not None
 
 
 def without_trusted_types(policy: dict[str, list[str]]) -> dict[str, list[str]]:

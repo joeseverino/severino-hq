@@ -180,11 +180,12 @@ class HeadWay:
 
     @cached_property
     def outdated(self) -> bool:
-        """Whether its preview is no longer its playbook's (``outdated``): one
-        whose apply began stays its preview, though adopting the head moves its playbook, as one turned down does."""
+        """Whether its preview, which passed, is no longer its playbook's (``outdated``): any other stands as
+        its run does, in the words of each way that run is a step of. One whose apply began stays its preview, though
+        adopting the head moves its playbook, as one turned down does."""
 
         preview = self.asked[0]
-        if preview is None or self.rejected is not None:
+        if preview is None or preview.state != OperationRequest.State.SUCCEEDED or self.rejected is not None:
             return False
         return outdated(preview.input or {}) and not _began(preview)
 

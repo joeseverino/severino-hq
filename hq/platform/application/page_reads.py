@@ -17,7 +17,7 @@ from typing import Any
 from django.urls import URLResolver, resolve
 
 from hq.platform.application.url_query import with_query
-lazy from hq.domains.control_plane.connection_kinds import CONNECTION_KINDS, CONNECTION_LABELS
+lazy from hq.domains.control_plane.connection_kinds import CONNECTION_LABELS, connection_kinds
 lazy from hq.domains.control_plane.models import ProviderConnection
 lazy from hq.domains.control_plane.observations import OBSERVATIONS
 lazy from hq.domains.control_plane.providers import PROVIDERS
@@ -47,7 +47,7 @@ def readers(names: Iterable[str]) -> tuple[str, ...]:
     for name in names:
         declared, reading = PROVIDERS.get(name), OBSERVATIONS.get(name)
         found += [name, *(declared.connection_providers if declared else ()), *((reading.provider,) if reading else ())]
-    return tuple(provider for provider in dict.fromkeys(found) if provider in CONNECTION_KINDS)
+    return tuple(provider for provider in dict.fromkeys(found) if provider in connection_kinds())
 
 
 @derivation(
@@ -83,7 +83,7 @@ def here(names: Iterable[str]) -> bool:
     what HQ says and never who it lets in: admission stays on its settings."""
 
     asked = frozenset(names)
-    if unknown := {name for name in asked - CONNECTION_KINDS.keys() - OBSERVATIONS.keys() if name not in PROVIDERS}:
+    if unknown := {name for name in asked - connection_kinds().keys() - OBSERVATIONS.keys() if name not in PROVIDERS}:
         raise LookupError(f"no connection is or reads a {', '.join(sorted(unknown))}")
     return not asked or not asked.union(readers(asked)).isdisjoint(_held())
 
