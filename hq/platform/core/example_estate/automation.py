@@ -807,6 +807,18 @@ def head_lands(head: str, subject: str, ended: Ended, *, ago: timedelta, files: 
             at = OperationRequest.objects.get(pk=run.pk).completed_at or at
 
 
+def scan_waits(owner, head: str, subject: str) -> None:
+    """A commit landed on the playbooks' repository while their worker is at
+    a run ``owner`` asked for on another machine (``working``), so its scan waits for that to end."""
+
+    working(owner, EDGE)
+    _head_read(head, subject)
+    hq = internal_principal(doors.CONTROLLER)
+    with doors.controller("sweep"), bindings.audit_operation(operation=SCAN, principal=hq):
+        if queue_scan(principal=hq, once=f"example-scan-{head}") is None:
+            raise RuntimeError("The estate's scan was not queued.")
+
+
 def head_applying(person: Principal, stand: str) -> None:
     """HQ's preview of the newest head passed with changes
     (``_heads_previewed``), and the apply ``person`` pressed from it four

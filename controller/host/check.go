@@ -1,6 +1,7 @@
 package host
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -57,6 +58,8 @@ type Checker struct {
 	GroupID               func(name string) (uint32, error)
 	// HostConfig is host.json, which names what holds the web's key.
 	HostConfig string
+	// State holds which machine the keys were made on (StateDir).
+	State string
 	// OnTailnet is whether this machine is on a tailnet (OnTailnet on a host).
 	OnTailnet func() bool
 	// Workerd is where the install puts the events Worker's runtime
@@ -85,6 +88,8 @@ func (c *Checker) skip(format string, args ...any) {
 
 // Check runs every check and returns the exit it adds up to.
 func (c *Checker) Check(ctx context.Context) int {
+	c.firstBoot(ctx)
+	c.copied(ctx)
 	c.answers(ctx)
 	c.verified(ctx)
 	c.signers(ctx)
@@ -124,6 +129,39 @@ func (c *Checker) answers(ctx context.Context) {
 	}
 	if state, err := c.Units.Unit(ctx, SecretsUnit); err == nil && state.ActiveState == "failed" {
 		c.bad("the renderer failed, so HQ and the controller go on with what it last wrote; 'journalctl -u %s' says why", SecretsUnit)
+	}
+}
+
+// firstBoot: a copy of a prepared machine finished its install, which removes
+// its builder's answers last (InstallPrepared).
+func (c *Checker) firstBoot(ctx context.Context) {
+	if _, err := os.Lstat(firstBootFile(c.HostConfig)); err != nil {
+		return
+	}
+	state, _ := c.Units.Unit(ctx, FirstBootUnit)
+	if state.up() || state.ActiveState == "activating" {
+		c.unknown("HQ is being installed on this copy; 'journalctl -fu %s' follows it", FirstBootUnit)
+		return
+	}
+	c.bad("HQ's install on this copy is not finished: %s; 'journalctl -u %s' says more, and 'sudo systemctl start %s' goes on with it",
+		cmp.Or(state.StatusText, "it has not run since this machine started"), FirstBootUnit, FirstBootUnit)
+}
+
+// copied: HQ's keys were made on this machine, where their making recorded
+// which one it was (prepareSecretKey).
+func (c *Checker) copied(ctx context.Context) {
+	record := filepath.Join(c.State, keysMachineName)
+	made, err := os.ReadFile(record)
+	if err != nil {
+		return
+	}
+	switch here, err := machineID(ctx, c.Command); {
+	case err != nil:
+		c.unknown("whether HQ's keys were made here is not known: %v", err)
+	case here != strings.TrimSpace(string(made)):
+		c.bad("HQ's keys were copied from another machine, so whoever holds either can sign in to both; replace this machine with a copy that makes its own, as docs/Lab-Template.md says, or, where only its own ID was reset, 'sudo rm %s'", record)
+	default:
+		c.ok("HQ's keys were made on this machine")
 	}
 }
 

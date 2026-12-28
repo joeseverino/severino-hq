@@ -7,7 +7,7 @@ from datetime import timedelta
 from itertools import pairwise
 from urllib.parse import parse_qs, urlsplit
 
-from django.db.models import F, Q
+from django.db.models import F
 
 from hq.domains.control_plane.models import (
     ApprovalRequest,
@@ -20,8 +20,10 @@ from hq.platform.core.models import AuditLog
 from hq.platform.core.testing import run_ended
 
 from ..action_links import READ_NOW_CAPABILITY
-from ..automation_runs import APPLY as APPLY_PREVIEW, NEVER_STARTED, applying, resource_key
+from ..automation_heads import replaced
+from ..automation_runs import APPLY as APPLY_PREVIEW, NEVER_STARTED, applying, resource_key, spent
 from ..automation_sources import decisions, standing
+from ..automation_verdict import outdated
 from ..controller import renew_operation
 from ..dashboard import readable_queue
 from ..decisions import Doing, decision, doing
@@ -174,6 +176,11 @@ class Promises:
         return dict(pairs) | {within: name for name, within in pairs}
 
     def _one_row_each(self, reader: Principal, queue, listed) -> set[tuple[str, str]]:
+        for item in (each for each in queue if each["asked"]):
+            row = ApprovalRequest.objects.get(pk=item["asked"]).instance
+            others = {each.sequence.about for each in listed.values() if each.row.name == row.name and each.row != row}
+            own = (way(named_spec(row.workflow), row, self.test.person) or Sequence("", "", ())).about
+            assert item["title"] not in others - {own}, f"{own} is decided on a row named {item['title']}"
         waits = pending(principal=self.test.person, limit=None)
         among = {name for name, held in Counter(held.instance.name for held in waits).items() if held > 1}
         # Several requests in one instance are a row each; anything else in it is one row.
@@ -260,12 +267,13 @@ class Promises:
             setup = release.instance.operations.filter(input__operation=HOST_APPLY.id).exclude(input__has_key="check")
             assert setup.filter(state=OperationRequest.State.SUCCEEDED).exists(), f"{release} follows no setup"
         for preview in self._previews():
-            since = preview.instance.operations.filter(created_at__gt=preview.created_at).exclude(NEVER_STARTED)
-            failed = Q(completed_at__isnull=False) & ~Q(state=OperationRequest.State.SUCCEEDED)
-            acted = since.exclude(input__has_key="check").exclude(failed).order_by("created_at")
-            assert not acted.filter(idempotency_key=applying(preview))[:1] or acted[0].idempotency_key == applying(
-                preview
-            ), f"{preview} was applied over a run that applied its head"
+            ran = preview.instance.operations.filter(created_at__gt=preview.created_at, input__operation=HOST_APPLY.id)
+            ran = ran.exclude(NEVER_STARTED).exclude(input__has_key="check")
+            for apply in ran.filter(idempotency_key=applying(preview)):
+                # One that failed leaves its head to be applied again, whatever ran before it.
+                last = ran.filter(created_at__lt=apply.created_at).order_by("-created_at").first()
+                over = last is not None and not spent(last)
+                assert not over, f"{preview} was applied over {last}, which applied its head"
 
     def _applied_alone_as_pressed(self, run: OperationRequest, at: str) -> None:
         """What HQ applies by itself is one path's change, as a person pressed
@@ -287,6 +295,12 @@ class Promises:
         assert pressed, f"HQ applied {git.paths(at)} on {git.paths(self.machine)}, which nobody pressed"
         assert len(moved) == 1, f"HQ applied {moved} for a path alone"
         save = pressed[0]
+        back = [
+            each
+            for each in OperationRequest.objects.filter(action="save")
+            if handed(each).get("takes_back") == str(save.pk)
+        ]
+        assert not back, f"HQ applied {save}, which {back} had taken back"
         asked = (run.requested_actor, run.requested_interface, run.approval_id)
         assert asked == (save.requested_actor, save.requested_interface, save.approval_id), f"{run} is not {save}'s"
         assert save.approval_id is None or save.approval.state == ApprovalState.APPROVED, f"nobody approved {save}"
@@ -317,7 +331,10 @@ class Promises:
             waits = [item["instance"] or "" for item in readable_queue(self.test.person) if pressable(item)]
             if any(name.startswith("head_apply:") for name in waits):
                 return
-            if not since.exists() and self.clock.at - save.completed_at < timedelta(hours=2):
+            # A preview that has yet to come, or that nobody can apply, is waited for no longer than this.
+            last = since.order_by("-created_at").first()
+            comes = last is None or outdated(last.input) or replaced(last)
+            if comes and self.clock.at - (last or save).completed_at < timedelta(hours=2):
                 return
         one_at_a_time("firewall", f"{MACHINE}/{PATH}")
 
@@ -470,7 +487,10 @@ class Promises:
             if started:
                 assert started not in item["gist"], f"{name} names {started} twice: {item['gist']}"
             workflow, _, key = name.partition(":")
-            spec = named_spec(workflow)
+            if (spec := named_spec(workflow)) is None:
+                # Named by its id: it ended, and another was opened under its name.
+                assert listed[name].row.ended_at, f"{name} is open, and its row names it by its id"
+                continue
             if item["asked"] or item["rule"] not in {each.name for each in spec.rules()} or not spec.offered(key):
                 continue
             # A row that offers the press says what its reader weighs before it.

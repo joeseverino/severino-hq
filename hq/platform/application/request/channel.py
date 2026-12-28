@@ -6,9 +6,9 @@ from typing import Final
 from django.conf import settings
 
 from hq.config.networks import is_loopback
-from hq.platform.core.network import PROXY, admits_any, client_ip, forwarded_hops, split_host_port, strict_host, within
+from hq.platform.core.network import PROXY, client_ip, forwarded_hops, split_host_port, strict_host, within
 
-from ..reach import NETWORKS, TAILNET, network_of
+from ..reach import NETWORKS, network_of
 from ..tone import Tone
 
 
@@ -40,14 +40,6 @@ class Channel:
     @property
     def private(self) -> bool:
         return self.id in {"here", "tailnet", "network", "loopback"}
-
-
-def by_tailnet(asked: bool) -> bool:
-    """Whether a tailnet is this install's private way in: it is ``asked`` of
-    one (``posture.asked``) and lets it in. Where the operator named another
-    network instead, that is the way in, whatever HQ reads."""
-
-    return asked and admits_any(TAILNET)
 
 
 TAILNET_CHANNEL = Channel("tailnet", NETWORKS["tailnet"], "", Tone.GOOD)

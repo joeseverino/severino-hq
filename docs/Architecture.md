@@ -2029,14 +2029,27 @@ firewall changed in HQ (`firewall.path.set`, `firewall.path.remove`). The
 controller commits that path's lines alone and refuses a path that is no longer
 what the asker saw. The preview of that head then has to say this change and
 nothing more (`firewall_setup.waits_because`): a person pressed or approved it,
-every machine is told of, only this one changes and only by this path, the
+its machine is told of and so is every other the recap names (one it does not
+name was not played, since Ansible's recap lists every host with a task that
+ended), only this one changes and only by this path, the
 machines have the list that person saw, the head's differs in this change
 alone, and no other run that changes a machine, such as a rollback, was asked
 meanwhile. HQ decides that once, as the preview ends, and applies a save at
 most once: never again after its apply was cancelled or failed, nor after a
 preview of it was rejected; a person's own press may apply it once more. What HQ cannot tell waits, with the reason on the
 change's Approve step. Where the preview finds the machine in sync, nothing is
-applied, and a path that is no longer as it was saved is told as undone. The apply is the save's next step, so an agent's change
+applied, and a path that is no longer as it was saved is told as undone.
+
+Until a worker starts that apply, the change's page offers Undo, the same press
+it offers once it ended (`SequenceSpec.takes_back`). Pressed then, it is a step
+of the change itself: it cancels the apply HQ queued, saves the path as it was,
+and the change ends there, since no machine ever had it
+(`firewall_setup.Saved.held_back`). Any other change of a path waits until the
+one under way is over (`sequences.one_at_a_time`). A change whose preview
+nobody can apply, since its playbook was adopted anew or a newer head took its
+place, waits on the next preview, and stalls where none comes, which frees the path.
+
+The apply is the save's next step, so an agent's change
 takes one approval and runs while its approver may still run the playbook
 (`security.consenter`). A workflow asks for this by what it declares
 (`SequenceSpec.on_preview`), and one whose steps run on another's instance
@@ -2355,7 +2368,8 @@ claimed run, or one queued before it, shares its playbook or one of its
 machines, a machine its playbook delegates to included
 (`OperationHost.delegated`). The oldest goes first, whoever asked, and a run
 whose agent is paused or blocked neither starts nor holds another's. Its note
-on every surface names the run it is behind. As a run ends while another waits,
+on every surface names the run it is behind, as does any queued work of the playbook
+worker's while it is at a run (`waits_for_worker`), since it does one at a time. As a run ends while another waits,
 HQ rings what takes it (`resource_operations.ring_next_run`), since the host
 asks which profiles have work once a pass. The security properties:
 
@@ -2905,6 +2919,11 @@ It may also carry `only`, the one part of the setup every changed task on that
 machine belongs to (`Firewall`), left out where nothing changed or the changed
 tasks belong to several. Where each machine that changes says the same one, the
 head's row is titled by it (`host_recap.only_moves`).
+
+And it may carry `plays`, the parts of the setup the run plays whatever they
+change (`["Firewall"]`), left out where it plays every one and empty where it
+plays none. The run is titled by them once it ended (`automation_runs.playing`),
+and its head where no one part alone changes (`automation_heads.brings`).
 
 A journal names each claim before it is sent and records a run once it starts,
 so a claim retried after a crash is answered the same run, which is reported

@@ -11,6 +11,7 @@ from typing import Any, Final
 
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db.models import Exists, F, OuterRef, Q, QuerySet, Subquery
+from django.db.models.functions import Coalesce
 from django.utils.text import get_text_list
 
 lazy from hq.domains.control_plane.models import (
@@ -24,7 +25,7 @@ lazy from hq.domains.control_plane.provider_adapters.automation import OPERATION
 
 from .checks import Need
 from .effects import Effect
-from .host_recap import Changes, InSync, NotTold, recapped, would_change
+from .host_recap import Changes, InSync, NotTold, would_change
 from .projection import projected
 from .record_errors import PolicyError, worded
 from .security import asker_now
@@ -40,10 +41,10 @@ lazy from .automation_runs import (
     pinned,
     resource_key,
 )
-lazy from .cadence import automation_standing
+lazy from .cadence import AUTOMATION_WORK, automation_standing
 lazy from .capabilities import command_spec
 lazy from .capability_policy import standing
-lazy from .claims import before_it
+lazy from .claims import QUEUE_ORDER, before_it
 lazy from .display_words import Code
 lazy from .labels import say
 lazy from .playbook_reach import reached, resolved_hosts
@@ -122,10 +123,24 @@ def waits_its_turn(stopped: Q) -> Q:
     return Q(action__in=TAKES_ITS_TURN) & Q(Exists(_ahead(stopped)))
 
 
-def next_ahead(stopped: Q) -> Subquery:
-    """The run each waiting one is behind: the one under way, else the oldest."""
+def _at_worker() -> QuerySet[OperationRequest]:
+    return OperationRequest.objects.filter(action=OperationRequest.Action.RUN, state=OperationState.CLAIMED)
 
-    return Subquery(_ahead(stopped).order_by(F("claimed_at").asc(nulls_last=True), "created_at", "pk").values("pk")[:1])
+
+def waits_for_worker() -> Q:
+    """The playbook worker's queued work while a run is under way: it works
+    each profile's queue in turn, one operation at a time, so a claim takes
+    any of it only once that run ends."""
+
+    return Q(action__in=AUTOMATION_WORK) & Q(Exists(_at_worker()))
+
+
+def next_ahead(stopped: Q) -> Coalesce:
+    """The run each waiting one is behind: of those it waits its turn for, the
+    one under way, else the one a claim takes next (``QUEUE_ORDER``); else the one its worker is at."""
+
+    turn = _ahead(stopped).order_by(F("claimed_at").asc(nulls_last=True), *QUEUE_ORDER)
+    return Coalesce(*(Subquery(each.values("pk")[:1]) for each in (turn, _at_worker().order_by("claimed_at", "pk"))))
 
 
 def behind(run: OperationRequest) -> str:
@@ -199,7 +214,7 @@ def outdated(asked: Mapping[str, Any]) -> bool:
 def told(preview: OperationRequest) -> InSync | Changes | NotTold:
     """What ``preview``, which passed, says would change."""
 
-    return would_change((preview.input or {}).get("hosts") or (), recapped(preview))
+    return would_change(preview)
 
 
 # What a preview must be to be applied, in the order it is refused; whether

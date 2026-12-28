@@ -11,9 +11,9 @@ answers for it, and only devices on the network you name can open it
 - **A name for HQ**, here `hq.example.com`, that your devices find the server by.
   Have the network's DNS answer it with the server's address. For your laptop
   alone, add both to its hosts file instead, as `10.0.0.5 hq.example.com`.
-- **A certificate your devices trust.** For a team, ask your company for one for
-  that name, so nobody's laptop has to trust the server. For a laptop or two,
-  the proxy makes its own.
+- **A certificate your devices trust** for that name: one
+  [you made for this network](Lab-Template.md#1-make-the-labs-certificates), or one
+  your company issued. For a laptop or two, the proxy makes its own.
 
 ## 1. Check HQ's signature and take its installer out
 
@@ -58,7 +58,7 @@ EOF
 sudo systemctl reload caddy
 ```
 
-- **With your company's certificate**, write `tls /etc/caddy/hq.crt /etc/caddy/hq.key` for
+- **With a certificate your devices already trust**, write `tls /etc/caddy/hq.crt /etc/caddy/hq.key` for
   `tls internal`, put the two files there, readable by `caddy`, and go on to step 5.
 - **With a name in public DNS**, Caddy's [DNS challenge](https://caddyserver.com/docs/automatic-https#dns-challenge)
   gets a certificate every device trusts, and opens no port.
@@ -81,8 +81,8 @@ Copy it to your laptop and trust it there, with one of:
 | a Mac | `sudo security add-trusted-cert -d -k /Library/Keychains/System.keychain hq-root.crt` |
 | Windows, as administrator | `certutil -addstore Root hq-root.crt` |
 
-Whoever holds the server could then vouch for any site to that laptop, which is
-why a team uses its company's certificate.
+Whoever holds the server could then vouch for any site to that laptop. A team
+uses a certificate whose authority's key is not on the server.
 
 ## 5. Sign in
 

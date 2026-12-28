@@ -158,6 +158,15 @@ type Found = Finds | str
 
 
 @dataclass(frozen=True, slots=True)
+class HeldBack:
+    """Work that nothing began to apply, so it can be taken back, and the run
+    HQ queued to apply it, which is called off with it; None for none."""
+
+    work: OperationRequest
+    queued: OperationRequest | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class Then:
     """What a step's work starts: the action of the operation that work is,
     and what HQ queues after it, handed the operation as a worker begins it
@@ -364,7 +373,7 @@ class SequenceSpec[Subject]:
     press: Callable[[Subject], Press | None] = field(default=_no_press)
     # The press beside that one, which turns down what it approves; None for a workflow with none.
     rejects: Callable[[Subject], Press | None] | None = None
-    # The read set (``core.live``) a page asks again on while a step is under way.
+    # The read set (``core.live``) a page asks again on while its way may move (``Sequence.moves``).
     follows: str = "estate"
     # The kind of record each subject is, by its key, where one is: its page
     # draws the subject's way, its health reads under way while that is,
@@ -400,6 +409,8 @@ class SequenceSpec[Subject]:
     explains: frozenset[str] = frozenset()
     # The press an instance's page offers once it ended: what takes it back, or asks for it again; None for none.
     once_ended: Callable[[WorkflowInstance], Press | None] | None = None
+    # What an open one did that nothing began to apply, which that press takes back then too; None once something did.
+    takes_back: Callable[[WorkflowInstance], HeldBack | None] | None = None
     # The workflow the runs of its later steps are filed in, so it ends as one of those does; "" for none.
     beside: str = ""
     # What it has HQ queue as a preview of a head ends, where that waits for no one; {} for nothing.
@@ -455,11 +466,14 @@ class SequenceSpec[Subject]:
             unread = _unread(
                 steps, [age.observed_at for age in ages if age is not None and age.stale and age.observed_at]
             )
-        live = any(step.live for step in unread or steps)
-        follows = self.follows if live else ""
-        found = Sequence(f"{self.name}:{key}", self.about(subject), unread or steps, follows, unread=bool(unread))
+        found = self._followed(
+            Sequence(f"{self.name}:{key}", self.about(subject), unread or steps, unread=bool(unread))
+        )
         yours = found.yours
         return replace(found, steps=tuple(step.awaited if step is yours else step for step in found.steps))
+
+    def _followed(self, way: Sequence) -> Sequence:
+        return replace(way, follows=self.follows if way.moves else "")
 
     def now(self, reader: Principal | None = None) -> Mapping[str, Subject]:
         """Each subject by its key, as ``reader`` may read it: with the held
@@ -586,7 +600,7 @@ class SequenceSpec[Subject]:
         asked = (Step(self.steps[0].title, approval_of(held), held=str(held.pk)) for held in row.requests[:1])
         newest = next(iter((*row.runs, *row.requests)), "")
         about = row.title or (self.called(row) if self.called is not None else "") or str(newest)
-        return Sequence(row.name, about, tuple(work) or tuple(asked))
+        return self._followed(Sequence(row.name, about, tuple(work) or tuple(asked)))
 
     def open(self) -> Mapping[str, WorkflowInstance]:
         """Each open instance of this workflow, by its key."""
@@ -836,17 +850,24 @@ class SequenceSpec[Subject]:
         return self.now().get(resource.key) if reasons and reasons <= self.explains else None
 
 
-def one_at_a_time(workflow: str, key: str) -> None:
+def one_at_a_time(
+    workflow: str, key: str, *, reverses: Callable[[OperationRequest], bool] | None = None
+) -> HeldBack | None:
     """Refuse a change of what ``key`` names while another of it is under
-    way or waits on a decision: each names what it replaces, which the one before has yet to settle."""
+    way or waits on a decision: each names what it replaces, which the one before has yet to settle.
+    One that ``reverses`` work nothing began to apply is let through, and answered what it takes back."""
 
     row, spec = open_rows().get(workflow, {}).get(key), named(workflow)
     if row is None or not row.runs or spec is None:
-        return
+        return None
+    back = spec.takes_back(row) if spec.takes_back is not None else None
+    if back is not None and reverses is not None and reverses(back.work):
+        return back
     way = spec.live(row)
     if way.at is not None and not way.stopped:
         first = {"change": [way.about], "stands": [way.said], "workflow": [spec.url(row)]}
         raise PolicyError("Another change of it is not over. Ask again once it is.", details=first)
+    return None
 
 
 def _ids(holds: Holds) -> str:

@@ -1,7 +1,7 @@
 # What the page walked says a person has first: Docker Engine from Docker's own
-# packages, as docs.docker.com/engine/install has it, and Tailscale, the one
-# thing faked (tailscale.py), or Caddy from its own, as
-# caddyserver.com/docs/install has it.
+# packages, as docs.docker.com/engine/install has it, Caddy from its own, as
+# caddyserver.com/docs/install has it, and Tailscale, the one thing faked
+# (tailscale.py), which Caddy serves for.
 - name: Give the machine what an install needs
   hosts: all
   gather_facts: false
@@ -66,7 +66,6 @@
         url: https://dl.cloudsmith.io/public/caddy/stable/gpg.key
         dest: /etc/apt/keyrings/caddy.asc
         mode: "0644"
-      when: way == 'network'
 
     - name: Name Caddy's packages
       ansible.builtin.copy:
@@ -78,11 +77,9 @@
           Signed-By: /etc/apt/keyrings/caddy.asc
         dest: /etc/apt/sources.list.d/caddy.sources
         mode: "0644"
-      when: way == 'network'
 
     - name: Install Caddy
       ansible.builtin.apt:
         name: caddy
         state: present
         update_cache: true
-      when: way == 'network'

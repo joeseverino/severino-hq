@@ -91,8 +91,7 @@ def charts(
 
 def figures_table(release: Mapping[str, Any]) -> DataTable:
     """Each figure of the release whole beside the previous release's, a
-    group per testbed: every one reported, since what is judged is judged
-    page by page."""
+    group per testbed."""
 
     previous = release["previous"]["short"] if release["previous"] else "Previous"
     columns = (

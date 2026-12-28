@@ -3,7 +3,7 @@
 preview says of the machines it covers (``would_change``), and what each page
 lists as changed (``changed_on``)."""
 
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from os.path import commonpath
 from pathlib import PurePosixPath
@@ -12,10 +12,13 @@ from typing import TYPE_CHECKING, Annotated, Any, Literal, NotRequired, TypedDic
 from django.utils.text import get_text_list
 from pydantic import Field, TypeAdapter, ValidationError
 
+from hq_bridge.protocol import STATED_PART
+
 from .labels import capfirst, dotted, say
 from .projection import read_once
 from .quoted import Quoted
 from .run_evidence import RUN_EVENTS, TaskOutcome, stated
+from .run_outcome import LEFT_OUT
 from .run_preview import MachinePreview, Touch, Verb
 from .run_readings import Stated, StatedKind
 from .tone import Phrase, Tone
@@ -46,11 +49,17 @@ class NamedChange(TypedDict):
     said: str
 
 
+# A part of the setup, by the name its playbook gives it.
+type _Part = Annotated[str, Field(min_length=1, max_length=60)]
+
+
 class _Naming(TypedDict):
     # Absent where the playbook compares nothing, empty where nothing it compares changes.
     changes: NotRequired[list[NamedChange]]
     # What ``changes`` are all of, where every task that changed the host is that's; absent where another did.
-    only: NotRequired[Annotated[str, Field(min_length=1, max_length=60)]]
+    only: NotRequired[_Part]
+    # The parts of the setup the run plays, whatever they change: absent where it plays every one, empty for none.
+    plays: NotRequired[list[_Part]]
 
 
 _NAMING = TypeAdapter(_Naming)
@@ -65,14 +74,19 @@ def _changed(record: Mapping[str, Any]) -> int | None:
     return changed if all(isinstance(count, int) for count in counts) and not any(stopped) else None
 
 
+def _naming(record: Mapping[str, Any]) -> _Naming | None:
+    try:
+        return _NAMING.validate_python(record)
+    except ValidationError:
+        return None
+
+
 def _named(record: Mapping[str, Any]) -> list[NamedChange] | None:
     """What ``record``'s playbook says changes; None where HQ refuses its
     list. Only words: whether the host changes is Ansible's count (``_changed``)."""
 
-    try:
-        return _NAMING.validate_python(record).get("changes") or []
-    except ValidationError:
-        return None
+    naming = _naming(record)
+    return naming.get("changes") or [] if naming is not None else None
 
 
 def _did(record: Mapping[str, Any]) -> dict[Verb, list[str]]:
@@ -243,6 +257,31 @@ def only_moves(run: OperationRequest) -> str:
     return said.pop() if len(said) == 1 else ""
 
 
+def plays(run: OperationRequest) -> tuple[str, ...] | None:
+    """The parts of its playbook ``run`` played, as each machine's recap says them; None where one does not say."""
+
+    said = [_naming(record) for record in _recaps(stated(run.result or {}))]
+    if not said or any(each is None or "plays" not in each for each in said):
+        return None
+    return tuple(dict.fromkeys(part for each in said if each for part in each.get("plays", ())))
+
+
+def parts(run: OperationRequest) -> str:
+    """What alone ``run`` plays, in words; "" where it plays every part or does not say."""
+
+    if (found := plays(run)) is None:
+        return ""
+    return get_text_list([*found], "and") or "No part"
+
+
+def states_all(run: OperationRequest) -> bool:
+    """Whether ``run`` stated a recap and its report left nothing it stated
+    out. A machine that recap does not name was then not played: Ansible's
+    lists every host with a task that ended, however it did."""
+
+    return states_recap(run) and STATED_PART not in str((run.result or {}).get(LEFT_OUT) or "")
+
+
 def changed_on(run: OperationRequest) -> dict[str, tuple[Line, ...]]:
     """What ``run`` changes on each machine it changes, a line each
     (``_lines``): by its recaps and its output, else by the tasks its worker
@@ -261,12 +300,13 @@ def changed_on(run: OperationRequest) -> dict[str, tuple[Line, ...]]:
     return {machine: lines for machine, lines in told.items() if lines}
 
 
-def would_change(machines: Collection[str], readings: Iterable[StatedReading]) -> InSync | Changes | NotTold:
-    """What a passed preview of ``machines`` says would change, from the
-    ``readings`` it stated. A recap may name a machine beyond them, which its
-    playbook reached: it counts as theirs do, though one missing cannot be told."""
+def would_change(preview: OperationRequest) -> InSync | Changes | NotTold:
+    """What ``preview``, which passed, says would change on the machines it
+    ran on, and on any other its playbook reached, which counts as theirs do.
+    One of its machines no recap names cannot be told, unless it stated all it had to (``states_all``)."""
 
-    recaps = _recaps(readings)
+    machines = () if states_all(preview) else (preview.input or {}).get("hosts") or ()
+    recaps = _recaps(recapped(preview))
     told = {str(record.get("host") or "") for record in recaps}
     stopped = [str(record.get("host") or "") for record in recaps if _changed(record) is None]
     unknown = list(dict.fromkeys((*(host for host in machines if host not in told), *stopped)))

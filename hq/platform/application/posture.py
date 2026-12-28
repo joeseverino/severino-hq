@@ -11,6 +11,7 @@ from django.utils.text import get_text_list
 
 from hq.domains.control_plane.connection_kinds import CONNECTION_CREDENTIALS
 from hq.domains.control_plane.provider_adapters.tailscale import TAILNET_POLICY_KIND
+from hq.platform.core.network import admits_any
 from hq.platform.core.oidc import sso_only
 lazy from hq.domains.control_plane.observations.host import FIREWALL_KIND, TAILNET_LOCK_KIND
 lazy from hq.domains.control_plane.providers import registry_label
@@ -21,6 +22,7 @@ from .findings.model import Level, opens
 from .findings.standard import Measured, Per, Standard
 from .findings.steps import Do, Yours
 from .freshness import OUT_OF_DATE
+from .reach import TAILNET
 from .standards import Measurement, measure
 from .tone import Tone
 from .ui import counted, ended
@@ -52,6 +54,14 @@ def asked(tools: tuple[str, ...]) -> bool:
     posture asks the whole standard of it, whatever it runs."""
 
     return advanced() or page_reads.here(tools)
+
+
+def by_tailnet() -> bool:
+    """Whether a tailnet is this install's private way in: it is asked of one
+    and lets it in. Where the operator named another network instead, that is
+    the way in, whatever HQ reads."""
+
+    return asked(TAILNET_TOOLS) and admits_any(TAILNET)
 
 
 def faulted(check: Check) -> bool:
@@ -273,7 +283,7 @@ EDGE = Check(
         "Have the proxy answer HQ's name to the two tailnet ranges and refuse every other address.",
         label="Admit the tailnet only",
     ),
-    applies=lambda subject: subject.edge is not None,
+    applies=lambda subject: subject.edge is not None and by_tailnet(),
     unmet="The proxy lets in more than the tailnet",
     tools=TAILNET_TOOLS,
     hop="ingress",
@@ -290,7 +300,7 @@ FIREWALL = Check(
         "Accept HQ's port only on the tailnet interface in the host firewall.",
         label="Accept HQ's port on the tailnet only",
     ),
-    applies=lambda subject: subject.firewall is not None,
+    applies=lambda subject: subject.firewall is not None and by_tailnet(),
     unmet="The firewall accepts HQ's port by address alone",
     tools=TAILNET_TOOLS,
     hop="machine",

@@ -4,7 +4,8 @@ from hq.platform.application.adoption import ADOPT
 from hq.platform.application.app_update_approval import APPLY, APPROVE
 from hq.platform.application.app_update_open import FIX, OPEN
 from hq.platform.application.approvals import APPROVE as APPROVE_HELD, REJECT as REJECT_HELD
-from hq.platform.application.firewall_change import ADD as ADD_PATH, REMOVE as REMOVE_PATH
+from hq.platform.application.firewall_change import REMOVE as REMOVE_PATH
+from hq.platform.application.integration_specs import ADD as ADD_PATH
 from hq.platform.application.resource_capabilities import CREATE_CAPABILITY, UPDATE_CAPABILITY
 from hq.platform.application.site_publish import (
     AGAIN,

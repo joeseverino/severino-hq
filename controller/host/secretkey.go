@@ -1,6 +1,7 @@
 package host
 
 import (
+	"context"
 	"crypto/rand"
 	"errors"
 	"fmt"
@@ -29,7 +30,7 @@ var itemKey = regexp.MustCompile(`(?m)^DJANGO_SECRET_KEY='((?:[^']|'\\'')+)'$`)
 // Where the application environment holds a key, that key is the one kept, so
 // a host whose vault gave HQ its key signs with the same one and ends no
 // session. This goes once no host's item holds one.
-func (m *Machine) prepareSecretKey() error {
+func (m *Machine) prepareSecretKey(ctx context.Context) error {
 	dir, name := filepath.Split(m.SecretKey)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
@@ -40,6 +41,14 @@ func (m *Machine) prepareSecretKey() error {
 			return err
 		} else if held != "" {
 			key = held
+		}
+		// First, so a key made here is never without it (Checker.copied).
+		here, err := machineID(ctx, m.Command)
+		if err != nil {
+			return err
+		}
+		if err := atomicfile.WriteFile(filepath.Join(m.State, keysMachineName), []byte(here+"\n"), 0o644); err != nil {
+			return err
 		}
 		if err := atomicfile.WriteNew(m.SecretKey, []byte(key), 0o400); err != nil {
 			return fmt.Errorf("HQ's signing key could not be written: %w", err)

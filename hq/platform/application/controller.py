@@ -85,7 +85,7 @@ lazy from .automation_heads import preview_heads
 lazy from .automation_logins import LoginsInput, record_logins
 lazy from .automation_runs import RunInput, claimant, other_profiles
 lazy from .automation_sources import propose
-lazy from .automation_verdict import BEHIND, behind, next_ahead, run_overtaken, waits_its_turn
+lazy from .automation_verdict import BEHIND, behind, next_ahead, run_overtaken, waits_for_worker, waits_its_turn
 lazy from .cadence import WORKER_WORK, ask, swept
 lazy from .certificate_renewal import Certificate
 lazy from .certificates import certificate_expires, served
@@ -446,12 +446,12 @@ def claimable(capabilities: tuple[tuple[str, str], ...], profile: str | None = N
 
 
 def held(operations: QuerySet[OperationRequest]) -> dict[str, str]:
-    """Why each of ``operations`` that is queued is offered to no claim, the
-    controller's or the playbook worker's, by id; one a claim takes is
-    absent. A run waiting its turn names the run it is behind."""
+    """Why each of ``operations`` that is queued waits, by id: no claim is
+    offered it, or its worker is at a run; one a claim takes is absent. What
+    waits behind a run names it."""
 
     stopped = agent_access.held_askers(drawn=True)
-    holds = _holds((*enabled_controller_actions(), *WORKER_WORK), stopped)
+    holds = (*_holds((*enabled_controller_actions(), *WORKER_WORK), stopped), (waits_for_worker(), BEHIND))
     said = Case(*(When(hold, then=Value(words)) for hold, words in holds), default=Value(""))
     queued = operations.filter(state=OperationRequest.State.QUEUED).annotate(held=said, behind=next_ahead(stopped))
     # One a claim takes is dropped here: filtered out in SQL, every rule would be asked of each row twice.

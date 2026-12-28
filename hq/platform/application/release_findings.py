@@ -4,9 +4,7 @@ it went live, where no other rule says it.
 A unit that failed, a deploy that refused an unsigned image, one on its way or
 waiting on a reviewer each have their own rule (``findings.unit``,
 ``findings.repository``, ``deploy_flow``); these read what only the
-release says: how its deploy ended, the pages that failed since, and the
-pages its rehearsal on production's copy drew heavier than the release
-before's.
+release says: how its deploy ended, and the pages that failed since.
 """
 
 from django.db.models import Count, Min
@@ -14,7 +12,6 @@ from django.utils.text import get_text_list
 
 from hq.domains.control_plane.observations.github import Deployment
 
-from . import release_measures
 from .action_links import ActionLink, read_link
 from .findings.model import Finding, FindingEstate, FindingRule, Level, opens
 from .findings.steps import Do, Yours
@@ -27,7 +24,6 @@ lazy from . import releases
 
 CHECK_FAILED = "release-check-failed"
 SERVER_ERRORS = "release-server-errors"
-HEAVIER = "release-pages-heavier"
 # How many failed pages a finding names, each with its count, before it counts the rest.
 MOST_NAMED = 4
 
@@ -95,35 +91,6 @@ def _server_errors(_estate: FindingEstate) -> tuple[Finding, ...]:
     )
 
 
-def _pages_heavier(_estate: FindingEstate) -> tuple[Finding, ...]:
-    release = releases.live()
-    if release is None:
-        return ()
-    commit = release.sha
-    heavier = [
-        (page["page"], get_text_list(grew, "and"))
-        for page in releases.judged(commit).pages
-        if (grew := [change["said"] for change in page["moved"] if change["worse"]])
-    ]
-    if not heavier:
-        return ()
-    named = heavier[:MOST_NAMED]
-    others = len(heavier) - len(named)
-    return (
-        Finding(
-            part=commit,
-            claim=f"{counted(len(heavier), 'page')} heavier than the release before",
-            subject_link=_subject(release),
-            gist=ended(f"On {named[0][0]}: {named[0][1]}")
-            if len(heavier) == 1
-            else ended(f"On {get_text_list([page for page, _grew in named], 'and')}"),
-            evidence=(*named, *((("Other pages", counted(others, "page")),) if others else ())),
-            since=release.ended_at,
-            count=len(heavier),
-        ),
-    )
-
-
 # The rules this module raises, beside the detectors that decide them.
 RULES: tuple[FindingRule, ...] = (
     FindingRule(
@@ -148,29 +115,6 @@ RULES: tuple[FindingRule, ...] = (
         remedy=Yours(Do("Read each error's traceback in Errors, then fix its cause.", label="Read tracebacks")),
         clears="a release goes live and no page has answered with a server error since",
         domain="hq.errors",
-        gathered=True,
-    ),
-    FindingRule(
-        HEAVIER,
-        "Pages heavier than the release before",
-        # A note on the release's page: what a page costs is the developer's
-        # to change, never the operator's.
-        (
-            Level(
-                Tone.NEUTRAL,
-                "a page in the live release's rehearsal makes more queries than in the release before, "
-                f"or draws over {release_measures.GROWTH} more bytes, once or per row",
-            ),
-        ),
-        _pages_heavier,
-        remedy=Yours(
-            Do("Open the release's heavier pages, then cut their new queries or bytes.", label="Open heavier pages")
-        ),
-        clears=(
-            f"no page in the live release's rehearsal makes more queries or draws over {release_measures.GROWTH} "
-            "more bytes than in the release before, or the release before measured no page"
-        ),
-        domain="hq.self",
         gathered=True,
     ),
 )

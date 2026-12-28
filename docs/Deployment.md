@@ -45,7 +45,9 @@ their SBOMs, and only then tags each with its full commit. CI then has a new
 Debian and a new Ubuntu server install the public one by
 [Install](Install.md)'s own blocks, and a new Ubuntu by those of
 [Install without Tailscale](Install-Without-Tailscale.md), opened from a laptop on the
-network let in and refused from another (`mise-tasks/image/walk`).
+network let in and refused from another. A new Debian is prepared by those of
+[Lab Template](Lab-Template.md) and started again with no way out, where HQ
+installs itself (`mise-tasks/image/walk`).
 
 Release (`release.yml`), weekly and by hand, offers the public image of the
 commit production runs: it checks the image's signature and commit as a host
@@ -474,6 +476,7 @@ no argument, it prints them. A test holds the first column here to it.
 | `release IMAGE`, `release --stage DIR IMAGE`, `release --forward --stage DIR IMAGE` | with `--forward`, which `deploy` passes where no person named the image, first refuses one built before the release running then. It verifies the worker image the release pins against the compose workflow's identity and pulls it, before anything live is held. A pin that is not the source's signed runner image refuses the release. Then it syncs the tree, applies the setup's `web` tag (the web unit, the credential mount, the renderer and every drop-in), hands HQ over to the image or restarts it on it ([How a deploy runs](#how-a-deploy-runs), step 8) and applies the whole setup. Any failure rolls back, the database too when HQ restarted on a release that migrated it. Once the release stands it runs `severino-hq-script-drift.service`, so the release is verified at once. Drift fails the deploy without rolling it back, since what verify finds is the host's, and `journalctl -u severino-hq-script-drift.service` there names it |
 | `replace --overlap ANSWER IMAGE` | release's second half, from step 7: switches HQ to IMAGE, a digest-pinned image the host already holds, or rolls back, verifying and rehearsing nothing. ANSWER is what a rehearsal says of the overlap, `yes` or why not. The boot drill's; the runner's sudo rule does not reach it |
 | `install IMAGE`, `install --address ADDRESS IMAGE`, `install --address ADDRESS --network NETWORK IMAGE` | makes this a host that runs IMAGE ([Install](Install.md)): checks everything HQ needs of the machine and names all it lacks together, verifies and pulls IMAGE, writes `host.json` with HQ's address, makes HQ's keys, records the release and installs it, then has Tailscale serve HQ to the tailnet and asks for HQ's first operator. `--address` names where a proxy of your own on this host serves HQ, and leaves Tailscale's serve alone, and `--network` whose devices HQ answers there, which it asks for where it is left out ([Without Tailscale](Install-Without-Tailscale.md)). With no terminal it reads the operator's name and password from stdin, a line each. Run again it changes nothing. On a host that runs another release it is `deploy IMAGE`, refused where IMAGE was built before that release ([`controller/host/newhost.go`](../controller/host/newhost.go)) |
+| `prepare IMAGE`, `install --prepared` | `prepare` makes this a machine to copy: it checks the machine and `/etc/severino-hq/first-boot.json`, verifies and pulls IMAGE and the runner image it pins, records both digests in `/var/lib/severino-hq/prepared.json`, makes no key, and enables `hq-first-boot.service`. On each copy that unit runs `install --prepared`: `install IMAGE` with the file's address, network, name and password, which asks no registry for an image that record names and Docker holds. It removes the file once HQ has its operator, and until then goes on at the next boot ([`controller/host/template.go`](../controller/host/template.go)) |
 | `install`, `install --config FILE`, `install --network NETWORK`, `install --check` | installs root's verifier, verifies and pulls the runner image the tree pins, and applies the host's setup in it ([Host setup](#host-setup)); a failed run puts every unit file back. `--config` first makes `FILE` `host.json`, once this release reads it ([A new host](#a-new-host)). `--network` adds NETWORK to `SEVERINO_TRUSTED_NETWORKS` there, beside the networks HQ answers already, and refuses one with an address that is not private. `--check` prints what an apply would change and changes nothing |
 | `setup RUNNER`, `setup --vars`, `setup --tls` | install's second half: applies the tree's setup in RUNNER, a digest-pinned image the host already holds, verifying nothing. The runner's sudo rule does not reach it. `setup --vars` prints the variables it applies the playbook with, which the playbook's Molecule scenarios apply it with. `setup --tls` applies only the playbook's `tls` tag, in the runner the tree pins, and restarts the events Worker on a certificate it issues (`severino-hq-workerd-tls.timer`) |
 | `connect PROVIDER [NAME=VALUE...]`, `connect` | on a host with no `connect` in host.json, has HQ use a credential of PROVIDER's: asks for it with no echo, or reads it from stdin, has the provider try it, and keeps it encrypted in `/etc/severino-hq/secrets`. `connect` alone prints what the host keeps and fails naming a file that does not open |
@@ -766,14 +769,15 @@ either, and anything unattended is refused:
      yet set up, which passes as `pages=no-operator`. Each page's status, queries, records
      and HTML bytes are kept for root in
      `/var/lib/severino-hq/rehearsal-pages.json`, the rehearsal's record.
-     A page that something kept from settling has no queries to compare, and
-     one whose answer the release never keeps counts as heavier.
-     These counts and bytes are what a release is judged heavier by, and no
-     load on the host moves them; the time to ready and the release phase's
-     seconds are wall times, which a busy live app lengthens.
+     A page that something kept from settling has no queries kept, only what
+     kept running. No load on the host moves these counts and bytes; the time
+     to ready and the release phase's seconds are wall times, which a busy
+     live app lengthens.
      The next controller pass is given a copy, as the `host.rehearsal`
-     reading, and the release's page shows each page beside the release
-     before it.
+     reading, and the release's page shows what each page cost. No release is
+     judged by them, since the one before it was rehearsed on another day's
+     data: a page's cost is judged before its change merges, on fixed data
+     (`mise run perf`, the page budgets).
    - The live web unit and container must not have restarted meanwhile.
 
    The rehearsal's record names the release's commit and image, its result
@@ -862,26 +866,24 @@ HQ keeps each release itself. `/hq/releases/` opens with DORA's delivery
 measures over the last thirty days (`releases.delivery`), derived on read from
 production's deployments: the releases that went live, the change fail rate
 (the share of approved deploys whose check failed) and the median time from a
-failed deploy to the next clean one. Change lead time waits on a commit time
-in the deployment's payload. A strip of charts per testbed follows, then each
+failed deploy to the next clean one. Change lead time waits on a commit time in
+the deployment's payload. A strip of charts per testbed follows, then each
 release by its commit's subject, with what moved since the release production
-ran before it (pages heavier or lighter in its rehearsal, units failing or
-recovered, server errors while it was live), and whether it redeployed or
-retried a commit, and how its deploy ended: Live for the one production runs,
-Replaced once a later deploy settled production.
+ran before it (units failing or recovered, server errors while it was live),
+and whether it redeployed or retried a commit, and how its deploy ended: Live
+for the one production runs, Replaced once a later deploy settled production.
 
-A release's page opens with how it ended, when it deployed and what moved
-since the release before; then its findings, its measures beside the previous
+A release's page opens with how it ended, when it deployed and what moved since
+the release before; then its findings, its measures beside the previous
 release's with the change between them, grouped by testbed, and the charts of
-each testbed it was measured on, this release marked; then the pages whose
-cost moved, each with how and by how much, the unchanged ones folded beneath,
-or why its rehearsal's pages were not read; each server error raised while it
-was live, once, with how often and since when and the release that went live
-after it was last raised; and its commit, pull request, Deploy run and
-extensions. Each error's page and row name the release production ran when it
-failed. A release that went live with a check failed, the server errors since
-it went live, and the pages it drew heavier are findings. The rehearsal's
-verdict line in the Deploy job's log says whether each check passed.
+each testbed it was measured on, this release marked; then what each page cost
+in its rehearsal, folded, or why its pages were not read; each server error
+raised while it was live, once, with how often and since when and the release
+that went live after it was last raised; and its commit, pull request, Deploy
+run and extensions. Each error's page and row name the release production ran
+when it failed. A release that went live with a check failed and the server
+errors since it went live are findings. The rehearsal's verdict line in the
+Deploy job's log says whether each check passed.
 
 #### What a release keeps
 

@@ -67,8 +67,9 @@ on it, a guest's among them, is one that may try to sign in.
   a device choose its address. Caddy sets it itself and ignores the client's.
 - **A certificate Caddy signed itself** is trusted because each laptop was told to
   trust that Caddy's authority, whose key is on the server. Whoever holds the server
-  can then sign for any site to those laptops. A certificate of the company's
-  avoids that.
+  can then sign for any site to those laptops. A certificate whose authority's key
+  is kept elsewhere avoids that, one
+  [you made](Lab-Template.md#1-make-the-labs-certificates) or your company's.
 
 ## Roles
 

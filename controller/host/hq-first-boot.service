@@ -1,0 +1,25 @@
+# Finishes HQ's install on a copy of a machine `hq-host prepare` ran on, with no
+# network (controller/host/template.go).
+[Unit]
+Description=Install Severino HQ on this copy of a template
+Requires=docker.service
+After=docker.service
+# The install's last act removes this file, so what is cut off or fails goes on
+# at the next boot. ConditionFirstBoot= is false once the first boot is over,
+# however the install in it ended (systemd.unit(5)).
+ConditionPathExists=/etc/severino-hq/first-boot.json
+
+[Service]
+# Started once it runs, so the rest of the boot waits for no install, and a unit
+# the install starts may be ordered after a target of the boot's, where that
+# unit and a oneshot would wait for each other (systemd.service(5), Type=).
+Type=exec
+# The prepared image's own hq-host, from the tree. It is root and removes the
+# file itself, so LoadCredential= would only add a second copy. It installs, so
+# it has the reach of `sudo hq-host install` and no sandbox.
+ExecStart=/usr/local/lib/severino-hq/deploy/bin/hq-host install --prepared
+# Why it failed, which hq-host check says.
+NotifyAccess=main
+
+[Install]
+WantedBy=multi-user.target

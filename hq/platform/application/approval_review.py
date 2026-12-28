@@ -31,14 +31,15 @@ lazy from . import capabilities
 lazy from .action_links import read_link
 lazy from .asks import DONE, Standing, decided
 lazy from .automation_heads import brings
-lazy from .automation_runs import manifest_of
+lazy from .automation_runs import PREVIEWED, manifest_of
+lazy from .automation_verdict import preview_of
 lazy from .command_fields import named_records
 lazy from .command_forms import switch_field
 lazy from .command_targets import item_name
 lazy from .entity_links import entity_link, kind_label, record_name
 lazy from .history import asked_by, asking, who_did_each
 lazy from .infrastructure import managed
-lazy from .integration_specs import TARGET, capability_fields, capability_schema
+lazy from .integration_specs import ADD, TARGET, CapabilitySpec, capability_fields, capability_schema
 lazy from .labels import capfirst, lower_first, one, say
 lazy from .moments import when
 lazy from .pages import PageAction
@@ -522,8 +523,8 @@ def asked(
         phrase = _wanted(spec, held)
     if not held.target:
         phrase = phrase.replace(f" {TARGET}", "").replace(TARGET, "")
-        if said is None and _made(held):
-            phrase = f"{phrase}: {TARGET}"
+        if said is None and _named(held):
+            phrase = f"{phrase}: {TARGET}{_on(held)}"
     before, _, after = phrase.partition(TARGET)
     who = who if who is not None else asked_by(ApprovalRequest, (held,)).get(str(held.pk), NOBODY)
     return Asked(
@@ -538,10 +539,11 @@ def asked(
 def _named(held: ApprovalRequest) -> str:
     """What a person knows the target by: a record's name, or the name a
     declaration answers for, from what was read when it was asked; its key
-    where neither says one. A record still to be made is known as ``_made`` says."""
+    where neither says one. A record still to be made is known as ``_made``
+    says, and what is no record of HQ's as its change names it on its machines."""
 
     if not held.target:
-        return _made(held)
+        return _made(held) or (str(held.baseline.get("name") or "") if _hosts(held) else "")
     declared = held.baseline.get("spec")
     if held.resource_kind and isinstance(declared, dict):
         return record_name(held.resource_kind, declared, held.target, leads=False)
@@ -556,7 +558,13 @@ def _made(held: ApprovalRequest) -> str:
     anyone may read a request's."""
 
     spec = capabilities.capability_spec(held.capability)
-    if held.target or spec is None or spec.subject_resource in (None, "documentation"):
+    # What it adds to a machine it is asked on is no record of its own.
+    if (
+        held.target
+        or spec is None
+        or spec.subject_resource in (None, "documentation")
+        or held.resource_key in _hosts(held)
+    ):
         return ""
     compared = held.baseline.get(COMPARED)
     if isinstance(compared, Mapping) and held.resource_kind:
@@ -577,18 +585,45 @@ def title(held: ApprovalRequest) -> str:
     what = _of_kind(command, held)
     if (made := _made(held)) or what != command:
         return say(t"{Phrase(what)}: {Quoted(made or _named(held))}")
+    name = Quoted(_named(held))
+    if name and not held.target:
+        return say(t"{Phrase(what)}: {name}{Phrase(_on(held))}")
+    return titled(what, name or _hosts(held) or _about(held))
+
+
+def _hosts(held: ApprovalRequest) -> list[str]:
+    """The machines ``held`` is asked on, as read when it was."""
+
     hosts = held.baseline.get("hosts")
-    on = Quoted(_named(held)) if held.target else hosts if isinstance(hosts, list) else ()
-    return titled(what, on or _about(held))
+    return hosts if isinstance(hosts, list) else []
+
+
+def _on(held: ApprovalRequest) -> str:
+    return titled("", _hosts(held))
 
 
 def _command(held: ApprovalRequest) -> str:
     """What ``held`` runs, by name: the playbook a run or the apply of a
-    preview is of, else its command's title."""
+    preview is of, else its command's title, or its words for the variant ``held`` is."""
 
     if held.resource_kind == OPERATION_KIND and held.baseline.get("operation"):
-        return brings(manifest_of(held.baseline), held.baseline, before=held.created_at) or held_title(held)
+        by = preview_of({"operation_id": held.baseline.get(PREVIEWED)})
+        return brings(manifest_of(held.baseline), held.baseline, before=held.created_at, by=by) or held_title(held)
+    spec = capabilities.capability_spec(held.capability)
+    if spec is not None and (variant := _variant(spec, held)):
+        return spec.words(variant)
     return capabilities.capability_title(held.capability)
+
+
+def _variant(spec: CapabilitySpec, held: ApprovalRequest) -> str:
+    """Which of its command's variants ``held`` is: the side it sets a switch
+    to, or the one that adds, where what it changes stood nowhere; "" for the command itself."""
+
+    if (switch := switch_field(spec)) and isinstance(held.payload.get(switch), bool):
+        return "on" if held.payload[switch] else "off"
+    compared = held.baseline.get(COMPARED)
+    adds = ADD in dict(spec.variants) and isinstance(compared, Mapping) and not compared["before"]
+    return ADD if adds else ""
 
 
 def _of_kind(words: str, held: ApprovalRequest) -> str:
@@ -651,10 +686,8 @@ def _wanted(spec, held: ApprovalRequest) -> str:
         # A command HQ no longer registers is said by its name, as running it.
         phrase = f"run “{capabilities.capability_title(held.capability)}”"
         return f"{phrase} on {TARGET}" if held.target else phrase
-    switch = switch_field(spec)
-    if switch and isinstance(held.payload.get(switch), bool):
-        return spec.wanted("on" if held.payload[switch] else "off")
-    return _of_kind(spec.wanted(), held)
+    variant = _variant(spec, held)
+    return spec.wanted(variant) if variant else _of_kind(spec.wanted(), held)
 
 
 def _move_words(row: ChangeRow, what: str) -> str:
@@ -764,7 +797,8 @@ def approval_facts(entry: Mapping[str, Any]) -> tuple[Fact, ...]:
         *entry["preview"].facts,
         Fact("Asked by", dotted(Quoted(entry["who"].asker), held.created_at)),
         ended,
-        Fact("Reason", Quoted(held.reason)),
+        # Said already where a row of what it changes holds it.
+        Fact("Reason", Quoted("" if any(row.after == held.reason for row in entry["preview"].rows) else held.reason)),
         Fact("Decision note", Quoted(held.decision_note)),
         Fact("Decision", entry["offer"].withheld),
         Fact("Ends if", entry["ends"]),
@@ -788,7 +822,8 @@ def _resource_label(held: ApprovalRequest, record: Any, sentence: Asked) -> str:
     """What the card names the record it applies to: the sentence's own name
     for it, else its name, else (a record filed by its key alone) its kind."""
 
-    if record is None:
+    # The machine its title says it is asked on is not said again.
+    if record is None or held.resource_key in _hosts(held):
         return ""
     if held.resource_kind == OPERATION_KIND:
         return _command(held)

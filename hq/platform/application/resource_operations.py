@@ -56,7 +56,7 @@ from .run_reads import OperationItem, work_item
 from .security import CONTROLLER_INTERFACE, Principal
 from .ui import counted, ended
 lazy from .approvals import baseline_of
-lazy from .automation_runs import read_moved
+lazy from .automation_runs import playing, read_moved
 lazy from .capabilities import Consent, Consented, capability_words, consent
 lazy from .doors import is_hq
 lazy from .entity_links import record_name
@@ -424,6 +424,9 @@ def end(
     drop_leases(operation.lease_id)
     for name, value in fields.items():
         setattr(operation, name, value)
+    if (title := playing(operation.title, operation)) != operation.title:
+        operation.title = title
+        OperationRequest.objects.filter(pk=operation.pk).update(title=title)
     word = operation.get_state_display()
     # That it was cancelled and why, else what a run did, else what the
     # controller said, else the state it ended in.

@@ -11,6 +11,7 @@ from typing import (
     TYPE_CHECKING,
     Annotated,
     Any,
+    Final,
     Literal,
     TypeAliasType,
     Union,
@@ -236,6 +237,10 @@ def _keeps_config(command: type) -> bool:
     )
 
 
+# The variant of a command that changes a thing, or adds it where nothing stood before.
+ADD: Final = "add"
+
+
 @dataclass(frozen=True, slots=True)
 class CapabilitySpec(Requires):
     name: str
@@ -265,6 +270,7 @@ class CapabilitySpec(Requires):
     verb: str = ""
     # The words for a mode or state of the command, by name, where one
     # button cannot say them all: ``(("all", "Refresh all"),)``.
+    # A request held for its call is worded by the one it is (``ADD``, a switch's side).
     variants: tuple[tuple[str, str], ...] = ()
     # What a mode does, by name, where that is less than ``effect``. It says how
     # a press looks and what it asks; what an agent may run follows ``effect``.

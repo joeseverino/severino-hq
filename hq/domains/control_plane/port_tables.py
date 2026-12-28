@@ -8,7 +8,8 @@ from hq.platform.application.action_links import Press
 from hq.platform.application.display_words import Code
 from hq.platform.application.entity_links import EntityLink, container_link, entity_link
 from hq.platform.application.figured import Figure
-from hq.platform.application.firewall_change import ADD, SET
+from hq.platform.application.firewall_change import SET
+from hq.platform.application.integration_specs import ADD
 from hq.platform.application.labels import Listed, capfirst
 from hq.platform.application.locate import machines_index
 from hq.platform.application.machine_ports import (

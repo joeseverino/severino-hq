@@ -612,7 +612,7 @@ wraps between its words and never inside one. *Catalog:*
 A change's before and after is `{% change_table preview %}`, in the section around it. Each
 value that moves stands under Field, Before and After, how each row stands under Status (its
 kind of change, or once its request is settled how that stands, `ChangePreview.stands`), or
-under Field and Value where nothing stood before. Each column is as wide as its values, so a
+beside its field with no headings where nothing stood before. Each column is as wide as its values, so a
 value is read beside its field (`DataTable.packed`), and the value replaced is in view at every
 width: a column where it fits, a line above After on a phone. A redacted value is said only to have changed, and a document
 that would not parse is shown as its line diff. A comparison of many records of one kind (the
@@ -1702,8 +1702,8 @@ A step not reached yet (`Sequence.later`) is its title alone, quiet: no step nar
 its place does not say ("Once it is due"). The press that takes the person's step (`Sequence.yours`)
 is drawn once on a page, by its row or in the page's head, offered or refused, never in the step's
 line: where the head offers it (`listed`), the step is its mark and title alone. The line a page
-leads a workflow with names its subject, never the step state its steps draw. While a step of it
-is under way it is drawn again as its read set (`Sequence.follows`) commits, found by the id its
+leads a workflow with names its subject, never the step state its steps draw. While it may
+move (`Sequence.moves`) it is drawn again as its read set (`Sequence.follows`) commits, found by the id its
 key gives it (`Sequence.anchor`), on every page that draws it, so no page says when it is live and
 two ways on one page are each drawn again alone. A step made of parts (a check, an app) is one
 line, how many stand where, folding its parts (`{% section line=True %}`): each on a line of its

@@ -193,6 +193,7 @@ alike work to [`AGENTS.md`](AGENTS.md), the engineering contract.
 | :--- | :--- |
 | [Install](docs/Install.md) | HQ on a server of yours, in two pasted blocks |
 | [Install without Tailscale](docs/Install-Without-Tailscale.md) | the same on a company or home network, over HTTPS at a name of yours |
+| [Lab Template](docs/Lab-Template.md) | HQ in a virtual machine template, each copy with keys of its own and no internet |
 | [Single Sign-On](docs/Single-Sign-On.md) | signing in through Pocket ID, with passkeys |
 | [Provider Events](docs/Provider-Events.md) | hearing from providers as things change |
 | [Connections](docs/Connections.md) | what to create for each provider, and the 1Password item it goes in |

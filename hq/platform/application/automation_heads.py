@@ -39,9 +39,9 @@ from .automation_manifest import REVISION_INPUT as REVISION, selects
 from .automation_runs import AGAIN, APPLY as APPLY_PRESS
 from .automation_sources import commits_between, entry_url, source_head, subject_of
 from .derivations import derivation
-from .derived_inputs import QUEUE_READS
+from .derived_inputs import SETUP_READS
 from .findings.steps import Do, Yours
-from .host_recap import Changes, InSync, NotTold, hosts_said, only_moves
+from .host_recap import Changes, InSync, NotTold, hosts_said, only_moves, parts
 from .instance_rows import did_again
 from .labels import dotted, say
 from .projection import projected, read_once
@@ -316,12 +316,12 @@ def _acts_on(way: HeadWay) -> tuple[Place, ...]:
 
 
 def _about(way: HeadWay) -> str:
-    """What its press applies: what alone it changes, else its playbook, then the commit it brings (``brings``)."""
+    """What its press applies: what alone it changes, else what it runs and the commit that brings (``brings``)."""
 
     preview = way.asked[0]
     if way.told is not None and preview is not None and (only := only_moves(preview)):
         return _applies(only, subject_of(way.head), len(way.commits.get(APPLIES, {})) - 1)
-    named = brings(way.manifest, preview.input or {}, before=preview.created_at) if preview is not None else ""
+    named = brings(way.manifest, preview.input or {}, before=preview.created_at, by=preview) if preview else ""
     return named or _applies(way.playbook, subject_of(way.head))
 
 
@@ -338,9 +338,16 @@ def _playbook(record: ManagedResource) -> str:
     return run_title(str((record.spec or {}).get("operation", "")), automation_adoption.playbook_titles())
 
 
-def brings(manifest: AdoptedProcedure | None, bound: Mapping[str, Any], *, before: datetime) -> str:
+def brings(
+    manifest: AdoptedProcedure | None,
+    bound: Mapping[str, Any],
+    *,
+    before: datetime,
+    by: OperationRequest | None = None,
+) -> str:
     """What a run of ``manifest`` ``bound`` as its input applies at a head:
-    its playbook, so two of one commit read apart, then that commit by its
+    its playbook, so two of one commit read apart, or the parts of it the run
+    ``by`` says it plays, then that commit by its
     subject, and how many more came with it by what had succeeded
     ``before``; "" for a playbook that previews none."""
 
@@ -349,14 +356,16 @@ def brings(manifest: AdoptedProcedure | None, bound: Mapping[str, Any], *, befor
         return ""
     commits = commits_applied(manifest, revision, bound.get("hosts") or (), before=before)
     rest = len(commits.get(APPLIES, {})) - 1
-    return _applies(run_title(manifest.id, automation_adoption.playbook_titles()), subject_of(revision), rest)
+    played = parts(by) if by is not None else ""
+    named = Quoted(played) or run_title(manifest.id, automation_adoption.playbook_titles())
+    return _applies(named, subject_of(revision), rest)
 
 
 def _called(row: WorkflowInstance) -> str:
     run = next(iter(row.runs), None)
     if run is None or run.resource is None:
         return ""
-    return brings(manifest_of(run.resource.spec), run.input or {}, before=run.created_at)
+    return brings(manifest_of(run.resource.spec), run.input or {}, before=run.created_at, by=run)
 
 
 def _at(key: str, revision: str) -> str:
@@ -603,7 +612,7 @@ def setup_ahead(host: str) -> SetupAhead:
     return _setups_ahead().get(host, SetupAhead())
 
 
-@derivation("automation.setups_ahead", reads=QUEUE_READS)
+@derivation("automation.setups_ahead", reads=SETUP_READS)
 def _setups_ahead() -> dict[str, SetupAhead]:
     """The setup each machine it hands a release to (``released_after``) waits for, derived once per change."""
 
@@ -623,7 +632,7 @@ def _setups_ahead() -> dict[str, SetupAhead]:
                 held = found.get(host, SetupAhead())
                 found[host] = SetupAhead(
                     held.commits | commits,
-                    held.url or (HEAD.url(waits.filed) if waits is not None else ""),
+                    held.url or (HEAD.url(preview.instance or waits.filed) if preview and waits else ""),
                     held.applying or (apply is not None and not done),
                 )
     return found

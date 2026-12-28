@@ -191,7 +191,7 @@ func (m *Machine) Setup(ctx context.Context, image, tree string, tags ...string)
 	if err := m.Programs(ctx); err != nil {
 		return err
 	}
-	if err := m.prepareSecretKey(); err != nil {
+	if err := m.prepareSecretKey(ctx); err != nil {
 		return err
 	}
 	// The renderer's unit does not start without it on a host that keeps its

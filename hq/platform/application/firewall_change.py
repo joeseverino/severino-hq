@@ -34,7 +34,7 @@ from .action_links import Press
 from .approval_subjects import Change, Declaration, every_call
 from .command_fields import Describe
 from .effects import Effect
-from .integration_specs import CapabilitySpec
+from .integration_specs import ADD, CapabilitySpec
 from .labels import capfirst
 from .reasons import Checked
 from .record_errors import HostRefusal, PolicyError, RecordNotFound
@@ -42,7 +42,7 @@ from .records.commands import EDIT
 from .references import Kind
 from .resource_operations import ACTION_CAPABILITY, OperationAsked, declare_one, request_step
 from .security import Capability
-from .sequences import one_at_a_time
+from .sequences import HeldBack, one_at_a_time
 lazy from .approval_review import ChangePreview, compared_with
 lazy from .capabilities import Consented, consent
 lazy from .entity_links import entity_link
@@ -51,6 +51,7 @@ lazy from .instance_rows import Carried, Move, Place, named_by
 lazy from .landings import Landing
 lazy from .locate import machines_index
 lazy from .machine_ports import list_held
+lazy from .run_cancel import CancelRunCommand, cancel_run
 lazy from .sequence_steps import Flow
 lazy from .tables import Fact
 lazy from .ui import ended
@@ -61,8 +62,10 @@ SET: Final[str] = ACTION_CAPABILITY[OperationRequest.Action.SAVE]
 REMOVE: Final = "firewall.path.remove"
 # What a save hands its apply: the list it changes, by the name git gives its content.
 SAW: Final = "saw"
+# And the save it took back before anything applied that, by its id.
+TAKES_BACK: Final = "takes_back"
 # The modes of the two that say another word for them.
-ADD, UNDO = "add", "undo"
+UNDO = "undo"
 
 
 def _sentence(sent: str) -> str:
@@ -100,13 +103,13 @@ class SetPathCommand:
     reason: Annotated[
         str,
         Field(
-            title="Why it is open",
+            title="Reason",
             pattern=REASON_SENT,
             max_length=REASON_KEPT,
             examples=["People read their notes there."],
         ),
         Checked(_sentence),
-        Describe(api="Why it is open, in one line. HQ adds its full stop."),
+        Describe(api="The reason it is open, in one line. HQ adds its full stop."),
     ]
     ports: Annotated[
         tuple[Annotated[int, Field(ge=1, le=65535)], ...],
@@ -145,6 +148,8 @@ class PathChange:
     held: FirewallList
     was: FirewallEntry | None
     now: FirewallEntry | None
+    # The save it takes back before anything applied that; None for a change of its own.
+    undoes: HeldBack | None = None
 
     @property
     def name(self) -> str:
@@ -163,15 +168,19 @@ class PathChange:
             if before.get(each) != after[each]
         )
         does = "Add" if self.was is None else "Remove" if self.now is None else "Change"
-        at = entity_link("machine", self.machine)
+        on = entity_link("machine", self.machine)
         carries = Carried(
             names={**self.spec, "machine": self.machine, "does": does},
             moves=moves,
-            on=(Place(name=at.label, url=at.url),),
+            on=(Place(name=on.label, url=on.url),),
         )
         file = list_file(self.held["server"])
         saw = next((each["object"] for each in self.held["files"] if each["path"] == file), "")
-        return Flow(WORKFLOW, key_of(self.machine, self.name), carries, hands={SAW: saw})
+        at = key_of(self.machine, self.name)
+        if self.undoes is not None:
+            # A step of the change it takes back, which stays what that instance is of.
+            return Flow(WORKFLOW, at, hands={SAW: saw, TAKES_BACK: str(self.undoes.work.pk)})
+        return Flow(WORKFLOW, at, carries, hands={SAW: saw})
 
 
 def _own(held: FirewallList, name: str) -> list[int]:
@@ -191,7 +200,7 @@ def said(held: FirewallList, entry: FirewallEntry | None) -> dict[str, str]:
         "To": capfirst(names[target]) if names.get(target) else target,
         "Port": ", ".join(map(str, ports)) or "Any",
         "Protocol": " and ".join(each.upper() for each in entry["protocols"]) or "Any",
-        "Why it is open": entry["reason"],
+        "Reason": entry["reason"],
     }
 
 
@@ -335,8 +344,14 @@ def planned(command: SetPathCommand | RemovePathCommand) -> PathChange:
     # One of no name listed is added, by the name it was given.
     listed = now is None or any(each["name"] == name for each in held["paths"])
     was = seen(path_of(held, name)) if listed else None
-    one_at_a_time(WORKFLOW, key_of(machine, name))
-    return PathChange(machine, repository, held, was, now)
+
+    def reverses(work: OperationRequest) -> bool:
+        asked = work.input or {}
+        left, before = said(held, asked.get("now")), said(held, asked.get("was"))
+        return (left, before) == (said(held, was), said(held, now))
+
+    undoes = one_at_a_time(WORKFLOW, key_of(machine, name), reverses=reverses)
+    return PathChange(machine, repository, held, was, now, undoes)
 
 
 def _entry(command: SetPathCommand, held: FirewallList) -> FirewallEntry:
@@ -371,8 +386,8 @@ def changing(command: SetPathCommand | RemovePathCommand) -> Change:
         after=said(change.held, change.now),
         label=f"{change.repository} · {list_file(change.held['server'])}",
         declares=(Declaration(spec=change.spec, kind=FIREWALL_PATH_KIND, was=record, anchors=True),),
-        # The machine its approval is titled by.
-        read={"hosts": [change.machine]},
+        # The path and the machine its approval is titled by.
+        read={"name": change.name, "hosts": [change.machine]},
         flow=change.flow,
     )
 
@@ -394,6 +409,9 @@ def save_path(command: SetPathCommand | RemovePathCommand, *, consented: Consent
     """Have the controller merge the list as ``command`` leaves it."""
 
     change = planned(command)
+    if change.undoes is not None and (queued := change.undoes.queued) is not None:
+        # Refused once a worker has it.
+        cancel_run(CancelRunCommand(str(queued.pk)), principal=consent(consented).principal, current=queued)
     save = partial(save_carried, principal=consent(consented).principal)
     record, _ = declare_one(FIREWALL_PATH_KIND, change.spec, save)
     carries = SaveAsked(was=change.was, now=change.now)
@@ -414,8 +432,11 @@ _GOES_ON: Final = (
 def _shown(held: ApprovalRequest) -> ChangePreview:
     """What it changes, and that approving it is all it asks of a person."""
 
-    applies = Fact("Applies", "If the preview shows only this change")
-    return replace(compared_with(held), facts=(applies,), beside="applied if the preview shows only this")
+    applies = Fact("On approval", "Saved to git, then applied if the preview shows only this change")
+    shown = compared_with(held)
+    # One added is said by its values, since each of them is new.
+    leads = () if shown.compares else shown.rows
+    return replace(shown, facts=(applies,), beside="applied if the preview shows only this", leads=leads)
 
 
 def capabilities() -> tuple[CapabilitySpec, ...]:

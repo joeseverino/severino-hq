@@ -128,7 +128,7 @@ class Git:
             {"name": each, "change": does[each], "said": "A path."} for each in does if was.get(each) != now.get(each)
         ]
         stated = recap(len(moved))["readings"][MACHINE]["host.recap"][0] | {"revision": had, "changes": named}
-        only = {"only": "Firewall"} if moved == {_LIST} else {}
+        only = {"only": "Firewall", "plays": ["Firewall"]} if moved == {_LIST} else {}
         return {"readings": {MACHINE: {"host.recap": [stated | only]}}}
 
     @property
@@ -149,7 +149,11 @@ class Git:
                 {"sha": sha, "parents": [before] if before else [], "apps": ["app"] if sha in HEADS else []}
                 for sha, (before, *_) in reversed(self.commits.items())
             ],
-            "firewalls": [{**listed, "paths": paths, "names": names}],
+            # Another machine's list is there too, which no run of this one's plays or tells of.
+            "firewalls": [
+                {**listed, "paths": paths, "names": names},
+                {"server": "example-other", "fault": "", "files": [], "paths": [], "names": []},
+            ],
         }
 
 
@@ -224,6 +228,18 @@ _IN_SYNC = (
 _SAVED = (*_IN_SYNC, ("path_is_changed", "person", "port"), ("controller_saves_the_path", True))
 # Its commit previewed.
 _PREVIEWED = (("worker_scans_the_head",), ("worker_arrives",), ("worker_reports_a_run", "succeeded"))
+# Its apply failed and the path taken out since, which waits for a person: the machine has neither list.
+_NOT_ALONE = (
+    *_SAVED,
+    *_PREVIEWED,
+    ("worker_arrives",),
+    ("worker_reports_a_run", "task_failed"),
+    ("path_is_changed", "agent", "remove"),
+    ("person_decides", DECISIONS[1]),
+    ("path_is_changed", "person", "remove"),
+    ("controller_saves_the_path", True),
+    *_PREVIEWED,
+)
 
 # Where an example opens: events of the walk's own, each with what it is given, in
 # an order the walk alone seldom takes, so each promise is asked where it could break.
@@ -261,16 +277,41 @@ OPENINGS = {
         ("person_previews_the_head",),
         *_PREVIEWED[1:],
     ),
-    "a path whose apply fails, then taken out": (
+    "a path undone while its preview runs": (
+        *_SAVED,
+        *_PREVIEWED[:2],
+        ("path_is_changed", "person", "undo"),
+        *_PREVIEWED[2:],
+        ("controller_saves_the_path", True),
+        *_PREVIEWED,
+    ),
+    "a path undone while its apply waits its turn": (
         *_SAVED,
         *_PREVIEWED,
-        ("worker_arrives",),
-        ("worker_reports_a_run", "task_failed"),
-        ("path_is_changed", "agent", "remove"),
-        ("person_decides", DECISIONS[1]),
+        ("path_is_changed", "person", "undo"),
+        ("controller_saves_the_path", True),
+        *_PREVIEWED,
+    ),
+    "a path previewed, its playbook then adopted anew and previewed no more": (
+        *_NOT_ALONE,
+        ("playbook_adopted_anew", HOST_APPLY.id),
+        ("time_passes", 6 * 60),
+    ),
+    "a path previewed, a head without it then asked for and withdrawn": (
+        *_NOT_ALONE,
+        ("github_reads_the_playbooks_head", HEADS[1]),
+        ("agent_asks_to_run_the_head",),
+        ("worker_scans_the_head",),
+        ("agent_withdraws",),
+        ("time_passes", 6 * 60),
+    ),
+    "a path taken out and applied, then asked for again by an agent while that is still shown": (
+        *_IN_SYNC,
         ("path_is_changed", "person", "remove"),
         ("controller_saves_the_path", True),
         *_PREVIEWED,
+        *_PREVIEWED[1:],
+        ("path_is_changed", "agent", "port"),
     ),
     "a path saved, whose preview never comes": (*_SAVED, ("time_passes", 6 * 60)),
     "an agent's apply of a head and its run of the playbook there, applied by a person": (

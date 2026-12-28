@@ -84,7 +84,9 @@ def change_table(preview: ChangePreview) -> dict[str, Any]:
     )
     status = (Field("Status", kind="status", css="key-col"),) if preview.compares else ()
     columns = (Field("Field", kind="identifier"), *sides, *status)
-    table = DataTable(preview.label, columns, groups=tuple(bodies), keeps_order=True, packed=True)
+    # Each label says what its one value is.
+    headed = preview.compares
+    table = DataTable(preview.label, columns, groups=tuple(bodies), keeps_order=True, packed=True, headed=headed)
     return {"preview": preview, "table": table if bodies else None}
 
 
@@ -96,7 +98,7 @@ CHANGE_TABLE = Part(
     A change's before and after is `{% change_table preview %}`, in the section around it. Each
     value that moves stands under Field, Before and After, how each row stands under Status (its
     kind of change, or once its request is settled how that stands, `ChangePreview.stands`), or
-    under Field and Value where nothing stood before. Each column is as wide as its values, so a
+    beside its field with no headings where nothing stood before. Each column is as wide as its values, so a
     value is read beside its field (`DataTable.packed`), and the value replaced is in view at every
     width: a column where it fits, a line above After on a phone. A redacted value is said only to have changed, and a document
     that would not parse is shown as its line diff. A comparison of many records of one kind (the

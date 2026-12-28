@@ -2758,8 +2758,8 @@
               "verdict.sentence",
               "verdict.tone",
               "verdict.compared_with",
-              "verdict.worse",
-              "verdict.better",
+              "verdict.failing",
+              "verdict.recovered",
               "verdict.server_errors",
               "verdict.redeploy",
               "*"
@@ -2808,8 +2808,8 @@
               "verdict.sentence",
               "verdict.tone",
               "verdict.compared_with",
-              "verdict.worse",
-              "verdict.better",
+              "verdict.failing",
+              "verdict.recovered",
               "verdict.server_errors",
               "verdict.redeploy",
               "figures",
@@ -2826,10 +2826,6 @@
               "pages",
               "pages.page",
               "pages.figures",
-              "pages.previous",
-              "pages.moved",
-              "pages.moved.said",
-              "pages.moved.worse",
               "pages.unsettled",
               "pages_unread",
               "previous",
@@ -18137,7 +18133,7 @@
             "type": "array"
           },
           "reason": {
-            "description": "Why it is open, as the list says it.",
+            "description": "The reason it is open, as the list says it.",
             "type": "string"
           },
           "source": {
@@ -18277,13 +18273,13 @@
                 "type": "array"
               },
               "reason": {
-                "description": "Why it is open, in one line. HQ adds its full stop.",
+                "description": "The reason it is open, in one line. HQ adds its full stop.",
                 "examples": [
                   "People read their notes there."
                 ],
                 "maxLength": 160,
                 "pattern": "^[A-Za-z0-9][^\\n]{0,158}\\.?$",
-                "title": "Why it is open",
+                "title": "Reason",
                 "type": "string"
               },
               "server": {
@@ -24702,38 +24698,6 @@
         },
         "type": "object"
       },
-      "MovedRecord": {
-        "additionalProperties": false,
-        "description": "One measure that moved past its bar from the previous release's.",
-        "properties": {
-          "said": {
-            "description": "How it moved, in words: Queries 41, up from 3.",
-            "type": "string"
-          },
-          "worse": {
-            "description": "Whether it moved the worse way: more of any measure is worse.",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "said",
-          "worse"
-        ],
-        "type": "object"
-      },
-      "MovedRecordPartial": {
-        "additionalProperties": false,
-        "description": "One measure that moved past its bar from the previous release's.",
-        "properties": {
-          "said": {
-            "$ref": "#/components/schemas/MovedRecord/properties/said"
-          },
-          "worse": {
-            "$ref": "#/components/schemas/MovedRecord/properties/worse"
-          }
-        },
-        "type": "object"
-      },
       "NameAnswer": {
         "additionalProperties": false,
         "description": "One record a resolver returned for a name.",
@@ -25841,30 +25805,9 @@
             "description": "Each measure of the page, by its name (`release_measures`).",
             "type": "object"
           },
-          "moved": {
-            "description": "Each judged measure that moved past its bar.",
-            "items": {
-              "$ref": "#/components/schemas/MovedRecord"
-            },
-            "type": "array"
-          },
           "page": {
             "description": "The page's path.",
             "type": "string"
-          },
-          "previous": {
-            "anyOf": [
-              {
-                "additionalProperties": {
-                  "type": "number"
-                },
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The previous release's figures, where its rehearsal drew the page."
           },
           "unsettled": {
             "description": "Why its queries were not measured: the derivation that kept running; empty where they were.",
@@ -25874,8 +25817,6 @@
         "required": [
           "page",
           "figures",
-          "previous",
-          "moved",
           "unsettled"
         ],
         "type": "object"
@@ -25887,18 +25828,8 @@
           "figures": {
             "$ref": "#/components/schemas/PageRecord/properties/figures"
           },
-          "moved": {
-            "description": "Each judged measure that moved past its bar.",
-            "items": {
-              "$ref": "#/components/schemas/MovedRecordPartial"
-            },
-            "type": "array"
-          },
           "page": {
             "$ref": "#/components/schemas/PageRecord/properties/page"
-          },
-          "previous": {
-            "$ref": "#/components/schemas/PageRecord/properties/previous"
           },
           "unsettled": {
             "$ref": "#/components/schemas/PageRecord/properties/unsettled"
@@ -38821,23 +38752,30 @@
         "additionalProperties": false,
         "description": "What changed since the release production ran before it, and whether anything is worse.",
         "properties": {
-          "better": {
-            "description": "Each figure that got better, in words, naming its page or unit.",
+          "compared_with": {
+            "description": "The release it was compared with; empty for none.",
+            "type": "string"
+          },
+          "failing": {
+            "description": "Each unit failing in it and not in the release before.",
             "items": {
               "type": "string"
             },
             "type": "array"
           },
-          "compared_with": {
-            "description": "The release it was compared with; empty for none.",
-            "type": "string"
+          "recovered": {
+            "description": "Each unit that failed in the release before and not in it.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "redeploy": {
             "description": "The commit it deployed again; empty for a release of its own.",
             "type": "string"
           },
           "said": {
-            "description": "What moved, in a few words: 2 pages heavier, Nothing moved, or Redeploy of 6e4a9b8 before what got worse; where nothing did, what could not be compared beside it; empty where it never went live or nothing was kept to compare.",
+            "description": "What moved, in a few words: 1 unit failing, Nothing moved, or Redeploy of 6e4a9b8 before what got worse; Production not compared where its units were not read in both; empty where it never went live or nothing was kept to compare.",
             "type": "string"
           },
           "sentence": {
@@ -38851,13 +38789,6 @@
           "tone": {
             "description": "attention where anything got worse, good where only better, neutral else.",
             "type": "string"
-          },
-          "worse": {
-            "description": "Each figure that got worse, in words, naming its page or unit.",
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
           }
         },
         "required": [
@@ -38865,8 +38796,8 @@
           "sentence",
           "tone",
           "compared_with",
-          "worse",
-          "better",
+          "failing",
+          "recovered",
           "server_errors",
           "redeploy"
         ],
@@ -38876,11 +38807,14 @@
         "additionalProperties": false,
         "description": "What changed since the release production ran before it, and whether anything is worse.",
         "properties": {
-          "better": {
-            "$ref": "#/components/schemas/VerdictRecord/properties/better"
-          },
           "compared_with": {
             "$ref": "#/components/schemas/VerdictRecord/properties/compared_with"
+          },
+          "failing": {
+            "$ref": "#/components/schemas/VerdictRecord/properties/failing"
+          },
+          "recovered": {
+            "$ref": "#/components/schemas/VerdictRecord/properties/recovered"
           },
           "redeploy": {
             "$ref": "#/components/schemas/VerdictRecord/properties/redeploy"
@@ -38896,9 +38830,6 @@
           },
           "tone": {
             "$ref": "#/components/schemas/VerdictRecord/properties/tone"
-          },
-          "worse": {
-            "$ref": "#/components/schemas/VerdictRecord/properties/worse"
           }
         },
         "type": "object"

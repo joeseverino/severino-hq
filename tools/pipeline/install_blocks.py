@@ -13,7 +13,7 @@ from pathlib import Path
 
 DOCS = Path(__file__).resolve().parents[2] / "docs"
 # Each way in to HQ, by its page.
-PAGES = {"tailscale": "Install.md", "network": "Install-Without-Tailscale.md"}
+PAGES = {"tailscale": "Install.md", "network": "Install-Without-Tailscale.md", "template": "Lab-Template.md"}
 IMAGE = re.compile(r"(?P<name>ghcr\.io/(?P<source>[a-z0-9._-]+/[a-z0-9._-]+))@sha256:(?P<digest>[0-9a-f]{64})")
 # The steps that name the image: the one that checks and copies the installer,
 # which the other page sends its reader to a release for, and the one that runs it.

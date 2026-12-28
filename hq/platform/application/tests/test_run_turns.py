@@ -217,7 +217,11 @@ if HYPOTHESIS:
             self.sites += 1
             spec = {"connection_ref": server, "domain": f"site-{self.sites}.example.com", "upstream": "8080"}
             route = ManagedResource.objects.create(key=f"site-{self.sites}", kind=PUBLISHES[0], spec=spec)
-            self._acting(lambda: enqueue(PUBLISHES[1], lambda: (route, {"input": {"server": server}})))
+            self._acting(
+                lambda: enqueue(
+                    PUBLISHES[1], lambda: (route, {"input": {"server": server, "generation": route.generation}})
+                )
+            )
 
         @rule()
         def controller_claims_a_publish(self):

@@ -32,13 +32,12 @@ from .tone import Toned
 
 @dataclass(frozen=True, slots=True)
 class WorkflowPage:
-    """What the page of an instance shows, and whether and how it is read again."""
+    """What the page of an instance shows, and the read set it is read again from while it may move."""
 
     sections: tuple[Section, ...]
     state: Toned | None
     actions: tuple[PageAction, ...]
     follows: str
-    live: bool
 
 
 def workflow_page(address: str, url: str, *, user: Any) -> WorkflowPage:
@@ -62,7 +61,8 @@ def workflow_page(address: str, url: str, *, user: Any) -> WorkflowPage:
         if sequence.unread and (read := offer(Press(READ_NOW_CAPABILITY), principal)) is not None:
             actions = (PageAction.of(read),)
         over = row is not None and (row.ended_at is not None or sequence.stopped)
-        if spec.once_ended is not None and row is not None and over and (again := spec.once_ended(row)) is not None:
+        back = row is not None and not over and spec.takes_back is not None and spec.takes_back(row) is not None
+        if spec.once_ended and row is not None and (over or back) and (again := spec.once_ended(row)) is not None:
             actions = (*actions, PageAction.of(again))
         # Of its requests, those its reader may read.
         asked = [each for each in row.requests if reads(str(each.pk), principal)] if row else []
@@ -76,8 +76,7 @@ def workflow_page(address: str, url: str, *, user: Any) -> WorkflowPage:
             ),
             state_word(spec, sequence, row) if sequence.steps else None,
             actions,
-            sequence.follows or "estate",
-            sequence.live,
+            sequence.follows,
         )
 
 

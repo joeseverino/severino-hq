@@ -351,6 +351,22 @@ def open_rows() -> Mapping[str, Mapping[str, WorkflowInstance]]:
     return found
 
 
+@projected
+def _standing() -> Mapping[str, UUID]:
+    """The one instance each name says now, by its id: the open one, else the last that ended."""
+
+    by_end = sorted(recent_rows(), key=lambda row: (row.ended_at is None, row.ended_at or row.opened_at))
+    return {row.name: row.pk for row in by_end}
+
+
+def ref(row: WorkflowInstance) -> str:
+    """What names ``row`` and no other: its workflow and key while those say
+    it, its id once another was opened under them. What joins a row, a
+    held request and a title is this, never the name two may share."""
+
+    return row.name if _standing().get(row.name, row.pk) == row.pk else str(row.pk)
+
+
 def beside(work: OperationRequest) -> tuple[OperationRequest, ...]:
     """The work of every open instance of the workflow ``work`` is filed in,
     itself among it, so what one needs is read once for all; ``work`` alone where its own is not open."""
@@ -371,12 +387,15 @@ def newest(workflow: str, key: str) -> WorkflowInstance | None:
 
 
 def newest_named(names: Set[str]) -> Mapping[str, WorkflowInstance]:
-    """What ``newest`` answers for each of ``names`` (``<workflow>:<key>``) that has one, in one read of them all."""
+    """What ``newest`` answers for each of ``names`` (``<workflow>:<key>``)
+    that has one, and the instance each other is the id of (``ref``)."""
 
     own = WorkflowInstance.objects.filter(workflow=OuterRef("workflow"), key=OuterRef("key")).order_by(*_STANDING)
-    workflows, keys = ({name.partition(":")[at] for name in names} for at in (0, 2))
-    found = rows().filter(workflow__in=workflows, key__in=keys, pk=Subquery(own.values("pk")[:1]))
-    return {row.name: row for row in found if row.name in names}
+    ids = {name for name in names if ":" not in name}
+    workflows, keys = ({name.partition(":")[at] for name in names - ids} for at in (0, 2))
+    named = Q(workflow__in=workflows, key__in=keys, pk=Subquery(own.values("pk")[:1]))
+    found = {name: row for row in rows().filter(named | Q(pk__in=ids)) for name in (row.name, str(row.pk))}
+    return {name: found[name] for name in names & found.keys()}
 
 
 def open_row(workflow: str, key: str) -> WorkflowInstance | None:

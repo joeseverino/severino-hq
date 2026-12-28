@@ -33,6 +33,7 @@ from .instance_rows import (
     opened as opened_in,
     over,
     recent_rows,
+    ref,
     under_way,
     unended,
     way as way_of,
@@ -82,7 +83,9 @@ class Instance:
 
     @property
     def name(self) -> str:
-        return self.row.name
+        """What names it alone (``instance_rows.ref``)."""
+
+        return ref(self.row)
 
     @property
     def key(self) -> str:
@@ -103,9 +106,7 @@ def instances() -> dict[str, Instance]:
     ``OUTCOME_SHOWN`` after its work ended."""
 
     asked = [row for row in recent_rows() if row.asked_by or _offers(row)]
-    # What ended first, and what is open last, so an open instance is the one its name finds.
-    asked.sort(key=lambda row: (row.ended_at is None, row.ended_at or row.opened_at))
-    return {row.name: found for row in asked if (found := _listed(row)) is not None}
+    return {found.name: found for row in asked if (found := _listed(row)) is not None}
 
 
 def beside(listed: Mapping[str, Instance]) -> list[tuple[str, Step]]:
@@ -204,14 +205,15 @@ def stands(finding: Finding, *, queued: bool = False) -> Stands:
     of several is a row of its own, ``asked_row``), which a reader's queue
     keeps where they may read it (``attention.readable_by``)."""
 
-    names = names_of(finding)
-    listed = next((each for name in names if (each := instances().get(name)) is not None), None)
-    name = listed.name if listed is not None else next(iter(names), "")
+    names, waiting = names_of(finding), held_in(composer())
+    # One instance is all the row says: the one that waits on a request, else the one listed.
+    name = next((name for among in (waiting, instances()) for name in names if name in among), next(iter(names), ""))
+    listed = instances().get(name)
     # What HQ lists holds a run, which any reader is told of. One that holds only
     # a request is named where that request is read (``attention.readable_by``).
-    ran = listed is not None or any(row.runs for row in opened_from(finding) if row.name == name)
+    ran = listed is not None or any(row.runs for row in opened_from(finding) if ref(row) == name)
     public = ran or finding.instance == name
-    workflow, _, key = name.partition(":")
+    workflow, _, key = (listed.row.name if listed is not None else name).partition(":")
     spec, own = named(workflow), workflow == finding.rule
     lines = lines_of(finding.instance) if not own else None
     found = Stands(
@@ -222,7 +224,7 @@ def stands(finding: Finding, *, queued: bool = False) -> Stands:
     )
     if not queued and not own:
         return found
-    held = {str(each.pk): each for name in names for each in held_in(composer()).get(name, ())}
+    held = {str(each.pk): each for each in waiting.get(name, ())}
     asks = held.get(finding.part) if own and finding.part else next(iter(held.values())) if len(held) == 1 else None
     if listed is not None and not (own and finding.part):
         found = _at_work(found, finding, listed, own=own)
@@ -318,7 +320,7 @@ def _yields(flow: Flow) -> int:
 def names_of(finding: Finding) -> tuple[str, ...]:
     """The instances ``finding`` is the row of, by name: the one its workflow names, then each opened from it."""
 
-    named = (finding.instance, *(row.name for row in opened_from(finding)))
+    named = (finding.instance, *map(ref, opened_from(finding)))
     return tuple(dict.fromkeys(name for name in named if name))
 
 
@@ -370,11 +372,12 @@ def row(instance: Instance) -> Finding | None:
     rejected = lines.step.turned_down
     return Finding(
         rule=spec.name,
-        subject=instance.key,
+        subject=instance.name.removeprefix(f"{spec.name}:"),
         crossed=Level(Tone.SERIOUS if lines.failed and not rejected else Tone.ATTENTION),
         claim=instance.sequence.about,
         evidence=(*lines.stopped, *lines.facts),
-        steps=spec.offered(instance.key, instance.row),
+        # What its key offers is another's to take once one was opened under it.
+        steps=spec.offered(instance.key, instance.row) if instance.name == instance.row.name else (),
         primary=spec.opens(instance.row),
         since=lines.step.standing.since,
         instance=instance.name,

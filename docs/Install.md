@@ -100,6 +100,7 @@ refused.
 
 | To | See |
 | :--- | :--- |
+| Put HQ in a virtual machine template that people copy | [Lab Template](Lab-Template.md) |
 | Back HQ up every night, and restore it | [Backup](Backup.md) |
 | Sign in through Pocket ID, with passkeys | [Single Sign-On](Single-Sign-On.md) |
 | See a provider's change in seconds, not at the next reading | [Provider Events](Provider-Events.md) |

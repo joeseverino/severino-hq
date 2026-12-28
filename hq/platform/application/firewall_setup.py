@@ -5,6 +5,7 @@ it as whoever changed the path, or leaves it to a person (``waits_because``)."""
 
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
+from functools import cached_property
 from typing import Any
 
 from django.db import transaction
@@ -12,8 +13,8 @@ from django.db import transaction
 from hq.domains.control_plane.models import UNENDED, OperationHost, OperationRequest
 from hq.domains.control_plane.provider_adapters.github import GitHubFirewallPathStatus
 
-from .firewall_change import SAW, WORKFLOW, list_file, undone
-from .host_recap import HostSaid, InSync, hosts_said
+from .firewall_change import SAW, TAKES_BACK, WORKFLOW, list_file, undone
+from .host_recap import HostSaid, InSync, hosts_said, states_all
 from .labels import say
 from .quoted import Quoted
 from .record_errors import HostRefusal
@@ -27,7 +28,6 @@ lazy from .automation_procedures import AdoptedProcedure
 lazy from .automation_runs import CHECK, apply_for, manifest_of, resource_key
 lazy from .automation_sources import commits_between
 lazy from .automation_verdict import changes_its_machines, outdated, told
-lazy from .github_estate import repositories
 lazy from .instance_rows import LEFT, handed, named_by, open_rows
 lazy from .locate import machines_index
 
@@ -41,7 +41,7 @@ def status_of(work: OperationRequest | None) -> GitHubFirewallPathStatus:
     return GitHubFirewallPathStatus.model_validate(((work.result or {}).get("status") if work else None) or {})
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True)
 class Saved:
     """A path as git holds it since ``work`` merged it, at ``commit``."""
 
@@ -79,6 +79,38 @@ class Saved:
         return revision == self.commit or not commits_between((self.commit,), revision).keys() & {UNDOES, UNKNOWN}
 
     @property
+    def takes_back(self) -> str:
+        """The save it took back before anything applied that, by its id; "" for a change of its own."""
+
+        return str(handed(self.work).get(TAKES_BACK, ""))
+
+    @property
+    def alone(self) -> bool:
+        """Whether HQ applied it as the save's own next step (``automation_runs.apply_for``),
+        which keeps who asked, who approved and why; a person's own press has its preview's reason."""
+
+        apply = self.runs[1]
+        kept = ("requested_actor", "requested_interface", "approval_id", "reason")
+        return apply is not None and all(getattr(apply, each) == getattr(self.work, each) for each in kept)
+
+    @property
+    def held_back(self) -> bool:
+        """Whether nothing began to apply it, so it can be taken back: no run
+        would, or the one HQ queued for it alone waits its turn, which is called off with it."""
+
+        if self.takes_back:
+            return False
+        apply = self.runs[1]
+        return apply is None or (self.alone and apply.state == OperationRequest.State.QUEUED)
+
+    @property
+    def never_applied(self) -> bool:
+        """Whether no run that would apply it ever started."""
+
+        apply = self.runs[1]
+        return apply is None or (apply.completed_at is not None and apply.claimed_at is None)
+
+    @cached_property
     def runs(self) -> tuple[OperationRequest | None, OperationRequest | None, Rejection | None]:
         """The run that applied it on its machine, one that succeeded first, the
         preview that run followed, else the newest, and who turned one down while none applied it."""
@@ -118,8 +150,9 @@ def waits_because(preview: OperationRequest, saved: Saved) -> str:
 
     Decided on what the run stated and on what git holds, and each question
     HQ cannot answer waits. A person pressed the change or approved it, which
-    is done only at a person's own interfaces. Every
-    machine whose list the repository keeps is told of. One alone changes, by
+    is done only at a person's own interfaces. Its
+    machine is told of, and every other the preview played: one its recap does
+    not name was not played (``states_all``). One alone changes, by
     its firewall alone, and there by that path and no other. The list is the
     one file the playbook reads that differs from the commit the machines
     have: there it is the one that person saw, and here as the change left it. Nothing
@@ -130,15 +163,15 @@ def waits_because(preview: OperationRequest, saved: Saved) -> str:
     called = machines_index().named
     said = {called(host) or host: each for host, each in hosts_said(preview).items()}
     its, name = saved.names["machine"], saved.names["name"]
-    held = repositories().get(saved.names["repository"])
-    lists = (held.record.firewalls or ()) if held is not None else ()
-    must = {*(preview.input or {}).get("hosts", ()), *(called(each["server"]) or each["server"] for each in lists), its}
-    if untold := sorted(host for host in must | said.keys() if not _tells(said.get(host))):
+    if not states_all(preview):
+        return "Part of what its preview said is missing"
+    if untold := sorted(host for host in {its, *said} if not _tells(said.get(host))):
         return say(t"What changes on {Quoted(untold[0])} is not told")
     if others := sorted(host for host, each in said.items() if each.changed and host != its):
         return say(t"{Quoted(others[0])} changes too")
     manifest, revision, file = manifest_of(preview.input), _revision(preview), saved.file
-    since = {each.revision for each in said.values()}
+    # A host that holds no commit, as the one the playbook runs from may not, names none.
+    since = {said[its].revision, *(each.revision for each in said.values() if each.revision)}
     had, left, now = (
         scanned_files(each) or {} for each in (min(since) if len(since) == 1 else "", saved.commit, revision)
     )

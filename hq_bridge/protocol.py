@@ -7,6 +7,8 @@ from typing import Any
 
 # The most bytes one bridge request or answer may be.
 MAX_BODY_BYTES = 64 * 1024 * 1024
+# What a run's report calls a part of its readings it leaves out, by which HQ knows they are not all there.
+STATED_PART = "of what the playbook stated"
 
 # <sys/un.h> on macOS, which the socket module does not export.
 _DARWIN_SOL_LOCAL = 0

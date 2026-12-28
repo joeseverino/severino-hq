@@ -74,7 +74,7 @@ lazy from .capabilities import Consented, command_spec, consent
 lazy from .capability_policy import permit
 lazy from .command_routes import command_url
 lazy from .connections.reach import read_through
-lazy from .host_recap import InSync
+lazy from .host_recap import InSync, parts
 lazy from .instances import flow_of, one_flow
 lazy from .json_schemas import json_schema
 lazy from .labels import say
@@ -133,6 +133,14 @@ def runs_procedure(name: str) -> bool:
     """Whether the command named ``name`` runs a procedure (``capability_name``), the only names an adoption moves."""
 
     return name.startswith(RUN_START) and name.endswith(RUN_END)
+
+
+def playing(title: str, run: OperationRequest) -> str:
+    """``title``, ``run``'s, with what alone it played, once it says that
+    (``host_recap.parts``), so a run of one part never reads as one of the whole setup."""
+
+    found = parts(run)
+    return title if not found or title.endswith(f": {found}") else f"{title}: {found}"
 
 
 def run_title(operation_id: str, titles: Mapping[str, str], *, check: bool = False) -> str:

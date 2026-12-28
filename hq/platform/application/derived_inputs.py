@@ -14,8 +14,9 @@ from functools import cache
 from typing import Any
 
 lazy from django.contrib.auth import get_user_model
+lazy from django.db.models import Count, Max
 
-lazy from hq.domains.control_plane.models import UNENDED, OperationLease, OperationRequest
+lazy from hq.domains.control_plane.models import UNENDED, OperationLease, OperationRequest, WorkflowInstance
 lazy from hq.domains.control_plane.observations.github import DEPENDENCY_RUN_KIND
 
 from .derivations import derivation
@@ -24,6 +25,7 @@ from .readings import HEARD, Heard, judged
 lazy from . import agent_access, first_seen, github_estate, github_findings, reading_due
 lazy from .answer_clock import reached
 lazy from .automation_adoption import generation
+lazy from .automation_heads import HEAD
 lazy from .cadence import recently_used, silent_after
 lazy from .dependency_updates import updated_by
 lazy from .domains import composition
@@ -247,6 +249,15 @@ def delivered() -> tuple[str, ...]:
     return github_findings.stored_deliveries()
 
 
+@derivation("estate.heads_filed", reads=("control_plane.WorkflowInstance",), compared=True)
+def heads_filed() -> tuple[int, int, datetime | None, datetime | None]:
+    """What moves as a head's way (``automation_heads.HEAD``) opens or ends, and as no other workflow does."""
+
+    ways = WorkflowInstance.objects.filter(workflow=HEAD.name)
+    said = ways.aggregate(every=Count("pk"), ended=Count("ended_at"), last=Max("opened_at"), left=Max("ended_at"))
+    return said["every"], said["ended"], said["last"], said["left"]
+
+
 # The findings: the estate, the reads asked, the workers heard, and each
 # record section a finding rule reads (``records.findings``).
 FINDINGS_READS: tuple[str | Any, ...] = (
@@ -265,6 +276,7 @@ FINDINGS_READS: tuple[str | Any, ...] = (
     "control_plane.SourceProposal",
     # Each time through a workflow, whose steps raise its findings.
     "control_plane.WorkflowInstance",
+    heads_filed,
     # The releases kept, and the server errors each raised.
     "core.ReleaseSnapshot",
     "core.ServerError",
@@ -287,6 +299,9 @@ FINDINGS_READS: tuple[str | Any, ...] = (
 # The composed queue: the findings, whose read set holds each held request's
 # asker too (``history.asked_by``).
 QUEUE_READS: tuple[str | Any, ...] = FINDINGS_READS
+# What the setups that wait are read from (``automation_heads.setup_ahead``): of the workflows
+# a head's alone (``heads_filed``), so work filed in any other derives none again.
+SETUP_READS = tuple(each for each in QUEUE_READS if each != "control_plane.WorkflowInstance")
 
 # The queue as one reader reads it (``attention.readable_by``): the composed
 # queue, whether each held request's asker is paused or blocked, which
@@ -368,6 +383,9 @@ def _reads() -> dict[str, tuple[str, ...]]:
             "control_plane.OperationLease",
             "control_plane.OperationHost",
             "control_plane.InboundFact",
+            # A workflow of runs moves as a request in it is decided, and as it ends.
+            "control_plane.ApprovalRequest",
+            "control_plane.WorkflowInstance",
         ),
     }
 

@@ -54,6 +54,8 @@ type checkHost struct {
 	renderer Unit
 	// workerd is what the installed workerd says its version is.
 	workerd string
+	// booted is how a copy's first boot left its unit.
+	booted Unit
 }
 
 func newCheckHost(t *testing.T) *checkHost {
@@ -76,7 +78,7 @@ func newCheckHost(t *testing.T) *checkHost {
 		SignKeys: filepath.Join(root, "keys"), SignSockets: filepath.Join(root, "sockets"),
 		Account:    func(string) (uint32, []string, error) { return uint32(os.Getuid()), h.groups, h.account },
 		GroupID:    func(string) (uint32, error) { return uint32(os.Getgid()), nil },
-		HostConfig: config, Workerd: filepath.Join(root, "workerd", "workerd"), OnTailnet: func() bool { return true },
+		HostConfig: config, Workerd: filepath.Join(root, "workerd", "workerd"), State: filepath.Join(root, "state"), OnTailnet: func() bool { return true },
 	}
 	h.installWorkerd([]byte("the pinned workerd"))
 	for _, caller := range SignCallers {
@@ -130,7 +132,7 @@ func (h *checkHost) link(to, path string) {
 }
 
 func (h *checkHost) Unit(_ context.Context, name string) (Unit, error) {
-	return map[string]Unit{DriftUnit: h.drift, SecretsUnit: h.renderer, SignProbeOf(SignWeb): h.probe, SignProbeOf(SignController): h.probe}[name], nil
+	return map[string]Unit{FirstBootUnit: h.booted, DriftUnit: h.drift, SecretsUnit: h.renderer, SignProbeOf(SignWeb): h.probe, SignProbeOf(SignController): h.probe}[name], nil
 }
 
 func (h *checkHost) Loaded(context.Context, string) ([]string, error) { return nil, nil }
@@ -139,6 +141,8 @@ func (h *checkHost) answer(c hosttest.Call) error {
 	switch {
 	case c.Args[0] == "sudo" && c.Args[1] != "-n":
 		h.t.Errorf("a sudo that could prompt: %s", c.Line)
+	case c.Is("systemd-id128 "):
+		return c.Says("here\n")
 	case c.Args[0] == h.checker.Workerd:
 		return c.Says(h.workerd + "\n")
 	case c.Is("docker inspect --format ") && h.webGone:
@@ -282,6 +286,15 @@ func TestEachThingFoundOnAHostIsSaidAndCounted(t *testing.T) {
 	config := func(edit func(string) string) func(*checkHost) {
 		return func(h *checkHost) { put(h.t, h.checker.HostConfig, edit(hostJSON)) }
 	}
+	madeOn := func(machine string) func(*checkHost) {
+		return func(h *checkHost) { put(h.t, filepath.Join(h.checker.State, keysMachineName), machine+"\n") }
+	}
+	boots := func(run Unit) func(*checkHost) {
+		return func(h *checkHost) {
+			h.booted = run
+			put(h.t, firstBootFile(h.checker.HostConfig), "{}")
+		}
+	}
 	inFile := shownAt + ClientKeyEnv + "=" + ClientKeyInFile
 	for name, c := range map[string]struct {
 		arrange func(*checkHost)
@@ -340,6 +353,12 @@ func TestEachThingFoundOnAHostIsSaidAndCounted(t *testing.T) {
 		"a web at another address":       {holds(strings.Replace(inFile, "hq.example.com", "old.example.com", 1)), CheckFailed, "FAIL    the running web is not at https://hq.example.com, which <config> names"},
 		"a host that names no address":   {config(func(string) string { return "{}" }), CheckFailed, "FAIL    <config> names no address, so HQ refuses every browser but this host's"},
 		"a web that cannot be inspected": {func(h *checkHost) { h.webGone = true }, CheckReady, "skip    the running web cannot be inspected here"},
+
+		"keys made on this machine":    {madeOn("here"), CheckReady, "ok      HQ's keys were made on this machine"},
+		"keys copied from another":     {madeOn("elsewhere"), CheckFailed, "FAIL    HQ's keys were copied from another machine"},
+		"a first boot that failed":     {boots(Unit{ActiveState: "failed", StatusText: "its disk is full"}), CheckFailed, "is not finished: its disk is full"},
+		"a first boot still under way": {boots(Unit{ActiveState: "active"}), CheckUnverified, "UNKNOWN HQ is being installed on this copy"},
+
 		// Every reader of host.json is this release's.
 		"a host.json of a later release": {config(func(live string) string {
 			return strings.Replace(live, "{", `{"a_later_release": {},`, 1)

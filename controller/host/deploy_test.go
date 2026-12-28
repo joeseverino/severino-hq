@@ -201,6 +201,7 @@ func newRelease(t *testing.T, overlaps bool) *release {
 	f.setUp(false)
 	f.active = append(f.active, hostcore.WebUnit, passStarter)
 	f.running = running
+	put(t, f.machine.SecretKey, "example-key")
 	if err := f.machine.Record(running); err != nil {
 		t.Fatal(err)
 	}

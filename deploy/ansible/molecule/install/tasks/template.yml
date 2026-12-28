@@ -1,0 +1,53 @@
+# The builder pastes the page's blocks and shuts the machine down. Started again
+# with no way out, it is what a copy of it is, and nobody does anything on it.
+- name: Make the certificates, serve HQ with them and make the answers' file
+  ansible.builtin.command:
+    argv: [bash, "/home/ana/step-{{ item }}.sh"]
+    chdir: /home/ana
+  loop: [template-1, template-3, template-4]
+  changed_when: true
+
+- name: Answer in it
+  ansible.builtin.copy:
+    content: "{{ {'address': walk.address, 'network': '10.0.0.0/24', 'name': person.name, 'password': person.password} | to_json }}"
+    dest: /etc/severino-hq/first-boot.json
+    mode: "0600"
+  become: true
+
+- name: Prepare HQ and clean the machine
+  ansible.builtin.command:
+    argv: [bash, "/home/ana/step-{{ item }}.sh"]
+  loop: [template-5, template-6]
+  changed_when: true
+
+- name: Shut it down, and start it with no way out
+  ansible.builtin.shell:
+    cmd: |
+      set -eu
+      pid=$(sudo cat "$HQ_WALK/pid")
+      ssh -F "$HQ_WALK/ssh" box sudo poweroff || true
+      timeout 180 tail --pid="$pid" --follow /dev/null
+      sh "$HQ_WALK/boot" on
+  delegate_to: localhost
+  vars: {ansible_connection: local}
+  changed_when: true
+
+- name: Reach the copy
+  ansible.builtin.wait_for_connection:
+    timeout: 300
+
+- name: It has no way out
+  ansible.builtin.command:
+    argv: [curl, --silent, --max-time, "10", --output, /dev/null, https://ghcr.io/v2/]
+  register: out
+  changed_when: false
+  failed_when: out.rc == 0
+
+- name: Wait until HQ installed itself, which removes the answers
+  ansible.builtin.stat:
+    path: /etc/severino-hq/first-boot.json
+  become: true
+  register: answers
+  until: not answers.stat.exists
+  retries: 90
+  delay: 10

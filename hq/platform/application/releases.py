@@ -355,14 +355,9 @@ class Judged:
     """One release beside the one production ran before it."""
 
     item: ReleaseItem
-    verdict: Verdict
     before: Deployment | None
     taken: ReleaseReading | None
     earlier: ReleaseReading | None
-
-    @property
-    def pages(self) -> list[release_verdicts.PageRecord]:
-        return release_verdicts.rows(self.verdict, self.taken, self.earlier)
 
 
 @projected
@@ -380,7 +375,6 @@ def judged(commit: str) -> Judged:
     found = _verdict(line, deployment, readings, _errors(line, [deployment]))
     return Judged(
         _item(line, deployment, found, readings),
-        found,
         before,
         readings.get(_sha(deployment)),
         readings.get(_sha(before)),
@@ -400,7 +394,7 @@ def get_release(commit: str) -> ReleaseRecord:
         "extensions": [{"id": each, "version": version} for each, version in taken.extensions]
         if taken is not None
         else [],
-        "pages": found.pages,
+        "pages": release_verdicts.rows(taken),
         "pages_unread": taken.pages_unread if taken is not None else "",
         "previous": link(found.before) if found.before is not None else None,
         "history": history(found.item["commit"]),

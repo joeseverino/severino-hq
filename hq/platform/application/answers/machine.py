@@ -107,7 +107,7 @@ class FirewallPathPart(TypedDict):
     target: Annotated[PathEndPart, Describe("What is opened.")]
     ports: Annotated[list[int], Describe("Each port it opens; empty for every port.")]
     protocols: Annotated[list[str], Describe("Over what, `tcp` or `udp`; empty for any.")]
-    reason: Annotated[str, Describe("Why it is open, as the list says it.")]
+    reason: Annotated[str, Describe("The reason it is open, as the list says it.")]
     fixed: Annotated[bool, Describe("Whether HQ needs it to work or to be reached.")]
 
 

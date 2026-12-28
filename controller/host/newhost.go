@@ -29,12 +29,21 @@ import (
 //     pinned cosign finds main's signature on it before it is pulled (admit). So
 //     another repository's image is refused, a branch's, and one a tag names.
 //     Its runner image is held to the same (Install).
+//   - On a copy of a machine `hq-host prepare` ran on, the same install asks no
+//     registry (prepared). What it trusts is root's own record on this disk of
+//     the digests root verified, and that Docker holds each by its digest. A
+//     record another account owns or may write is refused, and an image it does
+//     not name, or Docker does not hold, is verified and pulled as any is.
+//   - No two copies share a key: prepare makes none and refuses a machine that
+//     holds one, and the machine prepared never installs from its own record.
 //   - An image built before the release this host runs is refused, even for a
 //     person at a terminal: only `hq-host deploy` goes back.
 //   - No secret is in an argument, a variable, a log or a web page. The signing
 //     key and the sealing seed are made here. The operator's password is read
-//     with no echo, or from stdin, and goes to HQ on one program's stdin
-//     (firstOperator), which HQ takes only while it has no operator.
+//     with no echo, from stdin, or from a copy's answers, which root alone
+//     reads and which are removed once HQ has its operator (InstallPrepared).
+//     It goes to HQ on one program's stdin (firstOperator), which HQ takes
+//     only while it has no operator.
 //   - HQ listens on loopback alone. What answers for it is Tailscale's serve,
 //     to the tailnet and never the internet, or the person's own proxy on this
 //     machine.
@@ -180,16 +189,16 @@ type reached struct {
 	served bool
 }
 
-// page is where the docs say how HQ is served without Tailscale.
-func (d *Deployer) page() string {
-	return "https://github.com/" + string(d.Source) + "/blob/main/docs/Install-Without-Tailscale.md"
+// page is where the page of the docs named name is read.
+func (d *Deployer) page(name string) string {
+	return "https://github.com/" + string(d.Source) + "/blob/main/docs/" + name + ".md"
 }
 
 // serve has Tailscale serve HQ to the tailnet, which takes back a Funnel at the
 // same name, or says what the person's own proxy is to do.
 func (d *Deployer) serve(ctx context.Context, at reached) error {
 	if !at.served {
-		fmt.Fprintf(d.Out, "Have your proxy on this machine forward %s to %s, as %s says.\n", at.Address, tailscaleProxy, d.page())
+		fmt.Fprintf(d.Out, "Have your proxy on this machine forward %s to %s, as %s says.\n", at.Address, tailscaleProxy, d.page("Install-Without-Tailscale"))
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
@@ -241,10 +250,9 @@ func (d *Deployer) settle(ctx context.Context, first bool, given Place, person O
 	case unwritten != nil && given.Networks == "" && person.Ask == nil && !d.OnTailnet():
 		missing = append(missing, "it is on no tailnet, so no device could open HQ: name the network yours are on with --network, such as --network "+d.network(ctx))
 	}
-	if len(missing) > 0 {
-		return reached{}, fmt.Errorf("this machine is not ready for HQ, and nothing was changed:\n  - %s", strings.Join(missing, "\n  - "))
+	if err := d.suits(has, missing); err != nil {
+		return reached{}, err
 	}
-	fmt.Fprintf(d.Out, "This machine: %s. Ready.\n", strings.Join(has, ", "))
 	if at.Address == "" && person.Ask != nil {
 		answer, err := person.Ask(ctx, "HQ's address ["+tailnet+"]: ", false)
 		if err != nil {
@@ -263,6 +271,15 @@ func (d *Deployer) settle(ctx context.Context, first bool, given Place, person O
 		}
 	}
 	return at, nil
+}
+
+// suits says what the machine is, or refuses it with all it lacks.
+func (d *Deployer) suits(has, missing []string) error {
+	if len(missing) > 0 {
+		return fmt.Errorf("this machine is not ready for HQ, and nothing was changed:\n  - %s", strings.Join(missing, "\n  - "))
+	}
+	fmt.Fprintf(d.Out, "This machine: %s. Ready.\n", strings.Join(has, ", "))
+	return nil
 }
 
 // The oldest systemd that makes the signer's locked accounts (u! in
@@ -381,7 +398,7 @@ func (d *Deployer) tailnet(ctx context.Context) (address string, missing []strin
 	if err != nil || status.BackendState != "Running" || status.Self == nil {
 		return "", []string{fmt.Sprintf(`it is on no tailnet, which leaves two ways to reach HQ:
       with Tailscale, which lets in your tailnet: install it by https://tailscale.com/download/linux and run sudo tailscale up
-      without it, at a name of yours, from a network you name: add --address https://hq.example.com --network %s, as %s says`, d.network(ctx), d.page())}
+      without it, at a name of yours, from a network you name: add --address https://hq.example.com --network %s, as %s says`, d.network(ctx), d.page("Install-Without-Tailscale"))}
 	}
 	name := strings.TrimSuffix(status.Self.DNSName, ".")
 	address = "https://" + name

@@ -12,6 +12,8 @@ from dataclasses import dataclass, field
 from functools import partial
 from typing import Any, Protocol
 
+from hq_bridge.protocol import STATED_PART
+
 from . import contract, logins, tracing
 from .bridge import BridgeError, BridgeRefused
 from .claim import (
@@ -280,7 +282,7 @@ def _finish(
 
 
 # What a part left out of a report is, one and many.
-_STATED_PARTS = ("part of what the playbook stated", "parts of what the playbook stated")
+_STATED_PARTS = (f"part {STATED_PART}", f"parts {STATED_PART}")
 _PREVIEW_PARTS = ("file of what the playbook changes", "files of what the playbook changes")
 
 

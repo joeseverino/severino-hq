@@ -115,6 +115,12 @@ var commands = []command{
 	{usage.Form{Words: "install --address ADDRESS --network NETWORK IMAGE", Does: "the same, to the devices on NETWORK, such as 10.0.0.0/24"}, false, func(ctx context.Context, c call, values []string) int {
 		return c.ended(deployer(c.stdout).InstallImage(ctx, values[2], host.Place{Address: values[0], Networks: values[1]}, operator(c)))
 	}},
+	{usage.Form{Words: "prepare IMAGE", Does: "make this a machine to copy: verify and pull IMAGE, and have each copy install it at its first boot, with keys of its own and no network"}, false, func(ctx context.Context, c call, values []string) int {
+		return c.ended(deployer(c.stdout).Prepare(ctx, values[0]))
+	}},
+	{usage.Form{Words: "install --prepared", Does: "install on a copy of a machine prepared, as its builder answered in first-boot.json (hq-first-boot.service)"}, false, func(ctx context.Context, c call, _ []string) int {
+		return c.ended(deployer(c.stdout).InstallPrepared(ctx))
+	}},
 	{usage.Form{Words: "install", Does: "set the host up for the release in the root-owned tree"}, false, func(ctx context.Context, c call, _ []string) int {
 		return c.ended(deployer(c.stdout).Install(ctx))
 	}},
@@ -411,7 +417,7 @@ func hostChecker(out io.Writer, euid int) *host.Checker {
 		Command:   hostcore.Command, Units: systemd.Units(), Out: out,
 		SignKeys: host.SignKeyDir, SignSockets: host.SignSocketDir,
 		Account: host.SystemAccount, GroupID: host.SystemGroupID,
-		HostConfig: host.ConfigFile, Workerd: host.WorkerdProgram, OnTailnet: host.OnTailnet,
+		HostConfig: host.ConfigFile, Workerd: host.WorkerdProgram, State: host.StateDir, OnTailnet: host.OnTailnet,
 	}
 }
 

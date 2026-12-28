@@ -25,7 +25,7 @@ from .asks import StandingAnswer
 from .call_envelope import InstanceName
 from .describe import Describe, listed
 from .held_answer import HELD
-from .instance_rows import asker, by_id, named_to, newest, newest_named, open_row, rows, told, way
+from .instance_rows import asker, by_id, named_to, newest, newest_named, open_row, ref, rows, told, way
 from .integration_specs import DetailRead, ListFilter, ListRead, ListSort, Named, ResourceSpec
 from .labels import dotted, say
 from .projection import iso, page_of, projected, projection_scope
@@ -304,9 +304,11 @@ def list_sequences(*, principal: Principal, limit: int = 50, all: bool = False) 
             return None if live and row is not None and row.ended_at is not None else row
 
         for name in sorted(behind):
+            # One named by its id is that one, whatever stands under its name now.
+            row = last.get(name) if ":" not in name else None
             # One whose row they may read and whose way they may not.
             with suppress(RecordNotFound):
-                found.append(_named(name, None, principal, stored, rows.get))
+                found.append(_named(row.name if row is not None else name, row, principal, stored, rows.get))
         return page_of([each for each in found if all or each.current], limit, each=_said)
 
 
@@ -356,7 +358,7 @@ def _named(
                 return _of_subject(spec, *found, lambda _filed: row, drawn, reader)
         if row is not None and (told := way(spec, row, reader)) is not None:
             told = replace(told, steps=tuple(_naming_the_next(spec, step, reader) for step in told.steps))
-            return Addressed(spec, row.key, told, row, drawn(row.name))
+            return Addressed(spec, row.key, told, row, drawn(ref(row)))
     raise RecordNotFound(NO_WAY)
 
 

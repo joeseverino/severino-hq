@@ -39,8 +39,10 @@ class ReadFromTheEstateTests(TestCase):
         return next((result for result in results if result.check.id == layer_id), None)
 
     def test_a_network_the_operator_named_is_the_private_way_in_whatever_hq_reads(self):
+        from ..checks import Reading
         from ..tone import Tone
 
+        by_tailnet = {"channel", "policy", "edge", "host-firewall"}
         # Advanced posture asks everything of an install, a tailnet among it.
         for named, tone, asked in (
             (["10.0.0.0/24"], Tone.GOOD, False),
@@ -50,12 +52,13 @@ class ReadFromTheEstateTests(TestCase):
                 self.subTest(named=named),
                 override_settings(SEVERINO_TRUSTED_NETWORKS=named, SEVERINO_POSTURE="advanced"),
             ):
-                found = connection(a_request(A_LAN_ADDRESS))
+                found = connection(
+                    a_request(A_LAN_ADDRESS), edge=Reading.unmet("Any address"), firewall=Reading.unmet("By address")
+                )
 
                 self.assertEqual(found.channel.tone(tailnet_here=found.facts.tailnet_here), tone)
                 held = {result.check.id for result in found.checks.results}
-                self.assertEqual({"channel", "policy"} <= held, asked)
-                self.assertEqual({"channel", "policy"} & held != set(), asked)
+                self.assertEqual(by_tailnet & held, by_tailnet if asked else set())
 
     def test_a_published_name_is_not_treated_as_a_defense(self):
         published = {"zone": "example.test", "name": "hq.example.test", "record_type": "A", "content": "203.0.113.7"}

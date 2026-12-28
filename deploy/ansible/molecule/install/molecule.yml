@@ -2,7 +2,9 @@
 # nothing else of anyone's, on which the page's own blocks are pasted and its
 # questions answered. Or, where WAY is network, Install-Without-Tailscale.md: a
 # server with Docker and Caddy, a laptop on the network let in and a device on
-# another, which is refused until that is let in too. HQ is then healthy, answers at its address and signs its
+# another, which is refused until that is let in too. Or, where it is template,
+# Lab-Template.md: that server prepared, cleaned and started again with no way out,
+# where HQ installs itself. HQ is then healthy, answers at its address and signs its
 # person in, once more after a reboot, and a second install of the same image
 # changes nothing. image:walk (mise-tasks/image/walk) boots the machine, a VM of
 # the distribution named, and gives this its inventory, the image and its blocks.

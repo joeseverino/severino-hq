@@ -212,7 +212,7 @@ class Step:
 class Sequence:
     """One subject's way through a workflow: its key (``<workflow>:<subject>``),
     what it is of, each step in order, the read set a page asks again on
-    while a step is under way, and whether the workflow ended there."""
+    while it may move, and whether the workflow ended there."""
 
     key: str
     about: str
@@ -249,6 +249,14 @@ class Sequence:
     @property
     def live(self) -> bool:
         return any(step.live for step in self.steps)
+
+    @property
+    def moves(self) -> bool:
+        """Whether it may read otherwise at any moment, so what draws it
+        follows it: a step is under way, or HQ, a provider, a host or a person
+        may take the one it stands at, which waits for no moment of its own."""
+
+        return self.live or (self.at is not None and self.at.until is None)
 
     @property
     def under_way(self) -> bool:

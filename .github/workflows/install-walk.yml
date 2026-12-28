@@ -2,7 +2,7 @@ name: Install walk
 
 # A new server walks docs/Install.md with a signed public image, by its own
 # blocks, on each distribution the page names, and Install-Without-Tailscale.md
-# on one (mise-tasks/image/walk). CI walks
+# on one, and Lab-Template.md on another (mise-tasks/image/walk). CI walks
 # each release of main as it is signed, and Release the one it is about to
 # offer. An installer takes an image signed on main alone, so no pull request
 # can walk its own.
@@ -36,6 +36,8 @@ jobs:
         include:
           - distro: ubuntu
             way: network
+          - distro: debian
+            way: template
     env:
       IMAGE: ${{ inputs.image }}
       DISTRO: ${{ matrix.distro }}

@@ -803,7 +803,7 @@ if HYPOTHESIS:
 
         @staticmethod
         def _listed(work: OperationRequest, listed) -> bool:
-            return work.instance is not None and work.instance.name in listed
+            return any(each.row.pk == work.instance_id for each in listed.values())
 
         def _lapsed(self, work: OperationRequest):
             """When the lease of ``work``'s claim ran out, None while it holds or nothing claimed it."""

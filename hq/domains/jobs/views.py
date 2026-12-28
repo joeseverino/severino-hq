@@ -239,7 +239,6 @@ class WorkflowView(RecordPageMixin, TemplateView):
         return workflow_page(self.kwargs["key"], self.record["url"], user=self.request.user)
 
     follows = property(lambda self: self.shown.follows)
-    live = property(lambda self: self.shown.live)
 
     @override
     def body(self):
