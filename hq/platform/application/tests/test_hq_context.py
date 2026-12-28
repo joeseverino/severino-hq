@@ -9,12 +9,13 @@ from django.urls import reverse
 from django.utils import timezone
 
 from hq.domains.control_plane.models import InboundEvent, InboundOutcome, InboundSource
-from hq.domains.control_plane.observations.host import RENDER_STATUS_KIND, UNIT_KIND
+from hq.domains.control_plane.observations.host import REHEARSAL_KIND, REHEARSAL_PASSED, RENDER_STATUS_KIND, UNIT_KIND
 from hq.platform.application.security import cli_principal
 from hq.platform.core.testing import declare, operator
 
 from ..app_updates import update_said
-from ..containers.words import UPDATE_AVAILABLE
+from ..containers.running import containers
+from ..containers.words import UP_TO_DATE, UPDATE_AVAILABLE
 from ..github_estate_testing import check_runs
 from ..hq_context import hq_context
 from ..inventory_testing import store
@@ -25,11 +26,13 @@ PREVIOUS = "sha256:" + "b" * 64
 HQ = "Example/HQ"
 IMAGE = f"ghcr.io/example/hq/composition@{DIGEST}"
 HEAD = "c" * 40
+# The pull request's head its image was composed of, a commit no branch holds.
+BUILT = "9" * 40
 SITE = override_settings(
     SEVERINO_SITE_HOST="hq.example.com",
     ALLOWED_HOSTS=["hq.example.com", "testserver"],
     SEVERINO_HQ_SOURCE=f"https://github.com/{HQ}",
-    SEVERINO_HQ_REVISION=HEAD,
+    SEVERINO_HQ_REVISION=BUILT,
 )
 
 
@@ -251,6 +254,16 @@ class ProjectionTests(TestCase):
         said = update_said(found.container)
         self.assertIn("main", found.release.standing)
         self.assertEqual((said.tone, "Main" in said), ("attention", True))
+
+        # HQ runs that commit as its deploy goes on, before GitHub holds it as live or its container is read again.
+        going = deployment(HEAD, PREVIOUS, outcome="", state="in_progress")
+        store("github.repository", repository(deployments=[going, deployment("e" * 40)]))
+        store(REHEARSAL_KIND, {"revision": BUILT, "image": going["image"], "result": REHEARSAL_PASSED})
+        with mock.patch("hq.platform.application.request.path.own_container_id", return_value="f" * 12):
+            found = hq_context(principal=cli_principal())
+
+            self.assertEqual({item.standing.update_state for item in containers()}, {UP_TO_DATE})
+            self.assertEqual((found.release.behind, found.release.commit), (False, HEAD))
 
 
 @SITE

@@ -791,6 +791,8 @@ SEEDS: dict[str, Seed] = {
     "deploy-next": _on_estate(seeded_updates.deploying_next),
     # HQ's next release approved after waiting on its reviewer longer than a deploy may run, its deploy just begun.
     "deploy-approved-late": _on_estate(lambda _owner: example_estate.work.approved_late()),
+    # HQ running its next release, main's newest commit, before GitHub records that deploy as ended.
+    "deploy-restarted": _on_estate(lambda _owner: example_estate.work.restarted()),
     **{f"app-update-{at}": _on_estate(seeded_updates.opening(at)) for at in ("asked", "running", "failed", "opened")},
     # The open app update's checks under way.
     "app-update-checks-running": _on_estate(seeded_updates.checks_running),

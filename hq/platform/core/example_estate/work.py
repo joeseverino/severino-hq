@@ -100,6 +100,7 @@ from .names import (
     SOURCES,
     UPDATER,
     back,
+    container_id,
     digest,
     hexed,
     image_ref,
@@ -922,6 +923,17 @@ def approved_late() -> None:
         at=timezone.now() - timedelta(minutes=3),
         asking=True,
     )
+
+
+def restarted() -> None:
+    """HQ restarted into its next release (``rehearsals.APPROVED``), main's
+    newest commit, whose deploy GitHub has not recorded as ended: its image was
+    composed of its pull request's head, and the container last read is the
+    one it replaced."""
+
+    approved_late()
+    rehearsals.runs_next()
+    amend(CONTAINER_KIND, change={"id": container_id("hq replaced")}, name="hq")
 
 
 def units(*more: dict):

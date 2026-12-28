@@ -37,7 +37,7 @@ lazy from hq.platform.application.release_measures import (
 )
 lazy from hq.platform.application.release_snapshots import KeptRelease
 
-from .names import HQ_DIGEST, HQ_REVISION, digest, hexed
+from .names import HQ_DIGEST, HQ_PULL_HEAD, HQ_REVISION, digest, hexed
 from .sweep import store
 
 # What a release can change about a page: a query per row more, heavier rows,
@@ -224,6 +224,12 @@ def passed_next(*, whole: bool = True) -> None:
     ``whole``, before anyone was asked: the running release's record beside it."""
 
     store(REHEARSAL_KIND, rehearsal(APPROVED) | {"whole": whole}, rehearsal(RUNNING))
+
+
+def runs_next() -> None:
+    """``APPROVED``'s rehearsal once HQ runs it, by the commit HQ's own build names, the replaced release's beside it."""
+
+    store(REHEARSAL_KIND, rehearsal(APPROVED) | {"revision": HQ_PULL_HEAD}, rehearsal(RUNNING))
 
 
 def rehearsal(release: Release) -> dict:
