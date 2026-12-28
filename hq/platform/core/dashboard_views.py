@@ -127,10 +127,10 @@ class DashboardView(PageMixin, TemplateView):
         return operating_snapshot(principal=self.principal)
 
     @cached_property
-    def waiting(self) -> tuple[list[Told], list[Told]]:
-        """What waits on its reader, and what Notifications only tells them."""
+    def waiting(self) -> list[Told]:
+        """What waits on its reader, less what Notifications only tells them."""
 
-        return notifications.split_waiting(self.snapshot["notifications"])
+        return notifications.split_waiting(self.snapshot["notifications"])[0]
 
     @override
     def get_page_title(self) -> str:
@@ -167,10 +167,9 @@ class DashboardView(PageMixin, TemplateView):
         """A cut of the list Notifications draws (``notifications.at_a_glance``), so a row there is the
         row here, and how many more of those the page's head counts it leaves out."""
 
-        rows = notifications.at_a_glance(self.waiting[0], NOTIFICATIONS_IN_PLACE)
+        rows, rest = notifications.at_a_glance(self.waiting, NOTIFICATIONS_IN_PLACE)
         if not rows:
             return None
-        rest = notifications.count_waiting(item for item in self.waiting[0] if item not in rows)
         drawn = {"items": rows, "grouped": True, "triage": True, "glance": True, "rest": rest}
         return Section("Notifications", Piece(Partial.NOTIFICATIONS, drawn, words=""))
 
@@ -248,15 +247,13 @@ class DashboardView(PageMixin, TemplateView):
         context = super().get_context_data(**kwargs)
         if self.alone is not None:
             return context
-        doing, told = self.waiting
         controller = controller_standing()
         # What waits on this person, counted as the header's count endpoint counts it.
         waits = notifications.count_waiting(self.snapshot["notifications"])
         context.update(
             last_read=last_read(),
             # While work on a row is under way its count follows it, as the row does.
-            notifications_moving=any(item.get("under_way") for item in doing),
-            notice_count=len(told),
+            notifications_moving=any(item.get("under_way") for item in self.waiting),
             dismissed_count=sum(1 for item in self.snapshot["notifications"] if item["dismissed"]),
             notification_count=waits,
             show_notification_count=True,

@@ -396,7 +396,7 @@ class PageTests(TestCase):
         self.assertEqual(page.context["notification_count"], 1)
         dashboard = plain(self.client.get(reverse("dashboard")).content)
         self.assertIn("1 notification", dashboard)
-        self.assertIn("1 more needs no action", dashboard)
+        self.assertNotIn(told["title"], dashboard)
 
         # Dismissing the notices leaves what needs doing where it was.
         self.client.post(page.context["view"].dismiss_all("told").url, form_keyed())

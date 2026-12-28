@@ -25,7 +25,7 @@ lazy from hq.config import sandbox
 lazy from hq.domains.content.models import ContentItem
 lazy from hq.platform.application import automation_adoption, section_choice, switched_on
 lazy from hq.platform.application.dashboard import readable_notifications
-lazy from hq.platform.application.notifications import set_dismissed
+lazy from hq.platform.application.notifications import asking, set_dismissed
 lazy from hq.platform.application.plugins import installed_integrations
 lazy from hq.platform.application.projection import projection_scope
 lazy from hq.platform.application.security import web_principal
@@ -528,6 +528,16 @@ def _restarting(stand: str) -> Callable[[Any], None]:
     return seed
 
 
+def _two_wait(owner: AbstractBaseUser) -> None:
+    """The example estate with every item its owner may dismiss dismissed but
+    one, so two wait on them: an agent's held change and that one."""
+
+    with projection_scope():
+        notified = readable_notifications(web_principal(owner))
+    *others, _left = [item for item in asking(notified) if not item["held"]]
+    set_dismissed(owner, [item["key"] for item in others], dismissed=True, current=notified)
+
+
 def _restart_waits(owner: AbstractBaseUser) -> None:
     """The example estate with the machine's restart waiting and none
     scheduled, a playbook that restarts it adopted, and the first item its
@@ -686,6 +696,8 @@ SEEDS: dict[str, Seed] = {
     "glance-unanswered": _on_estate(_glance_unanswered),
     "refreshes-asked": _on_estate(_refreshes_asked),
     "stop-held": _on_estate(_stop_held),
+    # Two notifications, one of them an approval.
+    "two-wait": _on_estate(_two_wait),
     "restart-waits": _on_estate(_restart_waits),
     # A restart from HQ's check before it to HQ's check after it (``restart_flow``).
     **{f"restart-{stand}": _on_estate(_restarting(stand)) for stand in RESTART_STANDS},
