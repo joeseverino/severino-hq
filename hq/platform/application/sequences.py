@@ -268,6 +268,8 @@ class Example:
     yours: StepSpec[Any] | None = None
     # The group of Needs you its one row stands under there (``decisions.Doing``), "" where it has none.
     row: str = ""
+    # What that step, or its last once all are done, says of why it stands so, where the example is of that.
+    says: str = ""
 
     def __post_init__(self) -> None:
         if (self.at is None) != (self.state == "") or (self.at is not None and self.state not in _OPEN):
@@ -833,12 +835,14 @@ class SequenceSpec[Subject]:
 
 
 def one_at_a_time(workflow: str, key: str) -> None:
-    """Refuse a change of what ``key`` names while another of
-    it is not over: each names what it replaces, which the one before has yet to settle."""
+    """Refuse a change of what ``key`` names while another of it is under
+    way or waits on a decision: each names what it replaces, which the one before has yet to settle."""
 
     row, spec = open_rows().get(workflow, {}).get(key), named(workflow)
-    if row is not None and row.runs and spec is not None:
-        way = spec.live(row)
+    if row is None or not row.runs or spec is None:
+        return
+    way = spec.live(row)
+    if way.at is not None and not way.stopped:
         first = {"change": [way.about], "stands": [way.said], "workflow": [spec.url(row)]}
         raise PolicyError("Another change of it is not over. Ask again once it is.", details=first)
 

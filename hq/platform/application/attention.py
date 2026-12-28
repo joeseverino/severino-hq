@@ -199,7 +199,7 @@ def rows() -> tuple[Finding, ...]:
     spoken = {name for _finding, names in raised for name in names}
     held, listed = held_in(instances.composer()), instances.instances()
     # One change filed in two workflows has the row of the one that says it whole.
-    shared = [(name, step) for name, each in listed.items() for step in each.sequence.steps if step.within]
+    shared = instances.beside(listed)
     whole = {step.within for _name, step in shared if step.alone} - spoken
     spoken |= whole | {name for name, step in shared if step.within in {*spoken, *listed} - whole}
     drawn = [

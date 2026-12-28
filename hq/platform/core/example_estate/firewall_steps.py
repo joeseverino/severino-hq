@@ -86,13 +86,26 @@ def _lands(head: str, subject: str, *recaps: dict[str, Any], ago: int, **files: 
     automation.head_lands(head, subject, ended, ago=timedelta(minutes=ago), files={_LIST: "", **files})
 
 
+def _listed(file: str, paths: list[dict[str, Any]]) -> None:
+    """The machine's list as git holds it: ``file`` by its object, and ``paths``."""
+
+    files = [{**each, "object": file} if each["path"] == _LIST else each for each in FIREWALL["files"]]
+    held = {**FIREWALL, "files": files, "paths": paths}
+    amend(REPOSITORY_KIND, change={"firewalls": [held]}, repository=automation.SOURCE_REPOSITORY)
+
+
 def changed(owner: Any, at: str) -> None:
     """The path pressed by ``owner`` minutes ago, or asked for by the agent,
-    and left as ``at`` says: applied, or waiting for the one reason it names."""
+    and left as ``at`` says: applied, undone, or waiting for the one reason it names."""
 
     person, agent, _ = automation.askers(owner)
     automation.heads_in_sync(person)
     command, asked, paths = _asks(at)
+    by_hand = {_LIST: hexed(_LIST, "by hand", length=40)}
+    if at == "behind":
+        # The list was changed by hand before, which no machine has.
+        _listed(by_hand[_LIST], FIREWALL["paths"])
+        _lands(_BY_HAND, "Say why the photos are open", _recap(at), ago=20, **by_hand)
     with frozen(timezone.now() - timedelta(minutes=12)) as clock:
         if at.startswith("agent"):
             with doors.mcp():
@@ -112,14 +125,17 @@ def changed(owner: Any, at: str) -> None:
         merged = {"at": timezone.now().isoformat(), "number": _NUMBER, "url": url, "commit": _HEAD}
         doors.settled(("github.firewall_path", "save"), {"merged": merged, "commit": _HEAD})
     file = hexed(_LIST, "changed", length=40)
-    files = [{**each, "object": file} if each["path"] == _LIST else each for each in FIREWALL["files"]]
-    held = {**FIREWALL, "files": files, "paths": paths}
-    amend(REPOSITORY_KIND, change={"firewalls": [held]}, repository=automation.SOURCE_REPOSITORY)
+    _listed(file, paths)
     recaps = [_recap(at)]
-    if at in ("waits", "git-moved", "rejected"):
+    if at in ("waits", "git-moved", "rejected", "undone"):
         del recaps[0]["only"]
-    if at in ("other-machine", "agent-more"):
+    if at == "two-paths":
+        name, change, words = _said("added")
+        recaps[0]["changes"].append({"change": change, "name": name, "said": words})
+    if at in ("other-machine", "not-told"):
         recaps.append(_recap(at, EDGE))
+    if at == "not-told":
+        del recaps[1]["changed"]
     also = {automation.HOST_ROLE: hexed("host role", "changed", length=40)} if at == "other-file" else {}
     does = {"added": "Add", "removed": "Remove"}.get(at, "Change")
     into = {"added": "to", "removed": "from"}.get(at, "in")
@@ -127,7 +143,10 @@ def changed(owner: Any, at: str) -> None:
     _lands(_HEAD, subject, *recaps, ago=10, **{_LIST: file, **also})
     if at == "git-moved":
         # The path again, by hand: the preview names it alone, and it is no change of the person's.
-        by_hand = {_LIST: hexed(_LIST, "by hand", length=40)}
         _lands(_BY_HAND, "Open the photos on another port", _recap(at), ago=2, **by_hand)
+    if at == "undone":
+        _listed(next(each["object"] for each in FIREWALL["files"] if each["path"] == _LIST), FIREWALL["paths"])
+        ago = timedelta(minutes=2)
+        automation.head_lands(_BY_HAND, "Revert the photos' port", automation.HOST_IN_SYNC, ago=ago, files={})
     if at == "rejected":
         automation.reject_preview(person, "The photos stay on the port they have.")

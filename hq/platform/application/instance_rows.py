@@ -257,6 +257,8 @@ def handed(work: OperationRequest) -> Mapping[str, str | list[str]]:
 THEN = "then"
 REFUSED = "refused"
 WAITS = "waits"
+# Beside what it queued: why nothing it queued follows other work, by that work's id.
+LEFT = "left"
 # Set beside a refusal where its asker called off what was to follow.
 CALLED_OFF = "called_off"
 
@@ -271,6 +273,12 @@ def go_on(work: OperationRequest, said: Mapping[str, Any]) -> None:
 def _then(work: OperationRequest | None, key: str) -> Any:
     then = (work.result or {}).get(THEN) if work is not None else None
     return then.get(key) if isinstance(then, dict) else None
+
+
+def left(ended: OperationRequest, work: OperationRequest) -> str:
+    """Why HQ queued nothing to follow ``work`` as ``ended`` did; "" where it said nothing."""
+
+    return str((_then(ended, LEFT) or {}).get(str(work.pk), ""))
 
 
 def refusal(work: OperationRequest | None) -> Standing | None:
@@ -584,14 +592,7 @@ def over(sequence: Sequence) -> bool:
     failed that no press of the person's takes on while no other is under
     way. One that may still move by itself (``Step.retried``) ends nothing."""
 
-    return sequence.at is None or (_stopped(sequence) and not sequence.at.retried)
-
-
-def _stopped(sequence: Sequence) -> bool:
-    """Whether it stands failed at a step no press of the person's takes on, while no other is under way."""
-
-    at = sequence.at
-    return at is not None and at.standing.state == FAILED and sequence.next is None and not sequence.live
+    return sequence.at is None or (sequence.stopped and not sequence.at.retried)
 
 
 def _ended_as(sequence: Sequence) -> WorkflowEnd:
@@ -641,7 +642,7 @@ def close_ended(work: OperationRequest | ApprovalRequest | None = None) -> None:
         stood = [
             (row, spec, spec.live(row)) for row in waiting if (spec := named(row.workflow)) and not _waited_on(row)
         ]
-        _close([(row, way) for row, _spec, way in stood if way.at is None])
+        _close([(row, _last_said(row, spec, way) or way) for row, spec, way in stood if way.at is None])
         passed = _passed([each for each in stood if (at := each[2].at) and at.standing.state == FAILED])
         ends = [(row, passed.get(row.pk) or _last_said(row, spec, way)) for row, spec, way in stood if way.at]
         _close([(row, way) for row, way in ends if way is not None])
@@ -705,7 +706,7 @@ def replacing(row: WorkflowInstance, url: str) -> Callable[[], None] | None:
         way = spec.live(row)
     if way.at is None:
         return None
-    if not _stopped(way):
+    if not way.stopped:
         if any(CHECK not in (run.input or {}) for run in row.runs):
             return None
         way = _superseded(way, timezone.now(), url)
@@ -742,7 +743,9 @@ def _last_said(row: WorkflowInstance, spec: SequenceSpec[Any], sequence: Sequenc
     was refused, or taken back, ends at the step that asked it, whatever is unread."""
 
     if not row.runs and row.requests and (held := row.requests[0]).state != ApprovalRequest.State.APPROVED:
-        at = next((step for step in sequence.steps if not step.done), None)
+        # One asked once its subject went all the way is the person's step again.
+        left = (step for step in sequence.steps if not step.done)
+        at = next(left, None) or next((step for step in sequence.steps if step.by == PERSON), sequence.steps[-1])
         steps = (Step(step.title, decided(held), held=str(held.pk)) if step is at else step for step in sequence.steps)
         return replace(sequence, steps=tuple(steps))
     if not over(sequence):

@@ -34,11 +34,13 @@ from hq.domains.control_plane.models import (
     ProviderConnection,
     WorkflowInstance,
 )
+from hq.domains.control_plane.observations.github import REPOSITORY_KIND
 from hq.domains.control_plane.provider_adapters.github import DEPLOYMENT_KIND
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.application.inventory_testing import store
 from hq.platform.core.database import read_version
 from hq.platform.core.example_estate.automation import numbered
+from hq.platform.core.example_estate.sweep import amend
 from hq.platform.core.isolation_testing import forget_this_process
 from hq.platform.core.models import AuditLog
 from hq.platform.core.testing import run_ended
@@ -51,6 +53,7 @@ from ..controller import ControllerReport, claim_next_operation, release_lapsed,
 from ..dashboard import readable_queue
 from ..derivation_testing import frozen
 from ..derived_inputs import owed
+from ..firewall_change import REMOVE, SET
 from ..held_answer import pending
 from ..instance_rows import close_ended, handed, rows as every_row, steps_said
 from ..instances import OUTCOME_SHOWN, instances, opened
@@ -60,7 +63,7 @@ from ..record_errors import HostRefusal, Refused
 from ..resource_operations import follow
 from ..security import AGENT_SURFACES, OPERATOR_INTERFACES, Principal, web_principal
 from ..web_writes import RETRY_KEY_FIELD
-from ..work_runs import run_url
+from ..work_runs import CANCEL, run_url
 from .procedures import (
     APP as ELSEWHERE,
     BACK,
@@ -73,7 +76,7 @@ from .procedures import (
     catalog,
     reported,
 )
-from .test_app_update_approval import AGENT, APP, APPLY, PERSON, applies
+from .test_app_update_approval import AGENT, APP, APPLY, PERSON, applies, last_pull
 from .workflow_orders import (
     CHECKS,
     DECISIONS,
@@ -82,7 +85,10 @@ from .workflow_orders import (
     MERGED,
     MOVED,
     OPENINGS,
+    PATH,
     REJECT_PREVIEW,
+    ROOT,
+    Git,
     disk_reading,
     restart_reading,
     said,
@@ -125,13 +131,15 @@ if HYPOTHESIS:
             # One savepoint per example, rolled back in teardown; opened last (``test_record_life``).
             self._savepoint = transaction.atomic()
             self._savepoint.__enter__()
-            assert self._written() == (0, 0, 0), f"an example began with another's work: {self._written()}"
+            assert self._written() == (1, 0, 0), f"an example began with another's work: {self._written()}"
             # Signed in afresh: the browser's cookie outlives the rollback, and
             # a session an example timed out would leave the next one signed out.
             test.client.force_login(test.user)
             self.merged = False
             # The head of the playbooks' branch as HQ last read it, and each head the worker scanned.
             self.head, self.scanned = "", set()
+            # The playbooks' repository, the commit its machine is at, and what git held as each save was pressed.
+            self.git, self.machine, self.saw = Git(), ROOT, {}
             self._head = mock.patch(f"{automation_heads.__name__}.source_head", lambda: self.head)
             self._head.start()
             # Each reader's Needs you as the last step left it, by reader.
@@ -179,7 +187,7 @@ if HYPOTHESIS:
             from .test_github_estate import store as github
 
             opened = pull(moves=[moved()]) | {"check_runs": CHECKS[checks], "head": head}
-            github(compose=["compose/app/compose.yaml"], updater=UPDATER, pull_requests=[opened])
+            github(compose=["compose/app/compose.yaml"], updater=UPDATER, pull_requests=[opened], **self.git.record)
 
         @precondition(lambda self: self.merged)
         @rule()
@@ -188,7 +196,8 @@ if HYPOTHESIS:
             from .test_github_estate import store as github
 
             image = {"path": "compose/app/compose.yaml", "service": "app", "image": PINNED}
-            github(compose=["compose/app/compose.yaml"], head={"sha": MERGED}, compose_images=[image])
+            landed = {"head": {"sha": MERGED}, "compose_images": [image], **self.git.record}
+            github(compose=["compose/app/compose.yaml"], **landed)
 
         @rule(release=sampled_from(("new", "old")))
         def portainer_reads_the_container(self, release):
@@ -371,7 +380,16 @@ if HYPOTHESIS:
             """The report of ``run``, which it then reads as, whatever HQ took it for."""
 
             given_up = run.completed_at is not None
-            self._acting(lambda: run_ended(str(run.pk), WORKER, **said(run, ending, self.clock.at)))
+            told, at = said(run, ending, self.clock.at), run.input.get("parameters", {}).get("revision")
+            sets_up = run.input["operation"] == HOST_APPLY.id
+            if sets_up and "stated" in told and at not in HEADS:
+                told = {"stated": self.git.recap(self.machine, at)}
+            beside = {each.pk for each in self._setups()}
+            self._acting(lambda: run_ended(str(run.pk), WORKER, **told))
+            if sets_up and "check" not in run.input and ending != "task_failed":
+                self.machine = at
+            for alone in self._setups().exclude(pk__in=beside):
+                self._applied_alone_as_pressed(alone, at)
             run.refresh_from_db()
             failed = ending == "task_failed"
             assert run.state == (OperationRequest.State.FAILED if failed else OperationRequest.State.SUCCEEDED)
@@ -482,7 +500,7 @@ if HYPOTHESIS:
         def github_reads_the_playbooks_head(self, head):
             """HQ reads the branch's head, and the sweep that read it previews each playbook due."""
 
-            self.head = head
+            self.head = self.git.tip = head
             self._preview_heads()
 
         @precondition(lambda self: self.head and self.head not in self.scanned)
@@ -506,7 +524,7 @@ if HYPOTHESIS:
             claimed = self._acting(lambda: claim_next_operation(WORKER, capabilities=(("automation.source", "scan"),)))
             assert claimed, f"no scan of {self.head} to claim"
             # The app's folder is among what the setup's paths take, so its release follows the setup.
-            files = [{"path": path, "object": self.head} for path in (HOST_APPLY.playbook, "compose/app/compose.yaml")]
+            files = [{"path": path, "object": named} for path, named in self.git.files(self.head).items()]
             supplied = map(reported, self.test.supply.procedures)
             found = catalog(*supplied, revision=self.head, files=files, repository="example/alpha")
             generation = claimed["resource"]["generation"]
@@ -606,6 +624,74 @@ if HYPOTHESIS:
             given = {"hosts": list(HOST_APPLY.hosts), "parameters": {"revision": head}}
             self._ask(capability_name(HOST_APPLY.id), given, self.test.person)
 
+        @precondition(lambda self: self._previews())
+        @rule()
+        def person_previews_the_head(self):
+            self._ask(capability_name(HOST_APPLY.id), {**self._at_the_head(), "check": True}, self.test.person)
+
+        @precondition(lambda self: self.git.before(self.git.tip))
+        @rule()
+        def person_rolls_back(self):
+            self.person_runs_the_playbook_at(self.git.before(self.git.tip))
+
+        @precondition(lambda self: self._work(OperationRequest.Action.RUN, OperationRequest.State.QUEUED))
+        @rule()
+        def person_cancels_a_run(self):
+            run = self._work(OperationRequest.Action.RUN, OperationRequest.State.QUEUED)[-1]
+            self._ask(CANCEL, {"operation_id": str(run.pk)}, self.test.person)
+
+        # A path of the machine's firewall, changed in git by HQ or by hand.
+
+        @rule(by=sampled_from(("person", "agent")), how=sampled_from(("port", "reason", "remove", "undo")))
+        def path_is_changed(self, by, how):
+            """The path pressed otherwise than git holds it, taken out, or left as the commit before had it."""
+
+            path = self.git.paths(self.git.tip).get(PATH) or self.git.paths(ROOT)[PATH]
+            sends = {
+                "port": path | {"ports": [8443] if path["ports"] == [8080] else [8080]},
+                "reason": path | {"reason": f"People open it ({self._key()})."},
+                "remove": None,
+                "undo": self.git.paths(self.git.before(self.git.tip) or ROOT).get(PATH),
+            }[how]
+            named = {"server": MACHINE, "name": PATH}
+            self._ask(SET if sends else REMOVE, named | (sends or {}), getattr(self.test, by))
+
+        @precondition(lambda self: self._work(OperationRequest.Action.SAVE, OperationRequest.State.QUEUED))
+        @rule(success=sampled_from((True, True, False)))
+        def controller_saves_the_path(self, success):
+            """Its commit on the branch, where git still holds the path as it was asked over, and HQ's read of that."""
+
+            claims = (("github.firewall_path", "save"),)
+            self._acting(lambda: claim_next_operation(CONTROLLER, capabilities=claims, attempt=self._key()))
+            save, tip = self._held_runs(OperationRequest.Action.SAVE)[0], self.git.tip
+            status = {}
+            if success and self.git.paths(tip).get(PATH) == save.input["was"]:
+                commit = self.git.lands(self.git.changed(tip, save.input))
+                merged = {
+                    "at": self.clock.at.isoformat(),
+                    "number": 8,
+                    "url": "https://github.com/example/alpha/pull/8",
+                }
+                status = {"merged": {**merged, "commit": commit}, "commit": commit}
+            report = ControllerReport(success=bool(status), observed_generation=save.input["generation"], status=status)
+            self._acting(lambda: report_operation(str(save.pk), report, controller_id=CONTROLLER))
+            self._read_git()
+
+        @precondition(lambda self: self.head)
+        @rule(changes=sampled_from(("more", "path")))
+        def a_commit_lands(self, changes):
+            """Someone's own, of another file the playbook reads or of the path by hand."""
+
+            paths = self.git.paths(self.git.tip)
+            if changes == "path":
+                paths = {PATH: {**self.git.paths(ROOT)[PATH], "ports": [len(self.git.commits)]}}
+            self.git.lands(paths, self._key() if changes == "more" else "")
+            self._read_git()
+
+        def _read_git(self):
+            amend(REPOSITORY_KIND, change=self.git.record, repository="example/alpha")
+            self.github_reads_the_playbooks_head(self.git.tip)
+
         # The clock.
 
         @rule(minutes=sampled_from((1, 16, 6 * 60, 25 * 60)))
@@ -620,6 +706,8 @@ if HYPOTHESIS:
         def promises_hold(self):
             if self._stands() == self.judged:
                 return
+            for save in OperationRequest.objects.filter(action=OperationRequest.Action.SAVE):
+                self.saw.setdefault(save.pk, self.git.tip)
             with projection_scope():
                 listed = instances()
                 for reader in (self.test.person, self.test.agent):
@@ -641,6 +729,7 @@ if HYPOTHESIS:
                 self._the_playbooks_page_adopts_what_waits()
                 self._no_failure_outlives_its_work_done_again()
                 self._holds_are_their_askers(listed)
+                self._a_path_is_never_left_locked()
             self._calls_are_answered_once_their_work_ended()
             self._runs_are_their_claimants()
             self.judged = self._stands()
@@ -713,6 +802,12 @@ if HYPOTHESIS:
 
             runs = OperationRequest.objects.filter(input__operation=HOST_APPLY.id, input__check=True)
             return list(runs.order_by("created_at"))
+
+        @staticmethod
+        def _setups():
+            """Each run that acts of the playbook HQ previews at each head."""
+
+            return OperationRequest.objects.filter(input__operation=HOST_APPLY.id).exclude(input__has_key="check")
 
         def _supplied(self) -> bool:
             """Whether the playbook HQ previews at each head is in its repository."""
@@ -823,13 +918,18 @@ class WorkflowTests(TestCase):
         managing_everything()
         operator(self.client, username=PERSON.actor)
         # The apps' repository holds the playbooks' heads, each of which changes the app.
-        arranged(pull(moves=[moved()]), history=[{"sha": sha, "apps": ["app"]} for sha in HEADS])
-        self.supply = Supply(self, applies(hosts=(APP, ELSEWHERE)), SCHEDULE, READY, BACK, FREE, HOST_APPLY, manifest())
+        arranged(pull(moves=[moved()]), **Git().record)
+        # The one that sets the machine up alone reads its firewall.
+        others = (applies(hosts=(APP, ELSEWHERE)), SCHEDULE, READY, BACK, FREE, manifest())
+        apart = {"paths": ("**", "!firewall/**")}
+        self.supply = Supply(self, HOST_APPLY, *(each.model_copy(update=apart) for each in others))
         self.supply.machines = (*self.supply.machines, Machine(APP))
         for name in {MACHINE, *(each.name for each in self.supply.machines)}:
             ProviderConnection.objects.create(
                 connection_ref=name, provider="ssh", endpoint=f"{name}:22", observed_at=timezone.now()
             )
+        # What the machine ran before any of it: its app, released at the commit it is at.
+        last_pull("app", revision=ROOT, ago=timedelta(days=3))
         self.user = get_user_model().objects.get(username=PERSON.actor)
         self.person = web_principal(self.user)
         self.agent = AGENT
@@ -851,10 +951,11 @@ class WorkflowTests(TestCase):
         # Each opening is walked every time, whatever the examples draw.
         for opening in OPENINGS:
             walk = Workflows(self)
-            try:
-                walk.opens_on(opening)
-            finally:
-                walk.teardown()
+            with self.subTest(opening=opening):
+                try:
+                    walk.opens_on(opening)
+                finally:
+                    walk.teardown()
         # The weekly run searches (fuzz.yml); any other draws a few orders, the
         # same ones on CI. What must always be caught has an opening.
         drawn = settings(max_examples=200 if settings.get_current_profile_name() == "search" else 5, deadline=None)

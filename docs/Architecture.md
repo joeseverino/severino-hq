@@ -2013,13 +2013,17 @@ controller commits that path's lines alone and refuses a path that is no longer
 what the asker saw. The preview of that head then has to say this change and
 nothing more (`firewall_setup.waits_because`): a person pressed or approved it,
 every machine is told of, only this one changes and only by this path, the
-machines' commit differs from the head's in that one list, and the list is as
-the change left it. What HQ cannot tell waits, with the reason on the change's
-Approve step. The apply is the save's next step, so an agent's change takes one
-approval and runs while its approver may still run the playbook
+machines have the list that person saw, the head's differs in this change
+alone, and no other run that changes a machine, such as a rollback, was asked
+meanwhile. HQ decides that once, as the preview ends, and applies a save at
+most once: never again after its apply was cancelled or failed, nor after a
+preview of it was rejected. What HQ cannot tell waits, with the reason on the
+change's Approve step. Where the preview finds the machine in sync, nothing is
+applied, and a path that is no longer as it was saved is told as undone. The apply is the save's next step, so an agent's change
+takes one approval and runs while its approver may still run the playbook
 (`security.consenter`). A workflow asks for this by what it declares
-(`SequenceSpec.on_preview`), and one whose steps run on another's instance names
-it (`SequenceSpec.beside`), so the two are one row and end together.
+(`SequenceSpec.on_preview`), and one whose steps run on another's instance
+names it (`SequenceSpec.beside`), so the two are one row and end together.
 
 The press approves the release of the commit's apps too, where the playbook sets
 up what they stand on (`app_release_runs.sets_up_apps`: its `paths` take a file

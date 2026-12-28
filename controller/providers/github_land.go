@@ -192,7 +192,8 @@ func (l landing) land(ctx context.Context) (merged *runtime.GitMerge, at string,
 }
 
 // merged merges the pull request at head, asked again while GitHub answers that
-// it cannot be merged yet (405), for as long as a check of it takes. GitHub's
+// it cannot be merged yet (405), and while neither it nor a read of it is
+// answered, for as long as a check of it takes. GitHub's
 // own answer for the pull request says what became of it, a merge whose answer
 // was lost included, and a check that failed ends it by its name. moved is a
 // head that is not the pull request's (409), or a base that has moved.
@@ -221,10 +222,11 @@ func (g *githubRepository) merged(ctx context.Context, number int, head, base st
 				return "", false, refusedChange("#%d fails its check: %s.", number, strings.Join(failing, ", "))
 			}
 		}
-		if lost {
+		over := !time.Now().Before(ends)
+		if lost && (unread == nil || over) {
 			return "", false, err
 		}
-		if !time.Now().Before(ends) {
+		if over {
 			return "", false, refusedChange("GitHub did not merge #%d in %s: %v", number, mergeWait, err)
 		}
 		if err := clock.Sleep(ctx, 2*time.Second); err != nil {

@@ -449,7 +449,7 @@ def change_said(held: ApprovalRequest, reader: Principal | None = None) -> Phras
 
     shown = preview(held, reader)
     said = _moves_said(held, shown)
-    return Phrase(str(dotted(said, shown.beside))) if shown.beside else said
+    return say(t"{said}\N{NO-BREAK SPACE}· {Phrase(shown.beside)}") if shown.beside else said
 
 
 def _moves_said(held: ApprovalRequest, shown: ChangePreview) -> Phrase:

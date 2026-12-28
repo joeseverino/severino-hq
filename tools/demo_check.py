@@ -554,7 +554,7 @@ class DemoSiteTests(unittest.TestCase):
                     self.assertTrue((OUT / path.lstrip("/") / "index.html").is_file(), f"{path} is a page of the demo")
                     continue
                 self.assertTrue(link.startswith(in_repository("")), link)
-                file = link.removeprefix(in_repository(""))
+                file = link.removeprefix(in_repository("")).partition("#")[0]
                 self.assertTrue((_ROOT / file).is_file(), f"{file} is in the repository")
         # The day it was saved, written the way HQ writes a day.
         self.assertRegex(about.group(0) if about else "", r'saved <time datetime="[^"]+" title="[^"]+">[^<]+</time>')

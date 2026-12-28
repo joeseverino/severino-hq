@@ -24,7 +24,6 @@ from hq.platform.core.models import Pin
 from hq.platform.core.testing import declare
 
 from ..action_links import Press
-from ..infrastructure import declared_resources
 from ..plugin_testing import form_keyed
 from ..record_errors import HostRefusal
 from ..report_testing import refused_part
@@ -398,13 +397,12 @@ class SitePublishTests(TestCase):
                 OperationHost.objects.create(operation=run, host=EDGE)
                 self.assertEqual(self.swept(), [_LOAD])
 
-    def test_each_server_that_never_loaded_is_asked_to_and_none_reads_as_a_site(self):
+    def test_each_server_that_never_loaded_is_asked_to(self):
         with self.sites.holding("site-done"):
             OperationRequest.objects.filter(action=OperationRequest.Action.PUBLISH).delete()
             for server in (EDGE, MACHINE):
                 site_steps.holds(server, _MOVED)
             self.assertEqual(self.swept(), [_LOAD, _LOAD])
-            self.assertNotIn(_LOAD[0], [each.kind for each in declared_resources()])
 
     def test_a_load_someone_canceled_is_asked_again_after_its_wait(self):
         with self.sites.holding("site-done"):

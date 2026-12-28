@@ -181,6 +181,7 @@ class BuiltTests(TestCase):
                     # The record's own key names what the instance its work is filed under does.
                     named = get_sequence(f"{spec.name}:{example.key}", principal=reader) if subject else read
                     self.assertEqual(named, read, f"{name}: {example.key} beside {instance}")
+                    self.assertIn(example.says, (sequence.at or sequence.steps[-1]).standing.said, name)
                     if subject:
                         found = addressed(f"{spec.name}:{example.key}", reader)
                         self.assertEqual(found.row, addressed(instance, reader).row, name)

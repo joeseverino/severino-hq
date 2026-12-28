@@ -16,9 +16,9 @@ from hq.domains.control_plane.observations.host import PROVIDER as HOST
 
 from .action_links import Press
 from .asks import DONE, FAILED, IDLE, Standing
-from .automation_heads import HEAD, rejection
+from .automation_heads import HEAD, Rejection
 from .firewall_change import WORKFLOW, undoing
-from .firewall_setup import Saved, applied_alone, status_of, waits_because
+from .firewall_setup import Saved, applied_alone, status_of
 from .host_recap import InSync
 from .labels import say
 from .quoted import Quoted
@@ -27,8 +27,11 @@ from .sequences import Example, Filed, Read, SequenceSpec, StepSpec, Then
 from .tone import Phrase
 lazy from .automation_verdict import told
 lazy from .cadence import ask
-lazy from .instance_rows import carried, named_by
+lazy from .instance_rows import carried, left, named_by
 lazy from .work_runs import run_url, standing
+
+# What a save goes on to, said before its preview has begun.
+_ONLY = "HQ applies it if it shows only this change, else an operator does"
 
 
 @dataclass(frozen=True)
@@ -48,15 +51,18 @@ class Changing:
 
     @property
     def work(self) -> OperationRequest | None:
-        return next(iter(self.filed.runs), None)
+        """Its save, None while the request that waits asks another change than the last saved."""
+
+        work, held = next(iter(self.filed.runs), None), self.filed.held
+        return None if work and held and held.created_at > work.created_at else work
 
     @cached_property
     def saved(self) -> Saved | None:
         return Saved.of(self.work)
 
     @cached_property
-    def runs(self) -> tuple[OperationRequest | None, OperationRequest | None]:
-        return self.saved.runs if self.saved is not None else (None, None)
+    def runs(self) -> tuple[OperationRequest | None, OperationRequest | None, Rejection | None]:
+        return self.saved.runs if self.saved is not None else (None, None, None)
 
     @property
     def alone(self) -> bool:
@@ -80,8 +86,7 @@ class Changing:
 
 
 def _approval(changing: Changing) -> Read | None:
-    runs = changing.filed.runs
-    held = runs[-1].approval if runs else changing.filed.held
+    held = changing.work.approval if changing.work is not None else changing.filed.held
     return Read.asked_of(held) if held is not None else None
 
 
@@ -102,7 +107,9 @@ def _saved(changing: Changing) -> Read | None:
 
 
 def _preview(changing: Changing) -> Read | None:
-    preview, apply = changing.runs
+    preview, apply, _no = changing.runs
+    if preview is None and apply is None and changing.saved is not None:
+        return Read(Standing(IDLE, since=changing.saved.work.completed_at, word="Waiting", note=_ONLY))
     if preview is None:
         return Read(Standing(DONE if apply is not None else IDLE))
     stands = _unsaid(standing(preview))
@@ -112,16 +119,17 @@ def _preview(changing: Changing) -> Read | None:
 def _approve(changing: Changing) -> Read | None:
     """The decision that is a person's where HQ does not apply it by itself, made on the head's own way."""
 
-    preview, apply = changing.runs
-    if preview is None or preview.state != OperationRequest.State.SUCCEEDED or changing.in_sync:
+    preview, apply, turned_down = changing.runs
+    if changing.saved is None or preview is None or preview.state != preview.State.SUCCEEDED or changing.in_sync:
         return None
     if apply is not None:
         return None if changing.alone else Read.approved(apply)
     within = _filed(preview)
-    if (turned_down := rejection(preview)) is not None:
+    if turned_down is not None:
         return replace(turned_down.read, within=within)
-    why = waits_because(preview, changing.saved) if changing.saved is not None else ""
-    return Read(Standing(IDLE, why, url=run_url(str(preview.pk))), within=within) if why else None
+    # HQ applies one only as its preview ends, so what it left then is a person's.
+    why = left(preview, changing.saved.work)
+    return Read(Standing(IDLE, why, url=run_url(str(preview.pk))), within=within)
 
 
 def _filed(run: OperationRequest) -> str:
@@ -129,11 +137,14 @@ def _filed(run: OperationRequest) -> str:
 
 
 def _applied(changing: Changing) -> Read | None:
-    preview, apply = changing.runs
+    preview, apply, _no = changing.runs
     if apply is not None:
-        return Read(_unsaid(standing(apply)), within=_filed(apply), alone=changing.alone)
-    if changing.in_sync and preview is not None:
-        return Read(Standing(DONE, word="Nothing to apply", ended=preview.completed_at))
+        stands = _unsaid(standing(apply))
+        # Its head goes on without it once it failed, so that says what is next.
+        return Read(stands, within=_filed(apply), alone=changing.alone and stands.state != FAILED)
+    if changing.in_sync and preview is not None and changing.saved is not None:
+        why = left(preview, changing.saved.work) or "Nothing to apply"
+        return Read(Standing(DONE, why, ended=preview.completed_at))
     return Read(Standing(IDLE))
 
 
@@ -178,6 +189,7 @@ FIREWALL = SequenceSpec(
     beside=HEAD.name,
     on_preview=applied_alone,
     once_ended=_once_ended,
+    needs=lambda changing, _capability: changing.work is None,
     examples={
         "done": Example("firewall-done", _KEY, row="yours"),
         "added": Example("firewall-added", "docker-host-01/nas-immich", row="yours"),
@@ -185,10 +197,20 @@ FIREWALL = SequenceSpec(
         "agent-asked": Example("firewall-agent-asked", _KEY, APPROVAL, IDLE, APPROVAL, row="approve"),
         "agent-done": Example("firewall-agent-done", _KEY, row="yours"),
         "rejected": Example("firewall-rejected", _KEY, APPROVE, FAILED),
+        "undone": Example("firewall-undone", _KEY, says="Undone in git"),
         # Each waits for the one reason it is named by, the first for a recap that does not say what else changed.
         **{
-            at: Example(f"firewall-{at}", _KEY, APPROVE, IDLE, APPROVE)
-            for at in ("waits", "agent-more", "unapproved", "other-machine", "other-file", "git-moved")
+            at: Example(f"firewall-{at}", _KEY, APPROVE, IDLE, APPROVE, says=why)
+            for at, why in {
+                "waits": "More changes than this path",
+                "two-paths": "More changes than this path",
+                "unapproved": "No one approved it in HQ",
+                "not-told": "What changes on edge-01 is not told",
+                "other-machine": "edge-01 changes too",
+                "behind": "The machine does not have the list this changed",
+                "other-file": "Its commits change more than this list",
+                "git-moved": "The list changed in git since",
+            }.items()
         },
     },
 )

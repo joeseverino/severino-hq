@@ -7,10 +7,12 @@ from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from hq.domains.control_plane.models import OperationRequest
+from django.db import transaction
+
+from hq.domains.control_plane.models import UNENDED, OperationHost, OperationRequest
 from hq.domains.control_plane.provider_adapters.github import GitHubFirewallPathStatus
 
-from .firewall_change import WORKFLOW, list_file
+from .firewall_change import SAW, WORKFLOW, list_file, undone
 from .host_recap import HostSaid, InSync, hosts_said
 from .labels import say
 from .quoted import Quoted
@@ -19,14 +21,14 @@ from .security import INTERACTIVE_INTERFACES
 lazy from .app_release_runs import release_of
 lazy from .app_releases import UNDOES, UNKNOWN
 lazy from .automation_adoption import adopting, operation_registry, scanned_files
-lazy from .automation_heads import replaced
+lazy from .automation_heads import Rejection, rejection, replaced
 lazy from .automation_manifest import REVISION_INPUT as REVISION, selects
 lazy from .automation_procedures import AdoptedProcedure
-lazy from .automation_runs import CHECK, apply_for, manifest_of, may_follow, resource_key
+lazy from .automation_runs import CHECK, apply_for, manifest_of, resource_key
 lazy from .automation_sources import commits_between
-lazy from .automation_verdict import outdated, told
+lazy from .automation_verdict import changes_its_machines, outdated, told
 lazy from .github_estate import repositories
-lazy from .instance_rows import named_by, open_rows
+lazy from .instance_rows import LEFT, handed, named_by, open_rows
 lazy from .locate import machines_index
 
 # What a recap says alone changed a machine that is to load other rules and nothing else.
@@ -64,24 +66,22 @@ class Saved:
         asked = self.work.input or {}
         return "added" if not asked.get("was") else "changed" if asked.get("now") else "removed"
 
-    def within(self, revision: str) -> bool | None:
-        """Whether ``revision`` holds its commit; None where HQ did not read as far back."""
+    @property
+    def undone(self) -> bool:
+        """Whether git holds the path no more as its save left it."""
 
-        if revision == self.commit:
-            return True
-        found = commits_between((self.commit,), revision).keys()
-        return None if UNKNOWN in found else UNDOES not in found
+        asked = self.work.input or {}
+        return undone(self.names["machine"], asked.get("was"), asked.get("now"))
 
-    def stands_at(self, revision: str) -> bool:
-        """Whether ``revision`` holds the list as its merge left it: one changed since says more than this change."""
+    def within(self, revision: str) -> bool:
+        """Whether ``revision`` holds its commit, as far as HQ read back."""
 
-        left, now = (scanned_files(each) or {} for each in (self.commit, revision))
-        return self.file in left and left[self.file] == now.get(self.file)
+        return revision == self.commit or not commits_between((self.commit,), revision).keys() & {UNDOES, UNKNOWN}
 
     @property
-    def runs(self) -> tuple[OperationRequest | None, OperationRequest | None]:
-        """The preview of its machine's setup that holds it, and the run that
-        applied it there: each the newest, one that succeeded first."""
+    def runs(self) -> tuple[OperationRequest | None, OperationRequest | None, Rejection | None]:
+        """The run that applied it on its machine, one that succeeded first, the
+        preview that run followed, else the newest, and who turned one down while none applied it."""
 
         found = [
             run
@@ -95,8 +95,11 @@ class Saved:
             if self.within(_revision(run))
         ]
         acted = [run for run in found if CHECK not in (run.input or {})]
-        applied = next((run for run in acted if run.state == OperationRequest.State.SUCCEEDED), None)
-        return next((run for run in found if CHECK in (run.input or {})), None), applied or next(iter(acted), None)
+        applied = next((run for run in acted if run.state == OperationRequest.State.SUCCEEDED), next(iter(acted), None))
+        previews = [run for run in found if run not in acted]
+        if applied is None:
+            return next(iter(previews), None), None, next(filter(None, map(rejection, previews)), None)
+        return next((run for run in previews if run.created_at < applied.created_at), None), applied, None
 
 
 def _revision(run: OperationRequest) -> str:
@@ -109,16 +112,6 @@ def _setups(file: str) -> Iterator[AdoptedProcedure]:
     return (each for each in operation_registry().values() if each.previews_head and selects(each.paths, file))
 
 
-def _moved(manifest: AdoptedProcedure, since: str, revision: str) -> set[str] | None:
-    """Each file ``manifest`` reads that differs between two commits; None where HQ did not scan both."""
-
-    before, after = scanned_files(since) if since else None, scanned_files(revision)
-    if before is None or after is None:
-        return None
-    changed = {path for path in before.keys() | after.keys() if before.get(path) != after.get(path)}
-    return {path for path in changed if selects(manifest.paths, path)}
-
-
 def waits_because(preview: OperationRequest, saved: Saved) -> str:
     """Why the apply of ``preview``, which passed with something to change, is
     a person's to ask for; "" where everything it would do is ``saved``.
@@ -129,8 +122,8 @@ def waits_because(preview: OperationRequest, saved: Saved) -> str:
     machine whose list the repository keeps is told of. One alone changes, by
     its firewall alone, and there by that path and no other. The list is the
     one file the playbook reads that differs from the commit the machines
-    have, which lacks the change, and it reads as the change left it. Nothing
-    is adopted or released with it, and that person may still run the playbook."""
+    have: there it is the one that person saw, and here as the change left it. Nothing
+    is adopted or released with it, and no other run changes the machines first."""
 
     if saved.work.approval_id is None and saved.work.requested_interface not in INTERACTIVE_INTERFACES:
         return "No one approved it in HQ"
@@ -144,24 +137,28 @@ def waits_because(preview: OperationRequest, saved: Saved) -> str:
         return say(t"What changes on {Quoted(untold[0])} is not told")
     if others := sorted(host for host, each in said.items() if each.changed and host != its):
         return say(t"{Quoted(others[0])} changes too")
+    manifest, revision, file = manifest_of(preview.input), _revision(preview), saved.file
+    since = {each.revision for each in said.values()}
+    had, left, now = (
+        scanned_files(each) or {} for each in (min(since) if len(since) == 1 else "", saved.commit, revision)
+    )
+    if manifest is None or not had:
+        return "The commit the machines have is not known"
+    if had.get(file) != handed(saved.work).get(SAW):
+        return "The machine does not have the list this changed"
     if said[its].only != FIREWALL or said[its].named != {name: saved.change}:
         return "More changes than this path"
-    manifest, revision = manifest_of(preview.input), _revision(preview)
-    since = {each.revision for each in said.values()}
-    if manifest is None or len(since) != 1 or (moved := _moved(manifest, had := next(iter(since)), revision)) is None:
-        return "The commit the machines have is not known"
-    if moved != {saved.file}:
-        return "Its commits change more than this list"
-    if saved.within(had) is not False or not saved.stands_at(revision):
+    if not left or left.get(file) != now.get(file):
         return "The list changed in git since"
+    if any(selects(manifest.paths, path) for path, _object in had.items() ^ now.items() if path != file):
+        return "Its commits change more than this list"
     adoption = adopting(revision)
     if adoption is not None or release_of(manifest, revision, adoption):
         return "It adopts a playbook or releases an app too"
-    try:
-        may_follow(manifest, saved.work)
-    except HostRefusal:
-        return "Whoever pressed or approved it may no longer apply it"
-    return ""
+    # Whoever asked one meanwhile, such as a rollback, saw no apply of this.
+    machines = OperationHost.objects.filter(operation=preview).values("host")
+    asked = OperationRequest.objects.filter(changes_its_machines(), state__in=UNENDED, hosts__host__in=machines)
+    return "Another run came first" if asked.exists() else ""
 
 
 def _tells(said: HostSaid | None) -> bool:
@@ -170,14 +167,23 @@ def _tells(said: HostSaid | None) -> bool:
 
 def applied_alone(preview: OperationRequest) -> dict[str, Any]:
     """Once a preview of a head ended, queue its apply as whoever changed the
-    one firewall path it changes, where it waits for no one (``waits_because``)."""
+    one firewall path it changes, once for each save and never where someone
+    turned a preview of it down; and say why each other path it holds is left as it is."""
 
     if preview.state != OperationRequest.State.SUCCEEDED or outdated(preview.input or {}) or replaced(preview):
         return {}
-    if isinstance(told(preview), InSync):
-        return {}
+    in_sync, said, left = isinstance(told(preview), InSync), dict[str, Any](), dict[str, str]()
     for row in open_rows().get(WORKFLOW, {}).values():
         saved = Saved.of(next((run for run in row.runs if run.action == OperationRequest.Action.SAVE), None))
-        if saved is not None and saved.within(_revision(preview)) and not waits_because(preview, saved):
-            return {"applies": str(apply_for(preview, saved.work).pk)}
-    return {}
+        if saved is None or not saved.within(_revision(preview)) or saved.runs[1:] != (None, None):
+            continue
+        if in_sync:
+            why = "Undone in git" if saved.undone else ""
+        elif not (why := waits_because(preview, saved)):
+            try:
+                with transaction.atomic():
+                    said["applies"] = str(apply_for(preview, saved.work).pk)
+            except HostRefusal as refused:
+                why = str(refused)
+        left |= {str(saved.work.pk): why} if why else {}
+    return said | ({LEFT: left} if left else {})

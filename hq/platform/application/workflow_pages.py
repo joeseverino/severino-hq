@@ -61,9 +61,9 @@ def workflow_page(address: str, url: str, *, user: Any) -> WorkflowPage:
         )
         if sequence.unread and (read := offer(Press(READ_NOW_CAPABILITY), principal)) is not None:
             actions = (PageAction.of(read),)
-        if spec.once_ended is not None and row is not None and row.ended_at is not None:
-            again = spec.once_ended(row)
-            actions = tuple(filter(None, (PageAction.of(again) if again is not None else None,)))
+        over = row is not None and (row.ended_at is not None or sequence.stopped)
+        if spec.once_ended is not None and row is not None and over and (again := spec.once_ended(row)) is not None:
+            actions = (*actions, PageAction.of(again))
         # Of its requests, those its reader may read.
         asked = [each for each in row.requests if reads(str(each.pk), principal)] if row else []
         log = chains_made(*asked, *row.runs) if row and offered(user, reverse("core:audit_list")) else ()

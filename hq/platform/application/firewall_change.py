@@ -58,6 +58,8 @@ lazy from .ui import ended
 WORKFLOW: Final = "firewall"
 SET: Final[str] = ACTION_CAPABILITY[OperationRequest.Action.SAVE]
 REMOVE: Final = "firewall.path.remove"
+# What a save hands its apply: the list it changes, by the name git gives its content.
+SAW: Final = "saw"
 # The modes of the two that say another word for them.
 ADD, UNDO = "add", "undo"
 
@@ -166,7 +168,9 @@ class PathChange:
             moves=moves,
             on=(Place(name=at.label, url=at.url),),
         )
-        return Flow(WORKFLOW, key_of(self.machine, self.name), carries)
+        file = list_file(self.held["server"])
+        saw = next((each["object"] for each in self.held["files"] if each["path"] == file), "")
+        return Flow(WORKFLOW, key_of(self.machine, self.name), carries, hands={SAW: saw})
 
 
 def _own(held: FirewallList, name: str) -> list[int]:
@@ -203,8 +207,8 @@ def asked(held: FirewallList, entry: FirewallEntry) -> dict[str, str]:
     }
 
 
-def undoing(server: str, was: FirewallEntry | None, now: FirewallEntry | None) -> Press | None:
-    """The press that leaves the path as it ``was``, while git holds it as ``now`` says; None once it does not."""
+def _left(server: str, was: FirewallEntry | None, now: FirewallEntry | None) -> tuple[FirewallList, bool] | None:
+    """The machine's list, and whether it holds the path a save left as ``now`` says; None where HQ cannot read it."""
 
     entry = was or now
     try:
@@ -214,10 +218,24 @@ def undoing(server: str, was: FirewallEntry | None, now: FirewallEntry | None) -
     if entry is None:
         return None
     stands = next((seen(each) for each in held["paths"] if each["name"] == entry["name"]), None)
-    if said(held, stands) != said(held, now):
+    return held, said(held, stands) == said(held, now)
+
+
+def undoing(server: str, was: FirewallEntry | None, now: FirewallEntry | None) -> Press | None:
+    """The press that leaves the path as it ``was``, while git holds it as ``now`` says; None once it does not."""
+
+    left, entry = _left(server, was, now), was or now
+    if left is None or entry is None or not left[1]:
         return None
     at = {"server": server, "name": entry["name"]}
-    return Press(REMOVE, at, variant=UNDO) if was is None else Press(SET, at, asked(held, was), variant=UNDO)
+    return Press(REMOVE, at, variant=UNDO) if was is None else Press(SET, at, asked(left[0], was), variant=UNDO)
+
+
+def undone(server: str, was: FirewallEntry | None, now: FirewallEntry | None) -> bool:
+    """Whether git holds the path otherwise than a save left it, as ``now`` says; a list HQ cannot read says no."""
+
+    left = _left(server, was, now)
+    return left is not None and not left[1]
 
 
 def key_of(machine: str, name: str) -> str:

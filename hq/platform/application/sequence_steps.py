@@ -257,6 +257,12 @@ class Sequence:
         return self.at is not None and self.at.standing.state != FAILED
 
     @property
+    def stopped(self) -> bool:
+        """Whether it stands failed at a step no press of the person's takes on, while no other is under way."""
+
+        return self.at is not None and not self.under_way and self.next is None and not self.live
+
+    @property
     def at_work(self) -> bool:
         """Whether HQ or a provider is moving it now, or moved it, so nothing is
         asked of anyone: the person's steps are done and none failed, or the one

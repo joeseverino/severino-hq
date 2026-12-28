@@ -45,7 +45,7 @@ from .projection import projected, read_once
 from .quoted import Quoted
 from .record_errors import HostRefusal, PolicyError, RecordNotFound
 from .security import AGENT_SURFACES, OPERATOR_INTERFACES, internal_principal
-from .sequence_steps import Flow, Sequence
+from .sequence_steps import Flow, Sequence, Step
 from .sequences import Finds, SequenceSpec, declared, lines_of, named, own_flow
 from .tone import Tone
 from .workflow_contracts import ActionLink
@@ -106,6 +106,18 @@ def instances() -> dict[str, Instance]:
     # What ended first, and what is open last, so an open instance is the one its name finds.
     asked.sort(key=lambda row: (row.ended_at is None, row.ended_at or row.opened_at))
     return {row.name: found for row in asked if (found := _listed(row)) is not None}
+
+
+def beside(listed: Mapping[str, Instance]) -> list[tuple[str, Step]]:
+    """Each of ``listed`` by its name with each step of it that is filed in
+    another. The two end together, so one that ended is beside none that is open: that is a later time through."""
+
+    return [
+        (name, step)
+        for name, each in listed.items()
+        for step in each.sequence.steps
+        if step.within and not (each.row.ended_at and (other := listed.get(step.within)) and other.row.ended_at is None)
+    ]
 
 
 def _offers(row: WorkflowInstance) -> bool:
@@ -432,8 +444,10 @@ def file_in(work: OperationRequest | ApprovalRequest, flow: Flow | None) -> None
         return
     row = opened_in(flow, work, _asked_first(work) if asked else "")
     _made_of(work, row)
-    if isinstance(work, OperationRequest) and (held := work.approval) is not None and held.instance_id != row.pk:
-        # The request that asked for it is a step of the instance its work is in, wherever it was asked.
+    if not isinstance(work, OperationRequest) or (held := work.approval) is None or held.instance_id == row.pk:
+        return
+    if not OperationRequest.objects.filter(approval=held, instance=held.instance_id).exists():
+        # The request is a step of the instance the first work it approved is in, wherever it was asked.
         left = held.instance_id
         _made_of(held, row)
         if left is not None:

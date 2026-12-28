@@ -39,8 +39,8 @@ lazy from hq.platform.core.testing import thrown_away
 _SITES = ("going", "waits", "put-back", "done", "moves", "left", "unwritten", "untrusted")
 _SERVERS = ("load-waits", "load-refused", "unreadable")
 _FIREWALLS = (
-    *("done", "added", "removed", "agent-asked", "agent-done", "agent-more", "unapproved"),
-    *("waits", "other-machine", "other-file", "git-moved", "rejected"),
+    *("done", "added", "removed", "agent-asked", "agent-done", "undone", "rejected", "waits", "two-paths"),
+    *("unapproved", "not-told", "other-machine", "behind", "other-file", "git-moved"),
 )
 # The owner of the set whose extension demo is being written, set only while one is.
 _DEMO_OWNER: ContextVar[Any] = ContextVar("hq_seed_demo_owner", default=None)

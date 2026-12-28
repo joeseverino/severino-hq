@@ -85,7 +85,6 @@ func TestOneFirewallPathChangesOnItsOwnLines(t *testing.T) {
 		"its own port, unsaid":    {answer, func(e *runtime.FirewallEntry) { e.Ports = nil }, "", "", ""},
 		"one HQ needs":            {runtime.FirewallEntry{Name: "sites"}, func(_ *runtime.FirewallEntry) {}, "", "", "HQ needs sites"},
 		"none of that name":       {runtime.FirewallEntry{Name: "stranger"}, func(_ *runtime.FirewallEntry) {}, "", "", "no path named stranger"},
-		"changed by another":      {runtime.FirewallEntry{Name: "album-answer", Source: "probe", Target: "album", Ports: []int{80}, Protocols: []string{"tcp"}, Reason: answer.Reason}, func(_ *runtime.FirewallEntry) {}, "", "", ""},
 		"seen another way":        {runtime.FirewallEntry{Name: "album-answer", Source: "probe", Target: "album", Ports: []int{80}, Protocols: []string{"tcp"}, Reason: answer.Reason}, func(e *runtime.FirewallEntry) { e.Ports = []int{443} }, "", "", "another way than this change replaces"},
 		"from a stranger":         {answer, func(e *runtime.FirewallEntry) { e.Source = "stranger" }, "", "", "No path leads from stranger"},
 		"to what only asks":       {answer, func(e *runtime.FirewallEntry) { e.Target = "builds" }, "", "", "No path leads to builds"},
@@ -97,10 +96,6 @@ func TestOneFirewallPathChangesOnItsOwnLines(t *testing.T) {
 	} {
 		now := c.was
 		c.now(&now)
-		if name == "changed by another" {
-			// What the list says already is no change, whoever made it.
-			now = answer
-		}
 		text, err := firewallHeld(firewallText).changed(&c.was, &now)
 		switch {
 		case c.refused != "":
@@ -127,7 +122,7 @@ func TestOneFirewallPathChangesOnItsOwnLines(t *testing.T) {
 		"a new one, set apart as the last is": {nil, &runtime.FirewallEntry{Name: "album-tiles", Source: "album", Target: "internet", Ports: []int{8443}, Protocols: []string{"tcp"}, Reason: "Tiles are drawn."},
 			"from here.\n", "from here.\n- name: album-tiles\n  from: album\n  to: internet\n  port: 8443\n  reason: Tiles are drawn.\n", ""},
 		"a new one that is there":  {nil, &answer, "", "", ""},
-		"a name that is taken":     {nil, &maps, "", "", ""},
+		"changed by another":       {&runtime.FirewallEntry{Name: "album-answer", Source: "probe", Target: "album", Ports: []int{80}, Protocols: []string{"tcp"}, Reason: answer.Reason}, &answer, "", "", ""},
 		"a taken name, other ends": {nil, &runtime.FirewallEntry{Name: "album-maps", Source: "probe", Target: "album", Reason: "It asks."}, "", "", "already holds"},
 		"one HQ needs, anew":       {nil, &runtime.FirewallEntry{Name: "sites", Source: "probe", Target: "album", Reason: "It asks."}, "", "", "HQ needs sites"},
 		"one out, with its comment": {&answer, nil, `- name: album-answer

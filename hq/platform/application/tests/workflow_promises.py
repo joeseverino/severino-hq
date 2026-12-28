@@ -3,6 +3,7 @@
 import json
 from collections import Counter
 from contextlib import suppress
+from datetime import timedelta
 from itertools import pairwise
 from urllib.parse import parse_qs, urlsplit
 
@@ -24,17 +25,18 @@ from ..automation_sources import decisions, standing
 from ..controller import renew_operation
 from ..dashboard import readable_queue
 from ..decisions import Doing, decision, doing
+from ..firewall_change import REMOVE, SET
 from ..held_answer import pending
 from ..instance_rows import asker, by_id, handed, newest, rows as every_row, under_way, way
-from ..instances import filed_for, opened
+from ..instances import beside, filed_for, opened
 from ..record_errors import HostRefusal, RecordNotFound
 from ..security import INTERNAL_INTERFACE, Principal
 from ..sequence_reads import addressed, get_sequence, list_instances, list_sequences
 from ..sequence_steps import INSTANCE, PERSON as BY_PERSON, Sequence
-from ..sequences import named as named_spec
-from .procedures import HOST_APPLY
+from ..sequences import named as named_spec, one_at_a_time
+from .procedures import HOST_APPLY, MACHINE
 from .test_app_update_approval import APPLY
-from .workflow_orders import DECISIONS, REJECT_PREVIEW, altered, settled
+from .workflow_orders import DECISIONS, PATH, REJECT_PREVIEW, altered, settled
 
 WORKER = "worker-example"
 
@@ -87,15 +89,16 @@ class Promises:
 
     def _calls_are_answered_once_their_work_ended(self) -> None:
         """A task reads as ended only once no work its call started is
-        under way, for good, and as its answer only where HQ refused none
-        of what follows it."""
+        under way, for good, as its answer only where HQ refused none of
+        what follows it, and as applied only once its workflow is done."""
 
         from hq.platform.mcp import tasks
 
         askers = {each.actor: each for each in (self.test.agent, self.test.other_agent)}
         for held in ApprovalRequest.objects.filter(state=ApprovalState.APPROVED):
             task, answer = tasks.state(str(held.pk), askers[held.requested_actor])
-            work = list(self._filed().filter(approval=held))
+            # What HQ applies after a path is saved goes on in its head's workflow.
+            work = list(self._filed().filter(approval=held, instance=held.instance))
             ended = task["status"] != "working"
             left = [each for each in work if each.completed_at is None]
             assert not (ended and left), f"the task of {held} reads {task['status']} while {left} is under way"
@@ -103,6 +106,10 @@ class Promises:
             refused = [each for each in work if refused_after(each)]
             assert not (ended and refused and isinstance(answer, dict)), (
                 f"the task of {held} is answered as done, though HQ refused what follows {refused}"
+            )
+            goes_on = held.instance and held.instance.ended_at is None and way_of(held.instance.name, self.test.person)
+            assert not (goes_on and goes_on.at and "it is applied" in task["statusMessage"]), (
+                f"the task of {held} reads as applied, and its workflow stands at {goes_on.at.title}"
             )
             if ended:
                 self.answered.add(str(held.pk))
@@ -159,6 +166,13 @@ class Promises:
                 or first.requested_actor not in item["asked_by"]
             ), f"{other.actor} is told who asked {first}, which nobody approved"
 
+    @staticmethod
+    def _beside(listed) -> dict[str, str]:
+        """Each instance a step of which is work filed in another, and that other: the two have one row between them."""
+
+        pairs = [(name, step.within) for name, step in beside(listed)]
+        return dict(pairs) | {within: name for name, within in pairs}
+
     def _one_row_each(self, reader: Principal, queue, listed) -> set[tuple[str, str]]:
         waits = pending(principal=self.test.person, limit=None)
         among = {name for name, held in Counter(held.instance.name for held in waits).items() if held > 1}
@@ -170,11 +184,14 @@ class Promises:
         pairs = [Counter(link.capability for link in pressable(item)).most_common(1) for item in queue]
         assert all(count == 1 for pair in pairs for _name, count in pair), f"a row offers one decision twice: {pairs}"
         if reader is self.test.person:
-            rowless = sorted(set(listed) - set(named))
+            beside = self._beside(listed)
+            rowless = sorted(name for name in listed if not {name, beside.get(name)} & set(named))
             assert not rowless, f"an instance with no row on Needs you: {rowless}"
             unlisted = sorted(str(work.pk) for work in self._asked_work() if not self._listed(work, listed))
             assert not unlisted, f"work asked with no instance on Needs you: {unlisted}"
             split = self._filed().exclude(approval=None).exclude(instance=F("approval__instance"))
+            # What a path's approval applies is filed on its head.
+            split = split.exclude(action="run", approval__instance__workflow="firewall")
             assert not split, f"work filed in another workflow than the request that asked it: {split}"
         asked = sorted(item["asked"] for item in queue if item["asked"])
         waiting = sorted(str(held.pk) for held in pending(principal=reader, limit=None))
@@ -248,6 +265,60 @@ class Promises:
             assert not acted.filter(idempotency_key=applying(preview))[:1] or acted[0].idempotency_key == applying(
                 preview
             ), f"{preview} was applied over a run that applied its head"
+
+    def _applied_alone_as_pressed(self, run: OperationRequest, at: str) -> None:
+        """What HQ applies by itself is one path's change, as a person pressed
+        or approved it over the list the machine has, and nothing more; once
+        for each save, never once a preview of it was turned down, and never
+        over another run that changes the machine."""
+
+        git, machine = self.git, self.git.files(self.machine)
+        moved = {path for path, named in git.files(at).items() if machine[path] != named}
+        saves = OperationRequest.objects.filter(action="save", state="succeeded").order_by("-created_at")
+        saved = {save: save.result["status"]["commit"] for save in saves}
+        pressed = [
+            save
+            for save, commit in saved.items()
+            if commit in git.holding(at)
+            and git.paths(self.saw[save.pk]) == git.paths(self.machine)
+            and git.changed(self.saw[save.pk], save.input) == git.paths(at)
+        ]
+        assert pressed, f"HQ applied {git.paths(at)} on {git.paths(self.machine)}, which nobody pressed"
+        assert len(moved) == 1, f"HQ applied {moved} for a path alone"
+        save = pressed[0]
+        asked = (run.requested_actor, run.requested_interface, run.approval_id)
+        assert asked == (save.requested_actor, save.requested_interface, save.approval_id), f"{run} is not {save}'s"
+        assert save.approval_id is None or save.approval.state == ApprovalState.APPROVED, f"nobody approved {save}"
+        holding = {"input__parameters__revision__in": git.after(saved[save])}
+        runs = OperationRequest.objects.filter(created_at__gt=save.created_at, **holding)
+        twice = self._setups().filter(pk__in=runs).exclude(pk=run.pk)
+        assert not twice, f"{run} applies {save} again, after {list(twice)}"
+        rejected = ApprovalRequest.objects.filter(capability=APPLY_PREVIEW, state=ApprovalState.REJECTED)
+        no = rejected.filter(payload__operation_id__in=[str(pk) for pk in runs.values_list("pk", flat=True)])
+        assert not no, f"{run} applies {save}, which {list(no)} turned down"
+        others = self._setups().filter(completed_at=None).exclude(pk=run.pk)
+        assert not others, f"{run} was queued over {list(others)}"
+
+    def _a_path_is_never_left_locked(self) -> None:
+        """A path is free to change while its last save, and what applies or
+        previews it, is over or stands still, unless its preview waits for a
+        person; and a request asked before that save waits for nobody."""
+
+        save = OperationRequest.objects.filter(action="save").order_by("-created_at").first()
+        asked = ApprovalRequest.objects.filter(capability__in=(SET, REMOVE), state=ApprovalState.PENDING)
+        assert save is None or not asked.filter(created_at__lt=save.created_at).exists(), "overtaken, and still asked"
+        runs = OperationRequest.objects.filter(input__operation=HOST_APPLY.id)
+        if save is None or save.completed_at is None or runs.filter(completed_at=None).exists():
+            return
+        saved = self.git.after(save.result["status"]["commit"]) if save.state == "succeeded" else ()
+        since = runs.filter(created_at__gt=save.created_at, input__parameters__revision__in=saved)
+        if saved and not since.exclude(input__has_key="check").exists():
+            waits = [item["instance"] or "" for item in readable_queue(self.test.person) if pressable(item)]
+            if any(name.startswith("head_apply:") for name in waits):
+                return
+            if not since.exists() and self.clock.at - save.completed_at < timedelta(hours=2):
+                return
+        one_at_a_time("firewall", f"{MACHINE}/{PATH}")
 
     def _a_rejected_head_waits_on_nobody(self) -> None:
         """Once a head's preview was turned down, by whoever and however,
@@ -328,7 +399,9 @@ class Promises:
 
         previews = self._previews()
         for before, again in pairwise(previews):
-            if before.input["parameters"] != again.input["parameters"]:
+            # A person may look at one again.
+            asked = again.requested_interface != INTERNAL_INTERFACE
+            if asked or before.input["parameters"] != again.input["parameters"]:
                 continue
             applied = before.instance.operations.filter(
                 resource=before.resource, state="succeeded", claimed_at__lt=again.created_at
@@ -407,7 +480,8 @@ class Promises:
             sequence = listed[name].sequence if name in listed else way_of(name, self.test.person)
             if sequence is None or settled(sequence):
                 continue
-            at, item = sequence.at, rows.get(name, {})
+            at = sequence.at
+            item = rows.get(name) or rows.get(self._beside(listed).get(name), {})
             # While its work moves the step it stands at, only its row's own words say so.
             moving = name in listed and sequence.under_way and under_way(listed[name].row)
             says = (
@@ -418,7 +492,7 @@ class Promises:
                 or (item and any(link.capability for link in decision(item)["actions"]))
                 or (not moving and (at.by != BY_PERSON or at.until))
             )
-            assert says, f"{name} stands at {at.title} with a row that says it waits on nothing"
+            assert says, f"{name} stands at {at.said}, {at.standing.sentence} with a row that says it waits on nothing"
         # An instance a person pressed or asked in is listed while its
         # subject stands and it has a step left, else until its outcome
         # has been shown, whichever finding its row is. One that stands on a

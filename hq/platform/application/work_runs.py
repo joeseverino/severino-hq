@@ -542,8 +542,9 @@ def call_work(asked: ApprovalRequest | OperationRequest) -> CallWork | None:
 
 
 def _steps(asked: ApprovalRequest | OperationRequest) -> tuple[OperationRequest, ...]:
-    """Each operation of the call, but one a step asked of its own (a
-    deployment said to GitHub), which that step says and which is filed in nothing."""
+    """Each operation of the call, all of one workflow: neither one a step asked of its own (a
+    deployment said to GitHub), which that step says and which is filed in nothing, nor one that
+    goes on in another's (``queue_follow_up``), which may come long after or never."""
 
     if isinstance(asked, ApprovalRequest):
         its = Q(approval=asked)
@@ -555,7 +556,9 @@ def _steps(asked: ApprovalRequest | OperationRequest) -> tuple[OperationRequest,
     else:
         its = Q(pk=asked.pk) | Q(pk__in=filed_after(asked).filter(queued_with(asked.traceparent)).values("pk"))
     found = OperationRequest.objects.filter(its).select_related("resource", "instance").order_by("created_at", "pk")
-    return tuple(each for at, each in enumerate(found) if not at or each.instance_id is not None)
+    return tuple(
+        each for at, each in enumerate(found) if not at or found[0].instance_id == each.instance_id is not None
+    )
 
 
 def _in_a_call(step: OperationRequest, standing: Standing) -> Standing:

@@ -45,6 +45,8 @@ type repository struct {
 	refuses func(sites string) (outcome, reason string)
 	// lost is which write's answer is lost, counted down to it.
 	lost int
+	// silent is how many reads are not answered.
+	silent int
 	// merging runs once, as the first merge is asked for.
 	merging func()
 	// expected is how many merges are refused before GitHub registers the check
@@ -98,6 +100,10 @@ func (g *repository) does(ask asked) (answered, bool, error) {
 	asks, _ := url.ParseQuery(query)
 	at = strings.Replace(at, "api.github.com/repos/example/app/", "", 1)
 	given := g.reads(at, asks)
+	if given != nil && g.silent > 0 {
+		g.silent--
+		return answered{}, true, errors.New("the read was not answered")
+	}
 	if given == nil {
 		if given = g.writes(at, ask.sent); given == nil {
 			return answered{}, false, nil
@@ -223,6 +229,7 @@ func (g *repository) writes(at, sent string) *answered {
 				return says(200, map[string]any{"sha": g.main, "merged": true})
 			}
 		}
+		return says(http.StatusMethodNotAllowed, nil)
 	case strings.HasPrefix(at, "PATCH pulls/"):
 		g.pulls = slices.DeleteFunc(g.pulls, func(p *pull) bool {
 			return at == fmt.Sprintf("PATCH pulls/%d", p.number) && strings.Contains(sent, "closed")
@@ -354,6 +361,17 @@ func TestAPublishKeepsWhatMovedUnderIt(t *testing.T) {
 	g.merging = func() { g.pushes("edge", notesLine+added) }
 	if _, err := g.publishes(nil, album("2342")); err != nil || g.commits[g.main]["edge"] != notesLine+added+albumLine {
 		t.Errorf("git holds %q: %v", g.commits[g.main]["edge"], err)
+	}
+}
+
+// A merge whose answer is lost, and the read of it after, is one git may hold,
+// so it is asked about again before it is told as failed.
+func TestAMergeNobodyAnsweredForIsAskedAbout(t *testing.T) {
+	t.Parallel()
+	g := newRepository(t, notesLine)
+	g.merging = func() { g.lost, g.silent = 0, 1 }
+	if status, err := g.publishes(nil, album("2342")); err != nil || status.Merged == nil || g.commits[g.main]["edge"] != notesLine+albumLine {
+		t.Errorf("told %+v, git holds %q: %v", status, g.commits[g.main]["edge"], err)
 	}
 }
 
