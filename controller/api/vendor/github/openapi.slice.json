@@ -5247,6 +5247,10 @@
     "description": "Full Repository",
     "type": "object",
     "properties": {
+     "id": {
+      "type": "integer",
+      "example": 1296269
+     },
      "private": {
       "type": "boolean"
      },
@@ -5273,6 +5277,7 @@
     },
     "required": [
      "html_url",
+     "id",
      "private",
      "default_branch",
      "archived",

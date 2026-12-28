@@ -135,6 +135,37 @@ class ArchivedRepositoryTests(TestCase):
                 self.assertEqual(self.swept(archived=archived), chosen)
 
 
+class RenamedRepositoryTests(TestCase):
+    def read(self, **numbers: int) -> dict[str, str]:
+        """The projects by slug, each with its URL's name, once HQ read each
+        of ``numbers``, a repository of example's by GitHub's number for it."""
+
+        found = {
+            f"example/{name}": Repository(
+                f"example/{name}", RepositoryRecord(connection_ref="", repository=f"example/{name}", id=number), None
+            )
+            for name, number in numbers.items()
+        }
+        with mock.patch.object(projects, "repositories", return_value=found):
+            projects.sync_repositories(principal=internal_principal(CONTROLLER))
+        return {
+            slug: url.removeprefix("https://github.com/example/")
+            for slug, url in Project.objects.values_list("slug", "repository_url")
+        }
+
+    def test_a_name_another_repository_took_is_a_project_of_its_own(self):
+        self.read(alpha=1, beta=2)
+        self.assertEqual(self.read(alpha=2, beta=1), {"alpha": "beta", "beta": "alpha"})
+        self.assertEqual(self.read(alpha=3, beta=1, gamma=2), {"alpha": "beta", "beta": "gamma", "alpha-2": "alpha"})
+
+    def test_an_address_someone_changed_stays_as_they_set_it(self):
+        self.read(alpha=1)
+        project = Project.objects.get()
+        project.repository_url = "https://github.com/example/unread"
+        project.save()
+        self.assertEqual(self.read(alpha=1), {"alpha": "unread", "alpha-2": "alpha"})
+
+
 class RefusedRepositoryTests(TestCase):
     def test_a_repository_that_cannot_be_a_project_is_logged_and_the_rest_are_taken_on(self):
         found = {

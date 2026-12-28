@@ -437,7 +437,7 @@ func (g *githubRepository) readAll(ctx context.Context) (runtime.GitHubRepositor
 		return record, runs, pulls, err
 	}
 	record = runtime.GitHubRepositoryRecord{
-		ConnectionRef: g.c.ref, Repository: g.name, Private: repo.Private, Archived: repo.Archived, URL: repo.HTMLURL,
+		ConnectionRef: g.c.ref, Repository: g.name, ID: repo.ID, Private: repo.Private, Archived: repo.Archived, URL: repo.HTMLURL,
 		DefaultBranch: branch, PushedAt: repo.PushedAt, Head: head, Compose: []string{},
 		ComposeImages: []runtime.ComposeImage{}, History: []runtime.MainCommit{},
 	}

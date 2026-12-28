@@ -18,9 +18,12 @@ from django.utils import timezone
 
 from hq.domains.control_plane.models import ManagedResource, OperationLease, OperationRequest
 from hq.domains.control_plane.observations.github import REPOSITORY_KIND
+from hq.domains.control_plane.reading_due import ReadingDue
 from hq.domains.control_plane.tests import bridge_client
+from hq.domains.projects.models import Project
+from hq.platform.application.doors import is_hq
 from hq.platform.application.inventory_testing import asked_kinds, nothing_asked
-from hq.platform.core.audit import audited_labels
+from hq.platform.core.audit import audited_labels, last_set
 from hq.platform.core.models import AuditLog
 
 from ..controller import ControllerReport, report_operation
@@ -66,13 +69,14 @@ class ScanTestCase(TestCase):
         # The worker arrives and finds nothing, so a scan HQ asks for is taken.
         self.claim()
 
-    def read(self, head: str, repository: str = SOURCE) -> None:
+    def read(self, head: str, repository: str = SOURCE, number: int = 0) -> None:
         """The controller's reading of the repositories the GitHub App reads:
-        ``repository`` with its default branch at ``head``."""
+        ``repository``, ``number`` to GitHub, with its default branch at ``head``."""
 
         record = {
             "connection_ref": "example-github",
             "repository": repository,
+            "id": number,
             "url": f"https://github.com/{repository}",
             "default_branch": "main",
             "head": {"sha": head},
@@ -189,6 +193,28 @@ class ScanDueTests(ScanTestCase):
         self.read("1" * 40, repository="example/other")
         (scan,) = scans()
         self.assertEqual((scan.resource.kind, scan.resource.spec), ("automation.source", {"named_by": "host"}))
+
+    def test_a_source_renamed_on_github_is_the_same_project_and_is_still_scanned(self):
+        self.read(CATALOG["revision"], number=7)
+        self.scanned(CATALOG)
+        project = Project.objects.get()
+        project.dependency_updates = True
+        project.save()
+        nothing_asked()
+
+        self.read("1" * 40, repository="example/servers", number=7)
+
+        moved = Project.objects.get()
+        self.assertEqual(
+            (moved.pk, moved.slug, moved.repository_url, moved.dependency_updates),
+            (project.pk, project.slug, "https://github.com/example/servers", True),
+        )
+        event = last_set(moved, "repository_url")
+        self.assertTrue(is_hq(event.actor, event.interface))
+        _, scan = scans()
+        self.assertEqual(scan.state, OperationRequest.State.QUEUED)
+        # What is read only of a repository opted in is read under its new name.
+        self.assertTrue(ReadingDue.objects.filter(subject="example/servers", asked_at__isnull=False).exists())
 
 
 class ProposalTests(ScanTestCase):

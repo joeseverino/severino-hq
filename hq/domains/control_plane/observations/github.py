@@ -309,6 +309,8 @@ class MainCommit(TypedDict, total=False):
 
 
 class RepositoryRecord(GitRepositoryRecord):
+    # GitHub's own number for it, the same under every name it has; 0 where none was read.
+    id: int = 0
     private: bool = False
     # Read-only on GitHub: nothing more can land in it to protect.
     archived: bool = False

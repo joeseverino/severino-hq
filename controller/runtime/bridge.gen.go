@@ -3423,6 +3423,7 @@ type GitHubRepositoryRecord struct {
 	Firewalls         *[]FirewallList           `json:"firewalls,omitempty"`
 	Head              HeadCommit                `json:"head"`
 	History           []MainCommit              `json:"history"`
+	ID                int                       `json:"id"`
 	Pins              *[]WorkflowPin            `json:"pins,omitempty"`
 	Private           bool                      `json:"private"`
 	PullRequestChecks []string                  `json:"pull_request_checks"`

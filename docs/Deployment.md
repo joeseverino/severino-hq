@@ -1324,10 +1324,12 @@ It is the only way HQ writes a server's Caddy. A server's first load, in order:
    echo '{"repository":"https://github.com/example/apps","folder":"reverse-proxy/example-edge"}' | sudo install -o root -g root -m 0644 /dev/stdin /etc/severino-hq-edge.json
    ```
 
-   The server fetches from that address alone and follows no redirect, so a
-   repository that moves is named again. It takes no commit that packs to over
-   64 MiB, and no Caddy file over 1 MiB. A repository whose certificate a private
-   authority signed needs that authority among those the server trusts
+   The server fetches from that address alone and follows no redirect: GitHub
+   itself still answers git at the old address of a repository renamed there,
+   and one that moves anywhere else is named again. It takes no commit that
+   packs to over 64 MiB, and no Caddy file over 1 MiB. A repository whose
+   certificate a private authority signed needs that authority among those the
+   server trusts
    (`update-ca-certificates`).
 
 4. HQ has the server load its folder by itself. Where the server's `Caddyfile`

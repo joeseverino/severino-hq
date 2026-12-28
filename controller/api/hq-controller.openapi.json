@@ -5922,6 +5922,10 @@
               "null"
             ]
           },
+          "id": {
+            "default": 0,
+            "type": "integer"
+          },
           "private": {
             "default": false,
             "type": "boolean"
@@ -6139,6 +6143,7 @@
           "default_branch",
           "head",
           "read_at",
+          "id",
           "private",
           "archived",
           "pushed_at",

@@ -2909,6 +2909,7 @@ type FullRepository struct {
 	Archived      bool   `json:"archived"`
 	DefaultBranch string `json:"default_branch"`
 	HTMLURL       string `json:"html_url"`
+	ID            int    `json:"id"`
 	Private       bool   `json:"private"`
 	PushedAt      string `json:"pushed_at"`
 
