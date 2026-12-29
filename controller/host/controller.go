@@ -173,8 +173,12 @@ func (c *Controller) Run(ctx context.Context, pass Pass) (err error) {
 			return err
 		}
 	}
-	c.pruneRuns()
-	run, err := os.MkdirTemp(c.SecretDir, "run.")
+	kind := "run."
+	if pass == Listen {
+		kind = "run-listener."
+	}
+	c.pruneRuns(kind)
+	run, err := os.MkdirTemp(c.SecretDir, kind)
 	if err != nil {
 		return err
 	}
@@ -432,11 +436,13 @@ func (m *Machine) ownTree(dir string) error {
 	})
 }
 
-// pruneRuns removes what a run killed before its cleanup left behind.
-func (c *Controller) pruneRuns() {
+// pruneRuns removes what a run of this kind killed before its cleanup left
+// behind. The listener runs for as long as the host does, so its directory is
+// a kind of its own, which only the next listener removes.
+func (c *Controller) pruneRuns(kind string) {
 	entries, _ := os.ReadDir(c.SecretDir)
 	for _, entry := range entries {
-		if !entry.IsDir() || !strings.HasPrefix(entry.Name(), "run.") {
+		if !entry.IsDir() || !strings.HasPrefix(entry.Name(), kind) {
 			continue
 		}
 		if info, err := entry.Info(); err == nil && c.Now().Sub(info.ModTime()) > 2*time.Hour {

@@ -89,7 +89,7 @@ func deployed(t *testing.T, args []string) string {
 }
 
 // afresh is a directory a run makes under a name of its own.
-var afresh = regexp.MustCompile(`\b(run|automation|dependency|stage|rehearsal|severino-hq-setup)\.[0-9A-Za-z]+`)
+var afresh = regexp.MustCompile(`\b(run|automation|dependency|stage|rehearsal|severino-hq-setup)(?:-listener)?\.[0-9A-Za-z]+`)
 
 // plain is box with each path as a host has it, and none made for one run.
 func (f *fakeHost) plain(box ran) ran {

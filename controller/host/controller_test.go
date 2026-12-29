@@ -438,6 +438,40 @@ func givesThePassItsOwn(t *testing.T, l *launch) {
 	}
 }
 
+// The listener runs for days, and the passes that run meanwhile clear what
+// killed runs left.
+func TestAPassLeavesTheDirectoryOfTheListenerThatRuns(t *testing.T) {
+	l := newLaunch(t)
+	held := func() []string {
+		found, _ := filepath.Glob(filepath.Join(l.controller.SecretDir, "*", localEventsToken))
+		return found
+	}
+	listened := false
+	l.f.Over(func(c hosttest.Call) (bool, error) {
+		if !c.Is("docker run ") || listened {
+			return false, nil
+		}
+		listened = true
+		old := time.Now().Add(-24 * time.Hour)
+		for _, token := range held() {
+			if err := os.Chtimes(filepath.Dir(token), old, old); err != nil {
+				t.Error(err)
+			}
+		}
+		l.run(t, Probe)
+		if len(held()) != 1 {
+			t.Error("a pass removed the running listener's directory")
+		}
+		return true, nil
+	})
+
+	l.run(t, Listen)
+
+	if !listened || len(held()) != 0 {
+		t.Errorf("the listener ran: %v, and left %v", listened, held())
+	}
+}
+
 // With no events connection there is no socket to hold, and no container: the
 // listener stays until it is stopped.
 func TestAListenerWithNoEventsConnectionStartsNothing(t *testing.T) {
