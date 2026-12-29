@@ -540,7 +540,24 @@ func (g *githubRepository) readAll(ctx context.Context) (runtime.GitHubRepositor
 	}); ok {
 		record.Variables = &names
 	}
+	if moves, ok := part(ctx, g, runtime.PartMoves, func() ([]runtime.BranchMove, error) { return g.moves(ctx, branch) }); ok {
+		record.Moves = &moves
+	}
 	return record, runs, pulls, g.pullFailures(ctx, pulls, heads)
+}
+
+// moves is each time branch went from one commit to another, newest first, by GitHub's own record of who did it.
+func (g *githubRepository) moves(ctx context.Context, branch string) ([]runtime.BranchMove, error) {
+	listed, err := json200(g.api.ReposListActivitiesWithResponse(ctx, g.owner, g.repo, &githubapi.ReposListActivitiesParams{Ref: new("refs/heads/" + branch), PerPage: new(githubMovesKept)}))
+	moves := []runtime.BranchMove{}
+	for _, each := range listed {
+		move := runtime.BranchMove{Before: each.Before, After: each.After, How: string(each.ActivityType)}
+		if each.Actor.ID != 0 {
+			move.Account, move.Login = strconv.Itoa(each.Actor.ID), each.Actor.Login
+		}
+		moves = append(moves, move)
+	}
+	return moves, err
 }
 
 func githubHead(commit githubapi.Commit) (runtime.HeadCommit, error) {

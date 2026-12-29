@@ -37,6 +37,7 @@ const githubApps = "compose"
 var (
 	githubComposeKept = api.MustLimit("GitHubRepositoryRecord", "properties", "compose", "maxItems")
 	githubHistoryKept = api.MustLimit("GitHubRepositoryRecord", "properties", "history", "maxItems")
+	githubMovesKept   = api.MustLimit("GitHubRepositoryRecord", "properties", "moves", "maxItems")
 )
 
 // optedIn is whether a project opts the repository in to dependency updates,

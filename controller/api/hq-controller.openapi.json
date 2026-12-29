@@ -1866,6 +1866,35 @@
         ],
         "type": "object"
       },
+      "BranchMove": {
+        "additionalProperties": false,
+        "description": "One time the default branch went from one commit to another, as GitHub's own record of its activity says it.",
+        "properties": {
+          "before": {
+            "type": "string"
+          },
+          "after": {
+            "type": "string"
+          },
+          "how": {
+            "type": "string"
+          },
+          "account": {
+            "type": "string"
+          },
+          "login": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "before",
+          "after",
+          "how",
+          "account",
+          "login"
+        ],
+        "type": "object"
+      },
       "BranchRules": {
         "additionalProperties": false,
         "properties": {
@@ -6471,6 +6500,18 @@
             "maxItems": 100,
             "type": "array"
           },
+          "moves": {
+            "items": {
+              "$ref": "#/components/schemas/BranchMove"
+            },
+            "maxItems": 30,
+            "type": [
+              "array",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          },
           "fingerprint": {
             "default": "",
             "type": "string"
@@ -10527,6 +10568,7 @@
           "invocations",
           "job_logs",
           "leaked_credentials",
+          "moves",
           "page_rules",
           "posture",
           "pull_states",
@@ -10563,6 +10605,7 @@
           "PartInvocations",
           "PartJobLogs",
           "PartLeakedCredentials",
+          "PartMoves",
           "PartPageRules",
           "PartPosture",
           "PartPullStates",

@@ -36,6 +36,36 @@ func (e ActionsDefaultWorkflowPermissions) Valid() bool {
 	}
 }
 
+// Defines values for ActivityActivityType.
+const (
+	BranchCreation  ActivityActivityType = "branch_creation"
+	BranchDeletion  ActivityActivityType = "branch_deletion"
+	ForcePush       ActivityActivityType = "force_push"
+	MergeQueueMerge ActivityActivityType = "merge_queue_merge"
+	PrMerge         ActivityActivityType = "pr_merge"
+	Push            ActivityActivityType = "push"
+)
+
+// Valid indicates whether the value is a known member of the ActivityActivityType enum.
+func (e ActivityActivityType) Valid() bool {
+	switch e {
+	case BranchCreation:
+		return true
+	case BranchDeletion:
+		return true
+	case ForcePush:
+		return true
+	case MergeQueueMerge:
+		return true
+	case PrMerge:
+		return true
+	case Push:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AllowedActions.
 const (
 	AllowedActionsAll       AllowedActions = "all"
@@ -2229,6 +2259,24 @@ type ActionsVariable struct {
 	Name string `json:"name"`
 }
 
+// Activity Activity
+type Activity struct {
+	// ActivityType The type of the activity that was performed.
+	ActivityType ActivityActivityType `json:"activity_type"`
+
+	// Actor A GitHub user.
+	Actor NullableSimpleUser `json:"actor"`
+
+	// After The SHA of the commit after the activity.
+	After string `json:"after"`
+
+	// Before The SHA of the commit before the activity.
+	Before string `json:"before"`
+}
+
+// ActivityActivityType The type of the activity that was performed.
+type ActivityActivityType string
+
 // AlertHTMLURL The GitHub URL of the alert resource.
 type AlertHTMLURL = string
 
@@ -3077,6 +3125,7 @@ type NullableGitUser struct {
 
 // NullableSimpleUser A GitHub user.
 type NullableSimpleUser struct {
+	ID    int    `json:"id"`
 	Login string `json:"login"`
 }
 
@@ -3642,6 +3691,17 @@ type ActionsListWorkflowRunsParams struct {
 
 // ActionsListWorkflowRunsParamsStatus defines parameters for ActionsListWorkflowRuns.
 type ActionsListWorkflowRunsParamsStatus string
+
+// ReposListActivitiesParams defines parameters for ReposListActivities.
+type ReposListActivitiesParams struct {
+	// Ref The Git reference for the activities you want to list.
+	//
+	// The `ref` for a branch can be formatted either as `refs/heads/BRANCH_NAME` or `BRANCH_NAME`, where `BRANCH_NAME` is the name of your branch.
+	Ref *string `form:"ref,omitempty" json:"ref,omitempty"`
+
+	// PerPage The number of results per page (max 100). For more information, see "[Using pagination in the REST API](https://docs.github.com/rest/using-the-rest-api/using-pagination-in-the-rest-api)."
+	PerPage *int `form:"per_page,omitempty" json:"per_page,omitempty"`
+}
 
 // ChecksCreateJSONBody defines body for ChecksCreate for application/json ContentType.
 type ChecksCreateJSONBody struct {
@@ -4913,6 +4973,9 @@ type ClientInterface interface {
 	// ActionsListWorkflowRuns performs a GET /repos/{owner}/{repo}/actions/workflows/{workflow_id}/runs (the `ActionsListWorkflowRuns` operationId) request.
 	ActionsListWorkflowRuns(ctx context.Context, owner string, repo string, workflowID string, params *ActionsListWorkflowRunsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// ReposListActivities performs a GET /repos/{owner}/{repo}/activity (the `ReposListActivities` operationId) request.
+	ReposListActivities(ctx context.Context, owner string, repo string, params *ReposListActivitiesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ChecksCreateWithBody performs a POST /repos/{owner}/{repo}/check-runs (the `ChecksCreate` operationId) request,
 	// with any type of body and a specified content type.
 	ChecksCreateWithBody(ctx context.Context, owner string, repo string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -5384,6 +5447,19 @@ func (c *Client) ActionsListRepoWorkflows(ctx context.Context, owner string, rep
 // ActionsListWorkflowRuns performs a GET /repos/{owner}/{repo}/actions/workflows/{workflow_id}/runs (the `ActionsListWorkflowRuns` operationId) request.
 func (c *Client) ActionsListWorkflowRuns(ctx context.Context, owner string, repo string, workflowID string, params *ActionsListWorkflowRunsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewActionsListWorkflowRunsRequest(c.Server, owner, repo, workflowID, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ReposListActivities performs a GET /repos/{owner}/{repo}/activity (the `ReposListActivities` operationId) request.
+func (c *Client) ReposListActivities(ctx context.Context, owner string, repo string, params *ReposListActivitiesParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewReposListActivitiesRequest(c.Server, owner, repo, params)
 	if err != nil {
 		return nil, err
 	}
@@ -7128,6 +7204,86 @@ func NewActionsListWorkflowRunsRequest(server string, owner string, repo string,
 		if params.Status != nil {
 
 			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "status", *params.Status, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.PerPage != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "per_page", *params.PerPage, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewReposListActivitiesRequest constructs an http.Request for the ReposListActivities method
+func NewReposListActivitiesRequest(server string, owner string, repo string, params *ReposListActivitiesParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "owner", owner, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "repo", repo, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/repos/" + pathParam0 + "/" + pathParam1 + "/activity"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Ref != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "ref", *params.Ref, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
 				return nil, err
 			} else {
 				for _, qp := range strings.Split(queryFrag, "&") {
@@ -9932,6 +10088,11 @@ type ClientWithResponsesInterface interface {
 	// Returns a wrapper object for the known response body format(s).
 	ActionsListWorkflowRunsWithResponse(ctx context.Context, owner string, repo string, workflowID string, params *ActionsListWorkflowRunsParams, reqEditors ...RequestEditorFn) (*ActionsListWorkflowRunsReply, error)
 
+	// ReposListActivitiesWithResponse performs a GET /repos/{owner}/{repo}/activity (the `ReposListActivities` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ReposListActivitiesWithResponse(ctx context.Context, owner string, repo string, params *ReposListActivitiesParams, reqEditors ...RequestEditorFn) (*ReposListActivitiesReply, error)
+
 	// ChecksCreateWithBodyWithResponse performs a POST /repos/{owner}/{repo}/check-runs (the `ChecksCreate` operationId) request,
 	// with any type of body and a specified content type.
 	//
@@ -11055,6 +11216,47 @@ func (r ActionsListWorkflowRunsReply) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r ActionsListWorkflowRunsReply) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ReposListActivitiesReply struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *[]Activity
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ReposListActivitiesReply) GetJSON200() *[]Activity {
+	return r.JSON200
+}
+
+// GetBody returns the raw response body bytes
+func (r ReposListActivitiesReply) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ReposListActivitiesReply) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ReposListActivitiesReply) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ReposListActivitiesReply) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -13117,6 +13319,17 @@ func (c *ClientWithResponses) ActionsListWorkflowRunsWithResponse(ctx context.Co
 	return ParseActionsListWorkflowRunsReply(rsp)
 }
 
+// ReposListActivitiesWithResponse performs a GET /repos/{owner}/{repo}/activity (the `ReposListActivities` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ReposListActivitiesWithResponse(ctx context.Context, owner string, repo string, params *ReposListActivitiesParams, reqEditors ...RequestEditorFn) (*ReposListActivitiesReply, error) {
+	rsp, err := c.ReposListActivities(ctx, owner, repo, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseReposListActivitiesReply(rsp)
+}
+
 // ChecksCreateWithBodyWithResponse performs a POST /repos/{owner}/{repo}/check-runs (the `ChecksCreate` operationId) request,
 // with any type of body and a specified content type.
 //
@@ -14208,6 +14421,32 @@ func ParseActionsListWorkflowRunsReply(rsp *http.Response) (*ActionsListWorkflow
 			TotalCount   int           `json:"total_count"`
 			WorkflowRuns []WorkflowRun `json:"workflow_runs"`
 		}
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseReposListActivitiesReply parses an HTTP response from a ReposListActivitiesWithResponse call
+func ParseReposListActivitiesReply(rsp *http.Response) (*ReposListActivitiesReply, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ReposListActivitiesReply{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest []Activity
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}

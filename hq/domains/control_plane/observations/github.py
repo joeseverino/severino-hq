@@ -73,6 +73,8 @@ ENVIRONMENTS = ReadingPart("environments", "Environments", requires=(GitHub.ADMI
 RUNNERS = ReadingPart("runners", "Self-hosted runners", requires=(GitHub.ADMINISTRATION_READ,))
 ACCESS = ReadingPart("access", "Access and Actions policy", requires=(GitHub.ADMINISTRATION_READ,))
 VARIABLES = ReadingPart("variables", "Actions variables", requires=(GitHub.VARIABLES_READ,))
+# Who moved the default branch, each time.
+MOVES = ReadingPart("moves", "Who moved the default branch", requires=(GitHub.CONTENTS_READ,))
 # Each workflow's ``uses:`` lines and the commit each tag names now: what a
 # pinning fix replaces them with.
 WORKFLOW_PINS = ReadingPart("workflow_pins", "Workflow action pins", requires=(GitHub.CONTENTS_READ,))
@@ -104,6 +106,7 @@ PARTS = (
     RUNNERS,
     ACCESS,
     VARIABLES,
+    MOVES,
     WORKFLOW_PINS,
     COMPOSE,
     JOB_LOGS,
@@ -113,6 +116,8 @@ PARTS = (
 COMPOSE_KEPT = 500
 # How many commits of a default branch HQ reads back, at most the 100 GitHub answers in a page.
 HISTORY_KEPT = 100
+# How many moves of a default branch HQ reads back: past them it cannot say who made a commit its head.
+MOVES_KEPT = 30
 
 
 class WorkflowRunRecord(ObservationRecord):
@@ -308,6 +313,18 @@ class MainCommit(TypedDict, total=False):
     apps: list[str]
 
 
+class BranchMove(TypedDict):
+    """One time the default branch went from one commit to another, as GitHub's own record of its activity says it."""
+
+    before: str
+    after: str
+    how: str
+    """GitHub's word for it: ``pr_merge``, ``push``, ``force_push``."""
+    account: str
+    """GitHub's number for the account that made it, which never changes hands; blank where it names none."""
+    login: str
+
+
 class RepositoryRecord(GitRepositoryRecord):
     # GitHub's own number for it, the same under every name it has; 0 where none was read.
     id: int = 0
@@ -354,6 +371,9 @@ class RepositoryRecord(GitRepositoryRecord):
     firewalls: list[FirewallList] | None = None
     # Its newest commits, newest first, read with the Compose part.
     history: list[MainCommit] = Field(default=[], max_length=HISTORY_KEPT)
+    # Each move of the default branch, newest first, asked after its head and at every read, so a move
+    # GitHub lists late is there at the next; None where that was refused.
+    moves: list[BranchMove] | None = Field(default=None, max_length=MOVES_KEPT)
     # What GitHub's change query answered when this record was read, hashed:
     # with when it was read in full (``read_at``), the plan HQ sends the controller.
     fingerprint: str = ""

@@ -68,6 +68,7 @@ output-options:
     - repos/get-commit
     - repos/get-content
     - repos/get-latest-release
+    - repos/list-activities
     - repos/list-collaborators
     - repos/list-commits
     - repos/list-deploy-keys

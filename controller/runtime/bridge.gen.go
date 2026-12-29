@@ -945,6 +945,7 @@ const (
 	PartInvocations       ReadingPartName = "invocations"
 	PartJobLogs           ReadingPartName = "job_logs"
 	PartLeakedCredentials ReadingPartName = "leaked_credentials"
+	PartMoves             ReadingPartName = "moves"
 	PartPageRules         ReadingPartName = "page_rules"
 	PartPosture           ReadingPartName = "posture"
 	PartPullStates        ReadingPartName = "pull_states"
@@ -1003,6 +1004,8 @@ func (e ReadingPartName) Valid() bool {
 	case PartJobLogs:
 		return true
 	case PartLeakedCredentials:
+		return true
+	case PartMoves:
 		return true
 	case PartPageRules:
 		return true
@@ -2393,6 +2396,15 @@ type Branch struct {
 	Upgrades    []Upgrade `json:"upgrades"`
 }
 
+// BranchMove One time the default branch went from one commit to another, as GitHub's own record of its activity says it.
+type BranchMove struct {
+	Account string `json:"account"`
+	After   string `json:"after"`
+	Before  string `json:"before"`
+	How     string `json:"how"`
+	Login   string `json:"login"`
+}
+
 // BranchRules defines model for BranchRules.
 type BranchRules struct {
 	BlocksDeletion  bool     `json:"blocks_deletion"`
@@ -3586,6 +3598,7 @@ type GitHubRepositoryRecord struct {
 	Head              HeadCommit                `json:"head"`
 	History           []MainCommit              `json:"history"`
 	ID                int                       `json:"id"`
+	Moves             *[]BranchMove             `json:"moves,omitempty"`
 	Pins              *[]WorkflowPin            `json:"pins,omitempty"`
 	Private           bool                      `json:"private"`
 	PullRequestChecks []string                  `json:"pull_request_checks"`
