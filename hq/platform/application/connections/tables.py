@@ -139,8 +139,14 @@ def panel(path: Any, checks: Any, account: Connected) -> tuple[Part, ...]:
         # What the request contradicts is said under the page's own title.
         Section("Your connection", contradicted(path)),
         Piece(Partial.PEERING, {"connection": connection, "security_checks": checks}, ""),
-        Section("Identity", (connection.identity_facts, _vouched(connection))),
-        *((github(account),) if here((PROVIDER,)) else ()),
+        Section(
+            "Identity",
+            (
+                connection.identity_facts,
+                _vouched(connection),
+                *((github(account),) if here((PROVIDER,)) else ()),
+            ),
+        ),
         Section(
             "The link",
             (
