@@ -276,9 +276,11 @@ type githubRepository struct {
 	// is refused whole, so HQ's last reading is kept and the plan, ranking it
 	// by that reading, leads the next round with it.
 	stopped error
-	// merges is the client an action merges by, and as whose it is (writesAs).
+	// merges is the client an action merges by, as whose it is (writesAs), and
+	// held the grant of theirs it is under, as HQ holds it.
 	merges *githubapi.ClientWithResponses
 	as     runtime.GitHubMadeAs
+	held   string
 	// token is the one api sends, for a request outside the generated client,
 	// and grant what it holds where writesAs minted it.
 	token string

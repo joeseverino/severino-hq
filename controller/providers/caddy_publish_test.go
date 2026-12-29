@@ -71,8 +71,12 @@ type repository struct {
 	author *runtime.GitHubAuthor
 	made   []runtime.GitHubMadeAs
 	sent   []asked
-	// ended is that HQ was told the person's grant ended.
+	// ended is that HQ was told the person's grant ended, and grant the one it
+	// holds.
 	ended bool
+	grant string
+	// asking is the credential the request under way came by.
+	asking string
 }
 
 // landedWords is what HQ says of each change, which GitHub here takes no pull
@@ -82,6 +86,7 @@ const landedWords = "- Site: `photos.example.com`"
 type pull struct {
 	branch, title, head, merged string
 	number                      int
+	by                          map[string]any
 }
 
 func newRepository(t *testing.T, sites string) *repository {
@@ -115,6 +120,7 @@ func (g *repository) does(ask asked) (answered, bool, error) {
 	if g.dead {
 		return answered{}, true, errors.New("its worker stopped")
 	}
+	g.asking = ask.credential
 	given := g.reads(at, asks)
 	if given != nil && g.silent > 0 {
 		g.silent--
@@ -161,7 +167,7 @@ func (g *repository) reads(at string, asks url.Values) *answered {
 		}
 		for _, p := range g.pulls {
 			if strconv.Itoa(p.number) == asks.Get("number") {
-				pull = o{"merged": p.merged != "", "mergeCommit": o{"oid": p.merged}, "statusCheckRollup": o{"contexts": o{"nodes": checks}}}
+				pull = o{"merged": p.merged != "", "mergeCommit": o{"oid": p.merged}, "mergedBy": p.by, "statusCheckRollup": o{"contexts": o{"nodes": checks}}}
 			}
 		}
 		return says(200, o{"data": o{"repository": o{"defaultBranchRef": o{"name": "main", "target": o{"oid": g.main}}, "pullRequest": pull}}})
@@ -242,14 +248,18 @@ func (g *repository) writes(at, sent string) *answered {
 			return says(http.StatusMethodNotAllowed, map[string]string{"message": "Required status check is expected."})
 		}
 		for _, p := range g.pulls {
-			if at == fmt.Sprintf("PUT pulls/%d/merge", p.number) && p.merged == "" {
-				if g.parents[p.head] != g.main {
-					return says(http.StatusMethodNotAllowed, nil)
-				}
-				g.main = g.commit(g.main, g.commits[p.head])
-				p.merged = g.main
-				return says(200, map[string]any{"sha": g.main, "merged": true})
+			if at != fmt.Sprintf("PUT pulls/%d/merge", p.number) || p.merged != "" {
+				continue
 			}
+			if g.parents[p.head] != g.main {
+				return says(http.StatusMethodNotAllowed, nil)
+			}
+			g.main = g.commit(g.main, g.commits[p.head])
+			p.merged, p.by = g.main, map[string]any{"__typename": "Bot", "login": "hq-example"}
+			if g.asking == "Bearer "+narrowed {
+				p.by = map[string]any{"__typename": "User", "login": "example-person"}
+			}
+			return says(200, map[string]any{"sha": g.main, "merged": true})
 		}
 		return says(http.StatusMethodNotAllowed, nil)
 	case strings.HasPrefix(at, "PATCH pulls/"):

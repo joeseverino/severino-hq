@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/joeseverino/severino-hq/controller/providers/githubapi"
 	"github.com/joeseverino/severino-hq/controller/runtime"
@@ -26,7 +27,7 @@ var githubMergeWrite = githubapi.AppPermissions{Contents: githubapi.AppPermissio
 const githubMergeQuery = `query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
     defaultBranchRef { name target { oid } }
-    pullRequest(number: $number) { isCrossRepository merged mergeCommit { oid } headRefOid baseRefName ` + githubRollup + ` }
+    pullRequest(number: $number) { isCrossRepository merged mergeCommit { oid } mergedBy { __typename login } headRefOid baseRefName ` + githubRollup + ` }
   }
 }`
 
@@ -51,6 +52,31 @@ func (g *githubRepository) mergedAs(ctx context.Context, sha string) runtime.Git
 	return status
 }
 
+// githubActor is who did something on GitHub, an App as its Bot, whose login is
+// the App's slug.
+type githubActor struct {
+	Type  string `json:"__typename"`
+	Login string `json:"login"`
+}
+
+// mergedBy tells whom GitHub says made a merge no answer to this action did.
+// Where it names nobody, or a bot that may be HQ's own, nobody is told.
+func (g *githubRepository) mergedBy(ctx context.Context, by githubActor) {
+	as := runtime.GitHubMadeAs{Login: by.Login}
+	if by.Type == "Bot" {
+		app, err := g.r.githubItself(ctx, g.c)
+		if err != nil {
+			return
+		}
+		if app.Slug == by.Login {
+			as = runtime.GitHubMadeAs{Because: g.as.Because}
+		}
+	}
+	if by.Login != "" {
+		runtime.MadeAs(ctx, as)
+	}
+}
+
 type githubOid struct {
 	Oid string `json:"oid"`
 }
@@ -65,6 +91,7 @@ type githubMerging struct {
 		IsCrossRepository bool             `json:"isCrossRepository"`
 		Merged            bool             `json:"merged"`
 		MergeCommit       githubOid        `json:"mergeCommit"`
+		MergedBy          githubActor      `json:"mergedBy"`
 		HeadRefOid        string           `json:"headRefOid"`
 		BaseRefName       string           `json:"baseRefName"`
 		StatusCheckRollup githubRollupPage `json:"statusCheckRollup"`
@@ -119,6 +146,7 @@ func (r *Registry) githubMerge(ctx context.Context, spec runtime.GitHubPullReque
 	}
 	// A merge whose report never reached HQ is asked for again.
 	if pull.Merged && pull.MergeCommit.Oid != "" {
+		of.mergedBy(ctx, pull.MergedBy)
 		return Result{Status: of.mergedAs(ctx, pull.MergeCommit.Oid), Message: which + " is merged as " + short(pull.MergeCommit.Oid, 7) + "."}, nil
 	}
 	checks, _ := pull.StatusCheckRollup.checks(spec.HeadSha)
@@ -131,7 +159,7 @@ func (r *Registry) githubMerge(ctx context.Context, spec runtime.GitHubPullReque
 	if !checksEnded(checks) {
 		return Result{}, mergeRefused(runtime.GitHubMergeRefusalChecksPending, which+" has no passing checks at "+head+" yet.")
 	}
-	merged, answer, err := of.squash(ctx, gitProposal{Number: spec.Number, Commit: spec.HeadSha}, "", asked.Body)
+	merged, answer, _, err := squashOnce(ctx, of, gitProposal{Number: spec.Number, Commit: spec.HeadSha}, "", asked.Body, time.Now().Add(mergeWait))
 	switch answer {
 	case squashMoved:
 		return Result{}, moved

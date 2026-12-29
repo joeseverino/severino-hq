@@ -123,6 +123,9 @@ func (g *githubRepository) propose(ctx context.Context, change gitChange) (gitPr
 
 func (g *githubRepository) state(ctx context.Context, proposal gitProposal) (gitState, error) {
 	now, err := queried[githubMerging](ctx, g, githubPullStatesRead, githubMergeQuery, map[string]any{"number": proposal.Number}, "merge")
+	if now.PullRequest.MergeCommit.Oid != "" {
+		g.mergedBy(ctx, now.PullRequest.MergedBy)
+	}
 	checks, _ := now.PullRequest.StatusCheckRollup.checks(proposal.Commit)
 	return gitState{Merged: now.PullRequest.MergeCommit.Oid, Onto: now.DefaultBranchRef.Target.Oid, Failing: checksFailing(checks)}, err
 }
@@ -138,11 +141,11 @@ func (g *githubRepository) squash(ctx context.Context, proposal gitProposal, tit
 	if err == nil {
 		err = &ProviderError{Message: "GitHub did not merge " + g.name + "#" + strconv.Itoa(proposal.Number) + "."}
 	}
-	answer := squashAnswer(err)
-	if answer == squashUnanswered {
-		runtime.MadeAs(ctx, g.as)
+	if author := runtime.AuthorFrom(ctx); g.as.Login != "" && httpStatus(err) == http.StatusUnauthorized {
+		err = &ProviderError{Message: "@" + author.Login + "'s access to GitHub ended, so nothing was merged. Connect it again.", Err: githubGrantOver(ctx, author.Person, g.held)}
+		return "", squashRefused, err
 	}
-	return "", answer, err
+	return "", squashAnswer(err), err
 }
 
 func (g *githubRepository) drop(ctx context.Context, proposal gitProposal) error {

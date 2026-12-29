@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/joeseverino/severino-hq/controller/edge"
@@ -32,6 +33,7 @@ type person struct {
 	pair   int
 	ended  bool
 	down   bool
+	spam   bool
 	refuse string
 	did    []string
 	now    time.Time
@@ -75,7 +77,7 @@ func (p *person) github(ask asked) (answered, bool, error) {
 		p.did = append(p.did, "gave")
 		return say(http.StatusOK, fmt.Sprintf(`{"access_token": %q, "refresh_token": %q, "expires_in": 28800, "refresh_token_expires_in": 15897600, "token_type": "bearer", "scope": ""}`, pair("ghu"), pair("ghr")))
 	case "GET api.github.com/user":
-		if ask.credential != "Bearer "+pair("ghu") {
+		if p.ended || ask.credential != "Bearer "+pair("ghu") {
 			return say(http.StatusUnauthorized, `{"message": "Bad credentials"}`)
 		}
 		return say(http.StatusOK, `{"id": 4242, "login": "example-person"}`)
@@ -84,7 +86,7 @@ func (p *person) github(ask asked) (answered, bool, error) {
 		if p.down {
 			return say(http.StatusBadGateway, `{}`)
 		}
-		if ask.credential != "Basic "+base64.StdEncoding.EncodeToString([]byte("Iv23example:example-client-secret")) || !strings.Contains(ask.sent, pair("ghu")) {
+		if p.ended || p.spam || ask.credential != "Basic "+base64.StdEncoding.EncodeToString([]byte("Iv23example:example-client-secret")) || !strings.Contains(ask.sent, pair("ghu")) {
 			return say(http.StatusUnprocessableEntity, `{"message": "Validation Failed"}`)
 		}
 		p.ended = true
@@ -203,13 +205,27 @@ func TestAGrantGitHubEndedIsSaidToHQ(t *testing.T) {
 	}
 }
 
-func TestAnEndGitHubDoesNotConfirmIsSaid(t *testing.T) {
-	p := newPerson(t)
-	p.connected()
-	p.down = true
-	_, err := p.runs(runtime.AccountInput{Grant: p.held})
-	if refused, ok := errors.AsType[*ProviderError](err); !ok || !strings.Contains(refused.Message, "Revoke") {
-		t.Errorf("said %v", err)
+// GitHub documents one refusal, a 422, for a grant that ended before and for
+// an end it did not make.
+func TestAnEndGitHubRefusesIsConfirmedOnlyWhereTheGrantEnded(t *testing.T) {
+	for name, c := range map[string]struct {
+		arrange func(*person)
+		ended   bool
+	}{
+		"ended before":  {func(p *person) { p.ended = true }, true},
+		"slowed down":   {func(p *person) { p.spam = true }, false},
+		"GitHub's down": {func(p *person) { p.down = true }, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := newPerson(t)
+			p.connected()
+			c.arrange(p)
+			_, err := p.runs(runtime.AccountInput{Grant: p.held})
+			refused, _ := errors.AsType[*ProviderError](err)
+			if c.ended != (err == nil) || !c.ended && !strings.Contains(refused.Message, "Revoke") {
+				t.Errorf("said %v", err)
+			}
+		})
 	}
 }
 
@@ -225,8 +241,13 @@ func (g *repository) named(ctx context.Context) context.Context {
 	}
 	ctx = runtime.WithMadeAs(ctx, func(as runtime.GitHubMadeAs) { g.made = append(g.made, as) })
 	return runtime.WithKeeping(ctx, func(kept runtime.GitHubGrantKept) error {
+		if *kept.Was != g.grant {
+			return &ProviderError{Message: "HQ holds another grant"}
+		}
 		if kept.Now == nil {
 			g.ended = true
+		} else {
+			g.grant = *kept.Now
 		}
 		return nil
 	})
@@ -240,7 +261,7 @@ const (
 // deciding is a person deciding the changes of a GitHub that answers for them
 // by the given statuses and access.
 func (g *repository) deciding(read, scope int, push any) {
-	g.author = &runtime.GitHubAuthor{Person: 7, Login: "example-person", Grant: new("sealed")}
+	g.author, g.grant = &runtime.GitHubAuthor{Person: 7, Login: "example-person", Grant: new("sealed")}, "sealed"
 	next := g.live
 	g.live = func(ask asked) (answered, bool, error) {
 		switch {
@@ -310,15 +331,176 @@ func TestAChangeIsMergedByWhoDecidedIt(t *testing.T) {
 			g.holdsTo(c.want)
 		})
 		t.Run("merge, "+name, func(t *testing.T) {
-			merge := casesOf[actionCase](t, "actions.json")["github.pull_request:merge"][0]
-			g := &repository{estate: newEstate(t, merge.With)}
-			g.live = func(asked) (answered, bool, error) { return answered{}, false, nil }
+			g := newUpdate(t)
 			c.arrange(g)
-			ctx := runtime.WithPending(t.Context(), runtime.Pending{Operation: &runtime.Operation{ID: "asked"}, Input: merge.Input, Author: g.author})
-			if _, err := g.controller().runAction(g.named(ctx), runtime.ResourceKindGitHubPullRequest, "merge", merge.Spec, nil); err != nil {
+			if err := g.merges(g.controller()); err != nil {
 				t.Fatal(err)
 			}
 			g.holdsTo(c.want)
+		})
+	}
+}
+
+// newUpdate is a repository with an app update's pull request to merge.
+func newUpdate(t *testing.T) *repository {
+	g := &repository{estate: newEstate(t, casesOf[actionCase](t, "actions.json")["github.pull_request:merge"][0].With)}
+	g.live = func(asked) (answered, bool, error) { return answered{}, false, nil }
+	return g
+}
+
+func (g *repository) merges(c *Controller) (err error) {
+	merge := casesOf[actionCase](g.t, "actions.json")["github.pull_request:merge"][0]
+	synctest.Test(g.t, func(t *testing.T) {
+		ctx := runtime.WithPending(t.Context(), runtime.Pending{Operation: &runtime.Operation{ID: "asked"}, Input: merge.Input, Author: g.author})
+		_, err = c.runAction(g.named(ctx), runtime.ResourceKindGitHubPullRequest, "merge", merge.Spec, nil)
+	})
+	return err
+}
+
+// answersMerge has the first merge answered by answer, once GitHub made it
+// where made.
+func (g *repository) answersMerge(made bool, answer func() (answered, bool, error)) {
+	next, once := g.live, false
+	g.live = func(ask asked) (answered, bool, error) {
+		if once || !strings.HasSuffix(ask.request, "/merge") {
+			return next(ask)
+		}
+		once = true
+		if made {
+			if _, held, _ := next(ask); !held {
+				live := g.live
+				g.live = nil
+				_, _ = g.answer(ask)
+				g.live = live
+			}
+		}
+		return answer()
+	}
+}
+
+func lostAnswer() (answered, bool, error) {
+	return answered{}, true, errors.New("the answer was lost")
+}
+
+// Whom a change was merged as is told once GitHub merged it, though no answer
+// said so, and a merge it did not make names nobody.
+func TestALostMergeNamesWhomGitHubSaysMadeIt(t *testing.T) {
+	for _, made := range []bool{true, false} {
+		for name, asks := range map[string]func() (*repository, func() error){
+			"publish": func() (*repository, func() error) {
+				g := newRepository(t, notesLine)
+				return g, func() error { _, err := g.publishes(nil, album("2342")); return err }
+			},
+			"merge": func() (*repository, func() error) {
+				g := newUpdate(t)
+				return g, func() error { return g.merges(g.controller()) }
+			},
+		} {
+			t.Run(fmt.Sprintf("%s, made %t", name, made), func(t *testing.T) {
+				g, run := asks()
+				g.deciding(200, 200, true)
+				g.answersMerge(made, lostAnswer)
+				if err := run(); made != (err == nil) {
+					t.Errorf("made %t, and it says %v", made, err)
+				}
+				want := []runtime.GitHubMadeAs{{Login: "example-person"}}
+				if !made {
+					want = nil
+				}
+				if !reflect.DeepEqual(g.made, want) {
+					t.Errorf("told %+v", g.made)
+				}
+				if !made {
+					return
+				}
+				// Asked again by nobody, it finds what the person merged.
+				g.author, g.made = nil, nil
+				if err := run(); err != nil || !reflect.DeepEqual(g.made, want) {
+					t.Errorf("asked again: %v, told %+v", err, g.made)
+				}
+			})
+		}
+	}
+}
+
+// A merge found made is HQ's App's only where GitHub names that App.
+func TestAMergeAnotherMadeIsTheirs(t *testing.T) {
+	for by, want := range map[string][]runtime.GitHubMadeAs{
+		`{"__typename": "Bot", "login": "hq-example"}`:     {{}},
+		`{"__typename": "Bot", "login": "example-bot"}`:    {{Login: "example-bot"}},
+		`{"__typename": "User", "login": "example-other"}`: {{Login: "example-other"}},
+		`null`: nil,
+	} {
+		g := newUpdate(t)
+		if err := g.merges(g.controller()); err != nil {
+			t.Fatal(err)
+		}
+		g.made, g.live = nil, func(ask asked) (answered, bool, error) {
+			if ask.request != "POST api.github.com/graphql?name=app&number=6&owner=example" {
+				return answered{}, false, nil
+			}
+			return answered{Status: 200, Body: json.RawMessage(`{"data": {"repository": {"defaultBranchRef": {"name": "main"}, "pullRequest": {"merged": true,
+				"mergeCommit": {"oid": "ffff000000000000000000000000000000000000"}, "mergedBy": ` + by + `, "headRefOid": "eeee000000000000000000000000000000000000", "baseRefName": "main"}}}}`)}, true, nil
+		}
+		if err := g.merges(g.controller()); err != nil || !reflect.DeepEqual(g.made, want) {
+			t.Errorf("merged by %s: %v, told %+v", by, err, g.made)
+		}
+	}
+}
+
+// A person's access that ends at the merge itself closes HQ's pull request, by
+// its App, and is said as theirs, to HQ too.
+func TestAccessThatEndsAtTheMergeIsSaidAndItsPullRequestClosed(t *testing.T) {
+	g := newRepository(t, notesLine)
+	g.deciding(200, 200, true)
+	g.answersMerge(false, func() (answered, bool, error) { return *says(http.StatusUnauthorized, nil), true, nil })
+	_, err := g.publishes(nil, album("2342"))
+	if err == nil || !strings.HasPrefix(err.Error(), "@example-person's access to GitHub ended") {
+		t.Errorf("said %v", err)
+	}
+	if len(g.pulls) > 0 || !g.ended || len(g.made) > 0 {
+		t.Errorf("left %d open, told HQ %t, named %+v", len(g.pulls), g.ended, g.made)
+	}
+}
+
+// renewing opens the grant deciding holds as one due, which GitHub renews as
+// the pair it answers for.
+type renewing struct{}
+
+func (renewing) Seal(_ string, plain []byte, _, _ string) (string, error) {
+	return "renewed " + string(plain), nil
+}
+
+func (renewing) Open(string, string, string) ([]byte, error) {
+	return []byte(`{"access": "ghu_due", "refresh": "ghr_due", "expires": "2001-01-01T00:00:00Z"}`), nil
+}
+
+// The grant HQ is told ended is the one it holds, which a renewal just before
+// put in place of the one it handed over.
+func TestARenewedGrantThatEndsAtOnceIsSaidToHQ(t *testing.T) {
+	for name, arrange := range map[string]func(*repository){
+		"before the merge": func(g *repository) { g.deciding(401, 200, true) },
+		"at the merge": func(g *repository) {
+			g.deciding(200, 200, true)
+			g.answersMerge(false, func() (answered, bool, error) { return *says(http.StatusUnauthorized, nil), true, nil })
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := newUpdate(t)
+			arrange(g)
+			next := g.live
+			g.live = func(ask asked) (answered, bool, error) {
+				if ask.request == "POST github.com/login/oauth/access_token" {
+					return *says(200, map[string]any{"access_token": granted, "refresh_token": "ghr_next", "expires_in": 28800}), true, nil
+				}
+				return next(ask)
+			}
+			c := g.controller()
+			c.Opener = renewing{}
+			_ = g.merges(c)
+			if !g.ended || g.grant == "sealed" {
+				t.Errorf("HQ was told it ended: %t, holding %.20q", g.ended, g.grant)
+			}
 		})
 	}
 }

@@ -24,7 +24,8 @@ type gitHost interface {
 	// no later one, and is the proposal open from there. An earlier try may have
 	// left the branch, with or without one open, which then holds this alone.
 	propose(ctx context.Context, change gitChange) (gitProposal, error)
-	// state is how the proposal stands at the commit HQ made.
+	// state is how the proposal stands at the commit HQ made. A merge it finds
+	// is told as whom its host says made it (runtime.MadeAs), as squash tells its own.
 	state(ctx context.Context, proposal gitProposal) (gitState, error)
 	// squash merges the proposal as one commit, only while the commit HQ made
 	// heads it, saying title and body, or what the host writes where they are

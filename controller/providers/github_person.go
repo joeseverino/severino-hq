@@ -23,9 +23,9 @@ import (
 // whose grant HQ would not keep goes no further.
 
 const (
-	githubExchange = "https://github.com/login/oauth/access_token"
+	githubGrantURL = "https://github.com/login/oauth/access_token"
 	// githubCodeSlot and githubGrantSlot are where each is sealed on the
-	// person's record (provider_adapters.github).
+	// person's record (provider_adapters/github_account.py).
 	githubCodeSlot  = "github:code"
 	githubGrantSlot = "github:grant"
 	// githubGrantSpare is what an access token has left when it is renewed, so
@@ -75,7 +75,7 @@ func (r *Registry) githubAccount(ctx context.Context, spec runtime.GitHubAccount
 	case asked != nil && asked.Grant != nil:
 		return r.githubDisconnect(ctx, c, spec.Person, *asked.Grant)
 	}
-	return Result{}, &ProviderError{Message: "HQ handed over nothing to connect or end"}
+	return Result{}, &ProviderError{Message: "HQ no longer holds this GitHub sign-in. Connect the account again."}
 }
 
 func (r *Registry) githubConnect(ctx context.Context, c githubConnection, person int, sealed string) (Result, error) {
@@ -105,7 +105,7 @@ func (r *Registry) githubConnect(ctx context.Context, c githubConnection, person
 		return Result{}, &ProviderError{Message: "GitHub named nobody for this grant"}
 	}
 	kept := runtime.GitHubGrantKept{Person: person, Account: &runtime.GitHubAccount{ID: who.ID, Login: who.Login}}
-	if err := r.keepGrant(ctx, kept, sealed, grant); err != nil {
+	if _, err := r.keepGrant(ctx, kept, sealed, grant); err != nil {
 		return Result{}, err
 	}
 	return Result{Changed: true, Message: "Connected as @" + who.Login + "."}, nil
@@ -113,7 +113,7 @@ func (r *Registry) githubConnect(ctx context.Context, c githubConnection, person
 
 func (r *Registry) githubDisconnect(ctx context.Context, c githubConnection, person int, sealed string) (Result, error) {
 	ended := Result{Changed: true, Message: "Disconnected."}
-	token, err := r.githubPersonToken(ctx, c, person, sealed)
+	token, _, err := r.githubPersonToken(ctx, c, person, sealed)
 	if errors.Is(err, errGrantEnded) {
 		return ended, nil
 	}
@@ -155,13 +155,14 @@ func (g *githubRepository) personal(ctx context.Context) (string, runtime.GitHub
 
 // narrowed is the person's token for the repository alone, or asApp.
 func (g *githubRepository) narrowed(ctx context.Context, author runtime.GitHubAuthor) (string, error) {
-	access, err := g.r.githubPersonToken(ctx, g.c, author.Person, *author.Grant)
+	access, held, err := g.r.githubPersonToken(ctx, g.c, author.Person, *author.Grant)
+	g.held = held
 	var repository githubapi.FullRepository
 	if err == nil {
 		repository, err = json200(g.r.githubClient(access, false, nil).ReposGetWithResponse(ctx, g.owner, g.repo))
 		if httpStatus(err) == http.StatusUnauthorized {
 			// Revoked before it was due, and GitHub's word of it never came.
-			err = githubGrantOver(ctx, author.Person, *author.Grant)
+			err = githubGrantOver(ctx, author.Person, held)
 		}
 	}
 	// Only GitHub's own false is a no. Where it does not say, whether it narrows
@@ -201,41 +202,47 @@ func (r *Registry) githubAsClient(ctx context.Context, c githubConnection) (stri
 	return id, &githubapi.ClientWithResponses{ClientInterface: &githubapi.Client{Server: githubAPI + "/", Client: vendorDoer{r: r, err: err, headers: headers, exchange: r.githubExchange("")}}}
 }
 
-// githubEnd ends the whole grant token is of. One GitHub knows nothing of is
-// already ended.
+// githubEnd ends the whole grant token is of. GitHub refuses one already ended
+// with the 422 it answers a caller it slows down with too, so whether it still
+// takes the token tells the two apart.
+// https://docs.github.com/en/rest/apps/oauth-applications#delete-an-app-authorization
 func (r *Registry) githubEnd(ctx context.Context, c githubConnection, token string) error {
 	id, as := r.githubAsClient(ctx, c)
 	_, err := replyBody(as.AppsDeleteAuthorizationWithResponse(ctx, id, githubapi.AppsDeleteAuthorizationJSONRequestBody{AccessToken: token}))
-	if httpStatus(err) == http.StatusNotFound {
-		return nil
+	if err != nil {
+		if _, ended := json200(r.githubClient(token, false, nil).UsersGetAuthenticatedWithResponse(ctx)); httpStatus(ended) == http.StatusUnauthorized {
+			return nil
+		}
 	}
 	return err
 }
 
 // githubPersonToken is a person's access token from the grant HQ handed over,
-// renewed where it is due, or errGrantEnded once HQ knows GitHub ended it.
-func (r *Registry) githubPersonToken(ctx context.Context, c githubConnection, person int, sealed string) (string, error) {
+// renewed where it is due, and the grant as HQ now holds it, or errGrantEnded
+// once HQ knows GitHub ended it.
+func (r *Registry) githubPersonToken(ctx context.Context, c githubConnection, person int, sealed string) (token, held string, err error) {
 	opened, err := r.Opener.Open(sealed, githubAccountKey(person), githubGrantSlot)
 	if err != nil {
-		return "", &ProviderError{Message: "the GitHub grant could not be opened", Err: err}
+		return "", "", &ProviderError{Message: "the GitHub grant could not be opened", Err: err}
 	}
 	var grant githubGrant
 	if err := json.Unmarshal(opened, &grant); err != nil {
-		return "", &ProviderError{Message: "the GitHub grant could not be read"}
+		return "", "", &ProviderError{Message: "the GitHub grant could not be read"}
 	}
 	mask.Learn(grant.Access)
 	mask.Learn(grant.Refresh)
 	if r.Now().Add(githubGrantSpare).Before(grant.Expires) {
-		return grant.Access, nil
+		return grant.Access, sealed, nil
 	}
 	renewed, err := r.githubGranted(ctx, c, url.Values{"grant_type": {"refresh_token"}, "refresh_token": {grant.Refresh}})
 	if errors.Is(err, errGrantEnded) {
-		return "", githubGrantOver(ctx, person, sealed)
+		return "", "", githubGrantOver(ctx, person, sealed)
 	}
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
-	return renewed.Access, r.keepGrant(ctx, runtime.GitHubGrantKept{Person: person, Was: &sealed}, sealed, renewed)
+	held, err = r.keepGrant(ctx, runtime.GitHubGrantKept{Person: person, Was: &sealed}, sealed, renewed)
+	return renewed.Access, held, err
 }
 
 // githubGrantOver is errGrantEnded once HQ is told GitHub ended the grant.
@@ -243,18 +250,19 @@ func githubGrantOver(ctx context.Context, person int, sealed string) error {
 	return errors.Join(errGrantEnded, runtime.KeepGrant(ctx, runtime.GitHubGrantKept{Person: person, Was: &sealed}))
 }
 
-// keepGrant hands HQ grant as kept's, sealed to the key under was sealed to.
-func (r *Registry) keepGrant(ctx context.Context, kept runtime.GitHubGrantKept, under string, grant githubGrant) error {
+// keepGrant hands HQ grant as kept's, sealed to the key under was sealed to,
+// and is what it was sealed as.
+func (r *Registry) keepGrant(ctx context.Context, kept runtime.GitHubGrantKept, under string, grant githubGrant) (string, error) {
 	plain, err := json.Marshal(grant)
 	if err != nil {
-		return err
+		return "", err
 	}
 	sealed, err := r.Opener.Seal(under, plain, githubAccountKey(kept.Person), githubGrantSlot)
 	if err != nil {
-		return &ProviderError{Message: "the GitHub grant could not be sealed", Err: err}
+		return "", &ProviderError{Message: "the GitHub grant could not be sealed", Err: err}
 	}
 	kept.Now = &sealed
-	return runtime.KeepGrant(ctx, kept)
+	return sealed, runtime.KeepGrant(ctx, kept)
 }
 
 func (r *Registry) githubClientID(ctx context.Context, c githubConnection) (string, error) {
@@ -275,7 +283,7 @@ func (r *Registry) githubGranted(ctx context.Context, c githubConnection, form u
 	form.Set("client_id", id)
 	form.Set("client_secret", c.clientSecret.Reveal())
 	asked := r.Now()
-	answer, err := r.HTTP.Request(ctx, githubExchange, http.MethodPost, map[string]string{"User-Agent": githubUserAgent}, form)
+	answer, err := r.HTTP.Request(ctx, githubGrantURL, http.MethodPost, map[string]string{"User-Agent": githubUserAgent}, form)
 	if refused := refusedBy(err); refused != nil {
 		return githubGrant{}, refused.Of("GitHub", "the token request", "", messageSaid(refused.Body))
 	}
