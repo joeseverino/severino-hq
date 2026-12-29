@@ -11651,7 +11651,6 @@
         "type": "object"
       },
       "SealedText": {
-        "pattern": "^hq2\\.",
         "type": "string"
       },
       "SecretRenderAttempt": {

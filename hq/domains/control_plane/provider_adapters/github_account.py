@@ -16,7 +16,7 @@ ACCOUNT_KIND = "github.account"
 GRANT_SLOT = "github:grant"
 CODE_SLOT = "github:code"
 # A value sealed to the controller, which alone opens it.
-type SealedText = Annotated[str, Field(pattern=r"^hq2\.")]
+type SealedText = str
 
 
 class GitHubAccountSpec(ProviderModel):

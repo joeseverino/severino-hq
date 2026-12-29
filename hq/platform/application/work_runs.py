@@ -271,8 +271,8 @@ def operation_name(operation: OperationRequest) -> str:
         return f"{operation.get_action_display()} {record_name(record.kind, record.spec or {}, record.key)}"
     if operation.action == OperationRequest.Action.SAVE:
         return f"{operation.get_action_display()} {lower_first(record_words(record))}"
-    if record.kind == ACCOUNT_KIND:
-        return f"{capfirst(record.spec['wants'])} {record_words(record)}"
+    if record.kind == ACCOUNT_KIND and (wants := (record.spec or {}).get("wants")):
+        return f"{capfirst(wants)} {record_words(record)}"
     # Its record is the report itself, which its label names.
     if record.kind == DEPLOYMENT_KIND:
         return record_words(record)

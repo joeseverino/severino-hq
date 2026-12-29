@@ -149,11 +149,12 @@ class StartedSettingsTests(SimpleTestCase):
         for name, (told_nothing, told) in expected.items():
             with self.subTest(name):
                 self.assertEqual((production[name], development[name]), (told_nothing, told))
-        # An expired session's form follows its redirect to the provider, and nowhere else.
-        self.assertEqual(production["SECURE_CSP"]["form-action"], ["'self'"])
-        self.assertEqual(development["SECURE_CSP"]["form-action"], ["'self'", "https://sso.example.com"])
+        # Connect's press goes on to GitHub, an expired session's form to the provider, and none elsewhere.
+        github = ["'self'", "https://github.com"]
+        self.assertEqual(production["SECURE_CSP"]["form-action"], github)
+        self.assertEqual(development["SECURE_CSP"]["form-action"], [*github, "https://sso.example.com"])
         unread = settings_of("SECURE_CSP", **REQUIRED, SEVERINO_OIDC_ISSUER="sso.example.com")
-        self.assertEqual(unread["SECURE_CSP"]["form-action"], ["'self'"])
+        self.assertEqual(unread["SECURE_CSP"]["form-action"], github)
 
     def test_how_hq_is_reached_follows_from_its_address_alone(self):
         address = "https://hq.example.com"

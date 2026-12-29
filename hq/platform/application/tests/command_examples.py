@@ -86,7 +86,8 @@ DNS = {
 }
 MOVED = {**DNS, "content": "192.0.2.20"}
 # Changed from its own page alone, and written by its source alone.
-WITHHELD = next(kind for kind, provider in PROVIDERS.items() if provider.withheld)
+# One a page lists: a record that stands only for its own work is on none.
+WITHHELD = next(kind for kind, provider in PROVIDERS.items() if provider.withheld and not provider.ends_with)
 SOURCED = next(kind for kind in DECLARABLE if PROVIDERS[kind].sourced is not None)
 
 public_dns = partial(override_settings, SEVERINO_INFRASTRUCTURE_ENABLE_PUBLIC_DNS=False)
