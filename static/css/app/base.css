@@ -187,6 +187,12 @@ pre ::selection { color: var(--code-ink); }
    work. A single wide table stays behind its own card's scroller instead of
    widening the whole document. */
 
+/* The least size of a field's text, which every size a field is set in is held
+   to: WebKit on an iPhone zooms the page to a focused field whose text is
+   under 16px. */
+:root { --field-least: 0px; }
+@media (pointer: coarse) { :root { --field-least: 16px; } }
+
 /* Every form control looks like HQ's wherever it sits, not only inside .field.
    Components still override this; it is the floor. */
 input:where([type=text], [type=url], [type=number], [type=password], [type=email], [type=date], [type=time], [type=datetime-local], [type=search], [type=file], :not([type])),
@@ -197,7 +203,7 @@ textarea {
   background: var(--surface);
   color: var(--ink);
   font: inherit;
-  font-size: var(--text-sm);
+  font-size: max(var(--text-sm), var(--field-least));
   transition: border-color .12s ease, box-shadow .12s ease;
 }
 /* A textarea is as tall as what is in it, up to most of the screen, where it

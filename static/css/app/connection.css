@@ -61,7 +61,7 @@
    meaning, and nowrap-free so long lines wrap rather than hide. */
 textarea.code {
   font-family: var(--font-mono);
-  font-size: var(--text-xs); line-height: 1.5; tab-size: 2;
+  font-size: max(var(--text-xs), var(--field-least)); line-height: 1.5; tab-size: 2;
 }
 
 /* ----- This connection -------------------------------------------------- */
