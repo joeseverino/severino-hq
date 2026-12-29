@@ -341,6 +341,14 @@
    a control beside it (a button, a month's arrows) adds no height, and heads
    that share a row are one height and start their frames together. */
 .section > .section-head > :is(h2, h3, h4, h5, h6) { min-block-size: var(--control-size); align-content: center; }
+/* Beside a head with a line under its heading, a heading alone is as tall as
+   those two lines, so the rules under both heads are one line across. On a
+   phone's screen no two share a row. */
+@media (min-width: 641px) {
+  :is(.split, .section-flow):has(> .section > .section-head > hgroup) > .section:not(details) > .section-head > :is(h2, h3, h4, h5, h6) {
+    min-block-size: calc(1lh + var(--space-2) + 1.45 * var(--text-xs));
+  }
+}
 /* A control after the words beside the heading stands as far from them as a
    row's controls stand apart. */
 .section-aside > * + .btn, .section-aside > * + * > .btn { margin-inline-start: var(--space-4); }
