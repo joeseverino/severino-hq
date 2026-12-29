@@ -209,7 +209,7 @@ def _about(machine: Any, container: Any, *, reached: bool) -> dict[str, About]:
     found = notifying_findings()
     keys = controller_keys(found)
     work = (automation_findings.RULE, backup_findings.RULE)
-    work_keys = [finding_key(finding) for finding in found if finding.rule in work]
+    work_keys = [finding_key(each) for finding in found for each in finding.every if each.rule in work]
     repository = repository_of(container)
     return {
         RELEASE: About(under=(repository.url,) if repository is not None else ()),

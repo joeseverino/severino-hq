@@ -106,13 +106,8 @@ class _Part:
             frozenset(filter(None, about.cards)),
         )
 
-    def holds(self, item: Mapping[str, Any]) -> bool:
-        """Whether this part draws Notifications' ``item``, as its reader is told it."""
-
-        return self.about(item) and (not self.cards or _in_card(item, self.cards))
-
     def about(self, item: Mapping[str, Any]) -> bool:
-        """Whether Notifications' ``item`` is about this part, whoever reads it."""
+        """Whether Notifications' ``item``, by itself, is about this part, whoever reads it."""
 
         finding = item["finding"]
         if self.parts and finding.part and finding.part not in self.parts:
@@ -120,7 +115,7 @@ class _Part:
         link = str(item["url"] or "")
         return (
             (item["subject"] or {}).get("url") in self.pages
-            or any(finding_key(each) in self.keys for each in finding.every)
+            or finding_key(finding) in self.keys
             or any(link == root or link.startswith(f"{root}/") for root in self.roots)
         )
 
@@ -142,17 +137,26 @@ def _rows_about(tests: Iterable[_Part]) -> list[Kept]:
     ]
 
 
+def _placed[Item: Mapping[str, Any]](items: Iterable[Item], tests: Iterable[_Part]) -> Iterator[tuple[str, Item]]:
+    """Each open problem among ``items`` with the part that draws it: the first
+    it is about, else the first that what is said beneath it is about, whose
+    page it stands on too (``notifications.about_urls``)."""
+
+    for item in items:
+        said = (item, *(each for each in item["consequences"] if not each["quiet"]))
+        about = (test for each in said for test in tests if test.about(each))
+        part = next((test for test in about if not test.cards or _in_card(item, test.cards)), None)
+        if part is not None and not item["notice"]:
+            yield part.name, item
+
+
 def problems_by_part(parts: Mapping[str, About], principal: Principal) -> tuple[tuple[str, Told], ...]:
     """The open problems ``principal`` may read about any of several parts of
-    a page, each with the first part it is about, in their order in Notifications."""
+    a page, each with the part that draws it, in their order in Notifications."""
 
     tests = _tests(parts)
-    found = []
-    for item in with_dismissals(readable_by(principal, _rows_about(tests)), principal):
-        name = next((test.name for test in tests if test.holds(item)), None)
-        if not item["notice"] and name is not None:
-            found.append((name, told_to(item, principal)))
-    return tuple(found)
+    items = with_dismissals(readable_by(principal, _rows_about(tests)), principal)
+    return tuple((name, told_to(item, principal)) for name, item in _placed(items, tests))
 
 
 def tones_about(parts: Mapping[str, About]) -> tuple[Tone, ...]:
@@ -160,16 +164,7 @@ def tones_about(parts: Mapping[str, About]) -> tuple[Tone, ...]:
     it: how a thing stands, which names none of what is wrong with it."""
 
     tests = _tests(parts)
-
-    def held(rows: Iterable[Mapping[str, Any]]) -> Iterator[Tone]:
-        for row in rows:
-            if not any(test.holds(row) for test in tests):
-                # A reader who is not told its cause is told what follows from it by itself.
-                yield from held(row["consequences"])
-            elif not row["notice"]:
-                yield Tone(row["tone"])
-
-    return tuple(held(_rows_about(tests)))
+    return tuple(Tone(row["tone"]) for _part, row in _placed(_rows_about(tests), tests))
 
 
 def problems_of(about: About, principal: Principal) -> tuple[Told, ...]:

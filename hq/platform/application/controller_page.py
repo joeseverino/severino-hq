@@ -101,7 +101,9 @@ def controller_keys(found: Iterable[Any]) -> list[str]:
     """The keys of the findings about a controller, which has no page of its
     own, so a page finds its problems by them."""
 
-    return [finding_key(finding) for finding in found if Kind.CONTROLLER.identity_in(finding.subject)]
+    return [
+        finding_key(each) for finding in found for each in finding.every if Kind.CONTROLLER.identity_in(each.subject)
+    ]
 
 
 def controller_problems(principal: Principal) -> tuple[Told, ...]:
@@ -110,8 +112,9 @@ def controller_problems(principal: Principal) -> tuple[Told, ...]:
 
     found = raised_findings(principal=principal)
     listener = [
-        finding_key(finding)
+        finding_key(each)
         for finding in found
-        if finding.rule == inbound_findings.RULE and finding.part == InboundSource.WORKER
+        for each in finding.every
+        if each.rule == inbound_findings.RULE and each.part == InboundSource.WORKER
     ]
     return problems_of(About(keys=[*controller_keys(found), *listener]), principal)

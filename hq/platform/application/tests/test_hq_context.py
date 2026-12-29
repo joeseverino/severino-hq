@@ -296,6 +296,16 @@ class ProblemTests(TestCase):
         self.assertEqual((told[0], untold[0]), ("serious", "good"))
         self.assertEqual((health.tone, health.label), told)
 
+    def test_hqs_page_and_its_row_on_services_count_what_a_cause_elsewhere_did_to_hq(self):
+        cause = {"deploy-failed": "deploy-running", "worker-image-missing": "unit-not-installed"}
+        with as_production():
+            for seed, owner in seeds.each_built(cause):
+                with self.subTest(seed=seed), projection_scope():
+                    page = hq_context(principal=web_principal(owner))
+                    health = listed_service(example_estate.names.HQ).health
+                    self.assertEqual([item["rule"] for item in page.problems], [cause[seed]])
+                    self.assertEqual((health.tone, health.label), page.status)
+
 
 @SITE
 class PageTests(TestCase):
