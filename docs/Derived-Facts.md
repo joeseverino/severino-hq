@@ -332,7 +332,8 @@ installed files were last confirmed, and whether Connect is syncing.
 A unit that fails does not wait for the next sweep: `severino-hq-events.service`
 tells HQ its job ended failed ([Deployment](Deployment.md#units)), which makes
 `host.unit` due at once and rings the doorbell, so the next pass reads that
-one kind.
+one kind. A unit a pass read running is told as it ends too, and makes the
+reading due where HQ still holds it so.
 
 `host.filesystem` is the space on each real filesystem of the machine, one record per filesystem: where it is mounted,
 its free bytes (what a process other than root can still write, as `df` counts

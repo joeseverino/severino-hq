@@ -10,7 +10,6 @@ from django.utils import timezone
 lazy from django.db.models import Max, Q
 
 from hq.domains.control_plane.observations.host import (
-    CONTROLLER_UNIT,
     RENDER_STATUS_KIND,
     UNIT_KIND,
     HostRenderStatusRecord,
@@ -291,19 +290,16 @@ def _unit_runs(unit: SystemdName, title: str = "", shown: str = "") -> tuple[str
 
 def _scheduled(starter: Any, target: Any) -> WorkUnit:
     """A timer, path or socket, as the work it starts: last run when it or
-    anything else last started that work. The controller's own run takes the
-    reading, so it always sees itself under way: its starter says the last run
-    that ended, where one has since the machine started."""
+    anything else last started that work, or, for the controller's, when it
+    last ended (``UnitState.reads_itself``)."""
 
     ended_at = None
 
     if target is None or starter.absent:
         result, tone = _result(starter)
-    elif target.unit == CONTROLLER_UNIT and target.active in ("activating", "active"):
+    elif target.reads_itself:
         ended_at = moment(target.ended_at)
-        state = JobRow.State.RUNNING
-        if ended_at is not None:
-            state = JobRow.State.FAILED if went_wrong(target.unit) else JobRow.State.SUCCEEDED
+        state = JobRow.State.FAILED if went_wrong(target.unit, target.ended_at) else JobRow.State.SUCCEEDED
         result, tone = state.label, state.tone
     else:
         result, tone = _result(target)

@@ -77,13 +77,13 @@ def _run(way: UnitWay) -> Read | None:
     unit = way.ran
     if unit is None:
         return None
-    if unit.failed:
+    if unit.failed or (unit.reads_itself and went_wrong(unit.unit, unit.ended_at)):
         return Read(Standing(FAILED, word="Failed"))
     if unit.skipped and unit.unit == BACKUP_UNIT:
         return Read(Standing(IDLE, word="Not set up"))
     if unit.skipped:
         return Read(Standing(FAILED, "A condition it needs was not met", word="Skipped"))
-    if unit.active == "activating":
+    if unit.active == "activating" and not unit.reads_itself:
         return Read(Standing(RUNNING, since=moment(unit.started_at), word="Starting"), as_of=moment(unit.read_at))
     if unit.active == "active":
         since = moment(unit.active_at or unit.started_at)
@@ -107,24 +107,29 @@ def _rows() -> dict[str, UnitState]:
 
 
 @projected
-def went_wrong(unit: str) -> bool:
+def went_wrong(unit: str, ended_at: str = "") -> bool:
     """Whether the last run of ``unit`` to end went wrong, as the event last
-    told of it says: one is told only where a run went wrong or the next recovered."""
+    told of it says: one is told only where a run went wrong or the next
+    recovered. The controller's own recovery is told by none, so its run is
+    named by when it ``ended_at``: an event from before it is an earlier run's."""
 
-    told = InboundEvent.objects.filter(provider=HOST, subject=unit).values_list("event", flat=True).first()
-    return told is not None and told.endswith(tuple(f".{result}" for result in WENT_WRONG))
+    told = InboundEvent.objects.filter(provider=HOST, subject=unit).values_list("event", "received_at").first()
+    if told is None or not told[0].endswith(tuple(f".{result}" for result in WENT_WRONG)):
+        return False
+    over = moment(ended_at)
+    return over is None or told[1] >= over
 
 
 def changed_by_done(unit: str) -> bool:
     """Whether a job of ``unit`` that ended done changes what HQ holds of it: it
-    is held failed, which a read then clears, or it works only while active,
-    which the job started or stopped. The stored ``host.unit`` reading says so,
+    is held running or failed, which a read then clears, or it works only
+    while active, which the job started or stopped. The stored ``host.unit`` reading says so,
     whatever state it holds a unit kept active in, which may be from before
     the machine restarted; or the last event told of it does, whose read may
     be under way."""
 
     row = _rows().get(unit)
-    if row is not None and (row.failed or row.kept_active):
+    if row is not None and (row.active != "inactive" or row.kept_active):
         return True
     return went_wrong(unit)
 

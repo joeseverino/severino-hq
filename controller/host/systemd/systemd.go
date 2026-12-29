@@ -7,7 +7,9 @@ package systemd
 import (
 	"context"
 	"fmt"
+	"maps"
 	"math"
+	"slices"
 	"sync"
 	"time"
 
@@ -68,17 +70,17 @@ func (b bus) Unit(ctx context.Context, name string) (host.Unit, error) {
 }
 
 func (b bus) Loaded(ctx context.Context, glob string) ([]string, error) {
-	return b.listed(ctx, []string{}, []string{glob})
+	states, err := b.listed(ctx, glob)
+	return slices.Sorted(maps.Keys(states)), err
 }
 
-// Failed is the name of each unit systemd holds as failed, asked over conn.
-func Failed(ctx context.Context, conn *dbus.Conn) ([]string, error) {
-	return bus{func() (*dbus.Conn, error) { return conn, nil }}.listed(ctx, []string{"failed"}, []string{})
+// States is the ActiveState of each unit systemd holds, by its name, asked over conn.
+func States(ctx context.Context, conn *dbus.Conn) (map[string]string, error) {
+	return bus{func() (*dbus.Conn, error) { return conn, nil }}.listed(ctx, "*")
 }
 
-// listed is the name of each loaded unit in one of states whose name one of
-// globs matches, an empty list of either being any.
-func (b bus) listed(ctx context.Context, states, globs []string) ([]string, error) {
+// listed is the ActiveState of each loaded unit whose name the glob matches.
+func (b bus) listed(ctx context.Context, glob string) (map[string]string, error) {
 	var listed []struct {
 		Name, Description, Load, Active, Sub, Following string
 		Path                                            dbus.ObjectPath
@@ -86,14 +88,14 @@ func (b bus) listed(ctx context.Context, states, globs []string) ([]string, erro
 		JobType                                         string
 		JobPath                                         dbus.ObjectPath
 	}
-	if err := b.call(ctx, Path, Manager+".ListUnitsByPatterns", &listed, states, globs); err != nil {
+	if err := b.call(ctx, Path, Manager+".ListUnitsByPatterns", &listed, []string{}, []string{glob}); err != nil {
 		return nil, err
 	}
-	names := make([]string, len(listed))
-	for i, unit := range listed {
-		names[i] = unit.Name
+	states := make(map[string]string, len(listed))
+	for _, unit := range listed {
+		states[unit.Name] = unit.Active
 	}
-	return names, nil
+	return states, nil
 }
 
 // unitOf is the unit whose properties systemd stated, or an error for one

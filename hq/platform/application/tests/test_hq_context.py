@@ -304,6 +304,7 @@ class PageTests(TestCase):
 
     def test_the_controllers_row_says_its_last_run_that_ended(self):
         from ..hq_context.work_part import work
+        from ..unit_flow import RUN, UnitWay, _rows
 
         started, ended, triggered = timedelta(seconds=12), timedelta(seconds=40), timedelta(hours=2)
         store(
@@ -320,20 +321,28 @@ class PageTests(TestCase):
             },
         )  # fmt: skip
 
-        for event, tone in ((None, "good"), ("failed", "serious"), ("done", "good")):
-            with self.subTest(event):
-                if event:
+        # Only a run of it that went wrong is told, so one from before its last run to end is an earlier one's.
+        for failed, tone, state in (
+            (None, "good", "done"),
+            (2 * ended, "good", "done"),
+            (timedelta(0), "serious", "failed"),
+        ):
+            with self.subTest(failed=failed):
+                if failed is not None:
                     InboundEvent.objects.create(
                         provider="host",
-                        event=f"unit.job.{event}",
+                        event="own_run.failed",
                         subject="severino-hq-controller.service",
-                        delivery_id=event,
+                        delivery_id=str(failed),
                         source=InboundSource.HOST,
                         outcome=InboundOutcome.APPLIED,
-                        received_at=timezone.now(),
+                        received_at=timezone.now() - failed,
                     )
                 (timer,) = work().jobs
                 self.assertEqual(timer.tone, tone)
+                units = _rows()
+                way = UnitWay(units["severino-hq-controller.timer"], units["severino-hq-controller.service"])
+                self.assertEqual(RUN.of(way).standing.state, state)
                 self.assertEqual(timer.last_run.isoformat(), stamp(ended).replace("Z", "+00:00"))
 
     def test_only_a_start_systemd_checked_reads_as_skipped(self):

@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -34,11 +36,11 @@ const (
 
 // Systemd is the source of each job systemd ends as the contract's
 // HostJobResult names, for any unit on the machine, a unit's own told only
-// where it went wrong or has recovered (jobs.news), and of the machine's
-// start, which a watcher that began after it tells by reconnecting
-// (Watcher). systemd sends its signals
-// only to a client that asked with Subscribe, and stops when that
-// client's connection closes.
+// where it went wrong or has recovered (jobs.news) or HQ may hold the unit
+// running (jobs.ended), and of the machine's start, which a watcher that
+// began after it tells by reconnecting (Watcher). systemd sends its signals
+// only to a client that asked with Subscribe, and stops when that client's
+// connection closes.
 func Systemd() Source {
 	return func(ctx context.Context) (Stream, error) {
 		conn, err := systemd.Connect(dbus.WithContext(ctx), dbus.WithSignalHandler(dbus.NewSequentialSignalHandler()))
@@ -64,12 +66,12 @@ func Systemd() Source {
 			return nil, err
 		}
 		// Asked once every later change is heard, so none falls between.
-		failed, err := systemd.Failed(ctx, conn)
+		states, err := systemd.States(ctx, conn)
 		if err != nil {
 			conn.Close()
 			return nil, err
 		}
-		return listening(signals, conn, failed), nil
+		return listening(signals, conn, states), nil
 	}
 }
 
@@ -83,14 +85,25 @@ type jobs struct {
 	// or "" where its state moved with no job. A unit not in it stands as
 	// done, so the names systemd makes for one run or one session cost nothing.
 	amiss map[string]string
+	// up is each unit that is neither inactive nor failed now. held is each
+	// that was up while a pass ran, which HQ may hold running, with how it
+	// has ended since: "" while it is still up.
+	up   map[string]bool
+	held map[string]runtime.HostJobResult
 }
 
-// listening is the stream of signals, on a machine whose units in failed
-// already are: HQ reads them as the stream opens.
-func listening(signals <-chan *dbus.Signal, conn interface{ Close() error }, failed []string) jobs {
-	j := jobs{signals, conn, map[string]string{}}
-	for _, unit := range failed {
-		j.amiss[unit] = unitJob + string(runtime.HostJobResultFailed)
+// listening is the stream of signals, on a machine whose units stand in
+// states: HQ reads them as the stream opens.
+func listening(signals <-chan *dbus.Signal, conn interface{ Close() error }, states map[string]string) jobs {
+	j := jobs{signals, conn, map[string]string{}, map[string]bool{}, map[string]runtime.HostJobResult{}}
+	for unit, state := range states {
+		if !host.IsUnit(unit) {
+			continue
+		}
+		j.stands(unit, state)
+		if state == "failed" {
+			j.amiss[unit] = unitJob + string(runtime.HostJobResultFailed)
+		}
 	}
 	return j
 }
@@ -115,9 +128,80 @@ func (j jobs) news(event runtime.InboundArrival) bool {
 	return last != event.Event
 }
 
-// moved has a unit's next job told, however it ends, where the unit failed or
-// was cleared with no job of its own (a service that died running,
-// reset-failed): a sweep may have read the state between.
+// stands keeps whether unit is up, and how one HQ may hold running ended. A
+// pass reads every unit as it begins, so each that is up while one runs may
+// be held so.
+func (j jobs) stands(unit, state string) {
+	var result runtime.HostJobResult
+	switch state {
+	case "inactive":
+		result = runtime.HostJobResultDone
+	case "failed":
+		result = runtime.HostJobResultFailed
+	}
+	passing := j.up[host.ControllerUnit]
+	if _, held := j.held[unit]; held {
+		j.held[unit] = result
+	}
+	if result != "" {
+		delete(j.up, unit)
+		return
+	}
+	j.up[unit] = true
+	switch {
+	case passing:
+		j.hold(unit)
+	case unit == host.ControllerUnit:
+		for unit := range j.up {
+			j.hold(unit)
+		}
+	}
+}
+
+// hold is a pass reading unit up. The controller's own unit is always read so,
+// since the reading is its run's, and one that works only while active has
+// each of its jobs told (news).
+func (j jobs) hold(unit string) {
+	if unit != host.ControllerUnit && !runtime.HostKeptActive(filepath.Ext(unit)).Valid() {
+		j.held[unit] = ""
+	}
+}
+
+// ended is the end of each unit HQ may hold running, whichever unit it is and
+// whether a job ended it. It is told between passes: one under way read the
+// units before the end, and would answer the ask with that.
+func (j jobs) ended(heard time.Time) []runtime.InboundArrival {
+	if j.up[host.ControllerUnit] {
+		return nil
+	}
+	heard = heard.UTC().Truncate(time.Microsecond)
+	var told []runtime.InboundArrival
+	for _, unit := range slices.Sorted(maps.Keys(j.held)) {
+		result := j.held[unit]
+		if result == "" {
+			continue
+		}
+		event := unitJob + string(result)
+		delete(j.held, unit)
+		delete(j.amiss, unit)
+		if result == runtime.HostJobResultFailed {
+			j.amiss[unit] = event
+		}
+		told = append(told, runtime.InboundArrival{
+			Provider:   runtime.InboundProviderHost,
+			Event:      event,
+			Subject:    unit,
+			DeliveryID: fmt.Sprintf("ended-%d-%d", heard.UnixNano(), len(told)),
+			ReceivedAt: heard,
+		})
+	}
+	return told
+}
+
+// moved keeps how a unit whose state moved stands, and has its next job told,
+// however it ends, where it failed or was cleared with no job of its own (a
+// service that died running, reset-failed): a sweep may have read the state
+// between.
 func (j jobs) moved(signal *dbus.Signal) {
 	escaped, ours := strings.CutPrefix(string(signal.Path), string(unitPath)+"/")
 	if !ours || signal.Name != properties+"."+propertiesChanged || len(signal.Body) != 3 || signal.Body[0] != unitInterface {
@@ -127,9 +211,10 @@ func (j jobs) moved(signal *dbus.Signal) {
 	state, _ := changed["ActiveState"].Value().(string)
 	// systemd writes every other byte of a unit's name as _ and its two hex digits.
 	unit, err := url.PathUnescape(strings.ReplaceAll(escaped, "_", "%"))
-	if err != nil || !host.IsUnit(unit) {
+	if err != nil || state == "" || !host.IsUnit(unit) {
 		return
 	}
+	j.stands(unit, state)
 	if _, amiss := j.amiss[unit]; state == "failed" && !amiss || state == "inactive" && amiss {
 		j.amiss[unit] = ""
 	}
@@ -151,6 +236,11 @@ func (j jobs) Read(ctx context.Context, heard chan<- runtime.InboundArrival) err
 			signal = received
 		}
 		j.moved(signal)
+		for _, event := range j.ended(time.Now()) {
+			if err := hand(ctx, heard, event); err != nil {
+				return err
+			}
+		}
 		if event, told := arrival(signal, time.Now()); told && j.news(event) {
 			if err := hand(ctx, heard, event); err != nil {
 				return err
