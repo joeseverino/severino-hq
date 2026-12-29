@@ -167,18 +167,16 @@ SECURE_HSTS_INCLUDE_SUBDOMAINS = True
 # which is deliberately true of HQ's.
 SECURE_HSTS_PRELOAD = False
 
-# HQ binds a plain HTTP port, and behind a TLS proxy that port stays reachable
-# by anything that can route to the host, so the browser UI has two front
-# doors: the proxied HTTPS name, and the raw port with no TLS, no HSTS, and
-# none of the proxy's own source restrictions.
+# HQ serves plain HTTP on the host's loopback, so a program there has two front
+# doors to the browser UI: the proxied HTTPS name, and the raw port with no
+# TLS, no HSTS, and none of the proxy's own source restrictions.
 #
 # Where its address is https, HQ refuses the second one: a request
 # that did not arrive as HTTPS is redirected to the canonical name. Whether it
 # did is the scheme a trusted proxy's X-Forwarded-Proto named
-# (hq.platform.core.network.ForwardedCaller), so no other caller can claim it. The
-# healthcheck is exempt because it deliberately probes the raw port from inside
-# the container's own network namespace, which is the one caller for whom plain
-# HTTP is the correct request.
+# (hq.platform.core.network.ForwardedCaller). The health paths are exempt: the
+# image's healthcheck asks them on a Unix socket with no proxy in front, where
+# plain HTTP is the correct request.
 #
 # Keyed on the address rather than on `not DEBUG`: a server reached over plain
 # HTTP should not be redirected to a scheme nothing is listening on.
@@ -259,8 +257,8 @@ SEVERINO_ENFORCE_TRUSTED_NETWORK = True
 #
 # The tailnet is the boundary this deployment actually maintains (every peer
 # on it is an enrolled device with a key and a policy) so it is the one HQ
-# states. Loopback stays because the container healthcheck probes it from
-# inside its own network namespace, and a reverse proxy on the same host
+# states. Loopback stays because the image's healthcheck is answered as a caller
+# there (hq.config.serve.ProbeProtocol), and a reverse proxy on the same host
 # reaches HQ there.
 #
 # Spelled out as the default rather than left to configuration, so a deployment
@@ -272,19 +270,14 @@ NETWORKS_LET_IN = env_list("SEVERINO_TRUSTED_NETWORKS", default=list(TAILNET_RAN
 SEVERINO_TRUSTED_NETWORKS = list(dict.fromkeys(("127.0.0.0/8", "::1/128", *NETWORKS_LET_IN)))
 # Whose `X-Forwarded-For` HQ believes. Narrower than the networks above on
 # purpose: this is not "who may connect", it is "who may *name someone else*",
-# which is a far stronger claim to accept. The TLS proxy is on the LAN; a
-# tailnet peer is a client, not infrastructure, and must not be able to
-# nominate the address HQ judges it by.
+# which is a far stronger claim to accept. A tailnet peer is a client, not
+# infrastructure, and must not be able to nominate the address HQ judges it by.
 #
-# Loopback only by default, because the paragraph above is the rule and
-# trusting the private ranges would be an exception that swallows it. HQ binds the host's
-# network namespace, so any peer on the LAN or tailnet can reach the port
-# directly and, if trusted, name whatever address it likes. That address is
-# written into the audit log as the source of a failed sign-in and read back
-# out by the throttle, so trusting a range corrupts the evidence and the gate
-# that reads it, together and invisibly.
-#
-# A deployment behind a proxy names that proxy explicitly.
+# Loopback only by default, where the proxy reaches HQ and every other program
+# on the host is believed as it is (docs/Security.md, "A network let in"). The
+# address named is written into the audit log as the source of a failed sign-in
+# and read back out by the throttle, so trusting a range corrupts the evidence
+# and the gate that reads it, together and invisibly.
 SEVERINO_TRUSTED_PROXIES = env_list(
     "SEVERINO_TRUSTED_PROXIES",
     default=["127.0.0.0/8", "::1/128"],

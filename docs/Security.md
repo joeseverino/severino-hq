@@ -67,6 +67,11 @@ on it, a guest's among them, is one that may try to sign in.
   through the proxy on its machine. A proxy that sends no such header has every
   device count as the server, and one that passes on a header its client sent lets
   a device choose its address. Caddy sets it itself and ignores the client's.
+- **A program on HQ's server is believed as the proxy is.** Any account there, and
+  any container on the host's network, can open HQ's port and name itself any
+  device. It still needs a password, a session or a token. Give shells and host
+  networking there only to what you trust, or have the server's firewall keep the
+  port to root and the proxy's account (nftables `meta skuid`).
 - **A certificate Caddy signed itself** is trusted because each laptop was told to
   trust that Caddy's authority, whose key is on the server. Whoever holds the server
   can then sign for any site to those laptops. A certificate whose authority's key
@@ -247,9 +252,8 @@ is refused the audit log (`read_audit_log`) and the calendar
   headers change nothing. The server itself reads none (`proxy_headers=False` in `hq/config/serve.py`).
 - An `https` address also turns on the redirect that keeps the plain port
   HQ binds from being a second way in: a request a trusted proxy did not
-  forward as HTTPS is sent to the canonical name. Only the healthcheck path is
-  exempt, because it deliberately probes that port from inside the
-  container's own network namespace.
+  forward as HTTPS is sent to the canonical name. Only `/health/` is exempt:
+  the image's healthcheck asks it on a Unix socket, with no proxy in front.
 - Forwarded identity is accepted only from the exact addresses in
   `SEVERINO_TRUSTED_PROXIES`. Keep this list to loopback when the reverse proxy
   is co-located. A Tailnet range belongs in `SEVERINO_TRUSTED_NETWORKS`, not in
@@ -1072,7 +1076,9 @@ is refused the audit log (`read_audit_log`) and the calendar
     words, on the answer and on its denial's audit row, and a retry, both
     stopped where the two doors meet (`agent_admission.admit`) so neither
     door can admit it as the client alone. A token copied off a device and
-    presented from a process on HQ's host therefore runs nothing, and a fresh
+    presented from a process on HQ's host is therefore refused, unless that
+    process names the device's address in `X-Forwarded-For`, which HQ believes
+    from its own machine ([A network let in](#a-network-let-in)). A fresh
     database before its first tailnet reading places and holds a device like
     any other. Each address no device sent a call from shows on the Agents
     page under its agent as refused, with nothing to approve; a call the
@@ -1554,10 +1560,10 @@ nothing leaked.
 - [ ] `address` in `host.json` is the `https` address your proxy serves HQ at,
       and `hq-host check` finds the running web at it.
 - [ ] systemd holds `127.0.0.1:8000` (`severino-hq-web.socket`), so port 8000
-      answers only loopback, every caller, browser or MCP client, comes through
-      the reverse proxy, and no other process can bind it while HQ restarts. No
-      process of root's reads a request: `hq-host` hands the socket on, to the
-      one container it finds healthy.
+      answers only loopback, every caller on another machine, browser or MCP
+      client, comes through the reverse proxy, and no other process can bind it
+      while HQ restarts. No process of root's reads a request: `hq-host` hands the
+      socket on, to the one container it finds healthy.
 - [ ] Caddy or Tailscale Serve terminates TLS.
 - [ ] A co-located proxy is the only member of `SEVERINO_TRUSTED_PROXIES`
       (`127.0.0.1/32,::1/128`). `SEVERINO_TRUSTED_NETWORKS` is unset,

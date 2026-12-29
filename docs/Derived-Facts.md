@@ -1016,10 +1016,10 @@ options, devices, mounts, port bindings, limits, restart policy and health
 check. It is built field by field, so the environment, command line and labels
 the inspect document also carries are never stored. HQ's own container on the
 host's network fails "Not on the host network" by design
-(`containers.standard._required`): there each request's socket peer is its
-caller, which the request path judges by. So does its machine's reverse proxy,
-which every site there is reached through, and which publishes 80 and 443 on
-every interface by design where it has a network of its own.
+(`containers.standard._required`, [why](Deployment.md#network-exposure)). So
+does its machine's reverse proxy, which every site there is reached through, and
+which publishes 80 and 443 on every interface by design where it has a network of
+its own.
 
 Beside its limits, a running container's record carries what it used, from one
 one-shot stats sample per sweep (`stream=false&one-shot=true`, the same

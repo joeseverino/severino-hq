@@ -228,7 +228,8 @@ func (w Web) Args() []string {
 	box.detached, box.kept = true, true
 	box.trust(w.Roots)
 	if w.Copy == nil {
-		// The real socket peer reaches HQ, not a bridge gateway address.
+		// HQ reaches its identity provider as the host does, and knows its
+		// machine by the host's addresses.
 		box.hostNetwork = true
 	}
 	if w.Handoff != "" {
@@ -312,8 +313,9 @@ func (w Web) container() container {
 	}
 	if w.TailscaleRun != "" {
 		// Read-only is enough: connecting to a Unix socket needs no write to
-		// its mount, and the daemon answers whois to any local caller while
-		// only a write to it needs root.
+		// its mount. The daemon takes a change to itself only from root or its
+		// operator, but answers whois and opens connections to the tailnet
+		// for any caller, so a web taken over reaches the tailnet by it.
 		box.lend(readOnly(w.TailscaleRun, TailscaleRunDir))
 		box.tell("SEVERINO_TAILSCALED_SOCKET", TailscaledSocket)
 	}

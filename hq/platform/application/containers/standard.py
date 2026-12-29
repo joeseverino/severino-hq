@@ -356,9 +356,9 @@ def hardening_of(container: Any, *, helps: Callable[[Check], Any]) -> Measuremen
 def _required(container: Any, declared: Mapping[str, str]) -> dict[str, str]:
     """The checks its job requires it to fail, each with why.
 
-    The host network, for a port a role of its machine is reached on, since
-    there it answers at the machine's own address and sees each client's, and
-    for HQ's own, whose request path judges each caller by its socket peer.
+    The host network, for HQ's own, and for a port a role of its machine is
+    reached on, since there it answers at the machine's own address and sees
+    each client's.
     That or every interface, for the ports of the machine's reverse proxy.
     And root, for a port under 1024 it binds there under no-new-privileges,
     held with no capability but the one that binds it (``ROOT_HARDENING``).
@@ -367,7 +367,9 @@ def _required(container: Any, declared: Mapping[str, str]) -> dict[str, str]:
     required = {}
     on_host = container.running.network_mode == "host"
     if on_host and _is_hq(container):
-        required["own-network"] = "HQ answers on the host's network, so each request's socket peer is its caller."
+        required["own-network"] = (
+            "HQ reaches its identity provider as the host does, and knows its machine by the host's addresses."
+        )
     answered = host_ports(container)
     for role in container.machine.roles:
         if owned := [str(port) for port in role.ports if port in answered]:

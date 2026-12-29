@@ -1071,8 +1071,9 @@ asks as soon as the web's log says it serves (`serve.ready`), `run-web`
 sends the socket to HQ's server through a directory that container alone is
 given, and the server takes it only from root (`controller/host/port.go`). While
 no web serves, a request waits in the kernel's queue for the next one. The
-container uses host networking, so HQ sees each caller's own socket peer. A co-located reverse proxy terminates TLS and
-forwards everything to it, the browser UI, `/api/mcp/` and
+container is on the host's network: HQ reaches its identity provider as the
+host does, and knows its machine by the host's addresses. A co-located reverse
+proxy terminates TLS and forwards everything to it, the browser UI, `/api/mcp/` and
 `/.well-known/oauth-protected-resource/api` alike. Its address is the only entry
 in `SEVERINO_TRUSTED_PROXIES`, the one source whose forwarded address and
 scheme HQ believes, so `/api/mcp/` sees the tailnet caller the proxy saw. MCP
