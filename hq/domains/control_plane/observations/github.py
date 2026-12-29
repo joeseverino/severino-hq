@@ -116,8 +116,9 @@ PARTS = (
 COMPOSE_KEPT = 500
 # How many commits of a default branch HQ reads back, at most the 100 GitHub answers in a page.
 HISTORY_KEPT = 100
-# How many moves of a default branch HQ reads back: past them it cannot say who made a commit its head.
-MOVES_KEPT = 30
+# How many moves of a default branch HQ reads back, a page as well: past them it cannot say who made a
+# commit its head.
+MOVES_KEPT = 100
 
 
 class WorkflowRunRecord(ObservationRecord):

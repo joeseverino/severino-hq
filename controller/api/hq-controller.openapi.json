@@ -6509,7 +6509,7 @@
             "items": {
               "$ref": "#/components/schemas/BranchMove"
             },
-            "maxItems": 30,
+            "maxItems": 100,
             "type": [
               "array",
               "null"
