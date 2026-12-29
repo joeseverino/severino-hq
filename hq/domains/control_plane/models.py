@@ -352,6 +352,7 @@ class InboundEvent(TimestampedModel):
 
     class Meta:
         ordering = ("-applied_at",)
+        indexes = [models.Index(fields=("provider", "subject", "applied_at"), name="inbound_event_by_subject")]
         constraints = [
             # A delivery the sender repeats is the one event.
             models.UniqueConstraint(fields=("provider", "delivery_id"), name="one_inbound_event_per_delivery"),
