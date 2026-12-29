@@ -31,6 +31,7 @@ from .names import (
 )
 from .sweep import amend
 from .update_steps import Passes
+from .work import APPS
 
 GOING, WAITS, TAKEN_BACK, PUT_BACK, DONE = "going", "waits", "taken-back", "put-back", "done"
 # Served, but its name led elsewhere, was moved again since, is not HQ's to
@@ -39,9 +40,11 @@ MOVES, LEFT, UNWRITTEN, UNTRUSTED = "moves", "left", "unwritten", "untrusted"
 # The edge machine's own folder: its load waits, a site let in without signing in or one gone, and HQ has it load
 # again meanwhile, or is refused, or its file cannot be read.
 LOAD_WAITS, LOAD_AGAIN, LOAD_REFUSED, UNREADABLE = "load-waits", "load-again", "load-refused", "unreadable"
+# Both machines' folders, moved by a commit that changes nothing else.
+LOADS_WAIT = "loads-wait"
 # One machine's Caddyfile and the other's sites, moved by a commit whose setup waits too, is being applied, or is done and its apps' release runs.
 SETUPS = SETUP_LANDS, SETUP_WAITS, SETUP_RELEASING = "setup-lands", "setup-waits", "setup-releasing"
-STANDS = (LOAD_WAITS, LOAD_AGAIN, LOAD_REFUSED, UNREADABLE)
+STANDS = (LOAD_WAITS, LOAD_AGAIN, LOAD_REFUSED, UNREADABLE, LOADS_WAIT)
 SITE, ELSEWHERE = f"monitor.{ZONE}", "monitor.example.org"
 # Where the site's name was moved to, an address of no machine of the estate's.
 MOVED_TO = "198.51.100.77"
@@ -131,8 +134,11 @@ def _loads(folder: dict[str, Any], said: dict[str, Any], passes: Passes) -> None
 
 
 def stands(owner, at: str, *, passes: Passes = lambda _by: None) -> None:
-    """The edge machine left as ``at`` says, its folder in git moved on since it was loaded."""
+    """The edge machine left as ``at`` says, its folder in git moved on since it was loaded, or both machines."""
 
+    if at == LOADS_WAIT:
+        _both_moved(f"example/{APPS}", passes)
+        return
     waits = at in (LOAD_WAITS, LOAD_AGAIN)
     moved = {**STOOD, "sites" if waits else "caddyfile": CADDYFILE}
     _edge(lambda folder: {**folder, "files": moved, "fault": _UNREAD if at == UNREADABLE else None})
@@ -162,12 +168,8 @@ def with_setup(owner, at: str, *, passes: Passes = lambda _by: None) -> None:
     said what its Caddy files change, and ``owner`` pressed the one Apply where ``at`` goes on."""
 
     from hq.domains.projects.models import Project
-    from hq.platform.application.security import internal_principal, web_principal
-    from hq.platform.application.site_publish import folders_moved
-    from hq.platform.application.site_servers import FORGEJO, GITHUB
+    from hq.platform.application.security import web_principal
 
-    for host in (GITHUB, FORGEJO):
-        amend(host.reading, change={"caddy_folders": []})
     automation.head_changes_sites(web_principal(owner), lands=at == SETUP_LANDS)
     url = f"https://github.com/{automation.SOURCE_REPOSITORY}"
     amend(
@@ -175,17 +177,29 @@ def with_setup(owner, at: str, *, passes: Passes = lambda _by: None) -> None:
         change=lambda each: {**each, "repositories": [*each["repositories"], automation.SOURCE_REPOSITORY]},
     )
     Project.objects.create(name="Playbooks", slug="playbooks", repository_url=url, dependency_updates=True)
+    _both_moved(automation.SOURCE_REPOSITORY, passes)
+    if at == SETUP_RELEASING:
+        automation.head_releases(web_principal(owner))
+
+
+def _both_moved(repository: str, passes: Passes) -> None:
+    """``repository`` holds both machines' folders, and a commit moved the files of
+    each, which each machine said it waits to load."""
+
+    from hq.platform.application.security import internal_principal
+    from hq.platform.application.site_publish import folders_moved
+    from hq.platform.application.site_servers import FORGEJO, GITHUB
+
+    for host in (GITHUB, FORGEJO):
+        amend(host.reading, change={"caddy_folders": []})
     moved = [{**each, "files": _moved(each)} for each in CADDY_FOLDERS]
-    read = {"caddy_folders": moved, "read_at": _now()}
-    amend(GITHUB.reading, change=read, repository=automation.SOURCE_REPOSITORY)
+    amend(GITHUB.reading, change={"caddy_folders": moved, "read_at": _now()}, repository=repository)
     folders_moved((GITHUB.reading,), principal=internal_principal("controller"))
     for _ in moved:
         said: dict[str, Any] = {}
         doors.settled(
             _CLAIMS, said, works=partial(_judged, said, passes), told="They load once they are approved in HQ."
         )
-    if at == SETUP_RELEASING:
-        automation.head_releases(web_principal(owner))
 
 
 def _changed_on(server: str) -> str:

@@ -1411,13 +1411,14 @@ sign-in on by hand waits too. A receiver before version 11 waits for a changed
 `Caddyfile` alone.
 
 A run that waits has not failed. One approval serves everything that waits on
-that server. It names the `Caddyfile`'s content and the lines lost
-(`edge.Approval`), so it holds whatever else is committed, and any other loss
-asks again. While a setup from the same repository waits to be applied,
-its **Apply** is that approval, for every server
+the servers of that repository. It names each `Caddyfile`'s content and the
+lines lost (`edge.Approval`), so it holds whatever else is committed, and any
+other loss asks again. One that names other files than those that wait is
+refused for every server. While a setup from the same repository waits to be
+applied, its **Apply** is that approval
 ([Applying each head](Architecture.md#applying-each-head)), and its **Diff** shows
-the files. Otherwise **Review** shows how both files differ from the ones the
-server holds. Once a playbook that changes the machine ends, HQ asks
+the files. Otherwise **Review** shows how both files of each server differ from
+the ones it holds. Once a playbook that changes the machine ends, HQ asks
 again with no approval, so a release that installs the same files ends the
 wait. The reviewer looks for what the server does not check:
 

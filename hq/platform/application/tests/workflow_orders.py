@@ -397,11 +397,6 @@ OPENINGS = {
         ("controller_publishes", "loads"),
         ("controller_publishes", "loads"),
     ),
-    "a Caddyfile changed again, whose first approval's press is refused": (
-        *_PUBLISHED[::2],
-        *_PUBLISHED[::2],
-        ("person_presses_a_stale_link", "web"),
-    ),
     "a site changed by a merge alone, approved once and its note changed since": (
         *_SET_UP[len(_IN_SYNC) : -1],
         ("a_merge_changes_the_site", True),

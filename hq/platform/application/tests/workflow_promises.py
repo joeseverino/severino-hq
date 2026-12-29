@@ -41,7 +41,7 @@ from ..security import INTERNAL_INTERFACE, Principal
 from ..sequence_reads import addressed, get_sequence, list_instances, list_sequences
 from ..sequence_steps import INSTANCE, PERSON as BY_PERSON, Sequence
 from ..sequences import named as named_spec, one_at_a_time
-from ..site_publish import APPROVE as CADDYFILE
+from ..site_publish import APPROVE as CADDYFILE, waiting, waits_of
 from .procedures import HOST_APPLY, MACHINE
 from .test_app_update_approval import APPLY
 from .workflow_orders import DECISIONS, MERGED, PATH, REJECT_PREVIEW, SITE, altered, settled
@@ -265,8 +265,9 @@ class Promises:
         for run in self._setups().filter(Q(completed_at=None) | Q(state="succeeded")):
             for server, caddyfile in map(str.split, handed(run).get("caddyfiles", ())):
                 if not stopped.filter(input__server=server, created_at__gt=run.created_at).exists():
-                    asked = {"server": server, "caddyfile": caddyfile}
-                    assert not any(asked in call for call in presses), f"{asked} was approved with {run}, and waits"
+                    asks = {each for call in presses for each in waits_of(waiting(call["repository"]))}
+                    named = f"{server} {caddyfile}"
+                    assert named not in asks, f"{named} was approved with {run}, and waits"
 
     def _presses_open_their_instance(self, reader: Principal, notified) -> None:
         for item in notified:

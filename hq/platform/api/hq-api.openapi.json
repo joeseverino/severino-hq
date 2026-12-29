@@ -34550,11 +34550,11 @@
           },
           "payload": {
             "additionalProperties": false,
-            "description": "The changed Caddy files a server waits to load, by their content.",
+            "description": "The changed Caddy files the servers of a repository wait to load, by their content.",
             "properties": {
-              "caddyfile": {
-                "description": "The Caddy files you read, by the name in the publish's `status.waits_for`.",
-                "pattern": "^[0-9a-f]{40}$",
+              "caddyfiles": {
+                "description": "Each server's changed Caddy files you read, by the name in its publish's `status.waits_for`, sorted, with a space between two. Any other is refused, naming those that wait.",
+                "pattern": "^([0-9a-f]{40}( [0-9a-f]{40})*)?$",
                 "title": "Caddy files",
                 "type": "string"
               },
@@ -34564,16 +34564,17 @@
                 "maxLength": 300,
                 "title": "Reason"
               },
-              "server": {
-                "description": "The machine that waits, by its name in HQ.",
-                "maxLength": 100,
-                "title": "Server",
+              "repository": {
+                "description": "As owner/name. The repository that holds them.",
+                "maxLength": 140,
+                "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$",
+                "title": "Repository",
                 "type": "string"
               }
             },
             "required": [
-              "server",
-              "caddyfile"
+              "repository",
+              "caddyfiles"
             ],
             "type": "object"
           }
@@ -45479,7 +45480,7 @@
     },
     "/api/v2/capabilities/service.caddyfile.approve/": {
       "post": {
-        "description": "Approve changed Caddy files for their server to load.",
+        "description": "Approve a repository's changed Caddy files for its servers to load.",
         "operationId": "serviceCaddyfileApproveV2",
         "parameters": [
           {

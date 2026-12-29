@@ -1152,6 +1152,9 @@ if HYPOTHESIS:
             sent = {RETRY_KEY_FIELD: self._key(), "__confirm_effect": "on", **given}
             if (route := resolve(urlsplit(url).path)).url_name == "playbooks_adopt":
                 self.pressed.add(route.kwargs["proposal"])
+            elif route.url_name == "caddyfiles_approve":
+                # Its page sends the files it shows.
+                sent |= self.calls[url][1]
             if (name := instance_named(url)) and url.startswith("/commands/"):
                 capability = urlsplit(url).path.strip("/").split("/")[-1]
                 try:

@@ -32,6 +32,7 @@ lazy from hq.domains.jobs.models import JobState
 lazy from hq.platform.core.attribution import own_operation
 
 from .automation_manifest import sorted_unique
+from .caddy_files import READ, contents, held_to
 from .command_fields import (
     PREVIEWS,
     Among,
@@ -47,7 +48,7 @@ from .command_fields import (
 from .command_target import Addressed
 from .contracts import Effect, pascal
 from .integration_specs import CapabilitySpec, command_adapter
-from .record_errors import HostRefusal, RecordConflict, Refused
+from .record_errors import HostRefusal, Refused
 from .security import Capability, Principal
 lazy from . import automation_adoption, head_moves, pages
 lazy from .action_links import Press
@@ -398,25 +399,15 @@ def _applied(command: ApplyPreviewCommand | None, preview: OperationRequest) -> 
     if change is None:
         return None
     waits = with_setup().waits(preview)
-    if command.caddyfiles != (named := _blobs(waits)):
-        raise RecordConflict(
-            "Changed Caddy files wait to be approved with this. Read them, then send their names in `caddyfiles`."
-            if named
-            else "No Caddy files wait for this now. Read the preview again.",
-            details={"caddyfiles": waits},
-        )
+    held_to(command.caddyfiles, waits)
     read = {**change.read, PREVIEWED: str(preview.pk), **({"caddyfiles": waits} if waits else {})}
     return replace(change, read=read, flow=head_flow(manifest, read))
-
-
-def _blobs(waits: Iterable[str]) -> str:
-    return " ".join(sorted({each.partition(" ")[2] for each in waits}))
 
 
 def applies_all(preview: OperationRequest) -> Press:
     """The press that applies ``preview``, naming the Caddy files its pages show."""
 
-    named, waits = {"operation_id": str(preview.pk)}, _blobs(with_setup().waits(preview))
+    named, waits = {"operation_id": str(preview.pk)}, contents(with_setup().waits(preview))
     return Press(APPLY, named, sends={**named, **({"caddyfiles": waits} if waits else {})})
 
 
@@ -621,7 +612,7 @@ class ApplyPreviewCommand:
     ]
     caddyfiles: Annotated[
         str,
-        Field(pattern=r"^([0-9a-f]{40}( [0-9a-f]{40})*)?$", title="Caddy files"),
+        READ,
         Describe(
             api="Each server's changed Caddy files you read that wait for this, by the name in its publish's "
             "`status.waits_for`, sorted, with a space between two. Leave it out where none waits. Any other is refused, naming those that wait."

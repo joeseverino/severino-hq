@@ -99,20 +99,22 @@ class AskedPress(QueuedPress):
 
     def get(self, request: HttpRequest, *_args: Any, **_kwargs: Any) -> HttpResponse:
         spec, given = command_spec(self.submits), request.GET.dict()
-        named = {
-            name: value for name, value in given.items() if name in command_schema(spec.command_type)["properties"]
-        }
+        fields = command_schema(spec.command_type)["properties"]
+        named = {name: value for name, value in given.items() if name in fields}
         filed = {name: value for name, value in given.items() if name not in named}
-        press = PageAction.of(Press(self.submits, dict(self.kwargs), filed, sends=named, confirms=True), primary=True)
-        back, said = self.get_success_url(), tuple[Body, ...]()
+        read, press, back = {**named, **self.kwargs}, None, self.get_success_url()
         try:
-            change = self._change({**named, **self.kwargs})
-            back = page_url(change.kind, change.key)
+            change = self._change(read)
+            back, read = page_url(change.kind, change.key), {**read, **change.read}
+            # It sends what its page shows, whatever a link drawn before named.
+            named |= {name: value for name, value in change.read.items() if name in fields}
+            pressed = Press(self.submits, dict(self.kwargs), filed, sends=named, confirms=True)
+            press = PageAction.of(pressed, primary=True)
             said = (*_compared(change), *((Cell(self.note),) if self.note else ()))
         except HostRefusal as refused:
-            press, said = None, (Notice("Not possible", str(refused)),)
-        of = {**named, **self.kwargs}.get(self.of, "")
-        title = f"Undo the change of {of}?" if named.get("undoes") else self.asks.format(of)
+            said = (Notice("Not possible", str(refused)),)
+        of = read.get(self.of, "")
+        title = f"Undo the change of {of}?" if named.get("undoes") else self.asks.format(of) if of else spec.title
         context = page_context(title, trail=self.get_page_trail())
         return render(
             request, PAGE, {**context, "sections": (Confirm(said, press, safe_next(request, fallback=back)),)}

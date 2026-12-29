@@ -41,7 +41,7 @@ from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.control_plane.providers import PROVIDERS, validate_spec
 from hq.domains.projects.models import Project
 from hq.platform.core.example_estate import site_steps
-from hq.platform.core.example_estate.names import EDGE, FIREWALL, MACHINE
+from hq.platform.core.example_estate.names import FIREWALL, MACHINE, SERVERS
 from hq.platform.core.models import AgentIdentity, LinkedAccount, UpstreamReading
 from hq.platform.core.testing import claimed, connection, declare, managing_everything, operator
 
@@ -473,7 +473,7 @@ def caddyfile_waits() -> dict[str, str]:
 
     site_server()
     site_steps.publishing(operator(username="publisher"), site_steps.WAITS)
-    return {"server": EDGE, "caddyfile": site_steps.CADDYFILE}
+    return {"repository": SERVERS, "caddyfiles": site_steps.CADDYFILE}
 
 
 def firewall_listed() -> dict[str, Any]:
