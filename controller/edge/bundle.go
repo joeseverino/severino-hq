@@ -44,11 +44,6 @@ func archive(mode int64, files ...tarFile) []byte {
 	return buffer.Bytes()
 }
 
-// pemEncode is a DER certificate as one PEM block.
-func pemEncode(der []byte) []byte {
-	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
-}
-
 // The ways a bundle is refused, each its own message.
 var (
 	ErrBundleInvalid    = errors.New("certificate snapshot was invalid")

@@ -120,8 +120,8 @@ def served_by_proxies() -> dict[str, list[ProxyServed]]:
 
 def _served(holders) -> Found:
     """Each certificate a proxy serves with, every name it serves with it, and
-    the nodes the proxy was read through. HQ neither issued nor manages one
-    loaded from a file on the proxy's host, so no other reading lists it."""
+    the nodes the proxy was read through. No other reading lists one HQ
+    neither issued nor manages."""
 
     found: dict[tuple[str, tuple[str, str, datetime]], tuple[set[str], str]] = {}
     for name, proxies in served_by_proxies().items():

@@ -21,7 +21,7 @@ import (
 // TLSDialer returns the leaf certificate a host serves for one name, verified
 // against the system roots and the controller's CA bundle.
 type TLSDialer interface {
-	Peer(ctx context.Context, domain, connectHost string) ([]byte, error)
+	Peer(ctx context.Context, domain, connectHost string) (*x509.Certificate, error)
 }
 
 // NetTLSDialer reads a peer certificate over TCP.
@@ -29,12 +29,12 @@ type NetTLSDialer struct {
 	Roots *x509.CertPool
 }
 
-func (d NetTLSDialer) Peer(ctx context.Context, domain, connectHost string) ([]byte, error) {
+func (d NetTLSDialer) Peer(ctx context.Context, domain, connectHost string) (*x509.Certificate, error) {
 	return d.peerAt(ctx, domain, net.JoinHostPort(connectHost, strconv.Itoa(tlsPort)))
 }
 
 // peerAt reads the leaf address serves for domain, verified chain and name.
-func (d NetTLSDialer) peerAt(ctx context.Context, domain, address string) ([]byte, error) {
+func (d NetTLSDialer) peerAt(ctx context.Context, domain, address string) (*x509.Certificate, error) {
 	dialer := &net.Dialer{Timeout: tlsDialTimeout}
 	ctx, cancel := context.WithTimeout(ctx, tlsDialTimeout)
 	defer cancel()
@@ -47,11 +47,7 @@ func (d NetTLSDialer) peerAt(ctx context.Context, domain, address string) ([]byt
 	if err := client.HandshakeContext(ctx); err != nil {
 		return nil, handshakeFailure(err)
 	}
-	peers := client.ConnectionState().PeerCertificates
-	if len(peers) == 0 {
-		return nil, nil
-	}
-	return peers[0].Raw, nil
+	return client.ConnectionState().PeerCertificates[0], nil
 }
 
 // tlsReadError is a failed TLS reading: why, in a few words, with the cause.
@@ -97,10 +93,13 @@ func handshakeFailure(err error) *tlsReadError {
 	var hostname x509.HostnameError
 	var authority x509.UnknownAuthorityError
 	var invalid x509.CertificateInvalidError
+	var answered *net.OpError
 	reason := ""
 	switch {
 	case errors.As(err, &verify), errors.As(err, &hostname), errors.As(err, &authority), errors.As(err, &invalid):
 		reason = "certificate not trusted for this name"
+	case errors.As(err, &answered) && answered.Op == "remote error":
+		reason = "the server refused TLS for this name"
 	case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):
 		reason = "connection closed during handshake"
 	default:
@@ -116,23 +115,27 @@ type tlsReading struct {
 	pem, notBefore string
 }
 
-// observeTLS reads what connectHost serves for domain.
-func (r *Registry) observeTLS(ctx context.Context, domain, connectHost string) (tlsReading, error) {
-	der, err := r.TLS.Peer(ctx, domain, connectHost)
+// tlsPeer is the certificate a server showed for one name, or why none is
+// trusted for it.
+type tlsPeer struct {
+	leaf *x509.Certificate
+	err  error
+}
+
+// peersAt is what the machine ref connects to serves for each of domains,
+// whatever each resolves to, and that machine's address. They are read at once,
+// so one that stopped answering costs one timeout.
+func (r *Registry) peersAt(ctx context.Context, ref string, domains []string) (string, []tlsPeer, error) {
+	target, err := r.Supplied.SSH(ref)
 	if err != nil {
-		if isProviderError(err) {
-			return tlsReading{}, err
-		}
-		return tlsReading{}, &ProviderError{Message: "TLS read of " + domain, Err: err}
+		return "", nil, err
 	}
-	if len(der) == 0 {
-		return tlsReading{}, &ProviderError{Message: "TLS read of " + domain + " returned no certificate"}
-	}
-	certificate, err := x509.ParseCertificate(der)
-	if err != nil {
-		return tlsReading{}, &ProviderError{Message: "TLS read of " + domain + ": certificate unreadable", Err: err}
-	}
-	return readingOf(domain, certificate), nil
+	peers := make([]tlsPeer, len(domains))
+	_ = eachTogether(len(domains), func(i int) error {
+		peers[i].leaf, peers[i].err = r.TLS.Peer(ctx, domains[i], target.Host)
+		return nil // each keeps its own error in peers
+	})
+	return target.Host, peers, nil
 }
 
 // readingOf is a certificate as served for domain.

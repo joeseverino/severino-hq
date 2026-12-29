@@ -1,11 +1,17 @@
 package providers
 
 import (
-	"fmt"
+	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"errors"
+	"io"
+	"log"
 	"net"
+	"net/http/httptest"
 	"slices"
-	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/joeseverino/severino-hq/controller/connections"
@@ -53,59 +59,84 @@ func TestTheControllersOwnMachineIsReadOnce(t *testing.T) {
 	}
 }
 
-// caddyLoading is a config that serves each host and loads files from disk.
-func caddyLoading(files int, hosts ...string) string {
-	loads, routes := []string{}, []string{}
-	for i := range files {
-		loads = append(loads, fmt.Sprintf(`{"certificate":"/certs/%d/fullchain.pem","key":"/certs/k.pem"}`, i))
+// certificatesRead is each route of the server whose Caddy answers config, its
+// certificates read by dialer.
+func certificatesRead(t *testing.T, config string, dialer peers) map[string]runtime.CaddyRouteRecord {
+	t.Helper()
+	c := newEstate(t, replies{"ssh edge routes": []byte(config)}).controller()
+	c.TLS = dialer
+	routes, err := c.caddyRoutes(t.Context())
+	read := map[string]runtime.CaddyRouteRecord{}
+	for _, route := range must(routes, err) {
+		read[route.Domain] = route
 	}
-	for _, host := range hosts {
-		routes = append(routes, `{"match":[{"host":["`+host+`"]}],"handle":[]}`)
-	}
-	return `{"apps":{"http":{"servers":{"srv0":{"routes":[` + strings.Join(routes, ",") + `]}}},"tls":{"certificates":{"load_files":[` + strings.Join(loads, ",") + `]}}}}`
+	return read
 }
 
+// A route's certificate is the one its server shows for its name, one no
+// delivery would accept included, and a route with none says why.
 func TestCaddyRouteCertificates(t *testing.T) {
-	soon, later := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC), time.Date(2031, 1, 1, 0, 0, 0, 0, time.UTC)
-	leaf := func(until time.Time, name string) string {
-		chain, _ := issuedUntil(until, name)
-		leaf, _, _ := splitChain([]byte(chain))
-		return string(leaf)
+	soon, ended := time.Now().AddDate(0, 0, 30), time.Now().AddDate(0, 0, -1)
+	pair := func(until time.Time, name string) *tls.Certificate {
+		chain, key := issuedUntil(until, name)
+		return new(must(tls.X509KeyPair([]byte(chain), []byte(key))))
 	}
-	exact, wildcard, wildcardSooner := leaf(soon, "app.example.com"), leaf(later, "*.example.com"), leaf(soon, "*.example.com")
-	for _, test := range []struct {
-		name string
-		// config is what the edge serves, and leaves what it answers for its
-		// certificates, "-" where the case must not ask.
-		config, leaves string
-		// expires is when the last route's certificate ends, unread why it has none.
-		expires, unread string
-	}{
-		{"an edge loading no file is not asked", caddyLoading(0, "app.example.com"), "-", "", caddyManagesCertificate},
-		{"the host's own name over a wildcard valid longer", caddyLoading(2, "app.example.com"), wildcard + exact, stamp(soon), ""},
-		{"of two covering alike, the one valid longest", caddyLoading(2, "api.example.com"), wildcard + wildcardSooner, stamp(later), ""},
-		{"a wildcard covers one label only", caddyLoading(1, "a.b.example.com"), wildcard, "", caddyManagesCertificate},
-		{"a target that answers with none", caddyLoading(1, "app.example.com"), "", "", "the server loads 1 certificates from files and its receiver reports 0"},
-		{"a target that could not be asked says why", caddyLoading(1, "app.example.com"), `{"$status":255,"$body":"refused"}`, "", "its certificates were not read: SSH certificates for edge: exit 255: refused"},
-		{"one of two reported names the other unread", caddyLoading(2, "app.example.com", "other.example.org"), exact, "", "the server loads 2 certificates from files and its receiver reports 1"},
-		{"a certificate that does not parse", caddyLoading(1, "app.example.com"), "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n", "", "its certificate did not parse"},
+	held := map[string]*tls.Certificate{"app.example.com": pair(soon, "app.example.com"), "ended.example.com": pair(ended, "ended.example.com"), "other.example.com": pair(soon, "app.example.com")}
+	server := httptest.NewUnstartedServer(nil)
+	server.Config.ErrorLog = log.New(io.Discard, "", 0)
+	// example.com, which it holds nothing for, is shown httptest's own
+	// certificate, by an authority not trusted here.
+	server.TLS = &tls.Config{GetCertificate: func(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
+		if hello.ServerName == "none.example.com" {
+			return nil, errors.New("no certificate")
+		}
+		return held[hello.ServerName], nil
+	}}
+	server.StartTLS()
+	defer server.Close()
+	root, _ := testRoot()
+	roots := x509.NewCertPool()
+	roots.AddCert(root)
+	dialer := peers(func(ctx context.Context, domain string) (*x509.Certificate, error) {
+		return NetTLSDialer{Roots: roots}.peerAt(ctx, domain, server.Listener.Addr().String())
+	})
+
+	read := certificatesRead(t, `{"apps":{"http":{"servers":{
+		"plain":{"listen":[":80"],"routes":[{"match":[{"host":["plain.example.com","app.example.com"]}]}]},
+		"secure":{"listen":[":443"],"routes":[{"match":[{"host":["app.example.com","ended.example.com","example.com","other.example.com","none.example.com","*.example.org"]}]}]}}}}}`, dialer)
+	const untrusted = "certificate not trusted for this name"
+	for domain, want := range map[string]struct{ issuer, expires, unread, delivery string }{
+		"app.example.com":   {"Example CA", stamp(soon), "", ""},
+		"ended.example.com": {"Example CA", stamp(ended), "", untrusted},
+		"example.com":       {"Acme Co", stamp(server.Certificate().NotAfter), "", untrusted},
+		"other.example.com": {"", "", caddyAnothersName, untrusted},
+		"none.example.com":  {"", "", "the server refused TLS for this name", "the server refused TLS for this name"},
+		"plain.example.com": {"", "", caddyWithoutTLS, untrusted},
+		"*.example.org":     {"", "", caddyWildcard, untrusted},
 	} {
-		t.Run(test.name, func(t *testing.T) {
-			e := newEstate(t, replies{"ssh edge routes": []byte(test.config), "ssh edge certificates": []byte(test.leaves)})
-			if test.leaves == "-" {
-				delete(e.answers, "ssh edge certificates")
-			}
-			routes, err := e.controller().caddyRoutes(t.Context())
-			if err != nil || len(routes) == 0 {
-				t.Fatalf("%+v, %v", routes, err)
-			}
-			route, expires := routes[len(routes)-1], ""
-			if route.Certificate != nil {
-				expires = route.Certificate.ExpiresOn
-			}
-			if expires != test.expires || !strings.HasPrefix(route.CertificateUnread, test.unread) || (route.CertificateUnread == "") != (test.unread == "") {
-				t.Errorf("%+v", route)
-			}
-		})
+		route, shown, refused := read[domain], runtime.ProxyCertificate{}, ""
+		if route.Certificate != nil {
+			shown = *route.Certificate
+		}
+		if _, err := dialer(t.Context(), domain); err != nil {
+			refused = err.Error()
+		}
+		if shown.Provider != want.issuer || shown.ExpiresOn != want.expires || route.CertificateUnread != want.unread || refused != want.delivery {
+			t.Errorf("%s: %+v, %q, for a delivery %q", domain, shown, route.CertificateUnread, refused)
+		}
 	}
+}
+
+// A server that stopped answering costs one timeout, however many names it has.
+func TestAStoppedServerIsWaitedForOnce(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		start := time.Now()
+		read := certificatesRead(t, `{"apps":{"http":{"servers":{"srv0":{"routes":[{"match":[{"host":["a.example.com","b.example.com"]}]}]}}}}}`, func(context.Context, string) (*x509.Certificate, error) {
+			time.Sleep(tlsDialTimeout)
+			return nil, dialFailure(context.DeadlineExceeded)
+		})
+		if waited := time.Since(start); waited != tlsDialTimeout || read["a.example.com"].CertificateUnread != "timed out" || read["b.example.com"].CertificateUnread != "timed out" {
+			t.Errorf("%+v took %s", read, waited)
+		}
+	})
 }

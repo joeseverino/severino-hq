@@ -3,10 +3,9 @@ package providers
 import (
 	"cmp"
 	"context"
-	"crypto/x509"
+	"crypto/tls"
 	"encoding/json"
-	"encoding/pem"
-	"fmt"
+	"errors"
 	"net/netip"
 	"slices"
 	"strconv"
@@ -22,10 +21,12 @@ import (
 
 const caddyRole = "caddy"
 
-// Why a route carries no certificate, when the server could not say.
+// Why a route's certificate was not read, where its name was not asked or the
+// server showed another's.
 const (
-	caddySomeUnreported     = "the server loads %d certificates from files and its receiver reports %d"
-	caddyManagesCertificate = "Caddy manages this name's certificate itself, and the server reports only the certificate it loads from a file"
+	caddyWildcard     = "a wildcard is no one name to ask for"
+	caddyWithoutTLS   = "it is served on port 80 alone, without TLS"
+	caddyAnothersName = "the server shows a certificate that does not cover this name"
 )
 
 // outdated is what to do about a receiver of version, "" where it is as new as
@@ -49,15 +50,11 @@ type caddyConfig struct {
 		HTTP struct {
 			Servers map[string]caddyServer `json:"servers"`
 		} `json:"http"`
-		TLS struct {
-			Certificates struct {
-				LoadFiles []caddyLoadedFile `json:"load_files"`
-			} `json:"certificates"`
-		} `json:"tls"`
 	} `json:"apps"`
 }
 
 type caddyServer struct {
+	Listen []string     `json:"listen"`
 	Routes []caddyRoute `json:"routes"`
 }
 
@@ -86,12 +83,6 @@ type caddyUpstream struct {
 
 type caddyResponseRoutes struct {
 	Routes []caddyRoute `json:"routes"`
-}
-
-// caddyLoadedFile is tls.certificates.load_files: a certificate Caddy loads
-// from disk rather than obtaining itself.
-type caddyLoadedFile struct {
-	Certificate string `json:"certificate"`
 }
 
 func (r *Registry) admitCaddy() {
@@ -150,14 +141,8 @@ func (r *Registry) caddyRoutes(ctx context.Context) ([]runtime.CaddyRouteRecord,
 			refuse(ctx, runtime.PartWhole, ref, "", &ProviderError{Message: "Caddy is not running", Failure: runtime.FailureClassUnoffered})
 			return nil, nil
 		}
-		certificates, unread := r.caddyServed(ctx, ref, config)
 		routes := caddyRouteRecords(config, ref)
-		for i := range routes {
-			if routes[i].Certificate = coveringCertificate(routes[i].Domain, certificates); routes[i].Certificate == nil {
-				routes[i].CertificateUnread = cmp.Or(unread, caddyManagesCertificate)
-			}
-		}
-		return routes, nil
+		return routes, r.caddyCertificates(ctx, ref, config, routes)
 	})
 }
 
@@ -223,88 +208,56 @@ func toRequestedHost(upstream string) bool {
 	return requestedHost.MatchString(strings.TrimSpace(upstream))
 }
 
-// caddyServed is every certificate this server loads from a file, and why a
-// route none of them covers names no certificate.
-func (r *Registry) caddyServed(ctx context.Context, ref string, config caddyConfig) ([]runtime.ProxyCertificate, string) {
-	loaded := map[string]bool{}
-	for _, file := range config.Apps.TLS.Certificates.LoadFiles {
-		loaded[file.Certificate] = true
+// caddyCertificates gives each route the certificate its server shows for its
+// name, or why there is none.
+func (r *Registry) caddyCertificates(ctx context.Context, ref string, config caddyConfig, routes []runtime.CaddyRouteRecord) error {
+	names, asked := []string{}, []*runtime.CaddyRouteRecord{}
+	for i := range routes {
+		route := &routes[i]
+		switch {
+		case strings.Contains(route.Domain, "*"):
+			route.CertificateUnread = caddyWildcard
+		case config.withoutTLS(route.Domain):
+			route.CertificateUnread = caddyWithoutTLS
+		default:
+			names, asked = append(names, route.Domain), append(asked, route)
+		}
 	}
-	if len(loaded) == 0 {
-		return nil, caddyManagesCertificate
+	_, peers, err := r.peersAt(ctx, ref, names)
+	for i, peer := range peers {
+		asked[i].Certificate, asked[i].CertificateUnread = shownCertificate(names[i], peer)
 	}
-	leaves, err := r.Commands.SSH(ctx, ref, edge.OperationCertificates, nil)
-	if err != nil {
-		return nil, "its certificates were not read: " + err.Error()
-	}
-	certificates, err := pemCertificates(leaves)
-	if err != nil {
-		return nil, "its certificate did not parse: " + err.Error()
-	}
-	if len(certificates) < len(loaded) {
-		return certificates, fmt.Sprintf(caddySomeUnreported, len(loaded), len(certificates))
-	}
-	return certificates, ""
+	return err
 }
 
-// pemCertificates is every certificate in a PEM bundle, in the order given.
-// Only public facts are kept; any other block is skipped, never recorded.
-func pemCertificates(data []byte) ([]runtime.ProxyCertificate, error) {
-	found := []runtime.ProxyCertificate{}
-	for {
-		var block *pem.Block
-		block, data = pem.Decode(data)
-		if block == nil {
-			return found, nil
+// withoutTLS is whether each server that answers host listens on port 80 alone,
+// where Caddy speaks no TLS.
+func (c caddyConfig) withoutTLS(host string) bool {
+	for _, server := range c.Apps.HTTP.Servers {
+		secure := len(server.Listen) == 0 || slices.ContainsFunc(server.Listen, func(address string) bool { return !strings.HasSuffix(address, ":80") })
+		if secure && slices.ContainsFunc(server.Routes, func(route caddyRoute) bool { return certificateCovers(host, nameSet(route.hosts())) }) {
+			return false
 		}
-		if block.Type != "CERTIFICATE" {
-			continue
-		}
-		leaf, err := x509.ParseCertificate(block.Bytes)
-		if err != nil {
-			return nil, err
-		}
-		found = append(found, caddyCertificateFacts(leaf))
 	}
+	return true
 }
 
-func caddyCertificateFacts(leaf *x509.Certificate) runtime.ProxyCertificate {
-	domains := []string{}
-	for _, name := range leaf.DNSNames {
-		if name = hostname(name); name != "" && !slices.Contains(domains, name) {
-			domains = append(domains, name)
-		}
+// shownCertificate is the public facts of the certificate a server showed for
+// domain, one that has expired or whose authority is not trusted included, since
+// that is when a person needs them.
+func shownCertificate(domain string, peer tlsPeer) (*runtime.ProxyCertificate, string) {
+	leaf := peer.leaf
+	if refused, ok := errors.AsType[*tls.CertificateVerificationError](peer.err); ok {
+		leaf = refused.UnverifiedCertificates[0]
 	}
-	name := leaf.Subject.CommonName
-	if name == "" && len(domains) > 0 {
-		name = domains[0]
+	if leaf == nil {
+		return nil, peer.err.Error()
 	}
-	return runtime.ProxyCertificate{Name: name, Provider: issuerName(leaf), ExpiresOn: stamp(leaf.NotAfter), Domains: domains}
-}
-
-// coveringCertificate is the loaded certificate a name is served with: one
-// naming the host over one covering it by wildcard, then the one valid
-// longest, which is how Caddy chooses among the certificates it holds.
-func coveringCertificate(domain string, certificates []runtime.ProxyCertificate) *runtime.ProxyCertificate {
-	name := hostname(domain)
-	var best *runtime.ProxyCertificate
-	bestExact := false
-	for i := range certificates {
-		certificate := &certificates[i]
-		names := nameSet(certificate.Domains)
-		if !certificateCovers(name, names) {
-			continue
-		}
-		exact := names[name]
-		if best == nil || (exact && !bestExact) || (exact == bestExact && certificate.ExpiresOn > best.ExpiresOn) {
-			best, bestExact = certificate, exact
-		}
+	if leaf.VerifyHostname(domain) != nil {
+		return nil, caddyAnothersName
 	}
-	if best == nil {
-		return nil
-	}
-	chosen := *best
-	return &chosen
+	domains := distinctNames(leaf.DNSNames, hostname)
+	return &runtime.ProxyCertificate{Name: cmp.Or(leaf.Subject.CommonName, domains[0]), Provider: issuerName(leaf), ExpiresOn: stamp(leaf.NotAfter), Domains: domains}, ""
 }
 
 // certificateCovers is whether one of names covers domain, as TLS and Caddy's

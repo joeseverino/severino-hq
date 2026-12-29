@@ -76,7 +76,6 @@ import (
 	"os/exec"
 	"os/user"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -120,11 +119,10 @@ const (
 	OperationPerimeter = "perimeter"
 	// OperationReboot is whether the machine waits on a restart, as
 	// hostcore.RebootReading; an edge older than version 5 refuses it.
-	OperationReboot       = "reboot"
-	OperationRoutes       = "routes"
-	OperationSitesApply   = "sites:apply"
-	OperationDeploy       = "deploy"
-	OperationCertificates = "certificates"
+	OperationReboot     = "reboot"
+	OperationRoutes     = "routes"
+	OperationSitesApply = "sites:apply"
+	OperationDeploy     = "deploy"
 )
 
 // MaxBody bounds what an operation reads on standard input: a certificate
@@ -244,7 +242,7 @@ func (r Receiver) Run(ctx context.Context, args []string, stdin io.Reader, stdou
 func Operations() []string {
 	return []string{
 		OperationVersion, OperationPreflight, OperationSnapshot, OperationPerimeter, OperationReboot,
-		OperationRoutes, OperationSitesApply, OperationDeploy, OperationCertificates,
+		OperationRoutes, OperationSitesApply, OperationDeploy,
 	}
 }
 
@@ -275,8 +273,6 @@ func (r Receiver) answer(ctx context.Context, args []string, stdin io.Reader, st
 		return r.reboot(ctx, stdout, stderr)
 	case OperationRoutes:
 		return r.routes(ctx, stdout, stderr)
-	case OperationCertificates:
-		return r.certificates(ctx, stdout, stderr)
 	case OperationSitesApply:
 		return r.applySites(ctx, stdin, stdout)
 	default: // OperationDeploy
@@ -401,52 +397,6 @@ func (r Receiver) snapshot(stdout io.Writer) error {
 		return err
 	}
 	_, err = stdout.Write(Bundle(fullchain, privateKey))
-	return err
-}
-
-// leafPEM is the first certificate in data and nothing else: no chain, no key.
-func leafPEM(data []byte) ([]byte, error) {
-	leaf, err := FirstCertificate(data)
-	if err != nil {
-		return nil, refuse("the certificate does not parse: %v", err)
-	}
-	return pemEncode(leaf.Raw), nil
-}
-
-// loadedFile is a certificate path in the config Caddy adapts.
-var loadedFile = regexp.MustCompile(`"certificate":"(/[^"]*)"`)
-
-// certificates is the leaf of every certificate file Caddy loads, one after
-// another, so one the operator's Caddyfile loads beside the deployed one is
-// reported too. Each is read inside the container, where its path means
-// something.
-func (r Receiver) certificates(ctx context.Context, stdout, stderr io.Writer) error {
-	config, err := r.dockerOutput(ctx, stderr, "exec", caddyContainer, "caddy", "adapt", "--config", caddyfile)
-	if err != nil {
-		return err
-	}
-	paths := []string{}
-	for _, match := range loadedFile.FindAllSubmatch(config, -1) {
-		paths = append(paths, string(match[1]))
-	}
-	slices.Sort(paths)
-	paths = slices.Compact(paths)
-	if len(paths) == 0 {
-		return refuse("Caddy loads no certificate from a file.")
-	}
-	var leaves bytes.Buffer
-	for _, path := range paths {
-		data, err := r.dockerOutput(ctx, stderr, "exec", caddyContainer, "cat", path)
-		if err != nil {
-			return err
-		}
-		leaf, err := leafPEM(data)
-		if err != nil {
-			return err
-		}
-		leaves.Write(leaf)
-	}
-	_, err = stdout.Write(leaves.Bytes())
 	return err
 }
 

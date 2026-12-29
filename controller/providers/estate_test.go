@@ -51,7 +51,7 @@ var estateJSON []byte
 
 var estateAnswers = sync.OnceValue(func() replies {
 	var said replies
-	if err := json.Unmarshal(estateJSON, &said); err != nil {
+	if err := json.Unmarshal([]byte(certificates().Replace(string(estateJSON))), &said); err != nil {
 		panic(err)
 	}
 	e := estate{answers: replies{}}
@@ -424,6 +424,8 @@ func (e *estate) computed(ask asked) (json.RawMessage, bool) {
 	case strings.HasPrefix(at, "POST api.github.com/app/installations/"):
 		token, _ := json.Marshal(githubToken + ask.sent)
 		return fmt.Appendf(nil, `{"$status":201,"$body":{"token":%s,"expires_at":"2030-01-01T00:00:00Z"}}`, token), true
+	case strings.HasPrefix(at, "TLS "):
+		return []byte(`{"$status":503}`), true // a name no certificate is said of
 	case at == "GET api.github.com/rate_limit":
 		left := e.left - e.spending()
 		core := fmt.Sprintf(`{"limit":5000,"remaining":%d,"reset":%d,"used":%d}`, left, githubReset, 5000-left)
@@ -642,13 +644,12 @@ func (e *estate) ran(command string, stdin []byte) ([]byte, []byte, int, error) 
 func (e *estate) Reaches(machine string) bool { return machine == estateMachine }
 
 // Peer is the leaf an address serves for a name, from the chain the estate answers.
-func (e *estate) Peer(_ context.Context, domain, address string) ([]byte, error) {
+func (e *estate) Peer(_ context.Context, domain, address string) (*x509.Certificate, error) {
 	given, err := e.answer(asked{request: "TLS " + address + " " + domain})
 	if err != nil || given.Status != http.StatusOK {
 		return nil, &tlsReadError{reason: "connection refused"}
 	}
-	leaf, err := edge.FirstCertificate(given.Body)
-	return leaf.Raw, err
+	return edge.FirstCertificate(given.Body)
 }
 
 // Act asks the machine's systemd for verb on a unit.
@@ -892,8 +893,8 @@ var unsaid = map[string]string{
 }
 
 // unlike is where got says something good does not, or "" where it says no
-// more than that a member was not read: null, left out, or beside a read that
-// is false. A member empty in place of a value passes only where another kind
+// more than that a member was not read: null with or without why, left out, or
+// beside a read that is false. A member empty in place of a value passes only where another kind
 // of the sweep tells why, or unsaid names it.
 func unlike(at string, good, got any, toldBeside bool) string {
 	if got == nil || reflect.DeepEqual(good, got) || got == 0.0 && unsaid[at] != "" {
@@ -909,6 +910,9 @@ func unlike(at string, good, got any, toldBeside bool) string {
 				return ""
 			}
 			for name, value := range got {
+				if member, why := strings.CutSuffix(name, "_unread"); why && value != "" && got[member] == nil {
+					continue
+				}
 				if found := unlike(at+"."+name, good[name], value, toldBeside); found != "" {
 					return found
 				}

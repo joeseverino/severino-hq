@@ -467,12 +467,13 @@ declared. A hop HQ cannot see reads "not read: <kind>, because <reason>".
 
 The certificate is per hop: a proxied name shows the edge certificate, then the
 origin certificate the proxy behind it serves; a tailnet name shows the
-certificate the proxy serves. A proxy host states the certificate it serves
-when the edge loads one from a file whose names cover the route, and otherwise
-why it cannot (`ServedCertificate.unread`). The edge target's read-only
-`certificates` operation hands over the public leaf of every file the edge
-loads, and each route names the one covering it, an exact name before a
-wildcard. A
+certificate the proxy serves. A Caddy route's is the one its server shows the
+controller for that name in a TLS handshake at the server's own address, the
+read a delivered certificate is checked by (`peersAt`). One that has expired, or
+whose authority the controller does not trust, still states its name, issuer and
+expiry, though it never proves a delivery. A route with none says why
+(`ServedCertificate.unread`): a wildcard, a site without TLS, a server that does
+not answer, or a certificate that does not cover the name. A
 proxy host whose upstream is a placeholder (`{http.request.host}:443`)
 forwards to whichever host the request names: its record keeps the placeholder
 and has no origin, so its path ends at the proxy. A route is a line of its server's own files, so it is observed, never adopted

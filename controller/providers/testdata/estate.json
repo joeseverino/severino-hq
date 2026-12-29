@@ -76,6 +76,7 @@
 
   "op vault list --format json": [{"id": "vault1"}],
   "ssh edge routes": {"version": "1000000", "running": true, "installed": {"caddyfile": "c1", "sites": "d1"}, "apps": {"http": {"servers": {"srv0": {"routes": [{"match": [{"host": ["edge.example.com"]}], "handle": [{"handler": "reverse_proxy", "upstreams": [{"dial": "app:8080"}]}]}]}}}}},
+  "TLS 192.0.2.9 edge.example.com": "{{chain new}}",
   "ssh edge perimeter": {"public_addresses": "203.0.113.5", "firewall_unit": "active", "read_at": "2030-03-17T17:00:00Z"},
   "ssh edge reboot": {"read_at": "2030-01-01T00:00:00Z", "pending": false, "since": "", "packages": [], "scheduled_action": "", "scheduled_at": ""},
   "ssh hq preflight": "",

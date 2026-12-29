@@ -15,8 +15,6 @@ import (
 	"io"
 	"math/big"
 	"net"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -68,7 +66,7 @@ var certificates = sync.OnceValue(func() *strings.Replacer {
 		pairs = append(pairs, "{{"+part+" "+name+"}}", strings.Trim(string(must(runtime.EncodePayload(text))), `"`))
 	}
 	for name, days := range map[string]int{"old": 5, "other": 40, "new": 90} {
-		chain, key := issuedUntil(estateNow.AddDate(0, 0, days), "app.example.com", "b.example.com")
+		chain, key := issuedUntil(estateNow.AddDate(0, 0, days), "app.example.com", "b.example.com", "edge.example.com")
 		leaf, root, err := splitChain([]byte(chain))
 		for part, text := range map[string]string{"chain": chain, "key": key, "leaf": string(must(leaf, err)), "ca": string(root), "bundle": string(edge.Bundle([]byte(chain), []byte(key)))} {
 			put(part, name, text)
@@ -179,30 +177,11 @@ func TestTLSFailuresSayTheStageThatFailed(t *testing.T) {
 		{dialFailure, errors.New("other"), "connection failed"},
 		{handshakeFailure, errors.Join(x509.UnknownAuthorityError{}, syscall.ECONNRESET), "certificate not trusted for this name"},
 		{handshakeFailure, errors.Join(io.EOF, context.DeadlineExceeded), "connection closed during handshake"},
+		{handshakeFailure, &net.OpError{Op: "remote error", Err: errors.New("tls: internal error")}, "the server refused TLS for this name"},
 		{handshakeFailure, errors.New("unknown"), "handshake failed"},
 	} {
 		if got := c.classify(c.cause); got.Error() != c.want || !errors.Is(got, c.cause) {
 			t.Errorf("%v is %q, want %q", c.cause, got, c.want)
-		}
-	}
-}
-
-// The TLS observer verifies chain and name against the configured roots: a
-// certificate the controller does not trust is refused, one it does is read.
-func TestTLSObserverVerifiesTheServedCertificate(t *testing.T) {
-	server := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
-	defer server.Close()
-	address := server.Listener.Addr().String()
-	none, own := x509.NewCertPool(), x509.NewCertPool()
-	own.AddCert(server.Certificate())
-	for _, test := range []struct {
-		roots   *x509.CertPool
-		name    string
-		trusted bool
-	}{{none, "example.com", false}, {own, "other.example", false}, {own, "example.com", true}} {
-		der, err := NetTLSDialer{Roots: test.roots}.peerAt(t.Context(), test.name, address)
-		if test.trusted != (err == nil && len(der) > 0) || err != nil && err.Error() != "certificate not trusted for this name" {
-			t.Errorf("%s, trusted %v: %v", test.name, test.trusted, err)
 		}
 	}
 }

@@ -163,12 +163,11 @@ func (f *issuance) challenges() (placed, removed int) {
 	return placed, removed
 }
 
-// peers answers a TLS read with the leaf of the chain it returns.
-type peers func() string
+// peers answers a TLS read of a name, whatever server is asked.
+type peers func(ctx context.Context, domain string) (*x509.Certificate, error)
 
-func (p peers) Peer(context.Context, string, string) ([]byte, error) {
-	leaf, err := edge.FirstCertificate([]byte(p()))
-	return leaf.Raw, err
+func (p peers) Peer(ctx context.Context, domain, _ string) (*x509.Certificate, error) {
+	return p(ctx, domain)
 }
 
 // A renewal whose saved certificate is the one already served orders a new
@@ -181,7 +180,9 @@ func TestARenewalOrdersACertificateAndRemovesItsChallenges(t *testing.T) {
 	}
 	f.answers["ssh edge snapshot"], f.answers["ssh edge deploy"] = edge.Bundle([]byte(oldChain), []byte(oldKey)), []byte(`{"version":"5","reloaded":true}`)
 	chain := func() string { return f.saved(t)["fullchain.pem -rw-r--r--"] }
-	f.c.TLS = peers(chain)
+	f.c.TLS = peers(func(context.Context, string) (*x509.Certificate, error) {
+		return edge.FirstCertificate([]byte(chain()))
+	})
 	f.spec.Consumers = []runtime.TLSConsumer{{Kind: "caddy", Name: "edge", ConnectionRef: "edge", VerifyDomains: f.spec.Domains[:1]}}
 	synctest.Test(t, func(t *testing.T) {
 		ctx := runtime.WithPending(t.Context(), runtime.Pending{Verification: &runtime.Verification{TimeoutSeconds: 30, IntervalSeconds: 5}})

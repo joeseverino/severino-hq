@@ -2,7 +2,6 @@ package providers
 
 import (
 	"context"
-	"errors"
 	"slices"
 	"strconv"
 	"strings"
@@ -17,33 +16,25 @@ func tlsUnreachable(consumer runtime.TLSConsumer, domain, endpoint string, err e
 	return runtime.TLSUnreachable{Consumer: consumer.Name, Domain: domain, Endpoint: endpoint, Port: strconv.Itoa(tlsPort), Reason: err.Error()}
 }
 
-// readTLSConsumer reads each name to check at the consumer's own address,
-// whatever the name resolves to.
+// readTLSConsumer reads each name to check at the consumer's own address.
 func (r *Registry) readTLSConsumer(ctx context.Context, consumer runtime.TLSConsumer) ([]tlsReading, []runtime.TLSUnreachable) {
-	target, err := r.Supplied.SSH(consumer.ConnectionRef)
-	if err == nil && target.Host == "" {
-		err = &ProviderError{Message: string(consumer.Kind) + " origin verification endpoint is missing"}
-	}
+	host, peers, err := r.peersAt(ctx, consumer.ConnectionRef, consumer.VerifyDomains)
 	if err != nil {
 		return nil, []runtime.TLSUnreachable{tlsUnreachable(consumer, "", "", err)}
 	}
 	observations := []tlsReading{}
 	unreachable := []runtime.TLSUnreachable{}
-	for _, domain := range consumer.VerifyDomains {
-		observed, err := r.observeTLS(ctx, domain, target.Host)
-		if err != nil {
-			unreachable = append(unreachable, tlsUnreachable(consumer, domain, target.Host, err))
+	for i, peer := range peers {
+		domain := consumer.VerifyDomains[i]
+		if peer.err != nil {
+			unreachable = append(unreachable, tlsUnreachable(consumer, domain, host, &ProviderError{Message: "TLS read of " + domain, Err: peer.err}))
 			continue
 		}
+		observed := readingOf(domain, peer.leaf)
 		observed.Consumer, observed.ConsumerKind = consumer.Name, string(consumer.Kind)
 		observations = append(observations, observed)
 	}
 	return observations, unreachable
-}
-
-func isProviderError(err error) bool {
-	var provider *ProviderError
-	return errors.As(err, &provider)
 }
 
 // servedTLS reads what each of consumers serves. Where none could be read, the

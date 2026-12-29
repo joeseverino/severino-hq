@@ -8,6 +8,7 @@ import (
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
+	"encoding/pem"
 	"fmt"
 	"io"
 	"io/fs"
@@ -137,7 +138,7 @@ func (s *server) hosted() {
 	}))
 	s.t.Cleanup(forge.Close)
 	s.trusts = filepath.Join(folder, "authority.pem")
-	s.at(s.trusts, string(pemEncode(forge.Certificate().Raw)))
+	s.at(s.trusts, string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: forge.Certificate().Raw})))
 	s.write("source.json", fmt.Sprintf(`{"repository":"%s/example/apps","folder":"reverse-proxy/example-edge"}`, forge.URL))
 }
 
