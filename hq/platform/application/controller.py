@@ -20,7 +20,6 @@ lazy from django.conf import settings
 from hq.domains.control_plane.connection_kinds import CONNECTION_CREDENTIALS
 from hq.domains.control_plane.models import (
     OPERATION_LAPSE,
-    UNENDED,
     Applied,
     ManagedResource,
     OperationHost,
@@ -744,15 +743,14 @@ def renew_operation(
     return _going(expires)
 
 
-def _read_back(operation: OperationRequest) -> None:
-    """Ask for a followed operation's kind to be read once it is reported
+def _read_back(action: str, kind: str) -> None:
+    """Ask for ``kind`` to be read once a followed ``action`` on it is reported
     done, whatever its outcome, so the press that follows it settles on that
     read. The ask made when it was queued can be answered by a sweep already
     running then, which read the state before the operation acted."""
 
-    resource = operation.resource
-    if resource is not None and operation.action in FOLLOWED and swept(resource.kind):
-        ask(reads=(resource.kind,))
+    if action in FOLLOWED and swept(kind):
+        ask(reads=(kind,))
 
 
 @transaction.atomic
@@ -882,20 +880,17 @@ def _settle_report(operation: OperationRequest, report: ControllerReport) -> dic
 
     if report.limited:
         return _next_round(operation, report)
+    result = {
+        "message": report.message,
+        "detail": report.detail,
+        "status": report.status,
+        "conditions": report.conditions,
+        "changed": report.changed,
+        **({"made_as": report.made_as} if report.made_as is not MISSING else {}),
+    }
     resource = operation.resource
-    _finish(
-        operation,
-        report,
-        {
-            "message": report.message,
-            "detail": report.detail,
-            "status": report.status,
-            "conditions": report.conditions,
-            "changed": report.changed,
-            **({"made_as": report.made_as} if report.made_as is not MISSING else {}),
-        },
-    )
     if resource is None:
+        _finish(operation, report, result)
         return {"ok": True, "operation": serialize_operation(operation)}
 
     if every := rechecked().get(resource.kind):
@@ -919,20 +914,19 @@ def _settle_report(operation: OperationRequest, report: ControllerReport) -> dic
     resource.save(update_fields=resource_fields)
     if report.success and operation.action != OperationRequest.Action.DELETE:
         _confirm_delivery_targets(resource)
-    _read_back(operation)
+    found = serialize_resource(resource)
+    # After what it says of the record, which goes with the work where it stood only for it.
+    _finish(operation, report, result)
+    _read_back(operation.action, resource.kind)
 
-    answer = {
-        "ok": True,
-        "operation": serialize_operation(operation),
-        "resource": serialize_resource(resource),
-    }
+    answer = {"ok": True, "operation": serialize_operation(operation), "resource": found}
     if report.success and operation.action == OperationRequest.Action.DELETE:
         # The declaration outlived the thing it described. Keeping it would put
         # a row on the board for something that is no longer anywhere, and the
         # next reconcile would recreate what was just removed. Its earlier
         # operations go with it, since nothing else is about them. The one
         # that removed it answers whoever asked it, and stays with its record
-        # unset, as ``release_anchor`` leaves one; the audit trail is written
+        # unset, as ``infrastructure.release_anchor`` leaves one; the audit trail is written
         # separately, and outlives them all.
         OperationRequest.objects.filter(resource=resource).exclude(pk=operation.pk).delete()
         # The stored list still holds the record: struck here, where HQ learns
@@ -940,7 +934,6 @@ def _settle_report(operation: OperationRequest, report: ControllerReport) -> dic
         strike_removed(resource.kind, resource.spec)
         resource.delete()
         return {**answer, "removed": True}
-    release_anchor(operation)
     return answer
 
 
@@ -949,19 +942,6 @@ def _next_round(operation: OperationRequest, report: ControllerReport) -> dict[s
 
     requeue(operation, {"message": report.message, "detail": report.detail, LIMITED: True})
     return {"ok": True, "operation": serialize_operation(operation)}
-
-
-def release_anchor(operation: OperationRequest) -> None:
-    """Delete the record ``operation`` was done to, now that it ended, where
-    its kind declares the record only so the operation had a target
-    (``ends_with``) and no other waits to act on it. The operation stays,
-    filed in its workflow, with its record unset."""
-
-    resource = operation.resource
-    if resource is None or operation.action != PROVIDERS[resource.kind].ends_with:
-        return
-    if not resource.operations.filter(state__in=UNENDED).exists():
-        resource.delete()
 
 
 def controller_registry() -> dict[str, Any]:

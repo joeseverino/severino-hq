@@ -11,7 +11,7 @@ lazy from django.utils.text import slugify
 
 from hq.domains.control_plane.bridge_names import ResourceKind
 from hq.domains.control_plane.desired_state import advance_dependents, write_desired
-from hq.domains.control_plane.models import Applied, ManagedResource, OperationRequest
+from hq.domains.control_plane.models import UNENDED, Applied, ManagedResource, OperationRequest
 from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
 from hq.domains.control_plane.provider_adapters.declarations import (
     DELIVERY_TARGET_KIND,
@@ -176,6 +176,20 @@ def enabled_resources() -> tuple[ManagedResource, ...]:
     """Every enabled declaration, from the one read of them all."""
 
     return tuple(resource for resource in declared_resources() if resource.enabled)
+
+
+def release_anchor(operation: OperationRequest) -> None:
+    """Delete the record ``operation`` was done to, now that it ended, where
+    its kind declares the record only so the operation had a target
+    (``ends_with``) and no other waits to act on it. The operation stays,
+    filed in its workflow, with its record unset."""
+
+    resource = operation.resource
+    if resource is None or operation.action != PROVIDERS[resource.kind].ends_with:
+        return
+    if not resource.operations.filter(state__in=UNENDED).exists():
+        resource.delete()
+        operation.resource = None
 
 
 def _declared(*kinds: str) -> dict[str, tuple[dict[str, Any], ...]]:

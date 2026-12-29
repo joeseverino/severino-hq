@@ -10,8 +10,8 @@ from hq.platform.core.testing import managing_everything
 from ..approval_review import preview
 from ..capabilities import execute_capability
 from ..cloudflare_fixes import CLOSE_WORKERS_DEV, REMOVE_ACCESS_NAME
-from ..controller import release_anchor
 from ..inventory_testing import store
+from ..resource_operations import end
 from ..security import cli_principal, mcp_principal
 from .consent import pressed
 from .test_paths import record
@@ -117,9 +117,7 @@ class RemoveAccessNameTests(TestCase):
 
         # The removal is spent once its apply ends, so nothing left standing
         # takes the name off the application it is put back on.
-        operation.state, operation.completed_at = OperationRequest.State.SUCCEEDED, operation.created_at
-        operation.save()
-        release_anchor(operation)
+        end(operation, OperationRequest.State.SUCCEEDED, {})
 
         standing = ManagedResource.objects.filter(kind=ACCESS_NAMES_KIND)
         self.assertNotIn("gone.example.com", {name for each in standing for name in each.spec["removed"]})

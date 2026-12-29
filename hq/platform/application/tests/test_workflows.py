@@ -930,6 +930,7 @@ if HYPOTHESIS:
                 self._no_failure_outlives_its_work_done_again()
                 self._holds_are_their_askers(listed)
                 self._an_app_is_released_by_its_setup()
+                self._a_record_made_for_work_goes_with_it()
                 self._a_path_is_never_left_locked()
                 self._a_path_is_applied_by_its_own_machine()
                 self._a_site_is_never_left_locked()

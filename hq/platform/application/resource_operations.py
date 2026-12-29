@@ -44,6 +44,7 @@ from .command_fields import Describe, stored_in
 from .conditions import PROBLEMS, holding
 from .infrastructure import (
     ManagedResourceCommand,
+    release_anchor,
     save_adopted,
     save_managed_resource,
     suggest_key,
@@ -329,7 +330,7 @@ def enqueue(
             waiting = None
         # A publish waits its turn behind the one before it, which may be HQ's own load of the server.
         if waiting is None and action not in TAKES_ITS_TURN:
-            _supersede(resource.operations.filter(action=action), SUPERSEDED)
+            _supersede(resource.operations.filter(action=action))
     if waiting is not None:
         return waiting, False
     operation, created = OperationRequest.objects.get_or_create(
@@ -386,6 +387,7 @@ def end(
     *,
     given_back: bool = False,
     lapsed: bool = False,
+    replaced: bool = False,
 ) -> None:
     """End ``operation`` in ``state``: the one way an operation ends.
 
@@ -398,6 +400,8 @@ def end(
     ``given_back`` is let go whole, so the work reads as never started
     (``automation_runs.NEVER_STARTED``); one that ``lapsed`` keeps its claim's
     name, under which its worker's own report still ends it, as it really did.
+    The record made only for it goes with it (``release_anchor``), but where the
+    ask that ``replaced`` it is about to act on the same one.
     """
 
     now = timezone.now()
@@ -453,6 +457,8 @@ def end(
     if operation.attempt_count or not cancelled:
         _apart(operation, read_moved, scan_ended, account_ended, follow)
     _apart(operation, close_ended, ring_next_run)
+    if not replaced:
+        release_anchor(operation)
 
 
 def call_off(operation: OperationRequest) -> None:
@@ -495,19 +501,13 @@ def requeue(operation: OperationRequest, result: dict[str, Any]) -> None:
     drop_leases(lease)
 
 
-# What queued work an ask for its record as it stands replaced says it ended as.
-SUPERSEDED = {OUTCOME: ended_as(Ending.CANCELLED, message="Replaced by a newer run.")}
-
-
-RUN_SUPERSEDED = {OUTCOME: ended_as(Ending.CANCELLED, message="Replaced by a newer run.")}
-
-
-def _supersede(asked: QuerySet[OperationRequest], ending: dict[str, Any]) -> None:
+def _supersede(asked: QuerySet[OperationRequest]) -> None:
     """End the work of ``asked`` still queued, whose place the ask being
     queued takes, row by row so each end is audited as the ask's."""
 
+    said = {OUTCOME: ended_as(Ending.CANCELLED, message="Replaced by a newer run.")}
     for operation in asked.select_for_update().filter(state=OperationRequest.State.QUEUED):
-        end(operation, OperationRequest.State.CANCELLED, ending)
+        end(operation, OperationRequest.State.CANCELLED, said, replaced=True)
 
 
 def _run_waiting(
@@ -534,7 +534,7 @@ def _run_waiting(
             if is_hq(run.requested_actor, run.requested_interface)
             and (run.instance.workflow if run.instance else "") == workflow
         ]
-        _supersede(playbook.operations.filter(pk__in=own), RUN_SUPERSEDED)
+        _supersede(playbook.operations.filter(pk__in=own))
         return None
     if once:
         return None

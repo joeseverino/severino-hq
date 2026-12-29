@@ -14,6 +14,7 @@ from typing import Any
 from unittest import mock
 from uuid import uuid4
 
+from django.contrib.auth.models import User
 from django.db.models import Model
 from django.test import override_settings
 from django.utils import timezone
@@ -41,7 +42,7 @@ from hq.domains.control_plane.providers import PROVIDERS, validate_spec
 from hq.domains.projects.models import Project
 from hq.platform.core.example_estate import site_steps
 from hq.platform.core.example_estate.names import EDGE, FIREWALL, MACHINE
-from hq.platform.core.models import AgentIdentity, UpstreamReading
+from hq.platform.core.models import AgentIdentity, LinkedAccount, UpstreamReading
 from hq.platform.core.testing import claimed, connection, declare, managing_everything, operator
 
 from ..adoption import Unmanaged, unmanaged
@@ -52,6 +53,7 @@ from ..capabilities import execute_capability
 from ..cloudflare_fixes import CLOSE_WORKERS_DEV, REMOVE_ACCESS_NAME
 from ..command_testing import ALREADY, MISSING, Broke, CommandExample
 from ..firewall_change import REMOVE as REMOVE_PATH, SET as SET_PATH
+from ..github_account import CONNECT as CONNECT_GITHUB, DISCONNECT as DISCONNECT_GITHUB
 from ..github_estate_testing import check_runs
 from ..infrastructure import DECLARABLE
 from ..inventory_testing import store
@@ -239,6 +241,13 @@ def scan_of_the_adopted() -> None:
 def example_agent() -> str:
     AgentIdentity.objects.create(client_id="example-agent", interfaces=["mcp"], granted=["read"])
     return "example-agent"
+
+
+def github_connected() -> str:
+    LinkedAccount.objects.create(
+        user=User.objects.get(), provider="github", login="example", account_id="42", grant="example-grant"
+    )
+    return ""
 
 
 def lost_connection() -> str:
@@ -663,6 +672,17 @@ EXAMPLES = (
         command="automation.source.reject",
         kept=scanned,
         breaks={"change-waits": scan_of_the_adopted},
+    ),
+    # Their own account, which no agent connects or ends.
+    CommandExample(
+        command=CONNECT_GITHUB,
+        kept=str,
+        payload={"code": "example-code", "verifier": "example-verifier", "redirect_uri": "https://hq.example.com/"},
+        alone=lambda: web_principal(operator()),
+        breaks={},
+    ),
+    CommandExample(
+        command=DISCONNECT_GITHUB, kept=github_connected, alone=lambda: web_principal(operator()), breaks={}
     ),
     person_decides(
         command="agent.remove",

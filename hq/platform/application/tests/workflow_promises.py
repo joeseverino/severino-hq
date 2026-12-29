@@ -11,6 +11,7 @@ from urllib.parse import parse_qs, urlsplit
 from django.db.models import F, Q
 
 from hq.domains.control_plane.models import (
+    UNENDED,
     ApprovalRequest,
     ApprovalState,
     ManagedResource,
@@ -18,6 +19,7 @@ from hq.domains.control_plane.models import (
     WorkflowInstance,
 )
 from hq.domains.control_plane.playbook_models import AdoptedCatalog
+from hq.domains.control_plane.providers import PROVIDERS
 from hq.platform.core.models import AuditLog
 from hq.platform.core.testing import run_ended
 
@@ -361,6 +363,12 @@ class Promises:
         assert not no, f"{run} applies {save}, which {list(no)} turned down"
         others = self._setups().filter(completed_at=None).exclude(pk=run.pk)
         assert not others, f"{run} was queued over {list(others)}"
+
+    def _a_record_made_for_work_goes_with_it(self) -> None:
+        """A record HQ declares only for work to act on stands while some waits or is under way, whatever ended the rest."""
+
+        made = ManagedResource.objects.filter(kind__in=[kind for kind, each in PROVIDERS.items() if each.ends_with])
+        assert not (left := made.exclude(operations__state__in=UNENDED)), f"{left} stand with no work left"
 
     def _a_path_is_never_left_locked(self) -> None:
         """A path is free to change while its last save, and what applies or
