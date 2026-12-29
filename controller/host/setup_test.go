@@ -336,48 +336,35 @@ func TestAHostWithItsAddressAloneIsSetUp(t *testing.T) {
 	}
 }
 
-// Every setup leaves the host its signing key, made once and never printed: the one its
-// environment gave HQ, whatever a shell quote did to it, so no session ends,
-// and else one of its own. The web and a copy are lent the file, and told its
-// path and never its value.
+// Every setup leaves the host its signing key, made once and never printed,
+// whatever key its environment holds. The web and a copy are lent the file,
+// and told its path and never its value.
 func TestAHostHoldsItsOwnSigningKey(t *testing.T) {
-	for name, c := range map[string]struct{ env, key string }{
-		"the environment's":      {appEnv, "example-key"},
-		"one with a quote":       {`DJANGO_SECRET_KEY='it'\''s'` + "\n", "it's"},
-		"no environment":         {},
-		"an environment without": {env: "EXAMPLE='1'\n"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			f := synced(t)
-			if c.env != "" {
-				put(t, f.machine.AppEnv, c.env)
-			}
-			if err := f.machine.Setup(t.Context(), runnerImage, f.machine.Lib, SetupLog); err != nil {
-				t.Fatal(err)
-			}
-			made := text(f.machine.SecretKey)
-			if c.key != "" && made != c.key || len(made) < 4 || c.key == "" && len(made) < 50 {
-				t.Fatalf("the host signs with %q", made)
-			}
-			if info, err := os.Stat(f.machine.SecretKey); err != nil || info.Mode().Perm() != 0o400 {
-				t.Errorf("the key's file is %v, %v", info, err)
-			}
-			put(t, f.machine.AppEnv, "DJANGO_SECRET_KEY='another'\n")
-			if err := f.machine.Setup(t.Context(), runnerImage, f.machine.Lib, SetupLog); err != nil {
-				t.Fatal(err)
-			}
-			if again := text(f.machine.SecretKey); again != made {
-				t.Errorf("a second setup replaced the key with %q", again)
-			}
-			lent := strings.Join(f.machine.copied(next, Copy{Name: "example"}).Args(), " ")
-			for _, want := range []string{"DJANGO_SECRET_KEY_FILE=/run/secrets/", "source=" + f.machine.SecretKey, "SEVERINO_ADDRESS=https://hq.example.com"} {
-				if !strings.Contains(lent, want) {
-					t.Errorf("a web is not given %s: %s", want, lent)
-				}
-			}
-			if strings.Contains(lent+f.out.String()+strings.Join(f.Lines(), " "), made) {
-				t.Error("the key's value left its file")
-			}
-		})
+	f := synced(t)
+	if err := f.machine.Setup(t.Context(), runnerImage, f.machine.Lib, SetupLog); err != nil {
+		t.Fatal(err)
+	}
+	made := text(f.machine.SecretKey)
+	if len(made) < 50 {
+		t.Fatalf("the host signs with %q", made)
+	}
+	if info, err := os.Stat(f.machine.SecretKey); err != nil || info.Mode().Perm() != 0o400 {
+		t.Errorf("the key's file is %v, %v", info, err)
+	}
+	put(t, f.machine.AppEnv, "DJANGO_SECRET_KEY='another'\n")
+	if err := f.machine.Setup(t.Context(), runnerImage, f.machine.Lib, SetupLog); err != nil {
+		t.Fatal(err)
+	}
+	if again := text(f.machine.SecretKey); again != made {
+		t.Errorf("a second setup replaced the key with %q", again)
+	}
+	lent := strings.Join(f.machine.copied(next, Copy{Name: "example"}).Args(), " ")
+	for _, want := range []string{"DJANGO_SECRET_KEY_FILE=/run/secrets/", "source=" + f.machine.SecretKey, "SEVERINO_ADDRESS=https://hq.example.com"} {
+		if !strings.Contains(lent, want) {
+			t.Errorf("a web is not given %s: %s", want, lent)
+		}
+	}
+	if strings.Contains(lent+f.out.String()+strings.Join(f.Lines(), " "), made) {
+		t.Error("the key's value left its file")
 	}
 }

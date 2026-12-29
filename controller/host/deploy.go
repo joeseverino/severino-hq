@@ -307,11 +307,6 @@ func (d *Deployer) Release(ctx context.Context, image string) error {
 	if _, err := d.recorded(); err != nil {
 		return err
 	}
-	// Only a release before this one leaves such a file, and its hq-host reads
-	// no address in it.
-	if _, err := RequiredConfig(d.HostConfig); errors.Is(err, errNoAddress) {
-		return fmt.Errorf("refusing to deploy %s, and nothing was changed: %w; then do steps 1 and 2 of %s with this image, since the hq-host installed here does not read that", image, err, d.page("Install"))
-	}
 	// A rehearsal nobody approved is waited out, so it never fails a deploy.
 	release, err := d.Rehearsal.alone(ctx, rehearsalBound+time.Minute)
 	if err != nil {

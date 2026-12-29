@@ -727,20 +727,3 @@ func (f *fakeHost) data() string {
 	}
 	return dir
 }
-
-// A release refuses a host whose host.json names no address, which HQ would
-// serve with every browser refused, before anything there changes.
-func TestAReleaseRefusesAHostThatNamesNoAddress(t *testing.T) {
-	f := released(t)
-	const at = `"origin": "https://hq.example.com", `
-	put(t, f.machine.HostConfig, strings.Replace(hostJSON, at, "", 1))
-
-	err := newDeployer(f).Release(t.Context(), next)
-
-	if err == nil || !strings.Contains(err.Error(), `add "address": "https://hq.example.com"`) || !strings.Contains(err.Error(), "docs/Install.md") {
-		t.Errorf("it ended %v", err)
-	}
-	if len(f.Lines()) != 0 {
-		t.Errorf("it went on:\n%s", strings.Join(f.Lines(), "\n"))
-	}
-}

@@ -163,20 +163,19 @@ const (
 )
 
 // carried is what of the host's own an archive holds, by its name there, and
-// why any of it could not be read. A signing key the host's vault gave HQ comes
-// back with the vault, so it is left there, as its connections are.
+// why any of it could not be read. Connections the host's vault gives HQ come
+// back with the vault, so they are left there.
 func (m *Machine) carried(ctx context.Context) (map[string][]byte, error) {
 	held := map[string][]byte{}
 	key, err := os.ReadFile(m.SecretKey)
 	if errors.Is(err, fs.ErrNotExist) {
 		err = nil
 	}
-	given, givenErr := renderedEnv(m.AppEnv)
-	if len(key) > 0 && string(key) != given["DJANGO_SECRET_KEY"] {
+	if len(key) > 0 {
 		held[archivedKey] = key
 	}
 	config, configErr := LoadConfig(m.HostConfig)
-	if err = errors.Join(err, givenErr, configErr); configErr != nil || config.Connect != nil {
+	if err = errors.Join(err, configErr); configErr != nil || config.Connect != nil {
 		return held, err
 	}
 	kept, damaged, keptErr := m.kept(ctx)

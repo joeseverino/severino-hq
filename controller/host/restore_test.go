@@ -411,24 +411,26 @@ func (f *fakeHost) killed(t *testing.T, d *Deployer, archive string) []trade {
 	}
 	// A kill leaves HQ and its timers stopped.
 	f.stop(func(string) bool { return true })
-	trades, _, err := d.readTrades()
+	trades, err := d.readTrades()
 	if err != nil {
 		t.Fatal(err)
 	}
 	return trades
 }
 
-// What a release before this one's restore left is not known to be needless,
-// so it stands, and the restore says it may be all there is.
-func TestWhatAnEarlierReleasesRestoreLeftIsKept(t *testing.T) {
+// A restore cut off before its trades had staged copies alone, which the next
+// one clears unasked and takes nothing of.
+func TestWhatARestoreCutBeforeItsTradesStagedIsCleared(t *testing.T) {
 	f, d, archive, seed := used(t)
-	left := filepath.Join(f.root, "volumes", restoreName, Database)
-	put(t, left, "the database it replaced")
-	put(t, filepath.Join(staged(d.Seal), seed), "the archive's seed")
+	put(t, filepath.Join(f.root, "volumes", restoreName, "media", "cut.txt"), "staged")
+	put(t, filepath.Join(staged(d.Seal), "cut.seed"), "staged")
 
-	err := d.Restore(t.Context(), archive, func(string) bool { return true })
+	asked := 0
+	if err := d.Restore(t.Context(), archive, func(string) bool { asked++; return true }); err != nil || asked != 1 {
+		t.Fatalf("asked %d times, ended %v", asked, err)
+	}
 
-	if err == nil || !strings.Contains(err.Error(), "only copy") || !exists(left) || !exists(filepath.Join(staged(d.Seal), seed)) {
-		t.Errorf("what it left is gone, or was not said to be needed: %v", err)
+	if held := f.holds(t); held["media/cut.txt"] != "" || held["seal/cut.seed"] != "" || held["seal/"+seed] == "" {
+		t.Errorf("it restored what the cut one staged: %q", held)
 	}
 }

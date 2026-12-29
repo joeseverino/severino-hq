@@ -62,19 +62,11 @@ func (d *Deployer) Restore(ctx context.Context, from string, goOn func(asked str
 	if err != nil {
 		return err
 	}
+	if err := d.finishCut(ctx, image, goOn); err != nil {
+		return err
+	}
 	stage, err := d.restoreStage(ctx)
 	if err != nil {
-		return err
-	}
-	if err := d.finishCut(ctx, image, stage, goOn); err != nil {
-		return err
-	}
-	// Written before anything is staged, so what an earlier release left, which
-	// it wrote down nowhere, is never taken for this one's.
-	if err := d.writeTrades(nil); err != nil {
-		return err
-	}
-	if stage, err = d.restoreStage(ctx); err != nil {
 		return err
 	}
 	keep := false
@@ -137,17 +129,10 @@ func (d *Deployer) restoreStage(ctx context.Context) (string, error) {
 
 // finishCut puts back what a restore cut off before this one had traded, once
 // goOn agrees, and clears what it staged.
-func (d *Deployer) finishCut(ctx context.Context, image, stage string, goOn func(asked string) bool) error {
-	trades, written, err := d.readTrades()
+func (d *Deployer) finishCut(ctx context.Context, image string, goOn func(asked string) bool) error {
+	trades, err := d.readTrades()
 	if err != nil {
 		return err
-	}
-	if !written {
-		left, err := os.ReadDir(stage)
-		if _, sealErr := os.Lstat(staged(d.Seal)); err == nil && len(left) == 0 && errors.Is(sealErr, fs.ErrNotExist) {
-			return nil
-		}
-		return errors.Join(err, fmt.Errorf("a restore by a release before this one was cut short, and the docker volume %s and %s may hold the only copy of HQ's database or its sealing seed: keep both until HQ is known to open every secret it holds", restoreName, staged(d.Seal)))
 	}
 	if len(trades) > 0 {
 		if !goOn("A restore before this one was cut short. HQ first goes back to what it held before that one, and loses what it wrote since.") {
@@ -327,8 +312,7 @@ func (d *Deployer) trades(ctx context.Context, stage string) ([]trade, error) {
 }
 
 // tradesPath is where a restore's trades are written down before the first is
-// made, and forgotten once HQ serves: an empty list is one with nothing of
-// HQ's staged.
+// made, and forgotten once HQ serves: with none, nothing of HQ's is staged.
 func (d *Deployer) tradesPath() string { return filepath.Join(d.State, "restore.json") }
 
 func (d *Deployer) writeTrades(trades []trade) error {
@@ -339,15 +323,15 @@ func (d *Deployer) writeTrades(trades []trade) error {
 	return atomicfile.WriteFile(d.tradesPath(), data, 0o600)
 }
 
-func (d *Deployer) readTrades() (trades []trade, written bool, err error) {
+func (d *Deployer) readTrades() (trades []trade, err error) {
 	data, err := os.ReadFile(d.tradesPath())
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, false, nil
+		return nil, nil
 	} else if err != nil {
-		return nil, false, err
+		return nil, err
 	}
 	err = json.Unmarshal(data, &trades)
-	return trades, true, err
+	return trades, err
 }
 
 // trade makes each of trades with HQ stopped, and publishes the sealing key HQ

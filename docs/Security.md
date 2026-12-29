@@ -213,9 +213,7 @@ is refused the audit log (`read_audit_log`) and the calendar
   a directory only root enters, lent read-only to HQ's own web and to a
   rehearsal's or a restore's. The controller is never lent it, and hq-host puts
   it in no environment, process list or log line, and in a backup only inside its
-  encryption ([Backup](Backup.md#the-backup)). A host whose
-  application environment holds `DJANGO_SECRET_KEY` keeps that key, which the
-  web's environment holds until the item no longer does. A new key,
+  encryption ([Backup](Backup.md#the-backup)). A new key,
   as on a new host, signs everyone out and makes every request that waits for
   approval stale. HQ does not start without one.
 - <a id="address"></a>What HQ trusts follows from one value, `address` in

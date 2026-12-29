@@ -14,7 +14,7 @@ SQLite. It archives the copy with the rest of HQ's state:
 | `severino.sqlite3`, `media/`, `exports/` | the database, the uploads, the generated exports | never |
 | `seal/` | the controller's sealing seed, without which no value HQ sealed can be opened ([Secrets](Secrets.md#sealing-to-the-controller)) | before the controller has made one |
 | `acme/` | each certificate HQ issued with its private key, and the accounts and keys the controller keeps beside them | never |
-| `django.key` | HQ's signing key ([Security](Security.md#signing-key)) | where the host's vault item holds the same key |
+| `django.key` | HQ's signing key ([Security](Security.md#signing-key)) | before a setup has made one |
 | `connections/` | the connections this machine keeps, decrypted ([Secrets](Secrets.md#kept-on-this-machine)) | on a host that reads its connections from 1Password |
 
 Four things are not in it:

@@ -251,19 +251,13 @@ func TestAHostWithNoSealingKeyStillBacksUp(t *testing.T) {
 	}
 }
 
-// A signing key the host's vault gave HQ comes back with the vault, so an
-// archive holds the one this host made and no other; a Connect host's
-// connections are its vault's too.
-func TestAnArchiveHoldsTheSigningKeyOnlyThisHostHas(t *testing.T) {
+// A Connect host's connections are its vault's, so its archive holds the
+// signing key alone beside HQ's volumes.
+func TestAnArchiveOfAConnectHostHoldsItsSigningKeyAlone(t *testing.T) {
 	f := newFakeHost(t)
-	put(t, f.machine.SecretKey, "made ' here")
-	for env, want := range map[string]map[string][]byte{
-		"DJANGO_SECRET_KEY='made '\\'' here'\n": {}, "DJANGO_SECRET_KEY='another'\n": {archivedKey: []byte("made ' here")}, "": {archivedKey: []byte("made ' here")},
-	} {
-		put(t, f.machine.AppEnv, env)
-		if held, err := f.machine.carried(t.Context()); err != nil || !reflect.DeepEqual(held, want) {
-			t.Errorf("with %q in HQ's environment an archive holds %q, %v", env, held, err)
-		}
+	put(t, f.machine.SecretKey, "made here")
+	if held, err := f.machine.carried(t.Context()); err != nil || !reflect.DeepEqual(held, map[string][]byte{archivedKey: []byte("made here")}) {
+		t.Errorf("an archive holds %q, %v", held, err)
 	}
 }
 
