@@ -3,9 +3,11 @@ Description=1Password Connect API
 Documentation=https://github.com/joeseverino/severino-hq/blob/main/docs/Secrets.md
 # Started by the renderer alone, where host.json names connect with no unit of
 # its own, so a host without 1Password never runs it.
-Requires=docker.service
+# Docker is wanted rather than required, as severino-hq-listener.service wants
+# it: this runs until it is stopped, and starts again in the place of the
+# container live-restore kept.
+Wants=docker.service network-online.target severino-hq-connect-sync.service
 After=docker.service network-online.target
-Wants=network-online.target severino-hq-connect-sync.service
 
 [Service]
 # Both of Connect's containers read this one credential, given to their account
