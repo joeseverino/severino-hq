@@ -303,8 +303,8 @@ foreignObject > .chart-cats > .chart-category { justify-self: center; inline-siz
 .cell-clamp .change > :not(.change-to) { margin-inline-end: var(--change-gap); }
 .cell-clamp .change-to { display: inline-flex; flex-wrap: nowrap; vertical-align: top; max-inline-size: 100%; }
 /* A chip in a cell is a box of its own, which would leave a break after it, so its link lays chip and arrow out as one row: the chip gives way, the arrow stays. */
-td .external-link:has(> code:only-child) { display: inline-flex; align-items: baseline; max-width: 100%; }
-td .external-link:has(> code:only-child) > * { min-width: 0; }
+:is(td, th) .external-link:has(> code:only-child) { display: inline-flex; align-items: baseline; max-width: 100%; }
+:is(td, th) .external-link:has(> code:only-child) > * { min-width: 0; }
 
 /* A band of facts (`{% facts layout="band" %}`): the few figures that sum up a page or a part, each a cell drawn as a figure is: its label, its mark before it, over its value over its detail. `size="large"` sets the values as a page's headline figures. */
 /* Its cells are counted into whole rows (`data-band`, above). A band of facts counts them at a narrower floor than an insight's, headline figures (`is-large`, `is-lead`) at a little less, so a long detail wraps in its cell and never takes a row for the cell alone. Each cell is its own stack, top-aligned, its value right under its label. The band draws no box and no edges of its own: its facts stand apart by gaps, the frame's padding (a card, a section's body) their inset, as a card's figures do. */

@@ -330,7 +330,7 @@ def _alike(row: DrawnRow) -> Alike:
 def _row(table: DataTable, row: Row, context: Any, width: int) -> DrawnRow:
     footer = row is table.footer
     cells = [
-        _cell(_name(cell, headed=table.headed) if at == 0 and not footer else cell, context)
+        _cell(_name(cell, table, across=row.across) if at == 0 and not footer else cell, context)
         for at, cell in enumerate(row.cells)
     ]
     for drawn_cell, column in zip(cells, table.columns, strict=False):
@@ -415,15 +415,20 @@ def _presses_held(cells: list[DrawnCell]) -> list[bool]:
     ]
 
 
-def _name(cell: Cell, *, headed: bool) -> Cell:
-    """The cell of the column that names each row (the grid's `name` track)
-    as the row's name, where its value is words or a link to its record's
-    page: so every table names its rows alike, and no table declares it. A
-    row's label in a table with no headings, an identifier drawn as code, a
-    sentence, a muted note, a moment, an amount or a state names nothing."""
+def _name(cell: Cell, table: DataTable, *, across: bool) -> Cell:
+    """The cell of the column that names each row (the grid's `name` track),
+    which heads its row under headings, so a screen reader says it before each
+    value read across; and in bold as the row's name, where its value is words
+    or a link to its record's page: so every table names its rows alike, and no
+    table declares it. A row's label in a table with no headings, an identifier
+    drawn as code, a sentence, a muted note, a moment, an amount or a state is
+    not bold. One with nothing in it, or nothing beside it, heads nothing."""
 
-    plain = not ((cell.header and not headed) or cell.readout or cell.muted or cell.quoted or cell.role == "prose")
-    return replace(cell, name=True) if plain and (cell.text or cell.link) else cell
+    beside = not across and (len(table.columns) > 1 or table.has_actions)
+    if table.headed:
+        cell = replace(cell, header=beside and not cell.says_nothing)
+    plain = not (cell.header and not table.headed) and not (cell.readout or cell.muted or cell.quoted)
+    return replace(cell, name=True) if plain and cell.role != "prose" and (cell.text or cell.link) else cell
 
 
 def _actions(row: Row) -> CellFacts:

@@ -301,7 +301,7 @@ def table(label: str, columns: tuple[Column, ...], groups: tuple[Group, ...], *,
 
     def action(row: Row) -> tables.Cell:
         does = tables.Cell.toned(row.effect_label, row.effect.tone)
-        return tables.Cell(row.label, header=True, parts=Listed(does if row.effect_label else None, join="spaced"))
+        return tables.Cell(row.label, parts=Listed(does if row.effect_label else None, join="spaced"))
 
     def default(row: Row) -> tables.Cell:
         held = tuple(tables.Cell(name) for name in row.held_types)

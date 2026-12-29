@@ -113,7 +113,7 @@ class ValueOnItsLineTests(SimpleTestCase):
         due = timezone.now() + timedelta(hours=11, minutes=30)
         cells = Cell(moment=due), Cell(when(due)), Cell("Runs", parts=Listed(Cell(moment=due), join="spaced"))
         said = ["In 11 hours", "In 11 hours", "Runs in 11 hours"]
-        shown = DataTable("Example runs", tuple(map(Field, "ABC")), (Row(cells),))
+        shown = DataTable("Example runs", tuple(map(Field, "ABCD")), (Row((Cell("Example"), *cells)),))
         self.assertEqual(texts(drawn(shown), "td")[:3], said)
         facts = tuple(Fact("Due", cell) for cell in cells)
         self.assertEqual(texts(render("{% facts items=facts %}", facts=facts), "dd"), said)

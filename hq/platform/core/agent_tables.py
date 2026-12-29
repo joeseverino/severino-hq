@@ -21,7 +21,7 @@ def prompts(found: Sequence[tuple[Any, Any]]) -> DataTable:
 
     rows = tuple(
         Row(
-            (Cell(prompt.text, f"#{prompt.device.anchor}", header=True, role="data"),),
+            (Cell(prompt.text, f"#{prompt.device.anchor}", role="data"),),
             actions=actions,
             data={"prompt": prompt.device.anchor},
         )
@@ -62,7 +62,6 @@ def _agent(standing: AgentStanding, actions: Any, editor: RowEditor | None, valu
     name = Cell(
         standing.name if named else "",
         quoted="" if named else f"`{identity.client_id}`",
-        header=True,
         lines=_dotted(_about(standing)),
         below=(*_held(standing, given=bool(values)), *_given(values)),
     )
@@ -268,7 +267,7 @@ def _device(device: DeviceRow, actions: Any) -> Row:
         said.append(Cell("Tagged"))
     elif device.refusal:
         said.append(Cell(capfirst(device.refusal.said), data={"unplaced": ""}))
-    name = Cell(device.name, header=True, lines=_dotted(said), below=_record(device.record))
+    name = Cell(device.name, lines=_dotted(said), below=_record(device.record))
     approval = [Cell.state(device.standing)]
     if device.owned_by_person and device.record is not None and (person := device.record.person) is not None:
         owner = "you" if device.yours else person.get_username()
@@ -313,7 +312,7 @@ def offers(endpoint: Any) -> DataTable:
 def _offered(item: Any) -> Row:
     reads = Listed(Cell("Reads only", muted=True) if item.reads_only else None)
     more = (Below("", tuple(Cell(quoted=paragraph) for paragraph in item.more)),) if item.more else ()
-    name = replace(_code(item.name), header=True, parts=reads, below=more)
+    name = replace(_code(item.name), parts=reads, below=more)
     summary = Cell(quoted=item.summary, role="data")
     if item.title:
         summary = Cell(item.title, name=True, role="data", parts=Listed(Cell(quoted=item.summary), join="spaced"))

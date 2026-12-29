@@ -163,7 +163,6 @@ class CadenceMatrix:
                     Cell(
                         row.label,
                         row.url,
-                        header=True,
                         lines=(Cell(row.detail, muted=True, shows="narrow-more"),) if row.detail else (),
                     ),
                     *(
