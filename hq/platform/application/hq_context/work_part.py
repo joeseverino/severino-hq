@@ -537,7 +537,7 @@ def own_work(work: Work) -> OwnWork:
 
 # ----- What its background passes cost it (``passes``) -------------------------
 
-# How many answers are named, costliest first.
+# How many answers the page draws, costliest first.
 NAMED = 5
 
 
@@ -554,14 +554,14 @@ class PassCosts(TypedDict):
     count: Annotated[int, Describe("How many ran in the last hour, or since HQ started where that is less.")]
     seconds: Annotated[int, Describe("How long they are counted over: 3600, or since HQ started where that is less.")]
     cpu_ms: Annotated[int, Describe("The CPU they took, in milliseconds.")]
-    answers: Annotated[list[AnswerCost], Describe("The answers that took the most CPU, costliest first.")]
+    answers: Annotated[list[AnswerCost], Describe("Every answer they derived, costliest first.")]
 
 
 def pass_costs() -> PassCosts:
     """What this process has counted of its passes: none where it keeps no answers current."""
 
     found, over = passes.PASSES.last_hour()
-    costliest = sorted(found.answers.items(), key=lambda item: item[1].cpu, reverse=True)[:NAMED]
+    costliest = sorted(found.answers.items(), key=lambda item: item[1].cpu, reverse=True)
     return {
         "count": found.passes,
         "seconds": int(over.total_seconds()),
@@ -583,7 +583,7 @@ def passes_drawn(found: PassCosts) -> tuple[Body, ...]:
         Fact("Runs", measured(found["count"], ""), capfirst(over)),
         Fact("CPU", _seconds(found["cpu_ms"]), measured(each, "ms a pass", 0)),
     )
-    return facts, DataTable.of("Most CPU", _ANSWER_COLUMNS, found["answers"])
+    return facts, DataTable.of("Most CPU", _ANSWER_COLUMNS, found["answers"][:NAMED])
 
 
 def _seconds(cpu_ms: int) -> Cell:

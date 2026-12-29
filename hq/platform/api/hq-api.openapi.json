@@ -25999,7 +25999,7 @@
         "description": "What HQ's background passes, which keep its answers current as its records change, cost it.",
         "properties": {
           "answers": {
-            "description": "The answers that took the most CPU, costliest first.",
+            "description": "Every answer they derived, costliest first.",
             "items": {
               "$ref": "#/components/schemas/AnswerCost"
             },
