@@ -338,6 +338,17 @@ OPENINGS = {
         ("worker_arrives",),
         ("worker_reports_a_run", "succeeded"),
     ),
+    "a head whose branch comes back to it from one no person merged, applied twice": (
+        ("github_reads_the_playbooks_head", HEADS[0]),
+        *_PREVIEWED,
+        ("a_merge_no_person_made_lands",),
+        ("worker_scans_the_head",),
+        ("github_reads_the_playbooks_head", HEADS[0]),
+        ("person_presses_the_first", "head_apply:"),
+        ("worker_arrives",),
+        ("worker_reports_a_run", "task_failed"),
+        ("person_presses_the_first", "head_apply:"),
+    ),
     "a site approved, its name written, then taken out": _TAKEN_OUT,
     "a site approved and taken out, whose server's next load is cancelled": (
         *_TAKEN_OUT,

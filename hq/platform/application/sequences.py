@@ -587,6 +587,15 @@ class SequenceSpec[Subject]:
             lambda: {self.instance(key, subject): (key, subject) for key, subject in self.now().items()},
         )
 
+    def waits_at(self, instance: str) -> bool:
+        """Whether a subject waits on a person's press at ``instance`` now, as
+        its finding draws that (``now``). Where that instance ended, its
+        subject came back to it (a branch put back to an earlier head), and
+        its page and its press are the subject's, never how that one ended."""
+
+        found = self.by_instance().get(instance)
+        return found is not None and self.of(found[1], found[0]).yours is not None
+
     def awaits(self, row: WorkflowInstance, held: ApprovalRequest) -> bool:
         """Whether ``row`` is open and still needs what ``held``, filed in it, asks (``needs``)."""
 

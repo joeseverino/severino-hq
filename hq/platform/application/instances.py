@@ -521,15 +521,14 @@ def _offered(instance: str, capability: str, reader: Principal) -> tuple[Sequenc
 
 def _went_by(spec: SequenceSpec[Any], key: str) -> bool:
     """Whether ``key`` names one time a subject went through ``spec``
-    (``SequenceSpec.filed_as``) and that instance ended: where the subject
-    stands now is no longer that instance's, so no press opens on it until
-    work filed under ``key`` opens another."""
+    (``SequenceSpec.filed_as``), that instance ended, and its subject waits on
+    nobody there since (``SequenceSpec.waits_at``), so no press opens on it."""
 
     found = spec.subject_of(key)
     if found is None or found[0] == key:
         return False
     row = newest(spec.name, key)
-    return row is not None and row.ended_at is not None
+    return row is not None and row.ended_at is not None and not spec.waits_at(key)
 
 
 def _refuse(spec: SequenceSpec[Any], capability: str, call: Named | None, key: str = "") -> None:

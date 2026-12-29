@@ -363,8 +363,9 @@ def _named(
             filed = spec.instance(*found) if found is not None else own
             # A key its own work alone is filed under (``filed_as``) names that work once it ended too.
             row = stored(f"{spec.name}:{filed}", found is not None and filed == found[0])
-            if found is not None and (row is None or row.ended_at is None):
-                return _of_subject(spec, *found, lambda _filed: row, drawn, reader)
+            under = row if row is not None and row.ended_at is None else None
+            if found is not None and (row is None or under is not None or spec.waits_at(filed)):
+                return _of_subject(spec, *found, lambda _filed: under, drawn, reader)
         if row is not None and (told := way(spec, row, reader)) is not None:
             told = replace(told, steps=tuple(_naming_the_next(spec, step, reader) for step in told.steps))
             return Addressed(spec, row.key, told, row, drawn(ref(row)))

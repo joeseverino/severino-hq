@@ -37,7 +37,7 @@ from hq.domains.control_plane.models import (
     WorkflowInstance,
 )
 from hq.domains.control_plane.observations.caddy import SERVER_KIND
-from hq.domains.control_plane.observations.github import REPOSITORY_KIND, RepositoryRecord
+from hq.domains.control_plane.observations.github import REPOSITORY_KIND
 from hq.domains.control_plane.provider_adapters.github import DEPLOYMENT_KIND
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.projects.models import Project
@@ -49,7 +49,7 @@ from hq.platform.core.isolation_testing import forget_this_process
 from hq.platform.core.models import AuditLog
 from hq.platform.core.testing import declare, run_ended
 
-from .. import app_update_approval, automation_adoption, automation_heads, head_moves, resource_operations
+from .. import app_update_approval, automation_adoption, resource_operations
 from ..approvals import lapse_expired
 from ..automation_runs import APPLY as APPLY_PREVIEW, capability_name
 from ..capabilities import run_capability
@@ -59,7 +59,6 @@ from ..dashboard import readable_notifications
 from ..derivation_testing import frozen
 from ..derived_inputs import owed
 from ..firewall_change import REMOVE, SET
-from ..github_estate import Repository
 from ..head_moves_testing import ACCOUNT, github_account_of, move, ran_at
 from ..held_answer import pending
 from ..instance_rows import close_ended, handed, rows as every_row, steps_said
@@ -164,10 +163,6 @@ if HYPOTHESIS:
             self.stood: dict[str, dict] = {MACHINE: {}, ELSEWHERE: {}}
             # Each move of that branch, newest first, and each commit no person HQ knows merged there.
             self.moves, self.strangers = [], set()
-            self._head = mock.patch(f"{automation_heads.__name__}.source_head", lambda: self.head)
-            self._head.start()
-            self._moves = mock.patch(f"{head_moves.__name__}.source_repository", self._branch)
-            self._moves.start()
             # Each reader's Notifications as the last step left it, by reader.
             self.notified: dict[str, list] = {}
             # Each press a reader was ever offered, by reader: one no row offers now is stale.
@@ -190,8 +185,6 @@ if HYPOTHESIS:
             self.serving: bool | None = False
 
         def teardown(self):
-            self._head.stop()
-            self._moves.stop()
             transaction.set_rollback(True)
             self._savepoint.__exit__(None, None, None)
             # The process builds its playbooks' commands from the catalog it
@@ -216,7 +209,7 @@ if HYPOTHESIS:
             from .test_github_estate import store as github
 
             opened = pull(moves=[moved()]) | {"check_runs": CHECKS[checks], "head": head}
-            github(compose=["compose/app/compose.yaml"], updater=UPDATER, pull_requests=[opened], **self.git.record)
+            github(compose=["compose/app/compose.yaml"], updater=UPDATER, pull_requests=[opened], **self._branch)
 
         @precondition(lambda self: self.merged)
         @rule()
@@ -225,8 +218,8 @@ if HYPOTHESIS:
             from .test_github_estate import store as github
 
             image = {"path": "compose/app/compose.yaml", "service": "app", "image": PINNED}
-            landed = {"head": {"sha": MERGED}, "compose_images": [image], **self.git.record}
-            github(compose=["compose/app/compose.yaml"], **landed)
+            github(compose=["compose/app/compose.yaml"], compose_images=[image], **self._branch)
+            self.github_reads_the_playbooks_head(self.git.tip)
 
         @rule(release=sampled_from(("new", "old")))
         def portainer_reads_the_container(self, release):
@@ -334,7 +327,7 @@ if HYPOTHESIS:
             revision = next(each.revision for each in self.test.supply.procedures if each.id == APPLY)
             sets_up = bool(self.scanned)
             due = success and handed(merge)["revision"] == revision and not breaks and not sets_up
-            status = {"merge_sha": MERGED} if success else {"refused": "head_moved"}
+            status = {"merge_sha": MERGED, "onto": self.git.before(MERGED)} if success else {"refused": "head_moved"}
             report = ControllerReport(success=success, observed_generation=merge.input["generation"], status=status)
             stops = {"side_effect": RuntimeError("example")} if breaks else {"wraps": app_update_approval.release_after}
             with mock.patch.object(app_update_approval, "release_after", **stops):
@@ -551,6 +544,7 @@ if HYPOTHESIS:
             if head != (before := self.head or ROOT):
                 self.moves.insert(0, move(before, head, account=by))
             self.head = self.git.tip = head
+            amend(REPOSITORY_KIND, change=self._branch, repository="example/alpha")
             self._preview_heads()
 
         @precondition(lambda self: self.head and self.head not in self.scanned)
@@ -751,7 +745,7 @@ if HYPOTHESIS:
                     success=bool(status), observed_generation=save.input["generation"], status=status
                 )
                 self._acting(lambda: report_operation(str(save.pk), report, controller_id=CONTROLLER))
-            self._read_git()
+            self.github_reads_the_playbooks_head(self.git.tip)
 
         def _says_itself(self, body):
             """The words of its pull request: why the path is open, who asked, and its page, with a
@@ -921,7 +915,7 @@ if HYPOTHESIS:
             if changes == "path":
                 paths = {PATH: {**self.git.paths(ROOT)[PATH], "ports": [len(self.git.commits)]}}
             self.git.lands(paths, self._key() if changes == "more" else "")
-            self._read_git()
+            self.github_reads_the_playbooks_head(self.git.tip)
 
         @precondition(lambda self: self.head)
         @rule()
@@ -930,17 +924,13 @@ if HYPOTHESIS:
 
             self.git.lands(self.git.paths(self.git.tip), self._key())
             self.strangers.add(self.git.tip)
-            self._read_git(by="1000001")
+            self.github_reads_the_playbooks_head(self.git.tip, "1000001")
 
-        def _read_git(self, by=ACCOUNT):
-            amend(REPOSITORY_KIND, change=self.git.record, repository="example/alpha")
-            self.github_reads_the_playbooks_head(self.git.tip, by)
+        @property
+        def _branch(self) -> dict:
+            """What a read of the playbooks' repository holds of it, its branch at the head HQ last read."""
 
-        def _branch(self) -> Repository:
-            read = RepositoryRecord(
-                connection_ref="github", repository="example/alpha", head={"sha": self.head}, moves=self.moves[:30]
-            )
-            return Repository("example/alpha", read, None)
+            return {**self.git.record, "head": {"sha": self.head or ROOT}, "moves": self.moves[:30]}
 
         # The clock.
 
@@ -996,10 +986,10 @@ if HYPOTHESIS:
 
         def _stands(self) -> tuple:
             """Everything the promises are read from: this connection's writes
-            and rollbacks, whichever table they are to, the clock, the
-            playbooks supplied and the head GitHub answers."""
+            and rollbacks, whichever table they are to, the clock and the
+            playbooks supplied."""
 
-            return read_version(), self.clock.at, automation_adoption.generation(), self.head
+            return read_version(), self.clock.at, automation_adoption.generation()
 
         def _presses(self) -> set[str]:
             """Each press the operator's rows offered as the last step left them, by its address."""
@@ -1184,7 +1174,7 @@ class WorkflowTests(TestCase):
         managing_everything()
         github_account_of(operator(self.client, username=PERSON.actor))
         # The apps' repository holds the playbooks' heads, each of which changes the app.
-        arranged(pull(moves=[moved()]), **Git().record)
+        arranged(pull(moves=[moved()]), head={"sha": ROOT}, **Git().record)
         # The one that sets the machine up alone reads its firewall.
         others = (applies(hosts=(APP, ELSEWHERE)), SCHEDULE, READY, BACK, FREE, manifest())
         apart = {"paths": ("**", "!firewall/**")}
