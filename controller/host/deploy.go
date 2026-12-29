@@ -357,10 +357,10 @@ func (d *Deployer) Release(ctx context.Context, image string) error {
 }
 
 // recorded is the image the host's release records.
-func (d *Deployer) recorded() (string, error) {
-	image, err := os.ReadFile(d.ReleasePath())
+func (m *Machine) recorded() (string, error) {
+	image, err := os.ReadFile(m.ReleasePath())
 	if err != nil {
-		return "", fmt.Errorf("no release is recorded to roll back to: %w", err)
+		return "", fmt.Errorf("no release is recorded here: %w", err)
 	}
 	return strings.TrimSpace(string(image)), nil
 }

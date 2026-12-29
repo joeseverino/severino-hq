@@ -275,8 +275,6 @@ func (f *fakeHost) answer(c hosttest.Call) error {
 		return os.CopyFS(last, os.DirFS(c.Args[2]))
 	case c.Is("cp "):
 		return copied(c.Args[len(c.Args)-2], last)
-	case c.Is("sqlite3 "):
-		return c.Runs()
 	}
 	return nil
 }
@@ -330,6 +328,17 @@ func (f *fakeHost) start(unit string) {
 
 func (f *fakeHost) docker(c hosttest.Call, last string) error {
 	switch {
+	case c.Is("docker run ") && strings.HasPrefix(value(c.Args, "--name"), "severino-hq-backup-"):
+		// The image's own python and SQLite, on the volume it is lent.
+		script := slices.Index(c.Args, "-c")
+		script += slices.Index(c.Args[script+1:], "-c") + 1
+		args := slices.Clone(c.Args[script:])
+		for i := range args[2:] {
+			args[i+2] = filepath.Join(f.data(), strings.TrimPrefix(args[i+2], "/data"))
+		}
+		if out, err := exec.CommandContext(f.t.Context(), "python3", args...).CombinedOutput(); err != nil {
+			return c.Fails(string(out))
+		}
 	case c.Is(setupCall) && strings.Contains(c.Line, " --check "):
 		return c.Says(`{"plays": [], "stats": {}}`)
 	case c.Is(setupCall):

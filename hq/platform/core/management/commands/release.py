@@ -7,8 +7,9 @@ schema it was built with. A copy already there is the database as the release
 found it, from an earlier attempt at this release, so it is never replaced.
 
 ``--restored`` is ``hq-host restore`` readying an archive's database before
-HQ starts on it: one a later release migrated is refused, and its old work is
-ended (``application.restore``), as the last line says.
+HQ starts on it: one that is damaged or that a later release migrated is
+refused, and its old work is ended (``application.restore``), as the last line
+says, with the sealing keys its secrets need.
 """
 
 import os
@@ -76,8 +77,11 @@ class Command(BaseCommand):
 
     @override
     def handle(self, *args: Any, **options: Any) -> None:
-        if options["restored"] and (later := unknown()):
-            raise CommandError(f"The archive is a later release's: this one lacks {later[-1]}.")
+        if options["restored"]:
+            if found := restore.damage():
+                raise CommandError(f"The archive's database is damaged: {found}")
+            if later := unknown():
+                raise CommandError(f"The archive is a later release's: this one lacks {later[-1]}.")
         stands = restore.last_act() if options["restored"] else ""
         named = os.environ.get("SEVERINO_SCHEMA_SNAPSHOT", "")
         if pending() and named and not Path(named).exists():
@@ -85,4 +89,4 @@ class Command(BaseCommand):
             self.stdout.write(f"Kept the database before migrating, at {named}.")
         call_command("migrate", interactive=False, verbosity=options["verbosity"])
         if stands:
-            self.stdout.write(f"restored={stands}|{restore.settle()}")
+            self.stdout.write(f"restored={stands}|{restore.settle()}|{','.join(restore.sealing_keys())}")

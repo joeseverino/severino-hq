@@ -12,7 +12,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
-	"strings"
 	"syscall"
 
 	"github.com/joeseverino/severino-hq/controller/connections"
@@ -20,7 +19,6 @@ import (
 	"github.com/joeseverino/severino-hq/controller/internal/atomicfile"
 	"github.com/joeseverino/severino-hq/controller/internal/flock"
 	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
-	"github.com/joeseverino/severino-hq/controller/internal/sealing"
 	"github.com/joeseverino/severino-hq/controller/secrets/project"
 )
 
@@ -36,8 +34,9 @@ const notArchived = "An archive leaves out what is uploaded again (the exports a
 func staged(live string) string { return live + ".restore" }
 
 // restoredSaid is the last line of a release phase that readied an archive's
-// database (`manage.py release --restored`): its last act and what it ended.
-var restoredSaid = regexp.MustCompile(`(?m)^restored=(.+)\|(.+)$`)
+// database (`manage.py release --restored`): its last act, what it ended and
+// the id of each sealing key a secret in it was sealed to.
+var restoredSaid = regexp.MustCompile(`(?m)^restored=(.+)\|(.+)\|(.*)$`)
 
 // Restore puts back HQ as the decrypted archive at from, or the directory one
 // was extracted to, holds it, or changes nothing and says why. The archive is
@@ -46,7 +45,7 @@ var restoredSaid = regexp.MustCompile(`(?m)^restored=(.+)\|(.+)$`)
 // its own. goOn is asked with what a restore means; then HQ stops, the two
 // trade places, and HQ starts. Where it does not serve, they trade back.
 //
-// The archive's database is opened first by the release's image, which has no
+// The archive's database is opened by the release's image alone, which has no
 // network there and is lent no sealing key.
 //
 // What changes places is written down first (trades), so a restore cut off at
@@ -216,14 +215,10 @@ func (d *Deployer) setUp(ctx context.Context) error {
 	return d.Setup(ctx, runner, d.Lib, SetupLog)
 }
 
-// ready checks what was unpacked and has image's release phase migrate its
-// database and end its old work, and answers when its last act was and how
+// ready has image's release phase check the database that was unpacked,
+// migrate it and end its old work, and answers when its last act was and how
 // much it ended.
 func (d *Deployer) ready(ctx context.Context, image, stage string) (acted, ended string, err error) {
-	database := filepath.Join(stage, Database)
-	if err := d.intact(ctx, database); err != nil {
-		return "", "", err
-	}
 	bell := filepath.Join(stage, "bell")
 	if err := errors.Join(os.Mkdir(bell, 0o700), d.ownTree(stage)); err != nil {
 		return "", "", err
@@ -253,14 +248,8 @@ func (d *Deployer) ready(ctx context.Context, image, stage string) (acted, ended
 	if err != nil {
 		return "", "", err
 	}
-	sealed, err := d.Command(ctx, "sqlite3", database, "SELECT sealed FROM control_plane_sealedsecret UNION ALL SELECT \"grant\" FROM core_linkedaccount;").Said()
-	if err != nil {
-		return "", "", err
-	}
-	for value := range strings.FieldsSeq(sealed) {
-		if id, _, err := sealing.Header(value); err != nil || id != key.ID {
-			return "", "", errors.New("the archive's database holds a secret that neither its sealing seed nor this host's opens")
-		}
+	if sealedTo := found[3]; sealedTo != "" && sealedTo != key.ID {
+		return "", "", errors.New("the archive's database holds a secret that neither its sealing seed nor this host's opens")
 	}
 	return found[1], found[2], nil
 }
@@ -495,7 +484,7 @@ func (d *Deployer) unarchive(ctx context.Context, from, stage string) error {
 	parts := 0
 	for _, entry := range holds {
 		name := entry.Name()
-		// The database is opened as root, so a link to another is none.
+		// A link would name what the archive does not hold.
 		if ours := (name == Database || name == archivedKey) && entry.Type().IsRegular() || (slices.Contains(archived, name) || name == archivedKept) && entry.IsDir(); !ours {
 			return fmt.Errorf("it holds a %s no backup of HQ's does", name)
 		}

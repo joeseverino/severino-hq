@@ -58,6 +58,12 @@ func containers(t *testing.T) map[string]ran {
 	if _, err := f.machine.SetupDrift(context.Background(), f.machine.Lib); err != nil {
 		t.Fatal(err)
 	}
+	b := newFakeHost(t)
+	settings, _ := b.volumes(t)
+	if err := b.backup(t, settings); err != nil {
+		t.Fatal(err)
+	}
+	found["backup copy"] = b.plain(b.ran[0])
 	for _, box := range f.ran {
 		found[deployed(t, box.args)] = f.plain(box)
 	}
@@ -150,8 +156,9 @@ func TestEachContainerIsConfinedButForWhatItIsGiven(t *testing.T) {
 		"release phase":           with(live, "runs python manage.py release", "keeps the database before it migrates it"),
 		"rehearsal web":           with(copied, roots),
 		"rehearsal release phase": with(copied, "runs python manage.py release"),
-		"rehearsal copy": {"512m, 512 processes", "runs ionice -c 3 python -c import sqlite3", "writes /data of severino-hq-rehearsal-data",
+		"rehearsal copy": {"512m, 512 processes", "runs ionice -c 3 python -c import sqlite3, sys", "writes /data of severino-hq-rehearsal-data",
 			"writes /src of severino-hq_severino_data"},
+		"backup copy": {"512m, 512 processes", "runs ionice -c 3 python -c import sqlite3, sys", "writes /data of severino-hq_severino_data"},
 		"rehearsal copy's owner": {"512m, 512 processes", "cap-add CHOWN", "cap-add DAC_OVERRIDE", "runs as 0:0", "runs sh -c chown -R 10001:10001 /data",
 			"writes /data of severino-hq-rehearsal-data"},
 		"opened image": {"512m, 512 processes", "runs true"},

@@ -33,11 +33,8 @@ func (f *fakeHost) volumes(t *testing.T) (map[string]string, *age.HybridIdentity
 			t.Fatal(err)
 		}
 	}
-	database := filepath.Join(volume("data"), Database)
-	sql := "CREATE TABLE proof (value TEXT NOT NULL); INSERT INTO proof VALUES ('restorable');"
-	if out, err := exec.CommandContext(t.Context(), "sqlite3", database, sql).CombinedOutput(); err != nil {
-		t.Fatalf("sqlite3 is needed for the backup drill: %v %s", err, out)
-	}
+	put(t, f.machine.ReleasePath(), running+"\n")
+	sql(t, filepath.Join(volume("data"), Database), "CREATE TABLE proof (value TEXT NOT NULL); INSERT INTO proof VALUES ('restorable');")
 	put(t, filepath.Join(volume("media"), "receipts", "receipt.txt"), "receipt-proof\n")
 	if err := os.Symlink("receipt.txt", filepath.Join(volume("media"), "receipts", "latest")); err != nil {
 		t.Fatal(err)
@@ -152,6 +149,10 @@ func TestABackupThatCannotBeWhatTheUnitAsksLeavesNoArchive(t *testing.T) {
 		"not a recipient":         {recipients("ssh-ed25519 AAAAexample"), "ssh-ed25519 AAAAexample", false},
 		"retention not days":      {func(_ *fakeHost, s map[string]string) { s["SEVERINO_BACKUP_RETENTION_DAYS"] = "-1" }, "SEVERINO_BACKUP_RETENTION_DAYS", false},
 		"no database":             {func(f *fakeHost, _ map[string]string) { os.Remove(filepath.Join(f.data(), Database)) }, "no database", false},
+		"no release":              {func(f *fakeHost, _ map[string]string) { os.Remove(f.machine.ReleasePath()) }, "no release is recorded", true},
+		"a damaged database": {func(f *fakeHost, _ map[string]string) {
+			sql(t, filepath.Join(f.data(), Database), "CREATE TABLE odd (n INTEGER CHECK (n > 0)); PRAGMA ignore_check_constraints=1; INSERT INTO odd VALUES (0);")
+		}, "the copy is damaged: CHECK constraint failed in odd", true},
 		"a file it cannot read": {func(f *fakeHost, _ map[string]string) {
 			if os.Geteuid() == 0 {
 				t.Skip("run as root, every file is readable")
@@ -172,7 +173,10 @@ func TestABackupThatCannotBeWhatTheUnitAsksLeavesNoArchive(t *testing.T) {
 			if found := archives(t, f.machine.Backups); len(found) != 0 {
 				t.Errorf("left %v", found)
 			}
-			if !c.started && (exists(f.machine.Backups) || f.called("sqlite3 ")) {
+			if copies, _ := filepath.Glob(filepath.Join(f.data(), backupCopy+"*")); len(copies) != 0 {
+				t.Errorf("left the copy %v", copies)
+			}
+			if !c.started && (exists(f.machine.Backups) || f.called("docker run ")) {
 				t.Errorf("began before the refusal:\n%s", strings.Join(f.Lines(), "\n"))
 			}
 		})
@@ -209,8 +213,9 @@ func TestRetentionRemovesOldArchivesAndNothingElse(t *testing.T) {
 	}
 }
 
-// What unfinished deploys set aside ends with the archives of its age, and the
-// live database and a copy a deploy may still put back never do.
+// What unfinished deploys set aside ends with the archives of its age, a killed
+// backup's copy with the next backup, and the live database and a copy a deploy
+// may still put back never do.
 func TestABackupRemovesWhatDeploysSetAsideLongAgo(t *testing.T) {
 	f := newFakeHost(t)
 	settings, _ := f.volumes(t)
@@ -218,7 +223,9 @@ func TestABackupRemovesWhatDeploysSetAsideLongAgo(t *testing.T) {
 	aside := SchemaSnapshot + ".20200101T000000Z"
 	put(t, filepath.Join(f.data(), SchemaSnapshot), "")
 	put(t, filepath.Join(f.data(), aside), "")
-	for _, name := range []string{Database, SchemaSnapshot, aside} {
+	killed := backupCopy + "EXAMPLE"
+	put(t, filepath.Join(f.data(), killed), "")
+	for _, name := range []string{Database, SchemaSnapshot, aside, killed} {
 		if err := os.Chtimes(filepath.Join(f.data(), name), old, old); err != nil {
 			t.Fatal(err)
 		}
@@ -226,9 +233,9 @@ func TestABackupRemovesWhatDeploysSetAsideLongAgo(t *testing.T) {
 	if err := f.backup(t, settings); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{Database, SchemaSnapshot, aside} {
-		if exists(filepath.Join(f.data(), name)) != (name != aside) {
-			t.Errorf("%s is there: %v", name, name == aside)
+	for name, stays := range map[string]bool{Database: true, SchemaSnapshot: true, aside: false, killed: false} {
+		if exists(filepath.Join(f.data(), name)) != stays {
+			t.Errorf("%s is there: %v", name, !stays)
 		}
 	}
 }

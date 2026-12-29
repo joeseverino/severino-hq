@@ -114,12 +114,6 @@ const (
 
 // The checks the rehearsal runs in the web process, as python one-liners.
 const (
-	backupScript = `import sqlite3
-source = sqlite3.connect("file:/src/` + Database + `?mode=ro", uri=True)
-copy = sqlite3.connect("/data/` + Database + `")
-source.backup(copy)
-copy.close()
-source.close()`
 	socketScript = `import os, stat, sys
 info = os.stat("` + BridgeSocket + `")
 sys.exit(0 if stat.S_ISSOCK(info.st_mode) and info.st_uid == os.getuid() else 1)`
@@ -765,9 +759,8 @@ func (r *rehearsing) copyDatabase(ctx context.Context) string {
 	give.user, give.capabilities = "0:0", []string{"CHOWN", "DAC_OVERRIDE"}
 	give.mounts = []mount{volume(rehearsalData, "/data")}
 	give.program, give.args = "sh", []string{"-c", "chown -R " + user + " /data"}
-	// Production's database is read in the idle IO class (background).
 	read.mounts = []mount{volume(r.data, "/src"), volume(rehearsalData, "/data")}
-	read.program, read.args = "ionice", []string{"-c", "3", "python", "-c", backupScript}
+	read = read.copies("/src/"+Database, "/data/"+Database)
 	for _, step := range [][]string{
 		{"docker", "volume", "create", rehearsalData},
 		{"docker", "volume", "create", rehearsalBridge},

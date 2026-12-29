@@ -2,8 +2,10 @@ package host
 
 import (
 	"archive/tar"
+	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -91,9 +93,6 @@ func ReadBackupSettings(getenv func(string) string) (BackupSettings, error) {
 func (m *Machine) SetUpBackup(ctx context.Context, file string) error {
 	if _, err := os.Lstat(file); !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("backups are set up here already, by %s", file)
-	}
-	if _, err := m.Command(ctx, "sqlite3", "--version").Said(); err != nil {
-		return errors.New("a backup copies the database with sqlite3, which is not here: sudo apt install sqlite3")
 	}
 	identity, err := age.GenerateHybridIdentity()
 	if err != nil {
@@ -194,20 +193,16 @@ func (m *Machine) carried(ctx context.Context) (map[string][]byte, error) {
 	return held, errors.Join(err, m.unopened(damaged))
 }
 
-// backup snapshots database, archives it with each directory under its name and
+// backup copies database, archives the copy with each directory under its name and
 // what is held, and writes the archive into m.Backups whole or not at all.
 func (m *Machine) backup(ctx context.Context, settings BackupSettings, database string, dirs map[string]string, held map[string][]byte, now time.Time) error {
 	if err := os.MkdirAll(m.Backups, 0o700); err != nil {
 		return err
 	}
-	stage, err := os.MkdirTemp("", "severino-backup-")
-	if err != nil {
-		return err
-	}
-	defer os.RemoveAll(stage)
-	snapshot := filepath.Join(stage, Database)
-	fmt.Fprintln(m.Out, "[1/2] Snapshotting the database with VACUUM INTO.")
-	if err := m.snapshot(ctx, database, snapshot); err != nil {
+	fmt.Fprintln(m.Out, "[1/2] Copying the database and checking the copy.")
+	snapshot := filepath.Join(filepath.Dir(database), backupCopy+rand.Text())
+	defer os.Remove(snapshot)
+	if err := m.snapshot(ctx, filepath.Base(snapshot)); err != nil {
 		return err
 	}
 
@@ -230,26 +225,49 @@ func (m *Machine) backup(ctx context.Context, settings BackupSettings, database 
 	}
 	fmt.Fprintln(m.Out, "Wrote", target)
 	setAside := func(name string) bool { return strings.HasPrefix(name, SchemaSnapshot+".") }
-	return errors.Join(prune(m.Backups, IsArchive, settings.Retention, now), prune(filepath.Dir(database), setAside, settings.Retention, now))
+	// A backup that was killed left its copy, older than any one under way.
+	left := func(name string) bool { return strings.HasPrefix(name, backupCopy) }
+	return errors.Join(prune(m.Backups, IsArchive, settings.Retention, now),
+		prune(filepath.Dir(database), setAside, settings.Retention, now), prune(filepath.Dir(database), left, time.Hour, now))
 }
 
-// snapshot copies the live database consistently and checks the copy.
-func (m *Machine) snapshot(ctx context.Context, database, snapshot string) error {
-	vacuum := "VACUUM INTO '" + strings.ReplaceAll(snapshot, "'", "''") + "';"
-	if err := m.run(ctx, "sqlite3", database, vacuum); err != nil {
-		return fmt.Errorf("the database could not be snapshotted: %w", err)
-	}
-	return m.intact(ctx, snapshot)
+// backupCopy starts the name of the copy a backup archives, beside the database
+// until the archive is written.
+const backupCopy = "backup-copy-"
+
+// copyScript copies one SQLite database to another file and fails unless the
+// copy is whole. The copy is one moment's, whoever writes the first meanwhile.
+const copyScript = `import sqlite3, sys
+live = sqlite3.connect(f"file:{sys.argv[1]}?mode=ro", uri=True)
+copy = sqlite3.connect(sys.argv[2])
+live.backup(copy)
+found = copy.execute("PRAGMA integrity_check").fetchone()[0]
+copy.close()
+live.close()
+sys.exit(None if found == "ok" else f"the copy is damaged: {found}")`
+
+// copies has c copy the database at from to to by copyScript, in the idle IO
+// class, so it reads production's after the live app does (background).
+func (c container) copies(from, to string) container {
+	c.limits, c.background = stepLimits, true
+	c.program, c.args = "ionice", []string{"-c", "3", "python", "-c", copyScript, from, to}
+	return c
 }
 
-// intact refuses a copy of the database SQLite finds damaged.
-func (m *Machine) intact(ctx context.Context, database string) error {
-	result, err := m.Command(ctx, "sqlite3", database, "PRAGMA integrity_check;").Said()
+// snapshot has the release this host runs copy HQ's database to name beside
+// it: the image has SQLite, so the host needs none.
+func (m *Machine) snapshot(ctx context.Context, name string) error {
+	image, err := m.recorded()
 	if err != nil {
-		return fmt.Errorf("the database copy's integrity could not be checked: %w", err)
+		return err
 	}
-	if result != "ok" {
-		return fmt.Errorf("the database copy failed its integrity check: %s", result)
+	run := m.beginRun()
+	defer run.end()
+	step := container{name: fresh("backup"), image: image, label: run.label()}
+	step.lend(volume(volumeAt("/data").Name, "/data"))
+	var said bytes.Buffer
+	if err := m.launch(ctx, step.copies("/data/"+Database, "/data/"+name), &said, &said); err != nil {
+		return fmt.Errorf("the database could not be copied: %w: %s", err, bytes.TrimSpace(said.Bytes()))
 	}
 	return nil
 }

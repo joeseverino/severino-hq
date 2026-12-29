@@ -19,7 +19,7 @@ ExecStart=/usr/local/lib/severino-hq/deploy/bin/hq-host backup
 # that hangs keeps its timer from ever firing again.
 TimeoutStartSec=30min
 
-# The archives, and the database's directory: SQLite writes its shared-memory
-# file beside a WAL database it only reads. A docker with another data root
-# has no such path, and the snapshot then fails rather than being skipped.
-ReadWritePaths=/srv/severino-hq/backups -/var/lib/docker/volumes/severino-hq_severino_data/_data
+# The archives, the registry of HQ's own containers, and the database's
+# directory, where the copy a container made is removed. A docker with
+# another data root has no such path, and the run then fails.
+ReadWritePaths=/srv/severino-hq/backups /run/severino-hq-runs -/var/lib/docker/volumes/severino-hq_severino_data/_data

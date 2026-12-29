@@ -71,6 +71,15 @@ def _info(resource_key: str, slot: str) -> bytes:
     return f"{_INFO_VERSION}|{resource_key}|{slot}".encode()
 
 
+def sealed_to(sealed: str) -> str:
+    """The id of the controller's key ``sealed`` was sealed to, which it names in the clear."""
+
+    prefix, key_id, _ = sealed.split(".")
+    if prefix != SEALED_PREFIX:
+        raise ValueError(f"A sealed value starts {SEALED_PREFIX!r}.")
+    return key_id
+
+
 def seal_for_controller(plaintext: str, *, resource_key: str, slot: str) -> str:
     """plaintext sealed to the controller, opening only for this resource and slot."""
 

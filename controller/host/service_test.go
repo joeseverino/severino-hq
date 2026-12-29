@@ -70,7 +70,7 @@ func TestEachServiceIsConfinedButForWhatItIsGiven(t *testing.T) {
 		GlanceUnit:                         with(owns, "ReadWritePaths=/run"),
 		"severino-hq-connect-api.service":  connects("api"),
 		"severino-hq-connect-sync.service": connects("sync"),
-		"severino-hq-backup.service": with(owns, "ReadWritePaths="+BackupDir+" -/var/lib/docker/volumes/severino-hq_severino_data/_data", "UMask=0077",
+		"severino-hq-backup.service": with(owns, "ReadWritePaths="+BackupDir+" "+RunsDir+" -/var/lib/docker/volumes/severino-hq_severino_data/_data", "UMask=0077",
 			"Environment=SEVERINO_BACKUP_RETENTION_DAYS=30", "EnvironmentFile="+BackupSettingsFile),
 		RenovateUnit: with(netfilter, "CapabilityBoundingSet=CAP_NET_ADMIN", "ReadWritePaths=/run/severino-hq-renovate "+RunsDir,
 			"LogsDirectory=severino-hq", "LogsDirectoryMode=0700", "StateDirectory=severino-hq/renovate", "StateDirectoryMode=0700", "UMask=0077"),

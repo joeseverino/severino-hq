@@ -21,15 +21,30 @@ import (
 	"github.com/joeseverino/severino-hq/controller/secrets/project"
 )
 
-// sql runs statements on the database at path as HQ would open it, and
-// answers what they print.
-func sql(t *testing.T, path, statements string) string {
+// sqlScript runs statements on a database as HQ would open it and prints what
+// they answer, leaving its log as a crash does where told to.
+const sqlScript = `import sqlite3, sys
+path, statements, crash = sys.argv[1:]
+db = sqlite3.connect(path, isolation_level=None)
+if crash:
+    db.setconfig(sqlite3.SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, True)
+    db.execute("PRAGMA wal_autocheckpoint=0")
+for statement in filter(str.strip, statements.split(";")):
+    for row in db.execute(statement):
+        print(*row, sep="|")
+db.close()`
+
+// sql runs statements on the database at path and answers what they print.
+func sql(t *testing.T, path, statements string) string { return queried(t, path, statements, "") }
+
+// crashed is sql, by a program that ends with its log unread.
+func crashed(t *testing.T, path, statements string) { queried(t, path, statements, "crash") }
+
+func queried(t *testing.T, args ...string) string {
 	t.Helper()
-	shell := exec.CommandContext(t.Context(), "sqlite3", path)
-	shell.Stdin = strings.NewReader(statements + "\n")
-	out, err := shell.CombinedOutput()
+	out, err := exec.CommandContext(t.Context(), "python3", append([]string{"-c", sqlScript}, args...)...).CombinedOutput()
 	if err != nil {
-		t.Fatalf("sqlite3 %s: %v %s", path, err, out)
+		t.Fatalf("python3 %v: %v %s", args, err, out)
 	}
 	return strings.TrimSpace(string(out))
 }
@@ -91,8 +106,6 @@ func usedOn(t *testing.T, f *fakeHost) (_ *fakeHost, d *Deployer, archive, seed 
 	seed = newSeedFile(t, f.machine.Seal, 1)
 	database := filepath.Join(f.data(), Database)
 	sql(t, database, "PRAGMA journal_mode=WAL; CREATE TABLE record (id INTEGER PRIMARY KEY, name TEXT);"+
-		"CREATE TABLE control_plane_sealedsecret (sealed TEXT); INSERT INTO control_plane_sealedsecret VALUES ('"+sealing.Prefix+"."+strings.TrimSuffix(seed, ".seed")+".AAAA');"+
-		"CREATE TABLE core_linkedaccount (\"grant\" TEXT); INSERT INTO core_linkedaccount VALUES ('');"+
 		"CREATE TABLE queue (work TEXT); INSERT INTO queue VALUES ('old');"+records("before", 300))
 	// The pass reads an archive as the controller's group, so it is never in
 	// place without it.
@@ -127,7 +140,7 @@ func usedOn(t *testing.T, f *fakeHost) (_ *fakeHost, d *Deployer, archive, seed 
 		put(t, archive, string(opened))
 	}
 
-	sql(t, database, ".dbconfig no_ckpt_on_close on\nPRAGMA wal_autocheckpoint=0;"+records("after", 700))
+	crashed(t, database, records("after", 700))
 	if info, err := os.Stat(database + "-wal"); err != nil || info.Size() == 0 {
 		t.Fatalf("the crash left no log: %v", err)
 	}
@@ -145,13 +158,20 @@ func usedOn(t *testing.T, f *fakeHost) (_ *fakeHost, d *Deployer, archive, seed 
 	f.connected(t, "later", "token-later")
 	put(t, f.machine.SecretKey, "key-later")
 
-	answer, readied := f.Answer, filepath.Join(f.root, "volumes", restoreName)
-	f.Answer = func(c hosttest.Call) error {
+	f.readies(t, strings.TrimSuffix(seed, ".seed"))
+	return f, d, archive, seed
+}
+
+// readies has the host hold a restore's volume, and its image's release phase
+// ready a database there whose secrets open with the key sealedTo names.
+func (f *fakeHost) readies(t *testing.T, sealedTo string) {
+	readied := filepath.Join(f.root, "volumes", restoreName)
+	f.Over(func(c hosttest.Call) (bool, error) {
 		switch {
 		case c.Is("docker volume create " + restoreName):
-			return os.MkdirAll(readied, 0o700)
+			return true, os.MkdirAll(readied, 0o700)
 		case c.Is("docker volume rm --force " + restoreName):
-			return os.RemoveAll(readied)
+			return true, os.RemoveAll(readied)
 		case c.Is("docker run ") && strings.HasSuffix(c.Line, " release --restored"):
 			for _, secret := range []string{"seal", archivedKey, archivedKept} {
 				if exists(filepath.Join(readied, secret)) {
@@ -159,13 +179,12 @@ func usedOn(t *testing.T, f *fakeHost) (_ *fakeHost, d *Deployer, archive, seed 
 				}
 			}
 			sql(t, filepath.Join(readied, Database), "DELETE FROM queue;")
-			return c.Says("restored=Dec 23, 2026|1 piece of work\n")
+			return true, c.Says("restored=Dec 23, 2026|1 piece of work|" + sealedTo + "\n")
 		case c.Is("tar "), c.Is("cp -a ") && strings.Contains(c.Line, restoreName):
-			return c.Runs()
+			return true, c.Runs()
 		}
-		return answer(c)
-	}
-	return f, d, archive, seed
+		return false, nil
+	})
 }
 
 func (f *fakeHost) volume(name string, beneath ...string) string {
@@ -260,9 +279,10 @@ func TestARestoreThatCannotBeWholeChangesNothingAndSaysWhy(t *testing.T) {
 				f.t.Fatal(err)
 			}
 		},
-		"not confirmed": func(*fakeHost, string) {},
-		AutomationUnit:  func(f *fakeHost, _ string) { f.active = append(f.active, AutomationUnit) },
-		"did not serve": func(f *fakeHost, _ string) { f.fail = []string{"systemctl start " + hostcore.WebUnit} },
+		"not confirmed":                func(*fakeHost, string) {},
+		"neither its sealing seed nor": func(f *fakeHost, _ string) { f.readies(f.t, "0a1b2c3d") },
+		AutomationUnit:                 func(f *fakeHost, _ string) { f.active = append(f.active, AutomationUnit) },
+		"did not serve":                func(f *fakeHost, _ string) { f.fail = []string{"systemctl start " + hostcore.WebUnit} },
 	} {
 		t.Run(says, func(t *testing.T) {
 			f, d, archive, _ := used(t)
@@ -313,7 +333,7 @@ func TestARestoreCutOffAtAnyPointIsPutBackByTheNext(t *testing.T) {
 					if made > 0 {
 						of = trades[0].Staged
 					}
-					sql(t, of, ".dbconfig no_ckpt_on_close on\nPRAGMA wal_autocheckpoint=0;"+records("logged", 1))
+					crashed(t, of, records("logged", 1))
 					if err := os.Rename(of+"-wal", trades[0].Staged+"-wal.live"); err != nil {
 						t.Fatal(err)
 					}

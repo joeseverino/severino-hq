@@ -190,8 +190,7 @@ ARG DEBIAN_SECURITY_RELEASE=
 # (composition/Dockerfile), so pip here would only be code nothing runs:
 # its vendored libraries still count against the image in a scan.
 #
-# The controller speaks SSH in process, so no OpenSSH client ships. The
-# database is backed up from the host, with the host's sqlite3.
+# The controller speaks SSH in process, so no OpenSSH client ships.
 RUN python -m pip uninstall --yes pip \
     && groupadd --system --gid 10001 severino \
     && useradd  --system --uid 10001 --gid severino \
