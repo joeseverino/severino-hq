@@ -33,7 +33,9 @@ from hq.domains.control_plane.bridge_contract import declared_names
 from hq.domains.control_plane.secret_shapes import struck
 from hq.platform.application.derived_store import together
 from hq.platform.application.input_errors import pydantic_refusal
+from hq.platform.application.security import CONTROLLER_INTERFACE
 from hq.platform.core import strict_json
+from hq.platform.core.doorway import BoundDoor
 from hq.platform.core.outside_requests import thread_of_its_own
 from hq_bridge.protocol import MAX_BODY_BYTES
 
@@ -148,10 +150,12 @@ def endpoint(action: Action) -> Callable[[Request], Awaitable[Response]]:
             # own words. A value it repeats is one the controller sent, struck
             # of every secret at the door above, so the echo holds none.
             return problem(HTTPStatus.BAD_REQUEST, worded(action.name, exc))
-        except Exception:  # the log keeps the trace
+        except Exception:  # Errors keeps the traceback
             # Its text can be anything inside HQ: a query, a path, a value.
             logger.exception("bridge.action_failed action=%s", action.name)
-            return problem(HTTPStatus.INTERNAL_SERVER_ERROR, f"HQ failed running {action.name}; its log holds why.")
+            return problem(
+                HTTPStatus.INTERNAL_SERVER_ERROR, f"HQ failed running {action.name}; its Errors page holds why."
+            )
         if len(answer) > MAX_BODY_BYTES:
             return problem(HTTPStatus.INTERNAL_SERVER_ERROR, "The answer is larger than the bridge sends.")
         return Response(answer, media_type="application/json")
@@ -192,12 +196,12 @@ def bridge(actions: tuple[Action, ...]) -> UnixSocketOnly:
     Served with ``ACTIONS``, ``WORKER_ACTIONS`` and ``EVENTS_ACTIONS``; a test hands actions that record they ran.
     """
 
-    return UnixSocketOnly(
-        Starlette(
-            routes=[Route(f"/{action.name}", endpoint(action), methods=["POST"]) for action in actions],
-            exception_handlers={HTTPException: _http_error},
-        )
+    served = Starlette(
+        routes=[Route(f"/{action.name}", endpoint(action), methods=["POST"]) for action in actions],
+        exception_handlers={HTTPException: _http_error},
     )
+    # Under an id of its own, which an error it logs is kept on Errors by.
+    return UnixSocketOnly(BoundDoor(served, interface=CONTROLLER_INTERFACE, operation="bridge"))
 
 
 # The controller's socket, HQ's playbook worker's and the event readers': each

@@ -366,6 +366,7 @@ protected_modules = ["hq.platform.core.doorway"]
 allowed_importers = [
   "hq.**.tests",
   "hq.config.asgi",
+  "hq.domains.control_plane.bridge_application",
   "hq.platform.core.example_estate.doors",
   "hq.platform.core.middleware",
   "hq.platform.core.notification_table",

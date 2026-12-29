@@ -1675,6 +1675,10 @@ pass's own output line splits the container's time (`phases`, in milliseconds).
   and cut to its length. Never the payload. A repeated refusal replaces its
   row, the next accepted call of that action by that controller deletes it, and
   the controller is answered whether or not it is kept.
+- **An error of HQ's own is on Errors.** Each call has an id of its own, under
+  which an error logged while it runs is kept with its traceback
+  (`core.server_errors`). A step that fails after a sweep is stored is kept so
+  too, and the sweep's other steps run (`sweep.record_sweep`).
 - **Calls may run together.** Each runs on a thread with its own database
   connection; transactions begin `IMMEDIATE` and a writer waits up to the busy
   timeout for the one ahead.

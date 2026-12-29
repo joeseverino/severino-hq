@@ -110,10 +110,10 @@ RULES: tuple[FindingRule, ...] = (
     FindingRule(
         SERVER_ERRORS,
         "Server errors since a release",
-        (Level(Tone.ATTENTION, "a page answered with a server error since the release production runs went live"),),
+        (Level(Tone.ATTENTION, "HQ raised a server error since the release production runs went live"),),
         _server_errors,
         remedy=Yours(Do("Read each error's traceback in Errors, then fix its cause.", label="Read tracebacks")),
-        clears="a release goes live and no page has answered with a server error since",
+        clears="a release goes live and HQ has raised no server error since",
         domain="hq.errors",
         gathered=True,
     ),
