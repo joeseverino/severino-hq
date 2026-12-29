@@ -393,7 +393,7 @@ class ResourceTests(TestCase):
 
     def test_what_each_event_of_a_deploy_tells_is_what_the_next_read_says(self):
         """A release's run started, its deploy waited for its reviewer, was
-        approved and ended live with a check failed, then its run ended. An
+        approved and went live, then its run ended. An
         open update's checks ran, failed, ran again and ran on a newer head,
         and main moved past a commit whose nightly run fails it. What every
         answer says after each event is what it says once GitHub is read again."""
@@ -473,7 +473,7 @@ class ResourceTests(TestCase):
             (None, "in_progress", minutes[35]),
             (waits, "", minutes[33]),
             (began, "", minutes[30]),
-            (live["live-check-failed"], "", minutes[20]),
+            (live["live"], "", minutes[20]),
             (None, "completed", minutes[10]),
         ):
             with self.subTest(status or state["description"]):
@@ -484,7 +484,7 @@ class ResourceTests(TestCase):
                 else:
                     said = {"state": state["state"], "description": state["description"]}
                     tell(HEAD, said=at, made=minutes[40], **said)
-                    ended = {} if state in (waits, began) else {"outcome": "live-check-failed", "ended_at": stamp(at)}
+                    ended = {} if state in (waits, began) else {"outcome": "live", "ended_at": stamp(at)}
                     release = {**release, **said, "url": f"{RUN}/8/job/8", "state_at": stamp(at), **ended}
                 # Every event so far laid over the one read before them all.
                 read(minutes[39], recorded, **first)
@@ -551,8 +551,6 @@ class ResourceTests(TestCase):
         _, held, approved, went, over = found
         self.assertEqual([[run["sha"] for run in each["waiting"]] for each in (held, approved)], [[HEAD], []])
         self.assertTrue(went["page"]["live_from"] and not went["page"]["live_until"])
-        self.assertTrue(went["page"]["check_failed"])
-        self.assertIn("release-check-failed", {rule for rule, *_ in went["findings"]})
         self.assertEqual(
             [(each["run"].id, each["run"].status) for each in (went, over)], [(8, "in_progress"), (8, "completed")]
         )

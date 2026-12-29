@@ -520,7 +520,7 @@ func TestADeployThatFailsAtAnyStepLeavesOneWholeRelease(t *testing.T) {
 	}
 	walk(host.f.Lines(), false)
 	// A signature refused says so, for HQ's image and its runner's.
-	if ended[DeployRefused] != 2 || ended[DeployLiveCheckFailed] != 2 {
+	if ended[DeployRefused] != 2 {
 		t.Errorf("ended %v", ended)
 	}
 	walk(rollback, true)

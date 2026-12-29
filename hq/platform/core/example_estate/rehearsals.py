@@ -81,7 +81,7 @@ class Release:
 
     @property
     def went_live(self) -> bool:
-        return self.outcome in {"live", "live-check-failed"}
+        return self.outcome == "live"
 
 
 RELEASES = (

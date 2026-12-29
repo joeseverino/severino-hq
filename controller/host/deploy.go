@@ -350,7 +350,11 @@ func (d *Deployer) Release(ctx context.Context, image string) error {
 	if err := d.replace(ctx, image, runner); err != nil {
 		return err
 	}
-	return d.verifyRelease(ctx)
+	// Queued and not waited for: it checks the setup that just succeeded, and
+	// what else it finds (a planted file, a sudo rule) is the host's, which the
+	// release before would stand on too. HQ is told of it as of every failed unit.
+	_ = d.run(ctx, "systemctl", "start", "--no-block", DriftUnit)
+	return nil
 }
 
 // recorded is the image the host's release records.
@@ -510,21 +514,6 @@ func (d *Deployer) pullVerified(ctx context.Context, runner string) error {
 		return err
 	}
 	return d.private(ctx, "Runner image pull", "pull-runner", "docker", "pull", runner)
-}
-
-// verifyRelease runs the drift unit on the release just installed, so a check
-// of the host has its verdict at once rather than at the next timer. Drift
-// fails the deploy as live without rolling it back: HQ is healthy on the release, and
-// what verify finds (a planted file, a sudo rule) is the host's, which the
-// previous release would stand on too. Verify's findings go to the journal,
-// never the public log.
-func (d *Deployer) verifyRelease(ctx context.Context) error {
-	if err := d.Command(ctx, "systemctl", "start", DriftUnit).Run(); err != nil {
-		fmt.Fprintf(d.Out, "The host is not its release; 'journalctl -u %s' there says why.\n", DriftUnit)
-		return outcomeError{fmt.Errorf("the release is live, and %s failed after the deploy: %w", DriftUnit, err), DeployLiveCheckFailed}
-	}
-	fmt.Fprintln(d.Out, "The host is its release.")
-	return nil
 }
 
 // undo is everything a rollback puts back, kept together before a release

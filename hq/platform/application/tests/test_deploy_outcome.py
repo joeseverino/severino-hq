@@ -171,7 +171,6 @@ class DeployOutcomeTests(SimpleTestCase):
         for name, exit_status in (*exits.items(), ("not-deployed", undeclared)):
             with self.subTest(outcome=name, exit=exit_status):
                 code, (posted, summary) = self.ended(exit_status)
-                # A release that stands with a check failed still fails the job.
                 self.assertEqual(code, exit_status)
                 self.assert_said(posted, name)
                 verify = [line for line in summary.splitlines() if line.startswith("cosign verify ")]
@@ -218,7 +217,7 @@ class DeployOutcomeTests(SimpleTestCase):
         self.assertLessEqual(never_answered, {name for _, _, name in cases})
 
     def test_a_release_links_its_page_in_hq_where_the_repository_names_hqs_address(self):
-        _, (unnamed, _) = self.ended(self.outcomes["live-check-failed"]["exit"])
+        _, (unnamed, _) = self.ended(self.outcomes["live"]["exit"])
         self.assertNotIn("environment_url", unnamed)
 
         posted, _ = self.reported({"status": "0"}, "success", HQ_URL="https://hq.example.com/")

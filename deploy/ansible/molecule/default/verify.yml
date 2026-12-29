@@ -59,7 +59,8 @@
     - name: Find the units of HQ's installed
       ansible.builtin.find:
         paths: "{{ setup.systemd_dir }}"
-        patterns: "{{ setup.unit_patterns }}"
+        patterns: "{{ setup.unit_names }}"
+        use_regex: true
         file_type: file
       register: installed
 
@@ -76,6 +77,7 @@
       ansible.builtin.find:
         paths: "{{ setup.systemd_dir }}"
         patterns: "{{ setup.prefix_drop_ins }}"
+        use_regex: true
         file_type: directory
       register: prefixes
 

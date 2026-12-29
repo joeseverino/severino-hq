@@ -117,7 +117,7 @@ func (e ended) Outcome() host.DeployOutcome { return e.outcome }
 // wrapped, and every other failure exits 1.
 func TestADeployExitsWithItsOutcomesStatus(t *testing.T) {
 	quiet := call{getenv: func(string) string { return "" }, stderr: io.Discard}
-	for _, outcome := range []host.DeployOutcome{host.DeployLiveCheckFailed, host.DeployRollbackFailed} {
+	for _, outcome := range []host.DeployOutcome{host.DeployRefused, host.DeployRollbackFailed} {
 		err := fmt.Errorf("deploy: %w", ended{errors.New("a check failed"), outcome})
 		if got := quiet.ended(err); got != outcome.Exit || got == 1 || got == 2 {
 			t.Errorf("%s exited %d, want a status of its own", outcome.Name, got)

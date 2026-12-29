@@ -66,29 +66,10 @@ def hq(
 
 
 CLEAN = deployment(LIVE, "live", ago(hours=2))
-CHECK_FAILED = deployment(LIVE, "live-check-failed", ago(hours=2))
 # A deploy that never went live leaves production on the release before it.
 NOT_DEPLOYED = deployment(LIVE, "not-deployed", ago(hours=1), state="failure")
-EARLIER_CLEAN = deployment(EARLIER, "live", ago(days=2), state="inactive")
-EARLIER_CHECK_FAILED = deployment(EARLIER, "live-check-failed", ago(days=2), state="inactive")
 
 EXAMPLES = (
-    Examples(
-        "release-check-failed",
-        fires=(
-            hq(
-                CHECK_FAILED,
-                raises=(
-                    Raised(
-                        on("Release aaaaaaa"),
-                        evidence=(("Went live", "2\N{NO-BREAK SPACE}hours ago"),),
-                    ),
-                ),
-            ),
-        ),
-        # Only the release production runs is told of: one replaced since, or one that never went live, is not.
-        quiet=(hq(CLEAN, EARLIER_CHECK_FAILED), hq(NOT_DEPLOYED, EARLIER_CLEAN)),
-    ),
     Examples(
         "release-server-errors",
         fires=(
