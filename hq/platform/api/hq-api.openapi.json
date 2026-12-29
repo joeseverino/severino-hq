@@ -21269,7 +21269,7 @@
                 "type": "null"
               }
             ],
-            "description": "How long it ran, in seconds; null while it is open."
+            "description": "How long its runs worked, in seconds; null while it is open, or with none."
           },
           "ended_at": {
             "anyOf": [
@@ -54347,7 +54347,7 @@
       "summary": "Reports"
     },
     {
-      "description": "What HQ expects of the live systems and keeps them to, and the machines and services they run on.\n\n- [Services](#tag/hqservices)\n- [Containers](#tag/hqcontainers)\n- [Machines](#tag/hqmachines)\n- [Findings](#tag/hqfindings)\n- [Playbooks](#tag/hqprocedures)\n- [Tailnet](#tag/hqtailnet)\n- [Map](#tag/hqtopology)\n- [Records](#tag/hqrecords)\n- [Tools](#tag/hqtools)",
+      "description": "The live systems HQ manages, and the machines and services they run on.\n\n- [Services](#tag/hqservices)\n- [Containers](#tag/hqcontainers)\n- [Machines](#tag/hqmachines)\n- [Findings](#tag/hqfindings)\n- [Playbooks](#tag/hqprocedures)\n- [Tailnet](#tag/hqtailnet)\n- [Map](#tag/hqtopology)\n- [Records](#tag/hqrecords)\n- [Tools](#tag/hqtools)",
       "kind": "nav",
       "name": "nav.infrastructure",
       "summary": "Infrastructure"

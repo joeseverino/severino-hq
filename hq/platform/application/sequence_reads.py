@@ -180,7 +180,9 @@ class InstanceItem(TypedDict):
     asked_by: Annotated[str, Describe("Who first asked in it; empty where HQ alone has.")]
     opened_at: AskedAt
     ended_at: Annotated[str | None, Describe("When it ended; null while it is open.")]
-    duration_seconds: Annotated[float | None, Describe("How long it ran, in seconds; null while it is open.")]
+    duration_seconds: Annotated[
+        float | None, Describe("How long its runs worked, in seconds; null while it is open, or with none.")
+    ]
 
 
 def state_word(spec: SequenceSpec[Any], way: Sequence, row: WorkflowInstance | None = None) -> Toned:
@@ -223,6 +225,10 @@ def _item(row: WorkflowInstance, reader: Principal) -> InstanceItem:
     if spec is None or (said := way(spec, row, reader)) is None:
         raise RecordNotFound(NO_WAY)
     word, asked_by = state_word(spec, said, row), asker(row, reader)
+    # A wait for a person is between its runs, never in one.
+    worked = [
+        (run.completed_at - run.claimed_at).total_seconds() for run in row.runs if run.claimed_at and run.completed_at
+    ]
     return {
         "id": str(row.pk),
         "url": spec.url(row),
@@ -235,7 +241,7 @@ def _item(row: WorkflowInstance, reader: Principal) -> InstanceItem:
         "asked_by": asked_by,
         "opened_at": iso(row.opened_at) or "",
         "ended_at": iso(row.ended_at),
-        "duration_seconds": (row.ended_at - row.opened_at).total_seconds() if row.ended_at else None,
+        "duration_seconds": sum(worked) if row.ended_at and worked else None,
     }
 
 
