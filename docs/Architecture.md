@@ -484,7 +484,9 @@ starts from an empty cache.
 **Revisions.** `core.Revision` holds one counter per table. Insert, update and
 delete triggers on every model table move it inside the writing statement. So
 `save()`, `QuerySet.update()`, `bulk_create()`, a cascade and raw SQL all move
-it, and a counter never commits apart from its rows.
+it, and a counter never commits apart from its rows. A projection reads them
+before the first read it shares (`projection.table_revisions`), so an answer is
+never stamped with a revision newer than what it was made from.
 
 `hq.platform.core.revisions.install` restores the triggers after every
 `migrate`, since SQLite drops them when a migration rebuilds a table. It also

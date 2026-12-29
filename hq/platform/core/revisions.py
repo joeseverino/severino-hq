@@ -17,9 +17,6 @@ from django.conf import settings
 from django.db import DatabaseError, connection as default_connection, connections
 lazy from django.core.management import call_command
 
-from . import append_only
-lazy from .models import Revision
-
 logger = logging.getLogger("severino.revisions")
 
 TRIGGER_PREFIX = "hq_revision_"
@@ -30,10 +27,17 @@ def _trigger(table: str, event: str) -> str:
     return f"{TRIGGER_PREFIX}{table}_{event}"
 
 
+def _table() -> str:
+    """The table that keeps the counts, found by name, since every projection
+    reads it and none may import the models."""
+
+    return apps.get_model("core.Revision")._meta.db_table
+
+
 def _uncounted() -> set[str]:
     """Tables whose writes are the bookkeeping itself."""
 
-    tables = {Revision._meta.db_table}
+    tables = {_table()}
     for config in settings.CACHES.values():
         if config.get("BACKEND", "").endswith("DatabaseCache"):
             tables.add(config["LOCATION"])
@@ -53,8 +57,7 @@ def counted_tables(connection=default_connection) -> list[str]:
 
 
 def install(connection=default_connection) -> list[str]:
-    """Put the triggers on every counted table, and the audit log's guard
-    (``append_only``); return the tables counted.
+    """Put the triggers on every counted table; return the tables counted.
 
     A table found without its triggers has been written to uncounted, as one
     SQLite made again is while a release migrates it, so its revision moves.
@@ -65,7 +68,7 @@ def install(connection=default_connection) -> list[str]:
     if connection.vendor != "sqlite":
         return []
     quote = connection.ops.quote_name
-    revision = quote(Revision._meta.db_table)
+    revision = quote(_table())
     tables = counted_tables(connection)
     wanted = {_trigger(table, event) for table in tables for event in EVENTS}
     with connection.cursor() as cursor:
@@ -93,7 +96,6 @@ def install(connection=default_connection) -> list[str]:
                 )
             if made:
                 cursor.execute(counts)
-    append_only.install(connection)
     return tables
 
 
@@ -135,7 +137,7 @@ def read(connection=default_connection) -> Revisions | None:
     try:
         with connection.cursor() as cursor:
             cursor.execute(
-                f"SELECT name, value FROM {connection.ops.quote_name(Revision._meta.db_table)} "  # noqa: S608 - a model's own table, quoted
+                f"SELECT name, value FROM {connection.ops.quote_name(_table())} "  # noqa: S608 - a model's own table, quoted
                 "UNION ALL "
                 "SELECT name, -1 FROM sqlite_master WHERE type = 'trigger' AND name GLOB %s",
                 [f"{TRIGGER_PREFIX}*"],

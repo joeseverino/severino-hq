@@ -7,11 +7,13 @@ from django.contrib.auth.signals import (
     user_login_failed,
 )
 from django.core.signals import setting_changed
+from django.db import connections
 from django.db.models.signals import post_migrate, post_save
 from django.dispatch import receiver
 
 lazy from hq.platform.application import roles, routes
 
+from . import append_only
 from .audit import record_event
 from .database import optimize
 from .models import AuditLog
@@ -82,6 +84,7 @@ def _after_migrate(sender, using, **kwargs):
     # it does not stand as declared (``search_index.in_place``).
     if sender.name == "hq.platform.core":
         after_migrate(using)
+        append_only.install(connections[using])
         optimize(using)
 
 
