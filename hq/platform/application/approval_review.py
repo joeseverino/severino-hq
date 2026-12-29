@@ -34,7 +34,7 @@ lazy from .automation_heads import brings
 lazy from .automation_runs import PREVIEWED, manifest_of
 lazy from .automation_verdict import preview_of
 lazy from .command_fields import named_records
-lazy from .command_forms import switch_field
+lazy from .command_forms import switch_field, switched
 lazy from .command_targets import item_name
 lazy from .entity_links import entity_link, kind_label, record_name
 lazy from .history import asked_by, asking, who_did_each
@@ -650,8 +650,8 @@ def _variant(spec: CapabilitySpec, held: ApprovalRequest) -> str:
     """Which of its command's variants ``held`` is: the side it sets a switch
     to, or the one that adds, where what it changes stood nowhere; "" for the command itself."""
 
-    if (switch := switch_field(spec)) and isinstance(held.payload.get(switch), bool):
-        return "on" if held.payload[switch] else "off"
+    if side := switched(spec, held.payload):
+        return side
     compared = held.baseline.get(COMPARED)
     adds = ADD in dict(spec.variants) and isinstance(compared, Mapping) and not compared["before"]
     return ADD if adds else ""

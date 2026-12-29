@@ -125,6 +125,7 @@ class Routed(NamedTuple):
 
     view: Callable[..., Any]
     named: Mapping[str, Any]
+    route: str
 
 
 @lru_cache(maxsize=4096)
@@ -133,7 +134,7 @@ def _matched(urlconf: Any, path: str) -> Routed | None:
         found = resolve(path, urlconf)
     except Resolver404:
         return None
-    return Routed(found.func, frozendict(found.kwargs))
+    return Routed(found.func, frozendict(found.kwargs), found.view_name)
 
 
 def routed_to(path: str) -> Routed | None:

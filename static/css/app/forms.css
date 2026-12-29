@@ -20,6 +20,9 @@
   text-align: start;
 }
 .form > :not(.field), .form > .field:has(textarea), .form > .field:has(> div > * + *), .form .field:is(.is-wide, .command-confirm) { grid-column: 1 / -1; }
+/* A form's hidden fields come first and take no room, so the first thing seen
+   in it starts at its edge. */
+form > :nth-child(1 of :not([type="hidden"])) { margin-block-start: 0; }
 /* A form that asks one question (`is-question`, partials/_form.html) draws its
    button on the field's line wherever the field keeps 18rem beside it, as a
    search or lookup form does. The field adds no box of its own, so the

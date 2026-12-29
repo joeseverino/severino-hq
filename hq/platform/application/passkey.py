@@ -7,6 +7,7 @@ proves the press (``prove``), and the same post sent again spends the proof
 (``proof``). HQ holds no passkey, and a proof is good for its one post alone.
 """
 
+from collections.abc import Mapping
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any, Final, TypedDict
 
@@ -18,6 +19,8 @@ from django.utils.crypto import constant_time_compare, get_random_string
 if TYPE_CHECKING:
     from .integration_specs import CapabilitySpec
 
+# What a command that may ask says of itself, for a caller to read before it does.
+MAY_ASK: Final = "HQ may ask for your passkey."
 # How long a press waits for its passkey, and a proven one to be finished.
 LIFETIME: Final = timedelta(minutes=10)
 # What the browser that pressed holds, so nobody else's passkey, asked for by a
@@ -27,17 +30,19 @@ _SESSION_KEY: Final = "passkey_press"
 
 
 class PressWaits(Exception):
-    """A browser's press of the command ``name`` that needs a passkey, which its middleware asks for."""
+    """A browser's press of the command ``name`` that needs a passkey, which its
+    middleware asks for, with what it sent and the record it is on."""
 
-    def __init__(self, name: str) -> None:
+    def __init__(self, name: str, payload: Mapping[str, Any], target: str | int | None) -> None:
         super().__init__(name)
-        self.name = name
+        self.name, self.payload, self.target = name, payload, target
 
 
 class KeptPress(TypedDict):
     """A press as its session keeps it while the person confirms."""
 
-    name: str
+    # What it does, to its record by name ("Allow example-agent").
+    act: str
     address: str
     fields: dict[str, list[str]]
     # The page it was pressed on, which Cancel leads to.
@@ -62,8 +67,8 @@ def asks(spec: CapabilitySpec, command: Any, current: Any) -> bool:
     return may_ask(spec) and spec.passkey is not None and spec.passkey(command, current)
 
 
-def keep(request: HttpRequest, name: str, *, state: str, back: str) -> str:
-    """Keep the post on ``request``, a press of ``name``, for the sign-in
+def keep(request: HttpRequest, act: str, *, state: str, back: str) -> str:
+    """Keep the post on ``request``, a press that does ``act``, for the sign-in
     ``state`` to prove, in place of any kept before; answers what its browser
     is to hold. ``back`` is the page it was pressed on, but for one sent on again."""
 
@@ -73,7 +78,7 @@ def keep(request: HttpRequest, name: str, *, state: str, back: str) -> str:
         back = before["back"]
     browser = get_random_string(32)
     request.session[_SESSION_KEY] = KeptPress(
-        name=name,
+        act=act,
         address=address,
         fields=fields,
         back=back,

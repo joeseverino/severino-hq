@@ -357,7 +357,11 @@ def describe_capabilities(
             "target_label": spec.target.label if spec.target else "",
             "target_help": spec.target.help if spec.target else "",
             "target_query": dict(spec.target.query) if spec.target else {},
-            "execution_notes": [*spec.execution_notes, *((WAITS_FOR_APPROVAL,) if no_rule_allows(spec) else ())],
+            "execution_notes": [
+                *spec.execution_notes,
+                *((WAITS_FOR_APPROVAL,) if no_rule_allows(spec) else ()),
+                *((passkey.MAY_ASK,) if passkey.may_ask(spec) else ()),
+            ],
             "target_initial_fields": list(spec.target_initial_fields),
             "input_schema": capability_schema(spec),
             "permitted": spec.permitted_to(principal),

@@ -667,7 +667,7 @@ EXAMPLES = (
         command="agent.remove",
         kept=example_agent,
         alone=lambda: web_principal(operator()),
-        breaks={"agent-unblocked": changed(AgentIdentity, blocked_at=timezone.now())},
+        breaks={"agent-unlimited": changed(AgentIdentity, blocked_at=timezone.now())},
     ),
     CommandExample(
         command="infrastructure.connection.remove",

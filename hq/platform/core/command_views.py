@@ -323,7 +323,7 @@ class CommandView(CapabilityCommandMixin, FormView):
                 hook="data-command-form" + (" data-command-hydrate-target" if self.spec.target_initial_fields else ""),
                 submit=submit,
                 switch=(field, choices),
-                note="HQ may ask for your passkey." if passkey.may_ask(self.spec) else "",
+                note=passkey.MAY_ASK if passkey.may_ask(self.spec) else "",
             ),
             # What the command says of itself under its form: how it has gone, then what it is.
             *(about.sections if about else ()),

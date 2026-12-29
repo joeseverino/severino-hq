@@ -120,6 +120,29 @@ def rules() -> dict[tuple[str, str], str]:
     return {(row.subject, row.capability): row.rule for row in CapabilityRule.objects.all()}
 
 
+def narrowed() -> frozenset[str]:
+    """Every agent a rule holds to less than the default, by its subject."""
+
+    return frozenset(
+        CapabilityRule.objects.filter(rule__in=(Rule.APPROVE, Rule.DENY)).values_list("subject", flat=True)
+    )
+
+
+# How much each rule lets an agent do, least first; None is the default.
+_WIDTHS = (Rule.DENY, Rule.APPROVE, None, Rule.ALLOW)
+
+
+def widens(command: PolicyCommand, _current: None) -> bool:
+    """Whether any cell of ``command`` lets its agent do more than its rule does now."""
+
+    held = rules()
+    return any(
+        _WIDTHS.index(cell.rule or None) > _WIDTHS.index(held.get((cell.subject, cell.capability)))
+        for cell in command.rules
+        if (cell.rule or None) in _WIDTHS
+    )
+
+
 def set_rule(*, subject: str, spec, rule: str | None) -> bool:
     """Set an agent's rule, or clear it with None. Returns whether anything changed.
 

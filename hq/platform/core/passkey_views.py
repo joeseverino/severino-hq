@@ -1,6 +1,7 @@
 """Where a press that needed a passkey is finished, or tried again."""
 
 from typing import override
+from urllib.parse import urlsplit
 
 from django import forms
 from django.http import HttpRequest, HttpResponse
@@ -9,9 +10,10 @@ from django.urls import reverse_lazy
 from django.views.generic import TemplateView
 
 from hq.platform.application import passkey
-from hq.platform.application.capabilities import capability_title
+from hq.platform.application.domains import page_name
 from hq.platform.application.page_body import Form
-from hq.platform.application.pages import PageMixin
+from hq.platform.application.pages import Crumb, PageMixin
+from hq.platform.application.routes import routed_to
 from hq.platform.application.tables import Cell
 from hq.platform.application.web_writes import RETRY_KEY_FIELD
 
@@ -33,8 +35,8 @@ class PasskeyView(PageMixin, TemplateView):
     first sent: on its own once the passkey was used (app.js), else to be
     asked for it again."""
 
-    # Where a command with no page of its own is found (``CommandView``).
-    page_trail = (("Search", reverse_lazy("search")),)
+    # Where it hangs while the page it was pressed on is not known; else from that one.
+    page_trail = (("Dashboard", reverse_lazy("dashboard")),)
     press: passkey.KeptPress
 
     @override
@@ -46,7 +48,19 @@ class PasskeyView(PageMixin, TemplateView):
 
     @override
     def get_page_title(self) -> str:
-        return capability_title(self.press["name"])
+        return self.press["act"]
+
+    @override
+    def get_page_trail(self) -> tuple[Crumb, ...]:
+        back = self.press["back"]
+        found = routed_to(urlsplit(back).path)
+        if found is None:
+            return ()
+        if name := page_name(found.route):
+            return ((name, back),)
+        # A record's page names itself once it is drawn, so its own trail stands for it.
+        page = getattr(found.view, "view_class", None)
+        return page.hangs_from() if page is not None and issubclass(page, PageMixin) else ()
 
     @override
     def body(self) -> tuple[Form]:

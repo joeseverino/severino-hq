@@ -6,9 +6,10 @@ import base64
 import json
 import re
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, nullcontext
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import Decimal
 from itertools import combinations_with_replacement
 from typing import Annotated
@@ -30,13 +31,13 @@ from hq.domains.receipts.services import ReceiptFile
 from hq.domains.receipts.validation import MAX_RECEIPT_BYTES
 from hq.platform.application import agent_limits
 from hq.platform.application.approvals import APPROVE
-from hq.platform.application.capabilities import run_capability
+from hq.platform.application.capabilities import command_spec, run_capability
 from hq.platform.application.command_fields import NonEmpty, RequiredText, Upload
 from hq.platform.application.connections.reachable import ConnectionInstance, ConnectionSpec
 from hq.platform.application.controller import ControllerReport, claim_next_operation, report_operation
 from hq.platform.application.history import near
 from hq.platform.application.integration_specs import CapabilitySpec
-from hq.platform.application.integration_testing import override_integration_graph
+from hq.platform.application.integration_testing import commands_registered, override_integration_graph
 from hq.platform.application.integrations import compile_integration_graph
 from hq.platform.application.linked_accounts import bind_sign_in, sign_in_subject
 from hq.platform.application.plugin_testing import offering
@@ -428,6 +429,49 @@ class ApprovedTests(TestCase):
 
                 self.assertEqual(ran["project"]["slug"], "once", ran)
                 self.assertEqual(Project.objects.count(), 1)
+
+
+@GROUPS_GIVE_ROLES
+@override_settings(SEVERINO_OIDC_ENABLED=True)
+class PasskeyTests(TestCase):
+    """A command that needs a passkey runs for a person who used theirs, whichever door asked."""
+
+    def setUp(self):
+        at_the_door(self)
+        self.enterContext(commands_registered(replace(command_spec("project.create"), passkey=lambda *_: True)))
+        self.user = operator()
+        self.person = web_principal(self.user)
+
+    def test_an_agents_call_waits_and_its_approver_is_the_one_asked(self):
+        # The rule that lets an agent past an approval does not let it past this one.
+        CapabilityRule.objects.create(subject=WRITER.client, capability="project.create", rule="allow")
+        for door in each_door(self, WRITER):
+            with door:
+                payload = PROJECT | {"idempotency_key": "example-held"}
+                held = door.capability("project.create", payload)
+                self.assertEqual(held.get("status"), "awaiting_approval", held)
+                approval = held["approval"]["id"]
+
+                asked = pressed(APPROVE, approval_id=approval, principal=self.person)
+                self.assertEqual(asked["error"]["code"], "insufficient_user_authentication", asked)
+                self.assertFalse(Project.objects.exists())
+
+                # The same request still waits, for the same press with the passkey used.
+                proven = replace(self.person, passkey_at=int(time.time()))
+                answer = pressed(APPROVE, approval_id=approval, principal=proven)
+                self.assertTrue(answer["ok"], answer)
+                self.assertEqual(door.capability("project.create", payload)["project"]["slug"], "once")
+                self.assertEqual(Project.objects.count(), 1)
+
+    def test_no_other_door_can_answer_for_the_passkey(self):
+        bind_sign_in(self.user, sign_in_subject(ISSUER, PERSON))
+        phone = Caller("example-phone", f"{WRITER.scope} own_device", {"sub": PERSON, **resolving()})
+        for caller, doors in ((phone, (API, MCP)), (OPERATOR, (SHELL, SDK))):
+            for door in each_door(self, caller, doors=doors):
+                with door:
+                    refused = door.capability("project.create", PROJECT | {"idempotency_key": "a"})
+                    self.assertEqual(refused["error"]["code"], "insufficient_user_authentication", refused)
+                    self.assertFalse(Project.objects.exists())
 
 
 def _denied(since):

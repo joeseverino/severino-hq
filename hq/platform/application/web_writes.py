@@ -76,15 +76,16 @@ def run_posted(request: HttpRequest, name: str, payload: dict[str, Any], **besid
 
     spec = capabilities.capability_spec(name)
     named: Beside = {"instance": request.GET.get(INSTANCE), **beside}
+    sent = payload if spec is None else _as_documented(spec.command_type, payload)
     ran = run_capability(
         name,
-        payload if spec is None else _as_documented(spec.command_type, payload),
+        sent,
         principal=replace(web_principal(request.user), passkey_at=passkey.proof(request)),
         idempotency_key=_call_key(request),
         **named,
     )
     if isinstance(ran, Refused) and ran.code == Code.INSUFFICIENT_USER_AUTHENTICATION:
-        raise passkey.PressWaits(name)
+        raise passkey.PressWaits(name, sent, beside.get("target"))
     return ran
 
 

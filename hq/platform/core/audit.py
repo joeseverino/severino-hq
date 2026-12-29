@@ -655,6 +655,7 @@ def _record(
         **({"cause": context.cause} if context.cause else {}),
         **({"approved_by": context.approved_by} if context.approved_by else {}),
         **({"approval": context.approval} if context.approval else {}),
+        **({"passkey_used": context.passkey_at} if context.passkey_at else {}),
         **facet_metadata(facets),
         **(metadata or {}),
         **stamps.get("metadata", {}),

@@ -821,8 +821,8 @@ is refused the audit log (`read_audit_log`) and the calendar
     its token's grant. `DEVICE_INTERFACE` is one of `INTERACTIVE_INTERFACES`, so what is
     held for a person (`HELD_ONLY_AT`: approving, pausing agents, uploads,
     adopting playbooks)
-    is in its reach. Nothing it asks for is held for
-    approval, and the capability policy's agent rules do not apply to it.
+    is in its reach, but for a command that asks for a [passkey](#passkey).
+    Nothing it asks for is held for approval, and the capability policy's agent rules do not apply to it.
   - A use case that keeps something of a person's finds them by the token's
     subject, bound at their sign-in.
   - So a device token can approve an agent's request. A stolen one is
@@ -993,8 +993,41 @@ is refused the audit log (`read_audit_log`) and the calendar
   record, its devices and its own rules go; the audit log and the changes it
   asked for stay. Removal grants nothing: a client that signs in again is a
   new agent, each device it calls from is judged again, and its
-  grant is what its next token carries. A blocked agent is not removed, so
-  only allowing it lifts a block.
+  grant is what its next token carries. An agent is not removed while a limit
+  stands on it (its block, a block on one of its devices, or a rule that asks
+  or blocks), so signing in again never lifts one.
+- <a id="passkey"></a>A command that asks for a passkey runs only for a press
+  its person confirmed at the identity provider after pressing, at every door.
+  A session, a cookie, a token, a device or the shell is never enough. A
+  command declares it once (`CapabilitySpec.passkey`), and the runner checks it
+  as the last thing before the handler (`capabilities._run`).
+  - HQ asks before an agent gets more: a permission in its grant, a device
+    approved, a rule loosened, a block lifted from it or its device, or agents
+    resumed. Taking access away never asks, and neither does approving a
+    change, unless the change is such a command.
+  - The browser keeps the press in its session, for ten minutes, and goes to
+    the provider with `prompt=login` and `max_age=0`. The answer proves it only
+    where it carries that press's `state`, reaches the browser that pressed (a
+    cookie of its own), names the same person, and has an `auth_time` no
+    earlier than the press, less `SEVERINO_API_LEEWAY_SECONDS`. The person then
+    sends the press again, and the proof is spent on it: another address,
+    record or value is asked for anew (`hq/platform/application/passkey.py`).
+  - HQ stores no passkey and sees none. It trusts the provider to have used
+    one, so an account the provider lets in another way is confirmed that way.
+    The leeway also counts a passkey used at the provider just before the
+    press.
+  - An agent's call to such a command is always held, whatever its rule says,
+    and the person who approves it is asked. A person's own device, an API
+    client and `hq_call` are refused `insufficient_user_authentication`: it is
+    done in HQ in the browser.
+  - Without single sign-on (`SEVERINO_OIDC_ENABLED` off) HQ has nowhere to ask,
+    so nothing asks and no page says it does. That holds for an install whose
+    agents sign in through an issuer while its people use passwords, and for
+    the demo.
+  - It is no defense against whoever controls the host, an installed extension,
+    the database or the identity provider.
+  - The audit log keeps when the passkey was used on every event of the press
+    (`passkey_used`), and each press sent to confirm as `Denied`.
 - Every agent call is placed on the tailnet device it came from
   (`agent_devices.place`), and does nothing from a device until that device
   is approved for that client and person. Its properties:

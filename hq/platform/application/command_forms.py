@@ -307,6 +307,13 @@ def switch_field(spec: CapabilitySpec) -> str:
     return next(iter(own_fields(schema)))
 
 
+def switched(spec: CapabilitySpec, payload: Mapping[str, Any]) -> str:
+    """The side ``payload`` sets a switch to, by the variant that words it; "" for any other call."""
+
+    sent = payload.get(switch) if (switch := switch_field(spec)) else None
+    return ("on" if sent else "off") if isinstance(sent, bool) else ""
+
+
 def preview_field(spec: CapabilitySpec) -> str:
     """The field that makes a call of ``spec`` a preview, where it declares
     the words its button says then; "" for any other command."""

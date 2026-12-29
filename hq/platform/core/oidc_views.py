@@ -9,6 +9,10 @@ from django.http import HttpResponse, HttpResponseRedirect, QueryDict
 from mozilla_django_oidc.views import OIDCAuthenticationCallbackView, OIDCAuthenticationRequestView
 
 from hq.platform.application import passkey
+from hq.platform.application.action_links import Press
+from hq.platform.application.capabilities import command_spec
+from hq.platform.application.command_forms import switched
+from hq.platform.application.labels import capfirst
 from hq.platform.application.request.identity import signed_in
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import safe_next
@@ -26,15 +30,26 @@ class PasskeyRequestView(OIDCAuthenticationRequestView):
         return {**super().get_extra_params(request), "prompt": "login", "max_age": "0"}
 
 
-def ask_passkey(request, name: str) -> HttpResponse:
-    """Keep the press of ``name`` on ``request`` and send its person to the
+def _act(press: passkey.PressWaits) -> str:
+    """What ``press`` does and to what, as a control's press is said (``Press.wanted``), its record by name."""
+
+    spec = command_spec(press.name)
+    called = ""
+    if spec.target is not None and press.target is not None:
+        record = spec.target.drawn(press.target)
+        called = str(press.target) if record is None else spec.target.name_of(record)
+    return capfirst(Press(press.name, called, variant=switched(spec, press.payload)).wanted)
+
+
+def ask_passkey(request, press: passkey.PressWaits) -> HttpResponse:
+    """Keep ``press``, made on ``request``, and send its person to the
     provider for their passkey: a page's script is told where to go, since it
     cannot follow a redirect to another origin."""
 
     provider = PasskeyRequestView().get(request).url
     page = safe_next(request, fallback=reverse("dashboard"), given=request.headers.get("Referer", ""))
     browser = passkey.keep(
-        request, name, state=QueryDict(urlsplit(provider).query)["state"], back=safe_next(request, fallback=page)
+        request, _act(press), state=QueryDict(urlsplit(provider).query)["state"], back=safe_next(request, fallback=page)
     )
     answer = (
         HttpResponse(status=401, headers={"Location": provider})

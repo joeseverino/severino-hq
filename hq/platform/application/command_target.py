@@ -73,6 +73,8 @@ class Target[Record]:
     reads: Capability | str | None = None
     # What the command's page says beside the one it is opened for.
     beside: Callable[[Record], tuple[Fact, ...]] | None = None
+    # What a person calls one, where that is not its ``str``.
+    called: Callable[[Record], str] | None = None
     # ``find`` from a read the answer shares, for one that is not ``stored``'s and reads each name alone.
     shared: Callable[[Any], Record | None] | None = None
 
@@ -100,6 +102,11 @@ class Target[Record]:
         """Whether its records keep the ``updated_at`` a caller's stale-write token is compared with."""
 
         return isinstance(self.find, Stored) and hasattr(self.find.model, "updated_at")
+
+    def name_of(self, record: Record) -> str:
+        """What a person calls ``record``."""
+
+        return self.called(record) if self.called is not None else str(record)
 
     def drawn(self, name: str | int) -> Record | None:
         """The record a press names, from one read however many rows draw a press."""

@@ -238,7 +238,7 @@ class LoginRequiredMiddleware(auth_middleware.LoginRequiredMiddleware):
     """
 
     def process_exception(self, request, exception):
-        return ask_passkey(request, exception.name) if isinstance(exception, PressWaits) else None
+        return ask_passkey(request, exception) if isinstance(exception, PressWaits) else None
 
     @override
     def process_view(self, request, view_func, view_args, view_kwargs):

@@ -157,6 +157,7 @@ class PasskeyTests(KeyedTestCase, TestCase):
                 page, sent = self.finish()
 
                 self.assertContains(page, "Nothing was changed.")
+                self.assertEqual(page.context["page"].title, "Allow example-agent")
                 self.assertContains(page, 'href="/agents/"')
                 self.asked(sent)
                 self.assertTrue(self.blocked())
@@ -183,6 +184,15 @@ class PasskeyTests(KeyedTestCase, TestCase):
         self.confirm(self.asked(self.press()), sub="example-other")
 
         self.assertRedirects(self.finish()[0], "/", fetch_redirect_response=False)
+        self.assertTrue(self.blocked())
+
+    def test_a_refusal_that_comes_back_after_signing_out_starts_an_ordinary_sign_in(self):
+        question = self.asked(self.press())
+        self.client.logout()
+        sent = {"error": "access_denied", "state": question["state"]}
+        answer = self.client.get(reverse("oidc_authentication_callback"), sent, follow=True)
+
+        self.assertNotIn("/passkey/", [url for url, _status in answer.redirect_chain])
         self.assertTrue(self.blocked())
 
     def test_a_press_waits_ten_minutes(self):

@@ -154,10 +154,14 @@ With no rules set, changes to gated infrastructure are held, and so is
 anything destructive, because an API client is an agent
 (`capability_policy.decide`). A procedure run that changes a machine is held
 whatever the rules say, since no rule may allow it. The rules themselves are in
-[Security](Security.md#what-hq-enforces).
+[Security](Security.md#what-hq-enforces). A command that asks for a
+[passkey](Security.md#passkey) is held for an agent whatever its rule says.
 
 A person's own device is no agent: it stands as its person. So the `/agents/`
-rules do not reach it, and nothing it asks for is held.
+rules do not reach it, and nothing it asks for is held. A command that asks for
+a passkey answers it `401` `insufficient_user_authentication` with a
+`WWW-Authenticate` challenge (RFC 9470): no token carries that proof, so its
+person does it in HQ in the browser.
 
 ### Finding a playbook, reading a hold and a playbook's run
 

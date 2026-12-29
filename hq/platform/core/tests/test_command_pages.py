@@ -11,7 +11,7 @@ from dataclasses import dataclass, replace
 from datetime import timedelta
 from typing import Any
 
-from django.test import TestCase, tag
+from django.test import TestCase, override_settings, tag
 from django.urls import reverse
 from django.utils import timezone
 
@@ -31,6 +31,7 @@ from hq.platform.application.integration_testing import override_integration_gra
 from hq.platform.application.integrations import held_graph
 from hq.platform.application.markup_testing import links, text, texts, within
 from hq.platform.application.notification_sources import rows as queued_rows
+from hq.platform.application.passkey import MAY_ASK
 from hq.platform.application.plugins import plugin_capability_specs
 from hq.platform.application.security import Capability, could_hold
 from hq.platform.application.tests.test_github_estate import kept, store
@@ -138,6 +139,16 @@ class EveryCommandPageTests(TestCase):
             with self.subTest(command=spec.name):
                 self.assertTrue(all(switch_words(spec)), "a switch declares its on and off words")
         self.assertIn(DEPENDENCY_UPDATES, {spec.name for spec in switches})
+
+    def test_a_page_says_its_command_may_ask_for_a_passkey_only_where_hq_would(self):
+        for signs_in in (True, False):
+            with override_settings(SEVERINO_OIDC_ENABLED=signs_in):
+                for spec in (each for each in capability_registry() if each.passkey is not None):
+                    with self.subTest(command=spec.name, signs_in=signs_in):
+                        page = self.page(spec.name)
+                        # A press refused already says only why.
+                        may_ask = signs_in and not page.context["submit"].refusal
+                        self.assertEqual(MAY_ASK in text(page), may_ask)
 
     def test_only_a_form_that_can_blank_a_field_warns_of_it(self):
         warned = set()

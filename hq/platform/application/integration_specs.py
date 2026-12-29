@@ -34,7 +34,7 @@ from .display_words import display
 from .json_schemas import fields, sent_schema
 from .reasons import declared_only
 from .search_contracts import SearchDefinition
-from .security import Capability, Principal, Requires
+from .security import AGENT_SURFACES, Capability, Principal, Requires, could_hold
 from .ui import ended
 lazy from . import stored_columns
 lazy from .answers.page import ResourceCollection
@@ -416,7 +416,8 @@ class CapabilitySpec(Requires):
                     f"Capability {self.name!r} asks for a passkey, so it changes something and takes no file: "
                     "its press is kept while the person confirms."
                 )
-            if self.waits is None:
+            # One no agent may hold has none to wait.
+            if self.waits is None and any(could_hold(door, self.required_capabilities) for door in AGENT_SURFACES):
                 object.__setattr__(self, "waits", every_call)
         takes = declared(self.handler, RUNNER_KEYWORDS)
         if (self.asks is not None) != (ASKED_KEYWORD in takes) or (self.asks is not None and self.effect.changes):
@@ -455,12 +456,15 @@ class CapabilitySpec(Requires):
         """What asking for the command wants done, ``{target}`` where its
         record goes: its declared ``wants``, else its words mid-sentence with
         the target after them ("delete the message {target}" from "Delete a
-        message"), or a variant's words for it ("turn off updates for
+        message"), or a variant's words for it: a verb alone acts on it
+        ("block {target}"), more is done for it ("turn off updates for
         {target}")."""
 
         if variant:
             phrase = lower_first(self.words(variant))
-            return f"{phrase} for {TARGET}" if self.target else phrase
+            if not self.target:
+                return phrase
+            return f"{phrase} for {TARGET}" if " " in phrase else f"{phrase} {TARGET}"
         if self.wants:
             return self.wants
         phrase = lower_first(self.title)
