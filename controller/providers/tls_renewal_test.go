@@ -10,6 +10,7 @@ import (
 	"github.com/letsencrypt/pebble/v2/core"
 
 	"github.com/joeseverino/severino-hq/controller/edge"
+	"github.com/joeseverino/severino-hq/controller/runtime"
 )
 
 // A certificate is due when its authority says, asked no more often than it
@@ -88,6 +89,13 @@ func TestAShareOfItsLifeDecidesWhereNoAuthorityDoes(t *testing.T) {
 		leaf.NotBefore = leaf.NotAfter.AddDate(0, 0, -life)
 		if due := shareOfLife(leaf); !due.Equal(leaf.NotAfter.AddDate(0, 0, -left)) {
 			t.Errorf("%d days: due %s before it expires", life, leaf.NotAfter.Sub(due))
+		}
+		// One whose saved files are gone still says so, by what was last read of it.
+		f, said := newIssuance(t, "app.example.com"), ""
+		_, err := f.c.issued(f.c.reconcileTLS)(runtime.WithRenewal(t.Context(), func(due *runtime.CertificateRenewal) { said = due.Due }),
+			f.spec, runtime.TLSCertificateStatus{NotBefore: stamp(leaf.NotBefore), NotAfter: stamp(leaf.NotAfter)})
+		if err == nil || said != stamp(leaf.NotAfter.AddDate(0, 0, -left)) {
+			t.Errorf("%d days, its files gone: due %q, %v", life, said, err)
 		}
 	}
 }

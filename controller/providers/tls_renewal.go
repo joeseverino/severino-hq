@@ -124,13 +124,21 @@ func savedLeaf(lineage string) *x509.Certificate {
 	return leaf
 }
 
-// sayRenewal has the action's report say when the certificate it left saved is due.
-func (r *Registry) sayRenewal(ctx context.Context, spec runtime.TLSCertificateSpec) {
-	dir, err := r.lineagePath(spec)
-	if err != nil {
-		return
+// sayRenewal has the action's report say when the certificate it left saved is
+// due. One whose files are gone is due when last decided, else by the share of
+// its life its last reading tells, so it is ordered again before it expires.
+func (r *Registry) sayRenewal(ctx context.Context, spec runtime.TLSCertificateSpec, seen runtime.TLSCertificateStatus) {
+	held := runtime.RenewalFrom(ctx)
+	if dir, err := r.lineagePath(spec); err == nil {
+		if leaf := savedLeaf(dir); leaf != nil {
+			runtime.RenewalDue(ctx, r.renewal(ctx, leaf, held))
+			return
+		}
 	}
-	if leaf := savedLeaf(dir); leaf != nil {
-		runtime.RenewalDue(ctx, r.renewal(ctx, leaf, runtime.RenewalFrom(ctx)))
+	from, err := time.Parse(time.RFC3339, seen.NotBefore)
+	until, unread := time.Parse(time.RFC3339, seen.NotAfter)
+	if held == nil && err == nil && unread == nil {
+		due := shareOfLife(&x509.Certificate{NotBefore: from, NotAfter: until})
+		runtime.RenewalDue(ctx, &runtime.CertificateRenewal{Due: stamp(due), AskAgain: stamp(r.Now())})
 	}
 }

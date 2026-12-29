@@ -462,14 +462,15 @@ func (r *Registry) publishTLSFacts(ctx context.Context, spec runtime.TLSCertific
 }
 
 // issued acts on a certificate HQ issues: act leaves each site serving it, and
-// what it left is recorded where the certificate says to, with when it is due.
+// what it left is recorded where the certificate says to, with when it is due,
+// which a failure says too.
 func (r *Registry) issued(act func(context.Context, runtime.TLSCertificateSpec) (Result, error)) func(context.Context, runtime.TLSCertificateSpec, runtime.TLSCertificateStatus) (Result, error) {
-	return func(ctx context.Context, spec runtime.TLSCertificateSpec, _ runtime.TLSCertificateStatus) (Result, error) {
+	return func(ctx context.Context, spec runtime.TLSCertificateSpec, seen runtime.TLSCertificateStatus) (Result, error) {
 		result, err := act(ctx, spec)
+		r.sayRenewal(ctx, spec, seen)
 		if err != nil {
 			return Result{}, err
 		}
-		r.sayRenewal(ctx, spec)
 		return r.publishTLSFacts(ctx, spec, result), nil
 	}
 }
