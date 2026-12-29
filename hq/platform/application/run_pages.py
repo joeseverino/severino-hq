@@ -109,7 +109,7 @@ def run_sections(
 
 def run_diffs(run: OperationRequest) -> tuple[Section, ...]:
     """What the playbook of ``run`` wrote of what it changes, folded, a section
-    for each machine it ran on, the last with what goes with it (``_with``)."""
+    for each machine it ran on, the first led by what goes with it (``_with``)."""
 
     written = run.hosts.exclude(preview="").order_by("host").values_list("host", "preview")
     return diffs(tuple((host, tuple(text.splitlines())) for host, text in written), _with(run))
@@ -133,12 +133,12 @@ def _with(run: OperationRequest) -> tuple[Group, ...]:
 
 def diffs(written: tuple[tuple[str, tuple[str, ...]], ...], beside: tuple[Group, ...] = ()) -> tuple[Section, ...]:
     wrote = [(host, MachinePreview(lines)) for host, lines in written]
-    last = next((host for host, each in reversed(wrote) if each.plays or each.recap), None)
-    found = tuple(_diff(host, each, beside if host == last else (), named=len(wrote) > 1) for host, each in wrote)
+    first = next((host for host, each in wrote if each.plays or each.recap), None)
+    found = tuple(_diff(host, each, beside if host == first else (), named=len(wrote) > 1) for host, each in wrote)
     return (
         found
-        if last or not beside
-        else (*found, _fold(beside, tuple(row for group in beside for row in group.rows), Cell()))
+        if first or not beside
+        else (_fold(beside, tuple(row for group in beside for row in group.rows), Cell()), *found)
     )
 
 
@@ -152,8 +152,8 @@ def _diff(host: str, wrote: MachinePreview, beside: tuple[Group, ...], *, named:
         return Section("Output", (_machine(host, named=named), around))
     whole = (Section("Other output", around, folded=True), Section("Recap", Readout(wrote.recap), folded=True))
     several = len(wrote.machines) > 1
-    plays = (*(_play(play, several=several) for play in wrote.plays), *beside)
-    changed = (*(step for step in wrote.steps if step.changes), *(row for group in beside for row in group.rows))
+    plays = (*beside, *(_play(play, several=several) for play in wrote.plays))
+    changed = (*(row for group in beside for row in group.rows), *(step for step in wrote.steps if step.changes))
     return _fold(plays, changed, _machine(host, named=named), *whole)
 
 
@@ -162,8 +162,8 @@ def _machine(host: str, *, named: bool) -> Cell:
 
 
 def _fold(groups: tuple[Group, ...], changed: tuple[object, ...], of: Body, *also: Body) -> Section:
-    """A row for each step that changes something or failed, by the play it
-    is of, and each file that goes with them, then ``also``; how many ``changed``."""
+    """A row for each file that goes with the run, then each step that changes
+    something or failed, by the play it is of, then ``also``; how many ``changed``."""
 
     table = DataTable(
         "Diff",

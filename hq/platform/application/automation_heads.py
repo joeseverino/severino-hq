@@ -197,6 +197,14 @@ class HeadWay:
 
         return rejection(self.asked[0]) if self.asked[0] is not None and self.applied is None else None
 
+    @cached_property
+    def loads(self) -> tuple[str, ...]:
+        """Each Caddyfile its approval lets through (``WithSetup``): as that named it once applied, else as it waits now."""
+
+        if (apply := self.applied) is not None:
+            return tuple(handed(apply).get("caddyfiles", ()))
+        return tuple(with_setup().waits(self.asked[0])) if self.asked[0] is not None else ()
+
     @property
     def behind(self) -> bool:
         """Whether a newer head is still to be scanned or previewed, before which nobody knows what applying it does."""
@@ -306,12 +314,12 @@ def _release(way: HeadWay) -> Read | None:
 
 
 def _caddyfiles(way: HeadWay) -> Read | None:
-    """How each server's load of the Caddyfile its approval let through
+    """How each server's load of the Caddyfile its approval lets through
     stands. It ends as they do: one that failed is its server's own to say."""
 
-    if (apply := way.applied) is None or "caddyfiles" not in handed(apply):
+    if not way.loads:
         return None
-    if (loads := started(apply)) is None:
+    if (apply := way.applied) is None or (loads := started(apply)) is None:
         return Read(Standing(IDLE)) if refusal(apply) is None else None
     runs = list(OperationRequest.objects.filter(pk__in=loads).select_related("resource").order_by("input__server"))
     if not runs:
@@ -353,8 +361,8 @@ def _carries(way: HeadWay) -> Carried | None:
     if (applied := way.applied is not None) and way.adopts_alone is None:
         return None
     adopts = way.adoption.bound if way.adoption is not None else {}
-    loads = with_setup().waits(way.asked[0]) if way.asked[0] is not None and not applied else ()
-    said = applies_said({} if applied else way.commits, {} if applied else way.release, adopts, loads)
+    commits, release, loads = ({}, {}, ()) if applied else (way.commits, way.release, way.loads)
+    said = applies_said(commits, release, adopts, loads)
     return Carried(on=_acts_on(way), weighed=tuple(Weighed.of(label, answer) for label, answer in said))
 
 
