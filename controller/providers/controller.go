@@ -325,6 +325,9 @@ func (c *Controller) readKind(ctx context.Context, reader Reader) runtime.KindRe
 // subjects read whether or not it moved.
 // Providers are read at once, one provider's kinds in turn, so a credential it
 // refuses is refused once and not by every kind asking at the same moment.
+// Reads that give way (runtime.GivesWay) end with the kind each provider is on,
+// its first at least, so rings one after another never starve them. Those left
+// are in no report, but for a tally, which costs nothing.
 // An unreachable provider reports as unreachable rather than failing the sweep.
 func (c *Controller) Inventory(ctx context.Context, read runtime.SweepRead) (runtime.Inventory, error) {
 	c.subjects = read.Subjects
@@ -366,7 +369,16 @@ func (c *Controller) Inventory(ctx context.Context, read runtime.SweepRead) (run
 	var wg sync.WaitGroup
 	for _, kinds := range groups {
 		wg.Go(func() {
-			for _, kind := range kinds {
+			cut := false
+			for i, kind := range kinds {
+				// A provider's leftover kinds are one read, never parted.
+				turn := c.turns[kind]
+				if i > 0 && (turn != readLeftover || c.turns[kinds[i-1]] != readLeftover) {
+					cut = cut || runtime.GivesWay(ctx)
+				}
+				if cut && turn != readTally {
+					continue
+				}
 				began := time.Now()
 				reading := ctx
 				if !c.logsIn(kind) {

@@ -211,7 +211,7 @@ type Providers interface {
 	Execute(context.Context, Resource, string) (Result, error)
 	Connections(context.Context, []string) ([]ConnectionRecord, error)
 	// Inventory reads the kinds HQ named, and each of its subjects whether or
-	// not it moved.
+	// not it moved. Once GivesWay, it starts no more and answers with those it read.
 	Inventory(ctx context.Context, read SweepRead) (Inventory, error)
 	AnalyticsSites(context.Context) ([]AnalyticsSiteIdentity, error)
 	Analytics(context.Context, []AnalyticsSiteIdentity, []AnalyticsWindow) (AnalyticsReadings, error)

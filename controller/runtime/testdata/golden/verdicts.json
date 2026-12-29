@@ -58,6 +58,7 @@
         "tailscale.settings",
         "tailscale.user"
       ],
+      "asked": [],
       "subjects": {}
     },
     "steps": [
@@ -75,6 +76,7 @@
     "reason": "Nothing is due.",
     "read": {
       "kinds": [],
+      "asked": [],
       "subjects": {}
     },
     "steps": [],
@@ -88,6 +90,7 @@
       "kinds": [
         "adguard.rewrite"
       ],
+      "asked": [],
       "subjects": {}
     },
     "steps": [],
@@ -101,6 +104,9 @@
       "kinds": [
         "adguard.rewrite"
       ],
+      "asked": [
+        "adguard.rewrite"
+      ],
       "subjects": {}
     },
     "steps": [],
@@ -112,6 +118,11 @@
     "reason": "A refresh was asked for github.repository example/app.",
     "read": {
       "kinds": [
+        "github.open_pull_request",
+        "github.repository",
+        "github.workflow_run"
+      ],
+      "asked": [
         "github.open_pull_request",
         "github.repository",
         "github.workflow_run"
@@ -131,6 +142,12 @@
     "reason": "A refresh was asked for example-down.",
     "read": {
       "kinds": [
+        "caddy.route",
+        "caddy.server",
+        "host.edge_reboot",
+        "host.perimeter"
+      ],
+      "asked": [
         "caddy.route",
         "caddy.server",
         "host.edge_reboot",
@@ -201,6 +218,11 @@
         "tailscale.settings",
         "tailscale.user"
       ],
+      "asked": [
+        "github.open_pull_request",
+        "github.repository",
+        "github.workflow_run"
+      ],
       "subjects": {
         "github.repository": [
           "example/app"
@@ -222,6 +244,9 @@
     "reason": "A refresh was asked for cloudflare.worker.",
     "read": {
       "kinds": [
+        "cloudflare.worker"
+      ],
+      "asked": [
         "cloudflare.worker"
       ],
       "subjects": {}

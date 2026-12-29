@@ -87,14 +87,16 @@ def begin(controller_id: str) -> SweepVerdict:
             reading_due.give_back(of(DEPENDENCY_RUN_KIND, dependency_waits()), began)
         steps = [step for step in SweepStep if step in taken]
         settle_steps(began, steps)
-    asked = [row.subject for row in rows if row.kind == REPOSITORY_KIND and row.subject and row.asked_at]
+    asked = [row for row in rows if row.asked_at]
+    named = [row.subject for row in asked if row.kind == REPOSITORY_KIND and row.subject]
     return {
         "ok": True,
         "due": bool(rows),
         "reason": _why(rows) or NOTHING_DUE,
         "read": {
-            "kinds": sorted(read_together(taken - set(SweepStep))),
-            "subjects": {REPOSITORY_KIND: sorted(asked)} if asked else {},
+            "kinds": _kinds(rows),
+            "asked": _kinds(asked),
+            "subjects": {REPOSITORY_KIND: sorted(named)} if named else {},
         },
         "steps": steps,
         "carry": _carried(controller_id, rows) if SweepStep.CONNECTIONS in taken else [],
@@ -102,6 +104,12 @@ def begin(controller_id: str) -> SweepVerdict:
 
 
 NOTHING_DUE = "Nothing is due."
+
+
+def _kinds(rows: Iterable[Row]) -> list[str]:
+    """The kinds a pass that took ``rows`` reads for them."""
+
+    return sorted(read_together({row.kind for row in rows} - set(SweepStep)))
 
 
 def _carried(controller_id: str, taken: Iterable[Row]) -> list[str]:
@@ -134,6 +142,8 @@ class SweepRead(TypedDict):
 
     kinds: list[ResourceKind]
     """The kinds the pass reads, and none beside them."""
+    asked: list[ResourceKind]
+    """Those of ``kinds`` an event or a person asked for, which are read and reported before the rest."""
     subjects: dict[str, list[Annotated[str, Field(max_length=255)]]]
     """What of a kind was asked for by itself, as its provider names it, such as a repository: read whether or not
     it moved.

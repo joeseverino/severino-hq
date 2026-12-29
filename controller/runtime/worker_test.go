@@ -128,8 +128,10 @@ type fakeProviders struct {
 	ProbeCalls int
 	ExecErr    error
 	Carried    []string
-	// Read is what the sweep was told to read, nil before it reads.
-	Read           *SweepRead
+	// Told is each read asked of it, in turn, and GaveWay whether each was
+	// to start no more reads as it ended.
+	Told           []SweepRead
+	GaveWay        []bool
 	Sites          []AnalyticsSiteIdentity
 	AnalyticsCalls int
 	SnapshotOpen   bool
@@ -154,11 +156,12 @@ func (p *fakeProviders) Connections(_ context.Context, carry []string) ([]Connec
 	p.ProbeCalls++
 	return append([]ConnectionRecord{}, p.Found...), nil
 }
-func (p *fakeProviders) Inventory(_ context.Context, told SweepRead) (Inventory, error) {
-	p.Read = &told
+func (p *fakeProviders) Inventory(ctx context.Context, told SweepRead) (Inventory, error) {
+	p.Told = append(p.Told, told)
 	if p.Reading != nil {
 		p.Reading()
 	}
+	p.GaveWay = append(p.GaveWay, GivesWay(ctx))
 	read := KindReport{OK: true, Records: []any{"as read"}}
 	return Inventory{"example.kind": read, "example.other": read}, nil
 }
@@ -370,6 +373,47 @@ func TestARingWhileTheSweepReadsIsClaimedBeforeItEnds(t *testing.T) {
 		}
 		if other := inventory["example.other"]; other.Carried || len(other.Records) != 1 {
 			t.Errorf("a kind no operation touched was withheld: %+v", other)
+		}
+	}
+}
+
+// What was asked for is reported before the rest is read, to its end though
+// the doorbell rings, and the rest then gives way to that ring. An operation's
+// kind is withheld from both reports, whichever was being read as it acted.
+func TestWhatWasAskedForLeadsAndTheClockGivesWay(t *testing.T) {
+	w, b, p := newWorker()
+	b.Responses["sweep-due"] = SweepVerdict{Due: true, Read: SweepRead{
+		Kinds: []ResourceKind{"example.kind", "example.other", "example.third"}, Asked: []ResourceKind{"example.other"},
+	}}
+	bell, reported := make(chan struct{}, 1), make(chan struct{})
+	w.Bell = bell
+	b.Reported = func() { close(reported) }
+	before := [][]string{}
+	p.Reading = func() {
+		before = append(before, b.actions())
+		if len(p.Told) == 1 {
+			b.mu.Lock()
+			b.Pending = []Pending{pending("rung")}
+			b.mu.Unlock()
+			bell <- struct{}{}
+			<-reported
+		}
+	}
+	if code, err := w.Run(t.Context()); code != 0 || err != nil {
+		t.Fatalf("%d %v", code, err)
+	}
+	if len(p.Told) != 2 || !slices.Equal(p.Told[0].Kinds, []ResourceKind{"example.other"}) || !slices.Equal(p.Told[1].Kinds, []ResourceKind{"example.kind", "example.third"}) {
+		t.Fatalf("read %+v", p.Told)
+	}
+	if !slices.Contains(before[1], "inventory") {
+		t.Errorf("the rest was read before what was asked for was reported: %v", before[1])
+	}
+	if !slices.Equal(p.GaveWay, []bool{false, true}) {
+		t.Errorf("gave way: %v", p.GaveWay)
+	}
+	for _, call := range b.Calls {
+		if inventory, ok := call.Payload.(Inventory); ok && len(inventory) != 1 {
+			t.Errorf("the kind an operation acted on was reported: %+v", inventory)
 		}
 	}
 }

@@ -194,6 +194,8 @@ class FromLastTests(SimpleTestCase):
                 # What GitHub counted beyond the last sweep's own spend.
                 ([_hour(used=100)], _hour(minute=5, used=165), {"others_spent": 25}),
                 ([], _hour(used=3000), {"others_spent": None}),
+                # A sweep that reports twice, what was asked for and the rest, keeps what it said first.
+                ([_hour(used=165, others_spent=25)], _hour(used=165), {"others_spent": 25}),
                 (
                     [_hour(used=100)],
                     _hour(minute=5, used=4000, resets="2030-01-02T18:50:00+00:00"),

@@ -12259,6 +12259,13 @@
             },
             "type": "array"
           },
+          "asked": {
+            "description": "Those of ``kinds`` an event or a person asked for, which are read and reported before the rest.",
+            "items": {
+              "$ref": "#/components/schemas/ResourceKind"
+            },
+            "type": "array"
+          },
           "subjects": {
             "additionalProperties": {
               "items": {
@@ -12273,6 +12280,7 @@
         },
         "required": [
           "kinds",
+          "asked",
           "subjects"
         ],
         "type": "object"

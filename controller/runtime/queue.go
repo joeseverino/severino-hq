@@ -3,6 +3,7 @@ package runtime
 import (
 	"context"
 	"sync"
+	"sync/atomic"
 )
 
 // queue is an applying pass's one worker of queued operations. It claims as
@@ -21,10 +22,11 @@ type queue struct {
 
 	mu sync.Mutex
 	// acting counts each kind's operations under way; acted is the kinds an
-	// operation acted on while the sweep read, which its inventory withholds.
-	acting  map[ResourceKind]int
-	acted   map[ResourceKind]bool
-	reading bool
+	// operation acted on while the sweep read, which each of its inventories withholds.
+	acting map[ResourceKind]int
+	acted  map[ResourceKind]bool
+	// rung is whether the doorbell has rung since the pass began to listen.
+	rung atomic.Bool
 	// settling is held by each operation's report, and by the sweep from
 	// choosing what it withholds until HQ has its inventory, so no reading
 	// taken before an operation reaches HQ after that operation's report.
@@ -62,6 +64,7 @@ func (q *queue) listen(ctx context.Context) func() {
 			case <-ctx.Done():
 				return
 			case <-q.w.Bell:
+				q.rung.Store(true)
 				q.drain(ctx)
 			}
 		}
@@ -77,9 +80,7 @@ func (q *queue) begin(kind ResourceKind) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	q.acting[kind]++
-	if q.reading {
-		q.acted[kind] = true
-	}
+	q.acted[kind] = true
 }
 
 func (q *queue) end(kind ResourceKind) {
@@ -93,7 +94,6 @@ func (q *queue) end(kind ResourceKind) {
 func (q *queue) reads() {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	q.reading = true
 	clear(q.acted)
 	for kind, n := range q.acting {
 		if n > 0 {
@@ -102,14 +102,14 @@ func (q *queue) reads() {
 	}
 }
 
-// settle hands HQ the sweep's inventory through post, each kind an operation
-// acted on while it read left out, so HQ keeps what that operation's report
-// settled and an ask for the kind stands until the next read.
+// settle hands HQ an inventory of the sweep's through post, each kind an
+// operation acted on since the sweep began to read left out, so HQ keeps what
+// that operation's report settled and an ask for the kind stands until the
+// next read.
 func (q *queue) settle(inventory Inventory, post func(Inventory)) {
 	q.settling.Lock()
 	defer q.settling.Unlock()
 	q.mu.Lock()
-	q.reading = false
 	for kind := range q.acted {
 		delete(inventory, string(kind))
 	}

@@ -700,7 +700,10 @@ def _others(before: Mapping[str, Any] | None, record: Mapping[str, Any]) -> tupl
     if before is None or not record.get("resets_at") or before.get("resets_at") != record.get("resets_at"):
         return None, None
     then, now = moment(before.get("started_at")), moment(record.get("started_at"))
-    if then is None or now is None or then >= now:
+    if then is not None and then == now:
+        # The same sweep's, told again as it ends.
+        return before.get("others_spent"), before.get("others_since")
+    if then is None or now is None or then > now:
         return None, None
     between = int(record.get("used") or 0) - int(before.get("used") or 0) - int(before.get("spent") or 0)
     return max(between, 0) + int(before.get("others_spent") or 0), str(

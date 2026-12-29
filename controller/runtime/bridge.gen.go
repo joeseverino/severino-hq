@@ -5289,6 +5289,9 @@ type StepFailure struct {
 
 // SweepRead What a pass reads of the kinds.
 type SweepRead struct {
+	// Asked Those of ``kinds`` an event or a person asked for, which are read and reported before the rest.
+	Asked []ResourceKind `json:"asked"`
+
 	// Kinds The kinds the pass reads, and none beside them.
 	Kinds []ResourceKind `json:"kinds"`
 

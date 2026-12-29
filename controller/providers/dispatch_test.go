@@ -3,6 +3,7 @@ package providers
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -83,6 +84,27 @@ func TestAReportsErrorIsCutToItsLimit(t *testing.T) {
 	report := dispatchController(supplied(), runtime.ControllerRegistry{}).readKind(t.Context(), func(context.Context) ([]any, error) { return nil, errors.New(long) })
 	if report.OK || report.Error != string([]rune(long)[:runtime.ReportTextLimit]) {
 		t.Errorf("%+v", report)
+	}
+}
+
+// Reads that give way end with each provider's kind under way, but for one
+// read reported as several kinds, which is whole, and the tally of it all.
+func TestASweepThatGivesWayStartsNoMoreReads(t *testing.T) {
+	controller := dispatchController(supplied(), runtime.ControllerRegistry{})
+	read := runtime.SweepRead{}
+	for _, kind := range []runtime.ResourceKind{"alpha.one", "alpha.tally", "alpha.two", "beta.one", "beta.shared", "gamma.one", "gamma.shared"} {
+		controller.readers[string(kind)] = func(context.Context) ([]any, error) { return nil, nil }
+		read.Kinds = append(read.Kinds, kind)
+	}
+	controller.turns = map[string]readTurn{"alpha.tally": readTally, "beta.one": readLeftover, "beta.shared": readLeftover, "gamma.shared": readLeftover}
+	for rung, want := range map[bool][]string{
+		true:  {"alpha.one", "alpha.tally", "beta.one", "beta.shared", "gamma.one"},
+		false: {"alpha.one", "alpha.tally", "alpha.two", "beta.one", "beta.shared", "gamma.one", "gamma.shared"},
+	} {
+		found, err := controller.Inventory(runtime.GivingWay(t.Context(), func() bool { return rung }), read)
+		if got := sortedKeys(found); err != nil || !slices.Equal(got, want) {
+			t.Errorf("rung %t: read %v, %v", rung, got, err)
+		}
 	}
 }
 
