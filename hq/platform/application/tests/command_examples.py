@@ -476,6 +476,12 @@ def caddyfile_waits() -> dict[str, str]:
     return {"repository": REPOSITORY, "caddyfiles": site_steps.CADDYFILE}
 
 
+def files_refused() -> None:
+    """The server refused what git holds, naming the file that is why."""
+
+    site_steps.stands(operator(username="loader"), site_steps.LOAD_REFUSED)
+
+
 def firewall_listed() -> dict[str, Any]:
     """A machine whose firewall's paths a repository lists, one as it stands."""
 
@@ -753,7 +759,11 @@ EXAMPLES = (
         breaks={},
         never=({"server": MACHINE, "name": "web"},),
     ),
-    CommandExample(command=LOAD, kept=site_server, breaks={MISSING: gone(Project)}),
+    CommandExample(
+        command=LOAD,
+        kept=site_server,
+        breaks={MISSING: gone(Project), "site-files-loadable": files_refused},
+    ),
     CommandExample(
         command=APPROVE,
         kept=caddyfile_waits,

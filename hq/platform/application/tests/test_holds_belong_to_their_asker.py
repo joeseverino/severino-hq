@@ -156,7 +156,7 @@ class AFindingsAskTests(TestCase):
 
         def read(machine, waiting):
             said = {**HEALTHY, "machine": machine, "security_upgrades": waiting, "upgrades_waiting": waiting}
-            for at in (timezone.now() - timedelta(days=2), timezone.now()):
+            for at in (timezone.now() - timedelta(days=3), timezone.now()):
                 keep(HEALTH_KIND, "machine", said, read_at=at)
             with projection_scope():
                 raised = raised_findings(principal=cli_principal())

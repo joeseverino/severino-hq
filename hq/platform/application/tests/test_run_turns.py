@@ -176,7 +176,7 @@ if HYPOTHESIS:
             super().__init__()
             self.test = test
             self._example = one_example()
-            self.clock, _drawn = self._example.__enter__()
+            self.clock = self._example.__enter__()[0]
             self.paused = False
             # The step each run was first asked as.
             self.steps = {}

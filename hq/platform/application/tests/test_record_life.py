@@ -157,7 +157,7 @@ if HYPOTHESIS:
             assert not ProviderInventory.objects.exists(), "an example began with another's sweep"
             self.principal = cli_principal()
             self._example = one_example()
-            self._moment, _drawn = self._example.__enter__()
+            self._moment = self._example.__enter__()[0]
             # AdGuard's rewrites, each a domain and its answer by what makes
             # it that record, in the order it lists them.
             self.live: dict[tuple[str, ...], tuple[str, str]] = {}

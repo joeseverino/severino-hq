@@ -484,12 +484,12 @@ class FragmentBrowserTests(BrowserGate):
         self.page.evaluate("(note) => { document.querySelector(note).was = true; }", note)
         self.landed()
         # Landed, everything but the ask is drawn again, the note with it,
-        # and the new note is the one its form names.
+        # and the new note names the ask's form.
         self.page.wait_for_function("() => document.querySelector('[data-probe=said]').textContent === 'as it is now'")
         state = self.page.evaluate(
             "(note) => ({asks: document.querySelectorAll('[data-ask]').length,"
             " newNote: document.querySelector(note).was !== true,"
-            " named: [...document.querySelector('form[data-fragment-auto]').elements].some((field) => field.matches(note))})",
+            " named: document.querySelector(note).dataset.askNote === document.querySelector('form[data-fragment-auto]').id})",
             note,
         )
         self.assertEqual(state, {"asks": 1, "newNote": True, "named": True})

@@ -87,7 +87,7 @@ repository. This one names none of them: it holds the contract they meet at
 
 Not yet:
 
-- **A git host other than github.com.** With Forgejo, GitLab or GitHub Enterprise Server, HQ edits no file and opens no pull request.
+- **A git host other than github.com for more than sites.** On Forgejo HQ keeps your sites, and no other file. It works with neither GitLab nor GitHub Enterprise Server.
 - **Single sign-on other than through Pocket ID.** Without it, people sign in with a password and agents have no MCP.
 - **A reverse proxy other than Caddy.** HQ neither reads nor changes its sites.
 - **Containers with no Portainer in front of them**, or on Kubernetes.

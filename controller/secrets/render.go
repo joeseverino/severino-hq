@@ -386,17 +386,17 @@ func (r *Runner) fromHost(registry project.Registry) (source, error) {
 	return found, nil
 }
 
-// settled is Connect's health once its sync has started: after a start of its
-// own it waits for the first request's token, and says so for a second or two
-// after it answered that request. One that still waits by the last look has no
-// credentials to sync with, which is what HQ is then told.
+// settled is Connect's health once its sync is active: after a start of its
+// own it knows nothing of it yet, then waits for the first request's token, and
+// says so for some seconds after it answered that request. What it says by the
+// last look is how it stands, which is what HQ is then told.
 func (r *Runner) settled(ctx context.Context, client *connect.Client) (connect.Health, error) {
 	for look := 1; ; look++ {
 		health, err := client.Health(ctx)
-		waits := slices.ContainsFunc(health.Dependencies, func(each connectapi.ServiceDependency) bool {
-			return secretstatus.Word(each.Service) == "sync" && secretstatus.Word(each.Status) == "TOKEN_NEEDED"
+		starts := slices.ContainsFunc(health.Dependencies, func(each connectapi.ServiceDependency) bool {
+			return secretstatus.Word(each.Service) == "sync" && secretstatus.Word(each.Status) != "ACTIVE"
 		})
-		if err != nil || !waits || look == 5 || r.Sleep(ctx, time.Second) != nil {
+		if err != nil || !starts || look == 10 || r.Sleep(ctx, time.Second) != nil {
 			return health, err
 		}
 	}
