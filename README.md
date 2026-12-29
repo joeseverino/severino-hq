@@ -208,7 +208,7 @@ alike work to [`AGENTS.md`](AGENTS.md), the engineering contract.
 | [Development](docs/Development.md) | setup, gates, browser checks, repository layout |
 | [AI and HQ](docs/AI.md) | how agents build HQ, and how they operate it |
 | [Dependencies](docs/Dependencies.md) | where every pin lives and how to move one |
-| [Structural Gate](docs/Structural-Gate.md) | how the duplication gate classifies source |
+| [Structural Gate](docs/Structural-Gate.md) | what the duplication gate fails, and asking the code graph |
 | [Deployment](docs/Deployment.md) | the pipeline, the host, `hq-host`, a new host |
 | [Secrets](docs/Secrets.md) | the vault, the renderer, connections and credentials |
 | [Security](docs/Security.md) | the security design and the production checklist |

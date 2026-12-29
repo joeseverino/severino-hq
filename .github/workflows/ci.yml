@@ -161,8 +161,8 @@ jobs:
         run: git fetch --no-tags --unshallow origin +refs/heads/main:refs/remotes/origin/main
       - uses: ./.github/actions/toolchain
         with:
-          # The structural bar builds its Go inspector from the controller's
-          # module, and lint:openapi lints with Redocly from npm.
+          # lint:controller reads the controller's module, and lint:openapi
+          # lints with Redocly from npm.
           go: true
           npm: true
       - name: Lint
