@@ -2040,7 +2040,7 @@ read, audit and refuse alike, and rejecting an agent's held apply turns the head
 down the same way. From then on the way ends at Approve, saying who and why;
 nothing raises it, HQ previews the head no more, each request held there is
 answered rejected, and an apply of any preview of that head is refused in those
-words where it is authorized (`automation_heads.rejection`), until a newer head
+words where it is authorized (`head_rejection.rejection`), until a newer head
 is previewed. A reject and an apply asked at once are each a capability's one
 transaction, so whichever commits first refuses the other. A person may still run
 the playbook itself at that commit. The note on an agent's own held request is

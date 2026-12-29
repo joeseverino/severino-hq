@@ -754,7 +754,8 @@ SEEDS: dict[str, Seed] = {
     "app-updates": _on_estate(seeded_updates.updates),
     # HQ's preview of each head failed, then a person's preview of the newest passed.
     "head-superseded": _on_estate(lambda owner: example_estate.automation.head_superseded(web_principal(owner))),
-    # HQ's preview of the newest head runs, or failed.
+    # HQ's preview of the newest head runs, failed, or waits for a person to ask.
+    "head-held": _on_estate(lambda owner: example_estate.automation.head_held(web_principal(owner))),
     "head-previewing": _on_estate(lambda owner: example_estate.automation.head_previewing(web_principal(owner))),
     "head-preview-failed": _on_estate(
         lambda owner: example_estate.automation.head_preview_failed(web_principal(owner))

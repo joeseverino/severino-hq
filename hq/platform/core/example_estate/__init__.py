@@ -76,8 +76,8 @@ def build(owner):
         LinkedAccount.objects.create(
             user=owner,
             provider=LinkedAccount.Provider.GITHUB,
-            login="example",
-            account_id="583231",
+            login=work.OWN_ACCOUNT[1],
+            account_id=work.OWN_ACCOUNT[0],
             # A grant only a controller could open, which none here does.
             grant="hq2.example.example",
         )

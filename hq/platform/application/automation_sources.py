@@ -44,7 +44,7 @@ lazy from .automation_workers import machines_cell
 lazy from .cadence import ask, automation_standing
 lazy from .command_routes import command_url
 lazy from .entity_links import declared_link
-lazy from .github_estate import repository_for
+lazy from .github_estate import Repository, repository_for
 lazy from .github_public import repository_key
 lazy from .infrastructure import ManagedResourceCommand, save_sourced
 lazy from .moments import today
@@ -109,12 +109,23 @@ def _source(principal: Principal) -> ManagedResource:
     return models.ManagedResource.objects.select_for_update().get(key=SOURCE_KEY)
 
 
+def _repository(newest: SourceProposal | None) -> Repository | None:
+    return repository_for(newest.repository) if newest is not None and newest.repository else None
+
+
+def source_repository() -> Repository | None:
+    """The playbooks' repository as HQ last read it; None while no scan
+    result names it, or HQ has not read it."""
+
+    return _repository(automation_adoption.scan_result())
+
+
 def _head(newest: SourceProposal | None) -> str:
     """The head of the default branch of the repository ``newest`` names, as
     HQ last read it; "" for none."""
 
-    found = repository_for(newest.repository) if newest is not None and newest.repository else None
-    return str(((found.head if found else None) or {}).get("sha", ""))
+    found = _repository(newest)
+    return found.head.get("sha", "") if found is not None else ""
 
 
 def source_head() -> str:

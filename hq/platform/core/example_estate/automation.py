@@ -101,7 +101,7 @@ from .names import (
 )
 from .preview import PREVIEW
 from .sweep import amend, answered
-from .work import landed, late_reading
+from .work import APP_ACCOUNT, OWN_ACCOUNT, landed, late_reading
 
 # The automation worker, as it names itself when it claims.
 WORKER = "playbook-worker"
@@ -604,6 +604,7 @@ NEWEST_HEAD = hexed("playbooks", "newest head", length=40)
 PINNED_HEAD = hexed("playbooks", "pinned head", length=40)
 _SETUP_CHANGED = "Rotate the journal by size (#42)"
 _HEADS = uuid5(NAMESPACE_URL, "https://example.com/heads")
+_HELD_HEAD = uuid5(NAMESPACE_URL, "https://example.com/held-head")
 _UNTOLD_HEAD = uuid5(NAMESPACE_URL, "https://example.com/untold-head")
 _APPLYING_HEAD = uuid5(NAMESPACE_URL, "https://example.com/applying-head")
 _ASKED_HEAD = uuid5(NAMESPACE_URL, "https://example.com/asked-head")
@@ -680,10 +681,10 @@ def _source_read() -> None:
     _head_read(HOST_REVISION, "Preview host.yml at each head of main (#40)")
 
 
-def _head_read(head: str, subject: str, *apps: str) -> None:
+def _head_read(head: str, subject: str, *apps: str, by: tuple[str, str] = OWN_ACCOUNT) -> None:
     amend(
         REPOSITORY_KIND,
-        change=lambda each: {**each, **landed(each, head, subject, *apps)},
+        change=lambda each: {**each, **landed(each, head, subject, *apps, by=by)},
         repository=SOURCE_REPOSITORY,
     )
 
@@ -750,6 +751,8 @@ def _heads_previewed(
     _adopt(_scanned("example-scan-host-apply", found, "Read the playbooks.", timedelta(days=1)), person)
     _freed(MACHINE)
     _source_read()
+    # HQ previews a head by itself only from a commit a run of its playbook started at.
+    _head_ran(person, HOST_REVISION, _reported(HOST_CHANGES), check=True, ago=timedelta(hours=22))
     if releases:
         _apps_beside(person, *unread)
     previews = OperationRequest.objects.filter(
@@ -889,10 +892,17 @@ def head_applying(person: Principal, stand: str) -> None:
             _head_ran(person, newer, _reported(HOST_CHANGES), check=True)
 
 
-def _head_ran(person: Principal, head: str, ended: Callable[[OperationRequest], None], *, check: bool = False) -> None:
-    """``person``'s own run of the playbook HQ previews, or preview of it, at ``head``, half a minute ago."""
+def _head_ran(
+    person: Principal,
+    head: str,
+    ended: Callable[[OperationRequest], None],
+    *,
+    check: bool = False,
+    ago: timedelta = timedelta(seconds=30),
+) -> None:
+    """``person``'s own run of the playbook HQ previews, or preview of it, at ``head``, ``ago``."""
 
-    manifest, ago = operation_registry()[HOST_APPLY], timedelta(seconds=30)
+    manifest = operation_registry()[HOST_APPLY]
     _asked(manifest, MACHINE, person, ago, ended, approver=person, parameters={"revision": head}, check=check)
 
 
@@ -1036,6 +1046,19 @@ def head_previewing(person: Principal) -> None:
         run = _previews().get(state=OperationRequest.State.QUEUED)
         OperationRequest.objects.filter(pk=run.pk).update(created_at=scan.created_at, updated_at=scan.created_at)
         _carry_out(run, scan.created_at, _working(((HOST_TASK, "started", ""),)))
+
+
+def head_held(person: Principal) -> None:
+    """A head that landed two minutes ago, merged by HQ's GitHub App with
+    nobody's decision in HQ behind it: no preview of it runs until ``person`` asks for one."""
+
+    with numbered(_HELD_HEAD):
+        _heads_previewed(person, HOST_IN_SYNC)
+        _head_read(PINNED_HEAD, "Keep the journal for 90 days (#43)", by=APP_ACCOUNT)
+        found = _host_catalog(PINNED_HEAD, **{SETUP_ROLE: "changed again"})
+        _scanned("example-scan-held", found, "Read the playbooks.", timedelta(minutes=2))
+    if _previews().filter(state=OperationRequest.State.QUEUED).exists():
+        raise RuntimeError("A head no person merged was previewed.")
 
 
 def _previews() -> QuerySet[OperationRequest]:

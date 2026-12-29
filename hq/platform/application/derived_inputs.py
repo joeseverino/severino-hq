@@ -295,6 +295,9 @@ FINDINGS_READS: tuple[str | Any, ...] = (
     # Who asked each run a workflow's step shows (``history.asked_by``), and
     # who the brakes hold back, whose asks wait: the pause and each block.
     accounts,
+    # Whose merge of a head has HQ preview it.
+    "core.LinkedAccount",
+    "core.PersonRole",
     "core.AgentAccess",
     blocked,
     "assets.Asset",

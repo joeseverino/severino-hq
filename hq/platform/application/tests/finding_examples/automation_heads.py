@@ -8,11 +8,13 @@ from hq.platform.core.testing import declare
 
 from ... import automation_adoption
 from ...automation_runs import APPLY, REJECT
-from ..procedures import APP, AT_REVISION, catalog, manifest, reported
+from ...head_moves import PREVIEW
+from ...head_moves_testing import branch_read, move, ran_at
+from ..procedures import APP, AT_REVISION, SOURCE, adopted, catalog, manifest, reported, scan_found
 from . import Example, Examples, Raised, answering, on
 
 PLAYBOOK = "example.host_apply"
-HEAD = "a" * 40
+HEAD, ROOT = "a" * 40, "0" * 40
 
 
 def previewed(changed: int, *, machine: str = APP, outdated: bool = False, adopts: bool = False) -> Example:
@@ -27,8 +29,8 @@ def previewed(changed: int, *, machine: str = APP, outdated: bool = False, adopt
         from ...automation_sources import proposal
         from ...instances import file_in
 
-        adopted = manifest(id=PLAYBOOK, inputs=AT_REVISION, hosts=(APP,), previews_head=True)
-        AdoptedCatalog.objects.create(procedures=[adopted.model_dump(mode="json")], digest="example")
+        playbook = manifest(id=PLAYBOOK, inputs=AT_REVISION, hosts=(APP,), previews_head=True)
+        AdoptedCatalog.objects.create(procedures=[playbook.model_dump(mode="json")], digest="example")
         automation_adoption.catch_up()
         record = declare(resource_key(PLAYBOOK), "automation.operation", {"operation": PLAYBOOK})
         preview = OperationRequest.objects.create(
@@ -39,7 +41,7 @@ def previewed(changed: int, *, machine: str = APP, outdated: bool = False, adopt
             completed_at=timezone.now(),
             input={
                 "operation": PLAYBOOK,
-                "revision": HEAD if outdated else adopted.revision,
+                "revision": HEAD if outdated else playbook.revision,
                 "parameters": {"revision": HEAD},
                 "hosts": [APP],
                 "check": True,
@@ -56,10 +58,10 @@ def previewed(changed: int, *, machine: str = APP, outdated: bool = False, adopt
                 }
             },
         )
-        file_in(preview, head_flow(adopted, preview.input))
+        file_in(preview, head_flow(playbook, preview.input))
         if adopts:
-            moved = [{"path": adopted.playbook, "object": HEAD}]
-            scan = proposal(catalog(reported(adopted), revision=HEAD, files=moved))
+            moved = [{"path": playbook.playbook, "object": HEAD}]
+            scan = proposal(catalog(reported(playbook), revision=HEAD, files=moved))
             scan.operation = preview
             scan.save()
         stack = answering({"automation_heads.source_head": HEAD})
@@ -72,6 +74,19 @@ def previewed(changed: int, *, machine: str = APP, outdated: bool = False, adopt
     return Example(given=given, raises=(raised,) if changes or adopts else ())
 
 
+def landed(*moves: dict[str, str]) -> Example:
+    """The branch's head, scanned and never previewed, each of ``moves`` made since a run of the playbook started."""
+
+    def given() -> None:
+        adopted(manifest(id=PLAYBOOK, inputs=AT_REVISION, hosts=(APP,), previews_head=True))
+        ran_at(PLAYBOOK, ROOT)
+        branch_read(SOURCE, HEAD, list(moves))
+        scan_found(catalog(revision=HEAD))
+
+    raised = Raised(on("Restart a service", "Preview approval"), presses=(PREVIEW,))
+    return Example(given=given, raises=(raised,))
+
+
 EXAMPLES = (
     Examples(
         "head-change-waits",
@@ -80,6 +95,12 @@ EXAMPLES = (
         fires=(previewed(2), previewed(0, machine="example-other"), previewed(2, adopts=True)),
         # Nothing would change, or its playbook was adopted anew since: nothing waits on anyone.
         quiet=(previewed(0), previewed(2, outdated=True)),
+    ),
+    # A push to the branch, or a merge by an account of no person HQ knows. One whose list lacks it is asked for too.
+    Examples(
+        "head-preview-waits",
+        fires=(landed(move(ROOT, HEAD, how="push")), landed(move(ROOT, HEAD)), landed(move(HEAD, ROOT))),
+        quiet=(previewed(0),),
     ),
     # Nothing is left to apply, and the head changes HQ's playbooks: that alone is yours to decide.
     Examples("head-adoption-waits", fires=(previewed(0, adopts=True),), quiet=(previewed(0),)),

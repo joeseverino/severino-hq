@@ -8164,6 +8164,43 @@
         ],
         "type": "object"
       },
+      "AutomationPreviewStartRequest": {
+        "additionalProperties": false,
+        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
+        "properties": {
+          "expected_updated_at": {
+            "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
+          },
+          "payload": {
+            "additionalProperties": false,
+            "description": "The playbook and the commit to preview it at.",
+            "properties": {
+              "operation": {
+                "description": "The playbook to preview, by its id.",
+                "minLength": 1,
+                "type": "string"
+              },
+              "revision": {
+                "description": "The commit that waits for its preview: the one at the head of the playbooks' branch.",
+                "pattern": "^[0-9a-f]{40}$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "operation",
+              "revision"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "payload"
+        ],
+        "type": "object"
+      },
       "AutomationRunApplyRequest": {
         "additionalProperties": false,
         "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
@@ -40375,6 +40412,101 @@
         "x-hq-effect": "remote_write"
       }
     },
+    "/api/v2/capabilities/automation.preview.start/": {
+      "post": {
+        "description": "Preview a merged commit HQ does not preview by itself, since no person who may run its playbook merged it. The preview runs the commit's own code on the playbook's machines.",
+        "operationId": "automationPreviewStartV2",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AutomationPreviewStartRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunAskedSuccess"
+                }
+              }
+            },
+            "description": "Success.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControl"
+              }
+            },
+            "links": {
+              "getRunsV2": {
+                "operationId": "getRunsV2",
+                "parameters": {
+                  "path.identifier": "$response.body#/data/operation/id"
+                }
+              }
+            }
+          },
+          "202": {
+            "$ref": "#/components/responses/AwaitingApprovalAccepted"
+          },
+          "400": {
+            "$ref": "#/components/responses/UntargetedChangeBadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/CallUnauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/ChangeForbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/ChangeNotFound"
+          },
+          "405": {
+            "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "409": {
+            "$ref": "#/components/responses/ChangeConflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "429": {
+            "$ref": "#/components/responses/ChangeTooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "manage_infrastructure"
+            ]
+          }
+        ],
+        "summary": "Preview commit",
+        "tags": [
+          "hq.jobs"
+        ],
+        "x-hq-capability": "automation.preview.start",
+        "x-hq-effect": "infrastructure_change"
+      }
+    },
     "/api/v2/capabilities/automation.run.apply/": {
       "post": {
         "description": "Apply a preview: run its playbook again for real, on the same machines with the same inputs.",
@@ -46040,6 +46172,7 @@
                 "asset.create",
                 "asset.delete",
                 "asset.update",
+                "automation.preview.start",
                 "automation.run.apply",
                 "automation.run.cancel",
                 "automation.run.reject",

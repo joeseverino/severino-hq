@@ -22,12 +22,13 @@ from .security import INTERACTIVE_INTERFACES
 lazy from .app_release_runs import release_of
 lazy from .app_releases import UNKNOWN
 lazy from .automation_adoption import adopting, operation_registry, scanned_files
-lazy from .automation_heads import Rejection, ran_for, rejection, replaced
+lazy from .automation_heads import ran_for, replaced
 lazy from .automation_manifest import REVISION_INPUT as REVISION, selects
 lazy from .automation_procedures import AdoptedProcedure
 lazy from .automation_runs import apply_for, manifest_of, resource_key
 lazy from .automation_sources import commits_between, holds
 lazy from .automation_verdict import changes_its_machines, outdated, told
+lazy from .head_rejection import Rejection, rejection
 lazy from .instance_rows import LEFT, handed, named_by, open_rows
 lazy from .locate import machines_index
 lazy from .run_evidence import CHECK

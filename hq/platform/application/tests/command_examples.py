@@ -55,6 +55,8 @@ from ..command_testing import ALREADY, MISSING, Broke, CommandExample
 from ..firewall_change import REMOVE as REMOVE_PATH, SET as SET_PATH
 from ..github_account import CONNECT as CONNECT_GITHUB, DISCONNECT as DISCONNECT_GITHUB
 from ..github_estate_testing import check_runs
+from ..head_moves import PREVIEW
+from ..head_moves_testing import branch_read, move, ran_at
 from ..infrastructure import DECLARABLE
 from ..inventory_testing import store
 from ..report_testing import certificate_served
@@ -66,7 +68,19 @@ from ..zone_fixes import CLEAR_CHALLENGES, RAISE_TLS
 from .finding_examples.connections.findings import TAILNET
 from .finding_examples.site_flow import site_server
 from .finding_examples.tailnet_findings import PROXY, a_machine, bound, loopback
-from .procedures import APP, RESTART_RUN, catalog, procedure, reported, run_payload, scan_found
+from .procedures import (
+    APP,
+    AT_REVISION,
+    RESTART_RUN,
+    SOURCE,
+    adopted,
+    catalog,
+    manifest,
+    procedure,
+    reported,
+    run_payload,
+    scan_found,
+)
 from .test_app_update_approval import APP as UPDATED, HEAD
 from .test_app_updates import PINNED, UPDATER, arranged, moved, pull
 from .test_approvals import POLICY_KEY, declare_policy
@@ -231,6 +245,17 @@ def scanned() -> dict[str, int]:
     """A scan of the playbooks that found one HQ has not adopted."""
 
     return {"proposal": scan_found(catalog(procedure("logs"))).pk}
+
+
+def waiting_head() -> dict[str, str]:
+    """The head of the playbooks' branch, pushed there since the previewed playbook last ran."""
+
+    previewed = manifest(id="example.host_apply", inputs=AT_REVISION, hosts=(APP,), previews_head=True)
+    adopted(*operation_registry().values(), previewed)
+    ran_at(previewed.id, "0" * 40)
+    branch_read(SOURCE, HEAD, [move("0" * 40, HEAD, how="push")])
+    scan_found(catalog(*map(reported, operation_registry().values()), revision=HEAD))
+    return {"operation": previewed.id, "revision": HEAD}
 
 
 def scan_of_the_adopted() -> None:
@@ -653,6 +678,7 @@ EXAMPLES = (
             MISSING: gone(OperationRequest),
         },
     ),
+    CommandExample(command=PREVIEW, kept=waiting_head, breaks={MISSING: lambda: branch_read(SOURCE, "1" * 40, [])}),
     CommandExample(
         command="automation.run.reject",
         kept=passed_preview,

@@ -1233,10 +1233,20 @@ def _landed(sha: str, subject: str, parent: str, *apps: str) -> dict:
     return {"sha": sha, "subject": subject, "parents": [parent] if parent else [], "apps": list(apps)}
 
 
-def landed(each: dict, sha: str, subject: str, *apps: str) -> dict:
-    """The apps repository's record ``each`` with a commit landed on its head."""
+# The GitHub account its owner connected, by GitHub's number for it (``example_estate.build``), and HQ's App's.
+OWN_ACCOUNT, APP_ACCOUNT = ("583231", "example"), ("1000001", UPDATER)
 
-    return {"head": {"sha": sha}, "history": [_landed(sha, subject, each["head"]["sha"], *apps), *each["history"]]}
+
+def landed(each: dict, sha: str, subject: str, *apps: str, by: tuple[str, str] = OWN_ACCOUNT) -> dict:
+    """The apps repository's record ``each`` with a commit landed on its head, by a pull request ``by`` merged."""
+
+    before, (account, login) = each["head"]["sha"], by
+    move = {"before": before, "after": sha, "how": "pr_merge", "account": account, "login": login}
+    return {
+        "head": {"sha": sha},
+        "history": [_landed(sha, subject, before, *apps), *each["history"]],
+        "moves": [move, *(each.get("moves") or ())],
+    }
 
 
 def _service(name: str, **said: Any) -> dict[str, Any]:

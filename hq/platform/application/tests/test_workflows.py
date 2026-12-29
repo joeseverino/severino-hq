@@ -37,7 +37,7 @@ from hq.domains.control_plane.models import (
     WorkflowInstance,
 )
 from hq.domains.control_plane.observations.caddy import SERVER_KIND
-from hq.domains.control_plane.observations.github import REPOSITORY_KIND
+from hq.domains.control_plane.observations.github import REPOSITORY_KIND, RepositoryRecord
 from hq.domains.control_plane.provider_adapters.github import DEPLOYMENT_KIND
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.projects.models import Project
@@ -49,7 +49,7 @@ from hq.platform.core.isolation_testing import forget_this_process
 from hq.platform.core.models import AuditLog
 from hq.platform.core.testing import declare, run_ended
 
-from .. import app_update_approval, automation_adoption, automation_heads, resource_operations
+from .. import app_update_approval, automation_adoption, automation_heads, head_moves, resource_operations
 from ..approvals import lapse_expired
 from ..automation_runs import APPLY as APPLY_PREVIEW, capability_name
 from ..capabilities import run_capability
@@ -59,6 +59,8 @@ from ..dashboard import readable_notifications
 from ..derivation_testing import frozen
 from ..derived_inputs import owed
 from ..firewall_change import REMOVE, SET
+from ..github_estate import Repository
+from ..head_moves_testing import ACCOUNT, github_account_of, move, ran_at
 from ..held_answer import pending
 from ..instance_rows import close_ended, handed, rows as every_row, steps_said
 from ..instances import OUTCOME_SHOWN, instances, opened
@@ -146,7 +148,7 @@ if HYPOTHESIS:
             # One savepoint per example, rolled back in teardown; opened last (``test_record_life``).
             self._savepoint = transaction.atomic()
             self._savepoint.__enter__()
-            assert self._written() == (1, 0, 0), f"an example began with another's work: {self._written()}"
+            assert self._written() == (2, 0, 0), f"an example began with another's work: {self._written()}"
             # Signed in afresh: the browser's cookie outlives the rollback, and
             # a session an example timed out would leave the next one signed out.
             test.client.force_login(test.user)
@@ -157,8 +159,12 @@ if HYPOTHESIS:
             self.git, self.machine, self.saw = Git(), ROOT, {}
             # What each server's Caddy holds of its folder, and each port the machine's ever served the site at.
             self.serves, self.served = self.git.folders, set()
+            # Each move of that branch, newest first, and each commit no person HQ knows merged there.
+            self.moves, self.strangers = [], set()
             self._head = mock.patch(f"{automation_heads.__name__}.source_head", lambda: self.head)
             self._head.start()
+            self._moves = mock.patch(f"{head_moves.__name__}.source_repository", self._branch)
+            self._moves.start()
             # Each reader's Notifications as the last step left it, by reader.
             self.notified: dict[str, list] = {}
             # Each press a reader was ever offered, by reader: one no row offers now is stale.
@@ -182,6 +188,7 @@ if HYPOTHESIS:
 
         def teardown(self):
             self._head.stop()
+            self._moves.stop()
             transaction.set_rollback(True)
             self._savepoint.__exit__(None, None, None)
             # The process builds its playbooks' commands from the catalog it
@@ -535,9 +542,11 @@ if HYPOTHESIS:
         # The playbooks' branch, its scan, and the preview HQ runs at each head.
 
         @rule(head=sampled_from(HEADS))
-        def github_reads_the_playbooks_head(self, head):
+        def github_reads_the_playbooks_head(self, head, by=ACCOUNT):
             """HQ reads the branch's head, and the sweep that read it previews each playbook due."""
 
+            if head != (before := self.head or ROOT):
+                self.moves.insert(0, move(before, head, account=by))
             self.head = self.git.tip = head
             self._preview_heads()
 
@@ -570,7 +579,7 @@ if HYPOTHESIS:
             self._acting(lambda: report_operation(claimed["operation"]["id"], report, controller_id=WORKER))
             self.scanned.add(self.head)
             at_head = [each for each in self._previews() if each.input["parameters"]["revision"] == self.head]
-            assert at_head or not self._supplied(), f"{self.head} changes HQ's playbooks, and waits for a preview"
+            assert at_head or self.strangers or not self._supplied(), f"{self.head} changes HQ's playbooks unpreviewed"
 
         @precondition(lambda self: self.scanned)
         @rule(command=sampled_from((automation_adoption.ADOPT, automation_adoption.REJECT)))
@@ -887,9 +896,24 @@ if HYPOTHESIS:
             self.git.lands(paths, self._key() if changes == "more" else "")
             self._read_git()
 
-        def _read_git(self):
+        @precondition(lambda self: self.head)
+        @rule()
+        def a_merge_no_person_made_lands(self):
+            """Merged as an app, with nobody's decision in HQ behind it."""
+
+            self.git.lands(self.git.paths(self.git.tip), self._key())
+            self.strangers.add(self.git.tip)
+            self._read_git(by="1000001")
+
+        def _read_git(self, by=ACCOUNT):
             amend(REPOSITORY_KIND, change=self.git.record, repository="example/alpha")
-            self.github_reads_the_playbooks_head(self.git.tip)
+            self.github_reads_the_playbooks_head(self.git.tip, by)
+
+        def _branch(self) -> Repository:
+            read = RepositoryRecord(
+                connection_ref="github", repository="example/alpha", head={"sha": self.head}, moves=self.moves[:30]
+            )
+            return Repository("example/alpha", read, None)
 
         # The clock.
 
@@ -923,6 +947,7 @@ if HYPOTHESIS:
                 self._presses_wait_their_turn()
                 self._a_head_is_applied_once()
                 self._a_rejected_head_waits_on_nobody()
+                self._only_a_person_previews_a_strangers_head()
                 self._one_head_waits_for_each_playbook()
                 self._a_person_decides_what_is_adopted()
                 self._an_applied_head_is_previewed_no_more()
@@ -1126,7 +1151,7 @@ class WorkflowTests(TestCase):
 
         super().setUp()
         managing_everything()
-        operator(self.client, username=PERSON.actor)
+        github_account_of(operator(self.client, username=PERSON.actor))
         # The apps' repository holds the playbooks' heads, each of which changes the app.
         arranged(pull(moves=[moved()]), **Git().record)
         # The one that sets the machine up alone reads its firewall.
@@ -1140,6 +1165,8 @@ class WorkflowTests(TestCase):
             )
         # What the machine ran before any of it: its app, released at the commit it is at.
         last_pull("app", revision=ROOT, ago=timedelta(days=3))
+        # A run of the setup began there too, from which who moved the branch since is read.
+        ran_at(HOST_APPLY.id, ROOT, state=OperationRequest.State.CANCELLED)
         self.user = get_user_model().objects.get(username=PERSON.actor)
         self.person = web_principal(self.user)
         self.agent = AGENT

@@ -307,6 +307,14 @@ _ASKED_AGAIN = (
 # an order the walk alone seldom takes, so each promise is asked where it could break.
 OPENINGS = {
     "nothing asked": (),
+    "a head no person merged, previewed by a person's press": (
+        *_IN_SYNC,
+        ("a_merge_no_person_made_lands",),
+        ("worker_scans_the_head",),
+        ("person_presses_the_first", "head_apply:"),
+        ("worker_arrives",),
+        ("worker_reports_a_run", "succeeded"),
+    ),
     "a site approved, its name written, then taken out": _TAKEN_OUT,
     "a site approved and taken out, whose server's next load is cancelled": (
         *_TAKEN_OUT,

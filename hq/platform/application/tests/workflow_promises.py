@@ -463,6 +463,13 @@ class Promises:
             again = [link for link in offers if link.capability == APPLY_PREVIEW and instance_named(link.url) == name]
             assert not again, f"Notifications offers to apply {name}, which {no} turned down"
 
+    def _only_a_person_previews_a_strangers_head(self) -> None:
+        """HQ starts no preview of a commit no person it knows merged, but where a person ran one there before."""
+
+        first = {each.input["parameters"]["revision"]: each for each in reversed(self._previews())}
+        own = {commit for commit, each in first.items() if each.requested_interface == "internal"}
+        assert not own & self.strangers, f"HQ previewed {own & self.strangers} by itself"
+
     def _one_head_waits_for_each_playbook(self) -> None:
         """Of a playbook's heads only the newest previewed is open, but one
         already applied, and each replaced names the head that took its place."""

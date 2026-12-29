@@ -4,9 +4,9 @@ preview says a task would change; and applying the preview runs the same
 playbook at the same revision, acting, once."""
 
 from dataclasses import replace
-from unittest import mock
 
 from django.test import TestCase
+from django.utils import timezone
 
 from hq.domains.control_plane.models import OperationRequest
 from hq.platform.core import bindings
@@ -14,14 +14,15 @@ from hq.platform.core.testing import run_ended
 
 from ..capabilities import enveloped, run_capability
 from ..controller import claim_next_operation
+from ..head_moves_testing import branch_read, github_account_of, move, ran_at
 from ..run_cancel import cancel_run
 from ..security import Capability, internal_principal, web_principal
-from .procedures import APP, AT_REVISION, Supply, catalog, manifest, reported
+from .procedures import APP, AT_REVISION, SOURCE, Supply, catalog, manifest, reported
 from .test_app_update_approval import AGENT, PERSON, WORKER
 
 APPLY = "automation.run.apply"
 PLAYBOOK = "example.host_apply"
-HEAD = "a" * 40
+HEAD, ROOT = "a" * 40, "0" * 40
 
 
 def previews(**fields):
@@ -34,30 +35,37 @@ def recap(changed):
     }
 
 
-class HeadApplyTests(TestCase):
+class HeadTestCase(TestCase):
     def setUp(self):
         from hq.platform.core.testing import managing_everything, operator
 
         managing_everything()
         self.person = operator(username=PERSON.actor)
         self.supply = Supply(self, previews())
-        patcher = mock.patch("hq.platform.application.automation_heads.source_head", return_value=HEAD)
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        github_account_of(self.person)
+        ran_at(PLAYBOOK, ROOT)
+        self.landed(move(ROOT, HEAD))
         self.scanned()
 
-    def scanned(self):
+    def landed(self, *moves, **read):
+        """The playbooks' repository read at its head, each of ``moves`` made since the run at ``ROOT``, newest first."""
+
+        branch_read(SOURCE, HEAD, list(moves), **read)
+
+    def scanned(self, head=HEAD, files=()):
         """The worker's scan of the head, which a preview waits for."""
 
         from ..automation_sources import SCAN, propose, queue_scan
 
         hq = internal_principal("controller")
         with bindings.audit_operation(operation=SCAN, principal=hq):
-            scan = queue_scan(principal=hq, once=HEAD)
-        propose(scan, catalog(*map(reported, self.supply.procedures), revision=HEAD, files=[]))
+            scan = queue_scan(principal=hq, once=head)
+        propose(scan, catalog(*map(reported, self.supply.procedures), revision=head, files=files))
+        OperationRequest.objects.filter(pk=scan.pk).update(state="succeeded", completed_at=timezone.now())
 
     def runs(self, **filters):
-        return OperationRequest.objects.filter(action=OperationRequest.Action.RUN, **filters).order_by("created_at")
+        at_head = OperationRequest.objects.filter(input__parameters__revision=HEAD, **filters)
+        return at_head.filter(action=OperationRequest.Action.RUN).order_by("created_at")
 
     def swept(self):
         from ..automation_heads import preview_heads
@@ -82,6 +90,8 @@ class HeadApplyTests(TestCase):
             run_capability(APPLY, {"operation_id": str(preview.pk)}, principal=PERSON, idempotency_key=key)
         )
 
+
+class HeadApplyTests(HeadTestCase):
     def test_a_new_head_is_previewed_once_and_waits_on_a_person_while_a_task_would_change(self):
         self.swept()
         self.swept()

@@ -141,15 +141,29 @@ def github_account_of(person: int) -> LinkedAccount | None:
     return LinkedAccount.objects.filter(user=person, provider=LinkedAccount.Provider.GITHUB).first()
 
 
-def author(acting: Principal) -> GitHubAuthor | None:
-    """Whom a change to git that ``acting`` asks for is merged on GitHub as: the
-    one rule. The person whose own decision it runs by (``consenter``), with
-    the grant they gave HQ or why it may not be used, as where they operate HQ
-    no longer; None for an agent's or HQ's own, which is the App's."""
+def github_person(account_id: str) -> User | None:
+    """The person GitHub proved the account numbered ``account_id`` is; None for nobody's, or no number."""
+
+    held = LinkedAccount.objects.filter(provider=LinkedAccount.Provider.GITHUB, account_id=account_id)
+    linked = held.exclude(account_id="").select_related("user").first()
+    return linked.user if linked is not None else None
+
+
+def decided_by(acting: Principal) -> User | None:
+    """The person whose own decision ``acting`` runs by (``consenter``); None for an agent's or HQ's own."""
 
     decided = consenter(acting)
     # An agent has a person too (``person_of``), whose decision its own is not.
-    if not is_interactive(decided) or (person := person_of(decided)) is None:
+    return person_of(decided) if is_interactive(decided) else None
+
+
+def author(acting: Principal) -> GitHubAuthor | None:
+    """Whom a change to git that ``acting`` asks for is merged on GitHub as: the
+    one rule. The person whose own decision it runs by (``decided_by``), with
+    the grant they gave HQ or why it may not be used, as where they operate HQ
+    no longer; None for an agent's or HQ's own, which is the App's."""
+
+    if (person := decided_by(acting)) is None:
         return None
     linked = github_account_of(person.pk)
     withheld: GitHubAsApp | None = None

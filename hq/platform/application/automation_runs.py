@@ -49,13 +49,13 @@ from .contracts import Effect, pascal
 from .integration_specs import CapabilitySpec, command_adapter
 from .record_errors import HostRefusal, RecordConflict, Refused
 from .security import Capability, Principal
-lazy from . import automation_adoption, pages
+lazy from . import automation_adoption, head_moves, pages
 lazy from .action_links import Press
 lazy from .app_release_runs import carries, release_of, releases_apps
 lazy from .approval_subjects import Change, every_call
 lazy from .approvals import turn_down
 lazy from .automation_adoption import Adoption, adopting, may_adopt, operation_registry
-lazy from .automation_heads import commits_applied, head_flow, previewing, rejection
+lazy from .automation_heads import commits_applied, head_flow, previewing
 lazy from .automation_manifest import REVISION_INPUT as REVISION
 lazy from .automation_procedures import AdoptedProcedure
 lazy from .automation_sources import ADOPTING, PLAYBOOKS, waiting_changes
@@ -75,6 +75,7 @@ lazy from .capabilities import Consented, command_spec, consent
 lazy from .capability_policy import permit
 lazy from .command_routes import command_url
 lazy from .connections.reach import read_through
+lazy from .head_rejection import rejection
 lazy from .host_recap import InSync, parts
 lazy from .instances import flow_of, one_flow
 lazy from .json_schemas import json_schema
@@ -561,6 +562,8 @@ def _enqueue_run(
     def prepare() -> Prepared:
         resource = adopted_record(manifest)
         runnable(manifest, bound["hosts"])
+        if manifest.previews_head:
+            head_moves.vouch(manifest, str(bound["parameters"][REVISION]), principal)
         return resource, asked_fields(principal, reason=reason, generation=resource.generation, **bound)
 
     filed = one_flow(flow, head_flow(manifest, bound))
@@ -919,13 +922,14 @@ def _capability(manifest: AdoptedProcedure, titles: Mapping[str, str]) -> Capabi
 
 
 def capability_specs(generation: str | None = None) -> tuple[CapabilitySpec, ...]:
-    """Applying a preview, turning one down, and the command each procedure of the adopted catalog is run through."""
+    """Applying a preview, turning one down, previewing a head that waits for it, and the command each procedure of the adopted catalog is run through."""
 
     digest = automation_adoption.generation() if generation is None else generation
     titles = automation_adoption.playbook_titles(digest)
     return (
         _apply_spec(),
         _reject_spec(),
+        head_moves.spec(),
         *(_capability(manifest, titles) for manifest in operation_registry(digest).values()),
     )
 
