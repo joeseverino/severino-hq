@@ -2,9 +2,13 @@ package providers
 
 import (
 	"errors"
+	"fmt"
 	"path"
 	"slices"
+	"strconv"
 	"strings"
+
+	"github.com/compose-spec/compose-go/v2/types"
 
 	"github.com/joeseverino/severino-hq/controller/api"
 	"github.com/joeseverino/severino-hq/controller/runtime"
@@ -32,8 +36,8 @@ func composeProposed(set string, remove []runtime.GitHubProposalSpecRemove) erro
 }
 
 // composePowers refuses an edit that gives service a power its file does not:
-// a capability, a security option or an image that is not its own, or the
-// loss of a namespace that is not the machine's.
+// a capability, a security option, a port, a user or an image that is not its
+// own, or the loss of a namespace that is not the machine's.
 func composePowers(service, wanted map[string]any, remove []runtime.GitHubProposalSpecRemove) error {
 	for _, key := range []runtime.GitHubProposalSpecRemove{runtime.NetworkMode, runtime.Pid} {
 		if held, ok := service[string(key)]; ok && held != "host" && slices.Contains(remove, key) {
@@ -51,6 +55,16 @@ func composePowers(service, wanted map[string]any, remove []runtime.GitHubPropos
 			return err
 		}
 	}
+	if _, ok := wanted["user"]; ok {
+		if own, ok := service["user"]; ok && own != nil {
+			if user, _, _ := strings.Cut(fmt.Sprint(own), ":"); user != "0" && user != "root" {
+				return errors.New("the service runs as a user of its own")
+			}
+		}
+	}
+	if err := publishedPorts(service, wanted["ports"]); err != nil {
+		return err
+	}
 	if image, ok := wanted["image"].(string); ok {
 		own, _ := service["image"].(string)
 		own, _, _ = strings.Cut(own, "@")
@@ -62,8 +76,56 @@ func composePowers(service, wanted map[string]any, remove []runtime.GitHubPropos
 	return nil
 }
 
+// publishedPorts refuses a port the service does not publish at that address or
+// at every one. One on its machine's own network already answers there on each
+// port it listens on, so it may publish any on the machine's loopback.
+func publishedPorts(service map[string]any, wanted any) error {
+	held := []types.ServicePortConfig{}
+	ports, _ := service["ports"].([]any)
+	for _, port := range ports {
+		// One HQ cannot read is one it cannot say the service publishes.
+		read, _ := composePort(port)
+		held = append(held, read...)
+	}
+	for _, port := range composeWords(wanted) {
+		read, err := composePort(port)
+		if err != nil {
+			return err
+		}
+		for _, each := range read {
+			own := each.HostIP == "127.0.0.1" && service["network_mode"] == "host"
+			if !own && !slices.ContainsFunc(held, func(at types.ServicePortConfig) bool {
+				anywhere := slices.Contains([]string{"", "0.0.0.0", "::"}, at.HostIP)
+				return at.Target == each.Target && at.Published == each.Published && at.Protocol == each.Protocol && (anywhere || at.HostIP == each.HostIP)
+			}) {
+				return errors.New("the service does not publish " + port)
+			}
+		}
+	}
+	return nil
+}
+
+// composePort is what one entry of a service's ports publishes.
+func composePort(entry any) ([]types.ServicePortConfig, error) {
+	long, ok := entry.(map[string]any)
+	if !ok {
+		return types.ParsePortConfig(fmt.Sprint(entry))
+	}
+	target, err := strconv.ParseUint(fmt.Sprint(long["target"]), 10, 16)
+	if err != nil {
+		return nil, err
+	}
+	port := types.ServicePortConfig{Target: uint32(target), Published: fmt.Sprint(long["published"]), Protocol: "tcp"}
+	port.HostIP, _ = long["host_ip"].(string)
+	if protocol, ok := long["protocol"].(string); ok {
+		port.Protocol = protocol
+	}
+	return []types.ServicePortConfig{port}, nil
+}
+
 // securityOptions refuses a security option the service does not hold, but for
-// no-new-privileges, and the loss of one that confines it.
+// no-new-privileges, and the loss of one that confines it, which
+// label=disable does not.
 func securityOptions(held, options []string) error {
 	const kept = "no-new-privileges:true"
 	for _, option := range options {
@@ -73,7 +135,7 @@ func securityOptions(held, options []string) error {
 	}
 	for _, option := range held {
 		replaced := strings.HasPrefix(option, "no-new-privileges") && slices.Contains(options, kept)
-		if !replaced && !strings.HasSuffix(option, "unconfined") && !slices.Contains(options, option) {
+		if !replaced && !strings.HasSuffix(option, "unconfined") && option != "label=disable" && !slices.Contains(options, option) {
 			return errors.New("the edit drops the security option " + option)
 		}
 	}

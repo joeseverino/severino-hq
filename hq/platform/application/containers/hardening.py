@@ -243,7 +243,10 @@ def _security_options(_container, runtime, unmet):
     wanted = {"confined", "no-new-privileges"} & unmet
     if not wanted:
         return
-    options = list(runtime.security_opt)
+    # Docker adds this one itself to a container that shares the host's (moby
+    # daemon/create.go, generateSecurityOpt), so no file need hold it.
+    shares = runtime.privileged or "host" in (runtime.pid_mode, runtime.ipc_mode)
+    options = [option for option in runtime.security_opt if not (shares and option == "label=disable")]
     unconfined = [option for option in options if option.endswith(("=unconfined", ":unconfined"))]
     # Never empty: no-new-privileges is either kept, being met, or added.
     kept = [

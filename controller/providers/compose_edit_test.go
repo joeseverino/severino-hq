@@ -89,7 +89,16 @@ func TestComposeEditRefusesWhatHQNeverProposes(t *testing.T) {
     network_mode: none
     pid: host
     cap_add: [SYS_ADMIN]
-    security_opt: ["seccomp=unconfined", "label=type:app"]
+    security_opt: ["seccomp=unconfined", "label=type:app", "label=disable"]
+    ports:
+      - "8080:80"
+      - "192.0.2.1:53:53/udp"
+      - "${PORT}:81"
+      - {target: 443, published: 8443}
+  own:
+    image: example/own:1.0
+    network_mode: host
+    user: "999:998"
 `
 	for set, ok := range map[string]bool{
 		"user: \"1000:1000\"":                                                true,
@@ -107,14 +116,29 @@ func TestComposeEditRefusesWhatHQNeverProposes(t *testing.T) {
 		"security_opt:\n  - \"label=type:app\"":                              true,
 		"security_opt:\n  - \"no-new-privileges:true\"":                      false,
 		"security_opt:\n  - \"label=type:app\"\n  - \"apparmor=unconfined\"": false,
-		"image: \"example/app:2.0-alpine\"":                                  true,
-		"image: \"example/app:1.0-alpine\"":                                  false,
-		"image: \"example/other:2.0-alpine\"":                                false,
+		"ports:\n  - \"127.0.0.1:8080:80\"\n  - \"192.0.2.1:53:53/udp\"\n  - \"0.0.0.0:8443:443\"": true,
+		"ports:\n  - \"127.0.0.1:8081:80\"":   false,
+		"ports:\n  - \"127.0.0.1:8080:22\"":   false,
+		"ports:\n  - \"0.0.0.0:53:53/udp\"":   false,
+		"ports:\n  - \"192.0.2.1:53:53\"":     false,
+		"ports:\n  - \"127.0.0.1:8000:81\"":   false,
+		"image: \"example/app:2.0-alpine\"":   true,
+		"image: \"example/app:1.0-alpine\"":   false,
+		"image: \"example/other:2.0-alpine\"": false,
 		"healthcheck:\n  test: [\"CMD-SHELL\", \"wget -q --spider http://127.0.0.1:80/ || exit 1\"]\n  interval: 30s\n  timeout: 5s\n  retries: 3":    true,
 		"healthcheck:\n  test: [\"CMD-SHELL\", \"wget -q --spider http://127.0.0.1:80/;id || exit 1\"]\n  interval: 30s\n  timeout: 5s\n  retries: 3": false,
 	} {
 		if _, err := composeEdit([]byte(file), "app", set, nil, nil); (err == nil) != ok {
 			t.Errorf("%s: %v", set, err)
+		}
+	}
+	for set, ok := range map[string]bool{
+		"user: \"1000:1000\"":                 false,
+		"ports:\n  - \"127.0.0.1:3000:3000\"": true,
+		"ports:\n  - \"0.0.0.0:3000:3000\"":   false,
+	} {
+		if _, err := composeEdit([]byte(file), "own", set, nil, nil); (err == nil) != ok {
+			t.Errorf("on the machine's network, %s: %v", set, err)
 		}
 	}
 	for key, ok := range map[runtime.GitHubProposalSpecRemove]bool{"pid": true, "network_mode": false, "security_opt": false, "cap_add": false} {
