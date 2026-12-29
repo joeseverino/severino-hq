@@ -331,8 +331,8 @@ form:not([data-changed]) .save-bar .btn.primary { background: var(--surface); co
     content: ""; position: absolute;
     inset: min(calc(-1 * var(--space-5)), calc(50% - var(--target-min) / 2)) min(calc(-1 * var(--space-3)), calc(50% - var(--target-min) / 2));
   }
-  /* A disclosure's whole line is its target, above and below. */
-  main summary { padding-block: var(--space-3); margin-block: calc(-1 * var(--space-3)); }
+  /* A disclosure's whole line is its target, above and below; a rung's pads itself (connection.css). */
+  main :where(details:not(.ladder-rung > details)) > summary { padding-block: var(--space-3); margin-block: calc(-1 * var(--space-3)); }
 }
 
 /* ── Menus ────────────────────────────────────────────────────────
@@ -636,7 +636,8 @@ form:not([data-changed]) .save-bar .btn.primary { background: var(--surface); co
    never has to rename itself to say what is currently true. */
 .switch-track {
   width: 26px; height: 15px; border-radius: var(--radius-pill);
-  background: var(--line);
+  --control-line: var(--field-line);
+  background: var(--field-line);
   transition: background .12s ease-out, border-color .12s ease-out;
 }
 .switch-knob {

@@ -272,6 +272,12 @@
   const showCount = (bar) => {
     bar.hidden = selectedIds.size === 0;
     bar.querySelector("[data-selection-count]").textContent = selectedIds.size;
+    // The page's one copy listener (app.js) copies what the button carries and
+    // says so in its place, until the selection is another.
+    const copy = bar.querySelector("[data-copy]");
+    copy.dataset.copy = [...selectedIds].join("\n");
+    copy.dataset.label ??= copy.textContent;
+    copy.textContent = copy.dataset.label;
   };
 
   const showSelection = (table) => {
@@ -313,9 +319,6 @@
       bar.querySelector("[data-clear-selected]").addEventListener("click", () => {
         selectedIds.clear();
         selectionChanged(bar.closest("main"));
-      });
-      bar.querySelector("[data-copy-selected]").addEventListener("click", async () => {
-        await navigator.clipboard.writeText([...selectedIds].join("\n"));
       });
     });
   }
