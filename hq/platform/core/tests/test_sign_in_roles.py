@@ -240,6 +240,9 @@ class RefusedSignInTests(CallbackMixin, TestCase):
         minted = roles.Resolution(Role.OPERATOR, timezone.now())
         for case, claims, token, role in (
             ("a token for another client", self.PERSON, _id_token(sub=SUBJECT, aud="example-other"), "operator"),
+            # The provider said nothing of their groups, which is no word that they left them.
+            ("no groups", {**self.PERSON, "groups": None}, _id_token(sub=SUBJECT), "operator"),
+            ("groups that is not a list", {**self.PERSON, "groups": "family"}, _id_token(sub=SUBJECT), "operator"),
             ("no admitted group", {**self.PERSON, "groups": ["strangers"]}, _id_token(sub=SUBJECT), ""),
         ):
             with self.subTest(case):
@@ -255,7 +258,7 @@ class RefusedSignInTests(CallbackMixin, TestCase):
                 self.assertEqual(bool(held_now(elsewhere).capabilities), bool(role))
                 self.assertEqual(roles.held_by(elsewhere.person_key, minted), role)
                 # A token HQ refuses is never spent on asking the provider who it names.
-                self.assertEqual(self.userinfo.called, not role)
+                self.assertEqual(self.userinfo.called, claims is not self.PERSON)
 
     def _answered(self, *held, **answer):
         """Where an answer lands on a session that asked for /projects/ and holds the states ``held``."""

@@ -106,10 +106,12 @@ What each subject holds, with `HELD_ONLY_AT` and `NEEDS_A_PERSON` applied on top
   `SEVERINO_OIDC_ROLE_GROUPS` maps each group HQ admits to a role
   (`admins=operator,family=viewer`), and its keys are the only groups
   admitted, so a person who should only read is put in a group mapped to
-  `viewer`. A person in several holds the highest. A group HQ's settings do
-  not name, or a missing `groups` claim, is a refused sign-in, and a person HQ
+  `viewer`. A person in several holds the highest. Groups HQ's settings do
+  not name are a refused sign-in, and a person HQ
   knows holds no role from then on: their open sessions, devices and agents, a
-  token minted before that sign-in included, are refused at their next call.
+  token minted before that sign-in included, are refused at their next call. A
+  `groups` claim that is missing or is no list is a refused sign-in too, and
+  ends no role, since it says nothing of their groups.
 - An entry naming a role HQ does not have stops HQ at start.
 - The sign-in writes the role (`roles.assign`, the one place one is written)
   and audits a change, so a person moved to another group, or out of every

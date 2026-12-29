@@ -97,18 +97,19 @@ def holds_now(user, authority: Capability | str) -> bool:
     return user.is_active and authority in grants(role_of(user))
 
 
-def resolved(claims: Mapping[str, Any]) -> str:
-    """The highest role the person's groups are given, or "" for none.
+def resolved(claims: Mapping[str, Any]) -> str | None:
+    """The highest role the person's groups are given, "" for none, or None
+    where a `groups` claim that is missing or not a list leaves it untold.
 
     The one resolution, for a browser's sign-in and a token alike. A group
-    HQ's settings do not name, and a `groups` claim that is missing or not a
-    list, give nothing.
+    HQ's settings do not name gives nothing. What is untold is refused and
+    ends no role the person holds.
     """
 
     groups = claims.get("groups")
     named = settings.SEVERINO_OIDC_ROLE_GROUPS
     if not isinstance(groups, list):
-        return ""
+        return None
     return highest(named[group] for group in groups if isinstance(group, str) and group in named)
 
 

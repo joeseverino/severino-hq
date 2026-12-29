@@ -356,13 +356,13 @@ def _resolution(claims: dict[str, Any]) -> roles.Resolution:
     kept, since the client chooses whether to ask for it (docs/Security.md#roles).
     """
 
-    issued = claims.get("iat")
-    if not isinstance(claims.get("groups"), list) or not isinstance(issued, int | float):
+    issued, role = claims.get("iat"), roles.resolved(claims)
+    if role is None or not isinstance(issued, int | float):
         raise TokenError(
             "This token carries no `groups` claim, so HQ cannot tell its person's role. "
             "Sign the client in again, asking for the `groups` scope."
         )
-    return roles.Resolution(roles.resolved(claims), datetime.fromtimestamp(issued, UTC))
+    return roles.Resolution(role, datetime.fromtimestamp(issued, UTC))
 
 
 def _person_key(claims: dict[str, Any], actor: str) -> str:
