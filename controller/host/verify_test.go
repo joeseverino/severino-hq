@@ -54,11 +54,11 @@ func TestEachDriftIsNamed(t *testing.T) {
 		"none":                     {func(*fakeHost, string) {}, ""},
 		"none with the rule alone": {rules("(root) NOPASSWD: <program> deploy *, <program> rehearse *"), ""},
 
-		"an edited program": {writes("deploy/bin/hq-host", "edited"), "deploy/bin/hq-host differs from the image's"},
-		"a planted program": {writes("deploy/bin/planted", ""), "deploy/bin/planted is not the image's"},
+		"an edited program": {writes("deploy/bin/hq-host", "edited"), "Files image:/app/deploy/bin/hq-host and <program> differ"},
+		"a planted program": {writes("deploy/bin/planted", ""), "deploy/bin: planted"},
 		"a missing file": {func(f *fakeHost, _ string) {
 			os.Remove(filepath.Join(f.machine.Lib, "hq", "config", "controller.json"))
-		}, "hq/config/controller.json is missing from the tree"},
+		}, "Only in image:/app/hq/config: controller.json"},
 		"a tree from another image": {writes(".source", "image sha256:other\n"), "sha256:other"},
 
 		"unrestricted sudo":                          {rules("(ALL : ALL) ALL"), "deployer may run any command through sudo"},

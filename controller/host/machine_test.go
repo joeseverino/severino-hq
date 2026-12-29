@@ -271,6 +271,8 @@ func (f *fakeHost) answer(c hosttest.Call) error {
 	case c.Line == "nft -f -":
 		rules := c.Given()
 		f.tables[strings.Fields(rules)[2]] = rules
+	case c.Is("diff "):
+		return c.Runs()
 	case c.Is("cp -a "):
 		return os.CopyFS(last, os.DirFS(c.Args[2]))
 	case c.Is("cp "):

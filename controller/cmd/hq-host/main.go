@@ -81,10 +81,7 @@ var commands = []command{
 	{usage.Form{Words: "rehearse IMAGE", Does: "verify and pull IMAGE and the runner image it pins, then rehearse it on a copy of production's data, changing nothing live"}, false, func(ctx context.Context, c call, values []string) int {
 		return c.ended(deployer(c.stderr).Rehearse(ctx, values[0], piped(c.stdin), c.stdout))
 	}},
-	{usage.Form{Words: "release IMAGE", Does: "switch HQ to IMAGE, install it, or roll back"}, false, func(ctx context.Context, c call, values []string) int {
-		return c.ended(deployer(c.stdout).Release(ctx, values[0]))
-	}},
-	{usage.Form{Words: "release --stage DIR IMAGE", Does: "the same, from DIR, where deploy copied this program, which is removed when done"}, false, func(ctx context.Context, c call, values []string) int {
+	{usage.Form{Words: "release --stage DIR IMAGE", Does: "switch HQ to IMAGE, install it, or roll back, from DIR, where deploy copied this program, which is removed when done"}, false, func(ctx context.Context, c call, values []string) int {
 		defer os.RemoveAll(values[0])
 		return c.ended(deployer(c.stdout).Release(ctx, values[1]))
 	}},
