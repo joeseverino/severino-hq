@@ -134,7 +134,11 @@ def others_spent(estate: FindingEstate) -> tuple[Finding, ...]:
 
 # Each event HQ takes from the App that its settings tick, by the name they tick it under.
 TAKEN = tuple(
-    dict.fromkeys(event.partition(".")[0] for event in INBOUND[PROVIDER].events if event not in delivery.UNTICKED)
+    dict.fromkeys(
+        event.partition(".")[0]
+        for event in INBOUND[PROVIDER].events
+        if event not in {*delivery.UNTICKED, delivery.AUTHORIZATION}
+    )
 )
 
 

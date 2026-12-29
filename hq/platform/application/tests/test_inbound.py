@@ -404,7 +404,7 @@ class ApplyEventsTests(TestCase):
                     if facts:
                         self.assertIsInstance(facts[-1].fact, fact.record)
                         self.assertEqual(facts[-1].said, said["fact"])
-                    self.assertEqual(told(provider, {subject: moment(said["said_at"])}), {})
+                    self.assertEqual(told(provider, {subject: moment(said["said_at"] or arrived["received_at"])}), {})
                     nothing_asked()
                     if asking := fact.asking:
                         action = pointed(asking, spec.action_pointer) if spec.action_pointer else ""

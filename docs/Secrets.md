@@ -529,7 +529,11 @@ public key, HQ refuses the secret and says so.
 
 A calendar feed's address is sealed this way, into a `SealedSecret` row for its
 record and slot, which only `set_secret` writes. The controller's registry
-answer carries it still sealed, and the web never reads it back.
+answer carries it still sealed, and the web never reads it back. GitHub's
+code for a person connecting their account is sealed the same way, on a record
+that goes as its work ends. The tokens the controller makes of it are sealed by
+the controller to its own key and kept on that person's `LinkedAccount`
+([Security](Security.md#a-persons-github-account)).
 
 - **The key.** HPKE (RFC 9180) with ML-KEM-768+X25519, HKDF-SHA256 and
   AES-256-GCM.

@@ -389,6 +389,13 @@ def _pocket_id(state: example_estate.agents.PocketIDState) -> Callable[[Any], No
     return seed
 
 
+def _github_account(state: example_estate.work.GitHubAccountState) -> Callable[[Any], None]:
+    """The example estate with its owner's GitHub account not connected
+    (``example_estate.work.github_account``); the estate itself holds it."""
+
+    return lambda owner: example_estate.work.github_account(owner, state)
+
+
 def _retired(owner: AbstractBaseUser) -> None:
     """The example estate with an on-demand container stopped and another
     removed, each still proxied by name, so the machine's page and its
@@ -667,6 +674,11 @@ SEEDS: dict[str, Seed] = {
     "pocket-id-refused": _on_estate(_pocket_id("refused")),
     "pocket-id-unusable": _on_estate(_pocket_id("unusable")),
     "pocket-id-unset": _on_estate(_pocket_id("unset")),
+    # The Connection page's GitHub section short of connected; the estate's viewer has yet to connect.
+    "github-account-unset": _on_estate(_github_account("unset")),
+    "github-account-connecting": _on_estate(_github_account("connecting")),
+    "github-account-ended": _on_estate(_github_account("ended")),
+    "github-account-refused": _on_estate(_github_account("refused")),
     "events-unread": _on_estate(_events_unread),
     "short-named": _on_estate(_short_named),
     "loopback-granted": _on_estate(_loopback_granted),

@@ -1,6 +1,7 @@
 """A person's GitHub account, connected through HQ's App: GitHub's answer, the grant kept, and its end."""
 
 import json
+from datetime import timedelta
 from urllib.parse import parse_qs, urlsplit
 
 from django.test import TestCase, override_settings
@@ -10,11 +11,13 @@ from hq.domains.control_plane.models import ManagedResource
 from hq.domains.control_plane.provider_adapters.github import ACCOUNT_KIND, CODE_SLOT, account_key
 from hq.platform.application.capabilities import run_capability
 from hq.platform.application.controller import ControllerReport, claim_next_operation, report_operation
+from hq.platform.application.findings.derived import finding_key, raised_findings
 from hq.platform.application.github_account import CONNECT, DISCONNECT
 from hq.platform.application.inventory_testing import store
-from hq.platform.application.linked_accounts import keep_grant
+from hq.platform.application.linked_accounts import bind_sign_in, keep_grant
+from hq.platform.application.report_testing import bridged
 from hq.platform.application.sealed_secrets_testing import SEAL_PUBLIC_KEY, opened
-from hq.platform.application.security import API_INTERFACE, Principal, operator_capabilities
+from hq.platform.application.security import AGENT_SURFACES, Principal, operator_capabilities, person_of, web_principal
 from hq.platform.application.web_writes import RETRY_KEY_FIELD, new_key
 from hq.platform.core.models import AuditLog, LinkedAccount
 from hq.platform.core.testing import connection, operator, person
@@ -59,6 +62,9 @@ class GitHubAccountTests(TestCase):
         self.assertEqual(self.kept(), "")
         self.reported(claim, message="Connected as @example-person.")
         return LinkedAccount.objects.get(user=self.user, provider="github")
+
+    def raised(self):
+        return {finding_key(each) for each in raised_findings(principal=web_principal(self.user))}
 
     def test_githubs_code_reaches_only_the_controller_and_goes_with_its_work(self):
         asked = self.sent_to_github()
@@ -105,23 +111,52 @@ class GitHubAccountTests(TestCase):
 
     def test_a_grant_github_ended_offers_connect_again(self):
         self.connected()
+        raised = self.raised()
         self.kept(was=GRANT, now=None)
+        self.assertEqual(self.raised(), raised)
         page = self.client.get(reverse("connection"))
-        self.assertContains(page, "GitHub ended this connection.")
+        self.assertContains(page, "Access ended on GitHub.")
         self.assertContains(page, reverse("github_connect"))
+
+    def test_a_person_who_revokes_it_on_github_ends_it_until_they_connect_again(self):
+        linked = self.connected()
+        for account_id, sent, held in (
+            ("99", timedelta(minutes=1), GRANT),
+            # One held up on its way since before they connected.
+            ("4242", timedelta(minutes=-1), GRANT),
+            ("4242", timedelta(minutes=1), ""),
+        ):
+            at = (linked.updated_at + sent).isoformat()
+            revoked = {
+                "provider": "github_app",
+                "event": "github_app_authorization.revoked",
+                "delivery_id": f"{account_id}/{at}",
+                "received_at": at,
+                "about": account_id,
+                "said_at": "",
+                "fact": {"login": "example-person"},
+            }
+            bridged("events", {"source": "worker", "events": [revoked]})
+            linked.refresh_from_db()
+            self.assertEqual(linked.grant, held)
 
     def test_disconnecting_forgets_the_account_though_github_does_not_answer(self):
         self.connected()
+        raised = self.raised()
         self.client.post(reverse("github_disconnect"), {RETRY_KEY_FIELD: new_key()})
         claim = self.claimed()
         self.assertEqual(claim["input"], {"code": None, "grant": GRANT})
         self.reported(claim, success=False, message="GitHub did not confirm it.")
         self.assertFalse(LinkedAccount.objects.filter(provider="github").exists())
+        self.assertEqual(self.raised(), raised)
         self.assertContains(self.client.get(reverse("connection")), "GitHub did not confirm it.")
 
-    def test_no_agent_ends_it_whatever_it_was_granted(self):
+    def test_no_agent_connects_or_ends_it_though_its_person_signed_it_in(self):
         self.connected()
-        agent = Principal("example-agent", API_INTERFACE, operator_capabilities())
-        for name, sent in ((DISCONNECT, {}), (CONNECT, {"code": "c", "verifier": "v", "redirect_uri": "u"})):
-            refused = run_capability(name, sent, principal=agent, idempotency_key=new_key())
-            self.assertEqual(refused.code, "forbidden")
+        bind_sign_in(self.user, "example-key")
+        for surface in AGENT_SURFACES:
+            agent = Principal("example-agent", surface, operator_capabilities(), person_key="example-key")
+            self.assertEqual(person_of(agent), self.user)
+            for name, sent in ((DISCONNECT, {}), (CONNECT, {"code": "c", "verifier": "v", "redirect_uri": "u"})):
+                refused = run_capability(name, sent, principal=agent, idempotency_key=new_key())
+                self.assertEqual(refused.code, "forbidden")

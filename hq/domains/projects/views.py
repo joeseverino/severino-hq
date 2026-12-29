@@ -56,7 +56,6 @@ from hq.platform.application.where_it_runs import where_it_runs
 from hq.platform.core import notification_table
 from hq.platform.core.writes import RecordDeleteMixin, RecordFormMixin, deletes
 lazy from hq.platform.application.cadence import ControllerSweepCommand
-lazy from hq.platform.application.connections.setup import docs_url
 lazy from hq.platform.application.dashboard import finding_rows, offered_rows
 lazy from hq.platform.application.findings.derived import resolved
 lazy from hq.platform.application.findings.repository import REPO_RULES
@@ -415,8 +414,8 @@ _STARRED_COLUMNS = (
 
 
 class WatchingView(PageMixin, TemplateView):
-    """Your GitHub profile and what you watch there. Yours: the account your
-    sign-in claims, so nobody reads a login HQ was merely told about."""
+    """Your GitHub profile and what you watch there. Yours: the account you
+    connected, so nobody reads a login HQ was merely told about."""
 
     page_title = "Starred repos"
     page_reads = ("github.profile",)
@@ -434,10 +433,8 @@ class WatchingView(PageMixin, TemplateView):
     @override
     def body(self):
         if not self.login:
-            claim = Remedy(
-                "Add your GitHub login to your sign-in", docs_url("Single-Sign-On.md", "your-github-account")
-            )
-            return (Empty("No GitHub account is linked to your sign-in.", remedy=claim),)
+            connect = Remedy("Connect your GitHub account", reverse("connection"))
+            return (Empty("No GitHub account of yours is connected.", remedy=connect),)
         if not (read := profile(self.login)):
             return (Empty("Not read from GitHub yet."),)
         followers, account = self._account_facts(read)

@@ -464,11 +464,11 @@ class DismissedNotification(models.Model):
 
 
 class LinkedAccount(models.Model):
-    """An account elsewhere that a person's sign-in says is theirs.
+    """An account elsewhere that is a person's (``application.linked_accounts``).
 
-    Written from a verified ID token at each sign-in (``application.linked_accounts``),
-    so it is what the identity provider asserts: a statement, not proof of
-    ownership. Something else HQ reads can confirm it.
+    A tailnet login and a sign-in subject come from a verified ID token, so
+    each is what the identity provider asserts. A GitHub account is one GitHub
+    itself proved is theirs, so it alone has an ``account_id``.
     """
 
     class Provider(models.TextChoices):

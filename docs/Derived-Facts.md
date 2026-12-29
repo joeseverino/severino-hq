@@ -1243,7 +1243,7 @@ A repository whose workflows were not read gets the reason instead.
 Watching shows the signed-in person's GitHub profile and the repositories they
 star, from the controller's `github.profile` reading. That reading comes from
 GitHub's public API, under a GitHub App token that reads one covered repository's metadata where an
-app is connected, for its allowance, and anonymously where none is. Whose profile is the login their sign-in claims
+app is connected, for its allowance, and anonymously where none is. Whose profile is the GitHub account they connected
 (`hq.platform.application.linked_accounts`), never one typed into HQ;
 `hq.platform.application.github_profile.plan` hands the controller those
 accounts and says when the reading is due. Refresh asks for a read now; no

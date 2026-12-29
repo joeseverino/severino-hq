@@ -5651,7 +5651,7 @@
       },
       "GitHubProfilePlan": {
         "additionalProperties": false,
-        "description": "Whose public GitHub profile the controller reads: the accounts an operator's sign-in names.",
+        "description": "Whose public GitHub profile the controller reads: the accounts connected to HQ.",
         "properties": {
           "accounts": {
             "description": "GitHub logins.",

@@ -120,6 +120,8 @@ class Connected:
     holds: bool
     # How the last connecting or disconnecting they asked for stands.
     asked: Standing
+    # What that is, while it is under way: "connect", "disconnect" or "".
+    wants: str
     # The one setup step still to do before anyone can connect; "" for none.
     missing: str
 
@@ -152,6 +154,7 @@ def connected(person: int) -> Connected:
         since=linked.updated_at if linked else None,
         holds=bool(linked and linked.grant),
         asked=standing(newest) if newest else Standing(),
+        wants=newest.resource.spec["wants"] if newest and newest.resource else "",
         missing=missing_step(),
     )
 

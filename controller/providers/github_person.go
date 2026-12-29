@@ -41,7 +41,7 @@ type githubGrant struct {
 
 // errGrantEnded is GitHub taking a grant no more: its person revoked it, or it
 // went unused past its life.
-var errGrantEnded = &ProviderError{Message: "GitHub ended this connection."}
+var errGrantEnded = &ProviderError{Message: "Access ended on GitHub."}
 
 func githubAccountKey(person int) string { return "github-account-" + strconv.Itoa(person) }
 

@@ -2938,7 +2938,7 @@ type ControllerRegistry struct {
 	// Extensions Each extension the running image composes, which delivery follows.
 	Extensions []AdmittedExtension `json:"extensions"`
 
-	// GithubProfiles Whose public GitHub profile the controller reads: the accounts an operator's sign-in names.
+	// GithubProfiles Whose public GitHub profile the controller reads: the accounts connected to HQ.
 	GithubProfiles GitHubProfilePlan `json:"github_profiles"`
 
 	// GithubRepositories Each GitHub repository HQ holds a record of, with the fingerprint of what GitHub's change query answered when that record was read, and whether its full read is due on HQ's clock. A repository whose answer still has that fingerprint, and is not due, is carried: the controller sends only its name and HQ keeps the record.
@@ -3353,7 +3353,7 @@ type GitHubOpenPullRequestRecord struct {
 	URL             string                    `json:"url"`
 }
 
-// GitHubProfilePlan Whose public GitHub profile the controller reads: the accounts an operator's sign-in names.
+// GitHubProfilePlan Whose public GitHub profile the controller reads: the accounts connected to HQ.
 type GitHubProfilePlan struct {
 	// Accounts GitHub logins.
 	Accounts []string `json:"accounts"`

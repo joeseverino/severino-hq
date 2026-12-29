@@ -1,7 +1,7 @@
 """Your GitHub profile, and what you watch there, as the controller last read it.
 
-Whose profile is the login the signed-in person's sign-in claims, never one
-typed into HQ. HQ reads nothing here: the controller reads GitHub's public API
+Whose profile is the account the signed-in person connected, never one typed
+into HQ. HQ reads nothing here: the controller reads GitHub's public API
 (``controller/providers/github_profile.go``), under the GitHub App's allowance
 where there is one and anonymously where not, on a clock of its own since
 GitHub rations calls by the hour (its ``every``, ``observations.github``).
@@ -83,7 +83,7 @@ def profiles() -> tuple[str, ...]:
 
 
 def accounts() -> tuple[str, ...]:
-    """Every GitHub account a sign-in names, once each."""
+    """Every GitHub account somebody connected, once each."""
 
     return tuple(
         sorted(
@@ -104,7 +104,7 @@ def plan() -> GitHubProfilePlan:
 
 @MESSAGE
 class GitHubProfilePlan(TypedDict):
-    """Whose public GitHub profile the controller reads: the accounts an operator's sign-in names."""
+    """Whose public GitHub profile the controller reads: the accounts connected to HQ."""
 
     accounts: list[Annotated[str, Field(pattern=r"^[A-Za-z0-9-]{1,39}$")]]
     """GitHub logins."""

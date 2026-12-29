@@ -97,25 +97,25 @@ def github(account: Connected) -> Section:
     """The person's own GitHub account: how it stands with HQ, and the one press that moves it."""
 
     asked, press = account.asked, None
+    doing = "Connecting" if account.wants == "connect" else "Disconnecting"
     known = (
         Fact("Account", Cell(f"@{account.login}", url=f"https://github.com/{account.login}", external=True))
         if account.login
         else None,
         Fact("Connected", account.since) if account.holds else None,
+        Fact(doing, Cell.state(asked.mark)) if asked.live and asked.mark else None,
     )
     said: Body
-    if asked.live and asked.mark:
-        said = Cell.state(asked.mark)
-    elif account.holds:
+    if asked.live or account.holds:
         said = Cell()
     elif account.login:
-        said = Notice("", "GitHub ended this connection.")
+        said = Notice("", "Access ended on GitHub.")
     elif asked.state == FAILED:
         said = Notice("", asked.note)
     elif not account.missing:
         said = Empty("Not connected.")
     else:
-        said = Empty(account.missing, remedy=Remedy("Set it up", docs_url("Connections.md", "your-own-github-account")))
+        said = Empty(account.missing, remedy=Remedy("Set it up", docs_url("Single-Sign-On.md", "your-github-account")))
     if not asked.live:
         press = Press(DISCONNECT) if account.holds else None if account.missing else Press(CONNECT)
     return Section(

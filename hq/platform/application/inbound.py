@@ -13,6 +13,9 @@ it would take anyway and reads them with its own credentials. A fact changes
 no reading, operation, approval or gate: a page shows it as told until its
 subject's next read, ordered by the time its body states, so a body replayed
 later stands where it was said and is gone once that subject is read again.
+One event acts, and only takes away: a person's own revocation on GitHub
+of HQ's access ends the grant HQ holds (``linked_accounts.access_revoked``),
+which connecting again gives back.
 A forged event costs one read, coalesced with any already asked, and a told
 state until it; a delivery repeated under its own ID is the stored event
 and asks nothing, but GitHub signs the body alone, so its delivery ID is
@@ -136,7 +139,7 @@ def apply_events(batch: InboundBatch, *, principal: Principal) -> dict[str, Any]
         if told:
             facts[delivery] = told
             if starts := spec.starts.get(spec.declared(arrived["event"])):
-                starts(subject, told["about"], told["fact"])
+                starts(subject, told["about"], told["fact"], told["said_at"])
         if spec.events.get(spec.declared(arrived["event"])) != held:
             asked.setdefault(new[delivery].subject, {}).update(dict.fromkeys(kinds))
     # One statement for the batch; a delivery stored meanwhile by another
@@ -177,7 +180,7 @@ def _told(arrived: InboundArrival) -> dict[str, Any]:
 
     spec = INBOUND[arrived["provider"]]
     declared = spec.facts.get(spec.declared(arrived["event"]))
-    said_at = moment(arrived.get("said_at", ""))
+    said_at = moment(arrived.get("said_at", "") if declared and declared.said_at else arrived["received_at"])
     if not declared or not arrived.get("fact") or not arrived.get("about", "").strip() or said_at is None:
         return {}
     try:

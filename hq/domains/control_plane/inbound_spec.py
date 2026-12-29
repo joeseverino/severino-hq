@@ -5,6 +5,7 @@ says as a fact. A provider declares its ``INBOUND`` from these.
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from datetime import datetime
 from enum import StrEnum
 from typing import Any, Literal, get_args
 
@@ -98,6 +99,7 @@ class EventFact:
     about: str
     # Where the body says when it was said, the first of them it holds; a
     # fact is ordered by it, so a body replayed later stands where it was said.
+    # None for a body that gives no time: it was said as the Worker took it.
     said_at: tuple[str, ...]
     # One body as the provider sends it, which the Worker's test and HQ's
     # walk to this fact.
@@ -118,8 +120,8 @@ class EventFact:
         held = set(self.record.model_fields)
         if not 0 < len(self.forwarded) <= FACT_VALUES or not said <= held or held & set(self.beside):
             raise ValueError(f"A fact names at most {FACT_VALUES} values, each field of {self.record.__name__} as one.")
-        if not (self.about and self.said_at and self.example):
-            raise ValueError("A fact says what it is about, when it was said, and one body it is read from.")
+        if not (self.about and self.example):
+            raise ValueError("A fact says what it is about, and one body it is read from.")
         asks = [self.asks(self.read(body)["fact"]) for body in (self.example, self.asking) if body]
         if asks != ([False, True] if self.asking else [self.asks_when is not None]):
             raise ValueError(
@@ -285,8 +287,8 @@ class InboundSpec:
     # stored and makes nothing due.
     settled: Mapping[str, Callable[[str], bool]] = field(default_factory=dict)
     # What an event's fact starts beside its reads, by the event as ``events``
-    # names it: handed its subject, what the fact is about and the fact.
-    starts: Mapping[str, Callable[[str, str, Mapping[str, str]], None]] = field(default_factory=dict)
+    # names it: handed its subject, what the fact is about, the fact and when it was said.
+    starts: Mapping[str, Callable[[str, str, Mapping[str, str], datetime], None]] = field(default_factory=dict)
     # A reading only some of its events change, by its kind: whether one with
     # this name, subject and fact does, whatever else its fact asks.
     where: Mapping[str, Callable[[str, str, Mapping[str, str]], bool]] = field(default_factory=dict)

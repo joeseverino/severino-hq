@@ -99,6 +99,20 @@ is the one you sign in to, where Pocket ID has verified that address.
 
 ## Your GitHub account
 
-Starred repos reads the GitHub account your sign-on names. Add a claim named
-`github` holding your GitHub login to your user at the identity provider, then
-sign in again.
+Each person connects their own GitHub account on the Connection page, in their
+name's menu. Starred repos reads the account you connected.
+
+Whoever owns HQ's GitHub App sets it up once, on the App's settings page at
+GitHub:
+
+1. Add the callback URL `https://<HQ's address>/github/callback/`.
+2. Generate a client secret, and give it to HQ as the
+   [GitHub App](Connections.md#github-app) connection's `client_secret`.
+
+HQ must be allowed to make changes through that connection (`manages`). For
+several people to connect, the App is public, or an organization they all belong
+to owns it.
+
+**Disconnect** ends HQ's access at GitHub and forgets the account in HQ. You can
+also end it at GitHub, under Settings, Applications, Authorized GitHub Apps.
+GitHub ends it by itself after six months unused. Connect again on the same page.

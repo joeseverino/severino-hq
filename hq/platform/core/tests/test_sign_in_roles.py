@@ -95,18 +95,17 @@ class AccountTests(TestCase):
                 self.assertEqual(user.email, kept)
 
     def test_a_sign_in_links_the_accounts_it_claims_until_it_no_longer_does_and_never_another_persons(self):
-        sam = {"preferred_username": "sam", "github": "example-user"}
-        first = _signed_in("subject-1", **sam, tailscale_principal=" operator@passkey ")
+        first = _signed_in("subject-1", preferred_username="sam", tailscale_principal=" operator@passkey ")
         with self.assertLogs("severino.auth", "WARNING"):
-            second = _signed_in("subject-2", **{**sam, "preferred_username": "kim"})
+            second = _signed_in("subject-2", preferred_username="kim", tailscale_principal="operator@passkey")
 
         links = dict(
             first.linked_accounts.exclude(provider=LinkedAccount.Provider.SIGN_IN).values_list("provider", "login")
         )
-        self.assertEqual(links, {"github": "example-user", "tailscale": "operator@passkey"})
+        self.assertEqual(links, {"tailscale": "operator@passkey"})
         self.assertFalse(second.linked_accounts.exclude(provider=LinkedAccount.Provider.SIGN_IN).exists())
 
-        _signed_in("subject-1", **sam, tailscale_principal=["operator@passkey"])
+        _signed_in("subject-1", preferred_username="sam", tailscale_principal=["operator@passkey"])
         self.assertFalse(first.linked_accounts.filter(provider="tailscale").exists())
 
 

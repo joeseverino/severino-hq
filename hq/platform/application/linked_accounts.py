@@ -1,14 +1,14 @@
-"""Accounts elsewhere that a person's sign-in says are theirs.
+"""Accounts elsewhere that are a person's, one per provider.
 
-The identity provider carries them as claims (``github: <login>``). HQ keeps the
-latest one per provider against the user, so work that runs with no session
-behind it (a sweep of what they star) knows whose account to read.
+A tailnet login is a claim of their sign-in, kept as the last one said it. A
+GitHub account is one GitHub proved is theirs (``github_account``), kept with
+the grant that lets HQ act there as them.
 """
 
 import hashlib
 import logging
-import re
 from collections.abc import Iterable, Mapping
+from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 from django.db import IntegrityError, transaction
@@ -37,20 +37,6 @@ if TYPE_CHECKING:
     from hq.domains.control_plane.provider_adapters.github import AccountInput, GitHubGrantKept
 
 logger = logging.getLogger("severino.auth")
-
-# GitHub's own rule for a login: letters, digits and single hyphens, neither
-# first nor last, at most 39 characters.
-_GITHUB_LOGIN = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$")
-
-
-def claimed_github_login(payload: Mapping[str, Any]) -> str:
-    """The ``github`` claim, when it is a login GitHub could have issued; else ""."""
-
-    value = payload.get(LinkedAccount.Provider.GITHUB)
-    if not isinstance(value, str):
-        return ""
-    value = value.strip()
-    return value if _GITHUB_LOGIN.match(value) else ""
 
 
 def claimed_tailnet_login(payload: Mapping[str, Any]) -> str:
@@ -121,9 +107,6 @@ def _record(user, provider: LinkedAccount.Provider, login: str) -> None:
         try:
             with transaction.atomic():
                 account.save()
-                if provider == LinkedAccount.Provider.GITHUB:
-                    # The link is what is recorded: the read is HQ's own.
-                    asked((PROFILE_KIND,), account.updated_at)
         except IntegrityError:
             # Another person's sign-in already names it, and one account is one person's.
             logger.warning(
@@ -134,7 +117,7 @@ def _record(user, provider: LinkedAccount.Provider, login: str) -> None:
 
 
 def linked_login(user, provider: LinkedAccount.Provider) -> str:
-    """The login a user's sign-in last claimed for ``provider``, or ""."""
+    """The login of the account a user has at ``provider``, or ""."""
 
     found = LinkedAccount.objects.filter(user=user, provider=provider).values_list("login", flat=True).first()
     return found or ""
@@ -171,9 +154,7 @@ def keep_grant(kept: GitHubGrantKept) -> str:
             # One in place of another is upkeep, which no audit row says.
             held.update(grant=grant)
             return ""
-        linked.grant = ""
-        say_on_save(linked, f"GitHub ended HQ's access to {linked.named}")
-        linked.save()
+        _end_grant(linked)
         return ""
     number = str(account["id"])
     taken = LinkedAccount.objects.filter(provider=LinkedAccount.Provider.GITHUB, account_id=number)
@@ -185,6 +166,24 @@ def keep_grant(kept: GitHubGrantKept) -> str:
     linked.save()
     asked((PROFILE_KIND,), linked.updated_at)
     return ""
+
+
+def _end_grant(linked: LinkedAccount) -> None:
+    linked.grant = ""
+    say_on_save(linked, f"HQ's access to {linked.named} ended on GitHub")
+    linked.save()
+
+
+@transaction.atomic
+def access_revoked(account_id: str, at: datetime) -> None:
+    """End the grant of the GitHub account numbered ``account_id``, whose
+    person revoked it there ``at``, but for one connected again since."""
+
+    held = LinkedAccount.objects.select_for_update().filter(
+        provider=LinkedAccount.Provider.GITHUB, account_id=account_id, updated_at__lt=at
+    )
+    if (linked := held.exclude(grant="").first()) is not None:
+        _end_grant(linked)
 
 
 def account_ended(operation: OperationRequest) -> None:

@@ -89,7 +89,7 @@ once, in `hq/platform/application/roles.py`:
 | Role | Holds |
 | --- | --- |
 | `operator` | every capability, the host's and every extension's (`operator_capabilities`) |
-| `viewer` | the reads: `read` and every extension's read capabilities, `read_sensitive_documentation`, and what changes only their own view: `show_demo`, which switches stand-in values on in their own browser, and `set_preferences`, their theme and calendar choices |
+| `viewer` | the reads: `read` and every extension's read capabilities, `read_sensitive_documentation`, and what changes only their own view: `show_demo`, which switches stand-in values on in their own browser, `set_preferences`, their theme and calendar choices, and `connect_account`, their own GitHub account |
 
 What each subject holds, with `HELD_ONLY_AT` and `NEEDS_A_PERSON` applied on top:
 
@@ -1251,6 +1251,32 @@ HQ, and cannot be opened to others by mistake:
   starts, so an install keeps the shipped default ([Who can reach it](#who-can-reach-it)).
 
 `image:verify:trial` holds each refusal on the image itself.
+
+## A person's GitHub account
+
+A person connects their GitHub account through HQ's GitHub App
+(`github_account.py`, `controller/providers/github_person.go`), by GitHub's web
+application flow with S256 PKCE.
+
+- **The web holds no token and no client secret.** The callback seals GitHub's
+  code and the PKCE verifier to the controller, which exchanges them, reads
+  whose account it is, and hands back the tokens sealed to itself. A copy of
+  HQ's database opens none of them.
+- **The state is spent once.** It is random, held in the session that pressed
+  Connect, and removed by the first answer, whatever that answer says.
+- **One account is one person's,** by the number GitHub gives it, since a
+  login can change hands.
+- **No agent connects or ends one.** `connect_account` is held only at a
+  person's own interfaces (`HELD_ONLY_AT`), so an agent is refused it even
+  where that person signed it in, and no token of an agent's is offered it. A
+  person's own device holds it where its token carries it.
+- **An old token is never used.** GitHub ends a pair of tokens as it renews
+  it. The controller hands HQ the new pair before using it, and HQ keeps one
+  only in place of the pair it was made from (`linked_accounts.keep_grant`).
+- **It ends from either side.** Disconnect ends it at GitHub and forgets it
+  in HQ, even where GitHub does not answer. A person who revokes it at GitHub
+  ends it in HQ by the App's `github_app_authorization` event, or, where that
+  is missed, when it is next renewed.
 
 ## The inbound-events Worker
 

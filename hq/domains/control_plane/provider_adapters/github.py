@@ -7,6 +7,7 @@ head commit a person approved (controller/providers/github_merge.go).
 """
 
 from collections.abc import Iterable, Mapping
+from datetime import datetime
 from typing import Annotated, Any, Literal, TypedDict, get_args
 
 from django.utils.text import get_text_list
@@ -22,6 +23,7 @@ from hq.platform.application.ui import ended
 lazy from hq.platform.application.automation_sources import scan_pushed
 lazy from hq.platform.application.dependency_updates import ring_pushed
 lazy from hq.platform.application.deploy_flow import deploys_from
+lazy from hq.platform.application.linked_accounts import access_revoked
 
 from ..connection_shapes import GITHUB_APP
 from ..credential_spec import Granted, Grants
@@ -639,6 +641,8 @@ _REPOSITORY_EVENTS = {
 # (docs.github.com, webhook events and payloads): a permission accepted or a
 # repository added changes what the App can read of each repository.
 UNTICKED = {"installation": "Installation", "installation_repositories": "Installation repositories"}
+# One it sends the same way: a person took back what lets the App act as them.
+AUTHORIZATION = "github_app_authorization"
 # What each event asks a read for: what its body cannot carry and HQ uses. Its
 # pointers and values are GitHub's schema of its payload (docs.github.com,
 # webhook events and payloads).
@@ -680,7 +684,11 @@ def _push_asks(said: Mapping[str, str]) -> bool:
     return not (other and "true" in (said["created"], said["deleted"]))
 
 
-def _pushed(repository: str, commit: str, said: Mapping[str, str]) -> None:
+def _revoked(_subject: str, account_id: str, _said: Mapping[str, str], at: datetime) -> None:
+    access_revoked(account_id, at)
+
+
+def _pushed(repository: str, commit: str, said: Mapping[str, str], _at: datetime) -> None:
     """A push that moved the default branch may hold what Renovate offers, or playbooks to scan."""
 
     if said.get("ref") == f"refs/heads/{said.get('default_branch')}":
@@ -746,9 +754,15 @@ INBOUND = {
             ),
             "workflow_job": readings.REPOSITORY_KINDS,
             **dict.fromkeys(UNTICKED, (readings.INSTALLATION_KIND, *readings.REPOSITORY_KINDS, readings.WEBHOOK_KIND)),
+            AUTHORIZATION: (readings.WEBHOOK_KIND,),
         },
-        named={**_REPOSITORY_EVENTS, "workflow_job": "Workflow job", **UNTICKED},
-        starts={"push": _pushed},
+        named={
+            **_REPOSITORY_EVENTS,
+            "workflow_job": "Workflow job",
+            **UNTICKED,
+            AUTHORIZATION: "Access to a GitHub account",
+        },
+        starts={"push": _pushed, AUTHORIZATION: _revoked},
         where={KIND: _moves_deploy},
         path="/github",
         # "sha256=<hex>" over the body alone (docs.github.com, validating
@@ -775,6 +789,18 @@ INBOUND = {
             GitHub.SECRET_SCANNING_ALERTS_READ,
         ),
         facts={
+            # Its one action is "revoked", its sender whose access it was, and
+            # it gives no time (docs.github.com, webhook events and payloads,
+            # github_app_authorization).
+            AUTHORIZATION: EventFact(
+                _READ[readings.WEBHOOK_KIND],
+                "",
+                {},
+                beside={"login": "/sender/login"},
+                about="/sender/id",
+                said_at=(),
+                example={"action": "revoked", "sender": {"login": "example", "id": 583231, "type": "User"}},
+            ),
             # An alert's change, as GitHub's webhook payload says it
             # (docs.github.com, webhook events and payloads,
             # code_scanning_alert): its ref names the pull request whose merge
