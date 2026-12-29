@@ -1215,11 +1215,17 @@ so no deploy can replace the receiver.
    `/opt/apps/caddy/certs` where its `Caddyfile` loads `fullchain.pem` and
    `privkey.pem`, if HQ gives it a certificate. It need not have started yet.
    A server that has none starts one so, here with HQ's own site. Caddy's
-   authority, which `tls internal` signs with, is kept in the volume `caddy`:
+   authority, which `tls internal` signs with, is kept in the volume `caddy`.
+   With the `admin` line, only root can change what Caddy serves. Without it,
+   any program on the server can:
 
    ```sh
    sudo install -d /opt/apps/caddy/conf /opt/apps/caddy/certs
    sudo tee /opt/apps/caddy/conf/Caddyfile >/dev/null <<'EOF'
+   {
+     admin unix//run/caddy-admin.sock
+   }
+
    hq.example.com {
      tls internal
      reverse_proxy 127.0.0.1:8000

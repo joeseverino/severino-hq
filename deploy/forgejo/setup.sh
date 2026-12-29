@@ -116,6 +116,12 @@ if exists "/repos/$repo/branches/main"; then
     fi
 else
     caddyfile=$(base64 -w0 <<CADDY
+# With this, only root can change what Caddy serves. Without it, any program
+# on the server can.
+{
+	admin unix//run/caddy-admin.sock
+}
+
 # A site any device that reaches this server may open. sites.caddy has a line
 # for each: import private_ca, its name, and the port it listens on here.
 (private_ca) {
