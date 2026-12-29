@@ -57,7 +57,7 @@ class HeadMovesTests(HeadTestCase):
         self.assertEqual(self.way().at.title, "Preview")
         self.assertIsNone(self.raised())
 
-    def worked(self, action, asked, status=None, **said):
+    def work_of_hqs(self, action, asked, status=None, **said):
         """HQ's own work ``asked`` for, which said ``status`` of what it landed."""
 
         with bindings.audit_operation(operation=f"example.{action}", principal=asked):
@@ -168,19 +168,19 @@ class HeadMovesTests(HeadTestCase):
         ):
             with self.subTest(work):
                 self.assert_waits("", [("Merged by", "@example-app[bot]")])
-                self.worked(work, asked, status)
+                self.work_of_hqs(work, asked, status)
                 self.assertTrue(self.previewed())
                 self.runs().delete()
                 OperationRequest.objects.filter(action=work).delete()
 
     def test_hqs_merge_no_person_decided_waits(self):
         self.landed(move(ROOT, HEAD, account=APPS_OWN))
-        self.worked(OperationRequest.Action.MERGE, AGENT, {"merge_sha": HEAD})
+        self.work_of_hqs(OperationRequest.Action.MERGE, AGENT, {"merge_sha": HEAD})
         self.assert_waits("", [("Merged by", "@example-app[bot]")])
 
     def test_a_merge_hq_is_still_at_is_unread(self):
         self.landed(move(ROOT, HEAD, account=APPS_OWN))
-        self.worked(OperationRequest.Action.MERGE, PERSON, **claimed())
+        self.work_of_hqs(OperationRequest.Action.MERGE, PERSON, **claimed())
         self.assert_unread()
 
     def test_only_a_persons_press_previews_a_head_that_waits(self):
