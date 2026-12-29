@@ -18,7 +18,7 @@ from uuid import NAMESPACE_URL, UUID, uuid5
 
 from django.apps import apps
 from django.contrib.auth import get_user_model
-from django.db.models import F, QuerySet, UUIDField
+from django.db.models import F, Q, QuerySet, UUIDField
 from django.utils import timezone
 from pydantic import MISSING, TypeAdapter
 
@@ -29,6 +29,7 @@ from hq.domains.control_plane.models import (
     OperationHost,
     OperationLease,
     OperationRequest,
+    WorkflowEnd,
     WorkflowInstance,
 )
 from hq.domains.control_plane.observations.automation import AutomationLoginRecord
@@ -1121,15 +1122,16 @@ def head_previewed_then_adopted(person: Principal) -> None:
 def date_instances() -> None:
     """Each workflow instance opened and ended when its work says, which a set dates after HQ filed it."""
 
-    # One whose later steps are another's runs ends as those say, once they are dated too.
-    beside = WorkflowInstance.objects.filter(workflow__in=[each.name for each in declared() if each.beside])
-    beside.update(ended_at=None, ended_as=None, steps=[])
+    # One done ends again as its steps say, once they are dated too, as does
+    # one whose later steps are another's runs.
+    beside = Q(workflow__in=[each.name for each in declared() if each.beside])
+    again = WorkflowInstance.objects.filter(beside | Q(ended_as=WorkflowEnd.DONE))
+    again.update(ended_at=None, ended_as=None, steps=[])
     for row in rows():
         opened = min(each.created_at for each in (*row.runs, *row.requests))
         ended = row.ended_at and work_ended(row, ())
         WorkflowInstance.objects.filter(pk=row.pk).update(opened_at=opened, ended_at=ended)
-    if beside.exists():
-        close_ended()
+    close_ended()
 
 
 def approved_held(owner, ended: str) -> None:

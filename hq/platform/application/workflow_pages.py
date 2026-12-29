@@ -1,7 +1,7 @@
 """What a workflow instance's own page shows beside the read of it
 (``sequence_reads.get_sequence``): its way as
-its reader may read it, what it changes and where, who asked for it and when
-it ended, the press its row offers, and every audit entry of its chain."""
+its reader may read it, what it changes and where, who asked for it and when,
+the press its row offers, and every audit entry of its chain."""
 
 from dataclasses import dataclass
 from typing import Any
@@ -16,7 +16,6 @@ from .history import ENTRIES, chains_made
 from .host_recap import changed_on, states_recap
 from .instance_rows import Carried, asker, carried, reads
 from .labels import Listed
-from .moments import Span
 from .page_body import History, Section, Steps
 from .pages import PageAction, offered
 from .playbook_about import change_facts
@@ -103,7 +102,6 @@ def _facts(held: Any, changed: OperationRequest | None, row: Any, asked_by: str)
         Fact("Target", Listed(*on)),
         Fact("Requested by", Quoted(asked_by)),
         Fact("Opened", row.opened_at if row else None),
-        Fact("Duration", Span(row.ended_at - row.opened_at) if row and row.ended_at else None),
     )
 
 
