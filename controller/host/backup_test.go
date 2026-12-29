@@ -197,7 +197,7 @@ func TestRetentionRemovesOldArchivesAndNothingElse(t *testing.T) {
 		}
 	}
 
-	if err := prune(dir, 30*24*time.Hour, now); err != nil {
+	if err := prune(dir, IsArchive, 30*24*time.Hour, now); err != nil {
 		t.Fatal(err)
 	}
 
@@ -205,6 +205,30 @@ func TestRetentionRemovesOldArchivesAndNothingElse(t *testing.T) {
 		_, err := os.Stat(filepath.Join(dir, name))
 		if removed := err != nil; removed != strings.HasPrefix(name, "severino-hq-old") {
 			t.Errorf("%s removed: %v", name, removed)
+		}
+	}
+}
+
+// What unfinished deploys set aside ends with the archives of its age, and the
+// live database and a copy a deploy may still put back never do.
+func TestABackupRemovesWhatDeploysSetAsideLongAgo(t *testing.T) {
+	f := newFakeHost(t)
+	settings, _ := f.volumes(t)
+	old := time.Now().Add(-31 * 24 * time.Hour)
+	aside := SchemaSnapshot + ".20200101T000000Z"
+	put(t, filepath.Join(f.data(), SchemaSnapshot), "")
+	put(t, filepath.Join(f.data(), aside), "")
+	for _, name := range []string{Database, SchemaSnapshot, aside} {
+		if err := os.Chtimes(filepath.Join(f.data(), name), old, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := f.backup(t, settings); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{Database, SchemaSnapshot, aside} {
+		if exists(filepath.Join(f.data(), name)) != (name != aside) {
+			t.Errorf("%s is there: %v", name, name == aside)
 		}
 	}
 }

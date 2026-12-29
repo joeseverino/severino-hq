@@ -133,8 +133,11 @@ release is tried again. Where they change anything, its release phase keeps a co
 the database before migrating it (`SEVERINO_SCHEMA_SNAPSHOT`, at the path
 `hq-host run-web` names). The rollback stops HQ, puts that copy back and starts
 the previous image on the schema it was built with. What the failed release
-wrote is lost with it. A rollback by hand, to a release that already stood,
-keeps the schema the newer release left: nothing unapplies a migration. So a
+wrote is lost with it. A copy that a killed deploy or a failed rollback left is
+never deleted by the next: it is moved to a name with the date it was made,
+beside the database, and every deploy names the ones there until the nightly
+backup removes them, at the age it removes an archive. A rollback by hand, to a
+release that already stood, keeps the schema the newer release left: nothing unapplies a migration. So a
 migration is one the release before it can run on (add a table, or a column
 that is nullable or has a `db_default`, and remove one only in a later release),
 or that rollback starts from a backup ([Backup](Backup.md)). A release that

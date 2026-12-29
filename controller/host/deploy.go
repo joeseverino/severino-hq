@@ -574,8 +574,7 @@ func (d *Deployer) keep(ctx context.Context, image string) (*undo, error) {
 	if err != nil {
 		return nil, err
 	}
-	// One left by an earlier release is not the database this one finds.
-	if err := removeIn(data, SchemaSnapshot); err != nil {
+	if err := d.setAside(filepath.Join(data, SchemaSnapshot)); err != nil {
 		return nil, err
 	}
 	tree, err := os.MkdirTemp(d.Runtime, "severino-hq-tree.")
@@ -587,6 +586,30 @@ func (d *Deployer) keep(ctx context.Context, image string) (*undo, error) {
 		return nil, err
 	}
 	return &undo{image: image, tree: tree, data: data, units: units}, nil
+}
+
+// setAside moves the copy of the database at snapshot to a name that says when
+// it was made. One still there was left by a deploy that was killed or whose
+// rollback failed, so it is the only copy from before that migration, and the
+// release phase makes none where one is. It ends as an archive does (backup),
+// and each deploy names those still held.
+func (d *Deployer) setAside(snapshot string) error {
+	left, err := os.Lstat(snapshot)
+	if err == nil {
+		aside := snapshot + "." + left.ModTime().UTC().Format(fileStamp)
+		// The copy itself goes last, so a move cut short is finished by the next.
+		for _, part := range slices.Concat(databaseLogs, []string{""}) {
+			if err := renamed(snapshot+part, aside+part); err != nil {
+				return err
+			}
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if held, _ := filepath.Glob(snapshot + ".*Z"); len(held) > 0 {
+		fmt.Fprintf(d.Out, "Deploys that did not finish left the database as it was before they migrated it: %s\n", strings.Join(held, " "))
+	}
+	return nil
 }
 
 // rollBack puts the host back as kept recorded it, has HQ serve it, then

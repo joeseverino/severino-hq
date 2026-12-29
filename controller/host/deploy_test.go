@@ -224,8 +224,10 @@ func newRelease(t *testing.T, overlaps bool) *release {
 		put(t, filepath.Join(f.image, "deploy", "systemd", name), body)
 	}
 	put(t, filepath.Join(f.data(), Database), migratesFrom)
-	// Kept by an earlier release: never the database this one finds.
+	// Left by a deploy that was killed: never the database this one finds, and
+	// the only copy of that one.
 	put(t, filepath.Join(f.data(), SchemaSnapshot), "stale")
+	put(t, filepath.Join(f.data(), SchemaSnapshot+"-wal"), "'s log")
 	r.d = newDeployer(f)
 	answer := f.Answer
 	f.Answer = func(c hosttest.Call) error {
@@ -353,6 +355,17 @@ func (r *release) again(t *testing.T) *release {
 	return r
 }
 
+// unfinished is where the database a killed deploy kept is, whole.
+func (f *fakeHost) unfinished() string {
+	copies, _ := filepath.Glob(filepath.Join(f.data(), SchemaSnapshot+"*"))
+	for _, path := range copies {
+		if text(path)+text(path+"-wal") == "stale's log" {
+			return path
+		}
+	}
+	return ""
+}
+
 // stands is all of a release that is on the host: what runs, the tree, the
 // units, the database, and whatever a deploy made and did not remove.
 func (f *fakeHost) stands() map[string]string {
@@ -374,7 +387,7 @@ func (f *fakeHost) stands() map[string]string {
 	}
 	for name, dir := range map[string]string{"tree": f.machine.Lib, "units": f.machine.Systemd, "data": f.data()} {
 		if err := filepath.WalkDir(dir, func(path string, entry os.DirEntry, err error) error {
-			if err == nil && !entry.IsDir() && entry.Name() != ".synced-at" && entry.Name() != SchemaSnapshot {
+			if err == nil && !entry.IsDir() && entry.Name() != ".synced-at" && !strings.HasPrefix(entry.Name(), SchemaSnapshot) {
 				found[name+strings.TrimPrefix(path, dir)] = text(path)
 			}
 			return err
@@ -465,6 +478,9 @@ func testEveryStep(t *testing.T, overlaps bool) {
 		after["data/"+Database] != migratesTo || exists(filepath.Join(host.f.data(), SchemaSnapshot)) || host.f.images[olderRunner] {
 		t.Errorf("a deploy that passed leaves %q and %v", after, host.f.images)
 	}
+	if left := host.f.unfinished(); left == "" || !strings.Contains(host.f.out.String(), left) {
+		t.Errorf("the database a killed deploy kept is at %q, and the deploy said:\n%s", left, host.f.out.String())
+	}
 	if overlaps && (host.f.called("systemctl restart "+hostcore.WebUnit) || host.f.called("systemctl stop "+hostcore.WebUnit) ||
 		exists(filepath.Join(host.f.machine.State, filepath.Base(OverlapFile)))) {
 		t.Errorf("HQ was not handed over alone:\n%s", strings.Join(host.f.Lines(), "\n"))
@@ -524,6 +540,9 @@ func testEveryStep(t *testing.T, overlaps bool) {
 					}
 					if kept := text(filepath.Join(r.f.data(), SchemaSnapshot)); kept != "" && kept != "stale" {
 						t.Error("the database kept before migrating outlived the deploy")
+					}
+					if r.f.unfinished() == "" {
+						t.Error("the database a killed deploy kept is gone")
 					}
 					delete(stood, "data/"+Database)
 					if maps.Equal(stood, without(before, "data/"+Database)) {
