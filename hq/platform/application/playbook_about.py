@@ -11,7 +11,7 @@ from django.utils.text import get_text_list
 from hq.platform.application.url_query import with_query
 lazy from hq.domains.control_plane.models import ApprovalRequest, OperationRequest
 
-from .automation_manifest import REVISION_INPUT, ProcedureTerms
+from .automation_manifest import RETRY_WORDS, REVISION_INPUT, ProcedureTerms
 from .automation_procedures import AdoptedProcedure
 from .automation_runs import (
     CHECK,
@@ -52,14 +52,6 @@ lazy from .service_context import machines_cell, recent_work
 lazy from .tables import Cell
 lazy from .ui import counted, ended
 lazy from .work_runs import recent_runs, run_url
-
-# What a manifest's ``retry`` lets a run that stopped without a known
-# outcome do, in every page's words.
-RETRY_WORDS = {
-    "never": "No",
-    "observe_first": "After checking the machines",
-    "safe": "Yes",
-}
 
 
 def timeout_words(timeout_seconds: object) -> str:
