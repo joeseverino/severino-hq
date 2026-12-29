@@ -8,8 +8,9 @@ from urllib.parse import parse_qs, urlsplit
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
-from hq.domains.control_plane.models import ManagedResource
+from hq.domains.control_plane.models import ManagedResource, OperationRequest
 from hq.domains.control_plane.provider_adapters.github_account import ACCOUNT_KIND, CODE_SLOT, account_key
+from hq.platform.application import roles
 from hq.platform.application.capabilities import run_capability
 from hq.platform.application.controller import ControllerReport, claim_next_operation, report_operation
 from hq.platform.application.findings.derived import finding_key, raised_findings
@@ -17,6 +18,7 @@ from hq.platform.application.github_account import CONNECT, DISCONNECT
 from hq.platform.application.inventory_testing import store
 from hq.platform.application.linked_accounts import author, bind_sign_in, keep_grant
 from hq.platform.application.report_testing import bridged
+from hq.platform.application.role_choices import Role
 from hq.platform.application.sealed_secrets_testing import SEAL_PUBLIC_KEY, opened
 from hq.platform.application.security import (
     AGENT_SURFACES,
@@ -61,10 +63,14 @@ class GitHubAccountTests(TestCase):
         report = ControllerReport(success, claim["resource"]["generation"], message=message, changed=success)
         report_operation(claim["operation"]["id"], report, controller_id=CONTROLLER)
 
-    def kept(self, *, user=None, was=None, now=GRANT, number=4242):
+    def kept(self, *, user=None, of=None, wants="connect", was=None, now=GRANT, number=4242):
+        """What HQ says of a grant for ``user``, made in the work that connects or ends the account of ``of``."""
+
+        user = user or self.user
         account = None if was else {"id": number, "login": "example-person"}
-        handed = {"person": (user or self.user).pk, "was": was, "now": now, "account": account}
-        return keep_grant(handed)
+        handed = {"person": user.pk, "was": was, "now": now, "account": account}
+        work = ManagedResource(kind=ACCOUNT_KIND, spec={"person": (of or user).pk, "wants": wants})
+        return keep_grant(OperationRequest(resource=work), handed)
 
     def connected(self):
         self.back(self.sent_to_github()["state"])
@@ -109,6 +115,28 @@ class GitHubAccountTests(TestCase):
         self.assertIn("another person", self.kept(user=person(username="second")))
         # A login passed on to someone else is another account.
         self.assertEqual(self.kept(user=person(username="third"), number=99), "")
+
+    def test_work_keeps_a_grant_of_its_own_person_alone_and_a_new_account_only_as_it_connects_one(self):
+        second = operator(username="second")
+        self.assertNotEqual(self.kept(user=second, of=self.user), "")
+        self.assertNotEqual(self.kept(wants="disconnect"), "")
+        self.assertFalse(LinkedAccount.objects.filter(provider="github").exists())
+
+        self.connected()
+        for asker, done, account, kept in (
+            (second, RENEWED, None, False),
+            (self.user, RENEWED, {"id": 99, "login": "another"}, False),
+            (self.user, RENEWED, None, True),
+        ):
+            merge = OperationRequest.objects.create(
+                action=OperationRequest.Action.MERGE,
+                requested_actor=asker.username,
+                requested_interface="web",
+                idempotency_key=new_key(),
+            )
+            handed = {"person": self.user.pk, "was": GRANT, "now": done, "account": account}
+            with self.subTest(asker=asker.username, account=account):
+                self.assertEqual(keep_grant(merge, handed) == "", kept)
 
     def test_a_grant_is_kept_only_over_the_one_it_was_made_from(self):
         linked = self.connected()
@@ -202,6 +230,11 @@ class GitHubAccountTests(TestCase):
         self.kept(was=GRANT, now=None)
         self.assertEqual((author(deciding)["grant"], author(deciding)["withheld"]), (None, "ended"))
         LinkedAccount.objects.filter(user=self.user, provider="github").update(grant=GRANT)
+        # One who only reads HQ now asked for it while they operated it.
+        roles.assign(self.user, Role.VIEWER)
+        self.assertEqual((author(deciding)["grant"], author(deciding)["withheld"]), (None, "no_role"))
+        roles.assign(self.user, Role.OPERATOR)
+        self.assertEqual(author(deciding)["grant"], GRANT)
         self.user.is_active = False
         self.user.save()
         self.assertEqual((author(deciding)["grant"], author(deciding)["withheld"]), (None, "no_role"))

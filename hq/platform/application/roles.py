@@ -132,12 +132,9 @@ def held_by(person_key: str, resolution: Resolution | None = None) -> str:
 
 
 def keep(user, resolution: Resolution) -> None:
-    """Hold ``user`` to the role ``resolution`` gives when it is newer than the one HQ keeps, as a sign-in's is.
+    """Hold ``user`` to the role ``resolution`` gives when it is newer than the one HQ keeps, as a sign-in's is."""
 
-    A resolution that gives no role writes none, as a refused sign-in writes none.
-    """
-
-    if resolution.role and _newer(resolution.at, getattr(user, "person_role", None)):
+    if _newer(resolution.at, getattr(user, "person_role", None)):
         assign(user, resolution.role, resolution.at)
 
 
@@ -148,7 +145,12 @@ def _newer(at: datetime, kept: PersonRole | None) -> bool:
 
 
 def assign(user, role: str, at: datetime | None = None) -> None:
-    """Hold ``user`` to ``role`` as resolved ``at`` (now by default), unless HQ resolved theirs since; a change is audited."""
+    """Hold ``user`` to ``role``, "" for none, as resolved ``at`` (now by default), unless HQ resolved theirs since.
+
+    The one place a role is written, and its change audited. Everything held
+    through a role is worked out from it at each call, so what a person's
+    sessions, devices and agents hold ends with it.
+    """
 
     if user.pk is None:
         return
@@ -166,7 +168,8 @@ def assign(user, role: str, at: datetime | None = None) -> None:
         before = row.role
         row.role = role
         row.resolved_at = now
-        say_on_save(row, f"{user} is now {Role(role).label.lower()}" + (f", was {before}" if before else ""))
+        now_is = f"is now {Role(role).label.lower()}" if role else "has no role in HQ now"
+        say_on_save(row, f"{user} {now_is}" + (f", was {before}" if before else ""))
         row.save()
         # A token this person signed in holds what their role holds, so each
         # stream an agent of theirs holds open is told to list its tools again.

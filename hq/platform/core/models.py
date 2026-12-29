@@ -524,15 +524,16 @@ class PersonRole(models.Model):
     """The role a person holds in HQ, as their identity provider's groups resolved it.
 
     Written at each sign-in and renewal (``core.oidc``); a person with no row
-    holds nothing (``application.roles``).
+    holds nothing (``application.roles``), as one whose groups now give no role
+    does, whose blank row is newer than any token minted before.
     """
 
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="person_role")
-    role = models.CharField(max_length=16, choices=Role.choices)
+    role = models.CharField(max_length=16, choices=Role.choices, blank=True)
     resolved_at = models.DateTimeField(default=timezone.now)
 
     class Meta:
-        constraints = [one_of("role", Role, "person_role_is_a_known_role")]
+        constraints = [one_of("role", Role, "person_role_is_a_known_role", blank=True)]
 
     @override
     def __str__(self) -> str:

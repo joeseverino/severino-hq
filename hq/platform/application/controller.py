@@ -806,8 +806,8 @@ def take_grant(operation_id: str, kept: GitHubGrantKept, *, controller_id: str) 
     """Keep a person's GitHub grant as the work ``controller_id`` holds made
     it, and as that work's act; why not, in a sentence, where HQ does not."""
 
-    with own_operation(_leased(operation_id, controller_id)):
-        return keep_grant(kept)
+    with own_operation(operation := _leased(operation_id, controller_id)):
+        return keep_grant(operation, kept)
 
 
 def _finish(operation: OperationRequest, report: ControllerReport, result: dict[str, Any]) -> None:

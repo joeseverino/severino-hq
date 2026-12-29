@@ -107,11 +107,13 @@ What each subject holds, with `HELD_ONLY_AT` and `NEEDS_A_PERSON` applied on top
   (`admins=operator,family=viewer`), and its keys are the only groups
   admitted, so a person who should only read is put in a group mapped to
   `viewer`. A person in several holds the highest. A group HQ's settings do
-  not name, or a missing `groups` claim, is a refused sign-in, and no role is
-  written.
+  not name, or a missing `groups` claim, is a refused sign-in, and a person HQ
+  knows holds no role from then on: their open sessions, devices and agents, a
+  token minted before that sign-in included, are refused at their next call.
 - An entry naming a role HQ does not have stops HQ at start.
-- The sign-in writes the role (`roles.assign`) and audits a change, so a
-  person moved to another group holds its role from their next renewal.
+- The sign-in writes the role (`roles.assign`, the one place one is written)
+  and audits a change, so a person moved to another group, or out of every
+  one, holds what that gives from their next renewal.
 - A token a person signed in resolves their role the same way
   (`roles.resolved`), from the `groups` claim the provider wrote into
   it when it minted it (`iat`). The newer
@@ -1273,6 +1275,9 @@ application flow with S256 PKCE.
 - **An old token is never used.** GitHub ends a pair of tokens as it renews
   it. The controller hands HQ the new pair before using it, and HQ keeps one
   only in place of the pair it was made from (`linked_accounts.keep_grant`).
+- **Work moves only its own person's grant.** HQ takes one from their own
+  connect or disconnect, or from work that merges as them, and a new account
+  from a connect alone.
 - **It ends from either side.** Disconnect ends it at GitHub and forgets it
   in HQ, even where GitHub does not answer. A person who revokes it at GitHub
   ends it in HQ by the App's `github_app_authorization` event, or, where that
@@ -1281,7 +1286,7 @@ application flow with S256 PKCE.
   decision a change to git is from its recorded asker and approver
   (`linked_accounts.author`), and no browser or agent names anyone. The App
   merges what an agent did alone, HQ's own work, what puts a failed change
-  back, and a change of someone with no role now.
+  back, and a change of someone who is no operator when it merges.
 - **A person's token only merges.** The App makes every branch, commit and pull
   request. The controller has GitHub narrow the person's token to the one
   repository with Contents write, all a merge needs. What a server fetches git

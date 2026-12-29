@@ -98,13 +98,14 @@ class Rule(_Worded, models.CheckConstraint):  # noqa: PLW1641 - unhashable, as D
         return super().__eq__(other)
 
 
-def one_of(field: str, choices: type[models.Choices], name: str) -> Rule:
-    """The rule that ``field`` holds one of the values ``choices`` declares."""
+def one_of(field: str, choices: type[models.Choices], name: str, *, blank: bool = False) -> Rule:
+    """The rule that ``field`` holds one of the values ``choices`` declares, or nothing where it may be ``blank``."""
 
+    said = f"Must be one of: {', '.join(map(str, choices.values))}{', or blank' if blank else ''}."
     return Rule(
-        condition=models.Q(**{f"{field}__in": choices.values}),
+        condition=models.Q(**{f"{field}__in": [*choices.values, *([""] if blank else [])]}),
         name=name,
-        violation_error_message=f"Must be one of: {', '.join(map(str, choices.values))}.",
+        violation_error_message=said,
         field=field,
     )
 

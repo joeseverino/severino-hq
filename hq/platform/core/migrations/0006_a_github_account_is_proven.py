@@ -1,5 +1,7 @@
 from django.db import migrations, models
 
+from hq_sdk.rules import Rule
+
 
 def forget_typed(apps, _schema_editor):
     """A login a sign-in claimed was typed by somebody, and nothing proved whose it is."""
@@ -39,6 +41,21 @@ class Migration(migrations.Migration):
                 condition=models.Q(("account_id", ""), _negated=True),
                 fields=("provider", "account_id"),
                 name="unique_linked_account_id",
+            ),
+        ),
+        migrations.RemoveConstraint(model_name="personrole", name="person_role_is_a_known_role"),
+        migrations.AlterField(
+            model_name="personrole",
+            name="role",
+            field=models.CharField(blank=True, choices=[("viewer", "Viewer"), ("operator", "Operator")], max_length=16),
+        ),
+        migrations.AddConstraint(
+            model_name="personrole",
+            constraint=Rule(
+                condition=models.Q(("role__in", ["viewer", "operator", ""])),
+                field="role",
+                name="person_role_is_a_known_role",
+                violation_error_message="Must be one of: viewer, operator, or blank.",
             ),
         ),
     ]

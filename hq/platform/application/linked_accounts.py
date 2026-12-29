@@ -32,6 +32,8 @@ from .projection import projected
 lazy from .facts import last_held
 lazy from .labels import dotted, say
 lazy from .quoted import Quoted
+lazy from .resource_operations import acting_for
+lazy from .role_choices import Role
 lazy from .roles import role_of
 lazy from .security import consenter, is_interactive, person_of
 lazy from .sweep_verdict import asked
@@ -143,8 +145,8 @@ def github_account_of(person: int) -> LinkedAccount | None:
 def author(acting: Principal) -> GitHubAuthor | None:
     """Whom a change to git that ``acting`` asks for is merged on GitHub as: the
     one rule. The person whose own decision it runs by (``consenter``), with
-    the grant they gave HQ or why it may not be used; None for an agent's or
-    HQ's own, which is the App's."""
+    the grant they gave HQ or why it may not be used, as where they operate HQ
+    no longer; None for an agent's or HQ's own, which is the App's."""
 
     decided = consenter(acting)
     # An agent has a person too (``person_of``), whose decision its own is not.
@@ -152,7 +154,7 @@ def author(acting: Principal) -> GitHubAuthor | None:
         return None
     linked = github_account_of(person.pk)
     withheld: GitHubAsApp | None = None
-    if not person.is_active or not role_of(person):
+    if not person.is_active or role_of(person) != Role.OPERATOR:
         withheld = "no_role"
     elif linked is None:
         withheld = "not_connected"
@@ -176,7 +178,7 @@ def would_be(acting: Principal) -> GitHubMadeAs:
 
 
 _BECAUSE: Final[Mapping[str, str]] = {
-    "no_role": "No role in HQ",
+    "no_role": "Not an operator in HQ now",
     "not_connected": "No GitHub account connected",
     "ended": "Access ended on GitHub",
     "no_access": "Can't write to the repository",
@@ -207,11 +209,26 @@ def handed(resource: ManagedResource) -> AccountInput:
     return {"code": sealed_slots(resource.key).get(CODE_SLOT), "grant": (linked.grant if linked else "") or None}
 
 
+def _is_for(operation: OperationRequest, kept: GitHubGrantKept) -> bool:
+    """Whether ``operation`` is work a grant of ``kept``'s person is handed to:
+    their own connect or disconnect, or a change merged as them. A new account
+    comes of a connect alone."""
+
+    resource = operation.resource
+    if resource is not None and resource.kind == ACCOUNT_KIND:
+        connects = resource.spec["wants"] == "connect"
+        return kept["person"] == resource.spec["person"] and (connects or kept["account"] is None)
+    whose = author(acting_for(operation))
+    return whose is not None and kept["person"] == whose["person"] and kept["account"] is None
+
+
 @transaction.atomic
-def keep_grant(kept: GitHubGrantKept) -> str:
-    """Keep a grant the controller made in place of the one it was made from,
+def keep_grant(operation: OperationRequest, kept: GitHubGrantKept) -> str:
+    """Keep a grant the controller made in ``operation`` in place of the one it was made from,
     or that GitHub ended that one; why not, in a sentence, where HQ does not."""
 
+    if not _is_for(operation, kept):
+        return "HQ kept nothing: this work is not for that person's GitHub account."
     person, grant, account = kept["person"], kept["now"] or "", kept["account"]
     held = LinkedAccount.objects.select_for_update().filter(user=person, provider=LinkedAccount.Provider.GITHUB)
     linked = held.first()

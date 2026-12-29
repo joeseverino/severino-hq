@@ -21,6 +21,7 @@ lazy from hq.platform.application.linked_accounts import (
     bind_sign_in,
     record_claimed_accounts,
     sign_in_subject,
+    signed_in_as,
     verified_email,
 )
 lazy from hq.platform.application.sessions import PROVIDER_SESSION_KEY
@@ -259,6 +260,9 @@ class HQOIDCAuthenticationBackend(OIDCAuthenticationBackend):
             raise PermissionDenied(reason)
         self._role = roles.resolved(claims)
         if not self._role:
+            if (person := signed_in_as(self._subject_key(claims))) is not None:
+                with signing_in(person.get_username()):
+                    roles.assign(person, self._role)
             _refuse(self.request, "Your account isn't in a group with access. Ask an operator to add you.")
         return bool(self._role)
 
