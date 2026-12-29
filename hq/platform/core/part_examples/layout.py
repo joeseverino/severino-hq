@@ -101,6 +101,13 @@ LAYOUT_STATES = {
     "flow-foot": Framed(
         _flow(("Example identity 5", NARROW + "{% foot %}Example of how to read it."), ("Example link 5", _LONG))
     ),
+    # A section that holds a closed fold beside a taller one: they end together.
+    "flow-fold": Framed(
+        _flow(
+            ("Example identity 10", '{% section "Example keys" fold=True %}<p>An example key.</p>{% endsection %}'),
+            ("Example link 9", _LONG),
+        )
+    ),
     "row": Framed(
         '{% layout kind="row" %}{% button "Example save" submit=True %}<span>An example word</span>{% endlayout %}'
     ),

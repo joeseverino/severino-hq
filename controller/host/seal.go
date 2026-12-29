@@ -89,6 +89,9 @@ func (m *Machine) newSeed() (sealing.Key, error) {
 	return key, nil
 }
 
+// sealPublicBytes is the size of the file publishSealKey writes.
+var sealPublicBytes = base64.StdEncoding.EncodedLen(sealing.PublicKeySize) + len("\n")
+
 // publishSealKey writes key's public half where the web unit binds it from,
 // unless it is there already.
 func (m *Machine) publishSealKey(key sealing.Key) error {

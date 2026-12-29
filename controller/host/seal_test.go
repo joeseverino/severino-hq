@@ -123,14 +123,17 @@ func TestHQIsGivenOnlyThePublicKeyNoOtherAccountCanChoose(t *testing.T) {
 		"in a directory others can write": {0o777, 0o644, false},
 	} {
 		path := filepath.Join(t.TempDir(), "seal", "public.key")
-		put(t, path, "a key\n")
+		key, err := sealing.NewKey(make([]byte, sealing.SeedSize))
+		if err := errors.Join(err, os.Mkdir(filepath.Dir(path), 0o755), (&Machine{SealPublic: path}).publishSealKey(key)); err != nil {
+			t.Fatal(err)
+		}
 		if err := errors.Join(os.Chmod(path, c.file), os.Chmod(filepath.Dir(path), c.dir)); err != nil {
 			t.Fatal(err)
 		}
-		if got := (&WebRunner{SealPublic: path, RootUID: os.Getuid()}).sealPublic(); got != c.bound {
-			t.Errorf("a key %s is bound: %v", name, got)
+		if got := (&WebRunner{SealPublic: path, RootUID: os.Getuid()}).sealPublic(); (got == nil) != c.bound {
+			t.Errorf("a key %s: %v", name, got)
 		}
-		if (&WebRunner{SealPublic: path, RootUID: os.Getuid() + 1}).sealPublic() {
+		if (&WebRunner{SealPublic: path, RootUID: os.Getuid() + 1}).sealPublic() == nil {
 			t.Errorf("a key %s of another account's is bound", name)
 		}
 	}
