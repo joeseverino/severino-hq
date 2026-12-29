@@ -524,9 +524,12 @@ jobs:
 
   build:
     name: Build
-    # On a pull request the image is published as soon as it is built, so its
-    # checks and its composition start at once. On main it is checked before
-    # it is published, and Release makes it one.
+    # The images are published as soon as they are built, so their checks and
+    # their composition start at once. The tag says which build this is and no
+    # more: a release is what Compose signs, once every gate passed.
+    #
+    # This job can push the image production runs, so it installs mise alone:
+    # the development packages run in Build verify, which cannot push.
     #
     # Same-repository pull requests only: a fork's token cannot write packages,
     # and handing one the ability to push an image under this name is not a
@@ -545,8 +548,6 @@ jobs:
     permissions:
       contents: read
       packages: write
-      # The upgrade drill reads which commit production runs (image:verify:upgrade).
-      deployments: read
     # The host image and the automation worker's image (the Dockerfile's
     # runner stage), built from one tree and published and promoted together:
     # the host image pins the worker image CI built beside it.
@@ -562,12 +563,19 @@ jobs:
       # not rebuilt. proven-on-pr.sh names both or neither.
       PROVEN: ${{ needs.proven.outputs.digest }}
       PROVEN_RUNNER: ${{ needs.proven.outputs.runner }}
+      # The build runs none of the tools mise.toml pins.
+      MISE_TASK_RUN_AUTO_INSTALL: "false"
+      # As the toolchain action sets it, so a gate's annotation starts its line.
+      MISE_TASK_OUTPUT: interleave
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./.github/actions/toolchain
+      - name: Install the pinned mise
         if: env.PROVEN == ''
+        uses: ./.github/actions/host-tool
+        with:
+          host: .
       # Before the build too, which pushes the worker's image for the host's to pin.
       - name: Log in to GHCR
         env:
@@ -582,23 +590,10 @@ jobs:
           runner="ghcr.io/$GITHUB_REPOSITORY/runner:sha-${HEAD_SHA::12}"
           mise run build --tag "$image" --runner-tag "$runner" --push-runner --revision "$HEAD_SHA" --no-verify
           echo "image=$image" >> "$GITHUB_OUTPUT"
-          echo "runner=$runner" >> "$GITHUB_OUTPUT"
-      # On main only: a pull request's images are checked by Build verify,
-      # alongside its composition.
-      - name: Every check an image must pass
-        # Every gate named image:verify:* (mise-tasks/image.toml), against the images just built.
-        if: env.PROVEN == '' && github.event_name == 'push'
-        env:
-          IMAGE: ${{ steps.build.outputs.image }}
-          RUNNER_IMAGE: ${{ steps.build.outputs.runner }}
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: mise run build
       - name: Publish
         # The images this job built, or the ones its pull request proved: the
         # same manifest under this commit's tag, by which Release and the
-        # upgrade drill (tools/lib/production-images.sh) find it. The tag says
-        # which build this is and no more: a release is what Compose signs.
+        # upgrade drill (tools/lib/production-images.sh) find it.
         id: publish
         env:
           IMAGE: ${{ steps.build.outputs.image }}
@@ -617,15 +612,15 @@ jobs:
           echo "runner=$runner" >> "$GITHUB_OUTPUT"
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
 
-  # A pull request's images, checked from the registry while its composition
-  # runs: the same gates main runs inside Build before it publishes. IMAGE
-  # and RUNNER_IMAGE name them, so `mise run build` checks them without
-  # building others. The host playbook's upgraded host has a runner of its own:
+  # The images Build made, checked from the registry: beside a pull request's
+  # composition, and before Release on a push nothing proved. IMAGE and
+  # RUNNER_IMAGE name them, so `mise run build` checks them without building
+  # others. The host playbook's upgraded host has a runner of its own:
   # it takes minutes, and two hosts cannot stand on one machine.
   build-verify:
     name: Build verify
-    needs: build
-    if: ${{ !cancelled() && needs.build.result == 'success' && github.event_name == 'pull_request' }}
+    needs: [proven, build]
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.proven.outputs.digest == '' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     strategy:
@@ -738,7 +733,7 @@ jobs:
   # it. Scan is not waited for: code scanning holds a merge, not a release.
   release:
     name: Release
-    needs: [proven, lint, test, browser, browser-macos, browser-verdict, build]
+    needs: [proven, lint, test, browser, browser-macos, browser-verdict, build, build-verify]
     if: ${{ !failure() && !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
     uses: ./.github/workflows/compose.yml
     permissions: *composing

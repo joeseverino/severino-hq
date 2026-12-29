@@ -1483,7 +1483,8 @@ Root runs an image only where its signature says the release's gates passed: Lin
 Test, Browser, Build and Compose's own, on `main` or on the pull request that
 proved the same tree: the one whose run signed each image at a merge commit
 with that tree, which the signature's certificate says and no label on the
-image can. Code scanning holds the merge before them. Compose's
+image can. The Build job, which can push an image, installs none of the
+development packages and reads no layer cache. Code scanning holds the merge before them. Compose's
 Sign job on `main` is the one signer of a release, the public image and the
 composition alike. It runs after the gates, and it builds and runs nothing.
 `hq-host` holds an image to that signer and to the names a release has

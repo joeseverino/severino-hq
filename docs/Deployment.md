@@ -18,7 +18,7 @@ repository starts nothing here.
 
 | Workflow | Started by | Does |
 | :--- | :--- | :--- |
-| **CI** (`ci.yml`) | every pull request, a draft included, and push to `main` ([What a pull request runs](Development.md#what-a-pull-request-runs)) | Lint, Test, Browser, Scan and Build (build, boot healthy and publish the host image and the automation worker's image it pins, signing neither), each running the task of its name. On a pull request, Build verify and the composition run beside them, then **Ready**, which passes only when every job did. On `main`, **Release** composes HQ and signs its images once they passed, and **Start Deploy** hands Deploy the commit |
+| **CI** (`ci.yml`) | every pull request, a draft included, and push to `main` ([What a pull request runs](Development.md#what-a-pull-request-runs)) | Lint, Test, Browser, Scan and Build (build and publish the host image and the automation worker's image it pins, signing neither), each running the task of its name, and Build verify, which checks the images Build published. On a pull request, the composition runs beside them, then **Ready**, which passes only when every job did. On `main`, **Release** composes HQ and signs its images once they passed, and **Start Deploy** hands Deploy the commit |
 | **Compose** (`compose.yml`) | CI, as a job of its run: on a pull request, and on `main` as Release | the host image plus every extension its tree pins, verified as one application, then every image of the run signed: the worker's, the host image and the composition, as the pull request's, which no deploy accepts, or as `main`'s, each with its SBOM attested and then tagged ([Composition](Plugins.md#composition)) |
 | **Deploy** (`deploy.yml`) | CI's Start Deploy; a person, to redeploy or roll back | rehearses the release on the self-hosted runner ([A rehearsal before approval](#a-rehearsal-before-approval)), waits for approval in the `production` environment, then deploys it there |
 | **Deploy Worker** (`deploy-worker.yml`) | Deploy, once a release or a rollback is live; a person | deploys the inbound-events Worker from the commit production runs, in the `inbound-worker` environment, or nothing when the Worker Cloudflare serves came from a commit with the same Worker files |
@@ -150,7 +150,7 @@ cannot serve and proves the previous one serves again.
 
 A release's migrations meet data before it merges, as GitLab's migration
 pipeline runs them on a production-like clone. `image:verify:upgrade`, one of
-the checks `mise run build` runs (Build verify on a pull request), pulls the
+the checks `mise run build` runs (CI's Build verify job), pulls the
 host image of the commit production runs (`tools/pipeline/production.py
 running`). That release migrates a new volume and seeds it with the bench's
 synthetic records at the bench tests' small scale (`manage.py seed scale

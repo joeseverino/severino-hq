@@ -6,7 +6,7 @@
 #USAGE flag "--revision <commit>" help="The commit it is built for, HEAD by default; a pull request builds its head, not the merge it checks out"
 #USAGE flag "--runner-tag <tag>" default="severino-hq-runner:ci-local" help="The name to build the automation worker's image as"
 #USAGE flag "--push-runner" help="Push the worker's image once built, so the host image pins it (image:build)"
-#USAGE flag "--no-verify" help="Build only, as CI does before it publishes a pull request's image"
+#USAGE flag "--no-verify" help="Build only, as CI's Build job does, whose images its Build verify job checks"
 
 # IMAGE names a host image already built, which image:build then leaves alone
 # and the checks read, and RUNNER_IMAGE the worker's image built beside it.
@@ -16,7 +16,8 @@ mise run image:docker start
 
 set --
 [ "${usage_push_runner:-}" != true ] || set -- --push-runner
-uv run python -m tools.gate.verdict image:build mise run image:build ${usage_tag:+--tag "${usage_tag}"} ${usage_revision:+--revision "${usage_revision}"} \
+# Plain Python, since CI's Build job, which can push the image, installs no package.
+python3 -m tools.gate.verdict image:build mise run image:build ${usage_tag:+--tag "${usage_tag}"} ${usage_revision:+--revision "${usage_revision}"} \
     --runner-tag "${usage_runner_tag:?}" "$@"
 [ "${usage_no_verify:-}" != true ] || exit 0
 if [ -z "${IMAGE:-}" ]; then
@@ -28,4 +29,4 @@ if [ -n "${IMAGE:-${usage_tag:-}}" ]; then
     export IMAGE
 fi
 # The image is built: its checks run without building it again.
-exec uv run python -m tools.gate.verdict build mise run --skip-deps -c 'image:verify:*'
+exec python3 -m tools.gate.verdict build mise run --skip-deps -c 'image:verify:*'
