@@ -175,7 +175,7 @@ def with_setup(owner, at: str, *, passes: Passes = lambda _by: None) -> None:
     read = {"caddy_folders": moved, "read_at": _now()}
     amend(GITHUB.reading, change=read, repository=automation.SOURCE_REPOSITORY)
     folders_moved((GITHUB.reading,), principal=internal_principal("controller"))
-    for _folder in moved:
+    for _ in moved:
         said: dict[str, Any] = {}
         doors.settled(_CLAIMS, said, works=partial(_judged, said, passes), told="It loads once it is approved in HQ.")
     if at == SETUP_RELEASING:

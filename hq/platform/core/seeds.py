@@ -535,7 +535,7 @@ def _two_wait(owner: AbstractBaseUser) -> None:
 
     with projection_scope():
         notified = readable_notifications(web_principal(owner))
-    *others, _left = [item for item in asking(notified) if not item["held"]]
+    others = [item for item in asking(notified) if not item["held"]][:-1]
     set_dismissed(owner, [item["key"] for item in others], dismissed=True, current=notified)
 
 
