@@ -105,7 +105,7 @@ lazy from .quoted import Quoted
 lazy from .sequence_steps import Flow
 lazy from .tables import Fact
 lazy from .tone import Phrase
-lazy from .web_addresses import web_url
+lazy from .web_addresses import commit_page, web_url
 
 _COMMIT = re.compile(COMMIT)
 
@@ -186,8 +186,10 @@ FILES = "Files changed"
 DOWNTIME = "Downtime"
 # The servers that load a Caddyfile an approval lets through.
 LOADED: Final = "Caddyfiles"
+# What a head changes, on its git host.
+COMMITS: Final = "Commits"
 # Each answered by its names alone, whole.
-NAMED_WHOLE: Final = (DOWNTIME, LOADED)
+NAMED_WHOLE: Final = (DOWNTIME, LOADED, COMMITS)
 ALSO = "Also releases"
 # The files of the apps it applies where their default branch moves no image.
 EDITS = "Edits"
@@ -729,7 +731,7 @@ def releasing_now(item: Container) -> bool:
         return False
     changed = (each["sha"] for each in held.history if managed.app in each.get("apps", ()))
     commit = merged_as(item)[1] or next(changed, "")
-    page = f"{normalized_hostname(item.machine.name)} {APPLIES} {managed.app} {held.url}/commit/{commit}"
+    page = f"{normalized_hostname(item.machine.name)} {APPLIES} {managed.app} {commit_page(held.url, commit)}"
     return bool(commit) and page in under_way()
 
 

@@ -1293,6 +1293,15 @@ application flow with S256 PKCE.
   with is always the App's own, which only reads.
 - **Who merges is settled before the first write.** Where the grant ended or the
   person cannot write there, the App merges, and the run says so and why.
+- **An account vouches for what its person merges.** A preview of a playbook that
+  runs its repository's own code runs the merged commit, as root where the
+  playbook has it. HQ starts one by itself only for commits merged by connected
+  people who may run the playbook, or by HQ on their decision
+  ([Applying each head](Architecture.md#applying-each-head)). That stops a direct
+  or forced push, and a merge by another app, a bot or an account HQ does not
+  know: each waits for a person. It does not stop someone inside a
+  connected person's GitHub session, a pull request that person merged unread,
+  or a compromised web process, which could queue the run itself.
 
 ## The inbound-events Worker
 

@@ -42,7 +42,7 @@ from ..quoted import Quoted
 from ..repo_rules import COMMANDS, STANDARD, calls_workflows, left_out, measurements
 from ..tone import Tone
 from ..ui import counted, ended
-from ..web_addresses import web_url
+from ..web_addresses import commit_page, web_url
 from .model import Finding, FindingEstate, FindingRule, Follows, Level, Notice, opens
 from .standard import Help, Measured, Per, Standard, why
 from .steps import Advice, ByHand, Do, Why, Yours
@@ -165,7 +165,7 @@ def _failing(repo: Repository, _estate: FindingEstate) -> Iterator[Said]:
         crossed=FAILS,
         gist=gist,
         evidence=evidence,
-        primary=opens("Open run", one.url) if one else opens("Open checks", f"{repo.url}/commit/{sha}"),
+        primary=opens("Open run", one.url) if one else opens("Open checks", commit_page(repo.url, sha)),
         offers=() if one else runs,
         steps=tuple(dict.fromkeys(step for job in jobs if job in failures and (step := _next_step(failures[job])))),
     )

@@ -27,12 +27,14 @@ from .command_fields import Describe, RequiredText
 from .command_target import Addressed
 from .effects import Effect
 from .integration_specs import CapabilitySpec
+from .labels import short_commit
 from .record_errors import PolicyError
 from .roles import holds_now
 from .security import OPERATOR_INTERFACES, Capability, Principal, consenter
 from .tables import Fact
+lazy from .app_update_approval import COMMITS
 lazy from .automation_adoption import operation_registry
-lazy from .automation_heads import HeadWay, head_flow
+lazy from .automation_heads import HeadWay, applied_at, head_flow
 lazy from .automation_procedures import AdoptedProcedure
 lazy from .automation_runs import (
     RunAsked,
@@ -47,9 +49,11 @@ lazy from .automation_runs import (
 )
 lazy from .automation_sources import PLAYBOOKS, source_repository
 lazy from .capabilities import Consented, consent
+lazy from .instance_rows import Place, Weighed
 lazy from .linked_accounts import decided_by, github_person, merger
 lazy from .playbook_about import run_preview, run_said
 lazy from .resource_operations import acting_for
+lazy from .web_addresses import commit_page
 
 # What GitHub's activity list calls a pull request merged.
 _MERGED = "pr_merge"
@@ -129,6 +133,30 @@ def _started_at(manifest: AdoptedProcedure, commits: Iterable[str]) -> frozenset
     return frozenset(map(str, ran.values_list(revision, flat=True)))
 
 
+def compared(way: HeadWay) -> tuple[Weighed, ...]:
+    """What the head of ``way`` changes, on its git host, which its reader
+    weighs before a press: since the last commit a run of its playbook
+    started at while its preview is theirs to ask, else since the last applied
+    on its preview's machines, so an earlier head nobody applied is in it; the commit alone where there is none."""
+
+    if not way.head or (source := source_repository()) is None:
+        return ()
+    since = _since(way)
+    named = "...".join(map(short_commit, filter(None, (since, way.head))))
+    page = commit_page(source.url, way.head, since=since)
+    return (Weighed(label=COMMITS, said=named, each=(Place(name=named, url=page),)),) if page else ()
+
+
+def _since(way: HeadWay) -> str:
+    preview = way.asked[0]
+    if way.held is None:
+        return applied_at(way.record.key, (preview.input or {}).get("hosts") or ()) if preview is not None else ""
+    at = f"input__parameters__{REVISION}"
+    ran = OperationRequest.objects.filter(resource=way.record, action=OperationRequest.Action.RUN)
+    started = ran.exclude(claimed_at=None).exclude(**{at: way.head}).order_by("-claimed_at")
+    return str(started.values_list(at, flat=True).first() or "")
+
+
 def _by_a_person(move: BranchMove, authority: Capability) -> bool:
     """Whether ``move`` merged a pull request, as the GitHub account of an
     active person who holds ``authority`` now or as HQ's own work such a
@@ -178,11 +206,13 @@ class PreviewHeadCommand:
 
 
 def _waiting(named: Mapping[str, Any]) -> HeadWay | None:
-    """The way of the head ``named`` names, None where that waits for no preview."""
+    """The way of the head ``named`` names, None where that waits for no preview and none of it failed."""
 
     record = ManagedResource.objects.filter(key=resource_key(str(named.get("operation", "")))).first()
     way = HeadWay(record) if record is not None else None
-    return way if way is not None and way.held is not None and way.head == named.get("revision") else None
+    if way is None or way.head != named.get("revision"):
+        return None
+    return way if way.held is not None or way.unpreviewed else None
 
 
 def _check(manifest: AdoptedProcedure, commit: str) -> RunCommand:
@@ -200,7 +230,7 @@ def _previewed(command: PreviewHeadCommand | None, way: HeadWay) -> Change | Non
 
 
 def preview_head(command: PreviewHeadCommand, *, consented: Consented, change: Change) -> RunAsked:
-    """Queue the preview of a head that waited for one."""
+    """Queue the preview of a head that waited for one, or whose last failed."""
 
     manifest = operation_registry()[command.operation]
     may_run(manifest, consent(consented).principal)
@@ -210,7 +240,8 @@ def preview_head(command: PreviewHeadCommand, *, consented: Consented, change: C
 def spec() -> CapabilitySpec:
     return CapabilitySpec(
         PREVIEW,
-        "Preview a merged commit HQ does not preview by itself, since no person who may run its playbook merged it. "
+        "Preview a merged commit HQ does not preview by itself, since no person who may run its playbook merged it, "
+        "or one whose preview failed. "
         "The preview runs the commit's own code on the playbook's machines.",
         Effect.INFRASTRUCTURE_CHANGE,
         Capability.MANAGE_INFRASTRUCTURE,

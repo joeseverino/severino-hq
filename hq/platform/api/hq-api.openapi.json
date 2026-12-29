@@ -40414,7 +40414,7 @@
     },
     "/api/v2/capabilities/automation.preview.start/": {
       "post": {
-        "description": "Preview a merged commit HQ does not preview by itself, since no person who may run its playbook merged it. The preview runs the commit's own code on the playbook's machines.",
+        "description": "Preview a merged commit HQ does not preview by itself, since no person who may run its playbook merged it, or one whose preview failed. The preview runs the commit's own code on the playbook's machines.",
         "operationId": "automationPreviewStartV2",
         "parameters": [
           {

@@ -470,6 +470,16 @@ class Promises:
         own = {commit for commit, each in first.items() if each.requested_interface == "internal"}
         assert not own & self.strangers, f"HQ previewed {own & self.strangers} by itself"
 
+    def _a_head_names_each_server_that_loaded(self) -> None:
+        """Once the loads a head's approval let through ended, its step names each server that loaded, and no other."""
+
+        for row in every_row().filter(workflow="head_apply"):
+            steps = way(named_spec(row.workflow), row, self.test.person).steps
+            for step in (each for each in steps if each.title == "Caddyfiles" and each.standing.state == "done"):
+                loaded = {each.title for each in step.parts if each.standing.state != "failed"}
+                named = {each.title for each in step.parts if each.title in step.standing.note}
+                assert named == loaded, f"{row} says {step.standing.note!r} of the servers {loaded}"
+
     def _one_head_waits_for_each_playbook(self) -> None:
         """Of a playbook's heads only the newest previewed is open, but one
         already applied, and each replaced names the head that took its place."""

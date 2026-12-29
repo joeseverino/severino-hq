@@ -41,6 +41,7 @@ lazy from .machines import machine_index
 lazy from .policy_links import PolicyNames
 lazy from .tables import Cell
 lazy from .tailnet import devices, policy
+lazy from .web_addresses import commit_page
 lazy from .whereabouts import answering, held_ports, holder, on_loopback, reads_runtimes
 
 if TYPE_CHECKING:
@@ -314,7 +315,7 @@ def applied(machine: str) -> Said:
         if commit := settled_at(manifest, (machine,)):
             there = scanned_files(commit)
             newer = there is not None and any(there.get(each["path"]) != each["object"] for each in held["files"])
-            at = Commit(commit, f"{repositories()[repository].url}/commit/{commit}")
+            at = Commit(commit, commit_page(repositories()[repository].url, commit))
             return Listed(
                 Cell("Changes not applied", name=True) if newer else None,
                 Listed("Applied at", at, join="spaced"),

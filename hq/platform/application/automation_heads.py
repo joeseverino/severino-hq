@@ -39,7 +39,7 @@ from .automation_sources import commits_between, entry_url, holds, source_head, 
 from .derivations import derivation
 from .derived_inputs import SETUP_READS
 from .findings.steps import Do, Yours
-from .head_moves import PREVIEW as PREVIEW_PRESS, Waits, judged
+from .head_moves import PREVIEW as PREVIEW_PRESS, Waits, compared, judged
 from .head_rejection import Rejection, rejection
 from .host_recap import Changes, InSync, NotTold, few_parts, hosts_said, only_moves
 from .instance_rows import did_again
@@ -76,6 +76,7 @@ lazy from .instance_rows import Carried, Place, Weighed, handed, refusal, replac
 lazy from .instances import flow_of
 lazy from .problems import grouped
 lazy from .resource_operations import answering
+lazy from .run_readings import on_machines
 lazy from .work_runs import ACTION_NEEDED, run_url, standings
 
 # HQ's own ask for the previews of a new head.
@@ -132,6 +133,15 @@ class HeadWay:
         each however asked, and the release that run went on to."""
 
         return (None, None, None) if self.held else _previews().get(self.record.key, (None, None, None))
+
+    @cached_property
+    def unpreviewed(self) -> bool:
+        """Whether its newest preview failed and nothing took its place, so a person may ask for it again."""
+
+        preview = self.asked[0]
+        if preview is None or not spent(preview) or self.applied is not None or self.rejected is not None:
+            return False
+        return not self.behind
 
     @property
     def applied(self) -> OperationRequest | None:
@@ -259,13 +269,12 @@ class HeadWay:
 
     @property
     def press(self) -> Press | None:
-        """The press that previews its head where that waits for it (``held``);
-        or that applies its head: of its newest preview; or the one
-        that adopts what it changes, where that alone is left; none for a preview that failed, which nothing applies."""
+        """The press that previews its head, where that waits for it (``held``) or failed; or that
+        applies its head: of its newest preview; or the one that adopts what it changes, where that alone is left."""
 
-        if self.held is not None and self.manifest is not None:
+        if self.manifest is not None and (self.held is not None or self.unpreviewed):
             commit = {"operation": self.manifest.id, "revision": self.head}
-            return Press(PREVIEW_PRESS, commit, sends=commit)
+            return Press(PREVIEW_PRESS, commit, sends=commit, intent="Preview again" if self.unpreviewed else "")
         if (alone := self.adopts_alone) is not None:
             scan = {"proposal": str(alone.proposal.pk)}
             return Press(automation_adoption.ADOPT, scan, sends=scan)
@@ -297,7 +306,7 @@ def _preview(way: HeadWay) -> Read | None:
     standing = way.stands[0] or Standing(IDLE)
     match way.told:
         case None:
-            return Read(standing)
+            return Read(standing, yours=way.unpreviewed)
         case InSync():
             return Read(replace(standing, note="", word="No changes"))
         case Changes() | NotTold():
@@ -366,7 +375,9 @@ def _caddyfiles(way: HeadWay) -> Read | None:
         return Read(Standing(moving.state, since=min(each.created_at for each in runs)), parts)
     failed = any(each.standing.state == FAILED for each in parts)
     ended = max(each.completed_at for each in runs if each.completed_at)
-    return Read(Standing(DONE, ended=ended, word=ACTION_NEEDED if failed else ""), parts)
+    loaded = [each.title for each in parts if each.standing.state != FAILED]
+    note = on_machines("Loaded", *loaded) if loaded else ""
+    return Read(Standing(DONE, note, ended=ended, word=ACTION_NEEDED if failed else ""), parts)
 
 
 def _adopt(way: HeadWay) -> Read | None:
@@ -391,13 +402,14 @@ def _carries(way: HeadWay) -> Carried | None:
     if way.held is not None:
         by = way.held.by
         who = (Weighed(label=str(by.label), said=str(by.value)),) if by.value else ()
-        return Carried(on=_acts_on(way), weighed=who)
+        return Carried(on=_acts_on(way), weighed=(*who, *compared(way)))
     if (applied := way.applied is not None) and way.adopts_alone is None:
         return None
     adopts = way.adoption.bound if way.adoption is not None else {}
     commits, release, loads = ({}, {}, ()) if applied else (way.commits, way.release, way.loads)
     said = applies_said(commits, release, adopts, loads)
-    return Carried(on=_acts_on(way), weighed=tuple(Weighed.of(label, answer) for label, answer in said))
+    brings = () if applied else compared(way)
+    return Carried(on=_acts_on(way), weighed=(*brings, *(Weighed.of(label, answer) for label, answer in said)))
 
 
 def _acts_on(way: HeadWay) -> tuple[Place, ...]:
@@ -607,12 +619,15 @@ def commits_applied(
     given ``in_sync``, since a preview last found nothing to change there;
     given ``before``, by what had succeeded then."""
 
-    key = resource_key(manifest.id)
-    if in_sync:
-        return commits_between((settled_at(manifest, hosts),), revision)
-    settled = (asked for at, asked in _applied().get(key, ()) if (before is None or at < before) and _on(asked, hosts))
-    since = next((str(asked["parameters"].get(REVISION, "")) for asked in settled), "")
+    since = settled_at(manifest, hosts) if in_sync else applied_at(resource_key(manifest.id), hosts, before)
     return commits_between((since,), revision)
+
+
+def applied_at(key: str, hosts: Collection[str], before: datetime | None = None) -> str:
+    """The commit the playbook whose record is ``key`` last succeeded at on ``hosts``, by ``before`` where given."""
+
+    settled = (asked for at, asked in _applied().get(key, ()) if (before is None or at < before) and _on(asked, hosts))
+    return next((str(asked["parameters"].get(REVISION, "")) for asked in settled), "")
 
 
 def settled_at(manifest: AdoptedProcedure, hosts: Collection[str]) -> str:
@@ -856,7 +871,7 @@ PREVIEW_WAITS = Finds(
 
 VOUCH = StepSpec("Preview approval", _vouch, PERSON, takes=PREVIEW_PRESS, finds=PREVIEW_WAITS)
 # HQ's sweep asks for it as it reads a new head (``preview_heads``), and a preview runs well inside this.
-PREVIEW = StepSpec("Preview", _preview, HOST, stalls_after=timedelta(hours=2))
+PREVIEW = StepSpec("Preview", _preview, HOST, takes=PREVIEW_PRESS, stalls_after=timedelta(hours=2))
 APPROVE = StepSpec("Apply approval", _approve, PERSON, takes=APPLY_PRESS, finds=WAITS)
 # Each of these two, once failed, is settled by a later run of its playbook, however asked, so its way stays open for one.
 APPLY = StepSpec(
@@ -899,8 +914,10 @@ HEAD = SequenceSpec(
         ),
         # HQ previews nothing of a head no person it knows merged, until one asks.
         "held": Example("head-held", "automation-homelab-host_apply", VOUCH, IDLE, VOUCH, row="run"),
-        # That preview failed: nothing of it to apply or reject.
-        "preview-failed": Example("head-preview-failed", "automation-homelab-host_apply", PREVIEW, FAILED, row="yours"),
+        # That preview failed: nothing of it to apply or reject, and a person may ask for it again.
+        "preview-failed": Example(
+            "head-preview-failed", "automation-homelab-host_apply", PREVIEW, FAILED, PREVIEW, row="run"
+        ),
         # A head that changes the machines and HQ's own playbooks: one approval applies it and adopts them.
         "waits": Example("head-change-waits", "automation-homelab-host_apply", APPROVE, IDLE, APPROVE, row="approve"),
         # One that changes a variables file every playbook reads: named by it, and by one count of them.

@@ -36,7 +36,7 @@ from .routes import reverse
 from .security import Capability
 from .tone import Tone
 from .ui import ended
-from .web_addresses import web_url
+from .web_addresses import commit_page, web_url
 lazy from . import hq_self
 lazy from .hq_context.release_part import repository
 
@@ -267,7 +267,7 @@ def _item(line: Timeline, deployment: Deployment, found: Verdict, kept: Collecti
     return {
         "commit": commit,
         "url": reverse("releases:detail", args=[commit]),
-        "commit_url": f"{source}/commit/{commit}" if source else "",
+        "commit_url": commit_page(source, commit) if source else "",
         "subject": deployment.subject,
         "pull_request": _pull(deployment),
         "outcome": deployment.outcome,

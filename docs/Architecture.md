@@ -1944,7 +1944,7 @@ out of range is refused when it is built. What it holds, and why:
 | `retry` | `never`, `observe_first` or `safe` | After an uncertain failure, whether the run may repeat, or must be observed first. |
 | `fixes` | The finding rules a run of it fixes, `filesystem-nearly-full`; empty by default | A finding of one about a machine it may run on offers its Run page, the machine chosen, as a remedy. It grants nothing: the run is authorized, approved and held as any other, and it is left out of what a run binds to. |
 | `readings` | The kinds of reading a run states through `set_stats`, `apps.pull`; empty for one that states its result alone | Whoever asks for a run knows what to read back. Each is a kind HQ declares the words of (`run_evidence.wording`), so an adoption refuses one it does not, and it is left out of what a run binds to. A read that asks for no input and names a reading only a run takes (`read_by` `run`) is run by HQ itself on that reading's clock, on every machine it reaches, as the scheduled `automation.reads` job: the playbook keeps no schedule of its own. |
-| `previews_head` | Whether HQ previews it at each new head of its repository's default branch; false by default | A merge reaches its machines only through a person's press ([Applying each head](#applying-each-head)). Only a change written for named hosts whose one required input is `revision` may say so, one of them in a repository, and it is left out of what a run binds to. |
+| `previews_head` | Whether HQ previews it at each new head of its repository's default branch; false by default | A merge reaches its machines only through a person's press ([Applying each head](#applying-each-head)). Its preview waits for a press too where no person HQ knows merged the head. Only a change written for named hosts whose one required input is `revision` may say so, one of them in a repository, and it is left out of what a run binds to. |
 | `paths` | Files of its repository, as GitHub Actions' `on.push.paths` writes them: globs of relative paths, `**` crossing directories, a leading `!` leaving out what an earlier one took, the last that matches deciding; `["**"]` by default. With `previews_head`, the files whose change makes a commit a head to preview. Without it, what its run reads that HQ cannot tell by itself ([Adopting the playbooks](#adopting-the-playbooks)) | With `previews_head`, a commit that changes none of them is no head for it to preview, and they never ask for an adoption. A playbook whose paths take a file in the folder of an app its repository holds sets up what the apps stand on, so its apply goes on to release them; the default `**` takes every folder, so a playbook that sets up something else names its own paths. Without `previews_head`, a commit that changes none of them, nor what HQ binds by itself, leaves the playbook as adopted. It is left out of what a run binds to. |
 
 `admits(kind, host)` says whether a target is one the playbook names.
@@ -2031,6 +2031,22 @@ and the steps Ansible's output shows beside them (`run_preview.Touch`), by path
 and name alone, never a file's lines. The way is called by its playbook, then the
 commit it brings and how many more came with it (`automation_heads.brings`), so
 two playbooks one commit moves read apart.
+
+HQ asks for that preview by itself only where it can vouch for the head
+(`head_moves.judged`): each move of the branch to it, back to a commit a run of
+the playbook started at, merged a pull request, by the GitHub account of an
+active person who may run the playbook or as work of HQ's own such a person
+decided. The moves are GitHub's own activity list, read with the repository
+(`RepositoryRecord.moves`), never what an event told, which only asks for the
+read. Any other head, by a push, an app's or a stranger's merge, or a list with a
+gap, one that ends too soon or one GitHub refused, runs nothing: its way stands
+at Preview approval, says who moved the branch, and takes one press,
+`automation.preview.start`. A head whose read is under way raises nothing and is
+judged as that read is stored. The same press asks again for a preview that
+failed. Beside either press, and an apply's, a link to the git host shows what
+changed (`head_moves.compared`). The rule stands where every run is queued
+(`head_moves.vouch`), so an agent's run at such a head is refused until a person
+approves it.
 
 `automation.run.reject`, beside it, turns that preview down with a reason, and
 an agent may press it on any preview that waits, since only applying needs a
@@ -2148,7 +2164,7 @@ command asks (`Change.flow`): the preview's apply, or a run of the playbook at
 that revision. Once one of them runs, or a person's own run there does, the
 head needs none (`SequenceSpec.needs`), and each other request is settled
 stale (`approvals.overtake`). Its security properties: HQ asks by itself
-only for previews; an apply is a person's press, or an agent's held for one,
+only for previews, of heads people it knows merged; an apply is a person's press, or an agent's held for one,
 and it runs only the playbook that was previewed, and after it only the release
 that press named; what HQ's worker runs is the playbook as adopted, its hosts,
 privilege and inputs included, whatever the head changes, so a change to it runs
@@ -2383,9 +2399,12 @@ that:
 - An approval of a preview applies only a preview. `check` is part of what a
   held run is measured against (`automation_runs.running`), so approving
   it never queues a run that acts.
-- What a preview changes on a machine is bounded by its reviewed playbook: only
-  the tasks its author marked `check_mode: false`, in the files an adoption
-  reviewed. Nothing a caller sends adds one.
+- What a preview may do on a machine is what its tasks marked
+  `check_mode: false` do, and nothing a caller sends adds one. Those tasks are in
+  files an adoption reviewed, except in a playbook that runs its repository at
+  the commit named: there they run that commit's own code, with the playbook's
+  access, which is why HQ previews a head by itself only where it can vouch for
+  it ([Applying each head](#applying-each-head)).
 - A preview is a step of no update, so nothing follows it and one counts as
   no apply.
 

@@ -5,6 +5,8 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, NamedTuple, Protocol
 
+from django.utils.text import get_text_list
+
 from .tone import Phrase, Tone
 
 
@@ -75,6 +77,12 @@ class Reading:
     told: tuple[tuple[str, str], ...] = ()
 
 
+def on_machines(said: str, *hosts: str) -> str:
+    """What was done and where: "Released forgejo 9.0.1 on docker-host-01"."""
+
+    return f"{said} on {get_text_list(list(hosts), 'and')}"
+
+
 def worded(
     kind: str,
     host: str,
@@ -94,14 +102,14 @@ def worded(
         typed, _refused = declared.record.admit({**record, **named} for record in records)
         described = tuple((declared.title(record), declared.describe(record), "", ()) for record in typed)
         verdicts = tuple(map(declared.verdict, typed)) if declared.verdict else ()
-        told = tuple((said if said.tone == Tone.GOOD else f"{said} on {host}", said.tone) for said in verdicts)
+        told = tuple((said if said.tone == Tone.GOOD else on_machines(said, host), said.tone) for said in verdicts)
         return Reading(kind, declared.label, host, described, len(records), told)
     says = declared.previews if preview and declared.previews else declared.says
     stated = [says(record) for record in records]
     worded = tuple((each.title, each.said, each.tone, each.lines) for each in stated)
     told = tuple((each.clause, each.tone) for each in stated if each.clause)
     if declared.sums and (summed := declared.sums(records))[0]:
-        told = (f"{summed[0]} on {host}", summed[1]), *told
+        told = (on_machines(summed[0], host), summed[1]), *told
     return Reading(kind, declared.label, host, worded, len(records), told)
 
 

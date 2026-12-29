@@ -61,7 +61,7 @@ lazy from ..inventory import record_token
 lazy from ..machines import Machine, Serving, machine as machine_named, served_by
 lazy from ..osv import grouped
 lazy from ..supply_chain import supply_chain_of
-lazy from ..web_addresses import web_url
+lazy from ..web_addresses import commit_page
 lazy from .hardening import compose_fix_of, help_for
 lazy from .usage import NO_SAMPLE, usage_of
 
@@ -364,7 +364,7 @@ class Container:
             or (standing.repository.url if standing.repository else "")
         )
         commit = self.commit
-        return web_url(f"{source}/commit/{commit}") if source and re.fullmatch(r"[0-9a-f]{7,40}", commit) else ""
+        return commit_page(source, commit) if source and re.fullmatch(r"[0-9a-f]{7,40}", commit) else ""
 
     @property
     def address(self) -> str:

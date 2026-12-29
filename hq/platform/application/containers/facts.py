@@ -20,7 +20,7 @@ from ..quoted import Quoted
 from ..tables import Cell, Fact, Field, Said, codes
 from ..tone import Phrase, Tone
 from ..ui import counted, ended, measured
-from ..web_addresses import web_url
+from ..web_addresses import commit_page, web_url
 from .running import Container, ImageStanding
 from .tally import Tally
 from .words import UP_TO_DATE
@@ -104,7 +104,7 @@ def container_band(
 def _from_repository(repository: Any) -> tuple[Fact, Fact]:
     deploy = repository.running
     deployed = (
-        Listed(Commit(deploy.sha, f"{repository.url}/commit/{deploy.sha}"), moment(deploy.created_at))
+        Listed(Commit(deploy.sha, commit_page(repository.url, deploy.sha)), moment(deploy.created_at))
         if deploy
         else None
     )

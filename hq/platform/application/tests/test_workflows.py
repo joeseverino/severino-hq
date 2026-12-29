@@ -948,6 +948,7 @@ if HYPOTHESIS:
                 self._a_head_is_applied_once()
                 self._a_rejected_head_waits_on_nobody()
                 self._only_a_person_previews_a_strangers_head()
+                self._a_head_names_each_server_that_loaded()
                 self._one_head_waits_for_each_playbook()
                 self._a_person_decides_what_is_adopted()
                 self._an_applied_head_is_previewed_no_more()

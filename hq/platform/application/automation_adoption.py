@@ -80,6 +80,7 @@ lazy from .run_evidence import wording
 lazy from .security import consenter, held_now
 lazy from .tone import Phrase, Tone
 lazy from .ui import counted, ended
+lazy from .web_addresses import commit_page
 
 ADOPT = "automation.source.adopt"
 # Adopt's words for every change that waits while some of them HQ can't adopt.
@@ -744,7 +745,7 @@ def adopting(revision: str) -> Adoption | None:
             return None
         bound = {"proposal": str(scan.pk), "digest": _digest(catalog)}
         gains = _widens(planned.before, planned.procedures, {change.key for change in chosen}, files=False)
-        page = f"https://github.com/{scan.repository}/commit/{revision}"
+        page = commit_page(f"https://github.com/{scan.repository}", revision)
         varied = dict.fromkeys(_varied(planned.before, chosen), page)
         said = {"playbooks": [change.title for change in chosen], "widens": gains, "varied": varied}
         return Adoption(scan, catalog, bound | said)

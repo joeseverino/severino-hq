@@ -14,6 +14,7 @@ from hq.platform.core.testing import run_ended
 
 from ..capabilities import enveloped, run_capability
 from ..controller import claim_next_operation
+from ..head_moves import PREVIEW
 from ..head_moves_testing import branch_read, github_account_of, move, ran_at
 from ..run_cancel import cancel_run
 from ..security import Capability, internal_principal, web_principal
@@ -107,13 +108,13 @@ class HeadApplyTests(HeadTestCase):
         self.assertIn(str(preview.pk), way.next.standing.url)
 
     def test_a_preview_asked_again_at_the_head_replaces_the_one_that_failed(self):
-        from ..automation_runs import capability_name
-
         self.swept()
         self.worked(stated=recap(1), success=False)
-        asked = {"hosts": [APP], "parameters": {"revision": HEAD}, "check": True}
-        answer = enveloped(run_capability(capability_name(PLAYBOOK), asked, principal=PERSON, idempotency_key="again"))
-        self.assertTrue(answer["ok"], answer)
+        self.assertEqual(self.way().yours.title, "Preview")
+        asked = {"operation": PLAYBOOK, "revision": HEAD}
+        for key, taken in (("again", True), ("once more", False)):
+            answer = enveloped(run_capability(PREVIEW, asked, principal=PERSON, idempotency_key=key))
+            self.assertEqual(answer["ok"], taken, answer)
         again = self.worked(stated=recap(1))
 
         way = self.way()

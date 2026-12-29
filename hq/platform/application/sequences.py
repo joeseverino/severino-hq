@@ -709,13 +709,14 @@ class SequenceSpec[Subject]:
         *,
         posted: bool = False,
         sends: Mapping[str, str] = frozendict(),
+        intent: str = "",
     ) -> Press:
         """The press of ``capability`` a finding offers for the instance
         ``key``: its form (``press_url``), or, ``posted`` from its row or
         where it ``sends`` all its command asks, the route its command is
         reached at, which files it there just the same."""
 
-        return Press(capability, target, self.naming(key), form=not (posted or sends), sends=sends)
+        return Press(capability, target, self.naming(key), form=not (posted or sends), sends=sends, intent=intent)
 
     def offered(self, instance: str, row: WorkflowInstance | None = None) -> tuple[Press, ...]:
         """The press ``instance`` waits on, filed there, where the step it
@@ -796,7 +797,13 @@ class SequenceSpec[Subject]:
             evidence=(*lines.facts, *names),
             primary=lead,
             steps=(
-                self.pressing(self.instance(key, subject), press.capability, press.target or key, sends=press.sends),
+                self.pressing(
+                    self.instance(key, subject),
+                    press.capability,
+                    press.target or key,
+                    sends=press.sends,
+                    intent=press.intent,
+                ),
                 *self._beside(subject),
             )
             if press

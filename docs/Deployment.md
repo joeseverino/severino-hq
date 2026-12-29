@@ -1376,7 +1376,10 @@ that lets the GitHub App, and each person who connected their account, merge a p
 request the App opened. Require a check that
 judges the files (`hq-edge sites:check`) and runs on HQ's own site branches
 (`hq/sites/<id>`) too, since GitHub counts a skipped check as passed. On Forgejo it
-needs a branch HQ's account may merge into and not push to, as `setup.sh` makes. HQ
+needs a branch HQ's account may merge into and not push to, as `setup.sh` makes. Where HQ
+previews the repository's heads, have the ruleset require a pull request and refuse force
+pushes too, since a pushed head waits for a person's **Preview**
+([Applying each head](Architecture.md#applying-each-head)). HQ
 waits up to 60 seconds for a check. One that fails ends the publish by that
 check's name, and a pull request HQ gives up on, for any reason, is closed.
 

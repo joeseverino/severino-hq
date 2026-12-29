@@ -55,6 +55,7 @@ lazy from .resource_operations import Prepared, asked_fields, enqueue
 lazy from .routes import reverse
 lazy from .tables import Cell, DataTable, Field as Column, Row
 lazy from .ui import counted
+lazy from .web_addresses import commit_page
 lazy from .work_runs import run_url, standings
 
 if TYPE_CHECKING:
@@ -638,6 +639,6 @@ def commits_between(since: Iterable[str], revision: str) -> dict[str, dict[str, 
             continue
         for label, was, now in ((APPLIES, before, revision), (UNDOES, revision, before)):
             for each in commits_since(held, was, now):
-                page = f"{held.url}/commit/{each['sha']}"
+                page = commit_page(held.url, each["sha"])
                 carried.setdefault(label, {})[short_commit(each["sha"])] = {page: each.get("subject", "")}
     return carried

@@ -213,6 +213,27 @@ class HeadMovesTests(HeadTestCase):
         again = enveloped(run_capability(PREVIEW, asked, principal=PERSON, idempotency_key="example-again"))
         self.assertFalse(again["ok"], again)
 
+    def test_a_head_is_compared_with_what_ran_until_it_is_previewed_then_with_what_was_applied(self):
+        """An earlier head that was previewed and never applied is part of what an apply brings."""
+
+        from ..automation_heads import HEAD as WAY
+
+        page = "https://git.example.com/example/playbooks"
+
+        def compared():
+            (way,) = (each for each in WAY.now().values() if each.manifest)
+            (shown,) = (each for each in WAY.carried_now(way).weighed if each.label == "Commits")
+            return shown.each[0].url
+
+        ran_at(PLAYBOOK, ROOT, hosts=[APP])
+        ran_at(PLAYBOOK, BETWEEN, hosts=[APP], check=True)
+        self.landed(move(BETWEEN, HEAD, account=APPS_OWN), url=page)
+        self.assertEqual(compared(), f"{page}/compare/{BETWEEN}...{HEAD}")
+
+        self.landed(move(BETWEEN, HEAD), url=page)
+        self.assertTrue(self.previewed())
+        self.assertEqual(compared(), f"{page}/compare/{ROOT}...{HEAD}")
+
     def test_the_head_before_it_ends_as_a_newer_one_waits(self):
         from hq.domains.control_plane.models import WorkflowInstance
 
