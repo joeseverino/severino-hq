@@ -278,6 +278,18 @@ class ReleaseTests(TestCase):
         self.assertTrue(said.pop(RUNNING).startswith("Live"))
         self.assertNotIn("Live", {words.split(",")[0] for words in said.values()})
 
+    def test_a_live_release_deployed_again_and_turned_down_stays_live(self):
+        before = releases.get_release(RUNNING)
+
+        def again(record):
+            live = next(each for each in record["deployments"] if each["sha"] == RUNNING)
+            refused = {**live, "state": "inactive", "outcome": "not-approved", "created_at": stamp(), "ended_at": stamp()}
+            return {**record, "deployments": [refused, *record["deployments"]]}
+
+        amend(REPOSITORY_KIND, change=again, repository="example/hq")
+
+        self.assertEqual(releases.get_release(RUNNING), before)
+
     def test_an_error_names_the_release_since_which_none_raised_it(self):
         named = {release.name: release.sha for release in rehearsals.RELEASES}
 
