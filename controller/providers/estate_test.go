@@ -274,7 +274,8 @@ func (e *estate) connections() runtime.Connections {
 		apiTokenConnection(runtime.ConnectionProviderPortainer, "portainer", "https://portainer.example.com", "synthetic"),
 		apiTokenConnection(runtime.ConnectionProviderCloudflareAPI, "cloudflare", "https://cloudflare.example.com", "synthetic"),
 		oauthConnection(runtime.ConnectionProviderTailscale, "tailnet", "client-id", "synthetic"),
-		githubAppConnection("hq-app", "12345"),
+		connections.Connection{Ref: "hq-app", Provider: string(runtime.ConnectionProviderGitHubApp), GitHubApp: &connections.GitHubApp{
+			AppID: "12345", SigningKey: "synthetic", ClientSecret: secret.New(neverSaid + "-client")}},
 		serviceAccountConnection("vault", "synthetic"),
 		sshConnection("edge", connections.SSHTransport{Host: "192.0.2.9", User: "hq", Port: "7722", HostKey: "ssh-ed25519 AAAA", Role: caddyRole}),
 		sshConnection("hq", connections.SSHTransport{Host: "192.0.2.8", User: "hq", Port: "7722", HostKey: "ssh-ed25519 AAAA"}),
@@ -300,7 +301,10 @@ func (e *estate) controller() *Controller {
 			return e.ran("ssh "+ref+" "+operation, stdin)
 		}}
 	r.Dial = func(_ context.Context, _ string, port int) bool { return port == 8080 }
-	r.Opener = fakeOpener{"sealed|feed-school|" + calendarAddressSlot: "https://feeds.example.com/a.ics"}
+	r.Opener = fakeOpener{
+		"sealed|feed-school|" + calendarAddressSlot:  "https://feeds.example.com/a.ics",
+		"sealed|github-account-7|" + githubGrantSlot: `{"access": "ghu_000000000000000000000000000001", "refresh": "ghr_000000000000000000000000000001", "expires": "2999-01-01T00:00:00Z"}`,
+	}
 	r.FeedFetch = func(_ context.Context, address string, _ int64) ([]byte, error) { return e.fetched(address) }
 	r.Picture = func(_ context.Context, address string, _ int) (string, []byte, error) {
 		body, err := e.fetched(address)

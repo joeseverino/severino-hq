@@ -392,7 +392,87 @@ DEPLOYMENT = ProviderSpec(
     console_label="Open deployments on GitHub",
     declaration_only=True,
 )
-DEFINITIONS = (DEFINITION, PULL_REQUEST, PROPOSAL, DEPLOYMENT, FIREWALL_PATH)
+ACCOUNT_KIND = "github.account"
+# Where a person's grant is kept sealed, and the code GitHub gave their browser for one.
+GRANT_SLOT = "github:grant"
+CODE_SLOT = "github:code"
+# A value sealed to the controller, which alone opens it.
+type SealedText = Annotated[str, Field(pattern=r"^hq2\.")]
+
+
+class GitHubAccountSpec(ProviderModel):
+    """One person's GitHub account being connected to HQ or disconnected,
+    which HQ declares only while the controller does it."""
+
+    person: Annotated[RecordId, Describe(api="The person in HQ, by ID.")] = Field(title="Person")
+    wants: Annotated[Literal["connect", "disconnect"], Describe(api="What is being done.")] = Field(title="Change")
+
+
+def account_key(person: int) -> str:
+    """The key a person's connecting is declared under, to which what they hold is sealed."""
+
+    return f"github-account-{person}"
+
+
+@MESSAGE
+class AccountInput(TypedDict):
+    """What connecting or ending a GitHub account works from, each sealed to the controller under the
+    record's key.
+    """
+
+    code: SealedText | None
+    """GitHub's code for the grant, with what proves who asked for it; null where a grant ends."""
+    grant: SealedText | None
+    """The grant to end; null where one is made."""
+
+
+@MESSAGE
+class GitHubAccount(TypedDict):
+    """Who GitHub says a grant is of."""
+
+    id: RecordId
+    login: str
+
+
+@MESSAGE
+class GitHubGrantKept(TypedDict):
+    """What one person's grant is now, handed to HQ before anything uses it."""
+
+    person: RecordId
+    was: SealedText | None
+    """The grant this takes the place of, as HQ handed it out; null for a new one."""
+    now: SealedText | None
+    """The grant from now on; null where GitHub takes the old one no more."""
+    account: GitHubAccount | None
+    """Whose it is, for a new one."""
+
+
+@MESSAGE
+class GitHubGrantAnswer(TypedDict):
+    """Whether HQ keeps the grant it was handed."""
+
+    ok: bool
+    refused: str
+    """Why HQ did not keep it, in a sentence; empty where it did."""
+
+
+ACCOUNT = ProviderSpec(
+    ACCOUNT_KIND,
+    "Your own GitHub account, connected to HQ through its GitHub App.",
+    GitHubAccountSpec,
+    actions={"reconcile": applies()},
+    reports={"reconcile": None},
+    label="GitHub account",
+    name=lambda _spec: "GitHub account",
+    connection_providers=(PROVIDER,),
+    identity=lambda spec: (str(spec["person"]),),
+    key_hint=lambda spec: account_key(spec["person"]),
+    declaration_only=True,
+    ends_with="reconcile",
+    # Only its person's own command writes one (``github_account``).
+    withheld=True,
+)
+DEFINITIONS = (DEFINITION, PULL_REQUEST, PROPOSAL, DEPLOYMENT, FIREWALL_PATH, ACCOUNT)
 OBSERVATIONS = readings.OBSERVATIONS
 
 SHARED = (
@@ -1068,6 +1148,7 @@ WORKS_WITH = {
         changes={
             "pull requests": ("github.pull_request", "github.proposal", "github.firewall_path"),
             "deploys": ("github.deployment", "github.delivery"),
+            "an account someone connected": ("github.account",),
         },
     ),
 }

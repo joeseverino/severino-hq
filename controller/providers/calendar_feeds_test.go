@@ -16,6 +16,10 @@ import (
 // fakeOpener opens each sealed value it holds, for the record and slot it was sealed to.
 type fakeOpener map[string]string
 
+func (o fakeOpener) Seal(string, []byte, string, string) (string, error) {
+	return "", errors.New("seals nothing")
+}
+
 func (o fakeOpener) Open(sealed, resourceKey, slot string) ([]byte, error) {
 	plaintext, ok := o[sealed+"|"+resourceKey+"|"+slot]
 	if !ok {

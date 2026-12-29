@@ -224,6 +224,13 @@ func (b *SocketBridge) Report(ctx context.Context, controllerID, operation strin
 	return call(ctx, b, report, nil, posting(&ReportParams{ControllerID: controllerID, Operation: operation}, b.client.ReportWithBody))
 }
 
+// KeepGrant hands HQ a person's GitHub grant, and answers why where HQ does not
+// keep it, "" where it does.
+func (b *SocketBridge) KeepGrant(ctx context.Context, controllerID, operation string, kept GitHubGrantKept) (string, error) {
+	answer, err := fetch[GitHubGrantAnswer](ctx, b, kept, posting(&KeepGrantParams{ControllerID: controllerID, Operation: operation}, b.client.KeepGrantWithBody))
+	return answer.Refused, err
+}
+
 func (b *SocketBridge) Schedule(ctx context.Context, controllerID string) error {
 	return call(ctx, b, nil, nil, asking(&ScheduleParams{ControllerID: controllerID}, b.client.Schedule))
 }

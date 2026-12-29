@@ -260,6 +260,7 @@ sudo hq-host connect github_app app_id='APP_ID' < KEY_FILE
 | Setting | What it is |
 | --- | --- |
 | `app_id` | The App ID its settings page gives, a number. |
+| `client_secret` | A client secret from its settings page, which lets each person connect their GitHub account. Optional. Asked for when the command is run again without < KEY_FILE. |
 | `failure_log_identity` | The age identity that opens a failed run's sealed failure logs, and nothing else. Optional. Asked for when the command is run again without < KEY_FILE. |
 | `KEY_FILE` | The file holding the private key, which has no passphrase. |
 | `connection_ref` | Optional. Its name in HQ, github_app when not given. A second connection needs a name of its own. |
@@ -272,6 +273,7 @@ In the 1Password vault, as an item of any type:
 | `connection_ref` | `github-app` | Unique among connections. |
 | `provider` | `github_app` |  |
 | `app_id` | yours | The App ID its settings page gives, a number. |
+| `client_secret` | the secret | A client secret from its settings page, which lets each person connect their GitHub account. Optional. |
 | `failure_log_identity` | the secret | The age identity that opens a failed run's sealed failure logs, and nothing else. Optional. |
 | `signing_key` | yours | The ID or title of the SSH key item holding the app's private key, never the key itself. |
 | `manages` | `1` | Optional. Lets HQ make changes. |

@@ -175,6 +175,19 @@
               "setting": "APP_ID"
             }
           },
+          "client_secret": {
+            "default": "",
+            "description": "A client secret from its settings page, which lets each person connect their GitHub account.",
+            "type": "string",
+            "x-go-name": "ClientSecret",
+            "x-go-type": "secret.Value",
+            "x-go-type-import": {
+              "path": "github.com/joeseverino/severino-hq/controller/internal/secret"
+            },
+            "x-oapi-codegen-extra-tags": {
+              "setting": "CLIENT_SECRET"
+            }
+          },
           "failure_log_identity": {
             "default": "",
             "description": "The age identity that opens a failed run's sealed failure logs, and nothing else.",

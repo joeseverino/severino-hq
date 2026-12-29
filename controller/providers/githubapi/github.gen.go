@@ -2989,6 +2989,8 @@ type InstallationToken struct {
 
 // Integration GitHub apps are a new way to extend GitHub. They can be installed directly on organizations and user accounts and granted access to specific repositories. They come with granular permissions and built-in webhooks. GitHub apps are first class actors within GitHub.
 type Integration struct {
+	ClientID string `json:"client_id,omitempty"`
+
 	// Events The list of events for the GitHub app. Note that the `installation_target`, `security_advisory`, and `meta` events are not included because they are global events and not specific to an installation.
 	Events []string          `json:"events"`
 	Owner  Integration_Owner `json:"owner"`
@@ -3096,6 +3098,7 @@ type PublicUser struct {
 	Following       int    `json:"following"`
 	Hireable        bool   `json:"hireable"`
 	HTMLURL         string `json:"html_url"`
+	ID              int    `json:"id"`
 	Location        string `json:"location"`
 	Login           string `json:"login"`
 	Name            string `json:"name"`
@@ -3549,6 +3552,12 @@ type AppsCreateInstallationAccessTokenJSONBody struct {
 
 	// RepositoryIds List of repository IDs that the token should have access to
 	RepositoryIds []int `json:"repository_ids,omitempty"`
+}
+
+// AppsDeleteAuthorizationJSONBody defines body for AppsDeleteAuthorization for application/json ContentType.
+type AppsDeleteAuthorizationJSONBody struct {
+	// AccessToken The OAuth access token used to authenticate to the GitHub API.
+	AccessToken string `json:"access_token"`
 }
 
 // AppsListReposAccessibleToInstallationParams defines parameters for AppsListReposAccessibleToInstallation.
@@ -4201,6 +4210,9 @@ type ActivityListReposStarredByUserParams struct {
 // AppsCreateInstallationAccessTokenJSONRequestBody defines body for AppsCreateInstallationAccessToken for application/json ContentType.
 type AppsCreateInstallationAccessTokenJSONRequestBody AppsCreateInstallationAccessTokenJSONBody
 
+// AppsDeleteAuthorizationJSONRequestBody defines body for AppsDeleteAuthorization for application/json ContentType.
+type AppsDeleteAuthorizationJSONRequestBody AppsDeleteAuthorizationJSONBody
+
 // ChecksCreateJSONRequestBody defines body for ChecksCreate for application/json ContentType.
 type ChecksCreateJSONRequestBody ChecksCreateJSONBody
 
@@ -4811,6 +4823,14 @@ type ClientInterface interface {
 	// Takes a body of the `application/json` content type.
 	AppsCreateInstallationAccessToken(ctx context.Context, installationID string, body AppsCreateInstallationAccessTokenJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// AppsDeleteAuthorizationWithBody performs a DELETE /applications/{client_id}/grant (the `AppsDeleteAuthorization` operationId) request,
+	// with any type of body and a specified content type.
+	AppsDeleteAuthorizationWithBody(ctx context.Context, clientID string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// AppsDeleteAuthorization performs a DELETE /applications/{client_id}/grant (the `AppsDeleteAuthorization` operationId) request.
+	// Takes a body of the `application/json` content type.
+	AppsDeleteAuthorization(ctx context.Context, clientID string, body AppsDeleteAuthorizationJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// AppsListReposAccessibleToInstallation performs a GET /installation/repositories (the `AppsListReposAccessibleToInstallation` operationId) request.
 	AppsListReposAccessibleToInstallation(ctx context.Context, params *AppsListReposAccessibleToInstallationParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -5019,6 +5039,9 @@ type ClientInterface interface {
 	// ReposCheckVulnerabilityAlerts performs a GET /repos/{owner}/{repo}/vulnerability-alerts (the `ReposCheckVulnerabilityAlerts` operationId) request.
 	ReposCheckVulnerabilityAlerts(ctx context.Context, owner string, repo string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// UsersGetAuthenticated performs a GET /user (the `UsersGetAuthenticated` operationId) request.
+	UsersGetAuthenticated(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// UsersGetByUsername performs a GET /users/{username} (the `UsersGetByUsername` operationId) request.
 	UsersGetByUsername(ctx context.Context, username string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -5083,6 +5106,34 @@ func (c *Client) AppsCreateInstallationAccessTokenWithBody(ctx context.Context, 
 // Takes a body of the `application/json` content type.
 func (c *Client) AppsCreateInstallationAccessToken(ctx context.Context, installationID string, body AppsCreateInstallationAccessTokenJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewAppsCreateInstallationAccessTokenRequest(c.Server, installationID, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// AppsDeleteAuthorizationWithBody performs a DELETE /applications/{client_id}/grant (the `AppsDeleteAuthorization` operationId) request,
+// with any type of body and a specified content type.
+func (c *Client) AppsDeleteAuthorizationWithBody(ctx context.Context, clientID string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewAppsDeleteAuthorizationRequestWithBody(c.Server, clientID, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// AppsDeleteAuthorization performs a DELETE /applications/{client_id}/grant (the `AppsDeleteAuthorization` operationId) request.
+// Takes a body of the `application/json` content type.
+func (c *Client) AppsDeleteAuthorization(ctx context.Context, clientID string, body AppsDeleteAuthorizationJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewAppsDeleteAuthorizationRequest(c.Server, clientID, body)
 	if err != nil {
 		return nil, err
 	}
@@ -5921,6 +5972,19 @@ func (c *Client) ReposCheckVulnerabilityAlerts(ctx context.Context, owner string
 	return c.Client.Do(req)
 }
 
+// UsersGetAuthenticated performs a GET /user (the `UsersGetAuthenticated` operationId) request.
+func (c *Client) UsersGetAuthenticated(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUsersGetAuthenticatedRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // UsersGetByUsername performs a GET /users/{username} (the `UsersGetByUsername` operationId) request.
 func (c *Client) UsersGetByUsername(ctx context.Context, username string, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewUsersGetByUsernameRequest(c.Server, username)
@@ -6132,6 +6196,53 @@ func NewAppsCreateInstallationAccessTokenRequestWithBody(server string, installa
 	}
 
 	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewAppsDeleteAuthorizationRequest calls the generic AppsDeleteAuthorization builder with application/json body
+func NewAppsDeleteAuthorizationRequest(server string, clientID string, body AppsDeleteAuthorizationJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewAppsDeleteAuthorizationRequestWithBody(server, clientID, "application/json", bodyReader)
+}
+
+// NewAppsDeleteAuthorizationRequestWithBody constructs an http.Request for the AppsDeleteAuthorization method, with any body, and a specified content type
+func NewAppsDeleteAuthorizationRequestWithBody(server string, clientID string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "client_id", clientID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/applications/" + pathParam0 + "/grant"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), body)
 	if err != nil {
 		return nil, err
 	}
@@ -9425,6 +9536,33 @@ func NewReposCheckVulnerabilityAlertsRequest(server string, owner string, repo s
 	return req, nil
 }
 
+// NewUsersGetAuthenticatedRequest constructs an http.Request for the UsersGetAuthenticated method
+func NewUsersGetAuthenticatedRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/user"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewUsersGetByUsernameRequest constructs an http.Request for the UsersGetByUsername method
 func NewUsersGetByUsernameRequest(server string, username string) (*http.Request, error) {
 	var err error
@@ -9588,6 +9726,16 @@ type ClientWithResponsesInterface interface {
 	// AppsCreateInstallationAccessTokenWithResponse performs a POST /app/installations/{installation_id}/access_tokens (the `AppsCreateInstallationAccessToken` operationId) request.
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	AppsCreateInstallationAccessTokenWithResponse(ctx context.Context, installationID string, body AppsCreateInstallationAccessTokenJSONRequestBody, reqEditors ...RequestEditorFn) (*AppsCreateInstallationAccessTokenReply, error)
+
+	// AppsDeleteAuthorizationWithBodyWithResponse performs a DELETE /applications/{client_id}/grant (the `AppsDeleteAuthorization` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	AppsDeleteAuthorizationWithBodyWithResponse(ctx context.Context, clientID string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*AppsDeleteAuthorizationReply, error)
+
+	// AppsDeleteAuthorizationWithResponse performs a DELETE /applications/{client_id}/grant (the `AppsDeleteAuthorization` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	AppsDeleteAuthorizationWithResponse(ctx context.Context, clientID string, body AppsDeleteAuthorizationJSONRequestBody, reqEditors ...RequestEditorFn) (*AppsDeleteAuthorizationReply, error)
 
 	// AppsListReposAccessibleToInstallationWithResponse performs a GET /installation/repositories (the `AppsListReposAccessibleToInstallation` operationId) request.
 	//
@@ -9899,6 +10047,11 @@ type ClientWithResponsesInterface interface {
 	// Returns a wrapper object for the known response body format(s).
 	ReposCheckVulnerabilityAlertsWithResponse(ctx context.Context, owner string, repo string, reqEditors ...RequestEditorFn) (*ReposCheckVulnerabilityAlertsReply, error)
 
+	// UsersGetAuthenticatedWithResponse performs a GET /user (the `UsersGetAuthenticated` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	UsersGetAuthenticatedWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*UsersGetAuthenticatedReply, error)
+
 	// UsersGetByUsernameWithResponse performs a GET /users/{username} (the `UsersGetByUsername` operationId) request.
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -10068,6 +10221,40 @@ func (r AppsCreateInstallationAccessTokenReply) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r AppsCreateInstallationAccessTokenReply) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type AppsDeleteAuthorizationReply struct {
+	Body         []byte
+	HTTPResponse *http.Response
+}
+
+// GetBody returns the raw response body bytes
+func (r AppsDeleteAuthorizationReply) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r AppsDeleteAuthorizationReply) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r AppsDeleteAuthorizationReply) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r AppsDeleteAuthorizationReply) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -12388,6 +12575,47 @@ func (r ReposCheckVulnerabilityAlertsReply) ContentType() string {
 	return ""
 }
 
+type UsersGetAuthenticatedReply struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *PublicUser
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r UsersGetAuthenticatedReply) GetJSON200() *PublicUser {
+	return r.JSON200
+}
+
+// GetBody returns the raw response body bytes
+func (r UsersGetAuthenticatedReply) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r UsersGetAuthenticatedReply) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r UsersGetAuthenticatedReply) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r UsersGetAuthenticatedReply) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type UsersGetByUsernameReply struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -12523,6 +12751,28 @@ func (c *ClientWithResponses) AppsCreateInstallationAccessTokenWithResponse(ctx 
 		return nil, err
 	}
 	return ParseAppsCreateInstallationAccessTokenReply(rsp)
+}
+
+// AppsDeleteAuthorizationWithBodyWithResponse performs a DELETE /applications/{client_id}/grant (the `AppsDeleteAuthorization` operationId) request,
+// with any type of body and a specified content type.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) AppsDeleteAuthorizationWithBodyWithResponse(ctx context.Context, clientID string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*AppsDeleteAuthorizationReply, error) {
+	rsp, err := c.AppsDeleteAuthorizationWithBody(ctx, clientID, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseAppsDeleteAuthorizationReply(rsp)
+}
+
+// AppsDeleteAuthorizationWithResponse performs a DELETE /applications/{client_id}/grant (the `AppsDeleteAuthorization` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) AppsDeleteAuthorizationWithResponse(ctx context.Context, clientID string, body AppsDeleteAuthorizationJSONRequestBody, reqEditors ...RequestEditorFn) (*AppsDeleteAuthorizationReply, error) {
+	rsp, err := c.AppsDeleteAuthorization(ctx, clientID, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseAppsDeleteAuthorizationReply(rsp)
 }
 
 // AppsListReposAccessibleToInstallationWithResponse performs a GET /installation/repositories (the `AppsListReposAccessibleToInstallation` operationId) request.
@@ -13207,6 +13457,17 @@ func (c *ClientWithResponses) ReposCheckVulnerabilityAlertsWithResponse(ctx cont
 	return ParseReposCheckVulnerabilityAlertsReply(rsp)
 }
 
+// UsersGetAuthenticatedWithResponse performs a GET /user (the `UsersGetAuthenticated` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) UsersGetAuthenticatedWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*UsersGetAuthenticatedReply, error) {
+	rsp, err := c.UsersGetAuthenticated(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUsersGetAuthenticatedReply(rsp)
+}
+
 // UsersGetByUsernameWithResponse performs a GET /users/{username} (the `UsersGetByUsername` operationId) request.
 //
 // Returns a wrapper object for the known response body format(s).
@@ -13328,6 +13589,22 @@ func ParseAppsCreateInstallationAccessTokenReply(rsp *http.Response) (*AppsCreat
 		}
 		response.JSON201 = &dest
 
+	}
+
+	return response, nil
+}
+
+// ParseAppsDeleteAuthorizationReply parses an HTTP response from a AppsDeleteAuthorizationWithResponse call
+func ParseAppsDeleteAuthorizationReply(rsp *http.Response) (*AppsDeleteAuthorizationReply, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &AppsDeleteAuthorizationReply{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
 	}
 
 	return response, nil
@@ -14756,6 +15033,32 @@ func ParseReposCheckVulnerabilityAlertsReply(rsp *http.Response) (*ReposCheckVul
 	response := &ReposCheckVulnerabilityAlertsReply{
 		Body:         bodyBytes,
 		HTTPResponse: rsp,
+	}
+
+	return response, nil
+}
+
+// ParseUsersGetAuthenticatedReply parses an HTTP response from a UsersGetAuthenticatedWithResponse call
+func ParseUsersGetAuthenticatedReply(rsp *http.Response) (*UsersGetAuthenticatedReply, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &UsersGetAuthenticatedReply{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest PublicUser
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
 	}
 
 	return response, nil

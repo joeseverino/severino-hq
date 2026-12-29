@@ -482,6 +482,64 @@
         }
       }
     },
+    "/keep-grant": {
+      "post": {
+        "operationId": "keep-grant",
+        "summary": "Keep a person's GitHub grant in place of the one it was made from.",
+        "parameters": [
+          {
+            "name": "controller-id",
+            "in": "query",
+            "required": true,
+            "description": "The reporting controller.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "operation",
+            "in": "query",
+            "required": true,
+            "description": "Operation id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GitHubGrantKept"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The action's answer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GitHubGrantAnswer"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The action was refused or failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/last-event": {
       "post": {
         "operationId": "last-event",
@@ -910,6 +968,41 @@
           "id",
           "name"
         ]
+      },
+      "AccountInput": {
+        "additionalProperties": false,
+        "description": "What connecting or ending a GitHub account works from, each sealed to the controller under the record's key.",
+        "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SealedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "description": "GitHub's code for the grant, with what proves who asked for it; null where a grant ends."
+          },
+          "grant": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SealedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "description": "The grant to end; null where one is made."
+          }
+        },
+        "required": [
+          "code",
+          "grant"
+        ],
+        "type": "object"
       },
       "Acknowledgement": {
         "additionalProperties": {
@@ -4659,6 +4752,50 @@
         ],
         "type": "object"
       },
+      "GitHubAccount": {
+        "additionalProperties": false,
+        "description": "Who GitHub says a grant is of.",
+        "properties": {
+          "id": {
+            "maximum": 9223372036854775807,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "login": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "login"
+        ],
+        "type": "object"
+      },
+      "GitHubAccountSpec": {
+        "additionalProperties": false,
+        "description": "One person's GitHub account being connected to HQ or disconnected, which HQ declares only while the controller does it.",
+        "properties": {
+          "person": {
+            "description": "The person in HQ, by ID.",
+            "maximum": 9223372036854775807,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "wants": {
+            "description": "What is being done.",
+            "enum": [
+              "connect",
+              "disconnect"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "person",
+          "wants"
+        ],
+        "type": "object"
+      },
       "GitHubAllowanceRecord": {
         "description": "One App installation's hourly REST allowance as a sweep began, and what the sweep spent of it.",
         "properties": {
@@ -5008,6 +5145,78 @@
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "GitHubGrantAnswer": {
+        "additionalProperties": false,
+        "description": "Whether HQ keeps the grant it was handed.",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "refused": {
+            "description": "Why HQ did not keep it, in a sentence; empty where it did.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "refused"
+        ],
+        "type": "object"
+      },
+      "GitHubGrantKept": {
+        "additionalProperties": false,
+        "description": "What one person's grant is now, handed to HQ before anything uses it.",
+        "properties": {
+          "person": {
+            "maximum": 9223372036854775807,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "was": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SealedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "description": "The grant this takes the place of, as HQ handed it out; null for a new one."
+          },
+          "now": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SealedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "description": "The grant from now on; null where GitHub takes the old one no more."
+          },
+          "account": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GitHubAccount"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "description": "Whose it is, for a new one."
+          }
+        },
+        "required": [
+          "person",
+          "was",
+          "now",
+          "account"
+        ],
         "type": "object"
       },
       "GitHubInstallationRecord": {
@@ -6202,6 +6411,10 @@
             "default": false,
             "type": "boolean"
           },
+          "client_id": {
+            "default": "",
+            "type": "string"
+          },
           "events": {
             "default": [],
             "items": {
@@ -6223,6 +6436,7 @@
           "app",
           "owner",
           "organization",
+          "client_id",
           "events",
           "deliveries"
         ],
@@ -8044,9 +8258,12 @@
               },
               {
                 "$ref": "#/components/schemas/ProposeInput"
+              },
+              {
+                "$ref": "#/components/schemas/AccountInput"
               }
             ],
-            "description": "What a claimed run, try of the logins, approval of routes, publish of a route, save of a firewall's path or proposal binds to; a claim of any other work carries none.",
+            "description": "What a claimed run, try of the logins, approval of routes, publish of a route, save of a firewall's path, proposal or person's GitHub account binds to; a claim of any other work carries none.",
             "x-go-type-skip-optional-pointer": false
           }
         },
@@ -10617,6 +10834,7 @@
           "cloudflare.dns_record:delete",
           "cloudflare.workers_dev:reconcile",
           "cloudflare.zone_tls:reconcile",
+          "github.account:reconcile",
           "github.delivery:reconcile",
           "github.deployment:reconcile",
           "github.firewall_path:save",
@@ -10646,6 +10864,7 @@
           "ActionCloudflareDNSRecordDelete",
           "ActionCloudflareWorkersDevReconcile",
           "ActionCloudflareZoneTLSReconcile",
+          "ActionGitHubAccountReconcile",
           "ActionGitHubDeliveryReconcile",
           "ActionGitHubDeploymentReconcile",
           "ActionGitHubFirewallPathSave",
@@ -10699,6 +10918,7 @@
           "cloudflare.zone_tls",
           "dns.reverse",
           "forgejo.repository",
+          "github.account",
           "github.allowance",
           "github.delivery",
           "github.dependency_run",
@@ -10782,6 +11002,7 @@
           "ResourceKindCloudflareZoneTLS",
           "ResourceKindDNSReverse",
           "ResourceKindForgejoRepository",
+          "ResourceKindGitHubAccount",
           "ResourceKindGitHubAllowance",
           "ResourceKindGitHubDelivery",
           "ResourceKindGitHubDependencyRun",
@@ -11312,6 +11533,10 @@
           "argument_spec"
         ],
         "type": "object"
+      },
+      "SealedText": {
+        "pattern": "^hq2\\.",
+        "type": "string"
       },
       "SecretRenderAttempt": {
         "properties": {

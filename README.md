@@ -70,7 +70,7 @@ repository. This one names none of them: it holds the contract they meet at
 | [Tailscale](docs/Connections.md#tailscale) | Devices, users, access policy, DNS, settings | Devices, access policy |
 | [SSH](docs/Connections.md#ssh) | Caddy sites, open ports, logins, restarts due | Caddy sites, certificates |
 | [AdGuard Home](docs/Connections.md#adguard-home) | DNS records, devices, lookups, settings | DNS records |
-| [GitHub App](docs/Connections.md#github-app) | Repositories, pull requests, workflows, and more | Pull requests, deploys |
+| [GitHub App](docs/Connections.md#github-app) | Repositories, pull requests, workflows, and more | Pull requests, deploys, an account someone connected |
 | [1Password](docs/Connections.md#1password) | Credentials kept there | Certificates |
 | [ACME certificate authority](docs/Connections.md#acme-certificate-authority) | Nothing | Certificates |
 | [Cloudflare R2 backups](docs/Connections.md#cloudflare-r2-backups) | The newest backup copy | Adds backup copies |

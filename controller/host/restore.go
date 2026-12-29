@@ -253,7 +253,7 @@ func (d *Deployer) ready(ctx context.Context, image, stage string) (acted, ended
 	if err != nil {
 		return "", "", err
 	}
-	sealed, err := d.Command(ctx, "sqlite3", database, "SELECT sealed FROM control_plane_sealedsecret;").Said()
+	sealed, err := d.Command(ctx, "sqlite3", database, "SELECT sealed FROM control_plane_sealedsecret UNION ALL SELECT \"grant\" FROM core_linkedaccount;").Said()
 	if err != nil {
 		return "", "", err
 	}

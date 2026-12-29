@@ -32,6 +32,7 @@ output-options:
     - actions/list-workflow-runs-for-repo
     - activity/list-repos-starred-by-user
     - apps/create-installation-access-token
+    - apps/delete-authorization
     - apps/get-authenticated
     - apps/get-repo-installation
     - apps/list-installations
@@ -75,4 +76,5 @@ output-options:
     - repos/list-releases
     - secret-scanning/list-alerts-for-repo
     - security-advisories/list-repository-advisories
+    - users/get-authenticated
     - users/get-by-username

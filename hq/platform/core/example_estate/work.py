@@ -411,6 +411,7 @@ def repositories():
         {
             "connection_ref": GITHUB,
             "app": "severino-hq",
+            "client_id": "Iv23example",
             "owner": "example",
             "events": list(TAKEN),
             "deliveries": events.delivered(),

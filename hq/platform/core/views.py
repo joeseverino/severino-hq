@@ -60,6 +60,7 @@ from hq.platform.core.templatetags.value_tags import code_spans
 lazy from hq.platform.application import pocket_id_manager, section_choice
 lazy from hq.platform.application.connections import tables as connection_tables
 lazy from hq.platform.application.connections.catalog import connection_catalog
+lazy from hq.platform.application.github_account import connected
 lazy from hq.platform.application.held_answer import awaiting_ids
 lazy from hq.platform.application.hq_context import HQContext, hq_context, passes_drawn
 lazy from hq.platform.application.request.path import request_path
@@ -723,7 +724,7 @@ class ConnectionPageView(PageMixin, TemplateView):
     @override
     def body(self):
         checks = estate_security_checks(connection_catalog(principal=web_principal(self.request.user)))
-        return tuple(connection_tables.panel(self.request_path, checks))
+        return tuple(connection_tables.panel(self.request_path, checks, connected(self.request.user.pk or 0)))
 
 
 class HQView(PageMixin, TemplateView):

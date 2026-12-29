@@ -69,6 +69,7 @@ lazy from .instances import file_in, flow_of
 lazy from .integration_specs import requested
 lazy from .inventory import read_after, record_identity
 lazy from .labels import dotted
+lazy from .linked_accounts import account_ended
 lazy from .projection import read_once, shared_until_written
 lazy from .record_needs import LIFECYCLE_VERBS, acting, forgotten
 lazy from .run_evidence import CHECK, RUN_EVENTS, STATED, RunEvidence, run_said
@@ -450,7 +451,7 @@ def end(
     work_ended(operation, Outcome(message=message, seconds=seconds, ok=ok, routine=routine, facets=facets))
     # One cancelled before any worker took it began no step to go on from.
     if operation.attempt_count or not cancelled:
-        _apart(operation, read_moved, scan_ended, follow)
+        _apart(operation, read_moved, scan_ended, account_ended, follow)
     _apart(operation, close_ended, ring_next_run)
 
 
@@ -679,13 +680,15 @@ def queue_reconcile(
     consented: Consented,
     reason: str,
     replaces: dict[str, Any] | None = None,
+    once: str = "",
 ) -> OperationAsked:
     """Queue a reconcile of a declaration just written, as the write's own act.
 
     For a service that writes a declaration under its own capability (the
     contact inbox under contacts), so it is checked against the same policy
     as any other reconcile. Keyed on the generation: asking twice for one
-    generation queues it once. ``replaces`` is the copy the write replaced,
+    generation queues it once; ``once`` is a key its caller finds it by
+    instead. ``replaces`` is the copy the write replaced,
     which the claim holds the live record to.
     """
 
@@ -696,7 +699,7 @@ def queue_reconcile(
         action=OperationRequest.Action.RECONCILE,
         # The copy an apply by hand may only replace (``controller.over_live``).
         carries={REPLACES: replaces} if replaces is not None else None,
-        once=f"reconcile:{resource.pk}:g{resource.generation}",
+        once=once or f"reconcile:{resource.pk}:g{resource.generation}",
     )
 
 

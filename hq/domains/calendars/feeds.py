@@ -34,6 +34,7 @@ from hq.domains.control_plane.provider_adapters.calendar import (
 )
 from hq.domains.control_plane.provider_spec import key_from
 from hq.domains.control_plane.reading_parts import refused_parts
+from hq.domains.control_plane.sealed_secret import sealed_slots
 from hq.platform.application import references
 from hq.platform.application.answer_fields import CallMessage
 from hq.platform.application.calendar import CalendarEvent, CalendarSource, SubscribedEvent
@@ -46,7 +47,7 @@ from hq.platform.application.projection import projected
 from hq.platform.application.record_errors import worded
 from hq.platform.application.records.saves import held
 from hq.platform.application.routes import reverse
-from hq.platform.application.sealed_secrets import sealed_slots, set_secret
+from hq.platform.application.sealed_secrets import set_secret
 from hq.platform.application.security import Principal
 from hq.platform.application.tone import Phrase, Tone
 from hq.platform.application.web_addresses import web_url

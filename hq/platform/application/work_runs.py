@@ -29,7 +29,7 @@ from hq.domains.control_plane.provider_adapters.caddy import publish_title
 from hq.domains.jobs.models import LAPSE as JOB_LAPSE, Job, JobState
 from hq.platform.core.attribution import queued_with
 from hq.platform.core.database import newest
-lazy from hq.domains.control_plane.provider_adapters.github import DEPLOYMENT_KIND
+lazy from hq.domains.control_plane.provider_adapters.github import ACCOUNT_KIND, DEPLOYMENT_KIND
 lazy from hq.domains.jobs.runner import AUDIT_TYPE as JOB_AUDIT_TYPE
 
 from .asks import DONE, FAILED, LIVE, RUNNING, UNSTATED, Standing, read_standing
@@ -56,7 +56,7 @@ lazy from .effects import Effect
 lazy from .entity_links import entity_link, kind_label, record_name
 lazy from .history import Acts, asked_by, asking, who_did_each
 lazy from .instance_rows import does, filed_after, refusal, taken_on, waits
-lazy from .labels import dotted, lower_first, say
+lazy from .labels import capfirst, dotted, lower_first, say
 lazy from .moments import Span
 lazy from .outbound_work import job_names
 lazy from .read_requests import read_request_lifetime
@@ -270,6 +270,8 @@ def operation_name(operation: OperationRequest) -> str:
         return f"{operation.get_action_display()} {record_name(record.kind, record.spec or {}, record.key)}"
     if operation.action == OperationRequest.Action.SAVE:
         return f"{operation.get_action_display()} {lower_first(record_words(record))}"
+    if record.kind == ACCOUNT_KIND:
+        return f"{capfirst(record.spec['wants'])} {record_words(record)}"
     # Its record is the report itself, which its label names.
     if record.kind == DEPLOYMENT_KIND:
         return record_words(record)

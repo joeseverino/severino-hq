@@ -10,9 +10,9 @@ from django.contrib.auth import get_user_model
 from django.utils import timezone
 
 from hq.platform.application import cadence, denials, first_seen, freshness, pins, problems, roles
-from hq.platform.application.linked_accounts import record_claimed_accounts
 from hq.platform.application.references import Kind
 from hq.platform.application.worker_findings import ON_WORKERS_DEV
+from hq.platform.core.models import LinkedAccount
 from hq.platform.core.network import SOCKET_PEER
 
 from . import (
@@ -69,11 +69,18 @@ def example_owner():
 
 
 def build(owner):
-    """The estate, owned by ``owner``: its records, their sign-in naming their
-    GitHub account as the identity provider says it, and their favorites."""
+    """The estate, owned by ``owner``: its records, the GitHub
+    account they connected, and their favorites."""
 
     with history.dated(owner):
-        record_claimed_accounts(owner, {"github": "example"})
+        LinkedAccount.objects.create(
+            user=owner,
+            provider=LinkedAccount.Provider.GITHUB,
+            login="example",
+            account_id="583231",
+            # A grant only a controller could open, which none here does.
+            grant="hq2.example.example",
+        )
     seed(owner=owner)
     for hostname in FAVORITES:
         pins.toggle(owner, pins.SERVICE, hostname)

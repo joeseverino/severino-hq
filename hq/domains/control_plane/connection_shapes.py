@@ -61,6 +61,13 @@ GITHUB_APP: ConnectionShape = ConnectionShape(
     "github_app",
     (
         Setting("APP_ID", label="app_id", holds="The App ID its settings page gives, a number."),
+        Setting(
+            "CLIENT_SECRET",
+            label="client_secret",
+            optional=True,
+            concealed=True,
+            holds="A client secret from its settings page, which lets each person connect their GitHub account.",
+        ),
         # The pipeline seals to it beside the operator's own identity
         # (tools/pipeline/seal-failure-logs.sh).
         Setting(

@@ -50,3 +50,21 @@ func Reached(ctx context.Context, status any) {
 		heard(status)
 	}
 }
+
+type keepingKey struct{}
+
+// WithKeeping carries what hands HQ a person's GitHub grant to the action that
+// made it.
+func WithKeeping(ctx context.Context, keep func(GitHubGrantKept) error) context.Context {
+	return context.WithValue(ctx, keepingKey{}, keep)
+}
+
+// KeepGrant hands HQ kept, which is HQ's once this returns nil: until then
+// nothing uses it.
+func KeepGrant(ctx context.Context, kept GitHubGrantKept) error {
+	keep, ok := ctx.Value(keepingKey{}).(func(GitHubGrantKept) error)
+	if !ok {
+		return &ProviderError{Message: "nothing here keeps a GitHub grant"}
+	}
+	return keep(kept)
+}

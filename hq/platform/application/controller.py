@@ -45,7 +45,12 @@ from hq.platform.core.lapses import LEASE_SECONDS
 lazy from hq.domains.control_plane.bridge_contract import declared_names
 lazy from hq.domains.control_plane.provider_adapters.caddy import PublishInput
 lazy from hq.domains.control_plane.provider_adapters.declarations import DELIVERY_TARGET_KIND
-lazy from hq.domains.control_plane.provider_adapters.github import ProposeInput, SaveInput
+lazy from hq.domains.control_plane.provider_adapters.github import (
+    ACCOUNT_KIND,
+    GitHubGrantKept,
+    ProposeInput,
+    SaveInput,
+)
 lazy from hq.domains.control_plane.secret_shapes import struck
 
 from . import agent_access
@@ -98,6 +103,7 @@ lazy from .findings.derived import auto_remediable
 lazy from .github_profile import plan as github_profiles
 lazy from .github_repositories import plan as github_repositories
 lazy from .landings import landing_body
+lazy from .linked_accounts import handed, keep_grant
 lazy from .moments import today
 lazy from .plugins import composition
 lazy from .reading_due import Clock, Reach, Row
@@ -226,6 +232,8 @@ def _contract(operation: OperationRequest) -> dict[str, Any]:
         OperationRequest.Action.SAVE: SaveInput,
         OperationRequest.Action.PROPOSE: ProposeInput,
     }
+    if operation.resource is not None and operation.resource.kind == ACCOUNT_KIND:
+        pending["input"] = handed(operation.resource)
     if (shape := inputs.get(operation.action)) is not None:
         named = shape.__required_keys__ | shape.__optional_keys__
         pending["input"] = {name: value for name, value in (operation.input or {}).items() if name in named}
@@ -789,6 +797,15 @@ def report_operation(
         if scan:
             return _settle_scan(operation, report)
         return _settle_report(operation, report)
+
+
+@transaction.atomic
+def take_grant(operation_id: str, kept: GitHubGrantKept, *, controller_id: str) -> str:
+    """Keep a person's GitHub grant as the work ``controller_id`` holds made
+    it, and as that work's act; why not, in a sentence, where HQ does not."""
+
+    with own_operation(_leased(operation_id, controller_id)):
+        return keep_grant(kept)
 
 
 def _finish(operation: OperationRequest, report: ControllerReport, result: dict[str, Any]) -> None:

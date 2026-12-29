@@ -80,6 +80,11 @@ func (b *fakeBridge) Report(_ context.Context, _, _ string, report ControllerRep
 	}
 	return err
 }
+func (b *fakeBridge) KeepGrant(_ context.Context, _, _ string, kept GitHubGrantKept) (refused string, err error) {
+	err = b.call("keep-grant", kept, &refused)
+	return refused, err
+}
+
 func (b *fakeBridge) Schedule(context.Context, string) error { return b.call("schedule", nil, nil) }
 func (b *fakeBridge) SweepDue(context.Context, string) (verdict SweepVerdict, err error) {
 	err = b.call("sweep-due", nil, &verdict)

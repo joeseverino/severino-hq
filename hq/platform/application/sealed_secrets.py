@@ -42,9 +42,3 @@ def set_secret(resource: ManagedResource, slot: str, plaintext: str, principal: 
     )
     row.save()
     return row
-
-
-def sealed_slots(resource_key: str) -> dict[str, str]:
-    """Each slot a resource holds, sealed, for the controller to open."""
-
-    return dict(SealedSecret.objects.filter(resource__key=resource_key).values_list("slot", "sealed"))

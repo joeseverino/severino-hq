@@ -88,6 +88,9 @@ class Capability(StrEnum):
     # a person (``HELD_ONLY_AT``): the mode lives in a browser's session, so
     # no agent is offered it.
     SHOW_DEMO = "show_demo"
+    # Connects its person's own account elsewhere, or ends that. Held only by
+    # a person (``HELD_ONLY_AT``), so no agent lends itself a person's name.
+    CONNECT_ACCOUNT = "connect_account"
 
 
 # Every interface a principal or a record names, declared once here, so a
@@ -164,6 +167,7 @@ HELD_ONLY_AT: dict[str, frozenset[str]] = {
     Capability.GOVERN_AGENTS: INTERACTIVE_INTERFACES,
     Capability.END_SESSIONS: frozenset({INTERNAL_INTERFACE}),
     Capability.SHOW_DEMO: INTERACTIVE_INTERFACES,
+    Capability.CONNECT_ACCOUNT: INTERACTIVE_INTERFACES,
     Capability.READ_SENSITIVE_DOCUMENTATION: INTERACTIVE_INTERFACES,
 }
 

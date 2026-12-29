@@ -369,6 +369,7 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
         # No page of its own. Its card is machines, services, domains and
         # connections at once, each figure linking to the page that lists it.
         integration=PluginIntegration(
+            capabilities=_provider("hq.platform.application.github_account:capabilities"),
             dashboard=Viewed("hq.platform.application.estate:cards"),
             overview=Viewed("hq.platform.application.estate:overview"),
             calendars=_provider("hq.platform.application.calendar_sources:estate_sources"),

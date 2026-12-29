@@ -215,7 +215,23 @@ func (q *queue) applyOne(ctx context.Context) (bool, *ProviderError, error) {
 	q.begin(resource.Kind)
 	defer q.end(resource.Kind)
 	release := w.hold(ctx, pending.Operation.ID)
-	result, err := w.execute(WithReached(ctx, func(status any) {
+	// A grant GitHub already made is handed over though the pass is ending.
+	keeping := WithKeeping(ctx, func(kept GitHubGrantKept) error {
+		ctx := context.WithoutCancel(ctx)
+		var refused string
+		err := untilAnswered(ctx, func() (err error) {
+			refused, err = w.Bridge.KeepGrant(ctx, w.ID, pending.Operation.ID, kept)
+			return err
+		})
+		if err != nil {
+			return &ProviderError{Message: "HQ did not take the GitHub grant", Err: err}
+		}
+		if refused != "" {
+			return &ProviderError{Message: refused}
+		}
+		return nil
+	})
+	result, err := w.execute(WithReached(keeping, func(status any) {
 		var progress RunProgress
 		if data, err := json.Marshal(status); err == nil && json.Unmarshal(data, &progress.Status) == nil {
 			_ = w.Bridge.Renew(ctx, w.ID, pending.Operation.ID, progress)
@@ -283,12 +299,17 @@ func (w *Worker) hold(ctx context.Context, operation string) func() {
 	return func() { cancel(); <-ended }
 }
 
-// report sends how the operation ended until HQ answers, for as long as a
-// lease stands. One HQ refuses after a try whose answer was lost, it took then.
+// report sends how the operation ended until HQ answers.
 func (w *Worker) report(ctx context.Context, operation string, report ControllerReport) error {
+	return untilAnswered(ctx, func() error { return w.Bridge.Report(ctx, w.ID, operation, report) })
+}
+
+// untilAnswered tells HQ something until it answers, for as long as a lease
+// stands. What HQ refuses after a try whose answer was lost, it took then.
+func untilAnswered(ctx context.Context, tell func() error) error {
 	until := time.Now().Add(time.Duration(ClaimLeaseSeconds) * time.Second)
 	for again := false; ; again = true {
-		err := w.Bridge.Report(ctx, w.ID, operation, report)
+		err := tell()
 		_, refused := errors.AsType[*BridgeRefusal](err)
 		if refused && again {
 			return nil

@@ -159,6 +159,45 @@
     }
    }
   },
+  "/applications/{client_id}/grant": {
+   "delete": {
+    "operationId": "apps/delete-authorization",
+    "parameters": [
+     {
+      "name": "client_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "204": {
+      "description": "Response"
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "access_token": {
+          "type": "string",
+          "description": "The OAuth access token used to authenticate to the GitHub API."
+         }
+        },
+        "required": [
+         "access_token"
+        ]
+       }
+      }
+     }
+    }
+   }
+  },
   "/installation/repositories": {
    "get": {
     "operationId": "apps/list-repos-accessible-to-installation",
@@ -3783,6 +3822,24 @@
     }
    }
   },
+  "/user": {
+   "get": {
+    "operationId": "users/get-authenticated",
+    "parameters": [],
+    "responses": {
+     "200": {
+      "description": "Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/public-user"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/users/{username}": {
    "get": {
     "operationId": "users/get-by-username",
@@ -5504,6 +5561,10 @@
       "example": "probot-owners",
       "type": "string"
      },
+     "client_id": {
+      "type": "string",
+      "example": "\"Iv1.25b5d1e65ffc4022\""
+     },
      "owner": {
       "oneOf": [
        {
@@ -5811,6 +5872,9 @@
      "login": {
       "type": "string"
      },
+     "id": {
+      "type": "integer"
+     },
      "avatar_url": {
       "type": "string"
      },
@@ -5864,6 +5928,7 @@
     "required": [
      "avatar_url",
      "html_url",
+     "id",
      "login",
      "bio",
      "blog",

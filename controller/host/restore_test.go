@@ -92,6 +92,7 @@ func usedOn(t *testing.T, f *fakeHost) (_ *fakeHost, d *Deployer, archive, seed 
 	database := filepath.Join(f.data(), Database)
 	sql(t, database, "PRAGMA journal_mode=WAL; CREATE TABLE record (id INTEGER PRIMARY KEY, name TEXT);"+
 		"CREATE TABLE control_plane_sealedsecret (sealed TEXT); INSERT INTO control_plane_sealedsecret VALUES ('"+sealing.Prefix+"."+strings.TrimSuffix(seed, ".seed")+".AAAA');"+
+		"CREATE TABLE core_linkedaccount (\"grant\" TEXT); INSERT INTO core_linkedaccount VALUES ('');"+
 		"CREATE TABLE queue (work TEXT); INSERT INTO queue VALUES ('old');"+records("before", 300))
 	// The pass reads an archive as the controller's group, so it is never in
 	// place without it.

@@ -41,21 +41,26 @@ def _act(press: passkey.PressWaits) -> str:
     return capfirst(Press(press.name, called, variant=switched(spec, press.payload)).wanted)
 
 
+def sent_out(request, address: str) -> HttpResponse:
+    """The answer that takes a press's person to ``address`` elsewhere: a
+    page's script is told where to go, since it cannot follow a redirect to
+    another origin."""
+
+    if scripted(request):
+        return HttpResponse(status=401, headers={"Location": address})
+    return HttpResponseRedirect(address)
+
+
 def ask_passkey(request, press: passkey.PressWaits) -> HttpResponse:
     """Keep ``press``, made on ``request``, and send its person to the
-    provider for their passkey: a page's script is told where to go, since it
-    cannot follow a redirect to another origin."""
+    provider for their passkey."""
 
     provider = PasskeyRequestView().get(request).url
     page = safe_next(request, fallback=reverse("dashboard"), given=request.headers.get("Referer", ""))
     browser = passkey.keep(
         request, _act(press), state=QueryDict(urlsplit(provider).query)["state"], back=safe_next(request, fallback=page)
     )
-    answer = (
-        HttpResponse(status=401, headers={"Location": provider})
-        if scripted(request)
-        else HttpResponseRedirect(provider)
-    )
+    answer = sent_out(request, provider)
     # Lax, since the provider's answer comes from its own origin.
     answer.set_cookie(
         passkey.COOKIE,

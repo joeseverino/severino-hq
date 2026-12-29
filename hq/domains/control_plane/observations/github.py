@@ -604,6 +604,9 @@ class WebhookRecord(ObservationRecord):
     # two the App's settings page is addressed by.
     owner: str
     organization: bool = False
+    # What names the App as a person authorizes it, "" while its connection
+    # holds no client secret, without which nobody can.
+    client_id: str = ""
     events: list[str] = []
     # The delivery log's newest page, newest first as GitHub orders it.
     deliveries: list[Delivery] = Field(default=[], max_length=DELIVERIES_READ)

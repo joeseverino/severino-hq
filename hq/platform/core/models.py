@@ -484,13 +484,26 @@ class LinkedAccount(models.Model):
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="linked_accounts")
     provider = models.CharField(max_length=40)
     login = models.CharField(max_length=100)
+    # The account's own number there, for one its provider proved is theirs: a
+    # login can change hands, and this never does.
+    account_id = models.CharField("account ID", max_length=40, blank=True)
+    # What lets HQ act there as the person, sealed to the controller, which
+    # alone opens it (``application.github_account``); "" for an account that
+    # gives nothing, or whose grant its provider ended.
+    grant = models.TextField(blank=True)
     updated_at = models.DateTimeField(default=timezone.now)
 
     class Meta:
         constraints = [
             models.UniqueConstraint(fields=("user", "provider"), name="unique_linked_account_per_provider"),
             # One account elsewhere is one person's, so a sign-in subject finds one user.
-            models.UniqueConstraint(fields=("provider", "login"), name="unique_linked_account_login"),
+            # One its provider numbers is told by that number, and its login may be another's old one.
+            models.UniqueConstraint(
+                fields=("provider", "login"), condition=models.Q(account_id=""), name="unique_linked_account_login"
+            ),
+            models.UniqueConstraint(
+                fields=("provider", "account_id"), condition=~models.Q(account_id=""), name="unique_linked_account_id"
+            ),
         ]
 
     @override

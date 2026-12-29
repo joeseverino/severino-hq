@@ -1,0 +1,86 @@
+"""A person sent to GitHub to authorize HQ's GitHub App, and back.
+
+OAuth 2.0's authorization code flow with S256 PKCE. The state and the verifier
+are the person's own session's, made at the press and spent by the first
+answer, so an answer nobody here asked for, or one replayed, connects nothing.
+"""
+
+from typing import TypedDict
+
+from django.contrib import messages
+from django.http import HttpRequest, HttpResponse
+from django.shortcuts import redirect
+from django.utils.crypto import constant_time_compare, get_random_string
+from django.views import View
+from mozilla_django_oidc.utils import absolutify, generate_code_challenge
+
+from hq.platform.application.capabilities import run_capability
+from hq.platform.application.github_account import CONNECT, client_id, missing_step
+from hq.platform.application.record_errors import PolicyError, Refused
+from hq.platform.application.routes import reverse
+from hq.platform.application.security import Capability, web_principal
+from hq.platform.application.url_query import with_query
+
+from . import speculation
+from .oidc_views import sent_out
+from .web_refusals import say_refused
+
+AUTHORIZE = "https://github.com/login/oauth/authorize"
+_SESSION_KEY = "github_authorization"
+
+
+class _Asked(TypedDict):
+    state: str
+    verifier: str
+
+
+def _callback(request: HttpRequest) -> str:
+    return absolutify(request, reverse("github_callback"))
+
+
+class GitHubConnectView(View):
+    """The press that sends a person to GitHub."""
+
+    http_method_names = ("post",)
+    runs = (CONNECT,)
+
+    def post(self, request: HttpRequest) -> HttpResponse:
+        web_principal(request.user).require(Capability.CONNECT_ACCOUNT)
+        if missing := missing_step():
+            raise PolicyError(missing)
+        # 64 characters, within the 43 to 128 RFC 7636 asks of a verifier.
+        kept: _Asked = {"state": get_random_string(43), "verifier": get_random_string(64)}
+        request.session[_SESSION_KEY] = kept
+        asks = {
+            "client_id": client_id(),
+            "redirect_uri": _callback(request),
+            "state": kept["state"],
+            "code_challenge": generate_code_challenge(kept["verifier"], "S256"),
+            "code_challenge_method": "S256",
+            # What has GitHub give a grant that expires and renews.
+            "scope": "offline_access",
+        }
+        return sent_out(request, with_query(AUTHORIZE, asks))
+
+
+class GitHubCallbackView(View):
+    """GitHub's answer, which hands its code to the controller."""
+
+    http_method_names = ("get",)
+
+    def get(self, request: HttpRequest) -> HttpResponse:
+        speculation.refuse("it spends the state an authorization was asked with")
+        kept: _Asked | None = request.session.pop(_SESSION_KEY, None)
+        code = request.GET.get("code", "")
+        if kept is None or not constant_time_compare(request.GET.get("state", ""), kept["state"]):
+            messages.error(request, "That answer from GitHub is not to your last Connect. Nothing was connected.")
+        elif code:
+            sent = {"code": code, "verifier": kept["verifier"], "redirect_uri": _callback(request)}
+            # The state names this one answer, as a form's retry key names its post.
+            ran = run_capability(
+                CONNECT, sent, principal=web_principal(request.user), idempotency_key=f"web:{kept['state']}"
+            )
+            if isinstance(ran, Refused):
+                say_refused(request, ran)
+        # One without a code is a person who chose Cancel.
+        return redirect("connection")

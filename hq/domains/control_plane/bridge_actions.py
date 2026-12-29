@@ -31,7 +31,13 @@ from hq.domains.control_plane.models import InboundSource, ManagedResource, Oper
 from hq.domains.control_plane.provider_adapters.automation import OPERATION_KIND, SOURCE_KIND
 from hq.domains.control_plane.provider_adapters.caddy import PublishInput
 from hq.domains.control_plane.provider_adapters.calendar import CalendarFeedsPlan
-from hq.domains.control_plane.provider_adapters.github import ProposeInput, SaveInput
+from hq.domains.control_plane.provider_adapters.github import (
+    AccountInput,
+    GitHubGrantAnswer,
+    GitHubGrantKept,
+    ProposeInput,
+    SaveInput,
+)
 from hq.domains.control_plane.provider_spec import ControllerVerification
 from hq.domains.control_plane.secret_shapes import struck, verified_tokens
 from hq.platform.application import refused_reports
@@ -53,6 +59,7 @@ from hq.platform.application.controller import (
     renew_operation,
     report_operation,
     schedule_automatic_operations,
+    take_grant,
     waiting_profiles,
 )
 from hq.platform.application.dependency_updates import DependencyUpdatesPlan
@@ -366,6 +373,11 @@ def _report(lane: Lane) -> Run:
     return run
 
 
+def _grant(parameters: Parameters, payload: Any) -> Any:
+    operation = CONTROLLER_LANE.operation(parameters["operation"])
+    return {"ok": True, "refused": take_grant(operation, payload, controller_id=parameters["controller-id"])}
+
+
 def _report_refused(lane: Lane) -> Callable[[Parameters, str], None]:
     def refused(parameters: Parameters, refusal: str) -> None:
         # An operation of the other lane is not this caller's to end.
@@ -441,9 +453,11 @@ class Pending(TypedDict, total=False):
     resource: Resource
     verification: Annotated[Verification, POINTER]
     """The operation's action's verification policy, when it declares one."""
-    input: Annotated[RunInput | LoginsInput | RoutesInput | PublishInput | SaveInput | ProposeInput, POINTER]
-    """What a claimed run, try of the logins, approval of routes, publish of a route, save of a firewall's path or
-    proposal binds to; a claim of any other work carries none.
+    input: Annotated[
+        RunInput | LoginsInput | RoutesInput | PublishInput | SaveInput | ProposeInput | AccountInput, POINTER
+    ]
+    """What a claimed run, try of the logins, approval of routes, publish of a route, save of a firewall's path,
+    proposal or person's GitHub account binds to; a claim of any other work carries none.
     """
 
 
@@ -738,6 +752,15 @@ ACTIONS: tuple[Action, ...] = (
         "The contract for one resource.",
         Contract,
         OneResource,
+    ),
+    Action(
+        "keep-grant",
+        "The controller handed back a person's GitHub grant",
+        _grant,
+        "Keep a person's GitHub grant in place of the one it was made from.",
+        GitHubGrantAnswer,
+        Operating,
+        GitHubGrantKept,
     ),
     Action(
         "schedule",

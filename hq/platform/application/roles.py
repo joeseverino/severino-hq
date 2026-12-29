@@ -39,12 +39,14 @@ def grants(role: str) -> frozenset[Capability | str]:
 def viewer_capabilities() -> frozenset[Capability | str]:
     """The read base: HQ's own reads and every extension's, sensitive docs among
     them, and what changes only the viewer's own view: showing stand-ins for
-    what they read and their preferences (``SET_PREFERENCES``)."""
+    what they read, their preferences (``SET_PREFERENCES``) and the account
+    elsewhere they connect as their own (``CONNECT_ACCOUNT``)."""
 
     return frozenset(
         {
             Capability.READ,
             Capability.READ_SENSITIVE_DOCUMENTATION,
+            Capability.CONNECT_ACCOUNT,
             Capability.SHOW_DEMO,
             Capability.SET_PREFERENCES,
             *plugin_capabilities("mcp_read"),
