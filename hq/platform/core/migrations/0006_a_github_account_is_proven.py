@@ -18,14 +18,12 @@ class Migration(migrations.Migration):
         migrations.AddField(
             model_name="linkedaccount",
             name="account_id",
-            field=models.CharField(blank=True, default="", max_length=40, verbose_name="account ID"),
-            preserve_default=False,
+            field=models.CharField(blank=True, db_default="", default="", max_length=40, verbose_name="account ID"),
         ),
         migrations.AddField(
             model_name="linkedaccount",
             name="grant",
-            field=models.TextField(blank=True, default=""),
-            preserve_default=False,
+            field=models.TextField(blank=True, db_default="", default=""),
         ),
         migrations.AddConstraint(
             model_name="linkedaccount",

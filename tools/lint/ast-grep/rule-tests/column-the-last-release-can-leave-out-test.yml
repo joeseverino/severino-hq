@@ -1,0 +1,12 @@
+id: column-the-last-release-can-leave-out
+valid:
+  - 'migrations.AddField(model_name="example", name="seen", field=models.TextField(blank=True, db_default=""))'
+  - 'migrations.AddField("example", "seen", models.TextField(db_default="", default=""))'
+  - 'migrations.AddField(model_name="example", name="seen", field=models.DateTimeField(null=True))'
+  - 'migrations.AddField(model_name="example", name="tags", field=models.ManyToManyField(to="example.tag"))'
+  - 'migrations.AlterField(model_name="example", name="seen", field=models.TextField(blank=True))'
+invalid:
+  - 'migrations.AddField(model_name="example", name="seen", field=models.TextField(blank=True, default=""))'
+  - 'migrations.AddField("example", "seen", models.TextField(default=""), preserve_default=False)'
+  - 'migrations.AddField(model_name="example", name="seen", field=models.DateTimeField(null=False))'
+  - 'AddField(model_name="example", name="owner", field=models.ForeignKey(to="example.owner", on_delete=models.CASCADE))'

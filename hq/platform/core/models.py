@@ -486,11 +486,11 @@ class LinkedAccount(models.Model):
     login = models.CharField(max_length=100)
     # The account's own number there, for one its provider proved is theirs: a
     # login can change hands, and this never does.
-    account_id = models.CharField("account ID", max_length=40, blank=True)
+    account_id = models.CharField("account ID", max_length=40, blank=True, default="", db_default="")
     # What lets HQ act there as the person, sealed to the controller, which
     # alone opens it (``application.github_account``); "" for an account that
     # gives nothing, or whose grant its provider ended.
-    grant = models.TextField(blank=True)
+    grant = models.TextField(blank=True, default="", db_default="")
     updated_at = models.DateTimeField(default=timezone.now)
 
     class Meta:

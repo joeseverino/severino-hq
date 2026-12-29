@@ -1,0 +1,25 @@
+# A rollback by hand runs the previous release on the schema the newer one
+# left (docs/Deployment.md). Its inserts name no column it does not know, so a
+# column added without a value of the database's own refuses every one of them.
+# A many-to-many field adds a table, never a column.
+id: column-the-last-release-can-leave-out
+language: python
+severity: error
+message: A migration adds a column the release before it cannot leave out.
+note: Give the field db_default, on the model and here, or null=True.
+files:
+  - "**/migrations/**"
+rule:
+  kind: call
+  all:
+    - has:
+        field: function
+        regex: (^|\.)AddField$
+    - not:
+        has:
+          stopBy: end
+          any:
+            - kind: keyword_argument
+              regex: ^(db_default=|null=True$)
+            - kind: call
+              regex: ^(\w+\.)*ManyToManyField\(
