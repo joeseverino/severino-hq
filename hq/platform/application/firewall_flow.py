@@ -15,10 +15,11 @@ from hq.domains.control_plane.observations.host import PROVIDER as HOST
 
 from .action_links import Press
 from .asks import DONE, FAILED, IDLE, Standing
-from .automation_heads import HEAD, Rejection, replaced
+from .automation_heads import HEAD, replaced, setup_of
 from .change_flow import Landed, approval, merged_by, never_started, undone
 from .firewall_change import WORKFLOW, undoing
 from .firewall_setup import Saved, applied_alone
+from .head_rejection import Rejection
 from .host_recap import InSync
 from .labels import say
 from .quoted import Quoted
@@ -100,6 +101,16 @@ class Changing(Landed):
         return OUTDATED if outdated(preview.input or {}) else _REPLACED if replaced(preview) else ""
 
 
+def _held(changing: Changing) -> Read | None:
+    """Its preview, while the head that holds its commit waits for a person to ask for one, on that head's own way."""
+
+    record = changing.saved.work.resource if changing.saved is not None else None
+    way = setup_of(str(record.spec["repository"])) if record is not None else None
+    if way is None or way.held is None:
+        return None
+    return Read(Standing(IDLE, word="Waiting for preview"), within=f"{HEAD.name}:{way.filed}")
+
+
 def _unsaid(stands: Standing) -> Standing:
     """A run that passed, without what it changed, which the change's title says."""
 
@@ -114,6 +125,8 @@ def _preview(changing: Changing) -> Read | None:
     if changing.never_applied:
         return None
     preview, apply, _no = changing.runs
+    if ((preview is None and apply is None) or changing.lapsed) and (held := _held(changing)) is not None:
+        return held
     if preview is None and apply is None and changing.saved is not None:
         # HQ asks for it once a scan has read its commit, and that waits for the worker as any work does.
         note = standing(scan).note if (scan := scanning()) is not None else ""

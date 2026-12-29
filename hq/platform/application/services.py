@@ -342,7 +342,8 @@ def _assemble(hostname: str) -> Service:
 
     found, names = declarations(), declared_names()
     by_name = stored_readings().about(Subject.of(hostnames=(hostname,)))
-    origin = _origin(path_to(hostname))
+    path = path_to(hostname)
+    origin = _origin(path)
     context = name_context(hostname)
     certificates = names.covering(hostname) if served_here(origin, by_name) else ()
     declared = found.declared.get(hostname, {})
@@ -358,6 +359,8 @@ def _assemble(hostname: str) -> Service:
             machine=(machine_for(origin) if facet_id == RUNTIME_FACET else None),
             context=context,
             readings=tuple(item for item in by_name if item.facet == facet_id),
+            on_path=facet_id == CERTIFICATE_FACET
+            and any(each.name for route in path.routes for each in route.certificates),
         )
         for facet_id, label in service_facets()
     )
@@ -453,7 +456,7 @@ def _faults(facets: tuple[ServiceFacet, ...], origin: Origin | None, hostname: s
 
     if _without_tls(by_id, hostname):
         faults.append("Served without TLS. No certificate in HQ covers this name.")
-    if proxy.present and origin is not None and origin.routed and not origin.known:
+    if proxy.declared and origin is not None and origin.routed and not origin.known:
         faults.append(
             f"The proxy forwards to {origin.address}, which matches no known machine."
             " If it belongs to one, add it to that machine's addresses."
@@ -465,9 +468,9 @@ def _without_tls(by_id: dict[str, ServiceFacet], hostname: str) -> bool:
     proxy, certificate = by_id.get("proxy"), by_id.get(CERTIFICATE_FACET)
     return bool(
         proxy
-        and proxy.present
+        and proxy.declared
         and certificate
-        and not certificate.present
+        and not certificate.declared
         and all(each.certificate.unread for each in served_by_proxies().get(hostname, ()))
     )
 

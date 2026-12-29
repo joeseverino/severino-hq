@@ -192,8 +192,6 @@ func ReadConfig(data []byte) (Config, error) {
 	return config, nil
 }
 
-var errNoAddress = errors.New(`it names no address, and HQ answers a browser at no other: add "address": "https://hq.example.com", with HQ's own name`)
-
 // checkAddress has the signer and the configuration say one address, whichever
 // the file says it in, and refuses one that is not https and a name.
 func checkAddress(config *Config) error {
@@ -204,7 +202,7 @@ func checkAddress(config *Config) error {
 		}
 	}
 	if config.Address == "" {
-		return errNoAddress
+		return errors.New(`it names no address, and HQ answers a browser at no other: add "address": "https://hq.example.com", with HQ's own name`)
 	}
 	if !addressed.MatchString(config.Address) {
 		return errors.New("address must be https:// and HQ's name, such as https://hq.example.com")

@@ -131,6 +131,27 @@
       vars:
         written: ["{{ setup.systemd_dir }}", "{{ setup.tmpfiles_dir }}", "{{ setup.sudoers_dir }}"]
 
+    # The renewal's unit ends as every setup does and changes nothing here, so
+    # what restarts the Worker is its runtime alone. The new one is moved over
+    # the running one, as the setup moves it.
+    - name: A changed runtime alone restarts the events Worker
+      ansible.builtin.shell: |
+        set -eu
+        runs() { systemctl show --property=MainPID --value severino-hq-workerd.service; }
+        before=$(runs)
+        cp -p {{ runtime }} {{ runtime }}.kept
+        cp -p {{ runtime }} {{ runtime }}.new
+        printf x >>{{ runtime }}.new
+        mv {{ runtime }}.new {{ runtime }}
+        systemctl start severino-hq-workerd-tls.service
+        after=$(runs)
+        mv {{ runtime }}.kept {{ runtime }}
+        echo "It ran as $before and runs as $after."
+        [ "$before" != 0 ] && [ "$after" != 0 ] && [ "$before" != "$after" ]
+      vars:
+        runtime: "{{ setup.workerd_dir }}/workerd"
+      changed_when: true
+
     # The boot drill finds the host as the setup left it: a deploy restarts HQ
     # where its unit is not the release's.
     - name: Put the unit back
@@ -448,3 +469,37 @@
         document: /run/severino-hq-secrets/controller-connections.json
         work: "{{ lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') }}"
       when: setup.host.connect is none
+
+    # On the upgraded host alone, last, since it leaves this release.
+    - name: The upgrade can be gone back on
+      when: lookup('ansible.builtin.env', 'HQ_PREVIOUS_IMAGE') | length > 0
+      block:
+        # Made by the release before, so older than this one's tree, which was
+        # synced once that release had set the host up.
+        - name: The upgrade kept each of the events Worker's keys
+          ansible.builtin.shell: |
+            for key in {{ setup.keys_dir }}/POCKET_ID_WEBHOOK_SECRET {{ setup.keys_dir }}/SOCKET_TOKEN; do
+              [ -s "$key" ] && [ /usr/local/lib/severino-hq/.source -nt "$key" ] || { echo "$key is not the one it had"; exit 1; }
+            done
+          changed_when: false
+
+        # As a deploy of it by hand does: its own hq-host, on the schema this
+        # release left.
+        - name: Put the release before in this one's place
+          ansible.builtin.shell: |
+            docker run --rm --network none --user 0 --volume /usr/local/lib/severino-hq-drill:/out --entrypoint install \
+              "$HQ_PREVIOUS_IMAGE" -m 0755 /app/deploy/bin/hq-host /out/ &&
+            /usr/local/lib/severino-hq-drill/hq-host replace "$HQ_PREVIOUS_IMAGE"
+          environment:
+            HQ_PREVIOUS_IMAGE: "{{ lookup('ansible.builtin.env', 'HQ_PREVIOUS_IMAGE') }}"
+          changed_when: true
+
+        - name: Its events Worker answers a sender
+          ansible.builtin.uri:
+            url: "{{ sender.url }}"
+            method: POST
+            body: "{}"
+            ca_path: "{{ sender.ca_file }}"
+            status_code: 401
+          vars:
+            sender: "{{ (published.content | b64decode | from_json).pocket_id }}"

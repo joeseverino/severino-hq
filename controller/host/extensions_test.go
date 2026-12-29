@@ -11,14 +11,12 @@ import (
 )
 
 // lockOf is a lock carrying ids, as a composition writes one.
-func lockOf(ids ...string) string { return lockNaming("extensions", "extension", ids) }
-
-func lockNaming(list, each string, ids []string) string {
+func lockOf(ids ...string) string {
 	locked := []map[string]string{}
 	for _, id := range ids {
-		locked = append(locked, map[string]string{each: id})
+		locked = append(locked, map[string]string{"extension": id})
 	}
-	data, _ := json.Marshal(map[string]any{"schema_version": 1, "host": "severino-hq", list: locked})
+	data, _ := json.Marshal(map[string]any{"schema_version": 1, "host": "severino-hq", "extensions": locked})
 	return string(data)
 }
 
@@ -33,8 +31,7 @@ func extensionDeploy(t *testing.T, runs, carries, retired []string) (*fakeHost, 
 		nextFiles[RetiredExtension] = string(data)
 	}
 	f.files = map[string]map[string]string{
-		// The running release may be one that has only today's lock.
-		running: {PluginLock: lockNaming("plugins", "plugin", runs)},
+		running: {ExtensionLock: lockOf(runs...)},
 		next:    nextFiles,
 	}
 	return f, newDeployer(f).Deploy(context.Background(), next, "", nil)
@@ -91,7 +88,7 @@ func TestADeployKnowsWhatItWouldDrop(t *testing.T) {
 	}{
 		"the first release": {func(f *fakeHost) { _ = os.Remove(f.machine.ReleasePath()) }, true},
 		"a lock it cannot read": {func(f *fakeHost) {
-			f.files[next] = map[string]string{ExtensionLock: `{"extensions": "not a list"}`, PluginLock: lockNaming("plugins", "plugin", []string{"example.alpha"})}
+			f.files[next] = map[string]string{ExtensionLock: `{"extensions": "not a list"}`}
 		}, false},
 		"a running image not held": {func(f *fakeHost) { f.fail = []string{"docker create "} }, false},
 	} {
@@ -113,8 +110,8 @@ func TestADeployKnowsWhatItWouldDrop(t *testing.T) {
 }
 
 func TestTheLockAndTheDeclarationAreReadStrictly(t *testing.T) {
-	for _, bad := range []string{`{}`, `{"plugins": null}`, `{"plugins": [{"plugin": ""}]}`, `{"PLUGINS": [{"plugin": "example.alpha"}]}`,
-		`{"extensions": [{"plugin": "example.alpha"}]}`, `{"extensions": [], "plugins": [{"plugin": "example.alpha"}]}`} {
+	for _, bad := range []string{`{}`, `{"extensions": null}`, `{"extensions": [{"extension": ""}]}`, `{"EXTENSIONS": [{"extension": "example.alpha"}]}`,
+		`{"extensions": [{"plugin": "example.alpha"}]}`} {
 		if _, err := lockedIDs([]byte(bad)); err == nil {
 			t.Errorf("read %s as a lock", bad)
 		}
@@ -133,10 +130,10 @@ func TestTheLockAndTheDeclarationAreReadStrictly(t *testing.T) {
 func FuzzLockedIDs(f *testing.F) {
 	f.Add([]byte(lockOf("example.beta", "example.alpha")))
 	f.Add([]byte(lockOf()))
-	f.Add([]byte(`{"plugins": [{"plugin": "example.alpha"}, {"plugin": "example.alpha"}]}`))
-	f.Add([]byte(`{"plugins": [{"plugin": "example.alpha"}], "Plugins": [{"plugin": "example.beta"}]}`))
-	f.Add([]byte(`{"plugins": [{"plugin": "example.alpha"}], "plugins": [{"plugin": "example.beta"}]}`))
-	f.Add([]byte(`{"plugins": [null, {"plugin": 1}]}`))
+	f.Add([]byte(`{"extensions": [{"extension": "example.alpha"}, {"extension": "example.alpha"}]}`))
+	f.Add([]byte(`{"extensions": [{"extension": "example.alpha"}], "Extensions": [{"extension": "example.beta"}]}`))
+	f.Add([]byte(`{"extensions": [{"extension": "example.alpha"}], "extensions": [{"extension": "example.beta"}]}`))
+	f.Add([]byte(`{"extensions": [null, {"extension": 1}]}`))
 	f.Fuzz(func(t *testing.T, data []byte) {
 		ids, err := lockedIDs(data)
 		if err != nil {
@@ -149,15 +146,11 @@ func FuzzLockedIDs(f *testing.F) {
 		if json.Unmarshal(data, &lock) != nil {
 			t.Fatalf("read %v from what is not a JSON object", ids)
 		}
-		list, each := "extensions", "extension"
-		if lock[list] == nil {
-			list, each = "plugins", "plugin"
-		}
-		entries, _ := lock[list].([]any)
+		entries, _ := lock["extensions"].([]any)
 		var want []string
 		for _, entry := range entries {
-			plugin, _ := entry.(map[string]any)[each].(string)
-			want = append(want, plugin)
+			id, _ := entry.(map[string]any)["extension"].(string)
+			want = append(want, id)
 		}
 		heldToTheRuntime(t, ids, want)
 	})

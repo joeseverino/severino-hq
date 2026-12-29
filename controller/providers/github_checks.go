@@ -113,7 +113,7 @@ func (g *githubRepository) failures(ctx context.Context, runs []githubapi.CheckR
 			found[run.Name] = githubCheckOutput(run)
 			continue
 		}
-		failure, read := g.failed[run.ID]
+		failure, read := g.failureHeld(run.ID)
 		if !read && g.r.GitHubSpent() >= githubWaitsPast {
 			continue
 		}
@@ -122,14 +122,21 @@ func (g *githubRepository) failures(ctx context.Context, runs []githubapi.CheckR
 			if failure, err = g.failure(ctx, run.ID); err != nil {
 				return err
 			}
-			if g.failed == nil {
-				g.failed = map[int]runtime.JobFailure{}
-			}
+			g.failedMu.Lock()
 			g.failed[run.ID] = failure
+			g.failedMu.Unlock()
 		}
 		found[run.Name] = failure
 	}
 	return nil
+}
+
+// failureHeld is why a job failed, where HQ holds it or this read has it.
+func (g *githubRepository) failureHeld(job int) (runtime.JobFailure, bool) {
+	g.failedMu.Lock()
+	defer g.failedMu.Unlock()
+	failure, held := g.failed[job]
+	return failure, held
 }
 
 // githubCheckOutput is why a check no workflow owns failed, as its output
@@ -169,9 +176,6 @@ func (g *githubRepository) checkRuns(ctx context.Context, sha string) ([]githuba
 	found, err := json200(g.api.ChecksListForRefWithResponse(ctx, g.owner, g.repo, sha, &githubapi.ChecksListForRefParams{PerPage: new(githubListPage)}))
 	if err != nil {
 		return nil, err
-	}
-	if g.checksAt == nil {
-		g.checksAt = map[string][]githubapi.CheckRun{}
 	}
 	g.checksAt[sha] = found.CheckRuns
 	return found.CheckRuns, nil
@@ -242,14 +246,13 @@ func (g *githubRepository) pullChecks(ctx context.Context, pulls []runtime.GitHu
 	if compose != nil {
 		landed = g.landed(ctx, main, pulls, heads)
 	}
-	for i := range pulls {
+	if err := eachTogether(len(pulls), func(i int) (err error) {
 		if pulls[i].Head == "" || !isUpdateBranch(pulls[i].Branch) {
-			continue
+			return nil
 		}
 		if len(checksFailing(pulls[i].CheckRuns)) > 0 {
-			var err error
 			if pulls[i].ArtifactProblem, err = g.artifactProblem(ctx, pulls[i]); err != nil {
-				return nil, err
+				return err
 			}
 		}
 		if landed[i] {
@@ -257,6 +260,9 @@ func (g *githubRepository) pullChecks(ctx context.Context, pulls []runtime.GitHu
 		} else if compose != nil && pulls[i].Files != nil {
 			pulls[i].Apps = new(g.appChanges(ctx, pulls[i], compose))
 		}
+		return nil
+	}); err != nil {
+		return nil, err
 	}
 	names := map[string]bool{}
 	for _, pull := range pulls[:min(1, len(pulls))] {

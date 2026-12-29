@@ -1,5 +1,5 @@
 #!/bin/sh
-#MISE description="It upgrades the release production runs (UPGRADE_FROM, else the host image of the commit GitHub's production deployment runs) on that release's databases: its release phase migrates each, it comes up healthy and every stored value loads"
+#MISE description="It upgrades the release production runs (UPGRADE_FROM, else the host image of the commit GitHub's production deployment runs) on that release's databases: its release phase migrates each, it comes up healthy and every stored value loads, and that release loads every value this one stores"
 #MISE timeout="30m"
 #MISE hide=true
 #MISE depends=["image:build"]

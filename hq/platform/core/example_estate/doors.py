@@ -13,8 +13,10 @@ from uuid import NAMESPACE_URL, uuid5
 
 from django.db import transaction
 from django.utils import timezone
+from pydantic import MISSING
 
 from hq.domains.control_plane.bridge_actions import CONTROLLER
+from hq.domains.control_plane.provider_adapters.github_account import GitHubMadeAs
 from hq.platform.application.approvals import is_held
 from hq.platform.application.capabilities import Ran
 from hq.platform.application.record_errors import Refused
@@ -143,16 +145,25 @@ def settled(
     from hq.platform.application.controller import ControllerReport, claim_next_operation, report_operation
 
     with controller("claim"):
-        claimed = claim_next_operation(CONTROLLER, capabilities=(claims,))["operation"]
+        pending = claim_next_operation(CONTROLLER, capabilities=(claims,))
+    claimed = pending["operation"]
     if claimed is None:
         return False
     works()
+    landed = any(status.get(each) for each in ("merged", "merge_sha"))
+    author = pending.get("author")
+    login = author["login"] if author and author["grant"] else ""
+    named = GitHubMadeAs(login=login, because=author["withheld"] if author else None)
     generation = OperationRequest.objects.get(pk=claimed["id"]).input["generation"]
     with controller("report"):
         report_operation(
             claimed["id"],
             ControllerReport(
-                success=not refused, observed_generation=generation, status=status, message=refused or told
+                success=not refused,
+                observed_generation=generation,
+                status=status,
+                message=refused or told,
+                made_as=named if landed and not refused else MISSING,
             ),
             controller_id=CONTROLLER,
         )

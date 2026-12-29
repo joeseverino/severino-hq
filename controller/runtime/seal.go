@@ -60,17 +60,36 @@ func NewOpener(dir string) (*Opener, error) {
 // and slot it was sealed for. The plaintext is learned (mask.Learn): no log or
 // report of this process carries it.
 func (o *Opener) Open(sealed, resourceKey, slot string) ([]byte, error) {
-	id, ciphertext, err := sealing.Header(sealed)
+	key, ciphertext, err := o.key(sealed)
 	if err != nil {
 		return nil, err
-	}
-	key, ok := o.keys[id]
-	if !ok {
-		return nil, fmt.Errorf("no sealing key %s was lent to this run", id)
 	}
 	plaintext, err := key.Open(ciphertext, resourceKey, slot)
 	if err == nil {
 		mask.Learn(string(plaintext))
 	}
 	return plaintext, err
+}
+
+// Seal is plaintext sealed for the resource and slot, to the key like is
+// sealed to.
+func (o *Opener) Seal(like string, plaintext []byte, resourceKey, slot string) (string, error) {
+	key, _, err := o.key(like)
+	if err != nil {
+		return "", err
+	}
+	return key.Seal(plaintext, resourceKey, slot)
+}
+
+// key is the lent key a value is sealed to, and its ciphertext.
+func (o *Opener) key(sealed string) (sealing.Key, []byte, error) {
+	id, ciphertext, err := sealing.Header(sealed)
+	if err != nil {
+		return sealing.Key{}, nil, err
+	}
+	key, ok := o.keys[id]
+	if !ok {
+		return sealing.Key{}, nil, fmt.Errorf("no sealing key %s was lent to this run", id)
+	}
+	return key, ciphertext, nil
 }

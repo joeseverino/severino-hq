@@ -171,7 +171,8 @@ func TestTheShippedFilesNameWhatTheLaunchersDo(t *testing.T) {
 	// hq-host's own errors go to the journal, never into the answer.
 	holds("severino-hq-unit@.service", map[string]string{"ExecStart": HostProgram + " unit --serve", "StandardError": "journal"})
 	holds("severino-hq-workerd.socket", map[string]string{"ListenStream": LocalEventsSocket})
-	holds("severino-hq-workerd-keys.service", map[string]string{"ExecStart": HostProgram + " mint-keys " + LocalEventsKeys + " " + Lib + "/deploy/workerd/keys"})
+	// A new runtime alone restarts the Worker, as its config does.
+	holds("severino-hq-workerd.service", map[string]string{restartTriggers: Lib + "/deploy/workerd " + WorkerdDir + "/workerd"})
 
 	// Each caller's signer is reached by its caller's group alone, at a socket
 	// and in a directory that are root's, and owns that caller's key alone. The

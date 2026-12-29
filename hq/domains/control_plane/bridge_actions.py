@@ -31,7 +31,14 @@ from hq.domains.control_plane.models import InboundSource, ManagedResource, Oper
 from hq.domains.control_plane.provider_adapters.automation import OPERATION_KIND, SOURCE_KIND
 from hq.domains.control_plane.provider_adapters.caddy import PublishInput
 from hq.domains.control_plane.provider_adapters.calendar import CalendarFeedsPlan
-from hq.domains.control_plane.provider_adapters.github import ProposeInput, SaveInput
+from hq.domains.control_plane.provider_adapters.github import MergeInput, ProposeInput, SaveInput
+from hq.domains.control_plane.provider_adapters.github_account import (
+    AccountInput,
+    GitHubAuthor,
+    GitHubGrantAnswer,
+    GitHubGrantKept,
+)
+from hq.domains.control_plane.provider_adapters.tls import CertificateRenewal
 from hq.domains.control_plane.provider_spec import ControllerVerification
 from hq.domains.control_plane.secret_shapes import struck, verified_tokens
 from hq.platform.application import refused_reports
@@ -53,6 +60,7 @@ from hq.platform.application.controller import (
     renew_operation,
     report_operation,
     schedule_automatic_operations,
+    take_grant,
     waiting_profiles,
 )
 from hq.platform.application.dependency_updates import DependencyUpdatesPlan
@@ -366,6 +374,11 @@ def _report(lane: Lane) -> Run:
     return run
 
 
+def _grant(parameters: Parameters, payload: Any) -> Any:
+    operation = CONTROLLER_LANE.operation(parameters["operation"])
+    return {"ok": True, "refused": take_grant(operation, payload, controller_id=parameters["controller-id"])}
+
+
 def _report_refused(lane: Lane) -> Callable[[Parameters, str], None]:
     def refused(parameters: Parameters, refusal: str) -> None:
         # An operation of the other lane is not this caller's to end.
@@ -441,10 +454,17 @@ class Pending(TypedDict, total=False):
     resource: Resource
     verification: Annotated[Verification, POINTER]
     """The operation's action's verification policy, when it declares one."""
-    input: Annotated[RunInput | LoginsInput | RoutesInput | PublishInput | SaveInput | ProposeInput, POINTER]
-    """What a claimed run, try of the logins, approval of routes, publish of a route, save of a firewall's path or
-    proposal binds to; a claim of any other work carries none.
+    input: Annotated[
+        RunInput | LoginsInput | RoutesInput | PublishInput | SaveInput | ProposeInput | MergeInput | AccountInput,
+        POINTER,
+    ]
+    """What a claimed run, try of the logins, approval of routes, publish of a route, save of a firewall's path,
+    proposal, merge or person's GitHub account binds to; a claim of any other work carries none.
     """
+    renewal: Annotated[CertificateRenewal, POINTER]
+    """When the certificate the work is on was last decided to be due; absent before that and for any other."""
+    author: Annotated[GitHubAuthor, POINTER]
+    """Whose decision a claimed change to git is; absent where nobody's own is, so HQ's App merges it."""
 
 
 class Renewal(BaseModel):
@@ -738,6 +758,15 @@ ACTIONS: tuple[Action, ...] = (
         "The contract for one resource.",
         Contract,
         OneResource,
+    ),
+    Action(
+        "keep-grant",
+        "The controller handed back a person's GitHub grant",
+        _grant,
+        "Keep a person's GitHub grant in place of the one it was made from.",
+        GitHubGrantAnswer,
+        Operating,
+        GitHubGrantKept,
     ),
     Action(
         "schedule",

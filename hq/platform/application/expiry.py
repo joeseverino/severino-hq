@@ -1,19 +1,15 @@
-"""Days until something runs out, and when its renewal opens. One copy.
+"""Days until something runs out. One copy.
 
 Every surface that says "N days" reads ``days_until``, so a dashboard card and
 a domain page never disagree about the same certificate by a day.
 """
 
 import math
-from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
-from typing import Any
 
 from django.utils import timezone
 
 from .answer_clock import reached
-
-DEFAULT_RENEWAL_WINDOW_DAYS = 30
 
 
 def days_until(when: datetime) -> int:
@@ -35,16 +31,3 @@ def days_until(when: datetime) -> int:
     # Past by k days, and by k + 1 a day after that.
     reached(when + timedelta(days=-days))
     return days
-
-
-def renewal_window(spec: Mapping[str, Any]) -> int:
-    """The days before expiry a declaration renews at."""
-
-    try:
-        return int(spec.get("renewal_window_days") or DEFAULT_RENEWAL_WINDOW_DAYS)
-    except TypeError, ValueError:
-        return DEFAULT_RENEWAL_WINDOW_DAYS
-
-
-def renewal_opens_at(expires: datetime, window_days: int) -> datetime:
-    return expires - timedelta(days=window_days)

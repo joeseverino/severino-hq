@@ -31,14 +31,15 @@ from hq.platform.core.testing import connection, declare
 
 from ..action_links import Press
 from ..checks import require
+from ..dashboard import readable_notifications
 from ..plugin_testing import form_keyed
 from ..reading_due import next_due
 from ..record_errors import HostRefusal, PolicyError
 from ..report_testing import refused_part
 from ..resource_operations import end
 from ..run_outcome import OUTCOME, Ending, ended_as
-from ..security import internal_principal
-from ..site_flow import SITE, putting, site_presses
+from ..security import internal_principal, web_principal
+from ..site_flow import BEHIND, SITE, putting, site_presses
 from ..site_publish import (
     AGAIN,
     PUBLISH,
@@ -47,9 +48,9 @@ from ..site_publish import (
     RemoveSiteCommand,
     folders_moved,
     planned,
-    waits_on,
+    waiting,
 )
-from ..site_servers import PRIVATE_CA, SERVED, Behind, Reason, SiteServer, leads_to, resolves, site_servers
+from ..site_servers import PRIVATE_CA, SERVED, Behind, Reason, SiteServer, folder_of, leads_to, resolves, site_servers
 from ..whereabouts import holder
 from ..work_runs import call_work
 from ..workflow_pages import workflow_page
@@ -80,7 +81,8 @@ class SitePublishTests(TestCase):
         url, method = press.reach
         if method == "GET":
             self.assertContains(self.client.get(url, secure=True), "Cancel")
-        sends = press.sends or {name: value for name, value in press.given.items() if name != "instance"}
+        named = {**press.given, **(press.target or {})}
+        sends = press.sends or {name: value for name, value in named.items() if name != "instance"}
         answer = self.client.post(url, form_keyed(sends), secure=True)
         self.assertIn("/workflows/", answer.headers["Location"])
 
@@ -358,7 +360,7 @@ class SitePublishTests(TestCase):
     def test_a_load_that_waits_is_under_way_until_its_server_loads_its_folder(self):
         with self.sites.holding("site-load-waits"):
             publishes = OperationRequest.objects.filter(action=OperationRequest.Action.PUBLISH)
-            load = publishes.filter(instance__key=EDGE).latest("created_at")
+            load = publishes.filter(instance__key=folder_of(EDGE)).latest("created_at")
             self.assertTrue(call_work(load).standing.live)
             files = {**site_steps.STOOD, "sites": "c" * 40}
             self.assertEqual(self.swept(files=files, holds=files), [_LOAD])
@@ -378,6 +380,25 @@ class SitePublishTests(TestCase):
                 step = next(step for step in SITE.live(self.site(key)).steps if step.title == "Apply approval")
                 self.assertEqual(_HAND in str(step.standing.note), key != _HAND)
                 self.assertContains(self.client.get(SITE.press(each).reach[0], secure=True), line)
+            self.pressed(SITE.press(each), owner)
+            # Once approved, what waits there is loaded, and asks nobody again.
+            self.assertEqual(waiting(SERVERS), ())
+
+    def test_one_approval_loads_every_server_of_its_repository_or_none(self):
+        with self.sites.holding("site-loads-wait") as owner:
+            asked = [
+                each for each in readable_notifications(web_principal(owner)) if each["rule"] in (BEHIND, SITE.name)
+            ]
+            self.assertEqual(len(asked), 1)
+            press = next(SITE.press(each) for each in SITE.now().values())
+            half, whole = press.target["caddyfiles"].split()[0], press.target["caddyfiles"]
+            sign_in(self.client, owner)
+            self.client.post(press.reach[0], form_keyed({"caddyfiles": half}), secure=True)
+            self.assertEqual(self.waiting(), [])
+            self.pressed(press, owner)
+            queued = OperationRequest.objects.filter(state=OperationRequest.State.QUEUED)
+            loads = {each.input["server"]: each.input["approved"] for each in queued}
+            self.assertEqual((set(loads), " ".join(sorted(loads.values()))), ({EDGE, MACHINE}, whole))
 
     def test_a_note_a_change_added_goes_as_it_is_undone(self):
         with self.sites.holding("site-done") as owner:
@@ -393,11 +414,11 @@ class SitePublishTests(TestCase):
     def test_an_approval_of_files_no_commit_ever_held_says_so(self):
         with self.sites.holding("site-waits") as owner:
             sign_in(self.client, owner)
-            named = {"server": EDGE, "caddyfile": site_steps.CADDYFILE}
-            work = waits_on(named)
+            named = {"repository": SERVERS}
+            work = waiting(SERVERS)[0].work
             work.result["status"]["changes"]["was"] = None
             work.save(update_fields=("result",))
-            page = self.client.get(reverse("control_plane:caddyfile_approve", kwargs=named), secure=True)
+            page = self.client.get(reverse("control_plane:caddyfiles_approve", kwargs=named), secure=True)
             self.assertContains(page, "shown in full")
 
     def test_a_load_writes_the_names_its_sites_lack(self):

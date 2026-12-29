@@ -414,7 +414,7 @@ func (r *Registry) renewTLS(ctx context.Context, spec runtime.TLSCertificateSpec
 	if err := nowhere(placed); err != nil {
 		return Result{}, err
 	}
-	pair, err := r.resumableLineage(spec, placed)
+	pair, err := r.resumableLineage(ctx, spec, placed)
 	if err != nil {
 		return Result{}, err
 	}
@@ -462,10 +462,12 @@ func (r *Registry) publishTLSFacts(ctx context.Context, spec runtime.TLSCertific
 }
 
 // issued acts on a certificate HQ issues: act leaves each site serving it, and
-// what it left is recorded where the certificate says to.
+// what it left is recorded where the certificate says to, with when it is due,
+// which a failure says too.
 func (r *Registry) issued(act func(context.Context, runtime.TLSCertificateSpec) (Result, error)) func(context.Context, runtime.TLSCertificateSpec, runtime.TLSCertificateStatus) (Result, error) {
-	return func(ctx context.Context, spec runtime.TLSCertificateSpec, _ runtime.TLSCertificateStatus) (Result, error) {
+	return func(ctx context.Context, spec runtime.TLSCertificateSpec, seen runtime.TLSCertificateStatus) (Result, error) {
 		result, err := act(ctx, spec)
+		r.sayRenewal(ctx, spec, seen)
 		if err != nil {
 			return Result{}, err
 		}

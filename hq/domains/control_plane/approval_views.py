@@ -60,7 +60,7 @@ class HeldRequestView(PageMixin, TemplateView):
     @override
     def get_page_trail(self):
         leads = workflow_for(self.held, user=self.request.user)
-        return (*self.page_trail, *(((leads.label, leads.url),) if leads else ()))
+        return (*self.page_trail, *((leads,) if leads else ()))
 
     @property
     @override

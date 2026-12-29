@@ -10,15 +10,17 @@ from hq.domains.jobs.models import JobState
 
 from .app_update_approval import reach_fact
 from .automation_adoption import operation_registry
-from .automation_heads import acted, rejection
+from .automation_heads import acted
 from .capabilities import capability_spec
 from .command_routes import command_url
 from .doors import NOBODY
 from .entity_links import EntityLink, entity_link
+from .head_rejection import rejection
 from .history import ENTRIES, asked_by, chain_url, chains_made
 from .instance_rows import handed, way
 from .labels import Listed
 from .linked import Linked
+from .linked_accounts import merger
 from .moments import moment
 from .page_body import Body, History, Readout, Section
 from .pages import offered
@@ -79,6 +81,7 @@ def run_sections(
         Fact("Workflow", workflow),
         # Who asked, its approval opening the approval's entry: read as the record's ``by`` was.
         Fact("Requested by", who.asker, Linked(who.approved, who.approval_url)),
+        merger(result.get("made_as")),
         Fact("Reason", Quoted(record["reason"])),
         Fact("Requested", moment(record["created_at"])),
         Fact("Finished", moment(record["finished_at"])),
@@ -202,7 +205,7 @@ def workflow_for(work: OperationRequest | ApprovalRequest, *, user: Any) -> Enti
     spec = named(row.workflow) if row is not None else None
     found = way(spec, row, web_principal(user)) if spec is not None and row is not None else None
     link = workflow_of(work)
-    return EntityLink(found.about, link.url) if found is not None and link is not None else None
+    return EntityLink(found.about, link.url, kind_label="Workflow") if found is not None and link is not None else None
 
 
 def _declared_reading(record: Mapping[str, Any]) -> Fact:

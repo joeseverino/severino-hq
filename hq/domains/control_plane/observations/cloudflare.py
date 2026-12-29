@@ -311,20 +311,20 @@ class AccessAppRecord(ObservationRecord):
     name: str = ""
     type: str = ""
     domain: str = ""
-    # Hostnames only: a public destination's path and a private CIDR are left out.
+    # Each hostname, with the path a public one is held to; a private CIDR is left out.
     destinations: tuple[str, ...] = ()
     session_duration: str = ""
     policies: tuple[AccessPolicyRecord, ...] = ()
 
     @property
     def guards(self) -> tuple[Hostname, ...]:
-        """The names it stands in front of, its main domain first, less the path."""
+        """The names it stands in front of, its main domain first, less their paths."""
 
-        return (self.domain.partition("/")[0], *self.destinations)
+        return tuple(scope.partition("/")[0] for scope in (self.domain, *self.destinations))
 
     def paths_on(self, hostname: str) -> tuple[str, ...] | None:
         """The paths it covers on ``hostname``, () when it covers all of it, or
-        None when its domain does not name it.
+        None when neither its domain nor a destination names it.
 
         A gate scoped as ``host/wp-admin*`` protects that path, not the name: the
         rest of the site answers anyone. Only a bare host, ``host/`` or ``host/*``
@@ -332,10 +332,11 @@ class AccessAppRecord(ObservationRecord):
         Cloudflare Access matches it, wildcards included.
         """
 
-        host, _, path = self.domain.partition("/")
-        if not host or not access_covers(host, hostname):
+        scopes = (scope.partition("/") for scope in (self.domain, *self.destinations))
+        paths = {path: f"/{path}" for host, _, path in scopes if host and access_covers(host, hostname)}
+        if not paths:
             return None
-        return () if path in ("", "*") else (f"/{path}",)
+        return () if {"", "*"} & paths.keys() else tuple(paths.values())
 
 
 class AccessAppRef(ObservationRecord):

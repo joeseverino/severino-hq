@@ -1848,7 +1848,6 @@
               "awaiting_approval",
               "certificate",
               "certificate.certificate_name",
-              "certificate.renewal_window_days",
               "certificate.domains",
               "checked",
               "resolution_error",
@@ -8165,6 +8164,43 @@
         ],
         "type": "object"
       },
+      "AutomationPreviewStartRequest": {
+        "additionalProperties": false,
+        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
+        "properties": {
+          "expected_updated_at": {
+            "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
+          },
+          "payload": {
+            "additionalProperties": false,
+            "description": "The playbook and the commit to preview it at.",
+            "properties": {
+              "operation": {
+                "description": "The playbook to preview, by its id.",
+                "minLength": 1,
+                "type": "string"
+              },
+              "revision": {
+                "description": "The commit that waits for its preview: the one at the head of the playbooks' branch.",
+                "pattern": "^[0-9a-f]{40}$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "operation",
+              "revision"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "payload"
+        ],
+        "type": "object"
+      },
       "AutomationRunApplyRequest": {
         "additionalProperties": false,
         "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
@@ -8181,9 +8217,9 @@
             "properties": {
               "caddyfiles": {
                 "default": "",
-                "description": "Each changed Caddyfile you read that waits for this, by its git blob, sorted, with a space between two. Leave it out where none waits. Any other is refused, naming those that wait.",
+                "description": "Each server's changed Caddy files you read that wait for this, by the name in its publish's `status.waits_for`, sorted, with a space between two. Leave it out where none waits. Any other is refused, naming those that wait.",
                 "pattern": "^([0-9a-f]{40}( [0-9a-f]{40})*)?$",
-                "title": "Caddyfiles",
+                "title": "Caddy files",
                 "type": "string"
               },
               "operation_id": {
@@ -9765,15 +9801,10 @@
               "type": "string"
             },
             "type": "array"
-          },
-          "renewal_window_days": {
-            "description": "How many days before it expires it renews.",
-            "type": "integer"
           }
         },
         "required": [
           "certificate_name",
-          "renewal_window_days",
           "domains"
         ],
         "type": "object"
@@ -9787,9 +9818,6 @@
           },
           "domains": {
             "$ref": "#/components/schemas/CertificatePart/properties/domains"
-          },
-          "renewal_window_days": {
-            "$ref": "#/components/schemas/CertificatePart/properties/renewal_window_days"
           }
         },
         "type": "object"
@@ -17337,7 +17365,7 @@
             "type": "string"
           },
           "present": {
-            "description": "Whether any record of HQ's supplies it.",
+            "description": "Whether anything supplies it, a record of HQ's or only what HQ reads.",
             "type": "boolean"
           },
           "resources": {
@@ -17348,7 +17376,7 @@
             "type": "array"
           },
           "state": {
-            "description": "How the records behind it stand: `good`, `attention` or `serious`; empty when none supplies it.",
+            "description": "How the records behind it stand: `good`, `attention` or `serious`; empty when none of HQ's supplies it.",
             "type": "string"
           }
         },
@@ -25971,7 +25999,7 @@
         "description": "What HQ's background passes, which keep its answers current as its records change, cost it.",
         "properties": {
           "answers": {
-            "description": "The answers that took the most CPU, costliest first.",
+            "description": "Every answer they derived, costliest first.",
             "items": {
               "$ref": "#/components/schemas/AnswerCost"
             },
@@ -34522,12 +34550,12 @@
           },
           "payload": {
             "additionalProperties": false,
-            "description": "A changed Caddyfile a server waits to load, by its content.",
+            "description": "The changed Caddy files the servers of a repository wait to load, by their content.",
             "properties": {
-              "caddyfile": {
-                "description": "The Caddyfile you read, by its git blob.",
-                "pattern": "^[0-9a-f]{40}$",
-                "title": "Caddyfile",
+              "caddyfiles": {
+                "description": "Each server's changed Caddy files you read, by the name in its publish's `status.waits_for`, sorted, with a space between two. Any other is refused, naming those that wait.",
+                "pattern": "^([0-9a-f]{40}( [0-9a-f]{40})*)?$",
+                "title": "Caddy files",
                 "type": "string"
               },
               "reason": {
@@ -34536,16 +34564,17 @@
                 "maxLength": 300,
                 "title": "Reason"
               },
-              "server": {
-                "description": "The machine that waits, by its name in HQ.",
-                "maxLength": 100,
-                "title": "Server",
+              "repository": {
+                "description": "As owner/name. The repository that holds them.",
+                "maxLength": 140,
+                "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$",
+                "title": "Repository",
                 "type": "string"
               }
             },
             "required": [
-              "server",
-              "caddyfile"
+              "repository",
+              "caddyfiles"
             ],
             "type": "object"
           }
@@ -35511,7 +35540,7 @@
             "description": "How far along the work is, where it knows; null where it does not."
           },
           "seconds": {
-            "description": "How long ago the work was asked for, in whole seconds; 0 when it was not.",
+            "description": "How long the work has gone on since it was asked for, in whole seconds, and once it ended how long it took; 0 when it was not asked for, or nothing says when it ended.",
             "type": "integer"
           },
           "state": {
@@ -36141,6 +36170,7 @@
           "cloudflare.zone_tls",
           "dns.reverse",
           "forgejo.repository",
+          "github.account",
           "github.allowance",
           "github.delivery",
           "github.dependency_run",
@@ -36225,6 +36255,7 @@
           "cloudflare.zone_tls": "Domain TLS settings",
           "dns.reverse": "Reverse DNS",
           "forgejo.repository": "Forgejo repository",
+          "github.account": "GitHub account",
           "github.allowance": "GitHub hourly allowance",
           "github.delivery": "HQ deploys",
           "github.dependency_run": "Dependency update run",
@@ -36316,14 +36347,6 @@
             "minItems": 1,
             "title": "Install it on",
             "type": "array"
-          },
-          "renewal_window_days": {
-            "default": 30,
-            "description": "Days before expiry that renewal starts. HQ also renews at once if a site serves the wrong certificate.",
-            "maximum": 60,
-            "minimum": 1,
-            "title": "Renew this many days early",
-            "type": "integer"
           }
         },
         "required": [
@@ -40388,6 +40411,101 @@
         ],
         "x-hq-capability": "asset.update",
         "x-hq-effect": "remote_write"
+      }
+    },
+    "/api/v2/capabilities/automation.preview.start/": {
+      "post": {
+        "description": "Preview a commit HQ does not preview by itself, since it cannot tell that an operator merged it, or one whose preview failed. The preview runs the commit's own code on the playbook's machines.",
+        "operationId": "automationPreviewStartV2",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AutomationPreviewStartRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunAskedSuccess"
+                }
+              }
+            },
+            "description": "Success.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControl"
+              }
+            },
+            "links": {
+              "getRunsV2": {
+                "operationId": "getRunsV2",
+                "parameters": {
+                  "path.identifier": "$response.body#/data/operation/id"
+                }
+              }
+            }
+          },
+          "202": {
+            "$ref": "#/components/responses/AwaitingApprovalAccepted"
+          },
+          "400": {
+            "$ref": "#/components/responses/UntargetedChangeBadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/CallUnauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/ChangeForbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/ChangeNotFound"
+          },
+          "405": {
+            "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "409": {
+            "$ref": "#/components/responses/ChangeConflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "429": {
+            "$ref": "#/components/responses/ChangeTooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "manage_infrastructure"
+            ]
+          }
+        ],
+        "summary": "Preview commit",
+        "tags": [
+          "hq.jobs"
+        ],
+        "x-hq-capability": "automation.preview.start",
+        "x-hq-effect": "infrastructure_change"
       }
     },
     "/api/v2/capabilities/automation.run.apply/": {
@@ -45362,7 +45480,7 @@
     },
     "/api/v2/capabilities/service.caddyfile.approve/": {
       "post": {
-        "description": "Approve a changed Caddyfile for its server to load.",
+        "description": "Approve a repository's changed Caddy files for its servers to load.",
         "operationId": "serviceCaddyfileApproveV2",
         "parameters": [
           {
@@ -45427,7 +45545,7 @@
             ]
           }
         ],
-        "summary": "Approve a Caddyfile",
+        "summary": "Approve Caddy files",
         "tags": [
           "hq.sites"
         ],
@@ -46055,6 +46173,7 @@
                 "asset.create",
                 "asset.delete",
                 "asset.update",
+                "automation.preview.start",
                 "automation.run.apply",
                 "automation.run.cancel",
                 "automation.run.reject",
@@ -51136,6 +51255,7 @@
                   "checked",
                   "city",
                   "client_count",
+                  "client_id",
                   "clock_synchronized",
                   "company",
                   "compose",
@@ -51858,6 +51978,7 @@
                 "github.proposal",
                 "github.deployment",
                 "github.firewall_path",
+                "github.account",
                 "portainer.container",
                 "tailscale.device",
                 "tailscale.policy",
@@ -51901,6 +52022,7 @@
                   "github.proposal",
                   "github.deployment",
                   "github.firewall_path",
+                  "github.account",
                   "portainer.container",
                   "tailscale.device",
                   "tailscale.policy",
@@ -51924,7 +52046,7 @@
                 ],
                 "type": "string"
               },
-              "maxItems": 26,
+              "maxItems": 27,
               "minItems": 1,
               "title": "Type",
               "type": "array"

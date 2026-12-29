@@ -7,6 +7,7 @@ from django.db import connection
 from django.test import TestCase, override_settings
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
+from django.utils import timezone
 
 from hq.domains.control_plane.models import DashboardConfiguration
 from hq.platform.api.tests.tokens import ISSUER, _serving
@@ -16,7 +17,7 @@ from hq.platform.application.linked_accounts import bind_sign_in, sign_in_subjec
 from hq.platform.application.pages import offered
 from hq.platform.application.plugin_testing import form_keyed
 from hq.platform.application.role_choices import Role
-from hq.platform.application.security import Capability, web_principal
+from hq.platform.application.security import DEVICE_INTERFACE, Capability, Principal, held_now, web_principal
 from hq.platform.core.audit import audited_labels
 from hq.platform.core.models import AuditLog, LinkedAccount, PersonRole
 from hq.platform.core.oidc import SSO_FAILURE_SESSION_KEY, HQOIDCAuthenticationBackend
@@ -95,18 +96,17 @@ class AccountTests(TestCase):
                 self.assertEqual(user.email, kept)
 
     def test_a_sign_in_links_the_accounts_it_claims_until_it_no_longer_does_and_never_another_persons(self):
-        sam = {"preferred_username": "sam", "github": "example-user"}
-        first = _signed_in("subject-1", **sam, tailscale_principal=" operator@passkey ")
+        first = _signed_in("subject-1", preferred_username="sam", tailscale_principal=" operator@passkey ")
         with self.assertLogs("severino.auth", "WARNING"):
-            second = _signed_in("subject-2", **{**sam, "preferred_username": "kim"})
+            second = _signed_in("subject-2", preferred_username="kim", tailscale_principal="operator@passkey")
 
         links = dict(
             first.linked_accounts.exclude(provider=LinkedAccount.Provider.SIGN_IN).values_list("provider", "login")
         )
-        self.assertEqual(links, {"github": "example-user", "tailscale": "operator@passkey"})
+        self.assertEqual(links, {"tailscale": "operator@passkey"})
         self.assertFalse(second.linked_accounts.exclude(provider=LinkedAccount.Provider.SIGN_IN).exists())
 
-        _signed_in("subject-1", **sam, tailscale_principal=["operator@passkey"])
+        _signed_in("subject-1", preferred_username="sam", tailscale_principal=["operator@passkey"])
         self.assertFalse(first.linked_accounts.filter(provider="tailscale").exists())
 
 
@@ -234,9 +234,16 @@ class RefusedSignInTests(CallbackMixin, TestCase):
     def test_a_refusal_while_signed_in_ends_the_session(self):
         user = User.objects.create_user("example-person")
         bind_sign_in(user, sign_in_subject(ISSUER, SUBJECT))
-        for case, claims, token in (
-            ("no admitted group", {**self.PERSON, "groups": ["strangers"]}, _id_token(sub=SUBJECT)),
-            ("a token for another client", self.PERSON, _id_token(sub=SUBJECT, aud="example-other")),
+        elsewhere = Principal(
+            "example-client", DEVICE_INTERFACE, frozenset(), person_key=sign_in_subject(ISSUER, SUBJECT)
+        )
+        minted = roles.Resolution(Role.OPERATOR, timezone.now())
+        for case, claims, token, role in (
+            ("a token for another client", self.PERSON, _id_token(sub=SUBJECT, aud="example-other"), "operator"),
+            # The provider said nothing of their groups, which is no word that they left them.
+            ("no groups", {**self.PERSON, "groups": None}, _id_token(sub=SUBJECT), "operator"),
+            ("groups that is not a list", {**self.PERSON, "groups": "family"}, _id_token(sub=SUBJECT), "operator"),
+            ("no admitted group", {**self.PERSON, "groups": ["strangers"]}, _id_token(sub=SUBJECT), ""),
         ):
             with self.subTest(case):
                 self.client.force_login(user, backend=BACKEND)
@@ -245,9 +252,13 @@ class RefusedSignInTests(CallbackMixin, TestCase):
                 self.assertNotIn("_auth_user_id", self.client.session)
                 self.assertIn(SSO_FAILURE_SESSION_KEY, self.client.session)
                 self.assertIn("sso_failed", response["Location"])
-                self.assertEqual(_role(user), "operator")
-        # A token HQ refuses is never spent on asking the provider who it names.
-        self.userinfo.assert_not_called()
+                self.assertEqual(_role(user), role)
+                # What they hold in another browser, on a device and through a token minted before goes with it.
+                self.assertEqual(bool(web_principal(user).capabilities), bool(role))
+                self.assertEqual(bool(held_now(elsewhere).capabilities), bool(role))
+                self.assertEqual(roles.held_by(elsewhere.person_key, minted), role)
+                # A token HQ refuses is never spent on asking the provider who it names.
+                self.assertEqual(self.userinfo.called, claims is not self.PERSON)
 
     def _answered(self, *held, **answer):
         """Where an answer lands on a session that asked for /projects/ and holds the states ``held``."""

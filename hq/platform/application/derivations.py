@@ -632,8 +632,14 @@ def _apart() -> AbstractContextManager[None]:
     return projection_scope(
         {name: value for name, value in seeded().items() if name != _PAGE},
         apart=True,
-        shared=shared_reads(lambda key, answer: key == REVISIONS or (key.startswith("derivation:") and not answer[2])),
+        shared=shared_reads(_keys_others),
     )
+
+
+def _keys_others(key: str, read: Any) -> bool:
+    """Whether a named read is one a key is made of: the revisions, or a derivation's current answer."""
+
+    return key == REVISIONS or (key.startswith("derivation:") and not read[2])
 
 
 @dataclass(frozen=True, slots=True)
@@ -842,12 +848,16 @@ def derive_ahead(between: Callable[[], None] = lambda: None, *, written: Set[str
     in flight (``derived_flight.give_way``), and finds what they stored
     standing, and then runs ``between``, where the keeper settles what was
     asked of it meanwhile. What it derived is stored as it ends.
+
+    What keys an answer is read once for the pass, only to find that one
+    stands: a write meanwhile is the next pass's to find.
     """
 
     if (due := next_due()) is not None and due <= timezone.now():
         written = None
     asked: list[str] = []
     seen: set[tuple[str, str]] = set()
+    keyed: dict[str, Any] = {}
     with derived_store.storing(), derived_store.together():
         # A question first asked while the pass runs is asked in it too, so one a
         # request was served unstored while refreshed is never left to the next.
@@ -859,16 +869,16 @@ def derive_ahead(between: Callable[[], None] = lambda: None, *, written: Set[str
                 derived_flight.give_way()
                 between()
                 derived_flight.moved_on()
-                if _ask_once(name, variant, ask):
+                if _ask_once(name, variant, ask, keyed):
                     asked.append(name)
     return asked
 
 
-def _ask_once(name: str, variant: str, ask: _Ask) -> bool:
+def _ask_once(name: str, variant: str, ask: _Ask, keyed: dict[str, Any]) -> bool:
     """One question of the pass; one that fails is forgotten, never raised."""
 
     try:
-        asked, kept = ask.context.copy().run(_again, ask)
+        asked, kept = ask.context.copy().run(_again, ask, keyed)
     except Exception:  # one question failing must not stop the rest
         logger.exception("Derivation %s could not be asked again ahead.", name)
         asked, kept = False, False
@@ -878,22 +888,39 @@ def _ask_once(name: str, variant: str, ask: _Ask) -> bool:
     return asked
 
 
-def _again(ask: _Ask) -> tuple[bool, bool]:
+def _stands(ask: _Ask, keyed: dict[str, Any]) -> bool:
+    """Whether what ``ask`` last stored stands, by what the pass has read to
+    key answers, ``keyed``, read anew once the moment of any of it has come."""
+
+    now = timezone.now()
+    if ask.until is not None and ask.until <= now:
+        return False
+    if any(key != REVISIONS and read[1] is not None and read[1] <= now for key, read in keyed.items()):
+        keyed.clear()
+    declared: Derivation = ask.answer.derivation  # type: ignore[attr-defined]  # set by @derivation
+    with projection_scope(ask.seed, apart=True, shared=keyed):
+        key = _key(declared, declared.variant(ask.args, ask.kwargs))
+        keyed.update(shared_reads(_keys_others))
+    return key is not None and key.stamp == ask.stamp
+
+
+def _again(ask: _Ask, keyed: dict[str, Any]) -> tuple[bool, bool]:
     """Ask once more as it was first asked: whether there was anything to
     derive, and whether to go on asking. An answer whose moment came while it
     was derived is not kept, which is no error, and is left to the next
     request; what could not be stored was logged as it failed (``derived_store.keep``)."""
 
     declared: Derivation = ask.answer.derivation  # type: ignore[attr-defined]  # set by @derivation
+    with _AHEAD.set(True):
+        if _stands(ask, keyed):
+            # What it last stored stands, and is not read back to learn so.
+            return False, True
     with _AHEAD.set(True), projection_scope(ask.seed, apart=True):
         variant = declared.variant(ask.args, ask.kwargs)
         key = _key(declared, variant)
         if key is None:
             # Nothing is kept while the revisions are not: deriving ahead
             # would store nothing a request could be answered from.
-            return False, True
-        if key.stamp == ask.stamp and (ask.until is None or ask.until > timezone.now()):
-            # What it last stored stands, and is not read back to learn so.
             return False, True
         if (entry := derived_store.stored(key.slot, key.stamp)) is not None and entry.stamp == key.stamp:
             # Derived since by a request: learn how long it stands.

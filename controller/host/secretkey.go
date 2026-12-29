@@ -1,7 +1,6 @@
 package host
 
 import (
-	"cmp"
 	"crypto/rand"
 	"errors"
 	"fmt"
@@ -26,23 +25,13 @@ var envVariable = regexp.MustCompile(`(?m)^([A-Z][A-Z0-9_]+)='((?:[^']|'\\'')*)'
 //   - The file is the web's account's alone, in a directory only root
 //     enters, and only a web's container mounts it, read-only. The
 //     controller, which runs as the same account, is never lent it.
-//
-// Where the application environment holds a key, that key is the one kept, so
-// a host whose vault gave HQ its key signs with the same one and ends no
-// session. This goes once no host's item holds one.
 func (m *Machine) prepareSecretKey() error {
 	dir, name := filepath.Split(m.SecretKey)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
 	if _, err := os.Lstat(m.SecretKey); errors.Is(err, fs.ErrNotExist) {
-		key := rand.Text() + rand.Text()
-		held, err := renderedEnv(m.AppEnv)
-		if err != nil {
-			return err
-		}
-		key = cmp.Or(held["DJANGO_SECRET_KEY"], key)
-		if err := atomicfile.WriteNew(m.SecretKey, []byte(key), 0o400); err != nil {
+		if err := atomicfile.WriteNew(m.SecretKey, []byte(rand.Text()+rand.Text()), 0o400); err != nil {
 			return fmt.Errorf("HQ's signing key could not be written: %w", err)
 		}
 		fmt.Fprintln(m.Out, "HQ's signing key was made.")

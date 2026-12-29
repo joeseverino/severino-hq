@@ -20,17 +20,18 @@
 //     write, and the text is what its default branch holds, at one commit
 //     signed by a key root put in SSHKeys or PGPKeys: a git host's own word
 //     holds for any person's key. Its body is a SitesRequest: a token, which
-//     reaches git in its environment and no answer, error or argument, the git
-//     blob of the approved Caddyfile, and the one name that must answer. Every
-//     line of sites.caddy passes ReadSites, so what merges there unreviewed can
-//     only forward a name to a port. A site forwarded to Caddy's own admin
+//     reaches git in its environment and no answer, error or argument, the name of
+//     what a person approved, and the one site that must answer. Every line of
+//     sites.caddy passes ReadSites, so it can only forward a name to a port, and
+//     what merges there unreviewed can only add one: a line that goes or
+//     changes, or opens a port otherwise than it stood, waits (Loses). A site forwarded to Caddy's own admin
 //     endpoint is answered 403: on a loopback address it takes only a request
 //     for that address (checkHost in Caddy's admin.go), and reverse_proxy
 //     passes the site's name on. On a Unix socket no line can name it. A
 //     snippet that rewrites Host or forwards to a Unix address, or an admin
 //     endpoint on every interface, would undo that. A changed Caddyfile, which
-//     can do anything Caddy can, loads only when its own bytes are the approved
-//     blob's, whatever commit holds them. That approval is HQ's word: a
+//     can do anything Caddy can, waits too. An approval names those bytes and
+//     lines (Approval), whatever commit holds them. It is HQ's word: a
 //     controller that lies about it still loads only what the branch holds.
 //   - It fetches over HTTPS alone, follows no redirect and reads no proxy from
 //     its environment. It asks each name Caddy's configuration serves of this
@@ -75,7 +76,6 @@ import (
 	"os/exec"
 	"os/user"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -90,7 +90,7 @@ import (
 // Version moves whenever the receiver's code does (lint:edge-version), and one
 // that moves on main is released (.github/workflows/hq-edge.yml). Every JSON
 // answer carries it, so a receiver older than HQ needs reads as one.
-const Version = "10"
+const Version = "11"
 
 // Needed is the oldest version that answers what the controller asks: it moves
 // to Version with a change either side has to understand, and with no other, so
@@ -100,6 +100,10 @@ const Needed = "8"
 // NeededElsewhere is the oldest that takes a server's files from a git host
 // other than GitHub, by a key the server keeps (SSHKeys).
 const NeededElsewhere = "9"
+
+// NeededToWeigh is the oldest that names what a load waits for by the lines it
+// loses (Approval). One before names the Caddyfile alone.
+const NeededToWeigh = "11"
 
 // Redeploy is what to do about a receiver older than needed, worded once for
 // every finding that names one.
@@ -115,11 +119,10 @@ const (
 	OperationPerimeter = "perimeter"
 	// OperationReboot is whether the machine waits on a restart, as
 	// hostcore.RebootReading; an edge older than version 5 refuses it.
-	OperationReboot       = "reboot"
-	OperationRoutes       = "routes"
-	OperationSitesApply   = "sites:apply"
-	OperationDeploy       = "deploy"
-	OperationCertificates = "certificates"
+	OperationReboot     = "reboot"
+	OperationRoutes     = "routes"
+	OperationSitesApply = "sites:apply"
+	OperationDeploy     = "deploy"
 )
 
 // MaxBody bounds what an operation reads on standard input: a certificate
@@ -239,7 +242,7 @@ func (r Receiver) Run(ctx context.Context, args []string, stdin io.Reader, stdou
 func Operations() []string {
 	return []string{
 		OperationVersion, OperationPreflight, OperationSnapshot, OperationPerimeter, OperationReboot,
-		OperationRoutes, OperationSitesApply, OperationDeploy, OperationCertificates,
+		OperationRoutes, OperationSitesApply, OperationDeploy,
 	}
 }
 
@@ -270,8 +273,6 @@ func (r Receiver) answer(ctx context.Context, args []string, stdin io.Reader, st
 		return r.reboot(ctx, stdout, stderr)
 	case OperationRoutes:
 		return r.routes(ctx, stdout, stderr)
-	case OperationCertificates:
-		return r.certificates(ctx, stdout, stderr)
 	case OperationSitesApply:
 		return r.applySites(ctx, stdin, stdout)
 	default: // OperationDeploy
@@ -396,52 +397,6 @@ func (r Receiver) snapshot(stdout io.Writer) error {
 		return err
 	}
 	_, err = stdout.Write(Bundle(fullchain, privateKey))
-	return err
-}
-
-// leafPEM is the first certificate in data and nothing else: no chain, no key.
-func leafPEM(data []byte) ([]byte, error) {
-	leaf, err := FirstCertificate(data)
-	if err != nil {
-		return nil, refuse("the certificate does not parse: %v", err)
-	}
-	return pemEncode(leaf.Raw), nil
-}
-
-// loadedFile is a certificate path in the config Caddy adapts.
-var loadedFile = regexp.MustCompile(`"certificate":"(/[^"]*)"`)
-
-// certificates is the leaf of every certificate file Caddy loads, one after
-// another, so one the operator's Caddyfile loads beside the deployed one is
-// reported too. Each is read inside the container, where its path means
-// something.
-func (r Receiver) certificates(ctx context.Context, stdout, stderr io.Writer) error {
-	config, err := r.dockerOutput(ctx, stderr, "exec", caddyContainer, "caddy", "adapt", "--config", caddyfile)
-	if err != nil {
-		return err
-	}
-	paths := []string{}
-	for _, match := range loadedFile.FindAllSubmatch(config, -1) {
-		paths = append(paths, string(match[1]))
-	}
-	slices.Sort(paths)
-	paths = slices.Compact(paths)
-	if len(paths) == 0 {
-		return refuse("Caddy loads no certificate from a file.")
-	}
-	var leaves bytes.Buffer
-	for _, path := range paths {
-		data, err := r.dockerOutput(ctx, stderr, "exec", caddyContainer, "cat", path)
-		if err != nil {
-			return err
-		}
-		leaf, err := leafPEM(data)
-		if err != nil {
-			return err
-		}
-		leaves.Write(leaf)
-	}
-	_, err = stdout.Write(leaves.Bytes())
 	return err
 }
 

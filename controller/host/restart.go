@@ -193,12 +193,13 @@ func digestPath(digest io.Writer, path string) error {
 		return err
 	}
 	if !held.IsDir() {
-		content, err := os.ReadFile(path)
+		file, err := os.Open(path)
 		if err != nil {
 			return err
 		}
-		_, err = digest.Write([]byte(path + "\x00" + string(content) + "\x00"))
-		return err
+		defer file.Close()
+		// A program among them is too large to hold whole.
+		return digestFile(digest, path, file)
 	}
 	root, err := os.OpenRoot(path)
 	if err != nil {
@@ -209,11 +210,16 @@ func digestPath(digest io.Writer, path string) error {
 		if err != nil || entry.IsDir() {
 			return err
 		}
-		content, err := root.ReadFile(name)
+		file, err := root.Open(name)
 		if err != nil {
 			return err
 		}
-		_, err = digest.Write([]byte(filepath.Join(path, name) + "\x00" + string(content) + "\x00"))
-		return err
+		defer file.Close()
+		return digestFile(digest, filepath.Join(path, name), file)
 	})
+}
+
+func digestFile(digest io.Writer, name string, content io.Reader) error {
+	_, err := io.Copy(digest, io.MultiReader(strings.NewReader(name+"\x00"), content, strings.NewReader("\x00")))
+	return err
 }

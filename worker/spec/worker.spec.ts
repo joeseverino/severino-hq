@@ -148,7 +148,7 @@ describe("a GitHub delivery", () => {
       expect(await listener.next()).toStrictEqual({
         provider: github.provider,
         event: named,
-        subject: body.repository.full_name,
+        subject: body.repository?.full_name ?? "",
         delivery_id: `delivery-fact-${index}`,
         received_at: expect.any(String),
         ...told,

@@ -128,6 +128,17 @@ class EditTests(TestCase):
         (caution,) = rooted.compose_fix.edit("not-root").cautions
         self.assertIn("web_data", caution)
 
+    def test_an_option_docker_added_itself_is_never_written_as_the_file_s(self):
+        for shares, kept in (
+            ({"pid_mode": "host"}, False),
+            ({"ipc_mode": "host"}, False),
+            ({"privileged": True}, False),
+            ({}, True),
+        ):
+            with self.subTest(shares):
+                item = example({**EXAMPLES.kept, **shares, "security_opt": ["label=disable"]})
+                self.assertEqual("label=disable" in item.compose_fix.edit("no-new-privileges").set, kept)
+
     def test_a_volume_nobody_named_is_called_so(self):
         made_up = "0a1b2c3d" * 8
         volume = {"type": "volume", "source": made_up, "destination": "/data", "read_only": False}
@@ -158,9 +169,9 @@ class EditTests(TestCase):
         unchecked = {**EXAMPLES.kept, **served, "healthcheck": False}
         shelled, bare = example(unchecked, attested=SHELLED), example(unchecked, attested=DISTROLESS)
 
-        self.assertTrue(shelled.compose_fix.covers("health-checked"))
+        self.assertIsNotNone(shelled.compose_fix.edit("health-checked"))
         for untold in (bare, example(unchecked, attested=UNLISTED), example(unchecked)):
-            self.assertFalse(untold.compose_fix.covers("health-checked"))
+            self.assertIsNone(untold.compose_fix.edit("health-checked"))
             self.assertTrue(untold.compose_fix.step(CHECKS["health-checked"]).notes)
 
         sync = replace(bare, called=None, running=bare.running.model_copy(update={"stack": "example"}))

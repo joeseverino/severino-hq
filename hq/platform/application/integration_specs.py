@@ -357,6 +357,8 @@ class CapabilitySpec(Requires):
     # ``required_capability`` when sent true (a sync that also prunes). The
     # runner asks it, and the input schema and the API document state it.
     also_takes: Mapping[str, Capability | str] = frozendict()
+    # Merges its change in git, in the name of whoever decides it (``linked_accounts.author``).
+    lands: bool = False
     # Says yes to a change someone else proposed, so what asks for its press asks for a decision.
     approves: bool = False
     # Makes HQ's copy equal what is live, so a write to a kind the public sees moves nothing public.

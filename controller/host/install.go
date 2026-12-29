@@ -16,9 +16,9 @@ import (
 )
 
 // Install sets the host up for the release its tree holds, as a deploy does
-// once HQ is healthy on it: root's verifier and workerd first, since the
-// verifier checks the runner image the tree pins, then that image pulled,
-// which applies the host's playbook (Setup).
+// once HQ is healthy on it: root's verifier first, since it checks the runner
+// image the tree pins, then that image pulled, which applies the host's
+// playbook (Setup).
 // It ends with HQ serving on what host.json says. If it fails, every unit file
 // is put back as it was.
 func (d *Deployer) Install(ctx context.Context) error { return d.install(ctx, nil) }
@@ -27,7 +27,7 @@ func (d *Deployer) Install(ctx context.Context) error { return d.install(ctx, ni
 // first. One that fails puts back the host.json it found too, and sets the host
 // up on it. What needs the network comes before anything is written.
 func (d *Deployer) install(ctx context.Context, config []byte) error {
-	if err := d.Programs(ctx); err != nil {
+	if err := d.Verifier(ctx); err != nil {
 		return err
 	}
 	runner, err := pinnedRunner(d.Lib)

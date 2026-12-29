@@ -193,6 +193,7 @@ type Bridge interface {
 	Claim(ctx context.Context, controllerID string, capabilities []string) (Pending, error)
 	Renew(ctx context.Context, controllerID, operation string, progress RunProgress) error
 	Report(ctx context.Context, controllerID, operation string, report ControllerReport) error
+	KeepGrant(ctx context.Context, controllerID, operation string, kept GitHubGrantKept) (GitHubGrantAnswer, error)
 	Schedule(ctx context.Context, controllerID string) error
 	SweepDue(ctx context.Context, controllerID string) (SweepVerdict, error)
 	GlancePlan(ctx context.Context, controllerID string) (GlancePlan, error)
@@ -210,7 +211,7 @@ type Providers interface {
 	Execute(context.Context, Resource, string) (Result, error)
 	Connections(context.Context, []string) ([]ConnectionRecord, error)
 	// Inventory reads the kinds HQ named, and each of its subjects whether or
-	// not it moved.
+	// not it moved. Once GivesWay, it starts no more and answers with those it read.
 	Inventory(ctx context.Context, read SweepRead) (Inventory, error)
 	AnalyticsSites(context.Context) ([]AnalyticsSiteIdentity, error)
 	Analytics(context.Context, []AnalyticsSiteIdentity, []AnalyticsWindow) (AnalyticsReadings, error)
@@ -221,16 +222,20 @@ type Providers interface {
 	BeginSnapshot(context.Context) (context.Context, func())
 }
 
-// Unsealer opens a value HQ sealed to this controller: an *Opener, or
+// Unsealer opens a value HQ sealed to this controller, and seals one to it
+// again: an *Opener, or
 // Unopenable when the run's keys could not be read.
 type Unsealer interface {
 	Open(sealed, resourceKey, slot string) ([]byte, error)
+	Seal(like string, plaintext []byte, resourceKey, slot string) (string, error)
 }
 
 // Unopenable opens nothing, and says why with Err.
 type Unopenable struct{ Err error }
 
 func (u Unopenable) Open(string, string, string) ([]byte, error) { return nil, u.Err }
+
+func (u Unopenable) Seal(string, []byte, string, string) (string, error) { return "", u.Err }
 
 func isNetworkFailure(c ConnectionRecord) bool { return !c.OK && c.Failure == FailureClassNetwork }
 

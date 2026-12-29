@@ -3,6 +3,7 @@ package providers
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"net/http"
@@ -10,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/joeseverino/severino-hq/controller/providers/githubapi"
@@ -40,6 +42,9 @@ const (
 	// a later one: a repository read only because it is due, and why a job
 	// failed, which no record holds yet and so the next read asks again.
 	githubWaitsPast = githubSweepCeiling / 2
+	// githubAtOnce is how many of a sweep's requests an installation has
+	// under way at once, whichever repositories they read: GitHub asks for few.
+	githubAtOnce = 6
 	// githubFloor is what the controller leaves an installation's other users:
 	// the deploy pipeline needs a few requests a deploy, the dependency update
 	// run some hundreds a day.
@@ -72,6 +77,8 @@ type githubBudget struct {
 	// answer, less what the sweep had spent before asking.
 	ref, account string
 	start        *githubStart
+	// turns holds each request a sweep has under way.
+	turns chan struct{}
 }
 
 type githubStart struct {
@@ -114,7 +121,7 @@ func (l *githubLedger) named(installation int, account string) {
 // budget is one installation's, made on first use; the caller holds l.mu.
 func (l *githubLedger) budget(installation int) *githubBudget {
 	if l.budgets[installation] == nil {
-		l.budgets[installation] = &githubBudget{}
+		l.budgets[installation] = &githubBudget{turns: make(chan struct{}, githubAtOnce)}
 	}
 	return l.budgets[installation]
 }
@@ -143,11 +150,11 @@ func (r *Registry) GitHubSpent() int {
 }
 
 // admit refuses a read once the floor has tripped, and a sweep's read once
-// the sweep has spent its ceiling.
+// what the sweep has spent and has under way reaches its ceiling.
 func (b *githubBudget) admit(sweeping bool) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if b.tripped == nil && sweeping && b.spent >= githubSweepCeiling {
+	if b.tripped == nil && sweeping && b.spent+max(len(b.turns), 1) > githubSweepCeiling {
 		return &ProviderError{Message: fmt.Sprintf("this round of reads spent %d GitHub requests, HQ's limit for one round: rate limited until the next round, the last reading is kept", b.spent), Limited: true}
 	}
 	return b.tripped
@@ -255,14 +262,50 @@ func (r *Registry) githubExchange(token string) func(context.Context, string, st
 	}
 }
 
-// githubSpending is one call to GitHub's API under token: a read passes the
-// installation's fuse first, and its answer is counted there.
+// githubReadEnd is why one repository's read ended before it was whole, nil
+// while it has not: a spent allowance, or a request it cannot do without that
+// failed. Its reads run beside each other, and none asks GitHub after it.
+type githubReadEnd struct{ why atomic.Pointer[error] }
+
+type githubReadEndKey struct{}
+
+// endingRead is the end of the repository's read ctx is of, nil for none.
+func endingRead(ctx context.Context) *githubReadEnd {
+	end, _ := ctx.Value(githubReadEndKey{}).(*githubReadEnd)
+	return end
+}
+
+func (e *githubReadEnd) by(err error) {
+	if e != nil && err != nil {
+		e.why.CompareAndSwap(nil, &err)
+	}
+}
+
+func (e *githubReadEnd) err() error {
+	if e == nil || e.why.Load() == nil {
+		return nil
+	}
+	return *e.why.Load()
+}
+
+// githubSpending is one call to GitHub's API under token: a sweep's waits its
+// turn, a read passes the installation's fuse, and its answer is counted there.
+// A limit ends the repository's read it is part of.
 func (r *Registry) githubSpending(ctx context.Context, token string, reads bool, call func() (runtime.Answer, error)) (runtime.Answer, error) {
 	var budget *githubBudget
+	end := endingRead(ctx)
 	if token != "" {
 		budget = r.githubSpend().of(token)
+		if sweeping(ctx) {
+			budget.turns <- struct{}{}
+			defer func() { <-budget.turns }()
+		}
+		if err := end.err(); err != nil {
+			return runtime.Answer{}, err
+		}
 		if reads {
 			if err := budget.admit(sweeping(ctx)); err != nil {
+				end.by(err)
 				return runtime.Answer{}, err
 			}
 		}
@@ -271,7 +314,11 @@ func (r *Registry) githubSpending(ctx context.Context, token string, reads bool,
 	if budget != nil {
 		budget.note(answer.Header, err, r.Now())
 	}
-	return answer, githubRefusal(answer.Header, err, r.Now())
+	err = githubRefusal(answer.Header, err, r.Now())
+	if limited, ok := errors.AsType[*ProviderError](err); ok && limited.Limited {
+		end.by(err)
+	}
+	return answer, err
 }
 
 // githubUnanswered is why GitHub answered part of a query with nothing, and

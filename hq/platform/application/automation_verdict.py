@@ -30,7 +30,7 @@ from .projection import projected
 from .record_errors import PolicyError, worded
 from .security import asker_now
 lazy from . import automation_runs
-lazy from .automation_heads import acted, rejection, replaced
+lazy from .automation_heads import acted, replaced
 lazy from .automation_procedures import AdoptedProcedure
 lazy from .automation_runs import (
     AGAIN,
@@ -45,6 +45,7 @@ lazy from .capabilities import command_spec
 lazy from .capability_policy import standing
 lazy from .claims import QUEUE_ORDER, before_it
 lazy from .display_words import Code
+lazy from .head_rejection import rejection
 lazy from .labels import say
 lazy from .machines import machine_index
 lazy from .playbook_reach import reached, resolved_hosts

@@ -17,7 +17,7 @@ from hq.platform.application.projection import projection_scope
 from hq.platform.application.resource_context import record_status
 from hq.platform.application.security import cli_principal
 from hq.platform.application.service_context import missing_facets
-from hq.platform.application.service_list import listed_service, listed_services
+from hq.platform.application.service_list import listed_service, listed_services, serialize_service
 from hq.platform.application.topology import topology_as_told
 from hq.platform.application.topology_lenses import apply_lens, lens_for
 from hq.platform.application.whereabouts import ports_held
@@ -66,6 +66,11 @@ class WhatServesWhatTests(TestCase):
             with self.subTest("the certificate it is served", name=service.hostname):
                 if any(hop.certificate and hop.certificate.name for hop in route.hops):
                     self.assertNotIn("certificate", missing)
+            with self.subTest("each part its path shows", name=service.hostname):
+                shown = {"proxy"} if any(hop.step == "ingress" and hop.source for hop in route.hops) else set()
+                shown |= {"certificate"} if any(each.name for each in route.certificates) else set()
+                present = {facet["id"] for facet in serialize_service(service)["facets"] if facet["present"]}
+                self.assertLessEqual(shown, present)
             with self.subTest("where it is sent on to", name=service.hostname):
                 if route.redirects_to:
                     self.assertIn(route.redirects_to, origin.headline)

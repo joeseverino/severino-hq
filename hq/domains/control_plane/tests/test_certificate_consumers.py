@@ -113,7 +113,6 @@ class RecordingTargetTests(SimpleTestCase):
             "certificate_name": "an-example",
             "domains": ["shop.example.test", "*.shop.example.test"],
             "install_on": [target["connection_ref"] for target in targets],
-            "renewal_window_days": 30,
         }
         context = ProviderResolutionContext(delivery_targets=targets)
         return resolve_provider_spec("tls.certificate", spec, context=context)

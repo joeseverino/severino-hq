@@ -97,6 +97,7 @@ lazy from .images import ImageRef
 lazy from .infrastructure import save_carried
 lazy from .instance_rows import Carried, Move, carried, handed, named_by, rows
 lazy from .labels import Listed, dotted, lower_first, short_commit
+lazy from .landings import Landing
 lazy from .machines import served_by
 lazy from .payload_words import changed_words
 lazy from .playbook_reach import LoginRefused
@@ -104,7 +105,7 @@ lazy from .quoted import Quoted
 lazy from .sequence_steps import Flow
 lazy from .tables import Fact
 lazy from .tone import Phrase
-lazy from .web_addresses import web_url
+lazy from .web_addresses import commit_page, web_url
 
 _COMMIT = re.compile(COMMIT)
 
@@ -183,10 +184,12 @@ FILES = "Files changed"
 
 # Each name an apply takes down while a container restarts, and the other apps its pull releases.
 DOWNTIME = "Downtime"
-# The servers that load a Caddyfile an approval lets through.
-LOADED: Final = "Caddyfiles"
+# The servers that load the Caddy files an approval lets through.
+LOADED: Final = "Caddy files"
+# What a head changes, on its git host.
+COMMITS: Final = "Commits"
 # Each answered by its names alone, whole.
-NAMED_WHOLE: Final = (DOWNTIME, LOADED)
+NAMED_WHOLE: Final = (DOWNTIME, LOADED, COMMITS)
 ALSO = "Also releases"
 # The files of the apps it applies where their default branch moves no image.
 EDITS = "Edits"
@@ -517,6 +520,12 @@ def moves_in(row: WorkflowInstance) -> tuple[Move, ...]:
     return tuple(each if each.pin or not made else each.model_copy(update={"after": made}) for each in moves)
 
 
+def landing(work: OperationRequest) -> Landing:
+    """What a merge says in git: what the update it lands moves."""
+
+    return Landing(moves_in(work.instance) if work.instance is not None else ())
+
+
 @transaction.atomic
 def approve_update(
     command: ApproveUpdateCommand, *, consented: Consented, current: tuple[AppUpdate, ...]
@@ -722,7 +731,7 @@ def releasing_now(item: Container) -> bool:
         return False
     changed = (each["sha"] for each in held.history if managed.app in each.get("apps", ()))
     commit = merged_as(item)[1] or next(changed, "")
-    page = f"{normalized_hostname(item.machine.name)} {APPLIES} {managed.app} {held.url}/commit/{commit}"
+    page = f"{normalized_hostname(item.machine.name)} {APPLIES} {managed.app} {commit_page(held.url, commit)}"
     return bool(commit) and page in under_way()
 
 
@@ -788,6 +797,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             verb="Approve",
             wants="merge and apply an app update",
             tools=("github_app",),
+            lands=True,
         ),
         CapabilitySpec(
             APPLY,

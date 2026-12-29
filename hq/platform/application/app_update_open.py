@@ -279,19 +279,21 @@ def proposal_of(item: Any, check_id: str) -> dict[str, Any]:
         "service": fix.service,
         "set": edit.set,
         "remove": list(edit.remove),
+        "read_only": list(edit.read_only),
         "title": f"{check.label}: {fix.service}"[:200],
         "body": "\n".join(f"- {caution}" for caution in edit.cautions)[:4000],
     }
 
 
 def landing(work: OperationRequest) -> Landing:
-    """What a proposal says in git: the keys of the service it sets and removes, and what that can break."""
+    """What a proposal says in git: the keys of the service it sets and removes, its mounts it makes read-only, and what that can break."""
 
     spec = work.resource.spec if work.resource is not None else {}
     said = (
         ("Service", spec["service"]),
         ("Sets", spec["set"]),
         ("Removes", get_text_list(spec["remove"], "and")),
+        ("Makes read-only", get_text_list(spec["read_only"], "and")),
     )
     return Landing(tuple(Move(what=what, after=value) for what, value in said if value), breaks=spec["body"])
 

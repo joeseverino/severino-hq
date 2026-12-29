@@ -103,6 +103,19 @@ func Header(sealed string) (id string, ciphertext []byte, err error) {
 	return id, ciphertext, nil
 }
 
+// Seal is plaintext sealed to k for resourceKey and slot, as HQ's web seals it.
+func (k Key) Seal(plaintext []byte, resourceKey, slot string) (string, error) {
+	info, err := Info(resourceKey, slot)
+	if err != nil {
+		return "", err
+	}
+	ciphertext, err := hpke.Seal(k.private.PublicKey(), kdf, aead, info, plaintext)
+	if err != nil {
+		return "", err
+	}
+	return Prefix + "." + k.ID + "." + base64.RawURLEncoding.EncodeToString(ciphertext), nil
+}
+
 // Open is the plaintext ciphertext seals for resourceKey and slot.
 func (k Key) Open(ciphertext []byte, resourceKey, slot string) ([]byte, error) {
 	info, err := Info(resourceKey, slot)

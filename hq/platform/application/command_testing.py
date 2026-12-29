@@ -14,7 +14,8 @@ from uuid import uuid4
 
 from django.test import TestCase
 
-from hq.domains.control_plane.models import ApprovalRequest, ApprovalState, CapabilityRule
+from hq.domains.control_plane.models import ApprovalRequest, ApprovalState, CapabilityRule, OperationRequest
+from hq.domains.control_plane.providers import PROVIDERS
 from hq.platform.core.testing import operator, thrown_away
 
 from .approvals import APPROVE, is_held, offers
@@ -24,6 +25,7 @@ from .integration_specs import CapabilitySpec
 from .record_errors import Refused
 from .refusal_codes import Code
 from .security import Principal, agent_subject, mcp_principal, web_principal
+from .work_runs import CANCEL
 
 # The break of an empty change: the record already says what the call would.
 ALREADY = "already"
@@ -110,6 +112,10 @@ def _walked(case: TestCase, example: CommandExample) -> None:
         case.assertIsInstance(ran, Ran, ran)
         # It ran, so what it needs may no longer hold: its answer is the first one.
         case.assertEqual(enveloped(_asked(example, decider, target, key)), enveloped(ran))
+        # Cancelled before a worker took it, the work leaves nothing in the way of the next press.
+        if cancelled := _cancelled(case, decider):
+            again = _asked(example, decider, target)
+            case.assertIsInstance(again, Ran, f"{cancelled} was cancelled, and asked again is refused: {again}")
     for check, broke in example.breaks.items():
         with case.subTest(example.command, broken=check), thrown_away():
             _refused_at_each_door(case, example, check, broke)
@@ -123,6 +129,17 @@ def _walked(case: TestCase, example: CommandExample) -> None:
                 _why(case, _asked(example, decider, target), Code.PRECONDITION),
                 "as its press is drawn",
             )
+
+
+def _cancelled(case: TestCase, decider: Principal) -> list[OperationRequest]:
+    """The work that waits on a record made only for it, each cancelled as its page does."""
+
+    made = [kind for kind, provider in PROVIDERS.items() if provider.ends_with]
+    waiting = list(OperationRequest.objects.filter(state=OperationRequest.State.QUEUED, resource__kind__in=made))
+    for each in waiting:
+        answer = run_capability(CANCEL, {"operation_id": str(each.pk)}, principal=decider, idempotency_key=str(uuid4()))
+        case.assertIsInstance(answer, Ran, answer)
+    return waiting
 
 
 def _refused_at_each_door(case: TestCase, example: CommandExample, check: str, broke: Broke) -> None:

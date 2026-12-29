@@ -272,10 +272,10 @@ class MinterTaskTests(SimpleTestCase):
                 flags = set(re.findall(r'^#USAGE flag "(--[a-z-]+)', body(tasks[minter.task]), flags=re.MULTILINE))
                 for flag, variable in minter.stores:
                     self.assertIn(flag, flags)
-                    projection_field(variable)
+                    projection_field(provider, variable)
                 for name, variable in minter.bootstrap:
                     self.assertIn(f'"{name}"', source)
-                    projection_field(variable)
+                    projection_field(provider, variable)
                 if minter.account_flag:
                     self.assertIn(minter.account_flag, flags)
                 self.assertIn("--manages", flags)

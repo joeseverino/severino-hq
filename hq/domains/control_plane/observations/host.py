@@ -820,8 +820,8 @@ MACHINE_STARTED = "machine.started"
 SIGN_IN_KEY_KIND = "sign_in.key"
 # Each end of a job HQ is told of, as said after what ended, in the tone
 # of what it reports. Each reads the units again, but one that ended done
-# only where HQ holds its unit failed, which the read clears, or the unit
-# works only while active (``KEPT_ACTIVE``), which the job started or stopped;
+# only where HQ holds its unit running or failed, which the read clears, or the
+# unit works only while active (``KEPT_ACTIVE``), which the job started or stopped;
 # the next sweep reads any other run's times.
 _ENDED = {
     "done": Phrase("done"),

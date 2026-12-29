@@ -3,11 +3,17 @@ standard, the addresses on each side and the headers each way."""
 
 from typing import Any
 
+from ..action_links import Press
+from ..asks import FAILED
+from ..github_account import CONNECT, DISCONNECT, PROVIDER, Connected
 from ..labels import Listed
-from ..page_body import Checks, Notice, Part, Section, Way
+from ..page_body import Body, Checks, Empty, Notice, Part, Section, Way
+from ..page_reads import Remedy, here
+from ..pages import PageAction
 from ..pieces import Partial
 from ..security_checks import guide
-from ..tables import Cell, DataTable, Field, Piece, Row
+from ..tables import Cell, DataTable, Fact, Field, Piece, Row
+from .setup import docs_url
 
 
 def addresses(label: str, found: Any, side: str, *, known: bool) -> DataTable:
@@ -87,7 +93,42 @@ def contradicted(path: Any) -> tuple[Piece, ...]:
     return (Piece(Partial.NOTIFICATIONS, rows, ""),) if path.findings else ()
 
 
-def panel(path: Any, checks: Any) -> tuple[Part, ...]:
+def github(account: Connected) -> Section:
+    """The person's own GitHub account: how it stands with HQ, and what moves it."""
+
+    asked = account.asked
+    doing = "Connecting" if account.wants == "connect" else "Disconnecting"
+    known = (
+        Fact("Account", Cell(f"@{account.login}", url=f"https://github.com/{account.login}", external=True))
+        if account.login
+        else None,
+        Fact("Connected", account.since) if account.holds else None,
+        Fact(doing, Cell.state(asked.mark)) if asked.live and asked.mark else None,
+    )
+    said: Body
+    if asked.live or account.holds:
+        said = Cell()
+    elif asked.state == FAILED:
+        said = Notice("", asked.note)
+    elif account.login:
+        said = Notice("", "Access ended on GitHub.")
+    elif not account.missing:
+        said = Empty("Not connected.")
+    else:
+        said = Empty(account.missing, remedy=Remedy("Set it up", docs_url("Single-Sign-On.md", "your-github-account")))
+    presses = (
+        *((Press(CONNECT),) if not account.holds and not account.missing else ()),
+        *((Press(DISCONNECT),) if account.login else ()),
+    )
+    return Section(
+        "GitHub",
+        (tuple(fact for fact in known if fact), said),
+        presses=() if asked.live else tuple(map(PageAction.of, presses)),
+        follows="estate" if asked.live else "",
+    )
+
+
+def panel(path: Any, checks: Any, account: Connected) -> tuple[Part, ...]:
     """The connection panel, for its page and the header's dialog."""
 
     connection = path.connection
@@ -100,7 +141,14 @@ def panel(path: Any, checks: Any) -> tuple[Part, ...]:
         # What the request contradicts is said under the page's own title.
         Section("Your connection", contradicted(path)),
         Piece(Partial.PEERING, {"connection": connection, "security_checks": checks}, ""),
-        Section("Identity", (connection.identity_facts, _vouched(connection))),
+        Section(
+            "Identity",
+            (
+                connection.identity_facts,
+                _vouched(connection),
+                *((github(account),) if here((PROVIDER,)) else ()),
+            ),
+        ),
         Section(
             "The link",
             (

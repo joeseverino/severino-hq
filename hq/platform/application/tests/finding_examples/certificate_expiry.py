@@ -26,6 +26,18 @@ def edges(*records: dict, raises: tuple[Says, ...] = ()) -> Example:
     return Example(readings={EDGE: records}, raises=raises)
 
 
+def routed(hours: float, raises: tuple[Says, ...] = ()) -> Example:
+    """A site served with a certificate valid for 12 hours, ``hours`` from expiring."""
+
+    held = {
+        "name": "app.example.com",
+        "not_before": Ago(timedelta(hours=12 - hours)),
+        "expires_on": Ago(-timedelta(hours=hours)),
+    }
+    route = {"connection_ref": "edge", "domain": "app.example.com", "certificate": held}
+    return Example(readings={"caddy.route": (route,)}, raises=raises)
+
+
 EXAMPLES = (
     Examples(
         "certificate-expiring",
@@ -79,11 +91,15 @@ EXAMPLES = (
                     Raised("Edge certificate example.com in example-cf-b expires in 5\xa0days", severity=Tone.SERIOUS),
                 ),
             ),
+            # One valid for hours, near the end of its own life.
+            routed(2, raises=(Raised("Certificate app.example.com expires today", severity=Tone.ATTENTION),)),
         ),
         quiet=(
             edges(edge(60, "app.example.com")),
             # A replaced certificate that lapsed, its successor far off.
             edges(edge(-3, "app.example.com"), edge(60, "app.example.com")),
+            # One valid for hours, with most of them left.
+            routed(8),
         ),
     ),
 )

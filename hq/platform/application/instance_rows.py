@@ -436,7 +436,7 @@ def opened(flow: Flow, work: OperationRequest | ApprovalRequest, asker: str) -> 
 
     if (spec := named(flow.sequence)) is None:
         raise ValueError(f"No workflow is named {flow.sequence!r}.")
-    row = open_row(spec.name, flow.key)
+    row = open_row(spec.name, flow.key) or _gone_back_to(spec, flow.key)
     if row is None:
         row = WorkflowInstance(workflow=spec.name, key=flow.key, finding=flow.finding, title=said_of(flow.finding))
         # Read as ``work`` opens it, before either is stored.
@@ -452,6 +452,18 @@ def opened(flow: Flow, work: OperationRequest | ApprovalRequest, asker: str) -> 
     row.asked_by = row.asked_by or asker
     row.save()
     return row
+
+
+def _gone_back_to(spec: SequenceSpec[Any], key: str) -> WorkflowInstance | None:
+    """The instance under ``key`` that another took the place of, open again
+    where its subject came back and waits there (``SequenceSpec.waits_at``):
+    what is filed goes on from the work it holds. None for any other."""
+
+    row = newest(spec.name, key)
+    if row is None or row.ended_as != WorkflowEnd.SUPERSEDED or not spec.waits_at(key):
+        return None
+    _open_again(row)
+    return open_row(spec.name, key)
 
 
 def may_read(row: WorkflowInstance, reader: Principal | None) -> bool:
@@ -754,7 +766,11 @@ def reopen(work: OperationRequest) -> None:
 
     row = work.instance
     if row is not None and open_row(row.workflow, row.key) is None:
-        WorkflowInstance.objects.filter(pk=row.pk).update(ended_at=None, ended_as=None, steps=[])
+        _open_again(row)
+
+
+def _open_again(row: WorkflowInstance) -> None:
+    WorkflowInstance.objects.filter(pk=row.pk).update(ended_at=None, ended_as=None, steps=[])
 
 
 def _end(closing: Iterable[tuple[WorkflowInstance, Sequence]]) -> None:

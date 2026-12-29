@@ -2,12 +2,12 @@
 scheduled work behind it."""
 
 from datetime import timedelta
-from typing import Any
+from typing import Any, Literal
 
 from django.utils import timezone
 
 from hq.domains.control_plane.credential_reads import credential_permissions
-from hq.domains.control_plane.models import ManagedResource
+from hq.domains.control_plane.models import ManagedResource, OperationRequest
 from hq.domains.control_plane.observations.cloudflare import WORKER_KIND
 from hq.domains.control_plane.observations.forgejo import REPOSITORY_KIND as SERVERS_KIND
 from hq.domains.control_plane.observations.github import (
@@ -17,6 +17,7 @@ from hq.domains.control_plane.observations.github import (
     INSTALLATION_KIND,
     PULL_REQUEST_KIND,
     REPOSITORY_KIND,
+    WEBHOOK_KIND,
     WORKFLOW_RUN_KIND,
 )
 from hq.domains.control_plane.observations.github_pulls import FAILURES_KEPT
@@ -34,6 +35,7 @@ from hq.domains.control_plane.observations.public_registry import DIGEST_KIND, I
 from hq.domains.control_plane.provider_adapters import github as delivery
 from hq.domains.control_plane.provider_adapters.contracts import UNOFFERED
 from hq.domains.control_plane.provider_adapters.github import granting
+from hq.domains.control_plane.provider_adapters.github_account import account_key
 from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE_KIND
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.control_plane.reading_parts import clean_refused_parts
@@ -51,9 +53,11 @@ from hq.platform.application import (
     unit_timers,
 )
 from hq.platform.application.adoption import adopt_discovered
+from hq.platform.application.capabilities import run_capability
 from hq.platform.application.conditions import DEGRADED, READY
 from hq.platform.application.containers.findings import UPDATE as IMAGE_UPDATE
 from hq.platform.application.freshness import cadence
+from hq.platform.application.github_account import CONNECT
 from hq.platform.application.github_estate_testing import check_runs
 from hq.platform.application.github_findings import TAKEN
 from hq.platform.application.host_work import declare_readings, read_here
@@ -73,11 +77,12 @@ from hq.platform.application.release_measures import (
 )
 from hq.platform.application.release_snapshots import KeptRelease
 from hq.platform.application.report_testing import refused_part
-from hq.platform.application.security import internal_principal
+from hq.platform.application.resource_operations import end
+from hq.platform.application.security import internal_principal, web_principal
 from hq.platform.application.sweep import ADOPT
 from hq.platform.core import bindings
 from hq.platform.core.audit import stamped
-from hq.platform.core.models import ReleaseSnapshot
+from hq.platform.core.models import LinkedAccount, ReleaseSnapshot
 
 from . import doors, events, rehearsals
 from .docker import HOST_NETWORK, HOST_NETWORK_PORT
@@ -91,6 +96,7 @@ from .names import (
     FORGEJO,
     GITHUB,
     GITHUB_LOGIN,
+    HQ,
     MACHINE,
     NEWER,
     OPENED,
@@ -411,6 +417,7 @@ def repositories():
         {
             "connection_ref": GITHUB,
             "app": "severino-hq",
+            "client_id": "Iv23example",
             "owner": "example",
             "events": list(TAKEN),
             "deliveries": events.delivered(),
@@ -1226,10 +1233,23 @@ def _landed(sha: str, subject: str, parent: str, *apps: str) -> dict:
     return {"sha": sha, "subject": subject, "parents": [parent] if parent else [], "apps": list(apps)}
 
 
-def landed(each: dict, sha: str, subject: str, *apps: str) -> dict:
-    """The apps repository's record ``each`` with a commit landed on its head."""
+# The GitHub account its owner connected, by GitHub's number for it (``example_estate.build``), and HQ's App's.
+OWN_ACCOUNT, APP_ACCOUNT = ("583231", "example"), ("1000001", UPDATER)
 
-    return {"head": {"sha": sha}, "history": [_landed(sha, subject, each["head"]["sha"], *apps), *each["history"]]}
+
+def landed(
+    each: dict, sha: str, subject: str, *apps: str, by: tuple[str, str] = OWN_ACCOUNT, how: str = "pr_merge"
+) -> dict:
+    """The apps repository's record ``each`` with a commit landed on its head, by a pull request ``by`` merged
+    unless ``how`` says otherwise."""
+
+    before, (account, login) = each["head"]["sha"], by
+    move = {"before": before, "after": sha, "how": how, "account": account, "login": login}
+    return {
+        "head": {"sha": sha},
+        "history": [_landed(sha, subject, before, *apps), *each["history"]],
+        "moves": [move, *(each.get("moves") or ())],
+    }
 
 
 def _service(name: str, **said: Any) -> dict[str, Any]:
@@ -1259,3 +1279,28 @@ def _states(record: dict, newer: dict[str, str]) -> dict:
             },
         ],
     }
+
+
+type GitHubAccountState = Literal["unset", "connecting", "ended", "refused"]
+
+
+def github_account(owner, state: GitHubAccountState) -> None:
+    """The owner's own GitHub account where it is not connected: the App
+    without its client secret, a connecting not taken yet, access ended on
+    GitHub, or connecting it again refused by GitHub."""
+
+    held = LinkedAccount.objects.filter(user=owner, provider=LinkedAccount.Provider.GITHUB)
+    if state in ("ended", "refused"):
+        held.update(grant="")
+    else:
+        held.delete()
+    if state == "ended":
+        return
+    if state == "unset":
+        amend(WEBHOOK_KIND, change={"client_id": ""})
+        return
+    sent = {"code": "example", "verifier": "example", "redirect_uri": f"https://{HQ}/github/callback/"}
+    doors.done(run_capability(CONNECT, sent, principal=web_principal(owner), idempotency_key="example-github-account"))
+    if state == "refused":
+        said = {"message": "GitHub refused the connection. Try again."}
+        end(OperationRequest.objects.get(resource__key=account_key(owner.pk)), OperationRequest.State.FAILED, said)

@@ -30,3 +30,9 @@ class SealedSecret(models.Model):
     @override
     def __str__(self) -> str:
         return f"A secret for {self.resource.key}"
+
+
+def sealed_slots(resource_key: str) -> dict[str, str]:
+    """Each slot a resource holds, sealed, for the controller to open."""
+
+    return dict(SealedSecret.objects.filter(resource__key=resource_key).values_list("slot", "sealed"))

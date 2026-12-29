@@ -2,6 +2,27 @@
   {
     "path": "/github",
     "event_header": "X-GitHub-Event",
+    "event": "github_app_authorization",
+    "named": "github_app_authorization.revoked",
+    "body": {
+      "action": "revoked",
+      "sender": {
+        "login": "example",
+        "id": 583231,
+        "type": "User"
+      }
+    },
+    "told": {
+      "about": "583231",
+      "said_at": "",
+      "fact": {
+        "login": "example"
+      }
+    }
+  },
+  {
+    "path": "/github",
+    "event_header": "X-GitHub-Event",
     "event": "code_scanning_alert",
     "named": "code_scanning_alert.fixed",
     "body": {

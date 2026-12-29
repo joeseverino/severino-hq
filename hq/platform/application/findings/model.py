@@ -65,6 +65,23 @@ def rule_of(item_key: str) -> str:
     return rest.split(":", 1)[0] if found else ""
 
 
+def matters_of(item_key: str) -> tuple[str, ...]:
+    """The key of each finding ``item_key`` names: each one it says at once
+    (``fold.as_one``), whose names are its part, else its own alone."""
+
+    kind, _, names = item_key.partition("finding:")[2].partition(":")[2].partition(":")
+    if "," not in names or ":" in names or kind not in references.Kind:
+        return (item_key,)
+    return tuple(matter_key(rule_of(item_key), f"{kind}:{name}") for name in names.split(","))
+
+
+def machine_of(item_key: str) -> str:
+    """The machine a finding's key says it is on (``matter_key``); "" for one on anything else."""
+
+    _, _, about = item_key.partition("finding:")[2].partition(":")
+    return references.Kind.MACHINE.identity_in(about).partition(":")[0]
+
+
 @dataclass(frozen=True, slots=True)
 class LookInto:
     """What a read-only playbook that investigates a finding is run with: the

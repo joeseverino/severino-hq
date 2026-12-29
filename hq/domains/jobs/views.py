@@ -206,7 +206,7 @@ class RunView(RecordPageMixin, TemplateView):
 
     @override
     def get_page_trail(self):
-        return (*self.page_trail, *(((self.workflow.label, self.workflow.url),) if self.workflow else ()))
+        return (*self.page_trail, *((self.workflow,) if self.workflow else ()))
 
     @override
     def get_context_data(self, **kwargs):

@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 from django.utils.text import get_text_list
 
-from hq.domains.control_plane.models import UNENDED, OperationRequest
+from hq.domains.control_plane.models import OperationRequest
 from hq.domains.control_plane.observations.caddy import CaddySite
 from hq.domains.control_plane.observations.host import PROVIDER as HOST
 from hq.domains.control_plane.provider_adapters.caddy import (
@@ -29,6 +29,7 @@ from hq.domains.control_plane.provider_adapters.contracts import GitMerge
 from .action_links import ActionLink, Press
 from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing
 from .automation_heads import HEAD, HeadWay, setup_of
+from .caddy_files import contents
 from .change_flow import UNDO, Landed, approval, merged_said, never_started, undone
 from .findings.model import Finding, FindingEstate, FindingRule, Level
 from .findings.steps import ByHand, Do, Yours
@@ -48,8 +49,10 @@ from .site_publish import (
     REVIEW,
     WITHIN,
     WORKFLOW,
+    letting,
     site_answers,
     waiting,
+    waits_of,
 )
 from .site_servers import (
     GITHUB,
@@ -59,6 +62,7 @@ from .site_servers import (
     git_host,
     leads_to,
     line_url,
+    loads,
     resolves,
     served_by,
     server_of,
@@ -68,7 +72,7 @@ from .site_servers import (
 from .tone import Phrase, Tone
 from .ui import counted
 from .work_runs import ACTION_NEEDED, sites_answered
-lazy from .instance_rows import THEN, carried, handed, refusal
+lazy from .instance_rows import THEN, carried, handed, ref, refusal
 lazy from .work_runs import standing
 
 if TYPE_CHECKING:
@@ -89,7 +93,7 @@ class Publishing(Landed):
     def loads(self) -> bool:
         """Whether it brings a server to what git holds and changes nothing there."""
 
-        return self.names.get("hostname") == self.names.get("server")
+        return loads(self.names)
 
     @property
     def about(self) -> str:
@@ -125,26 +129,25 @@ class Publishing(Landed):
 
     @property
     def waits_for(self) -> str:
-        """The Caddyfile the server waits to have approved, by its blob; "" for none, or once it was taken back."""
+        """What the server waits to have approved, by its name; "" for none, or once it was taken back."""
 
         return self.status.waits_for if self.undo is None else ""
 
     @cached_property
     def held_back(self) -> HeldBack | None:
-        """While its server's Caddyfile waits for approval, or a worker has yet to load the one approved with it."""
+        """While its server's Caddy files wait for approval, or a worker has yet to load the one approved with it."""
 
         queued = self.work if self.work is not None and self.work.state == OperationRequest.State.QUEUED else None
         saved = next(iter(self.publishes[1:] if queued else self.publishes), None)
         if saved is None or self.undo is not None or self.loads or not (waits := status_of(saved).waits_for):
             return None
         # One approval loads every change that waits for it.
-        publishes = OperationRequest.objects.filter(action=saved.action, state__in=UNENDED, input__approved=waits)
-        loading = list(publishes.filter(hosts__host=self.names["server"]))
+        loading = list(letting(self.names["server"], waits))
         return HeldBack(saved, queued) if loading == ([queued] if queued else []) else None
 
     @cached_property
     def never_applied(self) -> bool:
-        """Its server still waits for the Caddyfile, so it loaded nothing since."""
+        """Its server still waits for approval, so it loaded nothing since."""
 
         return bool(status_of(self.undo).waits_for)
 
@@ -269,14 +272,18 @@ def _caddyfile(publishing: Publishing) -> Read | None:
     if publishing.waits_for:
         if (setup := setup_of(publishing.names["repository"])) is not None:
             return _with_setup(setup)
-        # One approval of a server's Caddyfile lets through all that waits for it.
-        asked = waiting(publishing.names["server"]) or publishing
-        if asked.filed.key != publishing.filed.key:
-            url = SITE.url(asked.filed.row or asked.filed.key)
-            return Read(Standing(IDLE, f"Approved with {asked.about}", url=url))
+        if (let := letting(publishing.names["server"], publishing.waits_for).first()) is not None:
+            return replace(Read.approved(let), within=ref(let.instance) if let.instance else "")
+        # One approval of a repository's Caddy files lets through all that waits for them.
+        repository = publishing.names["repository"]
+        *others, asked = waiting(repository) or (publishing,)
+        if (row := asked.filed.row) is not None and asked.filed.key != publishing.filed.key:
+            return Read(Standing(IDLE, f"Approved with {asked.about}", url=SITE.url(row)), within=ref(row))
         press = _press(publishing)
         url = press.reach[0] if press is not None else ""
-        return Read(Standing(IDLE, f"Caddyfile changed in {publishing.names['repository']}", url=url), yours=True)
+        servers = get_text_list(sorted(each.names["server"] for each in (*others, asked)), "and")
+        said = f"{f'{servers}: ' if others else ''}Caddy files changed in {repository}"
+        return Read(Standing(IDLE, said, url=url), yours=True)
     let = next((each for each in publishing.publishes if (each.input or {}).get("approved")), None)
     return replace(Read.approved(let), within=str(handed(let).get(WITHIN, ""))) if let is not None else None
 
@@ -326,13 +333,12 @@ def _undone(publishing: Publishing) -> Read | None:
 
 
 def _press(publishing: Publishing) -> Press | None:
-    """The one approval of its server's Caddyfile, on the page that shows what changed in it."""
+    """The one approval of its repository's Caddy files, on the page that shows what changed in them."""
 
-    if not publishing.waits_for or setup_of(publishing.names["repository"]) is not None:
+    if not publishing.waits_for or setup_of(repository := publishing.names["repository"]) is not None:
         return None
-    server = publishing.names["server"]
-    asked = waiting(server) or publishing
-    return Press(APPROVE, {"server": server, "caddyfile": asked.waits_for}, variant=REVIEW)
+    named = {"repository": repository, "caddyfiles": contents(waits_of(waiting(repository)))}
+    return Press(APPROVE, named, variant=REVIEW, at={"repository": repository}) if named["caddyfiles"] else None
 
 
 def _once_ended(row: WorkflowInstance) -> Press | None:
@@ -387,7 +393,7 @@ def site_presses(name: str) -> tuple[Press, ...]:
 
 APPROVAL: StepSpec[Publishing] = StepSpec(
     "Change approval",
-    # Its server's Caddyfile is approved on a later one of its runs.
+    # Its server's Caddy files are approved on a later one of its runs.
     lambda publishing: approval(next(reversed(publishing.filed.runs), None), publishing.filed.held),
     PERSON,
 )
@@ -412,7 +418,7 @@ UNDONE = StepSpec("Undone", _in_git(_undone), GITHUB.provider, asked=ANSWERS)
 NAMED = StepSpec("DNS name", _name, "adguard", asked=ANSWERS, stalls_after=timedelta(hours=1))
 
 # The example estate's site and its server (``example_estate.site_steps``).
-_MONITOR, _EDGE = "monitor.example.com", "edge-01"
+_MONITOR, _EDGE = "monitor.example.com", folder_of("edge-01")
 
 SITE = SequenceSpec(
     WORKFLOW,
@@ -437,8 +443,9 @@ SITE = SequenceSpec(
         "untrusted": Example("site-untrusted", _MONITOR, row="yours"),
         "load-waits": Example("site-load-waits", _EDGE, CADDYFILE, IDLE, CADDYFILE, row="approve"),
         "load-again": Example("site-load-again", _EDGE, CADDYFILE, IDLE, CADDYFILE, row="approve"),
+        "loads-wait": Example("site-loads-wait", _EDGE, CADDYFILE, IDLE, CADDYFILE, row="approve"),
         "load-refused": Example("site-load-refused", _EDGE, SERVED, FAILED, row="yours"),
-        # A server's changed Caddyfile whose commit brings a setup, yet to be previewed, then to be approved with it.
+        # A server's changed Caddy files whose commit brings a setup, yet to be previewed, then to be approved with it.
         "with-preview": Example("site-setup-lands", _EDGE, CADDYFILE, IDLE, says="Waiting for preview"),
         "with-setup": Example("site-setup-waits", _EDGE, CADDYFILE, IDLE, says="Approved with"),
     },
@@ -457,19 +464,25 @@ def _behind(_estate: FindingEstate) -> tuple[Finding, ...]:
         behind = Behind.of(server)
         if behind.reason is None or (behind.reason is Reason.WAITS and setup_of(server.repository) is not None):
             continue
-        # One item with the workflow its approval is asked in, which offers the press.
-        key = asked.filed.key if (asked := waiting(server.name)) is not None else ""
+        # One item with the workflow the approval of every server that waits is asked in, which offers the press.
+        waits = waiting(server.repository)
+        if server.name in (named := [each.names["server"] for each in waits])[:-1]:
+            continue
+        key = waits[-1].filed.key if server.name in named else ""
         last, settles = behind.last.instance if behind.last is not None else None, behind.settles
         found.append(
             Finding(
                 subject=Kind.MACHINE.of(server.name),
                 claim=behind.reason.value.title,
                 gist=behind.said,
-                evidence=(("Folder", f"{server.repository} · {folder_of(server.name)}"),),
+                evidence=tuple(
+                    ("Folder", f"{server.repository} · {folder_of(each)}")
+                    for each in (sorted(named) if key else [server.name])
+                ),
                 primary=SITE.opens(key) if key else settles if isinstance(settles, ActionLink) else None,
                 steps=(settles,) if isinstance(settles, Press | ByHand) else (),
                 since=behind.since,
-                # One whose Caddyfile waits for approval settles by that, whatever HQ tries meanwhile.
+                # One whose Caddy files wait for approval settles by that, whatever HQ tries meanwhile.
                 until=behind.again if behind.reason is Reason.FAILED and not key else None,
                 decided=behind.reason is Reason.WAITS,
                 instance=f"{WORKFLOW}:{key}" if key else last.name if last is not None else "",

@@ -17,6 +17,8 @@ import (
 //   - only a repository HQ's update plan names, the repositories the host's
 //     dependency update grant covers;
 //   - only the one Compose file its spec names, compose/<app>/<file>;
+//   - only the keys and values HQ's hardening changes write, and no power the
+//     service's own file does not give it (compose_powers.go);
 //   - only a branch under GitHubPullBranchProposal, so never the default
 //     branch, which it reads and opens the pull request against;
 //   - one pull request per branch: while one is open from it, asking again
@@ -68,7 +70,7 @@ func (r *Registry) githubPropose(ctx context.Context, spec runtime.GitHubProposa
 	if err != nil {
 		return Result{}, err
 	}
-	edited, err := composeEdit([]byte(content), spec.Service, spec.Set, spec.Remove)
+	edited, err := composeEdit([]byte(content), spec.Service, spec.Set, spec.Remove, spec.ReadOnly)
 	switch {
 	case errors.Is(err, errNoService):
 		return Result{}, proposalRefused(runtime.GitHubProposalRefusalNoService, spec.Path+" declares no service "+spec.Service+" HQ can edit.")

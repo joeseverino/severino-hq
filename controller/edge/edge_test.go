@@ -81,8 +81,6 @@ func (e *edge) answer(c hosttest.Call) error {
 		return c.Fails("Error response from daemon: container is not running\n")
 	case c.Line == "docker exec caddy caddy adapt --config /etc/caddy/Caddyfile":
 		return c.Says(e.adapted)
-	case c.Is("docker exec caddy cat "):
-		return c.Says(e.read(c.Args[4]))
 	case c.Line == "systemctl is-active nftables" && e.unit != "active\n":
 		return c.Exits(3, e.unit, "")
 	case c.Line == "systemctl is-active nftables":
@@ -321,37 +319,22 @@ var linkedKey = tar.Header{Name: PrivateKey, Typeflag: tar.TypeSymlink, Linkname
 // Each operation that reads prints the one thing it names: what an edge
 // serves is public, so no reading but the snapshot carries a key.
 func TestEachReadingIsWhatItNames(t *testing.T) {
-	leaf, second := issue(t, "new.example.test", now.Add(24*time.Hour)), issue(t, "preview.example.test", now.Add(24*time.Hour))
+	leaf := issue(t, "new.example.test", now.Add(24*time.Hour))
 	issuer := issue(t, "issuer.example.test", now.Add(48*time.Hour))
 	installed := certificatePair{leaf.chain + issuer.chain, leaf.key}
 	e := newEdge(t)
 	e.installs(installed)
-	e.write("second.pem", second.chain+second.key)
-	loads := func(names ...string) string {
-		files := []any{}
-		for _, name := range names {
-			files = append(files, map[string]any{"certificate": filepath.Join(e.dir, name), "key": filepath.Join(e.dir, name)})
-		}
-		config, _ := json.Marshal(map[string]any{"apps": map[string]any{"tls": map[string]any{"certificates": map[string]any{"load_files": files}}}})
-		return string(config)
-	}
-	// Two sites may load one file, and each leaf is told once.
-	e.adapted = loads(Fullchain, "second.pem", "second.pem")
+	e.adapted = `{"apps":{}}`
 	running := `{"version":"` + Version + `","running":true`
 	for operation, want := range map[string]string{
 		OperationVersion: Version + "\n", OperationPreflight: running + "}\n", OperationSnapshot: installed.bundle(),
-		OperationRoutes:       running + `,"installed":{"caddyfile":"","sites":""},` + e.adapted[1:],
-		OperationCertificates: leaf.chain + second.chain,
+		OperationRoutes: running + `,"installed":{"caddyfile":"","sites":""},` + e.adapted[1:],
 	} {
 		if code, out, said := e.run("", operation); code != 0 || out != want {
 			t.Errorf("%s exits %d, printed %q: %s", operation, code, out, said)
 		}
 	}
 
-	e.adapted = `{"apps":{}}`
-	if code, out, _ := e.run("", OperationCertificates); code == 0 || out != "" {
-		t.Errorf("a Caddy that loads no file exits %d, printed %q", code, out)
-	}
 	e.fail[len(e.host.Lines())] = true
 	if code, out, said := e.run("", OperationPreflight); code == 0 || out != "" || !strings.Contains(said, "it failed") {
 		t.Errorf("a preflight Docker does not answer exits %d, printed %q: %s", code, out, said)

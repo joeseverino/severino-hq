@@ -169,6 +169,27 @@ def commits_scanned(files: Mapping[str, Mapping[str, str]], **found: Any) -> Non
         scan_found(catalog(revision=revision, files=named, **found))
 
 
+def adopted(*procedures: AdoptedProcedure) -> None:
+    """HQ with ``procedures`` alone adopted, each with its record."""
+
+    from hq.platform.core import bindings
+
+    from ..security import internal_principal
+
+    # A digest of its own, as a scanned catalog has, so what is derived
+    # per catalog is derived again, its records among it.
+    AdoptedCatalog.objects.create(
+        branch="main",
+        revision=REVISION,
+        procedures=[each.model_dump(mode="json") for each in procedures],
+        digest=f"supplied {next(_SUPPLIES)}",
+    )
+    automation_adoption.catch_up()
+    hq = internal_principal("controller")
+    with bindings.audit_operation(operation=automation_adoption.ADOPT, principal=hq):
+        automation_adoption.derive_records(principal=hq)
+
+
 class Supply:
     """Procedures adopted for one test and the machines it knows, changeable mid-test.
 
@@ -198,22 +219,7 @@ class Supply:
         return tuple(automation_adoption.operation_registry().values())
 
     def __call__(self, *procedures: AdoptedProcedure) -> None:
-        from hq.platform.core import bindings
-
-        from ..security import internal_principal
-
-        # A digest of its own, as a scanned catalog has, so what is derived
-        # per catalog is derived again, its records among it.
-        AdoptedCatalog.objects.create(
-            branch="main",
-            revision=REVISION,
-            procedures=[each.model_dump(mode="json") for each in procedures],
-            digest=f"supplied {next(_SUPPLIES)}",
-        )
-        automation_adoption.catch_up()
-        hq = internal_principal("controller")
-        with bindings.audit_operation(operation=automation_adoption.ADOPT, principal=hq):
-            automation_adoption.derive_records(principal=hq)
+        adopted(*procedures)
 
     def know(self, *machines: Machine) -> None:
         self.machines = machines

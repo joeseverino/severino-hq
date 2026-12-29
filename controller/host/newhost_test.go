@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -23,6 +24,8 @@ type box struct {
 	// systemd, docker, tailscale and serves are what each program says, ""
 	// for one that is not there.
 	systemd, docker, tailscale, serves, python string
+	// tpm is what systemd-analyze says it can use of one.
+	tpm string
 	// operator is the account HQ made, which refuses the password it was told
 	// to, and given every stdin it was handed.
 	operator account
@@ -69,6 +72,8 @@ func newBox(t *testing.T) *box {
 			b.starts()
 		case c.Is("systemctl --version"):
 			return says(b.systemd)
+		case c.Is("systemd-analyze has-tpm2"):
+			return true, c.Exits(4, b.tpm, "")
 		case c.Is("docker info "):
 			return says(b.docker)
 		case c.Is("timedatectl "):
@@ -152,13 +157,14 @@ func TestAnInstallNamesEverythingAMachineLacksTogether(t *testing.T) {
 	b.docker = `{"ServerVersion":"29.10.2","Architecture":"aarch64","KernelVersion":"5.15.0","SecurityOptions":["name=userns"]}`
 	b.tailscale = `{"BackendState":"Running","Self":{"DNSName":"box.example.ts.net."},"CertDomains":null}`
 	b.serves = servesOther
+	b.tpm = "partial\n-firmware\n+driver\n+system\n+subsystem\n-libraries\n  +libtss2-esys.so.0\n  -libtss2-rc.so.0\n"
 
-	err = b.d.InstallImage(t.Context(), next, Place{}, Operator{})
+	err = b.d.InstallImage(t.Context(), next, "", Place{}, Operator{})
 
 	if err == nil {
 		t.Fatal("it was installed")
 	}
-	for _, fix := range []string{"systemd is 255", "no python3", "snap", "aarch64", "5.15.0", "userns-remap", "MiB are free", b.d.Port, "admin/dns", "serve --https=443 off"} {
+	for _, fix := range []string{"systemd is 255", "no python3", "libtss2-rc0t64", "snap", "aarch64", "5.15.0", "userns-remap", "MiB are free", b.d.Port, "admin/dns", "serve --https=443 off"} {
 		if strings.Count(err.Error(), fix) != 1 {
 			t.Errorf("%q is not said once in:\n%v", fix, err)
 		}
@@ -166,12 +172,15 @@ func TestAnInstallNamesEverythingAMachineLacksTogether(t *testing.T) {
 	b.unchanged(t)
 
 	// Nothing there at all, which each says of itself alone.
-	b.systemd, b.docker, b.tailscale = "", "", ""
-	err = b.d.InstallImage(t.Context(), next, Place{}, Operator{})
+	b.systemd, b.docker, b.tailscale, b.tpm = "", "", "", "no\n-firmware\n-driver\n+system\n+subsystem\n-libraries\n"
+	err = b.d.InstallImage(t.Context(), next, "", Place{}, Operator{})
 	for _, fix := range []string{"no systemd", "docs.docker.com", "sudo tailscale up", "--address https://hq.example.com --network 10.0.0.0/24"} {
 		if err == nil || strings.Count(err.Error(), fix) != 1 {
 			t.Errorf("%q is not said once in:\n%v", fix, err)
 		}
+	}
+	if strings.Contains(err.Error(), "libtss2") {
+		t.Errorf("a machine with no TPM is asked for its library:\n%v", err)
 	}
 	b.unchanged(t)
 }
@@ -185,7 +194,7 @@ func TestAPersonInstallsHQWithOneCommand(t *testing.T) {
 	var asked []string
 	person := typed(&asked, "", "ana", "sentinel-typo", "sentinel-tyop", "ana", b.refuses, b.refuses, "ana", password, password)
 
-	if err := b.d.InstallImage(t.Context(), next, Place{}, person); err != nil {
+	if err := b.d.InstallImage(t.Context(), next, "", Place{}, person); err != nil {
 		t.Fatalf("%v\n%s", err, b.out.String())
 	}
 
@@ -202,7 +211,7 @@ func TestAPersonInstallsHQWithOneCommand(t *testing.T) {
 		t.Errorf("it ends:\n%s", b.out.String())
 	}
 	// Each step finds what the one before it made, HQ's keys before HQ starts.
-	order := []string{"install-programs", signedBy + next, "docker pull " + next, "systemd-sysusers ", signedBy + runnerImage, "docker pull " + runnerImage, setupCall, "tailscale serve --bg ", "docker exec --interactive "}
+	order := []string{"install-verifier", signedBy + next, "docker pull " + next, "systemd-sysusers ", signedBy + runnerImage, "docker pull " + runnerImage, setupCall, "tailscale serve --bg ", "docker exec --interactive "}
 	for i := range order[1:] {
 		b.before(t, order[i], order[i+1])
 	}
@@ -221,11 +230,66 @@ func TestAPersonInstallsHQWithOneCommand(t *testing.T) {
 	}
 
 	b.given, asked = nil, nil
-	if err := b.d.InstallImage(t.Context(), next, Place{}, typed(&asked)); err != nil {
+	if err := b.d.InstallImage(t.Context(), next, "", Place{}, typed(&asked)); err != nil {
 		t.Fatalf("%v\n%s", err, b.out.String())
 	}
 	if now := kept(); fmt.Sprint(now) != fmt.Sprint(before) || len(asked) != 0 || strings.Join(b.given, "") != "" {
 		t.Errorf("a second run asked %q, handed HQ %q and left %v, not %v", asked, b.given, now, before)
+	}
+}
+
+// A new server gets HQ as an archive holds it by the same command: no account
+// is asked for, and neither a backup nor the tailnet meets an HQ that is still
+// empty. An archive that is not taken leaves the server to be installed again,
+// and one named where HQ is already changes nothing.
+func TestANewServerIsInstalledFromAnArchive(t *testing.T) {
+	_, _, archive, seed := used(t)
+	b := newBox(t)
+	b.keeps("new")
+	if err := errors.Join(os.Remove(b.machine.HostConfig), os.MkdirAll(b.volume("media"), 0o755), os.MkdirAll(b.volume("exports"), 0o755), os.MkdirAll(b.machine.ACME, 0o700)); err != nil {
+		t.Fatal(err)
+	}
+	const readied, confirm = " release --restored", "Type restore to go on: "
+	b.readies(t, strings.TrimSuffix(seed, ".seed"))
+	b.Over(func(c hosttest.Call) (bool, error) {
+		switch {
+		case strings.HasSuffix(c.Line, readied):
+			b.operator = account{Name: "ana"}
+		case c.Is("systemctl start " + BackupUnit), c.Is("tailscale serve --bg "):
+			if b.holds(t)["database"] != "300|0|0" {
+				t.Errorf("%s comes before HQ is restored", c.Line)
+			}
+		}
+		return false, nil
+	})
+
+	var asked []string
+	if err := b.d.InstallImage(t.Context(), next, archive, Place{}, typed(&asked, "", "no")); err == nil || exists(b.machine.ReleasePath()) {
+		t.Fatalf("a restore not confirmed ended %v", err)
+	}
+	if err := b.d.InstallImage(t.Context(), next, archive, Place{}, typed(&asked, "restore")); err != nil {
+		t.Fatalf("%v\n%s", err, b.out.String())
+	}
+
+	if !slices.Equal(asked, []string{"HQ's address [" + tailnetAddress + "]: ", confirm, confirm}) || strings.Join(b.given, "") != "" {
+		t.Errorf("asked %q, and handed HQ %q", asked, b.given)
+	}
+	held := b.holds(t)
+	if held["database"] != "300|0|0" || held["key"] != "key-one" || held["connections/portainer"] != "token-one" || held["seal/"+seed] == "" || held["acme/certificate/example/privkey.pem"] != "certificate-one" || held["media/receipts/receipt.txt"] != "receipt-proof\n" {
+		t.Errorf("the new server holds %q", held)
+	}
+	if !b.called("systemctl start "+BackupUnit) || !strings.HasSuffix(b.out.String(), "Open "+tailnetAddress+"\n") {
+		t.Errorf("it ends:\n%s", b.out.String())
+	}
+
+	ran := len(b.Lines())
+	if err := b.d.InstallImage(t.Context(), next, archive, Place{}, Operator{}); err == nil || !strings.Contains(err.Error(), "sudo hq-host restore "+archive) {
+		t.Errorf("over an HQ in use it ended %v", err)
+	}
+	for _, line := range b.Lines()[ran:] {
+		if !strings.HasPrefix(line, "docker volume inspect ") {
+			t.Errorf("over an HQ in use it ran %s", line)
+		}
 	}
 }
 
@@ -236,7 +300,7 @@ func TestAnInstallBehindAProxyLeavesTailscaleAlone(t *testing.T) {
 	b.tailscale, b.serves = "", ""
 
 	for _, piped := range []string{"ana\n" + password + "\n", ""} {
-		if err := b.d.InstallImage(t.Context(), next, Place{"https://hq.example.com", "10.0.0.0/24"}, Operator{Piped: strings.NewReader(piped)}); err != nil {
+		if err := b.d.InstallImage(t.Context(), next, "", Place{"https://hq.example.com", "10.0.0.0/24"}, Operator{Piped: strings.NewReader(piped)}); err != nil {
 			t.Fatalf("%v\n%s", err, b.out.String())
 		}
 	}
@@ -267,7 +331,7 @@ func TestAPersonNamesTheNetworkTheirProxyServes(t *testing.T) {
 			b.tailscale = c.tailscale
 			var asked []string
 
-			err := b.d.InstallImage(t.Context(), next, Place{Address: "https://hq.example.com"}, typed(&asked, append(c.answers, "ana", password, password)...))
+			err := b.d.InstallImage(t.Context(), next, "", Place{Address: "https://hq.example.com"}, typed(&asked, append(c.answers, "ana", password, password)...))
 
 			if err != nil {
 				t.Fatalf("%v\n%s", err, b.out.String())
@@ -393,7 +457,7 @@ func TestAnInstallRefusesWhatIsNotAReleaseOrAnAddress(t *testing.T) {
 				c.change(b)
 			}
 
-			err := b.d.InstallImage(t.Context(), c.image, Place{c.address, c.network}, Operator{Piped: strings.NewReader(c.piped)})
+			err := b.d.InstallImage(t.Context(), c.image, "", Place{c.address, c.network}, Operator{Piped: strings.NewReader(c.piped)})
 
 			if err == nil || !strings.Contains(err.Error(), c.why) {
 				t.Errorf("ended %v", err)
@@ -409,7 +473,7 @@ func TestAnInstallRefusesWhatIsNotAReleaseOrAnAddress(t *testing.T) {
 		f.files = map[string]map[string]string{running: {ExtensionLock: lockOf()}, older: {ExtensionLock: lockOf()}}
 		f.built = map[string]string{older: built}
 
-		err := newDeployer(f).InstallImage(t.Context(), older, Place{}, Operator{})
+		err := newDeployer(f).InstallImage(t.Context(), older, "", Place{}, Operator{})
 
 		if (err == nil) != goes || (f.handed != nil) != goes {
 			t.Errorf("one built %s ended %v, handed over: %t", built, err, f.handed != nil)
@@ -425,12 +489,12 @@ func TestAFirstInstallThatFailedIsDoneAgain(t *testing.T) {
 	const later = "ghcr.io/joeseverino/severino-hq@" + digest
 	person := func() Operator { return Operator{Piped: strings.NewReader("ana\n" + password)} }
 	begin := func(t *testing.T, b *box) error {
-		return b.d.InstallImage(t.Context(), next, Place{Address: "https://mistyped.example.com"}, person())
+		return b.d.InstallImage(t.Context(), next, "", Place{Address: "https://mistyped.example.com"}, person())
 	}
 	finish := func(t *testing.T, b *box) {
 		t.Helper()
 		b.dead, b.fail, b.on = false, nil, nil
-		if err := b.d.InstallImage(t.Context(), later, Place{Address: "https://hq.example.com"}, person()); err != nil {
+		if err := b.d.InstallImage(t.Context(), later, "", Place{Address: "https://hq.example.com"}, person()); err != nil {
 			t.Fatalf("%v\n%s", err, b.out.String())
 		}
 		if !strings.Contains(b.told, "https://hq.example.com") || strings.TrimSpace(text(b.machine.ReleasePath())) != later || b.operator.Name != "ana" || b.handed != nil {
@@ -464,7 +528,7 @@ func TestAFirstInstallThatFailedIsDoneAgain(t *testing.T) {
 			}()
 			b.on = nil
 			if wrote := text(b.machine.HostConfig); wrote != "" {
-				err := b.d.InstallImage(t.Context(), later, Place{Address: "https://hq.example.com"}, person())
+				err := b.d.InstallImage(t.Context(), later, "", Place{Address: "https://hq.example.com"}, person())
 				if err == nil || !strings.Contains(err.Error(), "change that file") {
 					t.Errorf("another address after a cut-off run ended %v", err)
 				}

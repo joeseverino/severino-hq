@@ -39,7 +39,7 @@ lazy from hq.platform.core.testing import thrown_away
 # Where a site published at the edge machine is left, and where that machine stands to its folder in git.
 _SETUPS = ("setup-lands", "setup-waits", "setup-releasing")
 _SITES = ("going", "waits", "taken-back", "put-back", "done", "moves", "left", "unwritten", "untrusted")
-_SERVERS = ("load-waits", "load-again", "load-refused", "unreadable")
+_SERVERS = ("load-waits", "load-again", "load-refused", "unreadable", "loads-wait")
 _FIREWALLS = (
     *("done", "added", "removed", "agent-asked", "agent-done", "undone", "rejected", "waits", "waiting"),
     *("two-paths", "unapproved", "not-told", "other-machine", "behind", "other-file", "git-moved", "taken-back"),
@@ -389,6 +389,23 @@ def _pocket_id(state: example_estate.agents.PocketIDState) -> Callable[[Any], No
     return seed
 
 
+def _github_account(state: example_estate.work.GitHubAccountState) -> Callable[[Any], None]:
+    """The example estate with its owner's GitHub account not connected
+    (``example_estate.work.github_account``); the estate itself holds it."""
+
+    return lambda owner: example_estate.work.github_account(owner, state)
+
+
+def _as_app(at: str) -> Callable[[Any], None]:
+    """A firewall's path left as ``at`` says (``seeded_updates.path_changed``) by a person HQ cannot act on GitHub as."""
+
+    def seed(owner: Any) -> None:
+        example_estate.work.github_account(owner, "ended")
+        seeded_updates.path_changed(at)(owner)
+
+    return seed
+
+
 def _retired(owner: AbstractBaseUser) -> None:
     """The example estate with an on-demand container stopped and another
     removed, each still proxied by name, so the machine's page and its
@@ -513,6 +530,15 @@ def _head_applying(stand: str) -> Callable[[Any], None]:
 
     def seed(owner: AbstractBaseUser) -> None:
         example_estate.automation.head_applying(web_principal(owner), stand)
+
+    return seed
+
+
+def _head_held(by: str) -> Callable[[Any], None]:
+    """The example estate with a head that waits for its preview to be asked, held ``by`` (``example_estate.automation.HELD``)."""
+
+    def seed(owner: AbstractBaseUser) -> None:
+        example_estate.automation.head_held(web_principal(owner), by)
 
     return seed
 
@@ -667,6 +693,11 @@ SEEDS: dict[str, Seed] = {
     "pocket-id-refused": _on_estate(_pocket_id("refused")),
     "pocket-id-unusable": _on_estate(_pocket_id("unusable")),
     "pocket-id-unset": _on_estate(_pocket_id("unset")),
+    # The Connection page's GitHub section short of connected; the estate's viewer has yet to connect.
+    "github-account-unset": _on_estate(_github_account("unset")),
+    "github-account-connecting": _on_estate(_github_account("connecting")),
+    "github-account-ended": _on_estate(_github_account("ended")),
+    "github-account-refused": _on_estate(_github_account("refused")),
     "events-unread": _on_estate(_events_unread),
     "short-named": _on_estate(_short_named),
     "loopback-granted": _on_estate(_loopback_granted),
@@ -732,7 +763,8 @@ SEEDS: dict[str, Seed] = {
     "app-updates": _on_estate(seeded_updates.updates),
     # HQ's preview of each head failed, then a person's preview of the newest passed.
     "head-superseded": _on_estate(lambda owner: example_estate.automation.head_superseded(web_principal(owner))),
-    # HQ's preview of the newest head runs, or failed.
+    # HQ's preview of the newest head runs, failed, or waits for a person to ask.
+    **{f"head-held{by}": _on_estate(_head_held(by)) for by in ("", "-unknown", "-pushed", "-unread")},
     "head-previewing": _on_estate(lambda owner: example_estate.automation.head_previewing(web_principal(owner))),
     "head-preview-failed": _on_estate(
         lambda owner: example_estate.automation.head_preview_failed(web_principal(owner))
@@ -819,6 +851,8 @@ SEEDS: dict[str, Seed] = {
     **{f"site-{at}": _on_estate(seeded_updates.site_left(at)) for at in (*_SITES, *_SERVERS, *_SETUPS)},
     # A path of the machine's firewall changed from its page: its preview says more than that, or that alone.
     **{f"firewall-{at}": _on_estate(seeded_updates.path_changed(at)) for at in _FIREWALLS},
+    # The same asked by the agent, where its approver's access to GitHub ended: merged as HQ's App.
+    **{f"firewall-{at}-as-app": _on_estate(_as_app(at)) for at in ("agent-asked", "agent-done")},
     # Applied only by a playbook written for another machine.
     "app-updates-elsewhere": _on_estate(seeded_updates.updates_elsewhere),
     # The merged app released on its machine by another playbook than the one that applies updates.

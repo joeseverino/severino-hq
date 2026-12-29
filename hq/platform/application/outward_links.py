@@ -15,7 +15,6 @@ from .projection import projected
 lazy from .connections.rows import connection_rows
 lazy from .entity_links import provider_label
 lazy from .pages import PageAction
-lazy from .pins import DASHBOARD_LINK, pinned
 lazy from .service_list import listed_service, listed_services
 lazy from .services import Service
 lazy from .web_addresses import web_url
@@ -89,22 +88,6 @@ def _site(href: str) -> tuple[str, str]:
     return host, "" if port in ("80", "443") else port
 
 
-def outward_links(user=None) -> tuple[list[dict[str, str]], bool]:
-    """Everything HQ can open, and whether the operator has chosen a subset.
-
-    Chosen rather than configured: which of these is worth a shortcut is a
-    preference, and a preference belongs with the operator rather than in the
-    deployment's environment. Nothing chosen means everything, because a panel
-    that starts empty teaches nobody that it can be filled.
-    """
-
-    offered = offered_links()
-    chosen = pinned(user, DASHBOARD_LINK)
-    if not chosen:
-        return offered, False
-    return [item for item in offered if item["href"].lower() in chosen] or offered, True
-
-
 @derivation("dashboard.links", reads=ESTATE_READS, vary=estate_variant)
 def offered_links() -> list[dict[str, str]]:
     """Every link HQ can offer, derived once per change of what it is read from.
@@ -121,15 +104,3 @@ def offered_links() -> list[dict[str, str]]:
         {"label": "Health endpoint", "href": reverse("health_ready"), "where": HQ_OWN},
         *outside.values(),
     ]
-
-
-def link_choices(user=None) -> list[tuple[dict[str, str], bool]]:
-    """Every outward link, each with whether it has been chosen.
-
-    The same list the panel shows, so the chooser cannot offer something the
-    panel would not render or miss something it would.
-    """
-
-    chosen = pinned(user, DASHBOARD_LINK)
-    offered = offered_links()
-    return [(item, item["href"].lower() in chosen) for item in offered]

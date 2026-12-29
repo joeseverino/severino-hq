@@ -1,14 +1,13 @@
 package host
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
-	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -40,7 +39,7 @@ func (m *Machine) Verify(ctx context.Context) ([]string, error) {
 	if err := m.extract(ctx, running, stage); err != nil {
 		return nil, err
 	}
-	differs, err := compareTrees(stage, m.Lib)
+	differs, err := m.treeDrift(ctx, stage)
 	if err != nil {
 		return nil, err
 	}
@@ -205,54 +204,18 @@ func listedCommands(rules string) (commands []string, found bool) {
 	return commands, true
 }
 
-// compareTrees names every file that is in one tree and not the other, or
-// in both with different bytes. The tree's own provenance files are not the
-// image's and are not compared.
-func compareTrees(want, have string) ([]string, error) {
-	wanted, err := files(want)
-	if err != nil {
+// treeDrift is each file that is in one of image's tree, copied out to stage,
+// and the host's and not in the other, or in both with different bytes, as
+// diff names it; diffutils is essential on every host HQ installs on. The
+// tree's own provenance files are not the image's and are left out.
+func (m *Machine) treeDrift(ctx context.Context, stage string) ([]string, error) {
+	differs, err := m.Command(ctx, "diff", "-rq", "--no-dereference", stage, m.Lib).Said()
+	// diff exits 1 where the two differ, and above where it could not tell.
+	if exited, ok := errors.AsType[*exec.ExitError](err); err == nil || !ok || exited.ExitCode() != 1 {
 		return nil, err
 	}
-	had, err := files(have)
-	if err != nil {
-		return nil, err
-	}
-	var drift []string
-	for name, data := range wanted {
-		switch held, ok := had[name]; {
-		case !ok:
-			drift = append(drift, name+" is missing from the tree")
-		case !bytes.Equal(data, held):
-			drift = append(drift, name+" differs from the image's")
-		}
-	}
-	for name := range had {
-		if _, ok := wanted[name]; !ok && name != ".source" && name != ".synced-at" {
-			drift = append(drift, name+" is not the image's")
-		}
-	}
-	slices.Sort(drift)
-	return drift, nil
-}
-
-// files is every file under dir by its name there, each read beneath dir.
-func files(dir string) (map[string][]byte, error) {
-	tree, err := os.OpenRoot(dir)
-	if err != nil {
-		return nil, err
-	}
-	defer tree.Close()
-	found := map[string][]byte{}
-	err = fs.WalkDir(tree.FS(), ".", func(name string, entry fs.DirEntry, err error) error {
-		if err != nil || entry.IsDir() {
-			return err
-		}
-		data, err := tree.ReadFile(name)
-		if err != nil {
-			return err
-		}
-		found[name] = data
-		return nil
-	})
-	return found, err
+	drift := strings.Split(strings.ReplaceAll(differs, stage, "image:/app"), "\n")
+	return slices.DeleteFunc(drift, func(line string) bool {
+		return line == "Only in "+m.Lib+": .source" || line == "Only in "+m.Lib+": .synced-at"
+	}), nil
 }

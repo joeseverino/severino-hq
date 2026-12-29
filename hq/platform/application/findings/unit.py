@@ -16,6 +16,7 @@ from django.utils.text import get_text_list
 
 from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.domains.control_plane.observations.host import (
+    CONTROLLER_UNIT,
     KEPT_ACTIVE,
     PROVIDER as HOST,
     RENDER_STATUS_KIND,
@@ -153,6 +154,13 @@ class UnitState(ReadingRow):
         """Whether it was read between runs, so its start and end are one run's."""
 
         return self.active in ("inactive", "failed")
+
+    @property
+    def reads_itself(self) -> bool:
+        """Whether it is the controller seen under way: its own run takes the
+        reading, so it always is, and what stands is its last run to end."""
+
+        return self.unit == CONTROLLER_UNIT and self.active in ("activating", "active") and bool(self.ended_at)
 
     @property
     def skipped(self) -> bool:

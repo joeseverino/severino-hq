@@ -29,10 +29,11 @@ const appEnv = "DJANGO_TIME_ZONE='UTC'\nDJANGO_SECRET_KEY='example-key'\n"
 func newDeployer(f *fakeHost) *Deployer {
 	put(f.t, f.machine.AppEnv, appEnv)
 	return &Deployer{
-		Machine: f.machine,
-		Source:  source,
-		Cosign:  "/verifier/cosign",
-		Drain:   50 * time.Millisecond, Poll: 10 * time.Millisecond, FreeOn: f.root,
+		Machine:  f.machine,
+		Source:   source,
+		Cosign:   "/verifier/cosign",
+		Verifier: func(ctx context.Context) error { return f.command(ctx, "install-verifier").Run() },
+		Drain:    50 * time.Millisecond, Poll: 10 * time.Millisecond, FreeOn: f.root,
 		Rehearsal: Rehearsal{
 			Poll: time.Millisecond, Ready: RehearsalReady, Migrate: ReleaseBound,
 			Lock: filepath.Join(f.root, "rehearsal.lock"),
@@ -725,21 +726,4 @@ func (f *fakeHost) data() string {
 		f.t.Fatal(err)
 	}
 	return dir
-}
-
-// A release refuses a host whose host.json names no address, which HQ would
-// serve with every browser refused, before anything there changes.
-func TestAReleaseRefusesAHostThatNamesNoAddress(t *testing.T) {
-	f := released(t)
-	const at = `"origin": "https://hq.example.com", `
-	put(t, f.machine.HostConfig, strings.Replace(hostJSON, at, "", 1))
-
-	err := newDeployer(f).Release(t.Context(), next)
-
-	if err == nil || !strings.Contains(err.Error(), `add "address": "https://hq.example.com"`) || !strings.Contains(err.Error(), "docs/Install.md") {
-		t.Errorf("it ended %v", err)
-	}
-	if len(f.Lines()) != 0 {
-		t.Errorf("it went on:\n%s", strings.Join(f.Lines(), "\n"))
-	}
 }

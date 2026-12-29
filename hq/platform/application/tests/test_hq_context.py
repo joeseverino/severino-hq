@@ -10,7 +10,9 @@ from django.utils import timezone
 
 from hq.domains.control_plane.models import InboundEvent, InboundOutcome, InboundSource
 from hq.domains.control_plane.observations.host import REHEARSAL_KIND, REHEARSAL_PASSED, RENDER_STATUS_KIND, UNIT_KIND
-from hq.platform.application.security import cli_principal
+from hq.platform.application.security import WEB_INTERFACE, Capability, Principal, cli_principal, web_principal
+from hq.platform.core import example_estate, seeds
+from hq.platform.core.example_estate.testing import as_production
 from hq.platform.core.testing import declare, operator
 
 from ..app_updates import update_said
@@ -19,6 +21,8 @@ from ..containers.words import UP_TO_DATE, UPDATE_AVAILABLE
 from ..github_estate_testing import check_runs
 from ..hq_context import hq_context
 from ..inventory_testing import store
+from ..projection import projection_scope
+from ..service_list import listed_service
 
 DIGEST = "sha256:" + "a" * 64
 PREVIOUS = "sha256:" + "b" * 64
@@ -283,6 +287,25 @@ class ProblemTests(TestCase):
         self.assertEqual(set(found.parts), {"sight"})
         self.assertIn("serious", {tile.value.tone for tile in found.tiles})
 
+    def test_hqs_row_on_services_counts_a_problem_only_a_wider_read_is_told(self):
+        with as_production(), seeds.built("deploy-unsigned") as owner, projection_scope():
+            narrow = Principal("example", WEB_INTERFACE, frozenset({Capability.READ}))
+            told, untold = (hq_context(principal=reader).status for reader in (web_principal(owner), narrow))
+            health = listed_service(example_estate.names.HQ).health
+
+        self.assertEqual((told[0], untold[0]), ("serious", "good"))
+        self.assertEqual((health.tone, health.label), told)
+
+    def test_hqs_page_and_its_row_on_services_count_what_a_cause_elsewhere_did_to_hq(self):
+        cause = {"deploy-failed": "deploy-running", "worker-image-missing": "unit-not-installed"}
+        with as_production():
+            for seed, owner in seeds.each_built(cause):
+                with self.subTest(seed=seed), projection_scope():
+                    page = hq_context(principal=web_principal(owner))
+                    health = listed_service(example_estate.names.HQ).health
+                    self.assertEqual([item["rule"] for item in page.problems], [cause[seed]])
+                    self.assertEqual((health.tone, health.label), page.status)
+
 
 @SITE
 class PageTests(TestCase):
@@ -304,6 +327,7 @@ class PageTests(TestCase):
 
     def test_the_controllers_row_says_its_last_run_that_ended(self):
         from ..hq_context.work_part import work
+        from ..unit_flow import RUN, UnitWay, _rows
 
         started, ended, triggered = timedelta(seconds=12), timedelta(seconds=40), timedelta(hours=2)
         store(
@@ -320,20 +344,28 @@ class PageTests(TestCase):
             },
         )  # fmt: skip
 
-        for event, tone in ((None, "good"), ("failed", "serious"), ("done", "good")):
-            with self.subTest(event):
-                if event:
+        # Only a run of it that went wrong is told, so one from before its last run to end is an earlier one's.
+        for failed, tone, state in (
+            (None, "good", "done"),
+            (2 * ended, "good", "done"),
+            (timedelta(0), "serious", "failed"),
+        ):
+            with self.subTest(failed=failed):
+                if failed is not None:
                     InboundEvent.objects.create(
                         provider="host",
-                        event=f"unit.job.{event}",
+                        event="own_run.failed",
                         subject="severino-hq-controller.service",
-                        delivery_id=event,
+                        delivery_id=str(failed),
                         source=InboundSource.HOST,
                         outcome=InboundOutcome.APPLIED,
-                        received_at=timezone.now(),
+                        received_at=timezone.now() - failed,
                     )
                 (timer,) = work().jobs
                 self.assertEqual(timer.tone, tone)
+                units = _rows()
+                way = UnitWay(units["severino-hq-controller.timer"], units["severino-hq-controller.service"])
+                self.assertEqual(RUN.of(way).standing.state, state)
                 self.assertEqual(timer.last_run.isoformat(), stamp(ended).replace("Z", "+00:00"))
 
     def test_only_a_start_systemd_checked_reads_as_skipped(self):

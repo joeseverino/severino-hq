@@ -89,7 +89,7 @@ once, in `hq/platform/application/roles.py`:
 | Role | Holds |
 | --- | --- |
 | `operator` | every capability, the host's and every extension's (`operator_capabilities`) |
-| `viewer` | the reads: `read` and every extension's read capabilities, `read_sensitive_documentation`, and what changes only their own view: `show_demo`, which switches stand-in values on in their own browser, and `set_preferences`, their theme and calendar choices |
+| `viewer` | the reads: `read` and every extension's read capabilities, `read_sensitive_documentation`, and what changes only their own view: `show_demo`, which switches stand-in values on in their own browser, `set_preferences`, their theme and calendar choices, and `connect_account`, their own GitHub account |
 
 What each subject holds, with `HELD_ONLY_AT` and `NEEDS_A_PERSON` applied on top:
 
@@ -106,12 +106,16 @@ What each subject holds, with `HELD_ONLY_AT` and `NEEDS_A_PERSON` applied on top
   `SEVERINO_OIDC_ROLE_GROUPS` maps each group HQ admits to a role
   (`admins=operator,family=viewer`), and its keys are the only groups
   admitted, so a person who should only read is put in a group mapped to
-  `viewer`. A person in several holds the highest. A group HQ's settings do
-  not name, or a missing `groups` claim, is a refused sign-in, and no role is
-  written.
+  `viewer`. A person in several holds the highest. Groups HQ's settings do
+  not name are a refused sign-in, and a person HQ
+  knows holds no role from then on: their open sessions, devices and agents, a
+  token minted before that sign-in included, are refused at their next call. A
+  `groups` claim that is missing or is no list is a refused sign-in too, and
+  ends no role, since it says nothing of their groups.
 - An entry naming a role HQ does not have stops HQ at start.
-- The sign-in writes the role (`roles.assign`) and audits a change, so a
-  person moved to another group holds its role from their next renewal.
+- The sign-in writes the role (`roles.assign`, the one place one is written)
+  and audits a change, so a person moved to another group, or out of every
+  one, holds what that gives from their next renewal.
 - A token a person signed in resolves their role the same way
   (`roles.resolved`), from the `groups` claim the provider wrote into
   it when it minted it (`iat`). The newer
@@ -211,9 +215,7 @@ is refused the audit log (`read_audit_log`) and the calendar
   a directory only root enters, lent read-only to HQ's own web and to a
   rehearsal's or a restore's. The controller is never lent it, and hq-host puts
   it in no environment, process list or log line, and in a backup only inside its
-  encryption ([Backup](Backup.md#the-backup)). A host whose
-  application environment holds `DJANGO_SECRET_KEY` keeps that key, which the
-  web's environment holds until the item no longer does. A new key,
+  encryption ([Backup](Backup.md#the-backup)). A new key,
   as on a new host, signs everyone out and makes every request that waits for
   approval stale. HQ does not start without one.
 - <a id="address"></a>What HQ trusts follows from one value, `address` in
@@ -845,7 +847,7 @@ is refused the audit log (`read_audit_log`) and the calendar
       controller's own state
       (`<ACME directory>/pocket-id/`, mode 0600, named by a digest of the
       issuer and the client), never in the image, the vault or the web
-      process. Each client the controller signs for holds a key of its own.
+      process. A [backup](Backup.md#the-backup) carries it, encrypted. Each client the controller signs for holds a key of its own.
     - Pocket ID pins the public half on the client (Public keys, never a JWKS
       URL), so it fetches nothing and nothing HQ serves can change what it
       trusts. The public key reveals nothing secret; the page shows it to be
@@ -1252,6 +1254,55 @@ HQ, and cannot be opened to others by mistake:
 
 `image:verify:trial` holds each refusal on the image itself.
 
+## A person's GitHub account
+
+A person connects their GitHub account through HQ's GitHub App
+(`github_account.py`, `controller/providers/github_person.go`), by GitHub's web
+application flow with S256 PKCE.
+
+- **The web holds no token and no client secret.** The callback seals GitHub's
+  code and the PKCE verifier to the controller, which exchanges them, reads
+  whose account it is, and hands back the tokens sealed to itself. A copy of
+  HQ's database opens none of them.
+- **The state is spent once.** It is random, held in the session that pressed
+  Connect, and removed by the first answer, whatever that answer says.
+- **One account is one person's,** by the number GitHub gives it, since a
+  login can change hands.
+- **No agent connects or ends one.** `connect_account` is held only at a
+  person's own interfaces (`HELD_ONLY_AT`), so an agent is refused it even
+  where that person signed it in, and no token of an agent's is offered it. A
+  person's own device holds it where its token carries it.
+- **An old token is never used.** GitHub ends a pair of tokens as it renews
+  it. The controller hands HQ the new pair before using it, and HQ keeps one
+  only in place of the pair it was made from (`linked_accounts.keep_grant`).
+- **Work moves only its own person's grant.** HQ takes one from their own
+  connect or disconnect, or from work that merges as them, and a new account
+  from a connect alone.
+- **It ends from either side.** Disconnect ends it at GitHub and forgets it
+  in HQ, even where GitHub does not answer. A person who revokes it at GitHub
+  ends it in HQ by the App's `github_app_authorization` event, or, where that
+  is missed, when it is next used or renewed.
+- **A grant is used only for its person's own decision.** HQ works out whose
+  decision a change to git is from its recorded asker and approver
+  (`linked_accounts.author`), and no browser or agent names anyone. The App
+  merges what an agent did alone, HQ's own work, what puts a failed change
+  back, and a change of someone who is no operator when it merges.
+- **A person's token only merges.** The App makes every branch, commit and pull
+  request. The controller has GitHub narrow the person's token to the one
+  repository with Contents write, all a merge needs. What a server fetches git
+  with is always the App's own, which only reads.
+- **Who merges is settled before the first write.** Where the grant ended or the
+  person cannot write there, the App merges, and the run says so and why.
+- **An account vouches for what its person merges.** A preview of a playbook that
+  runs its repository's own code runs the merged commit, as root where the
+  playbook has it. HQ starts one by itself only for commits merged by connected
+  people who may run the playbook, or by HQ on their decision
+  ([Applying each head](Architecture.md#applying-each-head)). That stops a direct
+  or forced push, and a merge by another app, a bot or an account HQ does not
+  know: each waits for a person. It does not stop someone inside a
+  connected person's GitHub session, a pull request that person merged unread,
+  or a compromised web process, which could queue the run itself.
+
 ## The inbound-events Worker
 
 Providers' webhooks reach a Cloudflare Worker (`worker/`), never HQ. HQ's
@@ -1406,11 +1457,10 @@ Setting it up is [Senders on this host](Provider-Events.md#senders-on-this-host)
   given, so a host route is never answered from the internet, and Cloudflare's
   Worker holds none of a host sender's secrets.
 - Every setup, an install's and a deploy's, puts workerd at
-  `/usr/local/lib/severino-hq-workerd`, root's, before it applies the units:
-  it fetches Cloudflare's npm package at the version the lock pins and
-  refuses one whose sha512 is not the lock's integrity, which
-  `controller/host/workerd.gen.go` carries into the signed `hq-host`.
-  `hq-host check` fails a program there that is not the one it verified.
+  `/usr/local/lib/severino-hq-workerd`, root's, before it applies the units.
+  It copies it from the runner image, whose signature covers it and which npm
+  built it into from the lock, refusing a package that is not the lock's
+  integrity. `hq-host verify` names a program there that is not that one.
 - workerd runs as an account of its own, with no capability, and writes only
   its state directory, where its Hub keeps its log. It has no network: its
   two sockets are bound by systemd (`severino-hq-workerd.socket`) and handed
@@ -1445,9 +1495,8 @@ Setting it up is [Senders on this host](Provider-Events.md#senders-on-this-host)
 - The sockets require no client certificate: Pocket ID cannot present one,
   and workerd would not tell the Worker which was presented. Each route
   checks its sender's key, as on Cloudflare.
-- Each secret, the senders' keys and the listener's bearer, is minted on the
-  host once (`severino-hq-workerd-keys.service`, `hq-host mint-keys`), in a
-  directory root's alone, and kept: never in a vault, at Cloudflare or in a
+- Each secret, the senders' keys and the listener's bearer, is made by the
+  setup once, 256 random bits, in a directory root's alone, and kept: never in a vault, at Cloudflare or in a
   workflow. A sender is bind-mounted its own key and the CA's certificate,
   as `senders.json` there names them, and the listener lent a copy of its
   bearer; workerd reads each as a systemd credential.

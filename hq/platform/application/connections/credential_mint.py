@@ -17,8 +17,6 @@ from datetime import datetime, timedelta
 from functools import cache
 from typing import Any
 
-from django.core.exceptions import ImproperlyConfigured
-
 from hq.domains.control_plane.connection_kinds import connection_kinds, projections
 from hq.domains.control_plane.credential_reads import credential_permissions, permissions_with, reads_alone, without
 from hq.domains.control_plane.credential_spec import Extender, Granted, Minter, OperatorTask
@@ -49,22 +47,16 @@ def _projections() -> dict[str, dict[str, Any]]:
     return projections()
 
 
-@cache
-def projection_field(variable: str) -> str:
-    """The item field a projection variable is rendered from, the same in every
-    projection that has it."""
+def _field(entry: Mapping[str, Any]) -> str:
+    """The item field a projection's entry is rendered from."""
 
-    fields = {
-        entry.get("id") or entry.get("label")
-        for projection in _projections().values()
-        for name, entry in projection.items()
-        if name == variable and entry.get("source") == "field"
-    }
-    if len(fields) != 1:
-        raise ImproperlyConfigured(
-            f"{variable} is rendered from {len(fields)} different fields; a stored credential needs exactly one."
-        )
-    return fields.pop()
+    return str(entry.get("id") or entry["label"])
+
+
+def projection_field(provider: str, variable: str) -> str:
+    """The item field ``provider``'s connection has ``variable`` rendered from."""
+
+    return _field(_projections()[connection_kinds()[provider].shape.name][variable])
 
 
 # The variable a connection's address is rendered into.
@@ -83,7 +75,7 @@ def address_fields() -> str:
         if not entry:
             continue
         if entry.get("source") == "field":
-            where = f"its {projection_field(ADDRESS_VARIABLE)} field"
+            where = f"its {_field(entry)} field"
         else:
             where = "its first URL" if not entry.get("index") else "one of its URLs"
         sources.setdefault(where, []).append(name)
@@ -240,8 +232,8 @@ def _accounts(provider: str) -> tuple[str, ...]:
     )
 
 
-def _reference(vault: str, item: str, variable: str) -> str:
-    return f"op://{vault}/{item}/{projection_field(variable)}"
+def _reference(provider: str, vault: str, item: str, variable: str) -> str:
+    return f"op://{vault}/{item}/{projection_field(provider, variable)}"
 
 
 def _asking(provider: str, *, manages: bool) -> tuple[str, ...]:
@@ -278,7 +270,7 @@ def mint_command(
     vault, item = store.get("vault", ""), store.get("item", "")
     if vault and item:
         for flag, variable in minter.stores:
-            arguments += [flag, _reference(vault, item, variable)]
+            arguments += [flag, _reference(provider, vault, item, variable)]
     else:
         blocking.append("The controller has not reported which 1Password item holds this token. Update the controller.")
     words = [shlex.quote(part) for part in arguments]
@@ -291,7 +283,7 @@ def mint_command(
             before.append(("Set tag", f"Set {variable} to the tag the devices it adds take, such as tag:server."))
     if blocking:
         return "", (), tuple(blocking)
-    command, bootstrap = _bootstrapped(minter, store, words)
+    command, bootstrap = _bootstrapped(minter, provider, store, words)
     return command, (*bootstrap, *before), ()
 
 
@@ -306,12 +298,12 @@ def extend_command(
         return ""
     asked = (*extender.invocation, *_asking(provider, manages=manages), extender.id_flag, identifier, extender.act_flag)
     words = [shlex.quote(part) for part in asked]
-    command, before = _bootstrapped(extender, store, words)
+    command, before = _bootstrapped(extender, provider, store, words)
     return "" if before else command
 
 
 def _bootstrapped(
-    task: OperatorTask, store: Mapping[str, str], words: Sequence[str]
+    task: OperatorTask, provider: str, store: Mapping[str, str], words: Sequence[str]
 ) -> tuple[str, tuple[Prerequisite, ...]]:
     """``words``, each already shell words, as one command reading ``task``'s
     bootstrap through ``op run`` from the item the store names, or from the
@@ -321,7 +313,7 @@ def _bootstrapped(
     line = " ".join(words)
     if bootstrap:
         prefix = [
-            f"{name}={shlex.quote(_reference(bootstrap[1], bootstrap[2], variable))}"
+            f"{name}={shlex.quote(_reference(provider, bootstrap[1], bootstrap[2], variable))}"
             for name, variable in task.bootstrap
         ]
         return " ".join([*prefix, "op", "run", "--", line]), ()

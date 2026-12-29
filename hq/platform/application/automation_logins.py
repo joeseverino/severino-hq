@@ -332,6 +332,7 @@ RULES: tuple[FindingRule, ...] = (
         (Level(Tone.SERIOUS, "a machine refuses the key of a login a playbook runs as"),),
         _refused,
         gathered=True,
+        reads=LOGIN_KIND,
         remedy=Yours(Do("Authorize the login's key on the machine.", label="Authorize login key")),
     ),
 )

@@ -339,7 +339,6 @@ class ResourceContext:
             "certificate": (
                 {
                     "certificate_name": str(resolved.get("certificate_name", "")),
-                    "renewal_window_days": int(resolved.get("renewal_window_days", 0)),
                     "domains": list(resolved.get("domains", ())),
                 }
                 if resolved is not None

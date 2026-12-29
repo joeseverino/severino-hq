@@ -36,7 +36,8 @@ from ..connections.reachable import connections_for, reachable_through
 from ..connections.rows import from_vault
 from ..derivation_testing import frozen
 from ..naming import name_context
-from ..outward_links import OUTSIDE, link_choices, outward_links
+from ..outward_links import OUTSIDE
+from ..pins import link_choices, outward_links
 from ..provider_choices import container
 from ..report_testing import bridged, report_connections
 from ..security import cli_principal

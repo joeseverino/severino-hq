@@ -33,11 +33,11 @@ class ServiceRow(TypedDict):
 class FacetPart(TypedDict):
     id: Annotated[str, Describe("Which part of the service it is, such as `dns`, `proxy`, `certificate` or `runtime`.")]
     label: Annotated[str, Describe("That part in the words its card is headed with, such as `DNS`.")]
-    present: Annotated[bool, Describe("Whether any record of HQ's supplies it.")]
+    present: Annotated[bool, Describe("Whether anything supplies it, a record of HQ's or only what HQ reads.")]
     state: Annotated[
         str,
         Describe(
-            f"How the records behind it stand: {listed((Tone.GOOD, Tone.ATTENTION, Tone.SERIOUS))}; empty when none supplies it."
+            f"How the records behind it stand: {listed((Tone.GOOD, Tone.ATTENTION, Tone.SERIOUS))}; empty when none of HQ's supplies it."
         ),
     ]
     resources: Annotated[list[str], Describe("The keys of HQ's records that supply it.")]

@@ -21,9 +21,6 @@ const (
 	// authentication, so a host that never answers fails well inside
 	// CommandTimeout.
 	SSHConnectTimeout = 10 * time.Second
-	// SlowSweep is how long a sweep runs before it is worth a line naming the
-	// slowest readers.
-	SlowSweep = 60 * time.Second
 )
 
 // MaxBridgeOutput bounds one bridge message in either direction: a payload

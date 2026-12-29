@@ -210,27 +210,27 @@ func failureOf(err error) runtime.FailureClass {
 }
 
 // Connections is every connection the environment carries and whether it
-// answers. One failure is that connection's failure, reported rather than raised.
+// answers, asked together. One failure is that connection's failure, reported rather than raised.
 // An SSH connection HQ says is recently good is carried, not logged in to again.
 func (c *Controller) Connections(ctx context.Context, carry []string) ([]runtime.ConnectionRecord, error) {
 	carried := map[string]bool{}
 	for _, ref := range carry {
 		carried[ref] = true
 	}
-	ssh := c.sshRefs()
-	reported := []runtime.ConnectionRecord{}
-	for _, supplied := range c.Supplied.All() {
-		ref, provider := supplied.Ref, runtime.ConnectionProvider(supplied.Provider)
+	ssh, supplied := c.sshRefs(), c.Supplied.All()
+	reported := make([]runtime.ConnectionRecord, len(supplied))
+	return reported, eachTogether(len(supplied), func(i int) error {
+		ref, provider := supplied[i].Ref, runtime.ConnectionProvider(supplied[i].Provider)
 		probe := c.probes[provider]
 		viaSSH := false
 		if probe == nil && ssh[ref] {
 			probe, viaSSH = c.probeSSH, true
 		}
 		connection := runtime.ConnectionRecord{
-			ConnectionRef: ref, Provider: string(provider), Endpoint: c.endpoint(supplied),
-			Manages: supplied.Manages, Probed: probe != nil, OK: true, Reaches: []string{},
+			ConnectionRef: ref, Provider: string(provider), Endpoint: c.endpoint(supplied[i]),
+			Manages: supplied[i].Manages, Probed: probe != nil, OK: true, Reaches: []string{},
 		}
-		if kept := store(supplied.Store); len(kept) > 0 {
+		if kept := store(supplied[i].Store); len(kept) > 0 {
 			connection.Store = kept
 		}
 		failed := func(err error) {
@@ -241,8 +241,8 @@ func (c *Controller) Connections(ctx context.Context, carry []string) ([]runtime
 		case viaSSH && carried[ref]:
 			connection.Carried, connection.Probed, connection.Detail = true, false, "Not asked again this sweep."
 		case probe == nil:
-			if provider == runtime.ConnectionProviderCloudflareEvents && supplied.APIToken != nil {
-				if err := runtime.EventsAddress(supplied.APIToken.URL); err != nil {
+			if provider == runtime.ConnectionProviderCloudflareEvents && supplied[i].APIToken != nil {
+				if err := runtime.EventsAddress(supplied[i].APIToken.URL); err != nil {
 					failed(err)
 				}
 			}
@@ -260,9 +260,9 @@ func (c *Controller) Connections(ctx context.Context, carry []string) ([]runtime
 				}
 			}
 		}
-		reported = append(reported, connection)
-	}
-	return reported, nil
+		reported[i] = connection
+		return nil
+	})
 }
 
 func (c *Controller) logsIn(kind string) bool {
@@ -325,6 +325,9 @@ func (c *Controller) readKind(ctx context.Context, reader Reader) runtime.KindRe
 // subjects read whether or not it moved.
 // Providers are read at once, one provider's kinds in turn, so a credential it
 // refuses is refused once and not by every kind asking at the same moment.
+// Reads that give way (runtime.GivesWay) end with the kind each provider is on,
+// its first at least, so rings one after another never starve them. Those left
+// are in no report, but for a tally, which costs nothing.
 // An unreachable provider reports as unreachable rather than failing the sweep.
 func (c *Controller) Inventory(ctx context.Context, read runtime.SweepRead) (runtime.Inventory, error) {
 	c.subjects = read.Subjects
@@ -366,7 +369,16 @@ func (c *Controller) Inventory(ctx context.Context, read runtime.SweepRead) (run
 	var wg sync.WaitGroup
 	for _, kinds := range groups {
 		wg.Go(func() {
-			for _, kind := range kinds {
+			cut := false
+			for i, kind := range kinds {
+				// A provider's leftover kinds are one read, never parted.
+				turn := c.turns[kind]
+				if i > 0 && (turn != readLeftover || c.turns[kinds[i-1]] != readLeftover) {
+					cut = cut || runtime.GivesWay(ctx)
+				}
+				if cut && turn != readTally {
+					continue
+				}
 				began := time.Now()
 				reading := ctx
 				if !c.logsIn(kind) {
@@ -380,26 +392,18 @@ func (c *Controller) Inventory(ctx context.Context, read runtime.SweepRead) (run
 		})
 	}
 	wg.Wait()
-	c.sayIfSlow(took, time.Since(started))
+	c.say(took, time.Since(started))
 	return found, nil
 }
 
-// sayIfSlow logs the slowest readers when a sweep ran long: kinds, never records.
-func (c *Controller) sayIfSlow(took map[string]time.Duration, elapsed time.Duration) {
-	if elapsed < runtime.SlowSweep {
+// say logs what a sweep's reads took and the slowest of them: kinds, never records.
+func (c *Controller) say(took map[string]time.Duration, elapsed time.Duration) {
+	if len(took) == 0 {
 		return
 	}
-	kinds := sortedKeys(took)
-	slices.SortStableFunc(kinds, func(a, b string) int { return cmp.Compare(took[b], took[a]) })
-	if len(kinds) > 5 {
-		kinds = kinds[:5]
-	}
-	parts := make([]string, len(kinds))
-	for i, kind := range kinds {
-		parts[i] = fmt.Sprintf("%s %.0fs", kind, took[kind].Seconds())
-	}
-	c.logger().Warn(fmt.Sprintf("sweep read %d kinds in %.0fs; slowest: %s", len(took), elapsed.Seconds(), strings.Join(parts, ", ")),
-		slog.String("event", "controller.sweep.slow"))
+	slowest := slices.MaxFunc(sortedKeys(took), func(a, b string) int { return cmp.Compare(took[a], took[b]) })
+	c.logger().Info("sweep read", slog.String("event", "controller.sweep"), slog.Int("kinds", len(took)), slog.Int64("duration_ms", elapsed.Milliseconds()),
+		slog.String("slowest", slowest), slog.Int64("slowest_ms", took[slowest].Milliseconds()))
 }
 
 func (c *Controller) StepFailures() []runtime.StepFailure { return c.Commands.StepFailures() }

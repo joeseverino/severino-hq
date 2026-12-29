@@ -69,6 +69,9 @@ type GitHubApp struct {
 	// AppID The App ID its settings page gives, a number.
 	AppID string `json:"app_id" setting:"APP_ID"`
 
+	// ClientSecret A client secret from its settings page, which lets each person connect their GitHub account.
+	ClientSecret secret.Value `json:"client_secret,omitempty" setting:"CLIENT_SECRET"`
+
 	// FailureLogIdentity The age identity that opens a failed run's sealed failure logs, and nothing else.
 	FailureLogIdentity secret.Value `json:"failure_log_identity,omitempty" setting:"FAILURE_LOG_IDENTITY"`
 

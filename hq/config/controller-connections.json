@@ -86,6 +86,12 @@
         "source": "field",
         "label": "app_id"
       },
+      "CLIENT_SECRET": {
+        "source": "field",
+        "label": "client_secret",
+        "optional": true,
+        "secret": true
+      },
       "CONNECTION_REF": {
         "source": "connection_ref"
       },

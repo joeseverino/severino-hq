@@ -1,6 +1,7 @@
 """HQ's off-site backup copy, from the ``r2.backup`` reading of each backup
 connection, and the finding that it is late: older than the backup unit's
-own schedule allows, or none yet while a connection has long been set up.
+own schedule allows, none yet while a connection has long been set up, or no
+newer one to come, since the machine's backups are no longer set up.
 
 The controller copies each nightly archive on its first applying pass after
 the backup unit's run (docs/Backup.md, The off-site copy), so a copy is late
@@ -21,7 +22,7 @@ from ..projection import projected
 from ..tone import Tone
 from ..ui import counted
 from .model import Finding, FindingEstate, FindingRule, Level, LookInto
-from .steps import Do, Yours, on_unit
+from .steps import ByHand, Do, Why, Yours, on_unit
 from .unit import follows_unit, unit_machine
 lazy from ..connections.credential_mint import credential_fixes
 lazy from ..connections.rows import connection_rows
@@ -29,6 +30,7 @@ lazy from ..derivations import reached
 lazy from ..entity_links import entity_link
 lazy from ..facts import loaded, stored_snapshot
 lazy from ..paths import reads_whole
+lazy from ..unit_flow import backup_waits
 
 RULE = "offsite-backup-late"
 PROVIDER = "r2"
@@ -99,8 +101,11 @@ def off_site_copies() -> tuple[OffSiteCopy, ...]:
 
 def _late(estate: FindingEstate) -> tuple[Finding, ...]:
     found = []
+    waits = backup_waits()
     for copy in off_site_copies():
-        if not copy.late():
+        # A copy says backups were set up, on this machine or the one it replaced.
+        ended = waits and copy.uploaded_at is not None
+        if not ended and not copy.late():
             continue
         node = estate.connections.get(copy.connection_ref, "")
         found.append(
@@ -108,14 +113,24 @@ def _late(estate: FindingEstate) -> tuple[Finding, ...]:
                 subject=node,
                 part="" if node else copy.connection_ref,
                 part_label="" if node else copy.connection_ref,
-                claim="Off-site backup is late" if copy.uploaded_at else "No off-site backup yet",
-                gist=say(t"Newest copy {when(copy.uploaded_at)}; allowed {_ALLOWED}.") if copy.uploaded_at else "",
+                claim="Backups are no longer set up"
+                if ended
+                else "Off-site backup is late"
+                if copy.uploaded_at
+                else "No off-site backup yet",
+                gist=say(t"Newest copy {when(copy.uploaded_at)}.")
+                if ended
+                else say(t"Newest copy {when(copy.uploaded_at)}; allowed {_ALLOWED}.")
+                if copy.uploaded_at
+                else "",
                 evidence=(
                     ("Newest copy", when(copy.uploaded_at) if copy.uploaded_at else "none"),
                     ("Allowed age", _ALLOWED),
                     *((("Copies kept", counted(copy.copies, "copy", "copies")),) if copy.copies else ()),
                 ),
-                steps=on_unit(
+                steps=(ByHand("Set up backups", "sudo hq-host backup --key", Why.SUDO),)
+                if ended
+                else on_unit(
                     "infrastructure.resource.start",
                     BACKUP_UNIT,
                     unit_machine(estate, BACKUP_UNIT),
@@ -135,7 +150,11 @@ RULES: tuple[FindingRule, ...] = (
     FindingRule(
         RULE,
         "Off-site backup late",
-        (Level(Tone.ATTENTION, f"the newest off-site backup is older than {_ALLOWED}"),),
+        (
+            Level(
+                Tone.ATTENTION, f"the newest off-site backup is older than {_ALLOWED}, or backups are no longer set up"
+            ),
+        ),
         _late,
         gathered=True,
         reads=BACKUP_KIND,
@@ -145,7 +164,7 @@ RULES: tuple[FindingRule, ...] = (
                 label="Check backup unit",
             )
         ),
-        clears=f"a copy newer than {_ALLOWED} arrives",
+        clears=f"backups are set up and a copy newer than {_ALLOWED} arrives",
         follows=follows_unit(lambda _finding: BACKUP_UNIT),
         tools=("r2",),
     ),

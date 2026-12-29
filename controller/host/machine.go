@@ -26,6 +26,8 @@ type Machine struct {
 	// Seal holds the controller's sealing keys (SealDir on a host), and
 	// SealPublic the public half the web seals with (SealPublicKey).
 	Seal, SealPublic string
+	// ACME is the controller's certificate state (ACMEDir on a host).
+	ACME string
 	// SecretKey is HQ's signing key (SecretKeyFile on a host), and AppEnv the
 	// application environment the renderer wrote.
 	SecretKey, AppEnv string
@@ -43,13 +45,11 @@ type Machine struct {
 	Runs string
 	// Sudoers is where the runner's sudo rule is installed.
 	Sudoers string
+	// WorkerdDir is where the runtime of the events Worker on this host is
+	// installed (WorkerdDir on a host).
+	WorkerdDir string
 	// HostConfig is the host's own configuration (Config).
 	HostConfig string
-	// Programs installs the programs the host runs from outside the tree,
-	// each at its pinned release: the signature verifier a deploy uses, and
-	// the runtime of the events Worker on this host. One already in place at
-	// its pin is left as it is, so every setup runs it.
-	Programs func(ctx context.Context) error
 	// Units is this host's systemd (package systemd).
 	Units Units
 	// Command builds a command; a test substitutes its own.

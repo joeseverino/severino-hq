@@ -51,7 +51,7 @@ var estateJSON []byte
 
 var estateAnswers = sync.OnceValue(func() replies {
 	var said replies
-	if err := json.Unmarshal(estateJSON, &said); err != nil {
+	if err := json.Unmarshal([]byte(certificates().Replace(string(estateJSON))), &said); err != nil {
 		panic(err)
 	}
 	e := estate{answers: replies{}}
@@ -274,7 +274,8 @@ func (e *estate) connections() runtime.Connections {
 		apiTokenConnection(runtime.ConnectionProviderPortainer, "portainer", "https://portainer.example.com", "synthetic"),
 		apiTokenConnection(runtime.ConnectionProviderCloudflareAPI, "cloudflare", "https://cloudflare.example.com", "synthetic"),
 		oauthConnection(runtime.ConnectionProviderTailscale, "tailnet", "client-id", "synthetic"),
-		githubAppConnection("hq-app", "12345"),
+		connections.Connection{Ref: "hq-app", Provider: string(runtime.ConnectionProviderGitHubApp), GitHubApp: &connections.GitHubApp{
+			AppID: "12345", SigningKey: "synthetic", ClientSecret: secret.New(neverSaid + "-client")}},
 		serviceAccountConnection("vault", "synthetic"),
 		sshConnection("edge", connections.SSHTransport{Host: "192.0.2.9", User: "hq", Port: "7722", HostKey: "ssh-ed25519 AAAA", Role: caddyRole}),
 		sshConnection("hq", connections.SSHTransport{Host: "192.0.2.8", User: "hq", Port: "7722", HostKey: "ssh-ed25519 AAAA"}),
@@ -300,7 +301,10 @@ func (e *estate) controller() *Controller {
 			return e.ran("ssh "+ref+" "+operation, stdin)
 		}}
 	r.Dial = func(_ context.Context, _ string, port int) bool { return port == 8080 }
-	r.Opener = fakeOpener{"sealed|feed-school|" + calendarAddressSlot: "https://feeds.example.com/a.ics"}
+	r.Opener = fakeOpener{
+		"sealed|feed-school|" + calendarAddressSlot:  "https://feeds.example.com/a.ics",
+		"sealed|github-account-7|" + githubGrantSlot: `{"access": "ghu_000000000000000000000000000001", "refresh": "ghr_000000000000000000000000000001", "expires": "2999-01-01T00:00:00Z"}`,
+	}
 	r.FeedFetch = func(_ context.Context, address string, _ int64) ([]byte, error) { return e.fetched(address) }
 	r.Picture = func(_ context.Context, address string, _ int) (string, []byte, error) {
 		body, err := e.fetched(address)
@@ -420,15 +424,19 @@ func (e *estate) computed(ask asked) (json.RawMessage, bool) {
 	case strings.HasPrefix(at, "POST api.github.com/app/installations/"):
 		token, _ := json.Marshal(githubToken + ask.sent)
 		return fmt.Appendf(nil, `{"$status":201,"$body":{"token":%s,"expires_at":"2030-01-01T00:00:00Z"}}`, token), true
+	case strings.HasPrefix(at, "TLS "):
+		return []byte(`{"$status":503}`), true // a name no certificate is said of
 	case at == "GET api.github.com/rate_limit":
 		left := e.left - e.spending()
 		core := fmt.Sprintf(`{"limit":5000,"remaining":%d,"reset":%d,"used":%d}`, left, githubReset, 5000-left)
 		return []byte(`{"resources":{"core":` + core + `},"rate":` + core + `}`), true
+	case strings.HasPrefix(query, "b0=") || strings.HasPrefix(query, "compose="):
+		return e.files(ask), true
 	case at == "POST api.github.com/graphql":
 		asked, _ := url.ParseQuery(query)
 		data := replies{}
 		for name := range asked {
-			if index, repository := strings.CutPrefix(name, "n"); repository {
+			if index, repository := strings.CutPrefix(name, "n"); repository && name != "name" {
 				data["r"+index] = e.answers["state of "+asked.Get("owner")+"/"+asked.Get(name)]
 				if data["r"+index] == nil {
 					data["r"+index] = e.answers["state of a repository"]
@@ -439,6 +447,43 @@ func (e *estate) computed(ask asked) (json.RawMessage, bool) {
 		return body, err == nil && len(data) > 0
 	}
 	return []byte("[]"), strings.HasPrefix(at, "GET api.github.com/") && strings.HasSuffix(at, "/annotations")
+}
+
+// files is what GitHub answers of the files the estate holds, each under
+// "file COMMIT:PATH": the ones a query names, or every one of a folder.
+func (e *estate) files(ask asked) json.RawMessage {
+	var query struct{ Variables map[string]any }
+	_ = json.Unmarshal([]byte(ask.sent), &query)
+	blob := func(name string) Object {
+		var text *string
+		if _ = json.Unmarshal(e.answers["file "+name], &text); text == nil {
+			return nil
+		}
+		return Object{"oid": edge.Blob([]byte(*text)), "text": text, "isTruncated": false}
+	}
+	repository, folders, order := Object{}, map[string][]any{}, []any{}
+	folder, _ := query.Variables["compose"].(string)
+	for _, name := range sortedKeys(e.answers) {
+		if under, held := strings.CutPrefix(name, "file "+folder+"/"); held && folder != "" && string(e.answers[name]) != "null" {
+			app, file, _ := strings.Cut(under, "/")
+			object := any(Object{}) // A folder deeper than the query asks.
+			if file, _, deeper := strings.Cut(file, "/"); !deeper {
+				object = blob(folder + "/" + app + "/" + file)
+			}
+			folders[app] = append(folders[app], Object{"name": path.Base(file), "object": object})
+		}
+	}
+	for _, app := range sortedKeys(folders) {
+		order = append(order, Object{"name": app, "object": Object{"entries": folders[app]}})
+	}
+	repository["compose"] = Object{"entries": order}
+	for variable, name := range query.Variables {
+		if index, asked := strings.CutPrefix(variable, "b"); asked {
+			repository["b"+index] = blob(name.(string))
+		}
+	}
+	body, _ := json.Marshal(Object{"data": Object{"repository": repository}})
+	return body
 }
 
 // spends is whether a request spends of the App's installation: every
@@ -560,6 +605,10 @@ func requestName(req *http.Request, sent []byte) string {
 			return named(name + "?pulls=" + repository)
 		case query.Variables["main_0_0"] != nil:
 			return named(name + "?files=" + repository)
+		case query.Variables["production"] != nil:
+			return named(name + "?deployments=" + repository)
+		case query.Variables["compose"] != nil:
+			return named(name + "?compose=" + repository)
 		case query.Variables["kept"] != nil:
 			return named(name + "?history=" + repository)
 		}
@@ -595,13 +644,12 @@ func (e *estate) ran(command string, stdin []byte) ([]byte, []byte, int, error) 
 func (e *estate) Reaches(machine string) bool { return machine == estateMachine }
 
 // Peer is the leaf an address serves for a name, from the chain the estate answers.
-func (e *estate) Peer(_ context.Context, domain, address string) ([]byte, error) {
+func (e *estate) Peer(_ context.Context, domain, address string) (*x509.Certificate, error) {
 	given, err := e.answer(asked{request: "TLS " + address + " " + domain})
 	if err != nil || given.Status != http.StatusOK {
 		return nil, &tlsReadError{reason: "connection refused"}
 	}
-	leaf, err := edge.FirstCertificate(given.Body)
-	return leaf.Raw, err
+	return edge.FirstCertificate(given.Body)
 }
 
 // Act asks the machine's systemd for verb on a unit.
@@ -845,8 +893,8 @@ var unsaid = map[string]string{
 }
 
 // unlike is where got says something good does not, or "" where it says no
-// more than that a member was not read: null, left out, or beside a read that
-// is false. A member empty in place of a value passes only where another kind
+// more than that a member was not read: null with or without why, left out, or
+// beside a read that is false. A member empty in place of a value passes only where another kind
 // of the sweep tells why, or unsaid names it.
 func unlike(at string, good, got any, toldBeside bool) string {
 	if got == nil || reflect.DeepEqual(good, got) || got == 0.0 && unsaid[at] != "" {
@@ -862,6 +910,9 @@ func unlike(at string, good, got any, toldBeside bool) string {
 				return ""
 			}
 			for name, value := range got {
+				if member, why := strings.CutSuffix(name, "_unread"); why && value != "" && got[member] == nil {
+					continue
+				}
 				if found := unlike(at+"."+name, good[name], value, toldBeside); found != "" {
 					return found
 				}

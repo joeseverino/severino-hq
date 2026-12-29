@@ -22,6 +22,7 @@ SHIPPED = (
     "hq/README.md",
     "deploy/unit.sh",
     "deploy/automation/image",
+    "deploy/bin/hq-edge",
     "deploy/bin/hq-host",
     "deploy/bin/hq-secrets",
     "deploy/workerd/index.js",

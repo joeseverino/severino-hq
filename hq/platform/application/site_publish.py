@@ -18,18 +18,21 @@ from functools import partial
 from typing import Annotated, Any, Final, cast
 
 from django.db import transaction
+from django.db.models import QuerySet
 from django.utils import timezone
 from django.utils.text import get_text_list
 from pydantic import Field, StringConstraints
 
-from hq.domains.control_plane.models import OperationRequest
+from hq.domains.control_plane.models import UNENDED, OperationRequest
 from hq.domains.control_plane.names import HOSTNAME_LENGTH, SITE_NAME_PATTERN, normalized_hostname
 from hq.domains.control_plane.observations.caddy import SERVER_KIND, CaddySite
 from hq.domains.control_plane.provider_adapters.caddy import NOTE, SITE_UPSTREAM, SNIPPET, PublishAsked
+from hq.domains.control_plane.provider_adapters.github import REPOSITORY
 lazy from hq.domains.control_plane.models import ManagedResource
 lazy from hq.platform.core.attribution import hqs_own, own_operation
 
 from .approval_subjects import Change, Declaration, every_call
+from .caddy_files import READ, contents, held_to
 from .change_flow import UNDO, call_off, hands, takes_back
 from .checks import Need
 from .command_fields import Checked, Describe
@@ -59,6 +62,7 @@ from .site_servers import (
     GIT_HOSTS,
     LETS_IN,
     NAME_KIND,
+    NEEDS_APPROVAL,
     NOWHERE,
     PLAIN,
     PRIVATE_CA,
@@ -73,6 +77,7 @@ from .site_servers import (
     leads_to,
     leaving,
     line_of,
+    loads,
     managed,
     resolves,
     served_by,
@@ -93,7 +98,7 @@ lazy from .doors import is_hq
 lazy from .entity_links import entity_link
 lazy from .hq_self import hq_hostnames, sign_in_hostname
 lazy from .infrastructure import save_carried
-lazy from .instance_rows import REFUSED, WAITS, Carried, Move, Place, Weighed, carried, go_on, named_by
+lazy from .instance_rows import REFUSED, WAITS, Carried, Move, Place, Weighed, carried, go_on, named_by, ref
 lazy from .landings import Landing
 lazy from .pins import follow
 lazy from .sequence_steps import Flow
@@ -110,9 +115,9 @@ CHANGE, AGAIN, RETRY, REVIEW = "change", "again", "retry", "review"
 REMOVE: Final = "service.remove"
 # The capability that has a server load what its repository holds.
 LOAD: Final = "service.sites.apply"
-# The capability that lets a server load a Caddyfile that changed.
+# The capability that lets the servers of a repository load a Caddyfile that changed, or a list of sites that lost one.
 APPROVE: Final = "service.caddyfile.approve"
-NONE_WAITS: Final = "No server is waiting for that Caddyfile. See the server's workflow in `sequences`."
+NONE_WAITS: Final = "No server of that repository is waiting for its Caddy files."
 
 
 type SiteName = Annotated[
@@ -211,7 +216,7 @@ class PublishCommand:
 class SiteChange:
     """A call worked out: the server, its site as it stands and as it would,
     and its name's way there. With neither site it brings the server to what
-    git holds, and is named by its machine."""
+    git holds, and is named by its folder (``loading``)."""
 
     name: str
     server: SiteServer
@@ -298,6 +303,12 @@ class SiteChange:
             Weighed(label=label, said=way.moves, because=way.unwritten) for label, way in ways.items() if way.moves
         )
         return Flow(WORKFLOW, self.name, Carried(names=self.names, moves=(move,), on=on, weighed=weighed))
+
+
+def loading(server: SiteServer) -> SiteChange:
+    """``server`` brought to what git holds."""
+
+    return SiteChange(folder_of(server.name), server)
 
 
 def _server(command: PublishCommand | RemoveSiteCommand, name: str) -> SiteServer:
@@ -509,7 +520,7 @@ def _asked(
 def _spec(names: Mapping[str, str], site: CaddySite | None) -> dict[str, Any]:
     return {
         "connection_ref": names["connection_ref"],
-        "domain": site["name"] if site else names["hostname"],
+        "domain": site["name"] if site else names["server" if loads(names) else "hostname"],
         "upstream": site["upstream"] if site else "",
     }
 
@@ -559,7 +570,7 @@ def site_answers(operation: OperationRequest) -> dict[str, Any]:
     if not said.applied:
         if said.put_back or undoes or operation.state == OperationRequest.State.CANCELLED:
             return {}
-        return {WAITS: "Caddyfile needs approval" if said.waits_for else "Retrying automatically"}
+        return {WAITS: NEEDS_APPROVAL if said.waits_for else "Retrying automatically"}
     if server is None:
         return {}
     if undoes:
@@ -624,49 +635,64 @@ def _named(operation: OperationRequest, names: Mapping[str, str], server: SiteSe
 
 @dataclass(frozen=True, slots=True)
 class ApproveCaddyfileCommand(OperationCommand):
-    """A changed Caddyfile a server waits to load, by its content."""
+    """The changed Caddy files the servers of a repository wait to load, by their content."""
 
-    server: Annotated[
-        str, Field(max_length=100, title="Server"), Describe(api="The machine that waits, by its name in HQ.")
-    ] = field(kw_only=True)
-    caddyfile: Annotated[
+    repository: Annotated[
         str,
-        Field(pattern=r"^[0-9a-f]{40}$", title="Caddyfile"),
-        Describe(api="The Caddyfile you read, by its git blob."),
+        Field(pattern=REPOSITORY, max_length=140, title="Repository"),
+        Describe("As owner/name.", api="The repository that holds them."),
+    ] = field(kw_only=True)
+    caddyfiles: Annotated[
+        str,
+        READ,
+        Describe(
+            api="Each server's changed Caddy files you read, by the name in its publish's `status.waits_for`, "
+            "sorted, with a space between two. Any other is refused, naming those that wait."
+        ),
     ] = field(kw_only=True)
 
 
-def waiting(server: str) -> Any:
-    """The change its approval is asked under where ``server`` waits for one,
-    None where it waits for none: the one judged last, whose difference is
-    the whole of what an approval loads. The others follow it (``_go_on``)."""
+def letting(server: str, caddyfiles: str) -> QuerySet[OperationRequest]:
+    """The work under way that has ``server`` load the ``caddyfiles`` it waited for, approved."""
 
-    spec = sequences.named(WORKFLOW)
-    each_open = spec.now().values() if spec is not None else ()
-    waits = (each for each in each_open if each.waits_for and each.names["server"] == server)
-    return max(waits, key=lambda each: each.work.completed_at or timezone.now(), default=None)
+    asks = OperationRequest.objects.filter(action=OperationRequest.Action.PUBLISH, state__in=UNENDED)
+    return asks.filter(hosts__host=server, input__approved=caddyfiles)
 
 
-def waits_on(named: Mapping[str, Any]) -> OperationRequest | None:
-    """The work that waits for the Caddyfile ``named`` names by its server and content."""
+def waiting(repository: str) -> tuple[Any, ...]:
+    """The change each server of ``repository`` waits to have approved: the one
+    judged last there, whose difference is the whole of what an approval loads.
+    Their one approval is asked under the last of them, and the others follow it."""
 
-    waits = waiting(str(named.get("server")))
-    return waits.work if waits is not None and waits.waits_for == named.get("caddyfile") else None
+    spec, servers, found = sequences.named(WORKFLOW), site_servers(), dict[str, Any]()
+    waits = [each for each in (spec.now().values() if spec is not None else ()) if each.waits_for]
+    for each in sorted(waits, key=lambda each: each.work.completed_at or timezone.now()):
+        server = servers.get(each.names["server"])
+        if server is not None and server.repository == repository and not letting(server.name, each.waits_for).exists():
+            found.pop(server.name, None)
+            found[server.name] = each
+    return tuple(found.values())
 
 
-def _by_itself(work: OperationRequest) -> bool:
-    return setup_of((work.input or {})["repository"]) is None
+def waits_of(waits: Iterable[Any]) -> list[str]:
+    """Each that ``waits``, as its server and the content of its Caddy files."""
+
+    return sorted(f"{each.names['server']} {each.waits_for}" for each in waits)
+
+
+def _by_itself(waits: tuple[Any, ...]) -> bool:
+    return setup_of(waits[0].names["repository"]) is None
 
 
 # One that goes with a setup is approved there alone (``setup_sites``).
 BY_ITSELF: Final = Need("caddyfile-by-itself", _by_itself, worded("It is approved with the setup its commit brings"))
 
 
-def _whole(work: OperationRequest, *, approved: str = "") -> tuple[Mapping[str, str], PublishAsked, Flow]:
+def _whole(work: OperationRequest) -> tuple[Mapping[str, str], PublishAsked, Flow]:
     """What ``work`` was asked for, to be asked again: what its workflow names, its input and its workflow."""
 
     names, asked = named_by(work), cast(PublishAsked, work.input)
-    given = _input(names, was=asked["was"], now=asked["now"], approved=approved or asked["approved"])
+    given = _input(names, was=asked["was"], now=asked["now"], approved=asked["approved"])
     return names, given, Flow(WORKFLOW, names["hostname"], carried(work.instance) if work.instance else None)
 
 
@@ -678,7 +704,9 @@ def _go_on(server: SiteServer, *, loaded: bool = False) -> bool:
     works = unfinished(server)
     if loaded:
         theirs = (each for each in waiting_on(server) if not is_hq(each.requested_actor, each.requested_interface))
-        works += tuple(each for each in theirs if each.instance is not None and each.instance.key == server.name)
+        works += tuple(
+            each for each in theirs if each.instance is not None and each.instance.key == folder_of(server.name)
+        )
     for work in works:
         carry_on(work, _again)
     return bool(works)
@@ -705,9 +733,7 @@ def folders_moved(kinds: Iterable[str], *, principal: Principal) -> None:
         _settled(server)
         behind = Behind.of(server)
         if behind.due and not _go_on(server):
-            # A commit goes as one: a list of sites that moved alone waits for its setup, while a Caddyfile is judged at once.
-            if not behind.sites_alone or setup_of(server.repository) is None:
-                _bring(behind, principal)
+            _bring(behind, principal)
         elif server.answers and server.caddy is not None and server.caddy.installed == server.files:
             _go_on(server, loaded=True)
         elif behind.again is not None and not behind.due:
@@ -720,15 +746,15 @@ def _settled(server: SiteServer) -> None:
     for work in waiting_on(server):
         key, now = work.instance.key if work.instance is not None else "", (work.input or {}).get("now")
         read = work.completed_at and server.files_at and server.files_at > work.completed_at
-        if read and key != server.name and server.site(key) != now:
+        if read and key != folder_of(server.name) and server.site(key) != now:
             go_on(work, {REFUSED: "It changed in git."})
 
 
 def load_approved(server: SiteServer, caddyfile: str, *, asked: OperationRequest, within: str = "") -> OperationRequest:
-    """Have ``server`` load its folder with the ``caddyfile`` approved in
+    """Have ``server`` load its folder with the Caddy files approved in
     ``asked``, as who asked and approved that, once for it: a step of the instance ``within`` too, by name."""
 
-    load, acting = SiteChange(server.name, server), acting_for(asked)
+    load, acting = loading(server), acting_for(asked)
     permit(command_spec(APPROVE), held_now(acting))
     with own_operation(asked, operation=LOAD, principal=acting):
         route = _route(load.names, acting)
@@ -746,41 +772,57 @@ def load_approved(server: SiteServer, caddyfile: str, *, asked: OperationRequest
 def _bring(behind: Behind, principal: Principal) -> None:
     last = behind.last
     if last and last.state == OperationRequest.State.FAILED and (let := (last.input or {}).get("approved")):
-        # What was read stays read: the receiver loads that Caddyfile alone.
+        # What was read stays read: the receiver loads that alone.
         with suppress(HostRefusal), transaction.atomic():
             load_approved(behind.server, let, asked=last)
             return
-    load = SiteChange(behind.server.name, behind.server)
+    load = loading(behind.server)
+    given = _input(load.names)
+    # A commit goes as one: while its setup waits, the server says what it would load, which is approved with that.
+    if setup_of(behind.server.repository) is not None:
+        given["compares"] = True
     with hqs_own(LOAD):
         route = _route(load.names, principal)
-        fields = asked_fields(principal, reason="", generation=route.generation, **_input(load.names))
+        fields = asked_fields(principal, reason="", generation=route.generation, **given)
         once = f"load:{behind.last.pk if behind.last else behind.server.name}"
         enqueue(OperationRequest.Action.PUBLISH, lambda: (route, fields), once=once, flow=load.flow)
     ask()
 
 
-def files_moved(work: OperationRequest) -> tuple[dict[str, str], dict[str, str]]:
-    """Its server's two files as they stand and as loading the Caddyfile ``work`` waits for would leave them."""
+def files_moved(work: OperationRequest, of: str = "") -> tuple[dict[str, str], dict[str, str]]:
+    """Its server's two files as they stand and as loading what ``work`` waits for would
+    leave them, each by its name after whose it is, ``of``."""
 
     changes = status_of(work).changes
     before: Mapping[str, Any] = (changes.was if changes else None) or {}
     after: Mapping[str, Any] = changes.now if changes else {}
     was, now = (
-        {"Caddyfile": each.get("caddyfile", ""), "sites.caddy": each.get("sites", "")} for each in (before, after)
+        {f"{of}Caddyfile": each.get("caddyfile", ""), f"{of}sites.caddy": each.get("sites", "")}
+        for each in (before, after)
     )
     return was, now
 
 
-def approving(command: ApproveCaddyfileCommand | None, current: OperationRequest) -> Change:
-    names, (before, after) = named_by(current), files_moved(current)
-    unknown = () if any(before.values()) else ("The running files aren't in git, so the new ones are shown in full.",)
+def approving(command: ApproveCaddyfileCommand | None, current: tuple[Any, ...]) -> Change:
+    names, waits = current[-1].names, waits_of(current)
+    if command is not None:
+        held_to(command.caddyfiles, waits)
+    before, after, unknown = dict[str, str](), dict[str, str](), list[str]()
+    works = {each.names["server"]: each.work for each in current}
+    for server in (servers := sorted(works)):
+        named, on = (f"{server} ", f" on {server}") if len(servers) > 1 else ("", "")
+        was, now = files_moved(works[server], named)
+        before, after = before | was, after | now
+        if not any(was.values()):
+            unknown.append(f"The running files{on} aren't in git, so the new ones are shown in full.")
     return Change(
         kind=Kind.MACHINE,
         key=names["server"],
         before=before,
         after=after,
-        label=f"{names['repository']} · {folder_of(names['server'])}",
-        warnings=unknown,
+        label=" · ".join((names["repository"], *map(folder_of, servers))),
+        warnings=tuple(unknown),
+        read={"servers": get_text_list(servers, "and"), "caddyfiles": contents(waits)},
         again=True,
         flow=Flow(WORKFLOW, names["hostname"]),
     )
@@ -788,14 +830,17 @@ def approving(command: ApproveCaddyfileCommand | None, current: OperationRequest
 
 @transaction.atomic
 def approve_caddyfile(
-    command: ApproveCaddyfileCommand, *, consented: Consented, current: OperationRequest
+    _command: ApproveCaddyfileCommand, *, consented: Consented, current: tuple[Any, ...]
 ) -> OperationAsked:
-    """Have the server load the Caddyfile that was read, and what waited on it."""
+    """Have each server load the Caddy files that were read, and what waited on them."""
 
-    if (server := site_servers().get(command.server)) is not None:
-        _able(server)
-    names, given, flow = _whole(current, approved=command.caddyfile)
-    return _asked(names, flow, consented=consented, approved=given["approved"], was=given["was"], now=given["now"])
+    *others, last = [(_able(site_servers()[each.names["server"]]), each) for each in current]
+    names, given, flow = _whole(last[1].work)
+    asked = _asked(names, flow, consented=consented, approved=last[1].waits_for, was=given["was"], now=given["now"])
+    first = OperationRequest.objects.select_related("instance").get(pk=asked["operation"]["id"])
+    for server, each in others:
+        load_approved(server, each.waits_for, asked=first, within=ref(first.instance) if first.instance else "")
+    return asked
 
 
 @dataclass(frozen=True, slots=True)
@@ -813,9 +858,9 @@ def _asked_server(named: Mapping[str, Any]) -> SiteServer | None:
 
 @transaction.atomic
 def load_sites(command: LoadSitesCommand, *, consented: Consented, current: SiteServer) -> OperationAsked:
-    """Have the server load what git holds now, where its Caddyfile waits for no one."""
+    """Have the server load what git holds now, where that waits for no one."""
 
-    load = SiteChange(_able(current).name, current)
+    load = loading(_able(current))
     return _asked(load.names, load.flow, consented=consented)
 
 
@@ -841,11 +886,12 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
                 "The server loads it and checks each site. If one stops answering, the change is reverted.",
                 "Write its name in AdGuard Home once it answers, where HQ writes names in its domain.",
                 "Take the name it gives up out of AdGuard Home, where HQ keeps it and it leads to that server.",
-                "Wait for an operator to approve the server's Caddyfile where that changed too.",
+                "Wait for an operator to approve the server's Caddy files where more than this site changed or went.",
                 "The change names the new and previous address.",
                 "Undo sends the lines as they were.",
             ),
             tools=("github_app", "forgejo", "ssh", "adguard"),
+            lands=True,
         ),
         CapabilitySpec(
             REMOVE,
@@ -866,25 +912,30 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
                 "Take its name out of AdGuard Home last, where HQ wrote it and it leads to that server.",
             ),
             tools=("github_app", "forgejo", "ssh", "adguard"),
+            lands=True,
         ),
         CapabilitySpec(
             APPROVE,
-            "Approve a changed Caddyfile for its server to load.",
+            "Approve a repository's changed Caddy files for its servers to load.",
             Effect.INFRASTRUCTURE_CHANGE,
             Capability.MANAGE_INFRASTRUCTURE,
             ApproveCaddyfileCommand,
             approve_caddyfile,
-            addressed=Addressed(find=waits_on, missing=NONE_WAITS, by=("server", "caddyfile")),
+            addressed=Addressed(
+                find=lambda named: waiting(str(named.get("repository"))) or None,
+                missing=NONE_WAITS,
+                by=("repository",),
+            ),
             needs=(BY_ITSELF,),
             change=approving,
             waits=every_call,
-            label="Approve a Caddyfile",
-            verb="Approve Caddyfile",
+            label="Approve Caddy files",
+            verb="Approve",
             variants=((REVIEW, "Review"),),
-            wants="have a server load a changed Caddyfile",
+            wants="have servers load changed Caddy files",
             approves=True,
             execution_notes=(
-                "The server loads that Caddyfile alone, while its folder still holds it, and every site that waits on it.",
+                "Each server loads those alone: one changed or removed since waits again. Every site that waits on them follows.",
             ),
             tools=("github_app", "forgejo", "ssh"),
         ),
@@ -904,7 +955,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             wants="update a server from git",
             execution_notes=(
                 "The server reads its folder for itself and asks each of its sites once Caddy has it.",
-                "A Caddyfile it has not served waits for an operator to approve it.",
+                "A changed Caddyfile, and a site changed or removed, waits for an operator to approve it.",
             ),
             tools=("github_app", "forgejo", "ssh"),
         ),

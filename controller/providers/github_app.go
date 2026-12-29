@@ -47,12 +47,14 @@ const (
 )
 
 // githubConnection is one GitHub App connection: the ref its signing key is
-// rendered under, the app it signs for, and the identity that opens a failed
-// run's sealed failure logs, where the connection holds one.
+// rendered under, the app it signs for, and where the connection holds them,
+// the client secret a person's grant is made with and the identity that opens a
+// failed run's sealed failure logs.
 type githubConnection struct {
-	ref         string
-	appID       string
-	failureLogs secret.Value
+	ref          string
+	appID        string
+	clientSecret secret.Value
+	failureLogs  secret.Value
 }
 
 func (r *Registry) admitGitHub() {
@@ -68,6 +70,7 @@ func (r *Registry) admitGitHub() {
 	act(r, runtime.ActionGitHubProposalPropose, r.githubPropose)
 	act(r, runtime.ActionGitHubDeploymentReconcile, r.githubDeploy)
 	act(r, runtime.ActionGitHubFirewallPathSave, r.firewallSave)
+	act(r, runtime.ActionGitHubAccountReconcile, r.githubAccount)
 }
 
 func (r *Registry) githubConnection(ref string) (githubConnection, error) {
@@ -82,7 +85,7 @@ func (r *Registry) githubConnection(ref string) (githubConnection, error) {
 	if _, err := strconv.ParseUint(app.AppID, 10, 64); err != nil {
 		return githubConnection{}, &ProviderError{Message: "GitHub App app_id is not a number"}
 	}
-	return githubConnection{ref: connection.Ref, appID: app.AppID, failureLogs: app.FailureLogIdentity}, nil
+	return githubConnection{ref: connection.Ref, appID: app.AppID, clientSecret: app.ClientSecret, failureLogs: app.FailureLogIdentity}, nil
 }
 
 // signingKey is the path a connection's key is rendered at, reachable only
@@ -315,10 +318,20 @@ func (r *Registry) githubInstalledOn(ctx context.Context, name string) (*githubR
 }
 
 // writesAs has every request of an action on the repository, its queries too,
-// carry one token that holds permissions.
-func (g *githubRepository) writesAs(ctx context.Context, permissions githubapi.AppPermissions) (err error) {
-	g.token, err = g.r.githubToken(ctx, g.c, []string{g.name}, permissions)
-	g.grant, g.api = permissions, g.r.githubClient(g.token, true, err)
+// carry one token of the App's that holds permissions, but its merge, which is
+// the person's whose decision the action is. Whose is settled here, before
+// anything is written, so no pull request is opened that then cannot merge.
+func (g *githubRepository) writesAs(ctx context.Context, permissions githubapi.AppPermissions) error {
+	token, err := g.r.githubToken(ctx, g.c, []string{g.name}, permissions)
+	g.token, g.grant, g.api = token, permissions, g.r.githubClient(token, true, err)
+	g.merges = g.api
+	if err != nil {
+		return err
+	}
+	token, g.as, err = g.personal(ctx)
+	if token != "" {
+		g.merges = g.r.githubClient(token, true, err)
+	}
 	return err
 }
 

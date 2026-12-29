@@ -10,7 +10,7 @@ from django.utils import timezone
 from hq.domains.control_plane.models import ManagedResource
 from hq.domains.control_plane.providers import PROVIDERS
 from hq.platform.application.markup_testing import elements, text
-from hq.platform.application.report_testing import certificate_served
+from hq.platform.application.report_testing import certificate_until
 from hq.platform.core.testing import operator
 
 from ..capabilities import capability_registry
@@ -62,8 +62,8 @@ class EveryTargetedCommandPreselectsTests(TestCase):
             if way is not None:
                 # A workflow's press is offered while its step is the person's:
                 # a certificate's renewal, once it is inside its window.
-                due = certificate_served(not_after=(timezone.now() + timedelta(days=5)).strftime("%Y-%m-%dT%H:%M:%SZ"))
-                ManagedResource.objects.filter(key=key).update(status=due)
+                due = certificate_until(timezone.now() + timedelta(days=5))
+                ManagedResource.objects.filter(key=key).update(**due)
             with self.subTest(command=spec.name):
                 # A workflow's press opens from the link its step builds.
                 url = way.press_url(key, spec.name, key) if way is not None else command_url(spec.name, key)

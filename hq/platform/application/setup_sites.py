@@ -1,7 +1,7 @@
-"""The Caddyfiles that go with a setup of the machines (``SITES``, a
+"""The Caddy files that go with a setup of the machines (``SITES``, a
 ``WithSetup``). A commit applies as one: while the setup it brings waits to be
 applied (``automation_heads.setup_of``), the one approval of that is also of
-each Caddyfile that waits then, by the git blob that was read, and each server
+the files that wait then, by the name that was read, and each server
 loads its own once the setup is done and the release of the apps after it."""
 
 from collections.abc import Iterable
@@ -15,26 +15,25 @@ from hq.domains.control_plane.observations.caddy import SERVER_KIND
 from .automation_heads import setup_of
 from .record_errors import HostRefusal
 from .sequences import WithSetup
-from .site_publish import APPROVE, files_moved, load_approved, waiting
+from .site_publish import APPROVE, files_moved, load_approved, waiting, waits_of
 from .site_servers import site_servers
 lazy from .approval_review import compare
 
 
 def _waits(preview: OperationRequest) -> list[str]:
-    """Each server whose Caddyfile applying ``preview`` lets through: none
+    """Each server whose Caddy files applying ``preview`` lets through: none
     while a newer head is still to be previewed, which what waits may be of."""
 
-    found = []
-    for name, server in sorted(site_servers().items()):
-        setup = setup_of(server.repository)
-        its = setup is not None and setup.row is not None and setup.asked[0] == preview
-        if its and (asked := waiting(name)) is not None:
-            found.append(f"{name} {asked.waits_for}")
-    return found
+    found: list[str] = []
+    for repository in {server.repository for server in site_servers().values()}:
+        setup = setup_of(repository)
+        if setup is not None and setup.row is not None and setup.asked[0] == preview:
+            found += waits_of(waiting(repository))
+    return sorted(found)
 
 
 def _starts(run: OperationRequest, named: Iterable[str]) -> list[str]:
-    """Have each server load the Caddyfile the approval of ``run`` ``named``.
+    """Have each server load the Caddy files the approval of ``run`` ``named``.
     One HQ may not ask for now is left waiting, to be approved by itself."""
 
     began, within = [], run.instance.name if run.instance is not None else ""

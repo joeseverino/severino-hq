@@ -48,12 +48,12 @@ def landing(root: Path, among: Collection[str] = ()) -> Landing | None:
         return Landing(_pushed_as(upstream), upstream)
     if own in among:
         return Landing(own, f"refs/heads/{own}")
-    listed = git(root, "for-each-ref", "--format=%(refname:lstrip=2) %(upstream)", "refs/heads") or ""
-    apart: dict[tuple[str, str], tuple[int, ...]] = {}
-    for name, _, upstream in sorted(line.partition(" ") for line in listed.splitlines()):
-        counts = (git(root, "rev-list", "--left-right", "--count", f"HEAD...refs/heads/{name}") or "").split()
-        if upstream and len(counts) == 2:
-            apart[name, upstream] = tuple(map(int, counts))
+    # Every branch in one walk: a checkout can hold hundreds, and a rev-list for each is a process for each.
+    listed = git(root, "for-each-ref", "--format=%(refname:lstrip=2) %(upstream) %(ahead-behind:HEAD)", "refs/heads")
+    apart: dict[tuple[str, str], tuple[int, int]] = {}
+    for name, upstream, ahead, behind in (line.split(" ") for line in (listed or "").splitlines()):
+        if upstream:
+            apart[name, upstream] = (int(behind), int(ahead))
     nearest = [made for made, distance in apart.items() if distance == min(apart.values())]
     if len(nearest) != 1:
         return None

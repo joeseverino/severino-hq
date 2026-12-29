@@ -97,6 +97,8 @@ type Deployer struct {
 	OnTailnet func() bool
 	// Cosign is root's own verifier, outside the tree a deploy replaces.
 	Cosign string
+	// Verifier installs it at its pinned release, unless it is there already.
+	Verifier func(context.Context) error
 	// Drain bounds the wait for a run that started before the deploy.
 	Drain, Poll time.Duration
 	// FreeBytes is the floor of free space a deploy needs on FreeOn, the
@@ -305,11 +307,6 @@ func (d *Deployer) Release(ctx context.Context, image string) error {
 	if _, err := d.recorded(); err != nil {
 		return err
 	}
-	// Only a release before this one leaves such a file, and its hq-host reads
-	// no address in it.
-	if _, err := RequiredConfig(d.HostConfig); errors.Is(err, errNoAddress) {
-		return fmt.Errorf("refusing to deploy %s, and nothing was changed: %w; then do steps 1 and 2 of %s with this image, since the hq-host installed here does not read that", image, err, d.page("Install"))
-	}
 	// A rehearsal nobody approved is waited out, so it never fails a deploy.
 	release, err := d.Rehearsal.alone(ctx, rehearsalBound+time.Minute)
 	if err != nil {
@@ -324,11 +321,8 @@ func (d *Deployer) Release(ctx context.Context, image string) error {
 		}
 	}
 	// Before anything live is held: a release refused here leaves production
-	// running as it was, with only what preinstall adds beside it. The
-	// programs its units run come first, at this release's pins and the
-	// verifier among them, so each setup after, a rollback's included, finds
-	// them in place without the network.
-	if err := d.Programs(ctx); err != nil {
+	// running as it was, with only what preinstall adds beside it.
+	if err := d.Verifier(ctx); err != nil {
 		return err
 	}
 	runner, err := d.pullRunner(ctx, image)
@@ -357,10 +351,10 @@ func (d *Deployer) Release(ctx context.Context, image string) error {
 }
 
 // recorded is the image the host's release records.
-func (d *Deployer) recorded() (string, error) {
-	image, err := os.ReadFile(d.ReleasePath())
+func (m *Machine) recorded() (string, error) {
+	image, err := os.ReadFile(m.ReleasePath())
 	if err != nil {
-		return "", fmt.Errorf("no release is recorded to roll back to: %w", err)
+		return "", fmt.Errorf("no release is recorded here: %w", err)
 	}
 	return strings.TrimSpace(string(image)), nil
 }

@@ -25,7 +25,7 @@ from hq.platform.application.command_targets import capability_target_options, r
 from hq.platform.application.integration_specs import capability_schema
 from hq.platform.application.markup_testing import elements, links, select, text, within
 from hq.platform.application.references import Referable, Target
-from hq.platform.application.report_testing import certificate_served
+from hq.platform.application.report_testing import certificate_until
 from hq.platform.application.security import Capability, Principal
 from hq.platform.application.tests.writers import drawn_key
 from hq.platform.application.web_writes import RETRY_KEY_FIELD
@@ -107,8 +107,8 @@ class CommandViewTests(SignedInTestCase):
         names, and is refused, saying where to start, naming nothing or a stale one."""
 
         # Inside its renewal window, so its renewal is the person's to press.
-        expires = (timezone.now() + timedelta(days=5)).strftime("%Y-%m-%dT%H:%M:%SZ")
-        declare("example-certificate", "tls.certificate", status=certificate_served(not_after=expires))
+        until = certificate_until(timezone.now() + timedelta(days=5))
+        declare("example-certificate", "tls.certificate", **until)
 
         opened = self.client.get(RENEWALS.press_url("example-certificate", "certificate.renew", "example-certificate"))
         bare = self.client.get("/commands/certificate.renew/")
@@ -211,8 +211,8 @@ class CommandViewTests(SignedInTestCase):
         self.assertContains(self.client.post(CREATE, payload, follow=True), "Already done. Nothing ran again.")
 
     def test_a_workflow_s_press_sent_again_once_its_instance_is_gone_is_answered_as_the_first(self):
-        expires = (timezone.now() + timedelta(days=5)).strftime("%Y-%m-%dT%H:%M:%SZ")
-        declare("example-certificate", "tls.certificate", status=certificate_served(not_after=expires))
+        until = certificate_until(timezone.now() + timedelta(days=5))
+        declare("example-certificate", "tls.certificate", **until)
         url = RENEWALS.press_url("example-certificate", "certificate.renew", "example-certificate")
         managing_everything()
         sent = {

@@ -94,3 +94,8 @@
         - name: Sign in, trusting the authority they made
           ansible.builtin.include_tasks: tasks/sign-in.yml
           vars: {trusts: /home/ana/hq-ca.crt}
+
+# On the way in every person takes first, since the other installs alike.
+- name: It comes back from its backup
+  ansible.builtin.import_playbook: rebuild.yml
+  when: lookup('ansible.builtin.env', 'WAY') == 'tailscale'

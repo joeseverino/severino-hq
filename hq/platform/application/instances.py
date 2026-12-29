@@ -251,8 +251,10 @@ def _at_work(found: Stands, finding: Finding, listed: Instance, *, own: bool) ->
     # Work that waits or runs past its step's stall still moves it, but one that stands at a person's press.
     way = listed.sequence
     pressed = way.yours is not None and way.yours is way.at
-    moved = under_way(listed.row) if own and not pressed else ()
-    waits = next(map(work_standing, moved), None)
+    # So does work filed in another instance this row is alone the row of (``notification_sources.rows``).
+    whole = (instances().get(step.within) for step in way.steps if step.alone)
+    moved = (listed.row, *(each.row for each in whole if each)) if own and not pressed else ()
+    waits = next((work_standing(work) for row in moved for work in under_way(row)), None)
     moving = lines.under_way or waits or awaited
     found = replace(found, under_way=found.under_way or moving, lead=listed.spec.opens(listed.row) if moving else None)
     if not listed.row.runs:
@@ -521,15 +523,14 @@ def _offered(instance: str, capability: str, reader: Principal) -> tuple[Sequenc
 
 def _went_by(spec: SequenceSpec[Any], key: str) -> bool:
     """Whether ``key`` names one time a subject went through ``spec``
-    (``SequenceSpec.filed_as``) and that instance ended: where the subject
-    stands now is no longer that instance's, so no press opens on it until
-    work filed under ``key`` opens another."""
+    (``SequenceSpec.filed_as``), that instance ended, and its subject waits on
+    nobody there since (``SequenceSpec.waits_at``), so no press opens on it."""
 
     found = spec.subject_of(key)
     if found is None or found[0] == key:
         return False
     row = newest(spec.name, key)
-    return row is not None and row.ended_at is not None
+    return row is not None and row.ended_at is not None and not spec.waits_at(key)
 
 
 def _refuse(spec: SequenceSpec[Any], capability: str, call: Named | None, key: str = "") -> None:

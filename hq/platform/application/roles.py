@@ -39,12 +39,14 @@ def grants(role: str) -> frozenset[Capability | str]:
 def viewer_capabilities() -> frozenset[Capability | str]:
     """The read base: HQ's own reads and every extension's, sensitive docs among
     them, and what changes only the viewer's own view: showing stand-ins for
-    what they read and their preferences (``SET_PREFERENCES``)."""
+    what they read, their preferences (``SET_PREFERENCES``) and the account
+    elsewhere they connect as their own (``CONNECT_ACCOUNT``)."""
 
     return frozenset(
         {
             Capability.READ,
             Capability.READ_SENSITIVE_DOCUMENTATION,
+            Capability.CONNECT_ACCOUNT,
             Capability.SHOW_DEMO,
             Capability.SET_PREFERENCES,
             *plugin_capabilities("mcp_read"),
@@ -89,18 +91,25 @@ def role_of(user) -> str:
         return ""
 
 
-def resolved(claims: Mapping[str, Any]) -> str:
-    """The highest role the person's groups are given, or "" for none.
+def holds_now(user, authority: Capability | str) -> bool:
+    """Whether ``user`` may still sign in and holds ``authority`` by the role they have now."""
+
+    return user.is_active and authority in grants(role_of(user))
+
+
+def resolved(claims: Mapping[str, Any]) -> str | None:
+    """The highest role the person's groups are given, "" for none, or None
+    where a `groups` claim that is missing or not a list leaves it untold.
 
     The one resolution, for a browser's sign-in and a token alike. A group
-    HQ's settings do not name, and a `groups` claim that is missing or not a
-    list, give nothing.
+    HQ's settings do not name gives nothing. What is untold is refused and
+    ends no role the person holds.
     """
 
     groups = claims.get("groups")
     named = settings.SEVERINO_OIDC_ROLE_GROUPS
     if not isinstance(groups, list):
-        return ""
+        return None
     return highest(named[group] for group in groups if isinstance(group, str) and group in named)
 
 
@@ -130,12 +139,9 @@ def held_by(person_key: str, resolution: Resolution | None = None) -> str:
 
 
 def keep(user, resolution: Resolution) -> None:
-    """Hold ``user`` to the role ``resolution`` gives when it is newer than the one HQ keeps, as a sign-in's is.
+    """Hold ``user`` to the role ``resolution`` gives when it is newer than the one HQ keeps, as a sign-in's is."""
 
-    A resolution that gives no role writes none, as a refused sign-in writes none.
-    """
-
-    if resolution.role and _newer(resolution.at, getattr(user, "person_role", None)):
+    if _newer(resolution.at, getattr(user, "person_role", None)):
         assign(user, resolution.role, resolution.at)
 
 
@@ -146,7 +152,12 @@ def _newer(at: datetime, kept: PersonRole | None) -> bool:
 
 
 def assign(user, role: str, at: datetime | None = None) -> None:
-    """Hold ``user`` to ``role`` as resolved ``at`` (now by default), unless HQ resolved theirs since; a change is audited."""
+    """Hold ``user`` to ``role``, "" for none, as resolved ``at`` (now by default), unless HQ resolved theirs since.
+
+    The one place a role is written, and its change audited. Everything held
+    through a role is worked out from it at each call, so what a person's
+    sessions, devices and agents hold ends with it.
+    """
 
     if user.pk is None:
         return
@@ -164,7 +175,8 @@ def assign(user, role: str, at: datetime | None = None) -> None:
         before = row.role
         row.role = role
         row.resolved_at = now
-        say_on_save(row, f"{user} is now {Role(role).label.lower()}" + (f", was {before}" if before else ""))
+        now_is = f"is now {Role(role).label.lower()}" if role else "has no role in HQ now"
+        say_on_save(row, f"{user} {now_is}" + (f", was {before}" if before else ""))
         row.save()
         # A token this person signed in holds what their role holds, so each
         # stream an agent of theirs holds open is told to list its tools again.

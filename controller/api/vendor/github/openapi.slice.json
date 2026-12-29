@@ -159,6 +159,123 @@
     }
    }
   },
+  "/applications/{client_id}/grant": {
+   "delete": {
+    "operationId": "apps/delete-authorization",
+    "parameters": [
+     {
+      "name": "client_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "204": {
+      "description": "Response"
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "access_token": {
+          "type": "string",
+          "description": "The OAuth access token used to authenticate to the GitHub API."
+         }
+        },
+        "required": [
+         "access_token"
+        ]
+       }
+      }
+     }
+    }
+   }
+  },
+  "/applications/{client_id}/token/scoped": {
+   "post": {
+    "operationId": "apps/scope-token",
+    "parameters": [
+     {
+      "name": "client_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/authorization"
+        }
+       }
+      }
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "access_token": {
+          "type": "string",
+          "description": "The access token used to authenticate to the GitHub API.",
+          "example": "e72e16c7e42f292c6912e7710c838347ae178b4a"
+         },
+         "target": {
+          "description": "The name of the user or organization to scope the user access token to. **Required** unless `target_id` is specified.",
+          "type": "string",
+          "example": "octocat"
+         },
+         "target_id": {
+          "description": "The ID of the user or organization to scope the user access token to. **Required** unless `target` is specified.",
+          "example": 1,
+          "type": "integer"
+         },
+         "repositories": {
+          "description": "The list of repository names to scope the user access token to. `repositories` may not be specified if `repository_ids` is specified.",
+          "type": "array",
+          "items": {
+           "type": "string",
+           "example": "rails"
+          }
+         },
+         "repository_ids": {
+          "description": "The list of repository IDs to scope the user access token to. `repository_ids` may not be specified if `repositories` is specified.",
+          "example": [
+           1
+          ],
+          "type": "array",
+          "items": {
+           "type": "integer"
+          }
+         },
+         "permissions": {
+          "$ref": "#/components/schemas/app-permissions"
+         }
+        },
+        "required": [
+         "access_token"
+        ]
+       }
+      }
+     }
+    }
+   }
+  },
   "/installation/repositories": {
    "get": {
     "operationId": "apps/list-repos-accessible-to-installation",
@@ -888,6 +1005,63 @@
             "$ref": "#/components/schemas/workflow-run"
            }
           }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/repos/{owner}/{repo}/activity": {
+   "get": {
+    "operationId": "repos/list-activities",
+    "parameters": [
+     {
+      "name": "owner",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "repo",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "ref",
+      "description": "The Git reference for the activities you want to list.\n\nThe `ref` for a branch can be formatted either as `refs/heads/BRANCH_NAME` or `BRANCH_NAME`, where `BRANCH_NAME` is the name of your branch.",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "x-go-type-skip-optional-pointer": false
+      }
+     },
+     {
+      "name": "per_page",
+      "description": "The number of results per page (max 100). For more information, see \"[Using pagination in the REST API](https://docs.github.com/rest/using-the-rest-api/using-pagination-in-the-rest-api).\"",
+      "in": "query",
+      "schema": {
+       "type": "integer",
+       "x-go-type-skip-optional-pointer": false
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "array",
+         "items": {
+          "$ref": "#/components/schemas/activity"
          }
         }
        }
@@ -2570,59 +2744,6 @@
     }
    }
   },
-  "/repos/{owner}/{repo}/git/trees/{tree_sha}": {
-   "get": {
-    "operationId": "git/get-tree",
-    "parameters": [
-     {
-      "name": "owner",
-      "in": "path",
-      "required": true,
-      "schema": {
-       "type": "string"
-      }
-     },
-     {
-      "name": "repo",
-      "in": "path",
-      "required": true,
-      "schema": {
-       "type": "string"
-      }
-     },
-     {
-      "name": "tree_sha",
-      "in": "path",
-      "required": true,
-      "schema": {
-       "type": "string"
-      }
-     },
-     {
-      "name": "recursive",
-      "description": "Setting this parameter to any value returns the objects or subtrees referenced by the tree specified in `:tree_sha`. For example, setting `recursive` to any of the following will enable returning objects or subtrees: `0`, `1`, `\"true\"`, and `\"false\"`. Omit this parameter to prevent recursively returning objects or subtrees.",
-      "in": "query",
-      "required": false,
-      "schema": {
-       "type": "string",
-       "x-go-type-skip-optional-pointer": false
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "description": "Response",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/git-tree"
-        }
-       }
-      }
-     }
-    }
-   }
-  },
   "/repos/{owner}/{repo}/installation": {
    "get": {
     "operationId": "apps/get-repo-installation",
@@ -3471,53 +3592,6 @@
     }
    }
   },
-  "/repos/{owner}/{repo}/releases": {
-   "get": {
-    "operationId": "repos/list-releases",
-    "parameters": [
-     {
-      "name": "owner",
-      "in": "path",
-      "required": true,
-      "schema": {
-       "type": "string"
-      }
-     },
-     {
-      "name": "repo",
-      "in": "path",
-      "required": true,
-      "schema": {
-       "type": "string"
-      }
-     },
-     {
-      "name": "per_page",
-      "description": "The number of results per page (max 100). For more information, see \"[Using pagination in the REST API](https://docs.github.com/rest/using-the-rest-api/using-pagination-in-the-rest-api).\"",
-      "in": "query",
-      "schema": {
-       "type": "integer",
-       "x-go-type-skip-optional-pointer": false
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "description": "Response",
-      "content": {
-       "application/json": {
-        "schema": {
-         "type": "array",
-         "items": {
-          "$ref": "#/components/schemas/release"
-         }
-        }
-       }
-      }
-     }
-    }
-   }
-  },
   "/repos/{owner}/{repo}/releases/latest": {
    "get": {
     "operationId": "repos/get-latest-release",
@@ -3783,6 +3857,24 @@
     }
    }
   },
+  "/user": {
+   "get": {
+    "operationId": "users/get-authenticated",
+    "parameters": [],
+    "responses": {
+     "200": {
+      "description": "Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/public-user"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/users/{username}": {
    "get": {
     "operationId": "users/get-by-username",
@@ -3903,6 +3995,45 @@
     },
     "required": [
      "name"
+    ]
+   },
+   "activity": {
+    "title": "Activity",
+    "description": "Activity",
+    "type": "object",
+    "properties": {
+     "before": {
+      "type": "string",
+      "example": "6dcb09b5b57875f334f61aebed695e2e4193db5e",
+      "description": "The SHA of the commit before the activity."
+     },
+     "after": {
+      "type": "string",
+      "example": "827efc6d56897b048c772eb4087f854f46256132",
+      "description": "The SHA of the commit after the activity."
+     },
+     "activity_type": {
+      "type": "string",
+      "example": "force_push",
+      "enum": [
+       "push",
+       "force_push",
+       "branch_deletion",
+       "branch_creation",
+       "pr_merge",
+       "merge_queue_merge"
+      ],
+      "description": "The type of the activity that was performed."
+     },
+     "actor": {
+      "$ref": "#/components/schemas/nullable-simple-user"
+     }
+    },
+    "required": [
+     "before",
+     "after",
+     "activity_type",
+     "actor"
     ]
    },
    "alert-html-url": {
@@ -4444,6 +4575,19 @@
      "size_in_bytes",
      "expired",
      "expires_at"
+    ]
+   },
+   "authorization": {
+    "title": "Authorization",
+    "description": "The authorization for an OAuth app, GitHub App, or a Personal Access Token.",
+    "type": "object",
+    "properties": {
+     "token": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "token"
     ]
    },
    "check-annotation": {
@@ -5273,6 +5417,17 @@
      "pushed_at": {
       "type": "string",
       "example": "2011-01-26T19:06:43Z"
+     },
+     "permissions": {
+      "type": "object",
+      "properties": {
+       "push": {
+        "type": "boolean"
+       }
+      },
+      "required": [
+       "push"
+      ]
      }
     },
     "required": [
@@ -5315,69 +5470,6 @@
     },
     "required": [
      "ref"
-    ]
-   },
-   "git-tree": {
-    "title": "Git Tree",
-    "description": "The hierarchy between files in a Git repository.",
-    "type": "object",
-    "properties": {
-     "truncated": {
-      "type": "boolean"
-     },
-     "tree": {
-      "description": "Objects specifying a tree structure",
-      "type": "array",
-      "items": {
-       "type": "object",
-       "required": [
-        "path",
-        "mode",
-        "type",
-        "sha"
-       ],
-       "properties": {
-        "path": {
-         "type": "string",
-         "example": "test/file.rb"
-        },
-        "mode": {
-         "type": "string",
-         "example": "040000"
-        },
-        "type": {
-         "type": "string",
-         "example": "tree"
-        },
-        "sha": {
-         "type": "string",
-         "example": "23f6827669e43831def8a7ad935069c8bd418261"
-        },
-        "size": {
-         "type": "integer",
-         "example": 12
-        },
-        "url": {
-         "type": "string",
-         "example": "https://api.github.com/repos/owner-482f3203ecf01f67e9deb18e/BBB_Private_Repo/git/blobs/23f6827669e43831def8a7ad935069c8bd418261"
-        }
-       }
-      },
-      "example": [
-       {
-        "path": "file.rb",
-        "mode": "100644",
-        "type": "blob",
-        "size": 30,
-        "sha": "44b4fc6d56897b048c772eb4087f854f46256132",
-        "url": "https://api.github.com/repos/octocat/Hello-World/git/blobs/44b4fc6d56897b048c772eb4087f854f46256132"
-       }
-      ]
-     }
-    },
-    "required": [
-     "tree",
-     "truncated"
     ]
    },
    "hook-delivery-item": {
@@ -5503,6 +5595,10 @@
       "description": "The slug name of the GitHub app",
       "example": "probot-owners",
       "type": "string"
+     },
+     "client_id": {
+      "type": "string",
+      "example": "\"Iv1.25b5d1e65ffc4022\""
      },
      "owner": {
       "oneOf": [
@@ -5759,9 +5855,14 @@
      "login": {
       "type": "string",
       "example": "octocat"
+     },
+     "id": {
+      "type": "integer",
+      "example": 1
      }
     },
     "required": [
+     "id",
      "login"
     ],
     "nullable": true
@@ -5810,6 +5911,9 @@
     "properties": {
      "login": {
       "type": "string"
+     },
+     "id": {
+      "type": "integer"
      },
      "avatar_url": {
       "type": "string"
@@ -5864,6 +5968,7 @@
     "required": [
      "avatar_url",
      "html_url",
+     "id",
      "login",
      "bio",
      "blog",
@@ -7022,6 +7127,10 @@
       "type": "string",
       "example": "CI"
      },
+     "path": {
+      "type": "string",
+      "example": "ruby.yaml"
+     },
      "state": {
       "type": "string",
       "example": "active",
@@ -7037,6 +7146,7 @@
     "required": [
      "id",
      "name",
+     "path",
      "state"
     ]
    },

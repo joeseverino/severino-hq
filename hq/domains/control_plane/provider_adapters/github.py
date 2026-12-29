@@ -7,6 +7,7 @@ head commit a person approved (controller/providers/github_merge.go).
 """
 
 from collections.abc import Iterable, Mapping
+from datetime import datetime
 from typing import Annotated, Any, Literal, TypedDict, get_args
 
 from django.utils.text import get_text_list
@@ -22,7 +23,9 @@ from hq.platform.application.ui import ended
 lazy from hq.platform.application.automation_sources import scan_pushed
 lazy from hq.platform.application.dependency_updates import ring_pushed
 lazy from hq.platform.application.deploy_flow import deploys_from
+lazy from hq.platform.application.linked_accounts import access_revoked
 
+from ..compose_keys import WRITTEN, RemovedKey
 from ..connection_shapes import GITHUB_APP
 from ..credential_spec import Granted, Grants
 from ..inbound_spec import EventFact, InboundSpec, SignatureScheme, Text
@@ -43,6 +46,7 @@ from ..provider_spec import (
 )
 from ..works_with import WorksWith
 from .contracts import GitMerge, Landed
+from .github_account import ACCOUNT_KIND, GitHubAccountSpec, GitHubAsApp, account_key
 
 KIND = "github.delivery"
 # Shared values (``SHARED``): the controller reports a sweep's record with the
@@ -172,6 +176,11 @@ class GitHubPullRequestSpec(ProviderModel):
     )
 
 
+@MESSAGE
+class MergeInput(Landed):
+    """What a claimed merge says of itself in the commit it makes, under GitHub's own title."""
+
+
 class GitHubMergeStatus(ProviderModel):
     """What a merge reports: the commit it made and the one it was made onto,
     "" where GitHub did not say, or why GitHub refused it."""
@@ -199,6 +208,7 @@ PULL_REQUEST = ProviderSpec(
     console_label="Open pull request on GitHub",
     declaration_only=True,
     ends_with=MERGE,
+    lands="hq.platform.application.app_update_approval:landing",
 )
 # The branches HQ's pull requests of an app's Compose files are opened from:
 # Renovate's image updates, and HQ's own proposals of a hardening change.
@@ -235,10 +245,13 @@ class GitHubProposalSpec(ProviderModel):
     )
     set: Annotated[
         str, Describe(api="The keys it sets under the service, as a YAML mapping; each replaces its key.")
-    ] = Field(default="", max_length=4000, title="Keys set")
-    remove: Annotated[list[str], Describe(api="The keys it removes from the service.")] = Field(
+    ] = Field(default="", max_length=4000, pattern=WRITTEN, title="Keys set")
+    remove: Annotated[list[RemovedKey], Describe(api="The keys it removes from the service.")] = Field(
         default_factory=list, max_length=20, title="Keys removed"
     )
+    read_only: Annotated[
+        list[str], Describe(api="The mounts of the service it makes read-only, each by its path in the container.")
+    ] = Field(default_factory=list, max_length=50, title="Mounts made read-only")
     title: Annotated[str, Describe(api="The pull request's title, and its commit's message.")] = Field(
         min_length=1, max_length=200, title="Title"
     )
@@ -392,7 +405,23 @@ DEPLOYMENT = ProviderSpec(
     console_label="Open deployments on GitHub",
     declaration_only=True,
 )
-DEFINITIONS = (DEFINITION, PULL_REQUEST, PROPOSAL, DEPLOYMENT, FIREWALL_PATH)
+ACCOUNT = ProviderSpec(
+    ACCOUNT_KIND,
+    "Your own GitHub account, connected to HQ through its GitHub App.",
+    GitHubAccountSpec,
+    actions={"reconcile": applies()},
+    reports={"reconcile": None},
+    label="GitHub account",
+    name=lambda _spec: "GitHub account",
+    connection_providers=(PROVIDER,),
+    identity=lambda spec: (str(spec["person"]),),
+    key_hint=lambda spec: account_key(spec["person"]),
+    declaration_only=True,
+    ends_with="reconcile",
+    # Only its person's own command writes one (``github_account``).
+    withheld=True,
+)
+DEFINITIONS = (DEFINITION, PULL_REQUEST, PROPOSAL, DEPLOYMENT, FIREWALL_PATH, ACCOUNT)
 OBSERVATIONS = readings.OBSERVATIONS
 
 SHARED = (
@@ -417,6 +446,11 @@ SHARED = (
         "GitHubMergeRefusal",
         get_args(GitHubMergeRefusal.__value__),
         "Why GitHub refused a merge, as a refused merge's status says it.",
+    ),
+    SharedValue(
+        "GitHubAsApp",
+        get_args(GitHubAsApp.__value__),
+        "Why a change a person asked for or approved is made on GitHub as HQ's App.",
     ),
     SharedValue(
         "GitHubPullBranch",
@@ -559,6 +593,8 @@ _REPOSITORY_EVENTS = {
 # (docs.github.com, webhook events and payloads): a permission accepted or a
 # repository added changes what the App can read of each repository.
 UNTICKED = {"installation": "Installation", "installation_repositories": "Installation repositories"}
+# One it sends the same way: a person took back what lets the App act as them.
+AUTHORIZATION = "github_app_authorization"
 # What each event asks a read for: what its body cannot carry and HQ uses. Its
 # pointers and values are GitHub's schema of its payload (docs.github.com,
 # webhook events and payloads).
@@ -600,7 +636,11 @@ def _push_asks(said: Mapping[str, str]) -> bool:
     return not (other and "true" in (said["created"], said["deleted"]))
 
 
-def _pushed(repository: str, commit: str, said: Mapping[str, str]) -> None:
+def _revoked(_subject: str, account_id: str, _said: Mapping[str, str], at: datetime) -> None:
+    access_revoked(account_id, at)
+
+
+def _pushed(repository: str, commit: str, said: Mapping[str, str], _at: datetime) -> None:
     """A push that moved the default branch may hold what Renovate offers, or playbooks to scan."""
 
     if said.get("ref") == f"refs/heads/{said.get('default_branch')}":
@@ -666,9 +706,15 @@ INBOUND = {
             ),
             "workflow_job": readings.REPOSITORY_KINDS,
             **dict.fromkeys(UNTICKED, (readings.INSTALLATION_KIND, *readings.REPOSITORY_KINDS, readings.WEBHOOK_KIND)),
+            AUTHORIZATION: (readings.WEBHOOK_KIND,),
         },
-        named={**_REPOSITORY_EVENTS, "workflow_job": "Workflow job", **UNTICKED},
-        starts={"push": _pushed},
+        named={
+            **_REPOSITORY_EVENTS,
+            "workflow_job": "Workflow job",
+            **UNTICKED,
+            AUTHORIZATION: "Access to a GitHub account",
+        },
+        starts={"push": _pushed, AUTHORIZATION: _revoked},
         where={KIND: _moves_deploy},
         path="/github",
         # "sha256=<hex>" over the body alone (docs.github.com, validating
@@ -695,6 +741,18 @@ INBOUND = {
             GitHub.SECRET_SCANNING_ALERTS_READ,
         ),
         facts={
+            # Its one action is "revoked", its sender whose access it was, and
+            # it gives no time (docs.github.com, webhook events and payloads,
+            # github_app_authorization).
+            AUTHORIZATION: EventFact(
+                _READ[readings.WEBHOOK_KIND],
+                "",
+                {},
+                beside={"login": "/sender/login"},
+                about="/sender/id",
+                said_at=(),
+                example={"action": "revoked", "sender": {"login": "example", "id": 583231, "type": "User"}},
+            ),
             # An alert's change, as GitHub's webhook payload says it
             # (docs.github.com, webhook events and payloads,
             # code_scanning_alert): its ref names the pull request whose merge
@@ -1068,6 +1126,7 @@ WORKS_WITH = {
         changes={
             "pull requests": ("github.pull_request", "github.proposal", "github.firewall_path"),
             "deploys": ("github.deployment", "github.delivery"),
+            "an account someone connected": ("github.account",),
         },
     ),
 }

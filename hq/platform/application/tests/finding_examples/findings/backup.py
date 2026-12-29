@@ -7,7 +7,7 @@ from hq.platform.core.testing import connection
 from ....findings.backup import BACKUP_UNIT
 from ....findings.steps import ByHand, Why
 from .. import AT, Example, Examples, Raised, Says, ago, on
-from .unit import KIND as UNITS, failed, off
+from .unit import KIND as UNITS, failed, off, service
 
 REF = "example-backups"
 LATE = on("Cloudflare R2 backups", "Off-site backup is late")
@@ -49,6 +49,17 @@ EXAMPLES = (
             # Its job failed, or nothing starts it: that is the item, and this is said beneath it.
             bucket(timedelta(days=3), units=(failed(BACKUP_UNIT),), raises=(LATE,)),
             bucket(timedelta(days=3), units=(off(BACKUP_UNIT),), raises=(LATE,)),
+            # Its bucket holds last night's, so the machine had backups, and now none is to come.
+            bucket(
+                timedelta(hours=9),
+                units=(service(BACKUP_UNIT, condition="no"),),
+                raises=(
+                    Raised(
+                        on("Cloudflare R2 backups", "Backups are no longer set up"),
+                        steps=(ByHand("Set up backups", "sudo hq-host backup --key", Why.SUDO),),
+                    ),
+                ),
+            ),
             bucket(None, raises=(on("Cloudflare R2 backups", "No off-site backup yet"),)),
             # Read only: the machine that keeps it is told it may upload, its secret left as it is.
             bucket(

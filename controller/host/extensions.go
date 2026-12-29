@@ -14,10 +14,7 @@ import (
 // composition retired on purpose (composition/Dockerfile). Both are inside the
 // image, so the signature over its digest covers them.
 const (
-	ExtensionLock = "/opt/severino/extension-lock.json"
-	// PluginLock is the same set under the name HQ's own admission reads
-	// (plugin_admission.py), all a release that writes no ExtensionLock has.
-	PluginLock       = "/opt/severino/plugin-lock.json"
+	ExtensionLock    = "/opt/severino/extension-lock.json"
 	RetiredExtension = "/opt/severino/plugin-retired.json"
 )
 
@@ -32,7 +29,7 @@ func (d *Deployer) keepsExtensions(ctx context.Context, image string, running []
 	if running == nil {
 		return nil
 	}
-	next, err := d.lockedIn(ctx, image)
+	next, err := d.extensionsOf(ctx, image, ExtensionLock, lockedIDs)
 	if err != nil {
 		return fmt.Errorf("refusing to deploy %s: could not read the extensions it carries: %w", image, err)
 	}
@@ -70,28 +67,18 @@ func (d *Deployer) runningExtensions(ctx context.Context) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	ids, err := d.lockedIn(ctx, current)
+	ids, err := d.extensionsOf(ctx, current, ExtensionLock, lockedIDs)
 	if err == nil {
 		return ids, nil
 	}
 	if err := d.private(ctx, "Running release pull", "pull-running", "docker", "pull", current); err != nil {
 		return nil, fmt.Errorf("could not read the extensions the running release carries: %w", err)
 	}
-	ids, err = d.lockedIn(ctx, current)
+	ids, err = d.extensionsOf(ctx, current, ExtensionLock, lockedIDs)
 	if err != nil {
 		return nil, fmt.Errorf("could not read the extensions the running release carries: %w", err)
 	}
 	return ids, nil
-}
-
-// lockedIn is the extensions image carries. One with no ExtensionLock says
-// them in its PluginLock; a lock that is there and does not read is refused.
-func (d *Deployer) lockedIn(ctx context.Context, image string) ([]string, error) {
-	data, err := d.fileOf(ctx, image, ExtensionLock)
-	if err != nil {
-		return d.extensionsOf(ctx, image, PluginLock, lockedIDs)
-	}
-	return lockedIDs(data)
 }
 
 // extensionsOf parses one file of image's.
@@ -103,31 +90,21 @@ func (d *Deployer) extensionsOf(ctx context.Context, image, from string, parse f
 	return parse(data)
 }
 
-// lockedIDs is the ids in the composition's lock, under either name: the set
-// the runtime refuses to start without, so the set the release runs. Its keys
-// are matched as spelled, a repeated one is refused and so is a lock that
-// holds both lists, so the bytes name one set.
+// lockedIDs is the ids in the composition's lock: the set the runtime refuses
+// to start without, so the set the release runs. Its keys are matched as
+// spelled and a repeated one is refused, so the bytes name one set.
 func lockedIDs(data []byte) ([]string, error) {
 	var lock struct {
 		Extensions *[]struct {
 			Extension string `json:"extension"`
 		} `json:"extensions"`
-		Plugins *[]struct {
-			Plugin string `json:"plugin"`
-		} `json:"plugins"`
 	}
-	if err := jsonv2.Unmarshal(data, &lock); err != nil || (lock.Extensions == nil) == (lock.Plugins == nil) {
+	if err := jsonv2.Unmarshal(data, &lock); err != nil || lock.Extensions == nil {
 		return nil, errors.New("the extension lock is not a lock")
 	}
 	ids := []string{}
-	if lock.Extensions != nil {
-		for _, entry := range *lock.Extensions {
-			ids = append(ids, entry.Extension)
-		}
-	} else {
-		for _, entry := range *lock.Plugins {
-			ids = append(ids, entry.Plugin)
-		}
+	for _, entry := range *lock.Extensions {
+		ids = append(ids, entry.Extension)
 	}
 	return checkedIDs(ids)
 }

@@ -22,6 +22,7 @@ from ..decisions import decision
 from ..github_estate_testing import check_runs
 from ..instance_rows import REFUSED, THEN
 from ..instances import instances
+from ..landings import landing_body
 from ..machines import Machine
 from ..report_testing import bridged
 from ..roles import Role, assign
@@ -106,6 +107,17 @@ class ProposedFixTests(TestCase):
         state = update_state(update.containers[0])
         return next(step for step in state.flow.steps if step.title == title)
 
+    def test_a_mount_is_made_read_only_by_its_target_and_the_change_says_so(self):
+        """What HQ read of its source is Docker's, which its file may write another way."""
+
+        self.arrange(mounts=[{"type": "bind", "source": "/etc", "destination": "/host/etc", "read_only": False}])
+        self.propose("no-system-path-writable")
+        proposal = self.proposals().get()
+
+        spec = proposal.resource.spec
+        self.assertEqual((spec["set"], spec["remove"], spec["read_only"]), ("", [], ["/host/etc"]))
+        self.assertIn("Makes read-only", landing_body(proposal))
+
     def test_fix_asks_for_one_pull_request_of_the_one_compose_file(self):
         answer = self.propose()
 
@@ -167,6 +179,19 @@ class ProposedFixTests(TestCase):
         self.assertEqual([each.spec.name for each in instances().values()], ["app_update"])
         # Every step is the person's who pressed Fix.
         self.assertEqual({each.requested_actor for each in OperationRequest.objects.all()}, {PERSON.actor})
+
+    def test_the_merge_its_checks_let_through_is_the_pressers_and_the_proposal_is_hqs(self):
+        self.propose()
+        with transaction.atomic():
+            opening = claim_next_operation(CONTROLLER, capabilities=(("github.proposal", "propose"),))
+            self.assertNotIn("author", opening)
+            transaction.set_rollback(True)
+        self.opened()
+        self.read(PASSED)
+
+        merge = claim_next_operation(CONTROLLER, capabilities=(("github.pull_request", "merge"),))
+        self.assertEqual(merge["author"]["person"], get_user_model().objects.get(username=PERSON.actor).pk)
+        self.assertIn(f"Requested by `{PERSON.actor}", merge["input"]["body"])
 
     def test_a_finding_is_the_row_of_the_fix_pressed_on_it(self):
         self.arrange(privileged=True)

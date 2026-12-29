@@ -32,6 +32,7 @@ lazy from hq.domains.jobs.models import JobState
 lazy from hq.platform.core.attribution import own_operation
 
 from .automation_manifest import sorted_unique
+from .caddy_files import READ, contents, held_to
 from .command_fields import (
     PREVIEWS,
     Among,
@@ -47,15 +48,15 @@ from .command_fields import (
 from .command_target import Addressed
 from .contracts import Effect, pascal
 from .integration_specs import CapabilitySpec, command_adapter
-from .record_errors import HostRefusal, RecordConflict, Refused
+from .record_errors import HostRefusal, Refused
 from .security import Capability, Principal
-lazy from . import automation_adoption, pages
+lazy from . import automation_adoption, head_moves, pages
 lazy from .action_links import Press
 lazy from .app_release_runs import carries, release_of, releases_apps
 lazy from .approval_subjects import Change, every_call
 lazy from .approvals import turn_down
 lazy from .automation_adoption import Adoption, adopting, may_adopt, operation_registry
-lazy from .automation_heads import commits_applied, head_flow, previewing, rejection
+lazy from .automation_heads import commits_applied, head_flow, previewing
 lazy from .automation_manifest import REVISION_INPUT as REVISION
 lazy from .automation_procedures import AdoptedProcedure
 lazy from .automation_sources import ADOPTING, PLAYBOOKS, waiting_changes
@@ -75,6 +76,7 @@ lazy from .capabilities import Consented, command_spec, consent
 lazy from .capability_policy import permit
 lazy from .command_routes import command_url
 lazy from .connections.reach import read_through
+lazy from .head_rejection import rejection
 lazy from .host_recap import InSync, parts
 lazy from .instances import flow_of, one_flow
 lazy from .json_schemas import json_schema
@@ -381,7 +383,7 @@ def running(
 def _applied(command: ApplyPreviewCommand | None, preview: OperationRequest) -> Change | Refused | None:
     """The run that applies ``preview``, as asked by its own command
     (``running``), the preview its card shows, and what of HQ's own playbooks
-    its head changes, which approving it adopts, and each Caddyfile it lets
+    its head changes, which approving it adopts, and the Caddy files it lets
     through; why not, once it was rejected."""
 
     if (found := rejection(preview)) is not None:
@@ -397,25 +399,15 @@ def _applied(command: ApplyPreviewCommand | None, preview: OperationRequest) -> 
     if change is None:
         return None
     waits = with_setup().waits(preview)
-    if command.caddyfiles != (named := _blobs(waits)):
-        raise RecordConflict(
-            "Changed Caddyfiles wait to be approved with this. Read them, then send their blobs in `caddyfiles`."
-            if named
-            else "No Caddyfile waits for this now. Read the preview again.",
-            details={"caddyfiles": waits},
-        )
+    held_to(command.caddyfiles, waits)
     read = {**change.read, PREVIEWED: str(preview.pk), **({"caddyfiles": waits} if waits else {})}
     return replace(change, read=read, flow=head_flow(manifest, read))
 
 
-def _blobs(waits: Iterable[str]) -> str:
-    return " ".join(sorted({each.partition(" ")[2] for each in waits}))
-
-
 def applies_all(preview: OperationRequest) -> Press:
-    """The press that applies ``preview``, naming each Caddyfile its pages show."""
+    """The press that applies ``preview``, naming the Caddy files its pages show."""
 
-    named, waits = {"operation_id": str(preview.pk)}, _blobs(with_setup().waits(preview))
+    named, waits = {"operation_id": str(preview.pk)}, contents(with_setup().waits(preview))
     return Press(APPLY, named, sends={**named, **({"caddyfiles": waits} if waits else {})})
 
 
@@ -561,6 +553,8 @@ def _enqueue_run(
     def prepare() -> Prepared:
         resource = adopted_record(manifest)
         runnable(manifest, bound["hosts"])
+        if manifest.previews_head:
+            head_moves.vouch(manifest, str(bound["parameters"][REVISION]), principal)
         return resource, asked_fields(principal, reason=reason, generation=resource.generation, **bound)
 
     filed = one_flow(flow, head_flow(manifest, bound))
@@ -618,10 +612,10 @@ class ApplyPreviewCommand:
     ]
     caddyfiles: Annotated[
         str,
-        Field(pattern=r"^([0-9a-f]{40}( [0-9a-f]{40})*)?$", title="Caddyfiles"),
+        READ,
         Describe(
-            api="Each changed Caddyfile you read that waits for this, by its git blob, sorted, with a space between "
-            "two. Leave it out where none waits. Any other is refused, naming those that wait."
+            api="Each server's changed Caddy files you read that wait for this, by the name in its publish's "
+            "`status.waits_for`, sorted, with a space between two. Leave it out where none waits. Any other is refused, naming those that wait."
         ),
     ] = ""
 
@@ -744,7 +738,7 @@ def _apply_spec() -> CapabilitySpec:
             "Refuse one that changes HQ's own playbooks where you may not adopt them.",
             "Once it succeeds, adopt what its commit changes of HQ's own playbooks, as you.",
             "Then queue the release of the apps its commit changes, as you.",
-            "Then have each server load the Caddyfile you named, as you.",
+            "Then have each server load the Caddy files you named, as you.",
         ),
         label="Apply preview",
         verb="Apply",
@@ -919,13 +913,14 @@ def _capability(manifest: AdoptedProcedure, titles: Mapping[str, str]) -> Capabi
 
 
 def capability_specs(generation: str | None = None) -> tuple[CapabilitySpec, ...]:
-    """Applying a preview, turning one down, and the command each procedure of the adopted catalog is run through."""
+    """Applying a preview, turning one down, previewing a head that waits for it, and the command each procedure of the adopted catalog is run through."""
 
     digest = automation_adoption.generation() if generation is None else generation
     titles = automation_adoption.playbook_titles(digest)
     return (
         _apply_spec(),
         _reject_spec(),
+        head_moves.spec(),
         *(_capability(manifest, titles) for manifest in operation_registry(digest).values()),
     )
 

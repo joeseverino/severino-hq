@@ -18,6 +18,7 @@ import re
 from contextlib import nullcontext, suppress
 from dataclasses import replace
 from datetime import timedelta
+from hashlib import sha1
 from http import HTTPStatus
 from operator import attrgetter
 from unittest import mock, skipUnless
@@ -49,7 +50,7 @@ from hq.platform.core.isolation_testing import forget_this_process
 from hq.platform.core.models import AuditLog
 from hq.platform.core.testing import declare, run_ended
 
-from .. import app_update_approval, automation_adoption, automation_heads, resource_operations
+from .. import app_update_approval, automation_adoption, resource_operations
 from ..approvals import lapse_expired
 from ..automation_runs import APPLY as APPLY_PREVIEW, capability_name
 from ..capabilities import run_capability
@@ -59,6 +60,7 @@ from ..dashboard import readable_notifications
 from ..derivation_testing import frozen
 from ..derived_inputs import owed
 from ..firewall_change import REMOVE, SET
+from ..head_moves_testing import ACCOUNT, github_account_of, move, ran_at
 from ..held_answer import pending
 from ..instance_rows import close_ended, handed, rows as every_row, steps_said
 from ..instances import OUTCOME_SHOWN, instances, opened
@@ -98,6 +100,7 @@ from .workflow_orders import (
     SITE,
     Git,
     disk_reading,
+    line,
     restart_reading,
     said,
 )
@@ -146,7 +149,7 @@ if HYPOTHESIS:
             # One savepoint per example, rolled back in teardown; opened last (``test_record_life``).
             self._savepoint = transaction.atomic()
             self._savepoint.__enter__()
-            assert self._written() == (1, 0, 0), f"an example began with another's work: {self._written()}"
+            assert self._written() == (2, 0, 0), f"an example began with another's work: {self._written()}"
             # Signed in afresh: the browser's cookie outlives the rollback, and
             # a session an example timed out would leave the next one signed out.
             test.client.force_login(test.user)
@@ -157,8 +160,10 @@ if HYPOTHESIS:
             self.git, self.machine, self.saw = Git(), ROOT, {}
             # What each server's Caddy holds of its folder, and each port the machine's ever served the site at.
             self.serves, self.served = self.git.folders, set()
-            self._head = mock.patch(f"{automation_heads.__name__}.source_head", lambda: self.head)
-            self._head.start()
+            # The sites it serves of that folder, by name.
+            self.stood: dict[str, dict] = {MACHINE: {}, ELSEWHERE: {}}
+            # Each move of that branch, newest first, and each commit no person HQ knows merged there.
+            self.moves, self.strangers = [], set()
             # Each reader's Notifications as the last step left it, by reader.
             self.notified: dict[str, list] = {}
             # Each press a reader was ever offered, by reader: one no row offers now is stale.
@@ -181,7 +186,6 @@ if HYPOTHESIS:
             self.serving: bool | None = False
 
         def teardown(self):
-            self._head.stop()
             transaction.set_rollback(True)
             self._savepoint.__exit__(None, None, None)
             # The process builds its playbooks' commands from the catalog it
@@ -206,7 +210,7 @@ if HYPOTHESIS:
             from .test_github_estate import store as github
 
             opened = pull(moves=[moved()]) | {"check_runs": CHECKS[checks], "head": head}
-            github(compose=["compose/app/compose.yaml"], updater=UPDATER, pull_requests=[opened], **self.git.record)
+            github(compose=["compose/app/compose.yaml"], updater=UPDATER, pull_requests=[opened], **self._branch)
 
         @precondition(lambda self: self.merged)
         @rule()
@@ -215,8 +219,8 @@ if HYPOTHESIS:
             from .test_github_estate import store as github
 
             image = {"path": "compose/app/compose.yaml", "service": "app", "image": PINNED}
-            landed = {"head": {"sha": MERGED}, "compose_images": [image], **self.git.record}
-            github(compose=["compose/app/compose.yaml"], **landed)
+            github(compose=["compose/app/compose.yaml"], compose_images=[image], **self._branch)
+            self.github_reads_the_playbooks_head(self.git.tip)
 
         @rule(release=sampled_from(("new", "old")))
         def portainer_reads_the_container(self, release):
@@ -324,7 +328,7 @@ if HYPOTHESIS:
             revision = next(each.revision for each in self.test.supply.procedures if each.id == APPLY)
             sets_up = bool(self.scanned)
             due = success and handed(merge)["revision"] == revision and not breaks and not sets_up
-            status = {"merge_sha": MERGED} if success else {"refused": "head_moved"}
+            status = {"merge_sha": MERGED, "onto": self.git.before(MERGED)} if success else {"refused": "head_moved"}
             report = ControllerReport(success=success, observed_generation=merge.input["generation"], status=status)
             stops = {"side_effect": RuntimeError("example")} if breaks else {"wraps": app_update_approval.release_after}
             with mock.patch.object(app_update_approval, "release_after", **stops):
@@ -535,10 +539,13 @@ if HYPOTHESIS:
         # The playbooks' branch, its scan, and the preview HQ runs at each head.
 
         @rule(head=sampled_from(HEADS))
-        def github_reads_the_playbooks_head(self, head):
+        def github_reads_the_playbooks_head(self, head, by=ACCOUNT):
             """HQ reads the branch's head, and the sweep that read it previews each playbook due."""
 
+            if head != (before := self.head or ROOT):
+                self.moves.insert(0, move(before, head, account=by))
             self.head = self.git.tip = head
+            amend(REPOSITORY_KIND, change=self._branch, repository="example/alpha")
             self._preview_heads()
 
         @precondition(lambda self: self.head and self.head not in self.scanned)
@@ -570,7 +577,7 @@ if HYPOTHESIS:
             self._acting(lambda: report_operation(claimed["operation"]["id"], report, controller_id=WORKER))
             self.scanned.add(self.head)
             at_head = [each for each in self._previews() if each.input["parameters"]["revision"] == self.head]
-            assert at_head or not self._supplied(), f"{self.head} changes HQ's playbooks, and waits for a preview"
+            assert at_head or self.strangers or not self._supplied(), f"{self.head} changes HQ's playbooks unpreviewed"
 
         @precondition(lambda self: self.scanned)
         @rule(command=sampled_from((automation_adoption.ADOPT, automation_adoption.REJECT)))
@@ -739,7 +746,7 @@ if HYPOTHESIS:
                     success=bool(status), observed_generation=save.input["generation"], status=status
                 )
                 self._acting(lambda: report_operation(str(save.pk), report, controller_id=CONTROLLER))
-            self._read_git()
+            self.github_reads_the_playbooks_head(self.git.tip)
 
         def _says_itself(self, body):
             """The words of its pull request: why the path is open, who asked, and its page, with a
@@ -759,8 +766,8 @@ if HYPOTHESIS:
         def site_is_changed(self, by, how):
             """The site put at another port, taken out, or left as its page's Undo has it, where that offers one."""
 
-            line = {"hostname": SITE, "server": MACHINE, "upstream": "3001" if SITE not in self.git.sites else "3002"}
-            command, sends = (PUBLISH, line) if how == "publish" else (REMOVE_SITE, {"hostname": SITE})
+            site = {"hostname": SITE, "server": MACHINE, "upstream": "3001" if SITE not in self.git.sites else "3002"}
+            command, sends = (PUBLISH, site) if how == "publish" else (REMOVE_SITE, {"hostname": SITE})
             if how == "undo":
                 row = every_row().filter(workflow=SITES.name, key=SITE).last()
                 back = row and SITES.takes_back and SITES.takes_back(row)
@@ -776,6 +783,21 @@ if HYPOTHESIS:
 
             self.git.caddyfiles[server] = f"{int(self.git.caddyfiles[server], 16) + 1:040x}"
             self._read_sites()
+
+        @precondition(lambda self: self.git.sites)
+        @rule(takes=sampled_from((True, False)))
+        def a_merge_changes_the_site(self, takes):
+            """Someone's own: whom the site lets in, which ``takes`` its line from the server, or its note alone."""
+
+            site = self.git.sites[SITE]
+            other = {"snippet": "sso" if site["snippet"] == "app" else "app"} if takes else {"note": self._key()}
+            self.git.sites = {SITE: {**site, **other}}
+            self._read_sites()
+
+        def every_server_holds_git(self):
+            """Where an opening that settled ends: no server is left behind its folder."""
+
+            assert self.serves == self.git.folders, f"{self.serves}, and git holds {self.git.folders}"
 
         @rule(read=sampled_from((True, False)))
         def the_caddyfile_goes_back(self, read):
@@ -803,7 +825,8 @@ if HYPOTHESIS:
         @rule(ends=sampled_from(("loads", "loads", "refuses", "unreachable")))
         def controller_publishes(self, ends):
             """The line merged where git still holds it as it was asked over, and the server's word of the
-            folder: it ``loads`` that, waits for its Caddyfile, or refuses it and has the line put back.
+            folder: it ``loads`` that, waits for approval of what that takes from it, or refuses it and
+            has the line put back. One HQ has it compare alone waits, and loads nothing.
             One that ``forgets`` is a report HQ stopped in before it said what follows."""
 
             self.controller_takes_a_publish()
@@ -814,9 +837,19 @@ if HYPOTHESIS:
             status, before, url = {}, dict(self.git.sites), "https://github.com/example/alpha/pull/9"
             if was != now and self.git.sites.get(SITE) == was:
                 self.git.sites = {SITE: now} if now else {}
-                status["merged"] = {"at": at, "number": 9, "url": url, "commit": f"{self._written()[0]:040x}"}
+                # Of no other's name: the branch's own are counted (``Git.lands``).
+                commit = sha1(self._key().encode(), usedforsecurity=False).hexdigest()
+                status["merged"] = {"at": at, "number": 9, "url": url, "commit": commit}
             folder, held = self.git.folders[server], self.serves[server]
-            approved = folder["caddyfile"] in (work.input["approved"], held["caddyfile"])
+            sites, stood = self.git.sites_of(server), self.stood[server]
+            waits_for = self.git.waits_for(server, held["caddyfile"], stood)
+            # A change asked in HQ is approved there, where the server holds the site as it was asked over.
+            alike = was != now and folder["caddyfile"] == held["caddyfile"]
+            own = alike and (line(stood.get(SITE)), line(sites.get(SITE))) == (line(was), line(now))
+            if own or waits_for == work.input["approved"]:
+                waits_for = ""
+            if work.input.get("compares") and folder != held:
+                waits_for, ends = waits_for or folder["caddyfile"], "loads" if ends == "refuses" else ends
             if ends != "unreachable":
                 status["judged"] = folder
             if ends == "refuses":
@@ -824,13 +857,13 @@ if HYPOTHESIS:
                 if "merged" in status:
                     self.git.sites = before
                     status["put_back"] = status["merged"]
-            elif ends != "unreachable" and not approved:
+            elif ends != "unreachable" and waits_for:
                 changes = {"was": None, "now": {"caddyfile": "", "sites": ""}}
-                status |= {"waits_for": folder["caddyfile"], "changes": changes}
+                status |= {"waits_for": waits_for, "changes": changes}
             elif ends != "unreachable":
-                sites = [{"name": name, "answers": True} for name in self.git.sites_of(server)]
-                status |= {"applied": {"at": at}, "answered": {"at": at, "sites": sites}}
-                self.serves = {**self.serves, server: folder}
+                answered = [{"name": name, "answers": True} for name in sites]
+                status |= {"applied": {"at": at}, "answered": {"at": at, "sites": answered}}
+                self.serves, self.stood = {**self.serves, server: folder}, {**self.stood, server: dict(sites)}
                 if server == MACHINE:
                     self.served |= {site["upstream"] for site in self.git.sites.values()}
                     self.serving = SITE in self.git.sites if ends == "loads" else None
@@ -885,11 +918,22 @@ if HYPOTHESIS:
             if changes == "path":
                 paths = {PATH: {**self.git.paths(ROOT)[PATH], "ports": [len(self.git.commits)]}}
             self.git.lands(paths, self._key() if changes == "more" else "")
-            self._read_git()
-
-        def _read_git(self):
-            amend(REPOSITORY_KIND, change=self.git.record, repository="example/alpha")
             self.github_reads_the_playbooks_head(self.git.tip)
+
+        @precondition(lambda self: self.head)
+        @rule()
+        def a_merge_no_person_made_lands(self):
+            """Merged as an app, with nobody's decision in HQ behind it."""
+
+            self.git.lands(self.git.paths(self.git.tip), self._key())
+            self.strangers.add(self.git.tip)
+            self.github_reads_the_playbooks_head(self.git.tip, "1000001")
+
+        @property
+        def _branch(self) -> dict:
+            """What a read of the playbooks' repository holds of it, its branch at the head HQ last read."""
+
+            return {**self.git.record, "head": {"sha": self.head or ROOT}, "moves": self.moves[:30]}
 
         # The clock.
 
@@ -923,6 +967,8 @@ if HYPOTHESIS:
                 self._presses_wait_their_turn()
                 self._a_head_is_applied_once()
                 self._a_rejected_head_waits_on_nobody()
+                self._only_a_person_previews_a_strangers_head()
+                self._a_head_names_each_server_that_loaded()
                 self._one_head_waits_for_each_playbook()
                 self._a_person_decides_what_is_adopted()
                 self._an_applied_head_is_previewed_no_more()
@@ -930,6 +976,7 @@ if HYPOTHESIS:
                 self._no_failure_outlives_its_work_done_again()
                 self._holds_are_their_askers(listed)
                 self._an_app_is_released_by_its_setup()
+                self._a_record_made_for_work_goes_with_it()
                 self._a_path_is_never_left_locked()
                 self._a_path_is_applied_by_its_own_machine()
                 self._a_site_is_never_left_locked()
@@ -942,10 +989,10 @@ if HYPOTHESIS:
 
         def _stands(self) -> tuple:
             """Everything the promises are read from: this connection's writes
-            and rollbacks, whichever table they are to, the clock, the
-            playbooks supplied and the head GitHub answers."""
+            and rollbacks, whichever table they are to, the clock and the
+            playbooks supplied."""
 
-            return read_version(), self.clock.at, automation_adoption.generation(), self.head
+            return read_version(), self.clock.at, automation_adoption.generation()
 
         def _presses(self) -> set[str]:
             """Each press the operator's rows offered as the last step left them, by its address."""
@@ -1098,6 +1145,9 @@ if HYPOTHESIS:
             sent = {RETRY_KEY_FIELD: self._key(), "__confirm_effect": "on", **given}
             if (route := resolve(urlsplit(url).path)).url_name == "playbooks_adopt":
                 self.pressed.add(route.kwargs["proposal"])
+            elif route.url_name == "caddyfiles_approve":
+                # Its page sends the files it shows.
+                sent |= self.calls[url][1]
             if (name := instance_named(url)) and url.startswith("/commands/"):
                 capability = urlsplit(url).path.strip("/").split("/")[-1]
                 try:
@@ -1125,9 +1175,9 @@ class WorkflowTests(TestCase):
 
         super().setUp()
         managing_everything()
-        operator(self.client, username=PERSON.actor)
+        github_account_of(operator(self.client, username=PERSON.actor))
         # The apps' repository holds the playbooks' heads, each of which changes the app.
-        arranged(pull(moves=[moved()]), **Git().record)
+        arranged(pull(moves=[moved()]), head={"sha": ROOT}, **Git().record)
         # The one that sets the machine up alone reads its firewall.
         others = (applies(hosts=(APP, ELSEWHERE)), SCHEDULE, READY, BACK, FREE, manifest())
         apart = {"paths": ("**", "!firewall/**")}
@@ -1139,6 +1189,8 @@ class WorkflowTests(TestCase):
             )
         # What the machine ran before any of it: its app, released at the commit it is at.
         last_pull("app", revision=ROOT, ago=timedelta(days=3))
+        # A run of the setup began there too, from which who moved the branch since is read.
+        ran_at(HOST_APPLY.id, ROOT, state=OperationRequest.State.CANCELLED)
         self.user = get_user_model().objects.get(username=PERSON.actor)
         self.person = web_principal(self.user)
         self.agent = AGENT

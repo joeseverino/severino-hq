@@ -44,6 +44,7 @@ from .command_fields import Describe, stored_in
 from .conditions import PROBLEMS, holding
 from .infrastructure import (
     ManagedResourceCommand,
+    release_anchor,
     save_adopted,
     save_managed_resource,
     suggest_key,
@@ -69,6 +70,7 @@ lazy from .instances import file_in, flow_of
 lazy from .integration_specs import requested
 lazy from .inventory import read_after, record_identity
 lazy from .labels import dotted
+lazy from .linked_accounts import account_ended
 lazy from .projection import read_once, shared_until_written
 lazy from .record_needs import LIFECYCLE_VERBS, acting, forgotten
 lazy from .run_evidence import CHECK, RUN_EVENTS, STATED, RunEvidence, run_said
@@ -328,7 +330,7 @@ def enqueue(
             waiting = None
         # A publish waits its turn behind the one before it, which may be HQ's own load of the server.
         if waiting is None and action not in TAKES_ITS_TURN:
-            _supersede(resource.operations.filter(action=action), SUPERSEDED)
+            _supersede(resource.operations.filter(action=action))
     if waiting is not None:
         return waiting, False
     operation, created = OperationRequest.objects.get_or_create(
@@ -385,6 +387,7 @@ def end(
     *,
     given_back: bool = False,
     lapsed: bool = False,
+    replaced: bool = False,
 ) -> None:
     """End ``operation`` in ``state``: the one way an operation ends.
 
@@ -397,6 +400,8 @@ def end(
     ``given_back`` is let go whole, so the work reads as never started
     (``automation_runs.NEVER_STARTED``); one that ``lapsed`` keeps its claim's
     name, under which its worker's own report still ends it, as it really did.
+    The record made only for it goes with it (``release_anchor``), but where the
+    ask that ``replaced`` it is about to act on the same one.
     """
 
     now = timezone.now()
@@ -450,8 +455,10 @@ def end(
     work_ended(operation, Outcome(message=message, seconds=seconds, ok=ok, routine=routine, facets=facets))
     # One cancelled before any worker took it began no step to go on from.
     if operation.attempt_count or not cancelled:
-        _apart(operation, read_moved, scan_ended, follow)
+        _apart(operation, read_moved, scan_ended, account_ended, follow)
     _apart(operation, close_ended, ring_next_run)
+    if not replaced:
+        release_anchor(operation)
 
 
 def call_off(operation: OperationRequest) -> None:
@@ -494,19 +501,13 @@ def requeue(operation: OperationRequest, result: dict[str, Any]) -> None:
     drop_leases(lease)
 
 
-# What queued work an ask for its record as it stands replaced says it ended as.
-SUPERSEDED = {OUTCOME: ended_as(Ending.CANCELLED, message="Replaced by a newer run.")}
-
-
-RUN_SUPERSEDED = {OUTCOME: ended_as(Ending.CANCELLED, message="Replaced by a newer run.")}
-
-
-def _supersede(asked: QuerySet[OperationRequest], ending: dict[str, Any]) -> None:
+def _supersede(asked: QuerySet[OperationRequest]) -> None:
     """End the work of ``asked`` still queued, whose place the ask being
     queued takes, row by row so each end is audited as the ask's."""
 
+    said = {OUTCOME: ended_as(Ending.CANCELLED, message="Replaced by a newer run.")}
     for operation in asked.select_for_update().filter(state=OperationRequest.State.QUEUED):
-        end(operation, OperationRequest.State.CANCELLED, ending)
+        end(operation, OperationRequest.State.CANCELLED, said, replaced=True)
 
 
 def _run_waiting(
@@ -533,7 +534,7 @@ def _run_waiting(
             if is_hq(run.requested_actor, run.requested_interface)
             and (run.instance.workflow if run.instance else "") == workflow
         ]
-        _supersede(playbook.operations.filter(pk__in=own), RUN_SUPERSEDED)
+        _supersede(playbook.operations.filter(pk__in=own))
         return None
     if once:
         return None
@@ -679,13 +680,15 @@ def queue_reconcile(
     consented: Consented,
     reason: str,
     replaces: dict[str, Any] | None = None,
+    once: str = "",
 ) -> OperationAsked:
     """Queue a reconcile of a declaration just written, as the write's own act.
 
     For a service that writes a declaration under its own capability (the
     contact inbox under contacts), so it is checked against the same policy
     as any other reconcile. Keyed on the generation: asking twice for one
-    generation queues it once. ``replaces`` is the copy the write replaced,
+    generation queues it once; ``once`` is a key its caller finds it by
+    instead. ``replaces`` is the copy the write replaced,
     which the claim holds the live record to.
     """
 
@@ -696,7 +699,7 @@ def queue_reconcile(
         action=OperationRequest.Action.RECONCILE,
         # The copy an apply by hand may only replace (``controller.over_live``).
         carries={REPLACES: replaces} if replaces is not None else None,
-        once=f"reconcile:{resource.pk}:g{resource.generation}",
+        once=once or f"reconcile:{resource.pk}:g{resource.generation}",
     )
 
 

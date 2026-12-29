@@ -22,7 +22,7 @@ from ..ui import counted, unended
 from .model import Cause, Fact, Finding, FindingRule, Joined, matter_key
 from .steps import Plays, Step
 lazy from ..display_words import Code
-lazy from ..finding_flow import FINDING_RUN
+lazy from ..finding_flow import FINDING_RUN, at_work
 
 # How each consequence is said beneath its cause, and its reason beside it.
 CAUSES = "Causes"
@@ -199,9 +199,11 @@ def _cause(finding: Finding) -> tuple[object, ...] | None:
 def _settled(finding: Finding) -> str | tuple[Step | Press, ...]:
     """The one step that settles ``finding`` and every other it is alike
     with: the command of the playbook its rule names, one run of which takes
-    every machine, else its own steps, word for word. Two settled by steps of
-    their own are two items, each asking its own."""
+    every machine, or the instance of that run while it is at work, else its
+    own steps, word for word. Two settled by steps of their own are two items, each asking its own."""
 
+    if isinstance(finding.remedy, Plays) and (run := at_work(finding)) is not None:
+        return str(run.pk)
     runs = {press.capability for press in finding.presses if press.refused is None}
     if isinstance(finding.remedy, Plays) and finding.one_press and len(runs) == 1 and _hosts(finding):
         return runs.pop()
@@ -227,8 +229,8 @@ def as_one(members: list[Finding]) -> Finding:
     cause = Finding(
         rule=first.rule,
         scope=_kind(first),
-        # Kept apart from another cause of its rule by what it claims.
-        part=first.claim,
+        # What it is said of, which a run started from it settles however each is worded since (``matters_of``).
+        part=",".join(sorted(member.subject.partition(":")[2] for member in members)),
         part_label=counted(len(members), named.noun, named.plural),
         claim=first.claim,
         crossed=first.crossed,
@@ -250,9 +252,10 @@ def as_one(members: list[Finding]) -> Finding:
         notice=first.notice,
         read_capabilities=first.read_capabilities,
     )
-    if isinstance(command := _settled(first), str):
+    if isinstance(command := _settled(first), str) and at_work(first) is not None:
+        cause = replace(cause, steps=())
+    elif isinstance(command, str):
         hosts = tuple(dict.fromkeys(host for each in members for host in _hosts(each)))
-        cause = replace(
-            cause, steps=(Press(command, given={"hosts": hosts, **FINDING_RUN.naming(finding_key(cause))}).asked(),)
-        )
+        press = Press(command, given={"hosts": hosts, **FINDING_RUN.naming(finding_key(cause))}).asked()
+        cause = replace(cause, steps=(press,))
     return _with(cause, members)

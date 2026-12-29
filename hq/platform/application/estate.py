@@ -23,7 +23,7 @@ lazy from hq.domains.control_plane.observations.cloudflare import ZoneRecord
 
 from .action_links import read_link
 from .card_items import Counted
-from .certificate_expiry import WARN_DAYS, serving
+from .certificate_expiry import WARN_DAYS, near, serving
 from .connections.lifecycle import UNREADABLE, Lifecycle
 from .drawings import Dot, Dots
 from .entity_links import entity_link
@@ -154,7 +154,7 @@ def estate_reading() -> Estate:
         connections=connection_states(),
         registrations=_registrations(domains),
         renewals=tuple(RENEWALS.now().values()),
-        missed=tuple(item for item in edge_certificates(domains, hostnames) if item.days <= WARN_DAYS.value),
+        missed=tuple(item for item in edge_certificates(domains, hostnames) if near(item.expires, WARN_DAYS)),
     )
 
 

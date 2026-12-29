@@ -20,7 +20,6 @@ lazy from django.conf import settings
 from hq.domains.control_plane.connection_kinds import CONNECTION_CREDENTIALS
 from hq.domains.control_plane.models import (
     OPERATION_LAPSE,
-    UNENDED,
     Applied,
     ManagedResource,
     OperationHost,
@@ -29,9 +28,7 @@ from hq.domains.control_plane.models import (
 )
 from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.domains.control_plane.observations.automation import AutomationLoginRecord
-from hq.domains.control_plane.provider_adapters.tls import (
-    CERTIFICATE_KIND,
-)
+from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE_KIND, CertificateRenewal
 from hq.domains.control_plane.providers import (
     LOGGING_IN,
     PROVIDERS,
@@ -45,7 +42,8 @@ from hq.platform.core.lapses import LEASE_SECONDS
 lazy from hq.domains.control_plane.bridge_contract import declared_names
 lazy from hq.domains.control_plane.provider_adapters.caddy import PublishInput
 lazy from hq.domains.control_plane.provider_adapters.declarations import DELIVERY_TARGET_KIND
-lazy from hq.domains.control_plane.provider_adapters.github import ProposeInput, SaveInput
+lazy from hq.domains.control_plane.provider_adapters.github import MergeInput, ProposeInput, SaveInput
+lazy from hq.domains.control_plane.provider_adapters.github_account import ACCOUNT_KIND, GitHubGrantKept, GitHubMadeAs
 lazy from hq.domains.control_plane.secret_shapes import struck
 
 from . import agent_access
@@ -98,10 +96,11 @@ lazy from .findings.derived import auto_remediable
 lazy from .github_profile import plan as github_profiles
 lazy from .github_repositories import plan as github_repositories
 lazy from .landings import landing_body
+lazy from .linked_accounts import author, handed, keep_grant
 lazy from .moments import today
 lazy from .plugins import composition
 lazy from .reading_due import Clock, Reach, Row
-lazy from .resource_operations import RoutesInput
+lazy from .resource_operations import RoutesInput, acting_for
 lazy from .run_evidence import RUN_EVENTS, RunEvent, run_events
 lazy from .section_declarations import load
 lazy from .security import CONTROLLER_INTERFACE, Principal, cli_principal
@@ -135,6 +134,10 @@ class ControllerReport:
     """Whether each login a try of a playbook's logins tried let the worker in, one per machine it names; an operation
     other than a try reports none.
     """
+    made_as: Annotated[GitHubMadeAs | MISSING, POINTER] = MISSING
+    """Whom a change to git was merged on GitHub as; work that merged nothing there reports none."""
+    renewal: Annotated[CertificateRenewal | MISSING, POINTER] = MISSING
+    """When the certificate it is about is due, whether or not the work succeeded; other work reports none."""
     limited: bool = False
     """Refused only because an allowance is spent, the provider's or HQ's own: the work is queued again for the next
     round of reads instead of ending.
@@ -213,11 +216,13 @@ def _contract(operation: OperationRequest) -> dict[str, Any]:
     verification = _verification(operation)
     if verification is not None:
         pending["verification"] = verification
+    if operation.resource is not None and operation.resource.renewal is not None:
+        pending["renewal"] = operation.resource.renewal
     # A worker learns what to do from its claim alone: its declared input
     # (the bridge's ``Pending.input``) and nothing else of the row, a run's
     # the parameters and hosts it was asked and approved for, a try of the
     # logins the machines it was asked to try, an approval of routes the routes,
-    # a publish, a save and a proposal what each changes in git and says there.
+    # a publish, a save, a proposal and a merge what each changes in git and says there.
     inputs: dict[str, Any] = {
         OperationRequest.Action.RUN: RunInput,
         OperationRequest.Action.TRY_LOGINS: LoginsInput,
@@ -225,12 +230,18 @@ def _contract(operation: OperationRequest) -> dict[str, Any]:
         OperationRequest.Action.PUBLISH: PublishInput,
         OperationRequest.Action.SAVE: SaveInput,
         OperationRequest.Action.PROPOSE: ProposeInput,
+        OperationRequest.Action.MERGE: MergeInput,
     }
+    if operation.resource is not None and operation.resource.kind == ACCOUNT_KIND:
+        pending["input"] = handed(operation.resource)
     if (shape := inputs.get(operation.action)) is not None:
         named = shape.__required_keys__ | shape.__optional_keys__
         pending["input"] = {name: value for name, value in (operation.input or {}).items() if name in named}
         if "body" in named:
             pending["input"]["body"] = landing_body(operation)
+            # A proposal merges nothing, so it is handed no one's grant.
+            if operation.action != OperationRequest.Action.PROPOSE and (whose := author(acting_for(operation))):
+                pending["author"] = whose
     return pending
 
 
@@ -241,6 +252,8 @@ def _automatic_reconcile(resource: ManagedResource, rechecks: Rechecks) -> tuple
     again = f"recheck-{iso(row.tried_at)}" if row and row.tried_at else ""
     if (held := served(resource)) and held.not_after and certificate_expires(resource) is None:
         return True, "Automatic: the certificate's expiry could not be read.", again or "invalid-expiry"
+    if held and resource.renewal is None:
+        return True, "Automatic: when it renews is not known.", again or "renewal-unknown"
     if resource.applied is Applied.BEHIND:
         return True, "Automatic: HQ's config for it changed.", again or "generation"
     if problems := holding(resource.conditions, *PROBLEMS):
@@ -258,7 +271,7 @@ def _automatic_reconcile(resource: ManagedResource, rechecks: Rechecks) -> tuple
 def _automatic_renewal(resource: ManagedResource, now) -> tuple[bool, str, str]:
     held = served(resource)
     if held and (opens := Certificate(resource).opens) is not None and now >= opens:
-        return True, "Automatic renewal window reached.", held.not_after
+        return True, "Automatic: its renewal is due.", held.not_after
     return False, "", ""
 
 
@@ -732,15 +745,14 @@ def renew_operation(
     return _going(expires)
 
 
-def _read_back(operation: OperationRequest) -> None:
-    """Ask for a followed operation's kind to be read once it is reported
+def _read_back(action: str, kind: str) -> None:
+    """Ask for ``kind`` to be read once a followed ``action`` on it is reported
     done, whatever its outcome, so the press that follows it settles on that
     read. The ask made when it was queued can be answered by a sweep already
     running then, which read the state before the operation acted."""
 
-    resource = operation.resource
-    if resource is not None and operation.action in FOLLOWED and swept(resource.kind):
-        ask(reads=(resource.kind,))
+    if action in FOLLOWED and swept(kind):
+        ask(reads=(kind,))
 
 
 @transaction.atomic
@@ -789,6 +801,15 @@ def report_operation(
         if scan:
             return _settle_scan(operation, report)
         return _settle_report(operation, report)
+
+
+@transaction.atomic
+def take_grant(operation_id: str, kept: GitHubGrantKept, *, controller_id: str) -> str:
+    """Keep a person's GitHub grant as the work ``controller_id`` holds made
+    it, and as that work's act; why not, in a sentence, where HQ does not."""
+
+    with own_operation(operation := _leased(operation_id, controller_id)):
+        return keep_grant(operation, kept)
 
 
 def _finish(operation: OperationRequest, report: ControllerReport, result: dict[str, Any]) -> None:
@@ -861,19 +882,17 @@ def _settle_report(operation: OperationRequest, report: ControllerReport) -> dic
 
     if report.limited:
         return _next_round(operation, report)
+    result = {
+        "message": report.message,
+        "detail": report.detail,
+        "status": report.status,
+        "conditions": report.conditions,
+        "changed": report.changed,
+        **({"made_as": report.made_as} if report.made_as is not MISSING else {}),
+    }
     resource = operation.resource
-    _finish(
-        operation,
-        report,
-        {
-            "message": report.message,
-            "detail": report.detail,
-            "status": report.status,
-            "conditions": report.conditions,
-            "changed": report.changed,
-        },
-    )
     if resource is None:
+        _finish(operation, report, result)
         return {"ok": True, "operation": serialize_operation(operation)}
 
     if every := rechecked().get(resource.kind):
@@ -885,6 +904,9 @@ def _settle_report(operation: OperationRequest, report: ControllerReport) -> dic
             reading_due.failed(row, began, Clock(every), soonest=every)
     resource.conditions = stamped(resource.conditions, report.conditions)
     resource_fields: tuple[str, ...] = ("conditions",)
+    if report.renewal is not MISSING:
+        resource.renewal = report.renewal.model_dump()
+        resource_fields += ("renewal",)
     if report.success:
         resource.last_observed_at = timezone.now()
         resource.observed_generation = report.observed_generation
@@ -897,20 +919,19 @@ def _settle_report(operation: OperationRequest, report: ControllerReport) -> dic
     resource.save(update_fields=resource_fields)
     if report.success and operation.action != OperationRequest.Action.DELETE:
         _confirm_delivery_targets(resource)
-    _read_back(operation)
+    found = serialize_resource(resource)
+    # After what it says of the record, which goes with the work where it stood only for it.
+    _finish(operation, report, result)
+    _read_back(operation.action, resource.kind)
 
-    answer = {
-        "ok": True,
-        "operation": serialize_operation(operation),
-        "resource": serialize_resource(resource),
-    }
+    answer = {"ok": True, "operation": serialize_operation(operation), "resource": found}
     if report.success and operation.action == OperationRequest.Action.DELETE:
         # The declaration outlived the thing it described. Keeping it would put
         # a row on the board for something that is no longer anywhere, and the
         # next reconcile would recreate what was just removed. Its earlier
         # operations go with it, since nothing else is about them. The one
         # that removed it answers whoever asked it, and stays with its record
-        # unset, as ``release_anchor`` leaves one; the audit trail is written
+        # unset, as ``infrastructure.release_anchor`` leaves one; the audit trail is written
         # separately, and outlives them all.
         OperationRequest.objects.filter(resource=resource).exclude(pk=operation.pk).delete()
         # The stored list still holds the record: struck here, where HQ learns
@@ -918,7 +939,6 @@ def _settle_report(operation: OperationRequest, report: ControllerReport) -> dic
         strike_removed(resource.kind, resource.spec)
         resource.delete()
         return {**answer, "removed": True}
-    release_anchor(operation)
     return answer
 
 
@@ -927,19 +947,6 @@ def _next_round(operation: OperationRequest, report: ControllerReport) -> dict[s
 
     requeue(operation, {"message": report.message, "detail": report.detail, LIMITED: True})
     return {"ok": True, "operation": serialize_operation(operation)}
-
-
-def release_anchor(operation: OperationRequest) -> None:
-    """Delete the record ``operation`` was done to, now that it ended, where
-    its kind declares the record only so the operation had a target
-    (``ends_with``) and no other waits to act on it. The operation stays,
-    filed in its workflow, with its record unset."""
-
-    resource = operation.resource
-    if resource is None or operation.action != PROVIDERS[resource.kind].ends_with:
-        return
-    if not resource.operations.filter(state__in=UNENDED).exists():
-        resource.delete()
 
 
 def controller_registry() -> dict[str, Any]:

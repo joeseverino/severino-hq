@@ -1,6 +1,7 @@
 # The host's own setup: the release's units, drop-ins and tmpfiles rule, the
-# drop-ins and deploy rule host.json decides, each unit enabled and started
-# but those that start a controller pass, which hq-host starts last.
+# drop-ins and deploy rule host.json decides, the events Worker's runtime and
+# keys, each unit enabled and started but those that start a controller pass,
+# which hq-host starts last.
 # hq-host runs it in the runner image the release pins (controller/host/
 # setup.go, which states its security properties and gives every variable).
 #
@@ -15,6 +16,8 @@
   hosts: all
   gather_facts: false
   vars:
+    # The events Worker's runtime in the runner image this runs in.
+    workerd: /opt/workerd/workerd
     units: "{{ shipped | reject('search', '/') | list }}"
     # The drop-ins, the credential mount the renderer requires, the Connect it
     # may, the renderer, HQ and its port: what HQ's restart and the render
@@ -91,6 +94,23 @@
       loop_control:
         label: "{{ item.key }}"
       tags: [always]
+
+    # Before the units are checked, which needs each program they run in
+    # place. The setup's own container copies it, into the host's directory it
+    # is lent: nsenter's connection would hold it whole in memory to send it.
+    - name: Install the events Worker's runtime
+      ansible.builtin.copy:
+        src: "{{ workerd }}"
+        dest: "{{ workerd_dir }}/"
+        remote_src: true
+        owner: root
+        group: root
+        mode: "0755"
+      connection: local
+      vars:
+        ansible_python_interpreter: "{{ ansible_playbook_python }}"
+        ansible_remote_tmp: /tmp/ansible/remote
+      tags: [files]
 
     - name: Check the release's units with this systemd
       ansible.builtin.command:
@@ -185,6 +205,26 @@
       ansible.builtin.command:
         argv: [systemd-tmpfiles, --create, "{{ tmpfiles_dir }}/severino-hq.conf"]
       changed_when: false
+
+    # Each secret the Worker's routes and its listener are checked with, made
+    # on this host once and kept, never in a vault or at Cloudflare, since its
+    # senders and its listener are on this host. Which ones is written with its
+    # config, read on the host, whose tree this container is not lent. The
+    # Worker embeds the file whole, so it ends in no newline, and a sender's
+    # container reads its own whichever account it runs as.
+    - name: Read which keys the events Worker shares
+      ansible.builtin.slurp:
+        src: "{{ tree }}/deploy/workerd/keys"
+      register: worker_keys
+
+    - name: Make each key the host does not hold yet
+      ansible.builtin.copy:
+        content: "{{ lookup('ansible.builtin.password', '/dev/null', chars=['0123456789abcdef'], length=64) }}"
+        dest: "{{ keys_dir }}/{{ item }}"
+        force: false
+        mode: "0644"
+      loop: "{{ (worker_keys.content | b64decode).splitlines() }}"
+      no_log: true
 
     # Where sudo looks for a command, so what HQ prints runs as it is typed.
     # The runner's sudo rule names the program in the tree, so it gains none.

@@ -63,10 +63,13 @@ class SpeculativeRequestTests(TestCase):
                 else:
                     self.assertEqual(read, before)
 
-        # The exports record that they were taken, and the live stream holds a
-        # connection open: each is refused, unrecorded.
+        # The exports record that they were taken, the live stream holds a
+        # connection open, and GitHub's answer is spent: each is refused, unrecorded.
         self.assertIn("live", refused)
-        self.assertTrue(all(name == "live" or name.startswith(("reports:", "hq_api:")) for name in refused), refused)
+        self.assertTrue(
+            all(name in {"live", "github_callback"} or name.startswith(("reports:", "hq_api:")) for name in refused),
+            refused,
+        )
 
     def test_an_act_a_read_outside_and_a_prerender_are_refused_unrecorded(self):
         operator(self.client)

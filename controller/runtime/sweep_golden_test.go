@@ -54,13 +54,21 @@ func TestASweepDoesWhatEachGoldenVerdictSays(t *testing.T) {
 				t.Fatal(err)
 			}
 			if !verdict.Due {
-				if p.Read != nil || p.ProbeCalls != 0 || p.AnalyticsCalls != 0 {
-					t.Fatalf("a pass not due read %+v, probed %d times, read analytics %d times", p.Read, p.ProbeCalls, p.AnalyticsCalls)
+				if p.Told != nil || p.ProbeCalls != 0 || p.AnalyticsCalls != 0 {
+					t.Fatalf("a pass not due read %+v, probed %d times, read analytics %d times", p.Told, p.ProbeCalls, p.AnalyticsCalls)
 				}
 				return
 			}
-			if p.Read == nil || !reflect.DeepEqual(*p.Read, verdict.Read) {
-				t.Errorf("read %+v, told %+v", p.Read, verdict.Read)
+			read := []ResourceKind{}
+			for i, told := range p.Told {
+				if asked := i == 0 && len(verdict.Read.Asked) > 0; asked && (!slices.Equal(told.Kinds, verdict.Read.Asked) || !reflect.DeepEqual(told.Subjects, verdict.Read.Subjects)) {
+					t.Errorf("first read %+v, asked for %+v", told, verdict.Read)
+				}
+				read = append(read, told.Kinds...)
+			}
+			slices.Sort(read)
+			if !slices.Equal(read, verdict.Read.Kinds) {
+				t.Errorf("read %+v, told %+v", p.Told, verdict.Read)
 			}
 			probed := p.ProbeCalls != 0
 			if probed != slices.Contains(verdict.Steps, SweepStepConnections) || probed && !reflect.DeepEqual(p.Carried, verdict.Carry) {

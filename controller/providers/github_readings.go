@@ -38,7 +38,7 @@ var githubRead = githubapi.AppPermissions{
 }
 
 // githubReadConcurrency is how many repositories are read at once, each some
-// forty requests under a token of its own. They share the round's ceiling, so
+// thirty requests under a token of its own. They share the round's ceiling, so
 // more at once than it covers would end every round with none read whole.
 const githubReadConcurrency = 2
 
@@ -214,10 +214,11 @@ func (r *Registry) githubRead(ctx context.Context) githubPass {
 		}
 	}
 	// One unchanged but due is read after what moved, one at a time, while the
-	// round has spent under half its ceiling; the rest stay carried and due.
+	// round has spent under half its ceiling and nobody waits on a repository;
+	// the rest stay carried and due.
 	slices.SortFunc(due, byPlan)
 	for at, i := range due {
-		if r.GitHubSpent() >= githubWaitsPast {
+		if len(asked) > 0 || runtime.GivesWay(ctx) || r.GitHubSpent() >= githubWaitsPast {
 			for _, waits := range due[at:] {
 				leave(ctx, names[waits])
 			}
@@ -272,20 +273,23 @@ type githubRepository struct {
 	api         *githubapi.ClientWithResponses
 	// archived is what GitHub said of the repository, which leaves its parts unread.
 	archived bool
-	// stopped is the spent allowance that refused one of its parts: the read
-	// is refused whole, so HQ's last reading is kept and the plan, ranking it
-	// by that reading, leads the next round with it.
-	stopped error
+	// merges is the client an action merges by, as whose it is (writesAs), and
+	// held the grant of theirs it is under, as HQ holds it.
+	merges *githubapi.ClientWithResponses
+	as     runtime.GitHubMadeAs
+	held   string
 	// token is the one api sends, for a request outside the generated client,
 	// and grant what it holds where writesAs minted it.
 	token string
 	grant githubapi.AppPermissions
-	// checksAt is each commit's check runs, read once in a repository's read.
+	// checksAt is each commit's check runs, read once in a repository's read,
+	// before any of its jobs.
 	checksAt map[string][]githubapi.CheckRun
 	// failed is why each failing check run failed, by its id, read once: a
 	// pull request's head and its branch's runs share their jobs, and what
-	// HQ holds is never read again.
-	failed map[int]runtime.JobFailure
+	// HQ holds is never read again. failedMu guards it.
+	failedMu sync.Mutex
+	failed   map[int]runtime.JobFailure
 	// alerted is each open pull request HQ holds the code scanning alerts of,
 	// by its number.
 	alerted map[int]runtime.GitHubPullHeld
@@ -306,7 +310,6 @@ type githubRepository struct {
 // https://github.com/github/docs/issues/34689), and each pass mints its own,
 // so HQ's own record is what spares a second request.
 func (g *githubRepository) holding(held runtime.GitHubRepositoryHeld, due bool) {
-	g.failed = map[int]runtime.JobFailure{}
 	for _, failure := range held.Failures {
 		g.failed[failure.Job] = failure
 	}
@@ -354,7 +357,7 @@ type githubRepositoryRead struct {
 }
 
 func (r *Registry) githubRepository(ctx context.Context, c githubConnection, name string) *githubRepository {
-	g := &githubRepository{r: r, c: c, name: name}
+	g := &githubRepository{r: r, c: c, name: name, failed: map[int]runtime.JobFailure{}, checksAt: map[string][]githubapi.CheckRun{}}
 	var err error
 	if g.owner, g.repo, err = githubRepositoryName(name); err != nil {
 		g.api = r.githubClient("", false, err)
@@ -367,18 +370,13 @@ func (r *Registry) githubRepository(ctx context.Context, c githubConnection, nam
 
 // part reads one refusable part: what it read, or ok false with the refusal
 // reported. An archived repository's parts are not read: GitHub keeps it
-// read-only and scans it no more, and HQ measures nothing of it. A spent
-// allowance ends the read, as on any other call (stopped).
+// read-only and scans it no more, and HQ measures nothing of it.
 func part[T any](ctx context.Context, g *githubRepository, name runtime.ReadingPartName, read func() (T, error)) (T, bool) {
 	var zero T
-	if g.archived || g.stopped != nil {
+	if g.archived {
 		return zero, false
 	}
 	found, err := read()
-	if limited, ok := errors.AsType[*ProviderError](err); ok && limited.Limited {
-		g.stopped = err
-		return zero, false
-	}
 	if err != nil {
 		refuse(ctx, name, g.c.ref, g.name, asRepositoryRefusal(err))
 		return zero, false
@@ -405,148 +403,245 @@ func asRepositoryRefusal(err error) error {
 	}).Told(messageSaid(answered.Body))
 }
 
+// read is the repository whole or not at all: a read an allowance ended is
+// refused, so HQ's last reading is kept and the plan, ranking it by that
+// reading, leads the next round with it. Its refused parts are told only with
+// it, in one order however its requests ended.
 func (g *githubRepository) read(ctx context.Context) (githubRepositoryRead, error) {
-	found := githubRepositoryRead{}
-	var err error
-	found.record, found.runs, found.pulls, err = g.readAll(ctx)
-	if err == nil {
-		err = g.stopped
+	end, refused := &githubReadEnd{}, &refusals{}
+	own := context.WithValue(context.WithValue(ctx, refusalKey{}, refused), githubReadEndKey{}, end)
+	found, err := g.readAll(own)
+	end.by(err)
+	if err := end.err(); err != nil {
+		return found, err
 	}
-	return found, err
+	slices.SortFunc(refused.entries, func(a, b runtime.RefusedPart) int {
+		return cmp.Or(cmp.Compare(a.Part, b.Part), cmp.Compare(a.Scope, b.Scope), cmp.Compare(a.Reason, b.Reason))
+	})
+	if ledger, _ := ctx.Value(refusalKey{}).(*refusals); ledger != nil {
+		ledger.mu.Lock()
+		defer ledger.mu.Unlock()
+		ledger.entries = append(ledger.entries, refused.entries...)
+	}
+	return found, nil
 }
 
-func (g *githubRepository) readAll(ctx context.Context) (runtime.GitHubRepositoryRecord, []runtime.GitHubWorkflowRunRecord, []runtime.GitHubOpenPullRequestRecord, error) {
-	record, runs, pulls := runtime.GitHubRepositoryRecord{}, []runtime.GitHubWorkflowRunRecord{}, []runtime.GitHubOpenPullRequestRecord{}
+// readAll reads the repository and its head commit, then beside each other
+// everything only those name, then what the pull requests need of the rest.
+func (g *githubRepository) readAll(ctx context.Context) (githubRepositoryRead, error) {
+	found := githubRepositoryRead{runs: []runtime.GitHubWorkflowRunRecord{}, pulls: []runtime.GitHubOpenPullRequestRecord{}}
 	reply, err := g.api.ReposGetWithResponse(ctx, g.owner, g.repo)
 	if err != nil {
-		return record, runs, pulls, err
+		return found, err
 	}
 	repo := deref(reply.JSON200)
 	g.archived = repo.Archived
 	branch := cmp.Or(repo.DefaultBranch, "main")
 	commit, err := json200(g.api.ReposGetCommitWithResponse(ctx, g.owner, g.repo, branch))
 	if err != nil {
-		return record, runs, pulls, err
+		return found, err
 	}
 	head, err := githubHead(commit)
 	if err != nil {
-		return record, runs, pulls, err
+		return found, err
 	}
-	page, err := json200(g.api.ActionsListWorkflowRunsForRepoWithResponse(ctx, g.owner, g.repo, &githubapi.ActionsListWorkflowRunsForRepoParams{PerPage: new(githubRunsPage)}))
-	if err != nil {
-		return record, runs, pulls, err
-	}
-	record = runtime.GitHubRepositoryRecord{
+	record := &found.record
+	*record = runtime.GitHubRepositoryRecord{
 		ConnectionRef: g.c.ref, Repository: g.name, ID: repo.ID, Private: repo.Private, Archived: repo.Archived, URL: repo.HTMLURL,
 		DefaultBranch: branch, PushedAt: repo.PushedAt, Head: head, Compose: []string{},
 		ComposeImages: []runtime.ComposeImage{}, History: []runtime.MainCommit{},
+		Environments: []runtime.DeployEnvironment{}, Runners: []runtime.ActionsRunner{},
 	}
-	if uses, ok := part(ctx, g, runtime.PartWorkflowPins, func() (githubUsesFound, error) { return g.workflowUses(ctx, branch) }); ok {
-		record.Pins, record.CalledWorkflows = &uses.pins, &uses.called
+	// What a read cannot do without ends it as it fails.
+	needed := func(read func() error) func() error {
+		return func() error {
+			err := read()
+			endingRead(ctx).by(err)
+			return err
+		}
 	}
 	// layout is nil where the apps are not read, so no update's images are.
 	var layout []string
-	if g.optedIn() {
-		if apps, ok := part(ctx, g, runtime.PartCompose, func() (githubLayout, error) { return g.apps(ctx, branch, commit.Sha) }); ok {
-			record.Compose, record.Updater, layout = apps.compose, apps.updater, apps.compose
-			record.ComposeImages, record.CaddyFolders, record.Firewalls, record.History = apps.images, &apps.folders, &apps.walls, apps.history
-		}
+	var heads map[int]githubHeadRuns
+	if err := together(
+		needed(func() error { return g.readRuns(ctx, &found, branch, commit.Sha) }),
+		needed(func() error {
+			listed, err := json200(g.api.PullsListWithResponse(ctx, g.owner, g.repo, &githubapi.PullsListParams{State: new(githubapi.PullsListParamsStateOpen), PerPage: new(githubPullsPage)}))
+			if err != nil {
+				return err
+			}
+			found.pulls = githubPulls(g.c.ref, g.name, listed)
+			heads = g.pullStates(ctx, found.pulls)
+			return nil
+		}),
+		needed(func() (err error) {
+			record.Deployments, record.Release, err = g.deployments(ctx)
+			return err
+		}),
+		func() error {
+			if uses, ok := part(ctx, g, runtime.PartWorkflowPins, func() (githubUsesFound, error) { return g.workflowUses(ctx, branch) }); ok {
+				record.Pins, record.CalledWorkflows = &uses.pins, &uses.called
+			}
+			return nil
+		},
+		func() error {
+			if !g.optedIn() {
+				return nil
+			}
+			if apps, ok := part(ctx, g, runtime.PartCompose, func() (githubLayout, error) { return g.apps(ctx, commit.Sha) }); ok {
+				record.Compose, record.Updater, layout = apps.compose, apps.updater, apps.compose
+				record.ComposeImages, record.CaddyFolders, record.Firewalls, record.History = apps.images, &apps.folders, &apps.walls, apps.history
+			}
+			return nil
+		},
+		func() error { record.Alerts, record.DependabotAlerts = g.alerts(ctx); return nil },
+		func() error {
+			if rules, ok := part(ctx, g, runtime.PartBranchRules, func() (runtime.BranchRules, error) {
+				found, err := json200(g.api.ReposGetBranchRulesWithResponse(ctx, g.owner, g.repo, branch))
+				if err != nil {
+					return runtime.BranchRules{}, err
+				}
+				return branchRules(found)
+			}); ok {
+				record.Rules = &rules
+			}
+			return nil
+		},
+		func() error {
+			if environments, ok := part(ctx, g, runtime.PartEnvironments, func() ([]runtime.DeployEnvironment, error) {
+				found, err := json200(g.api.ReposGetAllEnvironmentsWithResponse(ctx, g.owner, g.repo))
+				if err != nil {
+					return nil, err
+				}
+				return githubEnvironments(found.Environments)
+			}); ok {
+				record.Environments = environments
+			}
+			return nil
+		},
+		func() error {
+			if runners, ok := part(ctx, g, runtime.PartRunners, func() ([]runtime.ActionsRunner, error) {
+				found, err := json200(g.api.ActionsListSelfHostedRunnersForRepoWithResponse(ctx, g.owner, g.repo))
+				return githubRunners(found.Runners), err
+			}); ok {
+				record.Runners = runners
+			}
+			return nil
+		},
+		func() error {
+			if access, ok := part(ctx, g, runtime.PartAccess, func() (runtime.RepositoryAccess, error) { return g.access(ctx, repo, reply.Body) }); ok {
+				record.Access = &access
+			}
+			return nil
+		},
+		func() error {
+			if names, ok := part(ctx, g, runtime.PartVariables, func() ([]string, error) {
+				found, err := json200(g.api.ActionsListRepoVariablesWithResponse(ctx, g.owner, g.repo, &githubapi.ActionsListRepoVariablesParams{PerPage: new(githubListPage)}))
+				names := []string{}
+				for _, variable := range found.Variables {
+					names = append(names, variable.Name)
+				}
+				return names, err
+			}); ok {
+				record.Variables = &names
+			}
+			return nil
+		},
+		func() error {
+			if moves, ok := part(ctx, g, runtime.PartMoves, func() ([]runtime.BranchMove, error) { return g.moves(ctx, branch) }); ok {
+				record.Moves = &moves
+			}
+			return nil
+		},
+	); err != nil {
+		return found, err
 	}
-	workflows, err := json200(g.api.ActionsListRepoWorkflowsWithResponse(ctx, g.owner, g.repo, &githubapi.ActionsListRepoWorkflowsParams{PerPage: new(githubListPage)}))
+	// The counts are filed once both have ended, since each check read takes its pull request whole.
+	var alerts []map[string]map[string]int
+	if err := together(
+		needed(func() (err error) {
+			record.PullRequestChecks, err = g.pullChecks(ctx, found.pulls, heads, commit.Sha, layout)
+			return err
+		}),
+		func() error { alerts = g.pullAlerts(ctx, found.pulls, record.Alerts); return nil },
+	); err != nil {
+		return found, err
+	}
+	for i := range found.pulls {
+		found.pulls[i].Alerts = alerts[i]
+	}
+	return found, g.pullFailures(ctx, found.pulls, heads)
+}
+
+// readRuns reads the workflow runs of the repository and the checks on head,
+// its default branch's.
+func (g *githubRepository) readRuns(ctx context.Context, found *githubRepositoryRead, branch, head string) error {
+	var newest, onBranch []githubapi.WorkflowRun
+	var workflows []githubapi.Workflow
+	if err := together(
+		into(&newest, func() ([]githubapi.WorkflowRun, error) {
+			page, err := json200(g.api.ActionsListWorkflowRunsForRepoWithResponse(ctx, g.owner, g.repo, &githubapi.ActionsListWorkflowRunsForRepoParams{PerPage: new(githubRunsPage)}))
+			return page.WorkflowRuns, err
+		}),
+		into(&onBranch, func() ([]githubapi.WorkflowRun, error) {
+			page, err := json200(g.api.ActionsListWorkflowRunsForRepoWithResponse(ctx, g.owner, g.repo, &githubapi.ActionsListWorkflowRunsForRepoParams{Branch: &branch, PerPage: new(githubListPage)}))
+			return page.WorkflowRuns, err
+		}),
+		into(&workflows, func() ([]githubapi.Workflow, error) {
+			listed, err := json200(g.api.ActionsListRepoWorkflowsWithResponse(ctx, g.owner, g.repo, &githubapi.ActionsListRepoWorkflowsParams{PerPage: new(githubListPage)}))
+			return listed.Workflows, err
+		}),
+		func() error { _, err := g.checkRuns(ctx, head); return err },
+	); err != nil {
+		return err
+	}
+	latest, err := g.branchRuns(ctx, branch, onBranch, workflows)
 	if err != nil {
-		return record, runs, pulls, err
+		return err
 	}
-	onBranch, read, err := g.branchRuns(ctx, branch, workflows.Workflows)
-	if err != nil {
-		return record, runs, pulls, err
+	if err := g.timeLimits(ctx, head, latest); err != nil {
+		return err
 	}
-	if err := g.timeLimits(ctx, commit.Sha, onBranch); err != nil {
-		return record, runs, pulls, err
+	aside := githubAsideSuites(slices.Concat(newest, onBranch))
+	if found.record.CheckRuns, found.record.Failures, err = g.headChecks(ctx, head, latest, aside); err != nil {
+		return err
 	}
-	aside := githubAsideSuites(slices.Concat(page.WorkflowRuns, read))
-	if record.CheckRuns, record.Failures, err = g.headChecks(ctx, commit.Sha, onBranch, aside); err != nil {
-		return record, runs, pulls, err
-	}
-	if runs, err = g.workflowRuns(ctx, branch, onBranch, page.WorkflowRuns, workflows.Workflows); err != nil {
-		return record, runs, pulls, err
-	}
-	listed, err := json200(g.api.PullsListWithResponse(ctx, g.owner, g.repo, &githubapi.PullsListParams{State: new(githubapi.PullsListParamsStateOpen), PerPage: new(githubPullsPage)}))
-	if err != nil {
-		return record, runs, pulls, err
-	}
-	pulls = githubPulls(g.c.ref, g.name, listed)
-	heads := g.pullStates(ctx, pulls)
-	if record.PullRequestChecks, err = g.pullChecks(ctx, pulls, heads, commit.Sha, layout); err != nil {
-		return record, runs, pulls, err
-	}
-	if record.Waiting, err = g.waiting(ctx, page.WorkflowRuns); err != nil {
-		return record, runs, pulls, err
-	}
-	releases, err := json200(g.api.ReposListReleasesWithResponse(ctx, g.owner, g.repo, &githubapi.ReposListReleasesParams{PerPage: new(1)}))
-	if err != nil {
-		return record, runs, pulls, err
-	}
-	if len(releases) > 0 {
-		record.Release = &runtime.PublishedRelease{Tag: releases[0].TagName, URL: releases[0].HTMLURL, PublishedAt: releases[0].PublishedAt}
-	}
-	if record.Deployments, err = g.deployments(ctx); err != nil {
-		return record, runs, pulls, err
-	}
-	record.Alerts, record.DependabotAlerts = g.alerts(ctx)
-	if err := g.pullAlerts(ctx, pulls, record.Alerts); err != nil {
-		return record, runs, pulls, err
-	}
-	if rules, ok := part(ctx, g, runtime.PartBranchRules, func() (runtime.BranchRules, error) {
-		found, err := json200(g.api.ReposGetBranchRulesWithResponse(ctx, g.owner, g.repo, branch))
-		if err != nil {
-			return runtime.BranchRules{}, err
+	return together(
+		into(&found.runs, func() ([]runtime.GitHubWorkflowRunRecord, error) {
+			return g.workflowRuns(ctx, branch, latest, newest, workflows)
+		}),
+		into(&found.record.Waiting, func() ([]runtime.WaitingRun, error) { return g.waiting(ctx, newest) }),
+	)
+}
+
+// githubSubject is a commit message's first line.
+func githubSubject(message string) string {
+	subject, _, _ := strings.Cut(message, "\n")
+	return strings.TrimRight(subject, "\r")
+}
+
+// moves is each time branch went from one commit to another, newest first, by GitHub's own record of who did it.
+func (g *githubRepository) moves(ctx context.Context, branch string) ([]runtime.BranchMove, error) {
+	listed, err := json200(g.api.ReposListActivitiesWithResponse(ctx, g.owner, g.repo, &githubapi.ReposListActivitiesParams{Ref: new("refs/heads/" + branch), PerPage: new(githubMovesKept)}))
+	moves := []runtime.BranchMove{}
+	for _, each := range listed {
+		move := runtime.BranchMove{Before: each.Before, After: each.After, How: string(each.ActivityType)}
+		if each.Actor.ID != 0 {
+			move.Account, move.Login = strconv.Itoa(each.Actor.ID), each.Actor.Login
 		}
-		return branchRules(found)
-	}); ok {
-		record.Rules = &rules
+		moves = append(moves, move)
 	}
-	record.Environments, _ = part(ctx, g, runtime.PartEnvironments, func() ([]runtime.DeployEnvironment, error) {
-		found, err := json200(g.api.ReposGetAllEnvironmentsWithResponse(ctx, g.owner, g.repo))
-		if err != nil {
-			return nil, err
-		}
-		return githubEnvironments(found.Environments)
-	})
-	if record.Environments == nil {
-		record.Environments = []runtime.DeployEnvironment{}
-	}
-	record.Runners, _ = part(ctx, g, runtime.PartRunners, func() ([]runtime.ActionsRunner, error) {
-		found, err := json200(g.api.ActionsListSelfHostedRunnersForRepoWithResponse(ctx, g.owner, g.repo))
-		return githubRunners(found.Runners), err
-	})
-	if record.Runners == nil {
-		record.Runners = []runtime.ActionsRunner{}
-	}
-	if access, ok := part(ctx, g, runtime.PartAccess, func() (runtime.RepositoryAccess, error) { return g.access(ctx, repo, reply.Body) }); ok {
-		record.Access = &access
-	}
-	if names, ok := part(ctx, g, runtime.PartVariables, func() ([]string, error) {
-		found, err := json200(g.api.ActionsListRepoVariablesWithResponse(ctx, g.owner, g.repo, &githubapi.ActionsListRepoVariablesParams{PerPage: new(githubListPage)}))
-		names := []string{}
-		for _, variable := range found.Variables {
-			names = append(names, variable.Name)
-		}
-		return names, err
-	}); ok {
-		record.Variables = &names
-	}
-	return record, runs, pulls, g.pullFailures(ctx, pulls, heads)
+	return moves, err
 }
 
 func githubHead(commit githubapi.Commit) (runtime.HeadCommit, error) {
-	message, _, _ := strings.Cut(commit.Commit.Message, "\n")
 	author, err := githubNamed(commit.Author)
 	date := commit.Commit.Committer.Date
 	if date == "" {
 		date = commit.Commit.Author.Date
 	}
 	return runtime.HeadCommit{
-		Sha: commit.Sha, Message: strings.TrimRight(message, "\r"), Author: cmp.Or(author.Login, commit.Commit.Author.Name),
+		Sha: commit.Sha, Message: githubSubject(commit.Commit.Message), Author: cmp.Or(author.Login, commit.Commit.Author.Name),
 		Date: date, URL: commit.HTMLURL,
 	}, err
 }
@@ -556,15 +651,11 @@ func githubHead(commit githubapi.Commit) (runtime.HeadCommit, error) {
 var githubPullRequestEvents = map[string]bool{"pull_request": true, "pull_request_target": true}
 
 // branchRuns is the newest run on branch of each active workflow, named as the
-// workflow is now, and the page of the branch's runs it read them from. A run
+// workflow is now, from page, the newest of the branch's runs. A run
 // of a pull request, or one githubAside sets apart, is not the branch's. Where the page is
 // full, a workflow it misses (a weekly schedule behind a busy week) is read
-// alone.
-func (g *githubRepository) branchRuns(ctx context.Context, branch string, workflows []githubapi.Workflow) ([]githubapi.WorkflowRun, []githubapi.WorkflowRun, error) {
-	page, err := json200(g.api.ActionsListWorkflowRunsForRepoWithResponse(ctx, g.owner, g.repo, &githubapi.ActionsListWorkflowRunsForRepoParams{Branch: &branch, PerPage: new(githubListPage)}))
-	if err != nil {
-		return nil, nil, err
-	}
+// alone, but for GitHub's own, whose every run is set apart.
+func (g *githubRepository) branchRuns(ctx context.Context, branch string, page []githubapi.WorkflowRun, workflows []githubapi.Workflow) ([]githubapi.WorkflowRun, error) {
 	newest := map[int]githubapi.WorkflowRun{}
 	take := func(runs []githubapi.WorkflowRun) {
 		for _, run := range runs {
@@ -573,27 +664,28 @@ func (g *githubRepository) branchRuns(ctx context.Context, branch string, workfl
 			}
 		}
 	}
-	take(page.WorkflowRuns)
+	take(page)
+	active := slices.DeleteFunc(slices.Clone(workflows), func(workflow githubapi.Workflow) bool { return workflow.State != githubapi.WorkflowStateActive })
+	alone := make([][]githubapi.WorkflowRun, len(active))
+	if err := eachTogether(len(active), func(i int) error {
+		if _, seen := newest[active[i].ID]; seen || len(page) < githubListPage || strings.HasPrefix(active[i].Path, "dynamic/") {
+			return nil
+		}
+		read, err := json200(g.api.ActionsListWorkflowRunsWithResponse(ctx, g.owner, g.repo, strconv.Itoa(active[i].ID), &githubapi.ActionsListWorkflowRunsParams{Branch: &branch, PerPage: new(githubRunsPage)}))
+		alone[i] = read.WorkflowRuns
+		return err
+	}); err != nil {
+		return nil, err
+	}
 	found := []githubapi.WorkflowRun{}
-	for _, workflow := range workflows {
-		if workflow.State != githubapi.WorkflowStateActive {
-			continue
-		}
-		run, seen := newest[workflow.ID]
-		if !seen && len(page.WorkflowRuns) == githubListPage {
-			alone, err := json200(g.api.ActionsListWorkflowRunsWithResponse(ctx, g.owner, g.repo, strconv.Itoa(workflow.ID), &githubapi.ActionsListWorkflowRunsParams{Branch: &branch, PerPage: new(githubRunsPage)}))
-			if err != nil {
-				return nil, nil, err
-			}
-			take(alone.WorkflowRuns)
-			run, seen = newest[workflow.ID]
-		}
-		if seen {
+	for i, workflow := range active {
+		take(alone[i])
+		if run, seen := newest[workflow.ID]; seen {
 			run.Name = workflow.Name
 			found = append(found, run)
 		}
 	}
-	return found, page.WorkflowRuns, nil
+	return found, nil
 }
 
 func githubPulls(ref, repository string, pulls []githubapi.PullRequestSimple) []runtime.GitHubOpenPullRequestRecord {
@@ -649,21 +741,18 @@ func (g *githubRepository) workflowRuns(ctx context.Context, branch string, onBr
 		}
 		chosen = append(chosen, run)
 	}
-	found := []runtime.GitHubWorkflowRunRecord{}
-	for _, run := range chosen {
-		record := runtime.GitHubWorkflowRunRecord{
+	found := make([]runtime.GitHubWorkflowRunRecord, len(chosen))
+	return found, eachTogether(len(chosen), func(i int) (err error) {
+		run := chosen[i]
+		found[i] = runtime.GitHubWorkflowRunRecord{
 			ConnectionRef: g.c.ref, Repository: g.name, ID: run.ID, Name: run.Name, Status: run.Status, Conclusion: run.Conclusion, Event: run.Event,
 			Branch: run.HeadBranch, Sha: run.HeadSha, URL: run.HTMLURL, CreatedAt: run.CreatedAt, UpdatedAt: run.UpdatedAt,
 		}
-		var err error
-		if g.holdsRun(run) {
-			record.Kept = true
-		} else if record.Jobs, record.Failures, err = g.jobsOf(ctx, run); err != nil {
-			return nil, err
+		if found[i].Kept = g.holdsRun(run); !found[i].Kept {
+			found[i].Jobs, found[i].Failures, err = g.jobsOf(ctx, run)
 		}
-		found = append(found, record)
-	}
-	return found, nil
+		return err
+	})
 }
 
 // holdsRun is whether HQ holds a completed run GitHub has not changed since.

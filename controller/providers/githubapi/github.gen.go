@@ -36,6 +36,36 @@ func (e ActionsDefaultWorkflowPermissions) Valid() bool {
 	}
 }
 
+// Defines values for ActivityActivityType.
+const (
+	BranchCreation  ActivityActivityType = "branch_creation"
+	BranchDeletion  ActivityActivityType = "branch_deletion"
+	ForcePush       ActivityActivityType = "force_push"
+	MergeQueueMerge ActivityActivityType = "merge_queue_merge"
+	PrMerge         ActivityActivityType = "pr_merge"
+	Push            ActivityActivityType = "push"
+)
+
+// Valid indicates whether the value is a known member of the ActivityActivityType enum.
+func (e ActivityActivityType) Valid() bool {
+	switch e {
+	case BranchCreation:
+		return true
+	case BranchDeletion:
+		return true
+	case ForcePush:
+		return true
+	case MergeQueueMerge:
+		return true
+	case PrMerge:
+		return true
+	case Push:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AllowedActions.
 const (
 	AllowedActionsAll       AllowedActions = "all"
@@ -2229,6 +2259,24 @@ type ActionsVariable struct {
 	Name string `json:"name"`
 }
 
+// Activity Activity
+type Activity struct {
+	// ActivityType The type of the activity that was performed.
+	ActivityType ActivityActivityType `json:"activity_type"`
+
+	// Actor A GitHub user.
+	Actor NullableSimpleUser `json:"actor"`
+
+	// After The SHA of the commit after the activity.
+	After string `json:"after"`
+
+	// Before The SHA of the commit before the activity.
+	Before string `json:"before"`
+}
+
+// ActivityActivityType The type of the activity that was performed.
+type ActivityActivityType string
+
 // AlertHTMLURL The GitHub URL of the alert resource.
 type AlertHTMLURL = string
 
@@ -2604,6 +2652,11 @@ type Artifact struct {
 	} `json:"workflow_run,omitempty"`
 }
 
+// Authorization The authorization for an OAuth app, GitHub App, or a Personal Access Token.
+type Authorization struct {
+	Token string `json:"token"`
+}
+
 // CheckAnnotation Check Annotation
 type CheckAnnotation struct {
 	AnnotationLevel string `json:"annotation_level"`
@@ -2910,8 +2963,11 @@ type FullRepository struct {
 	DefaultBranch string `json:"default_branch"`
 	HTMLURL       string `json:"html_url"`
 	ID            int    `json:"id"`
-	Private       bool   `json:"private"`
-	PushedAt      string `json:"pushed_at"`
+	Permissions   struct {
+		Push *bool `json:"push,omitempty"`
+	} `json:"permissions,omitempty"`
+	Private  bool   `json:"private"`
+	PushedAt string `json:"pushed_at"`
 
 	// Visibility The repository visibility: public, private, or internal.
 	Visibility string `json:"visibility,omitempty"`
@@ -2920,20 +2976,6 @@ type FullRepository struct {
 // GitRef Git references within a repository
 type GitRef struct {
 	Ref string `json:"ref"`
-}
-
-// GitTree The hierarchy between files in a Git repository.
-type GitTree struct {
-	// Tree Objects specifying a tree structure
-	Tree []struct {
-		Mode string `json:"mode"`
-		Path string `json:"path"`
-		Sha  string `json:"sha"`
-		Size int    `json:"size,omitempty"`
-		Type string `json:"type"`
-		URL  string `json:"url,omitempty"`
-	} `json:"tree"`
-	Truncated bool `json:"truncated"`
 }
 
 // HookDeliveryItem Delivery made by a webhook, without request and response information.
@@ -2989,6 +3031,8 @@ type InstallationToken struct {
 
 // Integration GitHub apps are a new way to extend GitHub. They can be installed directly on organizations and user accounts and granted access to specific repositories. They come with granular permissions and built-in webhooks. GitHub apps are first class actors within GitHub.
 type Integration struct {
+	ClientID string `json:"client_id,omitempty"`
+
 	// Events The list of events for the GitHub app. Note that the `installation_target`, `security_advisory`, and `meta` events are not included because they are global events and not specific to an installation.
 	Events []string          `json:"events"`
 	Owner  Integration_Owner `json:"owner"`
@@ -3067,6 +3111,7 @@ type NullableGitUser struct {
 
 // NullableSimpleUser A GitHub user.
 type NullableSimpleUser struct {
+	ID    int    `json:"id"`
 	Login string `json:"login"`
 }
 
@@ -3096,6 +3141,7 @@ type PublicUser struct {
 	Following       int    `json:"following"`
 	Hireable        bool   `json:"hireable"`
 	HTMLURL         string `json:"html_url"`
+	ID              int    `json:"id"`
 	Location        string `json:"location"`
 	Login           string `json:"login"`
 	Name            string `json:"name"`
@@ -3490,6 +3536,7 @@ type WaitTimer = int
 type Workflow struct {
 	ID    int           `json:"id"`
 	Name  string        `json:"name"`
+	Path  string        `json:"path"`
 	State WorkflowState `json:"state"`
 }
 
@@ -3551,6 +3598,33 @@ type AppsCreateInstallationAccessTokenJSONBody struct {
 	RepositoryIds []int `json:"repository_ids,omitempty"`
 }
 
+// AppsDeleteAuthorizationJSONBody defines body for AppsDeleteAuthorization for application/json ContentType.
+type AppsDeleteAuthorizationJSONBody struct {
+	// AccessToken The OAuth access token used to authenticate to the GitHub API.
+	AccessToken string `json:"access_token"`
+}
+
+// AppsScopeTokenJSONBody defines body for AppsScopeToken for application/json ContentType.
+type AppsScopeTokenJSONBody struct {
+	// AccessToken The access token used to authenticate to the GitHub API.
+	AccessToken string `json:"access_token"`
+
+	// Permissions The permissions granted to the fine-grained access token.
+	Permissions AppPermissions `json:"permissions,omitempty"`
+
+	// Repositories The list of repository names to scope the user access token to. `repositories` may not be specified if `repository_ids` is specified.
+	Repositories []string `json:"repositories,omitempty"`
+
+	// RepositoryIds The list of repository IDs to scope the user access token to. `repository_ids` may not be specified if `repositories` is specified.
+	RepositoryIds []int `json:"repository_ids,omitempty"`
+
+	// Target The name of the user or organization to scope the user access token to. **Required** unless `target_id` is specified.
+	Target string `json:"target,omitempty"`
+
+	// TargetID The ID of the user or organization to scope the user access token to. **Required** unless `target` is specified.
+	TargetID int `json:"target_id,omitempty"`
+}
+
 // AppsListReposAccessibleToInstallationParams defines parameters for AppsListReposAccessibleToInstallation.
 type AppsListReposAccessibleToInstallationParams struct {
 	// PerPage The number of results per page (max 100). For more information, see "[Using pagination in the REST API](https://docs.github.com/rest/using-the-rest-api/using-pagination-in-the-rest-api)."
@@ -3604,6 +3678,17 @@ type ActionsListWorkflowRunsParams struct {
 
 // ActionsListWorkflowRunsParamsStatus defines parameters for ActionsListWorkflowRuns.
 type ActionsListWorkflowRunsParamsStatus string
+
+// ReposListActivitiesParams defines parameters for ReposListActivities.
+type ReposListActivitiesParams struct {
+	// Ref The Git reference for the activities you want to list.
+	//
+	// The `ref` for a branch can be formatted either as `refs/heads/BRANCH_NAME` or `BRANCH_NAME`, where `BRANCH_NAME` is the name of your branch.
+	Ref *string `form:"ref,omitempty" json:"ref,omitempty"`
+
+	// PerPage The number of results per page (max 100). For more information, see "[Using pagination in the REST API](https://docs.github.com/rest/using-the-rest-api/using-pagination-in-the-rest-api)."
+	PerPage *int `form:"per_page,omitempty" json:"per_page,omitempty"`
+}
 
 // ChecksCreateJSONBody defines body for ChecksCreate for application/json ContentType.
 type ChecksCreateJSONBody struct {
@@ -3980,12 +4065,6 @@ type GitUpdateRefJSONBody struct {
 	Sha string `json:"sha"`
 }
 
-// GitGetTreeParams defines parameters for GitGetTree.
-type GitGetTreeParams struct {
-	// Recursive Setting this parameter to any value returns the objects or subtrees referenced by the tree specified in `:tree_sha`. For example, setting `recursive` to any of the following will enable returning objects or subtrees: `0`, `1`, `"true"`, and `"false"`. Omit this parameter to prevent recursively returning objects or subtrees.
-	Recursive *string `form:"recursive,omitempty" json:"recursive,omitempty"`
-}
-
 // IssuesListForRepoParams defines parameters for IssuesListForRepo.
 type IssuesListForRepoParams struct {
 	// State Indicates the state of the issues to return.
@@ -4150,12 +4229,6 @@ type PullsMergeJSONBody struct {
 // PullsMergeJSONBodyMergeMethod defines model for PullsMergeJSONBody.MergeMethod.
 type PullsMergeJSONBodyMergeMethod string
 
-// ReposListReleasesParams defines parameters for ReposListReleases.
-type ReposListReleasesParams struct {
-	// PerPage The number of results per page (max 100). For more information, see "[Using pagination in the REST API](https://docs.github.com/rest/using-the-rest-api/using-pagination-in-the-rest-api)."
-	PerPage *int `form:"per_page,omitempty" json:"per_page,omitempty"`
-}
-
 // SecretScanningListAlertsForRepoParams defines parameters for SecretScanningListAlertsForRepo.
 type SecretScanningListAlertsForRepoParams struct {
 	// State Set to `open` or `resolved` to only list secret scanning alerts in a specific state.
@@ -4200,6 +4273,12 @@ type ActivityListReposStarredByUserParams struct {
 
 // AppsCreateInstallationAccessTokenJSONRequestBody defines body for AppsCreateInstallationAccessToken for application/json ContentType.
 type AppsCreateInstallationAccessTokenJSONRequestBody AppsCreateInstallationAccessTokenJSONBody
+
+// AppsDeleteAuthorizationJSONRequestBody defines body for AppsDeleteAuthorization for application/json ContentType.
+type AppsDeleteAuthorizationJSONRequestBody AppsDeleteAuthorizationJSONBody
+
+// AppsScopeTokenJSONRequestBody defines body for AppsScopeToken for application/json ContentType.
+type AppsScopeTokenJSONRequestBody AppsScopeTokenJSONBody
 
 // ChecksCreateJSONRequestBody defines body for ChecksCreate for application/json ContentType.
 type ChecksCreateJSONRequestBody ChecksCreateJSONBody
@@ -4811,6 +4890,22 @@ type ClientInterface interface {
 	// Takes a body of the `application/json` content type.
 	AppsCreateInstallationAccessToken(ctx context.Context, installationID string, body AppsCreateInstallationAccessTokenJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// AppsDeleteAuthorizationWithBody performs a DELETE /applications/{client_id}/grant (the `AppsDeleteAuthorization` operationId) request,
+	// with any type of body and a specified content type.
+	AppsDeleteAuthorizationWithBody(ctx context.Context, clientID string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// AppsDeleteAuthorization performs a DELETE /applications/{client_id}/grant (the `AppsDeleteAuthorization` operationId) request.
+	// Takes a body of the `application/json` content type.
+	AppsDeleteAuthorization(ctx context.Context, clientID string, body AppsDeleteAuthorizationJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// AppsScopeTokenWithBody performs a POST /applications/{client_id}/token/scoped (the `AppsScopeToken` operationId) request,
+	// with any type of body and a specified content type.
+	AppsScopeTokenWithBody(ctx context.Context, clientID string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// AppsScopeToken performs a POST /applications/{client_id}/token/scoped (the `AppsScopeToken` operationId) request.
+	// Takes a body of the `application/json` content type.
+	AppsScopeToken(ctx context.Context, clientID string, body AppsScopeTokenJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// AppsListReposAccessibleToInstallation performs a GET /installation/repositories (the `AppsListReposAccessibleToInstallation` operationId) request.
 	AppsListReposAccessibleToInstallation(ctx context.Context, params *AppsListReposAccessibleToInstallationParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -4852,6 +4947,9 @@ type ClientInterface interface {
 
 	// ActionsListWorkflowRuns performs a GET /repos/{owner}/{repo}/actions/workflows/{workflow_id}/runs (the `ActionsListWorkflowRuns` operationId) request.
 	ActionsListWorkflowRuns(ctx context.Context, owner string, repo string, workflowID string, params *ActionsListWorkflowRunsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ReposListActivities performs a GET /repos/{owner}/{repo}/activity (the `ReposListActivities` operationId) request.
+	ReposListActivities(ctx context.Context, owner string, repo string, params *ReposListActivitiesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ChecksCreateWithBody performs a POST /repos/{owner}/{repo}/check-runs (the `ChecksCreate` operationId) request,
 	// with any type of body and a specified content type.
@@ -4943,9 +5041,6 @@ type ClientInterface interface {
 	// Takes a body of the `application/json` content type.
 	GitUpdateRef(ctx context.Context, owner string, repo string, ref string, body GitUpdateRefJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// GitGetTree performs a GET /repos/{owner}/{repo}/git/trees/{tree_sha} (the `GitGetTree` operationId) request.
-	GitGetTree(ctx context.Context, owner string, repo string, treeSha string, params *GitGetTreeParams, reqEditors ...RequestEditorFn) (*http.Response, error)
-
 	// AppsGetRepoInstallation performs a GET /repos/{owner}/{repo}/installation (the `AppsGetRepoInstallation` operationId) request.
 	AppsGetRepoInstallation(ctx context.Context, owner string, repo string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -5001,9 +5096,6 @@ type ClientInterface interface {
 	// Takes a body of the `application/json` content type.
 	PullsMerge(ctx context.Context, owner string, repo string, pullNumber string, body PullsMergeJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// ReposListReleases performs a GET /repos/{owner}/{repo}/releases (the `ReposListReleases` operationId) request.
-	ReposListReleases(ctx context.Context, owner string, repo string, params *ReposListReleasesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
-
 	// ReposGetLatestRelease performs a GET /repos/{owner}/{repo}/releases/latest (the `ReposGetLatestRelease` operationId) request.
 	ReposGetLatestRelease(ctx context.Context, owner string, repo string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -5018,6 +5110,9 @@ type ClientInterface interface {
 
 	// ReposCheckVulnerabilityAlerts performs a GET /repos/{owner}/{repo}/vulnerability-alerts (the `ReposCheckVulnerabilityAlerts` operationId) request.
 	ReposCheckVulnerabilityAlerts(ctx context.Context, owner string, repo string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UsersGetAuthenticated performs a GET /user (the `UsersGetAuthenticated` operationId) request.
+	UsersGetAuthenticated(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// UsersGetByUsername performs a GET /users/{username} (the `UsersGetByUsername` operationId) request.
 	UsersGetByUsername(ctx context.Context, username string, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -5083,6 +5178,62 @@ func (c *Client) AppsCreateInstallationAccessTokenWithBody(ctx context.Context, 
 // Takes a body of the `application/json` content type.
 func (c *Client) AppsCreateInstallationAccessToken(ctx context.Context, installationID string, body AppsCreateInstallationAccessTokenJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewAppsCreateInstallationAccessTokenRequest(c.Server, installationID, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// AppsDeleteAuthorizationWithBody performs a DELETE /applications/{client_id}/grant (the `AppsDeleteAuthorization` operationId) request,
+// with any type of body and a specified content type.
+func (c *Client) AppsDeleteAuthorizationWithBody(ctx context.Context, clientID string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewAppsDeleteAuthorizationRequestWithBody(c.Server, clientID, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// AppsDeleteAuthorization performs a DELETE /applications/{client_id}/grant (the `AppsDeleteAuthorization` operationId) request.
+// Takes a body of the `application/json` content type.
+func (c *Client) AppsDeleteAuthorization(ctx context.Context, clientID string, body AppsDeleteAuthorizationJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewAppsDeleteAuthorizationRequest(c.Server, clientID, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// AppsScopeTokenWithBody performs a POST /applications/{client_id}/token/scoped (the `AppsScopeToken` operationId) request,
+// with any type of body and a specified content type.
+func (c *Client) AppsScopeTokenWithBody(ctx context.Context, clientID string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewAppsScopeTokenRequestWithBody(c.Server, clientID, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// AppsScopeToken performs a POST /applications/{client_id}/token/scoped (the `AppsScopeToken` operationId) request.
+// Takes a body of the `application/json` content type.
+func (c *Client) AppsScopeToken(ctx context.Context, clientID string, body AppsScopeTokenJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewAppsScopeTokenRequest(c.Server, clientID, body)
 	if err != nil {
 		return nil, err
 	}
@@ -5265,6 +5416,19 @@ func (c *Client) ActionsListRepoWorkflows(ctx context.Context, owner string, rep
 // ActionsListWorkflowRuns performs a GET /repos/{owner}/{repo}/actions/workflows/{workflow_id}/runs (the `ActionsListWorkflowRuns` operationId) request.
 func (c *Client) ActionsListWorkflowRuns(ctx context.Context, owner string, repo string, workflowID string, params *ActionsListWorkflowRunsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewActionsListWorkflowRunsRequest(c.Server, owner, repo, workflowID, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ReposListActivities performs a GET /repos/{owner}/{repo}/activity (the `ReposListActivities` operationId) request.
+func (c *Client) ReposListActivities(ctx context.Context, owner string, repo string, params *ReposListActivitiesParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewReposListActivitiesRequest(c.Server, owner, repo, params)
 	if err != nil {
 		return nil, err
 	}
@@ -5625,19 +5789,6 @@ func (c *Client) GitUpdateRef(ctx context.Context, owner string, repo string, re
 	return c.Client.Do(req)
 }
 
-// GitGetTree performs a GET /repos/{owner}/{repo}/git/trees/{tree_sha} (the `GitGetTree` operationId) request.
-func (c *Client) GitGetTree(ctx context.Context, owner string, repo string, treeSha string, params *GitGetTreeParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewGitGetTreeRequest(c.Server, owner, repo, treeSha, params)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
 // AppsGetRepoInstallation performs a GET /repos/{owner}/{repo}/installation (the `AppsGetRepoInstallation` operationId) request.
 func (c *Client) AppsGetRepoInstallation(ctx context.Context, owner string, repo string, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewAppsGetRepoInstallationRequest(c.Server, owner, repo)
@@ -5843,19 +5994,6 @@ func (c *Client) PullsMerge(ctx context.Context, owner string, repo string, pull
 	return c.Client.Do(req)
 }
 
-// ReposListReleases performs a GET /repos/{owner}/{repo}/releases (the `ReposListReleases` operationId) request.
-func (c *Client) ReposListReleases(ctx context.Context, owner string, repo string, params *ReposListReleasesParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewReposListReleasesRequest(c.Server, owner, repo, params)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
 // ReposGetLatestRelease performs a GET /repos/{owner}/{repo}/releases/latest (the `ReposGetLatestRelease` operationId) request.
 func (c *Client) ReposGetLatestRelease(ctx context.Context, owner string, repo string, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewReposGetLatestReleaseRequest(c.Server, owner, repo)
@@ -5911,6 +6049,19 @@ func (c *Client) SecurityAdvisoriesListRepositoryAdvisories(ctx context.Context,
 // ReposCheckVulnerabilityAlerts performs a GET /repos/{owner}/{repo}/vulnerability-alerts (the `ReposCheckVulnerabilityAlerts` operationId) request.
 func (c *Client) ReposCheckVulnerabilityAlerts(ctx context.Context, owner string, repo string, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewReposCheckVulnerabilityAlertsRequest(c.Server, owner, repo)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// UsersGetAuthenticated performs a GET /user (the `UsersGetAuthenticated` operationId) request.
+func (c *Client) UsersGetAuthenticated(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUsersGetAuthenticatedRequest(c.Server)
 	if err != nil {
 		return nil, err
 	}
@@ -6122,6 +6273,100 @@ func NewAppsCreateInstallationAccessTokenRequestWithBody(server string, installa
 	}
 
 	operationPath := "/app/installations/" + pathParam0 + "/access_tokens"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewAppsDeleteAuthorizationRequest calls the generic AppsDeleteAuthorization builder with application/json body
+func NewAppsDeleteAuthorizationRequest(server string, clientID string, body AppsDeleteAuthorizationJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewAppsDeleteAuthorizationRequestWithBody(server, clientID, "application/json", bodyReader)
+}
+
+// NewAppsDeleteAuthorizationRequestWithBody constructs an http.Request for the AppsDeleteAuthorization method, with any body, and a specified content type
+func NewAppsDeleteAuthorizationRequestWithBody(server string, clientID string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "client_id", clientID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/applications/" + pathParam0 + "/grant"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewAppsScopeTokenRequest calls the generic AppsScopeToken builder with application/json body
+func NewAppsScopeTokenRequest(server string, clientID string, body AppsScopeTokenJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewAppsScopeTokenRequestWithBody(server, clientID, "application/json", bodyReader)
+}
+
+// NewAppsScopeTokenRequestWithBody constructs an http.Request for the AppsScopeToken method, with any body, and a specified content type
+func NewAppsScopeTokenRequestWithBody(server string, clientID string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "client_id", clientID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/applications/" + pathParam0 + "/token/scoped"
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -6902,6 +7147,86 @@ func NewActionsListWorkflowRunsRequest(server string, owner string, repo string,
 		if params.Status != nil {
 
 			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "status", *params.Status, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.PerPage != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "per_page", *params.PerPage, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewReposListActivitiesRequest constructs an http.Request for the ReposListActivities method
+func NewReposListActivitiesRequest(server string, owner string, repo string, params *ReposListActivitiesParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "owner", owner, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "repo", repo, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/repos/" + pathParam0 + "/" + pathParam1 + "/activity"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Ref != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "ref", *params.Ref, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
 				return nil, err
 			} else {
 				for _, qp := range strings.Split(queryFrag, "&") {
@@ -8302,81 +8627,6 @@ func NewGitUpdateRefRequestWithBody(server string, owner string, repo string, re
 	return req, nil
 }
 
-// NewGitGetTreeRequest constructs an http.Request for the GitGetTree method
-func NewGitGetTreeRequest(server string, owner string, repo string, treeSha string, params *GitGetTreeParams) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "owner", owner, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam1 string
-
-	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "repo", repo, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam2 string
-
-	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "tree_sha", treeSha, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := "/repos/" + pathParam0 + "/" + pathParam1 + "/git/trees/" + pathParam2
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	if params != nil {
-		// queryValues collects non-styled parameters (passthrough, JSON)
-		// that are safe to round-trip through url.Values.Encode().
-		queryValues := queryURL.Query()
-		// rawQueryFragments collects pre-encoded query fragments from
-		// styled parameters, preserving literal commas as delimiters
-		// per the OpenAPI spec (e.g. "color=blue,black,brown").
-		var rawQueryFragments []string
-
-		if params.Recursive != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "recursive", *params.Recursive, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
-				return nil, err
-			} else {
-				for _, qp := range strings.Split(queryFrag, "&") {
-					rawQueryFragments = append(rawQueryFragments, qp)
-				}
-			}
-
-		}
-
-		if encoded := queryValues.Encode(); encoded != "" {
-			rawQueryFragments = append(rawQueryFragments, encoded)
-		}
-		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
-	}
-
-	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
-
-	return req, nil
-}
-
 // NewAppsGetRepoInstallationRequest constructs an http.Request for the AppsGetRepoInstallation method
 func NewAppsGetRepoInstallationRequest(server string, owner string, repo string) (*http.Request, error) {
 	var err error
@@ -9043,74 +9293,6 @@ func NewPullsMergeRequestWithBody(server string, owner string, repo string, pull
 	return req, nil
 }
 
-// NewReposListReleasesRequest constructs an http.Request for the ReposListReleases method
-func NewReposListReleasesRequest(server string, owner string, repo string, params *ReposListReleasesParams) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "owner", owner, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam1 string
-
-	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "repo", repo, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := "/repos/" + pathParam0 + "/" + pathParam1 + "/releases"
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	if params != nil {
-		// queryValues collects non-styled parameters (passthrough, JSON)
-		// that are safe to round-trip through url.Values.Encode().
-		queryValues := queryURL.Query()
-		// rawQueryFragments collects pre-encoded query fragments from
-		// styled parameters, preserving literal commas as delimiters
-		// per the OpenAPI spec (e.g. "color=blue,black,brown").
-		var rawQueryFragments []string
-
-		if params.PerPage != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "per_page", *params.PerPage, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
-				return nil, err
-			} else {
-				for _, qp := range strings.Split(queryFrag, "&") {
-					rawQueryFragments = append(rawQueryFragments, qp)
-				}
-			}
-
-		}
-
-		if encoded := queryValues.Encode(); encoded != "" {
-			rawQueryFragments = append(rawQueryFragments, encoded)
-		}
-		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
-	}
-
-	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
-
-	return req, nil
-}
-
 // NewReposGetLatestReleaseRequest constructs an http.Request for the ReposGetLatestRelease method
 func NewReposGetLatestReleaseRequest(server string, owner string, repo string) (*http.Request, error) {
 	var err error
@@ -9425,6 +9607,33 @@ func NewReposCheckVulnerabilityAlertsRequest(server string, owner string, repo s
 	return req, nil
 }
 
+// NewUsersGetAuthenticatedRequest constructs an http.Request for the UsersGetAuthenticated method
+func NewUsersGetAuthenticatedRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/user"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewUsersGetByUsernameRequest constructs an http.Request for the UsersGetByUsername method
 func NewUsersGetByUsernameRequest(server string, username string) (*http.Request, error) {
 	var err error
@@ -9589,6 +9798,26 @@ type ClientWithResponsesInterface interface {
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	AppsCreateInstallationAccessTokenWithResponse(ctx context.Context, installationID string, body AppsCreateInstallationAccessTokenJSONRequestBody, reqEditors ...RequestEditorFn) (*AppsCreateInstallationAccessTokenReply, error)
 
+	// AppsDeleteAuthorizationWithBodyWithResponse performs a DELETE /applications/{client_id}/grant (the `AppsDeleteAuthorization` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	AppsDeleteAuthorizationWithBodyWithResponse(ctx context.Context, clientID string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*AppsDeleteAuthorizationReply, error)
+
+	// AppsDeleteAuthorizationWithResponse performs a DELETE /applications/{client_id}/grant (the `AppsDeleteAuthorization` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	AppsDeleteAuthorizationWithResponse(ctx context.Context, clientID string, body AppsDeleteAuthorizationJSONRequestBody, reqEditors ...RequestEditorFn) (*AppsDeleteAuthorizationReply, error)
+
+	// AppsScopeTokenWithBodyWithResponse performs a POST /applications/{client_id}/token/scoped (the `AppsScopeToken` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	AppsScopeTokenWithBodyWithResponse(ctx context.Context, clientID string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*AppsScopeTokenReply, error)
+
+	// AppsScopeTokenWithResponse performs a POST /applications/{client_id}/token/scoped (the `AppsScopeToken` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	AppsScopeTokenWithResponse(ctx context.Context, clientID string, body AppsScopeTokenJSONRequestBody, reqEditors ...RequestEditorFn) (*AppsScopeTokenReply, error)
+
 	// AppsListReposAccessibleToInstallationWithResponse performs a GET /installation/repositories (the `AppsListReposAccessibleToInstallation` operationId) request.
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -9658,6 +9887,11 @@ type ClientWithResponsesInterface interface {
 	//
 	// Returns a wrapper object for the known response body format(s).
 	ActionsListWorkflowRunsWithResponse(ctx context.Context, owner string, repo string, workflowID string, params *ActionsListWorkflowRunsParams, reqEditors ...RequestEditorFn) (*ActionsListWorkflowRunsReply, error)
+
+	// ReposListActivitiesWithResponse performs a GET /repos/{owner}/{repo}/activity (the `ReposListActivities` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ReposListActivitiesWithResponse(ctx context.Context, owner string, repo string, params *ReposListActivitiesParams, reqEditors ...RequestEditorFn) (*ReposListActivitiesReply, error)
 
 	// ChecksCreateWithBodyWithResponse performs a POST /repos/{owner}/{repo}/check-runs (the `ChecksCreate` operationId) request,
 	// with any type of body and a specified content type.
@@ -9789,11 +10023,6 @@ type ClientWithResponsesInterface interface {
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	GitUpdateRefWithResponse(ctx context.Context, owner string, repo string, ref string, body GitUpdateRefJSONRequestBody, reqEditors ...RequestEditorFn) (*GitUpdateRefReply, error)
 
-	// GitGetTreeWithResponse performs a GET /repos/{owner}/{repo}/git/trees/{tree_sha} (the `GitGetTree` operationId) request.
-	//
-	// Returns a wrapper object for the known response body format(s).
-	GitGetTreeWithResponse(ctx context.Context, owner string, repo string, treeSha string, params *GitGetTreeParams, reqEditors ...RequestEditorFn) (*GitGetTreeReply, error)
-
 	// AppsGetRepoInstallationWithResponse performs a GET /repos/{owner}/{repo}/installation (the `AppsGetRepoInstallation` operationId) request.
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -9869,11 +10098,6 @@ type ClientWithResponsesInterface interface {
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	PullsMergeWithResponse(ctx context.Context, owner string, repo string, pullNumber string, body PullsMergeJSONRequestBody, reqEditors ...RequestEditorFn) (*PullsMergeReply, error)
 
-	// ReposListReleasesWithResponse performs a GET /repos/{owner}/{repo}/releases (the `ReposListReleases` operationId) request.
-	//
-	// Returns a wrapper object for the known response body format(s).
-	ReposListReleasesWithResponse(ctx context.Context, owner string, repo string, params *ReposListReleasesParams, reqEditors ...RequestEditorFn) (*ReposListReleasesReply, error)
-
 	// ReposGetLatestReleaseWithResponse performs a GET /repos/{owner}/{repo}/releases/latest (the `ReposGetLatestRelease` operationId) request.
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -9898,6 +10122,11 @@ type ClientWithResponsesInterface interface {
 	//
 	// Returns a wrapper object for the known response body format(s).
 	ReposCheckVulnerabilityAlertsWithResponse(ctx context.Context, owner string, repo string, reqEditors ...RequestEditorFn) (*ReposCheckVulnerabilityAlertsReply, error)
+
+	// UsersGetAuthenticatedWithResponse performs a GET /user (the `UsersGetAuthenticated` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	UsersGetAuthenticatedWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*UsersGetAuthenticatedReply, error)
 
 	// UsersGetByUsernameWithResponse performs a GET /users/{username} (the `UsersGetByUsername` operationId) request.
 	//
@@ -10068,6 +10297,81 @@ func (r AppsCreateInstallationAccessTokenReply) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r AppsCreateInstallationAccessTokenReply) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type AppsDeleteAuthorizationReply struct {
+	Body         []byte
+	HTTPResponse *http.Response
+}
+
+// GetBody returns the raw response body bytes
+func (r AppsDeleteAuthorizationReply) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r AppsDeleteAuthorizationReply) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r AppsDeleteAuthorizationReply) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r AppsDeleteAuthorizationReply) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type AppsScopeTokenReply struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *Authorization
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r AppsScopeTokenReply) GetJSON200() *Authorization {
+	return r.JSON200
+}
+
+// GetBody returns the raw response body bytes
+func (r AppsScopeTokenReply) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r AppsScopeTokenReply) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r AppsScopeTokenReply) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r AppsScopeTokenReply) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -10702,6 +11006,47 @@ func (r ActionsListWorkflowRunsReply) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r ActionsListWorkflowRunsReply) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ReposListActivitiesReply struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *[]Activity
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ReposListActivitiesReply) GetJSON200() *[]Activity {
+	return r.JSON200
+}
+
+// GetBody returns the raw response body bytes
+func (r ReposListActivitiesReply) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ReposListActivitiesReply) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ReposListActivitiesReply) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ReposListActivitiesReply) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -11554,47 +11899,6 @@ func (r GitUpdateRefReply) ContentType() string {
 	return ""
 }
 
-type GitGetTreeReply struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	// JSON200 the response for an HTTP 200 `application/json` response
-	JSON200 *GitTree
-}
-
-// GetJSON200 returns the response for an HTTP 200 `application/json` response
-func (r GitGetTreeReply) GetJSON200() *GitTree {
-	return r.JSON200
-}
-
-// GetBody returns the raw response body bytes
-func (r GitGetTreeReply) GetBody() []byte {
-	return r.Body
-}
-
-// Status returns HTTPResponse.Status
-func (r GitGetTreeReply) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r GitGetTreeReply) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
-func (r GitGetTreeReply) ContentType() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Header.Get("Content-Type")
-	}
-	return ""
-}
-
 type AppsGetRepoInstallationReply struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -12149,47 +12453,6 @@ func (r PullsMergeReply) ContentType() string {
 	return ""
 }
 
-type ReposListReleasesReply struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	// JSON200 the response for an HTTP 200 `application/json` response
-	JSON200 *[]Release
-}
-
-// GetJSON200 returns the response for an HTTP 200 `application/json` response
-func (r ReposListReleasesReply) GetJSON200() *[]Release {
-	return r.JSON200
-}
-
-// GetBody returns the raw response body bytes
-func (r ReposListReleasesReply) GetBody() []byte {
-	return r.Body
-}
-
-// Status returns HTTPResponse.Status
-func (r ReposListReleasesReply) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r ReposListReleasesReply) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
-func (r ReposListReleasesReply) ContentType() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Header.Get("Content-Type")
-	}
-	return ""
-}
-
 type ReposGetLatestReleaseReply struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -12388,6 +12651,47 @@ func (r ReposCheckVulnerabilityAlertsReply) ContentType() string {
 	return ""
 }
 
+type UsersGetAuthenticatedReply struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *PublicUser
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r UsersGetAuthenticatedReply) GetJSON200() *PublicUser {
+	return r.JSON200
+}
+
+// GetBody returns the raw response body bytes
+func (r UsersGetAuthenticatedReply) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r UsersGetAuthenticatedReply) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r UsersGetAuthenticatedReply) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r UsersGetAuthenticatedReply) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type UsersGetByUsernameReply struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -12523,6 +12827,50 @@ func (c *ClientWithResponses) AppsCreateInstallationAccessTokenWithResponse(ctx 
 		return nil, err
 	}
 	return ParseAppsCreateInstallationAccessTokenReply(rsp)
+}
+
+// AppsDeleteAuthorizationWithBodyWithResponse performs a DELETE /applications/{client_id}/grant (the `AppsDeleteAuthorization` operationId) request,
+// with any type of body and a specified content type.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) AppsDeleteAuthorizationWithBodyWithResponse(ctx context.Context, clientID string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*AppsDeleteAuthorizationReply, error) {
+	rsp, err := c.AppsDeleteAuthorizationWithBody(ctx, clientID, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseAppsDeleteAuthorizationReply(rsp)
+}
+
+// AppsDeleteAuthorizationWithResponse performs a DELETE /applications/{client_id}/grant (the `AppsDeleteAuthorization` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) AppsDeleteAuthorizationWithResponse(ctx context.Context, clientID string, body AppsDeleteAuthorizationJSONRequestBody, reqEditors ...RequestEditorFn) (*AppsDeleteAuthorizationReply, error) {
+	rsp, err := c.AppsDeleteAuthorization(ctx, clientID, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseAppsDeleteAuthorizationReply(rsp)
+}
+
+// AppsScopeTokenWithBodyWithResponse performs a POST /applications/{client_id}/token/scoped (the `AppsScopeToken` operationId) request,
+// with any type of body and a specified content type.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) AppsScopeTokenWithBodyWithResponse(ctx context.Context, clientID string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*AppsScopeTokenReply, error) {
+	rsp, err := c.AppsScopeTokenWithBody(ctx, clientID, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseAppsScopeTokenReply(rsp)
+}
+
+// AppsScopeTokenWithResponse performs a POST /applications/{client_id}/token/scoped (the `AppsScopeToken` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) AppsScopeTokenWithResponse(ctx context.Context, clientID string, body AppsScopeTokenJSONRequestBody, reqEditors ...RequestEditorFn) (*AppsScopeTokenReply, error) {
+	rsp, err := c.AppsScopeToken(ctx, clientID, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseAppsScopeTokenReply(rsp)
 }
 
 // AppsListReposAccessibleToInstallationWithResponse performs a GET /installation/repositories (the `AppsListReposAccessibleToInstallation` operationId) request.
@@ -12677,6 +13025,17 @@ func (c *ClientWithResponses) ActionsListWorkflowRunsWithResponse(ctx context.Co
 		return nil, err
 	}
 	return ParseActionsListWorkflowRunsReply(rsp)
+}
+
+// ReposListActivitiesWithResponse performs a GET /repos/{owner}/{repo}/activity (the `ReposListActivities` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ReposListActivitiesWithResponse(ctx context.Context, owner string, repo string, params *ReposListActivitiesParams, reqEditors ...RequestEditorFn) (*ReposListActivitiesReply, error) {
+	rsp, err := c.ReposListActivities(ctx, owner, repo, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseReposListActivitiesReply(rsp)
 }
 
 // ChecksCreateWithBodyWithResponse performs a POST /repos/{owner}/{repo}/check-runs (the `ChecksCreate` operationId) request,
@@ -12965,17 +13324,6 @@ func (c *ClientWithResponses) GitUpdateRefWithResponse(ctx context.Context, owne
 	return ParseGitUpdateRefReply(rsp)
 }
 
-// GitGetTreeWithResponse performs a GET /repos/{owner}/{repo}/git/trees/{tree_sha} (the `GitGetTree` operationId) request.
-//
-// Returns a wrapper object for the known response body format(s).
-func (c *ClientWithResponses) GitGetTreeWithResponse(ctx context.Context, owner string, repo string, treeSha string, params *GitGetTreeParams, reqEditors ...RequestEditorFn) (*GitGetTreeReply, error) {
-	rsp, err := c.GitGetTree(ctx, owner, repo, treeSha, params, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseGitGetTreeReply(rsp)
-}
-
 // AppsGetRepoInstallationWithResponse performs a GET /repos/{owner}/{repo}/installation (the `AppsGetRepoInstallation` operationId) request.
 //
 // Returns a wrapper object for the known response body format(s).
@@ -13141,17 +13489,6 @@ func (c *ClientWithResponses) PullsMergeWithResponse(ctx context.Context, owner 
 	return ParsePullsMergeReply(rsp)
 }
 
-// ReposListReleasesWithResponse performs a GET /repos/{owner}/{repo}/releases (the `ReposListReleases` operationId) request.
-//
-// Returns a wrapper object for the known response body format(s).
-func (c *ClientWithResponses) ReposListReleasesWithResponse(ctx context.Context, owner string, repo string, params *ReposListReleasesParams, reqEditors ...RequestEditorFn) (*ReposListReleasesReply, error) {
-	rsp, err := c.ReposListReleases(ctx, owner, repo, params, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseReposListReleasesReply(rsp)
-}
-
 // ReposGetLatestReleaseWithResponse performs a GET /repos/{owner}/{repo}/releases/latest (the `ReposGetLatestRelease` operationId) request.
 //
 // Returns a wrapper object for the known response body format(s).
@@ -13205,6 +13542,17 @@ func (c *ClientWithResponses) ReposCheckVulnerabilityAlertsWithResponse(ctx cont
 		return nil, err
 	}
 	return ParseReposCheckVulnerabilityAlertsReply(rsp)
+}
+
+// UsersGetAuthenticatedWithResponse performs a GET /user (the `UsersGetAuthenticated` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) UsersGetAuthenticatedWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*UsersGetAuthenticatedReply, error) {
+	rsp, err := c.UsersGetAuthenticated(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUsersGetAuthenticatedReply(rsp)
 }
 
 // UsersGetByUsernameWithResponse performs a GET /users/{username} (the `UsersGetByUsername` operationId) request.
@@ -13327,6 +13675,48 @@ func ParseAppsCreateInstallationAccessTokenReply(rsp *http.Response) (*AppsCreat
 			return nil, err
 		}
 		response.JSON201 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseAppsDeleteAuthorizationReply parses an HTTP response from a AppsDeleteAuthorizationWithResponse call
+func ParseAppsDeleteAuthorizationReply(rsp *http.Response) (*AppsDeleteAuthorizationReply, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &AppsDeleteAuthorizationReply{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	return response, nil
+}
+
+// ParseAppsScopeTokenReply parses an HTTP response from a AppsScopeTokenWithResponse call
+func ParseAppsScopeTokenReply(rsp *http.Response) (*AppsScopeTokenReply, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &AppsScopeTokenReply{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Authorization
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
 
 	}
 
@@ -13717,6 +14107,32 @@ func ParseActionsListWorkflowRunsReply(rsp *http.Response) (*ActionsListWorkflow
 			TotalCount   int           `json:"total_count"`
 			WorkflowRuns []WorkflowRun `json:"workflow_runs"`
 		}
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseReposListActivitiesReply parses an HTTP response from a ReposListActivitiesWithResponse call
+func ParseReposListActivitiesReply(rsp *http.Response) (*ReposListActivitiesReply, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ReposListActivitiesReply{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest []Activity
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -14257,32 +14673,6 @@ func ParseGitUpdateRefReply(rsp *http.Response) (*GitUpdateRefReply, error) {
 	return response, nil
 }
 
-// ParseGitGetTreeReply parses an HTTP response from a GitGetTreeWithResponse call
-func ParseGitGetTreeReply(rsp *http.Response) (*GitGetTreeReply, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &GitGetTreeReply{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest GitTree
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON200 = &dest
-
-	}
-
-	return response, nil
-}
-
 // ParseAppsGetRepoInstallationReply parses an HTTP response from a AppsGetRepoInstallationWithResponse call
 func ParseAppsGetRepoInstallationReply(rsp *http.Response) (*AppsGetRepoInstallationReply, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -14615,32 +15005,6 @@ func ParsePullsMergeReply(rsp *http.Response) (*PullsMergeReply, error) {
 	return response, nil
 }
 
-// ParseReposListReleasesReply parses an HTTP response from a ReposListReleasesWithResponse call
-func ParseReposListReleasesReply(rsp *http.Response) (*ReposListReleasesReply, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &ReposListReleasesReply{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest []Release
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON200 = &dest
-
-	}
-
-	return response, nil
-}
-
 // ParseReposGetLatestReleaseReply parses an HTTP response from a ReposGetLatestReleaseWithResponse call
 func ParseReposGetLatestReleaseReply(rsp *http.Response) (*ReposGetLatestReleaseReply, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -14756,6 +15120,32 @@ func ParseReposCheckVulnerabilityAlertsReply(rsp *http.Response) (*ReposCheckVul
 	response := &ReposCheckVulnerabilityAlertsReply{
 		Body:         bodyBytes,
 		HTTPResponse: rsp,
+	}
+
+	return response, nil
+}
+
+// ParseUsersGetAuthenticatedReply parses an HTTP response from a UsersGetAuthenticatedWithResponse call
+func ParseUsersGetAuthenticatedReply(rsp *http.Response) (*UsersGetAuthenticatedReply, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &UsersGetAuthenticatedReply{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest PublicUser
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
 	}
 
 	return response, nil

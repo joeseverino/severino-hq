@@ -24,8 +24,9 @@ const (
 	wikiLine  = "import app wiki.example.com 8090\n"
 	// signedInLine is albumLine once somebody asked for sign-in there.
 	signedInLine = "import sso photos.example.com 2342\n"
-	// caddyfileBlob is what a server says an approval must name.
+	// caddyfileBlob is what git names the Caddyfile.
 	caddyfileBlob = "e612144659b8c954df1d0e35a7ceaf64360d8edb"
+	caddyfileText = "import sites.caddy"
 )
 
 // repository is a repository of two servers' sites and the server edge, which
@@ -40,6 +41,12 @@ type repository struct {
 	branches map[string]string
 	pulls    []*pull
 	serving  string
+	// caddyfile is the Caddyfile the server holds, version its receiver's, and
+	// compares that HQ asks only what a load would wait for.
+	caddyfile, version string
+	compares           bool
+	// restless is that the server takes no approval, naming another each time.
+	restless bool
 	// refuses is why the server refuses a file, "" where it takes it.
 	refuses func(sites string) (outcome, reason string)
 	// lost is which write's answer is lost, counted down to it, and dies that
@@ -57,16 +64,25 @@ type repository struct {
 	expected int
 	// failing is the check of its pull request that failed.
 	failing string
-	// approved is the Caddyfile a person approved, stood the one the server
-	// holds, null where no commit ever held it, and unread is GitHub's answer to
-	// asking for it.
+	// approved is what a person approved, unheld that no commit ever held the
+	// server's Caddyfile, and unread is GitHub's answer to asking for it.
 	approved string
-	stood    any
+	unheld   bool
 	unread   int
 	// folder is what the server judged in place of its own.
 	folder string
 	// must is the site the server was told has to answer.
 	must string
+	// author is whose decision it is, and made whom each merge is by.
+	author *runtime.GitHubAuthor
+	made   []runtime.GitHubMadeAs
+	sent   []asked
+	// ended is that HQ was told the person's grant ended, and grant the one it
+	// holds.
+	ended bool
+	grant string
+	// asking is the credential the request under way came by.
+	asking string
 }
 
 // landedWords is what HQ says of each change, which GitHub here takes no pull
@@ -76,11 +92,12 @@ const landedWords = "- Site: `photos.example.com`"
 type pull struct {
 	branch, title, head, merged string
 	number                      int
+	by                          map[string]any
 }
 
 func newRepository(t *testing.T, sites string) *repository {
 	g := &repository{estate: newEstate(t), commits: map[string]map[string]string{}, parents: map[string]string{}, changed: map[string]string{},
-		branches: map[string]string{}, serving: sites, lost: -1, operation: "asked", stood: map[string]any{"text": "as it was"}, refuses: func(string) (string, string) { return edge.SitesApplied, "" }}
+		branches: map[string]string{}, serving: sites, caddyfile: caddyfileText, version: edge.Version, lost: -1, operation: "asked", refuses: func(string) (string, string) { return edge.SitesApplied, "" }}
 	g.main = g.commit("", map[string]string{"edge": sites, "other": wikiLine})
 	g.live = g.does
 	return g
@@ -109,6 +126,7 @@ func (g *repository) does(ask asked) (answered, bool, error) {
 	if g.dead {
 		return answered{}, true, errors.New("its worker stopped")
 	}
+	g.asking = ask.credential
 	given := g.reads(at, asks)
 	if given != nil && g.silent > 0 {
 		g.silent--
@@ -138,6 +156,8 @@ func says(status int, body any) *answered {
 func (g *repository) reads(at string, asks url.Values) *answered {
 	type o = map[string]any
 	switch {
+	case at == "ssh edge "+edge.OperationRoutes:
+		return says(200, o{"version": g.version, "running": true, "installed": edge.Files{Caddyfile: blobOf(g.caddyfile), Sites: blobOf(g.serving)}})
 	case at == "GET pulls":
 		open := []o{}
 		for _, p := range g.pulls {
@@ -147,7 +167,11 @@ func (g *repository) reads(at string, asks url.Values) *answered {
 		}
 		return says(200, open)
 	case asks.Has("b0"):
-		return says(max(g.unread, 200), o{"data": o{"repository": o{"b0": g.stood, "b1": o{"text": notesLine}}}})
+		held := o{"b0": o{"text": g.caddyfile}, "b1": o{"text": g.serving}}
+		if g.unheld {
+			held["b0"] = nil
+		}
+		return says(max(g.unread, 200), o{"data": o{"repository": held}})
 	case asks.Has("number"):
 		checks, pull := []o{}, o{}
 		if g.failing != "" {
@@ -155,7 +179,7 @@ func (g *repository) reads(at string, asks url.Values) *answered {
 		}
 		for _, p := range g.pulls {
 			if strconv.Itoa(p.number) == asks.Get("number") {
-				pull = o{"merged": p.merged != "", "mergeCommit": o{"oid": p.merged}, "statusCheckRollup": o{"contexts": o{"nodes": checks}}}
+				pull = o{"merged": p.merged != "", "mergeCommit": o{"oid": p.merged}, "mergedBy": p.by, "statusCheckRollup": o{"contexts": o{"nodes": checks}}}
 			}
 		}
 		return says(200, o{"data": o{"repository": o{"defaultBranchRef": o{"name": "main", "target": o{"oid": g.main}}, "pullRequest": pull}}})
@@ -164,7 +188,7 @@ func (g *repository) reads(at string, asks url.Values) *answered {
 		for server, text := range g.commits[strings.TrimSuffix(asks.Get("folder"), ":"+edge.ReverseProxy)] {
 			servers = append(servers, o{"name": server, "object": o{"entries": []o{
 				{"name": edge.SitesName, "object": o{"oid": blobOf(text), "text": text}},
-				{"name": edge.CaddyfileName, "object": o{"oid": caddyfileBlob, "text": "import sites.caddy"}},
+				{"name": edge.CaddyfileName, "object": o{"oid": caddyfileBlob, "text": caddyfileText}},
 			}}})
 		}
 		return says(200, o{"data": o{"repository": o{"files": o{"entries": servers}}}})
@@ -236,14 +260,18 @@ func (g *repository) writes(at, sent string) *answered {
 			return says(http.StatusMethodNotAllowed, map[string]string{"message": "Required status check is expected."})
 		}
 		for _, p := range g.pulls {
-			if at == fmt.Sprintf("PUT pulls/%d/merge", p.number) && p.merged == "" {
-				if g.parents[p.head] != g.main {
-					return says(http.StatusMethodNotAllowed, nil)
-				}
-				g.main = g.commit(g.main, g.commits[p.head])
-				p.merged = g.main
-				return says(200, map[string]any{"sha": g.main, "merged": true})
+			if at != fmt.Sprintf("PUT pulls/%d/merge", p.number) || p.merged != "" {
+				continue
 			}
+			if g.parents[p.head] != g.main {
+				return says(http.StatusMethodNotAllowed, nil)
+			}
+			g.main = g.commit(g.main, g.commits[p.head])
+			p.merged, p.by = g.main, map[string]any{"__typename": "Bot", "login": "hq-example"}
+			if g.asking == "Bearer "+narrowed {
+				p.by = map[string]any{"__typename": "User", "login": "example-person"}
+			}
+			return says(200, map[string]any{"sha": g.main, "merged": true})
 		}
 		return says(http.StatusMethodNotAllowed, nil)
 	case strings.HasPrefix(at, "PATCH pulls/"):
@@ -255,16 +283,21 @@ func (g *repository) writes(at, sent string) *answered {
 		text := g.commits[g.main]["edge"]
 		g.must = body.Must
 		answer := edge.SitesAnswer{Commit: g.main, Judged: edge.Files{Caddyfile: caddyfileBlob, Sites: blobOf(text) + g.folder},
-			Stood: edge.Files{Caddyfile: blobOf("as it was"), Sites: blobOf(notesLine)}, ServedAt: "2030-01-01T00:00:02Z", AnsweredAt: "2030-01-01T00:00:03Z"}
+			Stood: edge.Files{Caddyfile: blobOf(g.caddyfile), Sites: blobOf(g.serving)}, ServedAt: "2030-01-01T00:00:02Z", AnsweredAt: "2030-01-01T00:00:03Z"}
 		outcome, reason := g.refuses(text)
-		if outcome == edge.SitesWait && body.Approved == caddyfileBlob {
-			outcome = edge.SitesApplied
+		lost := edge.Loses("", g.serving, text)
+		name := edge.Approval(caddyfileBlob, lost)
+		if g.restless {
+			name = blobOf(strconv.Itoa(len(g.sent)))
+		}
+		if body.Approved != name && (g.caddyfile != caddyfileText || len(lost) != 0) {
+			outcome, reason, answer.WaitsFor = edge.SitesWait, "", name
 		}
 		if answer.Outcome = outcome; reason != "" {
 			answer.Fault = &edge.Fault{Said: reason}
 		}
 		if answer.Outcome == edge.SitesApplied {
-			g.serving = text
+			g.serving, g.caddyfile = text, caddyfileText
 		}
 		sites, err := edge.ReadSites([]byte(text))
 		if err != nil {
@@ -293,13 +326,13 @@ func (g *repository) publishes(was, now *runtime.CaddySite) (status runtime.Cadd
 	g.t.Helper()
 	spec := runtime.CaddyRouteSpec{ConnectionRef: "edge", Domain: "photos.example.com"}
 	var input runtime.Pending_Input
-	if err := input.FromPublishInput(runtime.PublishInput{Repository: "example/app", Server: "edge", Was: was, Now: now, Approved: g.approved, Body: landedWords}); err != nil {
+	if err := input.FromPublishInput(runtime.PublishInput{Repository: "example/app", Server: "edge", Was: was, Now: now, Approved: g.approved, Compares: g.compares, Body: landedWords}); err != nil {
 		g.t.Fatal(err)
 	}
-	pending := runtime.Pending{Operation: &runtime.Operation{ID: g.operation}, Input: &input}
+	pending := runtime.Pending{Operation: &runtime.Operation{ID: g.operation}, Input: &input, Author: g.author}
 	var result Result
 	synctest.Test(g.t, func(t *testing.T) {
-		result, err = g.controller().caddyPublish(runtime.WithPending(t.Context(), pending), spec, nil)
+		result, err = g.controller().caddyPublish(g.named(runtime.WithPending(t.Context(), pending)), spec, nil)
 	})
 	if refusal, ok := errors.AsType[*ProviderError](err); ok {
 		result.Status = refusal.Status
@@ -427,19 +460,19 @@ func TestAPublishWaitsForTheCheckGitHubExpects(t *testing.T) {
 	}
 }
 
-// A server that waits for a person has done what it could, and is told by the
-// Caddyfile it waits for, whatever commit holds it.
+// A server that waits for a person has done what it could, and is told by what
+// it waits for, whatever commit holds it.
 func TestAPublishThatWaitsHasNotFailed(t *testing.T) {
 	t.Parallel()
 	g := newRepository(t, notesLine)
-	g.refuses = func(string) (string, string) { return edge.SitesWait, "" }
+	g.caddyfile = "as it was"
 	status, err := g.publishes(nil, album("2342"))
 	if err != nil || status.WaitsFor != caddyfileBlob || status.Applied != nil || status.PutBack != nil || g.commits[g.main]["edge"] != notesLine+"\n"+albumLine ||
 		*status.Changes.Was != (runtime.CaddyFiles{Caddyfile: "as it was", Sites: notesLine}) || status.Changes.Now.Caddyfile != "import sites.caddy" {
 		t.Errorf("waiting: %v, told %+v, git holds %q", err, status, g.commits[g.main]["edge"])
 	}
 	// A Caddyfile no commit ever held is not made up, and one that could not be read asks nobody to approve.
-	g.stood = nil
+	g.unheld = true
 	if status, err = g.publishes(nil, album("2342")); err != nil || status.WaitsFor == "" || status.Changes.Was != nil {
 		t.Errorf("held by no commit: %v, told %+v", err, status)
 	}
@@ -447,11 +480,61 @@ func TestAPublishThatWaitsHasNotFailed(t *testing.T) {
 	if status, err = g.publishes(nil, album("2342")); err == nil || status.WaitsFor != "" {
 		t.Errorf("not read: %v, told %+v", err, status)
 	}
+	// One that takes its own name for nothing is asked with it once.
+	restless := newRepository(t, albumLine)
+	restless.restless = true
+	if status, err := restless.publishes(album("2342"), nil); err != nil || status.WaitsFor == "" || restless.serving != albumLine {
+		t.Errorf("restless: %v, told %+v", err, status)
+	}
 	// Approved by what it said it waits for, it serves that, though another commit came between.
 	g.pushes("other", notesLine)
 	g.approved = caddyfileBlob
 	if status, err = g.publishes(nil, nil); err != nil || status.Applied == nil || status.WaitsFor != "" || g.serving != notesLine+"\n"+albumLine {
 		t.Errorf("approved: %v, told %+v, serves %q", err, status, g.serving)
+	}
+}
+
+// A change asked in HQ is approved there, and what somebody else took from the
+// server's sites beside it is not. Compared alone it waits by the same name, the
+// one its receiver knows, and nothing is loaded.
+func TestWhatAnotherTookFromTheSitesWaitsBesideAChange(t *testing.T) {
+	t.Parallel()
+	stood, repointed := notesLine+"\n"+albumLine, notesLine+"\nimport app photos.example.com 1111\n"
+	for name, c := range map[string]struct {
+		pushed   string
+		was, now *runtime.CaddySite
+		waits    bool
+	}{
+		"another site gone, beside a change":  {albumLine, album("2342"), album("1111"), true},
+		"another site gone, beside a removal": {albumLine, album("2342"), nil, true},
+		"the site itself moved since":         {repointed, album("1111"), album("3333"), true},
+		"the change in git already":           {repointed, album("2342"), album("1111"), false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			g := newRepository(t, stood)
+			g.pushes("edge", c.pushed)
+			status, err := g.publishes(c.was, c.now)
+			if err != nil || (status.WaitsFor != "") != c.waits || (g.serving == stood) != c.waits {
+				t.Fatalf("%v, told %+v, serves %q", err, status, g.serving)
+			}
+			if !c.waits {
+				return
+			}
+			g.compares = true
+			compared, err := g.publishes(nil, nil)
+			if err != nil || compared.WaitsFor != status.WaitsFor || *compared.Changes.Was != *status.Changes.Was || compared.Applied != nil || g.serving != stood {
+				t.Errorf("compared: %v, told %+v, serves %q", err, compared, g.serving)
+			}
+			g.version = "10"
+			if compared, err = g.publishes(nil, nil); err != nil || compared.WaitsFor != caddyfileBlob {
+				t.Errorf("compared with an older receiver: %v, told %+v", err, compared)
+			}
+			g.compares, g.approved = false, status.WaitsFor
+			if status, err = g.publishes(c.was, c.now); err != nil || status.Applied == nil || g.serving != g.commits[g.main]["edge"] {
+				t.Errorf("approved: %v, told %+v, serves %q", err, status, g.serving)
+			}
+		})
 	}
 }
 

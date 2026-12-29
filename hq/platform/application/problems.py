@@ -4,7 +4,7 @@ Nothing is detected here, and each answer is the reader's, through
 ``notification_sources.readable_by``.
 """
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from functools import partial
 from typing import Any
@@ -106,13 +106,8 @@ class _Part:
             frozenset(filter(None, about.cards)),
         )
 
-    def holds(self, item: Mapping[str, Any]) -> bool:
-        """Whether this part draws Notifications' ``item``, as its reader is told it."""
-
-        return self.about(item) and (not self.cards or _in_card(item, self.cards))
-
     def about(self, item: Mapping[str, Any]) -> bool:
-        """Whether Notifications' ``item`` is about this part, whoever reads it."""
+        """Whether Notifications' ``item``, by itself, is about this part, whoever reads it."""
 
         finding = item["finding"]
         if self.parts and finding.part and finding.part not in self.parts:
@@ -120,30 +115,56 @@ class _Part:
         link = str(item["url"] or "")
         return (
             (item["subject"] or {}).get("url") in self.pages
-            or any(finding_key(each) in self.keys for each in finding.every)
+            or finding_key(finding) in self.keys
             or any(link == root or link.startswith(f"{root}/") for root in self.roots)
         )
 
 
-def problems_by_part(parts: Mapping[str, About], principal: Principal) -> tuple[tuple[str, Told], ...]:
-    """The open problems ``principal`` may read about any of several parts of
-    a page, each with the first part it is about, in their order in Notifications."""
+def _tests(parts: Mapping[str, About]) -> list[_Part]:
+    return [_Part.of(name, about) for name, about in parts.items()]
 
-    tests = [_Part.of(name, about) for name, about in parts.items()]
+
+def _rows_about(tests: Iterable[_Part]) -> list[Kept]:
+    """Notifications' rows about any of the parts, whoever reads them."""
+
     # A held request is about no part of a page: it is decided on its own.
     kept = [entry for entry in domains.domain_notifications() if not entry["finding"].held]
     # What follows from a cause its reader may not read, or dismissed, stands by itself, so it is asked about too.
-    about = [
+    return [
         row
         for row in gathered_rows(kept, standings())
         if any(test.about(each) for each in every_row(row) for test in tests)
     ]
-    found = []
-    for item in with_dismissals(readable_by(principal, about), principal):
-        name = next((test.name for test in tests if test.holds(item)), None)
-        if not item["notice"] and name is not None:
-            found.append((name, told_to(item, principal)))
-    return tuple(found)
+
+
+def _placed[Item: Mapping[str, Any]](items: Iterable[Item], tests: Iterable[_Part]) -> Iterator[tuple[str, Item]]:
+    """Each open problem among ``items`` with the part that draws it: the first
+    it is about, else the first that what is said beneath it is about, whose
+    page it stands on too (``notifications.about_urls``)."""
+
+    for item in items:
+        said = (item, *(each for each in item["consequences"] if not each["quiet"]))
+        about = (test for each in said for test in tests if test.about(each))
+        part = next((test for test in about if not test.cards or _in_card(item, test.cards)), None)
+        if part is not None and not item["notice"]:
+            yield part.name, item
+
+
+def problems_by_part(parts: Mapping[str, About], principal: Principal) -> tuple[tuple[str, Told], ...]:
+    """The open problems ``principal`` may read about any of several parts of
+    a page, each with the part that draws it, in their order in Notifications."""
+
+    tests = _tests(parts)
+    items = with_dismissals(readable_by(principal, _rows_about(tests)), principal)
+    return tuple((name, told_to(item, principal)) for name, item in _placed(items, tests))
+
+
+def tones_about(parts: Mapping[str, About]) -> tuple[Tone, ...]:
+    """The tone of each open problem about any of ``parts``, whoever may read
+    it: how a thing stands, which names none of what is wrong with it."""
+
+    tests = _tests(parts)
+    return tuple(Tone(row["tone"]) for _part, row in _placed(_rows_about(tests), tests))
 
 
 def problems_of(about: About, principal: Principal) -> tuple[Told, ...]:

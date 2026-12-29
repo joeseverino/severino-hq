@@ -1,9 +1,10 @@
 """One health rule for every service: the list's State, the page's Health, the API.
 
 A declared service is as healthy as its parts. HQ's own name is up while it
-answers the request asking, and stands as the ``hq`` record does when a
-problem about HQ needs acting on (``hq_context.hq_problems``). A name nothing declares stands as what
-its path leads to does.
+answers the request asking, and stands at the worst of every open problem
+about HQ, whoever may read each, saying only how many there are
+(``hq_context.open_tones``). A name nothing declares stands as what its path
+leads to does.
 """
 
 from dataclasses import dataclass
@@ -15,13 +16,11 @@ from .absence import NOT_CHECKED
 from .containers.state import ContainerState
 from .freshness import NOT_READ, OUT_OF_DATE
 from .labels import say
-from .projection import projected
 from .tone import Phrase, Tone
 from .ui import counted, ended
 lazy from . import hq_context
 lazy from .moments import when
 lazy from .paths import reads_every_route, unserved
-lazy from .security import INTERNAL_INTERFACE, Capability, Principal
 lazy from .whereabouts import nothing_on
 
 
@@ -156,16 +155,10 @@ def _with_own_findings(found: Health) -> Health:
     check passing" drawn in the attention tone would contradict itself.
     """
 
-    problems = _hq_problems()
-    tone, said = hq_context.status(problems)
+    tones = hq_context.open_tones()
+    tone, said = hq_context.status(tones)
     if not tone.acted_on:
         return found
     if found.state in (Tone.ATTENTION, Tone.SERIOUS):
         return Health(Tone.worst((found.state, tone)), found.label, prose(found.detail, ended(said)))
-    return Health(tone, said, found.detail, counts=hq_context.counts(problems))
-
-
-@projected
-def _hq_problems() -> tuple[Any, ...]:
-    reader = Principal("hq-health", INTERNAL_INTERFACE, frozenset({Capability.READ}))
-    return hq_context.hq_problems(reader)
+    return Health(tone, said, found.detail, counts=hq_context.counts(tones))

@@ -11,6 +11,7 @@ from urllib.parse import parse_qs, urlsplit
 from django.db.models import F, Q
 
 from hq.domains.control_plane.models import (
+    UNENDED,
     ApprovalRequest,
     ApprovalState,
     ManagedResource,
@@ -18,6 +19,7 @@ from hq.domains.control_plane.models import (
     WorkflowInstance,
 )
 from hq.domains.control_plane.playbook_models import AdoptedCatalog
+from hq.domains.control_plane.providers import PROVIDERS
 from hq.platform.core.models import AuditLog
 from hq.platform.core.testing import run_ended
 
@@ -39,7 +41,7 @@ from ..security import INTERNAL_INTERFACE, Principal
 from ..sequence_reads import addressed, get_sequence, list_instances, list_sequences
 from ..sequence_steps import INSTANCE, PERSON as BY_PERSON, Sequence
 from ..sequences import named as named_spec, one_at_a_time
-from ..site_publish import APPROVE as CADDYFILE
+from ..site_publish import APPROVE as CADDYFILE, waiting, waits_of
 from .procedures import HOST_APPLY, MACHINE
 from .test_app_update_approval import APPLY
 from .workflow_orders import DECISIONS, MERGED, PATH, REJECT_PREVIEW, SITE, altered, settled
@@ -263,8 +265,9 @@ class Promises:
         for run in self._setups().filter(Q(completed_at=None) | Q(state="succeeded")):
             for server, caddyfile in map(str.split, handed(run).get("caddyfiles", ())):
                 if not stopped.filter(input__server=server, created_at__gt=run.created_at).exists():
-                    asked = {"server": server, "caddyfile": caddyfile}
-                    assert not any(asked in call for call in presses), f"{asked} was approved with {run}, and waits"
+                    asks = {each for call in presses for each in waits_of(waiting(call["repository"]))}
+                    named = f"{server} {caddyfile}"
+                    assert named not in asks, f"{named} was approved with {run}, and waits"
 
     def _presses_open_their_instance(self, reader: Principal, notified) -> None:
         for item in notified:
@@ -300,7 +303,8 @@ class Promises:
 
     def _a_head_is_applied_once(self) -> None:
         """No request to apply a head waits once that head's apply was
-        asked, by whichever command, nor is one apply of a preview queued over another."""
+        asked on every machine it names, by whichever command, nor is one apply
+        of a preview queued over another."""
 
         waiting = pending(principal=self.test.person, limit=None)
         applies = [held for held in waiting if held.resource_key == resource_key(HOST_APPLY.id)]
@@ -308,7 +312,11 @@ class Promises:
             assert held.instance is not None, f"{held} is a step of no head"
             assert held.instance.workflow == "head_apply", f"{held} is filed on {held.instance}"
             since = held.instance.operations.filter(created_at__gte=held.created_at).exclude(input__has_key="check")
-            assert not since, f"{held} waits though its head's apply was asked"
+            asks = held.payload.get("operation_id")
+            hosts = OperationRequest.objects.get(pk=asks).input["hosts"] if asks else held.payload["hosts"]
+            # One on some of its machines leaves the rest to be applied.
+            whole = [run for run in since if set(hosts) <= set(run.input["hosts"])]
+            assert not whole, f"{held} waits though {whole} was asked to apply its head"
         for release in OperationRequest.objects.filter(instance__workflow="head_apply", input__operation=APPLY):
             setup = release.instance.operations.filter(input__operation=HOST_APPLY.id).exclude(input__has_key="check")
             assert setup.filter(state=OperationRequest.State.SUCCEEDED).exists(), f"{release} follows no setup"
@@ -361,6 +369,12 @@ class Promises:
         assert not no, f"{run} applies {save}, which {list(no)} turned down"
         others = self._setups().filter(completed_at=None).exclude(pk=run.pk)
         assert not others, f"{run} was queued over {list(others)}"
+
+    def _a_record_made_for_work_goes_with_it(self) -> None:
+        """A record HQ declares only for work to act on stands while some waits or is under way, whatever ended the rest."""
+
+        made = ManagedResource.objects.filter(kind__in=[kind for kind, each in PROVIDERS.items() if each.ends_with])
+        assert not (left := made.exclude(operations__state__in=UNENDED)), f"{left} stand with no work left"
 
     def _a_path_is_never_left_locked(self) -> None:
         """A path is free to change while its last save, and what applies or
@@ -454,6 +468,23 @@ class Promises:
             offers = [link for item in readable_notifications(self.test.person) for link in pressable(item)]
             again = [link for link in offers if link.capability == APPLY_PREVIEW and instance_named(link.url) == name]
             assert not again, f"Notifications offers to apply {name}, which {no} turned down"
+
+    def _only_a_person_previews_a_strangers_head(self) -> None:
+        """HQ starts no preview of a commit no person it knows merged, but where a person ran one there before."""
+
+        first = {each.input["parameters"]["revision"]: each for each in reversed(self._previews())}
+        own = {commit for commit, each in first.items() if each.requested_interface == "internal"}
+        assert not own & self.strangers, f"HQ previewed {own & self.strangers} by itself"
+
+    def _a_head_names_each_server_that_loaded(self) -> None:
+        """Once the loads a head's approval let through ended, its step names each server that loaded, and no other."""
+
+        for row in every_row().filter(workflow="head_apply"):
+            steps = way(named_spec(row.workflow), row, self.test.person).steps
+            for step in (each for each in steps if each.title == "Caddy files" and each.standing.state == "done"):
+                loaded = {each.title for each in step.parts if each.standing.state != "failed"}
+                named = {each.title for each in step.parts if each.title in step.standing.note}
+                assert named == loaded, f"{row} says {step.standing.note!r} of the servers {loaded}"
 
     def _one_head_waits_for_each_playbook(self) -> None:
         """Of a playbook's heads only the newest previewed is open, but one

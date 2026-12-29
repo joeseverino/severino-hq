@@ -91,7 +91,7 @@ func (g *githubRepository) timeLimits(ctx context.Context, head string, newest [
 // timedOut is whether GitHub stopped a cancelled job at its time limit: one HQ
 // holds the failure of did, and its annotations say of any other.
 func (g *githubRepository) timedOut(ctx context.Context, job int) (bool, error) {
-	if _, held := g.failed[job]; held {
+	if _, held := g.failureHeld(job); held {
 		return true, nil
 	}
 	annotations, err := g.annotations(ctx, job)
@@ -104,12 +104,14 @@ func (g *githubRepository) timedOut(ctx context.Context, job int) (bool, error) 
 // was running at the job's time limit, and the annotations its check run
 // carries, which alone say why where no step did.
 func (g *githubRepository) failure(ctx context.Context, job int) (runtime.JobFailure, error) {
-	answer, err := json200(g.api.ActionsGetJobForWorkflowRunWithResponse(ctx, g.owner, g.repo, strconv.Itoa(job)))
-	if err != nil {
-		return runtime.JobFailure{}, err
-	}
-	annotations, err := g.annotations(ctx, job)
-	if err != nil {
+	var answer githubapi.Job
+	var annotations []runtime.Annotation
+	if err := together(
+		into(&answer, func() (githubapi.Job, error) {
+			return json200(g.api.ActionsGetJobForWorkflowRunWithResponse(ctx, g.owner, g.repo, strconv.Itoa(job)))
+		}),
+		into(&annotations, func() ([]runtime.Annotation, error) { return g.annotations(ctx, job) }),
+	); err != nil {
 		return runtime.JobFailure{}, err
 	}
 	for _, step := range answer.Steps {
@@ -118,19 +120,12 @@ func (g *githubRepository) failure(ctx context.Context, job int) (runtime.JobFai
 		}
 		found := runtime.JobFailure{Step: step.Name, Log: []string{}, Annotations: annotations}
 		said, lines, err := g.stepLog(ctx, job, step.Number)
-		if limited, ok := errors.AsType[*ProviderError](err); ok && limited.Limited {
-			// A spent allowance ends the read, as on any other call.
-			return found, err
-		}
 		if err != nil {
 			refuse(ctx, runtime.PartJobLogs, g.c.ref, g.name, err)
 			return found, nil
 		}
 		found.Error, found.Log = said, lines
 		withheld, err := g.withheld(ctx, job)
-		if limited, ok := errors.AsType[*ProviderError](err); ok && limited.Limited {
-			return found, err
-		}
 		if err != nil {
 			refuse(ctx, runtime.PartJobLogs, g.c.ref, g.name, err)
 			return found, nil

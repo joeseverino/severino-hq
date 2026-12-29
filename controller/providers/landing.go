@@ -65,9 +65,10 @@ func (l landing) land(ctx context.Context) (merged *runtime.GitMerge, at string,
 			return nil, "", err
 		}
 		if text == nil {
-			if held.Title != l.title {
-				held.Merge = nil
+			if held.Merge == nil || held.Title != l.title {
+				return nil, held.Commit, nil
 			}
+			_, _ = l.git.state(ctx, gitProposal{Number: held.Merge.Number}) // Which says who merged it.
 			return held.Merge, held.Commit, nil
 		}
 		proposal, err := l.git.propose(ctx, gitChange{On: held, Branch: l.under + runtime.OperationFrom(ctx), Path: l.path, Title: l.title, Body: l.body, Content: []byte(*text)})
@@ -87,41 +88,41 @@ func (l landing) land(ctx context.Context) (merged *runtime.GitMerge, at string,
 	}
 }
 
+// squashOnce asks for one merge of the proposal. Where the answer leaves open
+// whether it is merged, a read of it, asked until ends for as long as none is
+// answered, says so, and how it stands where it is not.
+func squashOnce(ctx context.Context, git gitHost, proposal gitProposal, title, body string, ends time.Time) (made string, answer squashing, now gitState, err error) {
+	made, answer, err = git.squash(ctx, proposal, title, body)
+	if answer != squashNotYet && answer != squashUnanswered {
+		return made, answer, now, err
+	}
+	now, unread := git.state(ctx, proposal)
+	for unread != nil && time.Now().Before(ends) && clock.Sleep(ctx, time.Second) == nil {
+		now, unread = git.state(ctx, proposal)
+	}
+	if now.Merged != "" {
+		return now.Merged, squashed, now, nil
+	}
+	return "", answer, now, err
+}
+
 // merged merges the proposal, asked again while its host answers that it cannot
-// be merged yet, for as long as a check of it takes, and never before a read of
-// it says it is not merged. That read says what became of it, a merge whose
-// answer was lost included, and a check that failed ends it by its name. moved is another commit heading the proposal, or a
-// default branch no longer at base.
+// be merged yet, for as long as a check of it takes. A check that failed ends it
+// by its name. moved is another commit heading the proposal, or a default branch
+// no longer at base.
 func (l landing) merged(ctx context.Context, proposal gitProposal, base string) (made string, moved bool, err error) {
 	number := proposal.Number
 	for ends := time.Now().Add(mergeWait); ; {
 		// Titled as a host titles one, and said whole, so it lists no co-author.
-		made, answer, err := l.git.squash(ctx, proposal, fmt.Sprintf("%s (#%d)", l.title, number), l.body)
-		if answer != squashNotYet && answer != squashUnanswered {
+		made, answer, now, err := squashOnce(ctx, l.git, proposal, fmt.Sprintf("%s (#%d)", l.title, number), l.body, ends)
+		switch {
+		case now.Merged == "" && now.Onto != "" && now.Onto != base:
+			return "", true, refusedChange("The branch #%d goes into moved twice: %v", number, err)
+		case now.Merged == "" && len(now.Failing) > 0:
+			return "", false, refusedChange("#%d fails its check: %s.", number, strings.Join(now.Failing, ", "))
+		case answer != squashNotYet:
 			return made, answer == squashMoved, err
-		}
-		now, unread := l.git.state(ctx, proposal)
-		for unread != nil && time.Now().Before(ends) {
-			if err := clock.Sleep(ctx, time.Second); err != nil {
-				return "", false, err
-			}
-			now, unread = l.git.state(ctx, proposal)
-		}
-		if unread == nil {
-			if now.Merged != "" {
-				return now.Merged, false, nil
-			}
-			if now.Onto != base {
-				return "", true, refusedChange("The branch #%d goes into moved twice: %v", number, err)
-			}
-			if len(now.Failing) > 0 {
-				return "", false, refusedChange("#%d fails its check: %s.", number, strings.Join(now.Failing, ", "))
-			}
-		}
-		if answer == squashUnanswered {
-			return "", false, err
-		}
-		if !time.Now().Before(ends) {
+		case !time.Now().Before(ends):
 			return "", false, refusedChange("#%d was not merged in %s: %v", number, mergeWait, err)
 		}
 		if err := clock.Sleep(ctx, time.Second); err != nil {
@@ -133,9 +134,6 @@ func (l landing) merged(ctx context.Context, proposal gitProposal, base string) 
 // closed is refusal, with the proposal it gives up on closed, so nothing
 // merges it later, though what asked for it has run out of time.
 func (l landing) closed(ctx context.Context, proposal gitProposal, refusal error) error {
-	if class, _ := runtime.Classify(refusal); class == runtime.FailureClassCredential {
-		return refusal // HQ's credential closes nothing either.
-	}
 	ctx, stop := context.WithTimeout(context.WithoutCancel(ctx), closeWait)
 	defer stop()
 	if l.git.drop(ctx, proposal) != nil {

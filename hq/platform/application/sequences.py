@@ -24,7 +24,7 @@ from .answer_clock import reached
 from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing, approval_of
 from .conditions import DEGRADED, holding
 from .findings.steps import Remedy, Yours
-from .labels import dotted
+from .labels import dotted, restates
 from .record_errors import PolicyError, Refused
 from .sequence_steps import INSTANCE, OPEN, PERSON, Flow, Lines, Sequence, Step
 from .tone import Tone
@@ -587,6 +587,15 @@ class SequenceSpec[Subject]:
             lambda: {self.instance(key, subject): (key, subject) for key, subject in self.now().items()},
         )
 
+    def waits_at(self, instance: str) -> bool:
+        """Whether a subject waits on a person's press at ``instance`` now, as
+        its finding draws that (``now``). Where that instance ended, its
+        subject came back to it (a branch put back to an earlier head), and
+        its page and its press are the subject's, never how that one ended."""
+
+        found = self.by_instance().get(instance)
+        return found is not None and self.of(found[1], found[0]).yours is not None
+
     def awaits(self, row: WorkflowInstance, held: ApprovalRequest) -> bool:
         """Whether ``row`` is open and still needs what ``held``, filed in it, asks (``needs``)."""
 
@@ -709,13 +718,14 @@ class SequenceSpec[Subject]:
         *,
         posted: bool = False,
         sends: Mapping[str, str] = frozendict(),
+        intent: str = "",
     ) -> Press:
         """The press of ``capability`` a finding offers for the instance
         ``key``: its form (``press_url``), or, ``posted`` from its row or
         where it ``sends`` all its command asks, the route its command is
         reached at, which files it there just the same."""
 
-        return Press(capability, target, self.naming(key), form=not (posted or sends), sends=sends)
+        return Press(capability, target, self.naming(key), form=not (posted or sends), sends=sends, intent=intent)
 
     def offered(self, instance: str, row: WorkflowInstance | None = None) -> tuple[Press, ...]:
         """The press ``instance`` waits on, filed there, where the step it
@@ -782,6 +792,9 @@ class SequenceSpec[Subject]:
         # What asks to be read leads, since a phone cuts the line.
         weighs = [(bool(each.tone), each.answer.beside(each.label)) for each in weighed]
         leads, rest = ([said for toned, said in weighs if toned is first] for first in (True, False))
+        why = at.standing.sentence
+        # A reason one of them says already is said once.
+        why = "" if any(restates(said, why, inside=True) for _toned, said in weighs) else why
         lead = self.opens(self.instance(key, subject))
         mends = finds.mends(at) if finds.mends and lines.failed else None
         remedy = mends or finds.remedy
@@ -792,11 +805,17 @@ class SequenceSpec[Subject]:
             **held.placed,
             claim=lines.claim,
             crossed=finds.levels[1 if lines.failed else 0],
-            gist=str(dotted(*leads, at.standing.sentence, *rest)) if weighs else lines.explanation,
+            gist=str(dotted(*leads, why, *rest)) if weighs else lines.explanation,
             evidence=(*lines.facts, *names),
             primary=lead,
             steps=(
-                self.pressing(self.instance(key, subject), press.capability, press.target or key, sends=press.sends),
+                self.pressing(
+                    self.instance(key, subject),
+                    press.capability,
+                    press.target or key,
+                    sends=press.sends,
+                    intent=press.intent,
+                ),
                 *self._beside(subject),
             )
             if press

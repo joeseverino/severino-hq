@@ -11,6 +11,7 @@ from hq.platform.application.agent_access import SET_AGENT_ACCESS, SET_AGENT_BLO
 from hq.platform.application.agent_devices import APPROVE_AGENT_DEVICE, BLOCK_AGENT_DEVICE
 from hq.platform.application.appearance import SET_THEME
 from hq.platform.application.denials import REFUSED_CREDENTIALS
+from hq.platform.application.github_account import DISCONNECT
 from hq.platform.application.host_sections import HOST_DOMAINS
 from hq.platform.application.notifications import DISMISS, PRESS_EACH, RESTORE
 from hq.platform.application.plugins import installed_plugins
@@ -27,6 +28,7 @@ from hq.platform.core.dashboard_views import (
 )
 from hq.platform.core.demo_mode import stored_values
 from hq.platform.core.dev_sign_in import scratch_sign_in
+from hq.platform.core.github_views import GitHubCallbackView, GitHubConnectView
 from hq.platform.core.health_views import health_live, health_ready
 from hq.platform.core.live import stream as live_stream
 from hq.platform.core.notification_views import (
@@ -151,6 +153,13 @@ urlpatterns = [
         name="agent_device_block",
     ),
     path("connection/", ConnectionPageView.as_view(), name="connection"),
+    path("github/connect/", GitHubConnectView.as_view(), name="github_connect"),
+    path("github/callback/", GitHubCallbackView.as_view(), name="github_callback"),
+    path(
+        "github/disconnect/",
+        CommandPress.as_view(submits=DISCONNECT, success_url_name="connection"),
+        name="github_disconnect",
+    ),
     path("hq/", HQView.as_view(), name="hq_self"),
     path("hq/sections/", CommandPress.as_view(submits=SET_SECTION, success_url_name="hq_self"), name="hq_sections"),
     path("design/", DesignView.as_view(), name="design"),

@@ -126,7 +126,6 @@ func newLaunch(t *testing.T) *launch {
 	l.controller = &Controller{
 		Machine:        f.machine,
 		SecretDir:      rendered(t, f.root),
-		ACME:           at("kept", "acme"),
 		Tailscaled:     at("absent.sock"),
 		UnitSocket:     at("unit", "unit.sock"),
 		LocalEvents:    at("local", "listener.sock"),

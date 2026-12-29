@@ -482,6 +482,64 @@
         }
       }
     },
+    "/keep-grant": {
+      "post": {
+        "operationId": "keep-grant",
+        "summary": "Keep a person's GitHub grant in place of the one it was made from.",
+        "parameters": [
+          {
+            "name": "controller-id",
+            "in": "query",
+            "required": true,
+            "description": "The reporting controller.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "operation",
+            "in": "query",
+            "required": true,
+            "description": "Operation id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GitHubGrantKept"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The action's answer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GitHubGrantAnswer"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The action was refused or failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/last-event": {
       "post": {
         "operationId": "last-event",
@@ -910,6 +968,41 @@
           "id",
           "name"
         ]
+      },
+      "AccountInput": {
+        "additionalProperties": false,
+        "description": "What connecting or ending a GitHub account works from, each sealed to the controller under the record's key.",
+        "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SealedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "description": "GitHub's code for the grant, with what proves who asked for it; null where a grant ends."
+          },
+          "grant": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SealedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "description": "The grant to end; null where one is made."
+          }
+        },
+        "required": [
+          "code",
+          "grant"
+        ],
+        "type": "object"
       },
       "Acknowledgement": {
         "additionalProperties": {
@@ -1773,6 +1866,35 @@
         ],
         "type": "object"
       },
+      "BranchMove": {
+        "additionalProperties": false,
+        "description": "One time the default branch went from one commit to another, as GitHub's own record of its activity says it.",
+        "properties": {
+          "before": {
+            "type": "string"
+          },
+          "after": {
+            "type": "string"
+          },
+          "how": {
+            "type": "string"
+          },
+          "account": {
+            "type": "string"
+          },
+          "login": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "before",
+          "after",
+          "how",
+          "account",
+          "login"
+        ],
+        "type": "object"
+      },
       "BranchRules": {
         "additionalProperties": false,
         "properties": {
@@ -2361,6 +2483,27 @@
         "required": [
           "kind",
           "action"
+        ],
+        "type": "object"
+      },
+      "CertificateRenewal": {
+        "additionalProperties": false,
+        "description": "When the certificate HQ holds is due, as the controller decided it: from its authority's window, else a share of its own life. It is kept beside the status (``ManagedResource.renewal``), whose shape the release before refuses with it.",
+        "properties": {
+          "fingerprint_sha256": {
+            "type": "string"
+          },
+          "due": {
+            "type": "string"
+          },
+          "ask_again": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "fingerprint_sha256",
+          "due",
+          "ask_again"
         ],
         "type": "object"
       },
@@ -3992,6 +4135,16 @@
             "maxItems": 1000,
             "type": "array"
           },
+          "made_as": {
+            "$ref": "#/components/schemas/GitHubMadeAs",
+            "description": "Whom a change to git was merged on GitHub as; work that merged nothing there reports none.",
+            "x-go-type-skip-optional-pointer": false
+          },
+          "renewal": {
+            "$ref": "#/components/schemas/CertificateRenewal",
+            "description": "When the certificate it is about is due, whether or not the work succeeded; other work reports none.",
+            "x-go-type-skip-optional-pointer": false
+          },
           "limited": {
             "default": false,
             "description": "Refused only because an allowance is spent, the provider's or HQ's own: the work is queued again for the next round of reads instead of ending.",
@@ -4659,6 +4812,50 @@
         ],
         "type": "object"
       },
+      "GitHubAccount": {
+        "additionalProperties": false,
+        "description": "Who GitHub says a grant is of.",
+        "properties": {
+          "id": {
+            "maximum": 9223372036854775807,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "login": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "login"
+        ],
+        "type": "object"
+      },
+      "GitHubAccountSpec": {
+        "additionalProperties": false,
+        "description": "One person's GitHub account being connected to HQ or disconnected, which HQ declares only while the controller does it.",
+        "properties": {
+          "person": {
+            "description": "The person in HQ, by ID.",
+            "maximum": 9223372036854775807,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "wants": {
+            "description": "What is being done.",
+            "enum": [
+              "connect",
+              "disconnect"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "person",
+          "wants"
+        ],
+        "type": "object"
+      },
       "GitHubAllowanceRecord": {
         "description": "One App installation's hourly REST allowance as a sweep began, and what the sweep spent of it.",
         "properties": {
@@ -4757,6 +4954,69 @@
           "caddy_folders",
           "firewalls",
           "history"
+        ],
+        "type": "object"
+      },
+      "GitHubAsApp": {
+        "type": "string",
+        "description": "Why a change a person asked for or approved is made on GitHub as HQ's App.",
+        "enum": [
+          "no_role",
+          "not_connected",
+          "ended",
+          "no_access",
+          "no_secret"
+        ],
+        "x-enum-varnames": [
+          "GitHubAsAppNoRole",
+          "GitHubAsAppNotConnected",
+          "GitHubAsAppEnded",
+          "GitHubAsAppNoAccess",
+          "GitHubAsAppNoSecret"
+        ]
+      },
+      "GitHubAuthor": {
+        "additionalProperties": false,
+        "description": "The person whose own decision a claimed change to git is, whom the controller merges it on GitHub as.",
+        "properties": {
+          "person": {
+            "maximum": 9223372036854775807,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "login": {
+            "description": "Their GitHub login; empty where they have connected none.",
+            "type": "string"
+          },
+          "grant": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SealedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "description": "Their grant, sealed to the controller under their record's key; null where withheld says why."
+          },
+          "withheld": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GitHubAsApp"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-go-type-skip-optional-pointer": false
+          }
+        },
+        "required": [
+          "person",
+          "login",
+          "grant",
+          "withheld"
         ],
         "type": "object"
       },
@@ -5010,6 +5270,78 @@
         },
         "type": "object"
       },
+      "GitHubGrantAnswer": {
+        "additionalProperties": false,
+        "description": "Whether HQ keeps the grant it was handed.",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "refused": {
+            "description": "Why HQ did not keep it, in a sentence; empty where it did.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "refused"
+        ],
+        "type": "object"
+      },
+      "GitHubGrantKept": {
+        "additionalProperties": false,
+        "description": "What one person's grant is now, handed to HQ before anything uses it.",
+        "properties": {
+          "person": {
+            "maximum": 9223372036854775807,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "was": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SealedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "description": "The grant this takes the place of, as HQ handed it out; null for a new one."
+          },
+          "now": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SealedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "description": "The grant from now on; null where GitHub takes the old one no more."
+          },
+          "account": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GitHubAccount"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "description": "Whose it is, for a new one."
+          }
+        },
+        "required": [
+          "person",
+          "was",
+          "now",
+          "account"
+        ],
+        "type": "object"
+      },
       "GitHubInstallationRecord": {
         "description": "One installation of the App: the account it is on, the repositories it lets the App reach, from ``GET /installation/repositories``, and the permissions it grants, from ``GET /app/installations``.",
         "properties": {
@@ -5240,6 +5572,33 @@
         ],
         "type": "object"
       },
+      "GitHubMadeAs": {
+        "additionalProperties": false,
+        "description": "Whom a change to git was merged on GitHub as.",
+        "properties": {
+          "login": {
+            "description": "The person's login; empty for HQ's App.",
+            "type": "string"
+          },
+          "because": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GitHubAsApp"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "description": "Why it was the App though a person decided it; null where it was the person, or nobody decided it."
+          }
+        },
+        "required": [
+          "login",
+          "because"
+        ],
+        "type": "object"
+      },
       "GitHubMergeRefusal": {
         "type": "string",
         "description": "Why GitHub refused a merge, as a refused merge's status says it.",
@@ -5442,7 +5801,7 @@
       },
       "GitHubProfilePlan": {
         "additionalProperties": false,
-        "description": "Whose public GitHub profile the controller reads: the accounts an operator's sign-in names.",
+        "description": "Whose public GitHub profile the controller reads: the accounts connected to HQ.",
         "properties": {
           "accounts": {
             "description": "GitHub logins.",
@@ -5603,14 +5962,28 @@
             "default": "",
             "description": "The keys it sets under the service, as a YAML mapping; each replaces its key.",
             "maxLength": 4000,
+            "pattern": "^(?:(?:cap_drop:\\n  - \"ALL\"|cap_add:(?: \\[\\]|(?:\\n  - \"[A-Z_]+\")+)|healthcheck:\\n  test: \\[\"CMD-SHELL\", \"wget -q --spider http://127\\.0\\.0\\.1:[0-9]{1,5}/[A-Za-z0-9/_-]* \\|\\| exit 1\"\\]\\n  interval: 30s\\n  timeout: 5s\\n  retries: 3|image: \"[A-Za-z0-9][A-Za-z0-9._:/-]*(?:-alpine|-rootless)\"|mem_limit: [1-9][0-9]*m|ports:(?:\\n  - \"[0-9]{1,3}(?:\\.[0-9]{1,3}){3}:[0-9]{1,5}:[0-9]{1,5}(?:/udp|/sctp)?\")+|privileged: false|security_opt:(?:\\n  - \"[^\"\\\\$\\r\\n]+\")+|user: \"[1-9][0-9]*:[1-9][0-9]*\")(?:\\n|$))*$",
             "type": "string"
           },
           "remove": {
             "description": "The keys it removes from the service.",
             "items": {
+              "enum": [
+                "devices",
+                "network_mode",
+                "pid"
+              ],
               "type": "string"
             },
             "maxItems": 20,
+            "type": "array"
+          },
+          "read_only": {
+            "description": "The mounts of the service it makes read-only, each by its path in the container.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 50,
             "type": "array"
           },
           "title": {
@@ -5633,6 +6006,7 @@
           "service",
           "set",
           "remove",
+          "read_only",
           "title",
           "body"
         ],
@@ -6131,6 +6505,18 @@
             "maxItems": 100,
             "type": "array"
           },
+          "moves": {
+            "items": {
+              "$ref": "#/components/schemas/BranchMove"
+            },
+            "maxItems": 100,
+            "type": [
+              "array",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          },
           "fingerprint": {
             "default": "",
             "type": "string"
@@ -6202,6 +6588,10 @@
             "default": false,
             "type": "boolean"
           },
+          "client_id": {
+            "default": "",
+            "type": "string"
+          },
           "events": {
             "default": [],
             "items": {
@@ -6223,6 +6613,7 @@
           "app",
           "owner",
           "organization",
+          "client_id",
           "events",
           "deliveries"
         ],
@@ -7848,6 +8239,19 @@
           "apps"
         ]
       },
+      "MergeInput": {
+        "additionalProperties": false,
+        "description": "What a claimed merge says of itself in the commit it makes, under GitHub's own title.",
+        "properties": {
+          "body": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "body"
+        ],
+        "type": "object"
+      },
       "MountUser": {
         "properties": {
           "container": {
@@ -8044,9 +8448,25 @@
               },
               {
                 "$ref": "#/components/schemas/ProposeInput"
+              },
+              {
+                "$ref": "#/components/schemas/MergeInput"
+              },
+              {
+                "$ref": "#/components/schemas/AccountInput"
               }
             ],
-            "description": "What a claimed run, try of the logins, approval of routes, publish of a route, save of a firewall's path or proposal binds to; a claim of any other work carries none.",
+            "description": "What a claimed run, try of the logins, approval of routes, publish of a route, save of a firewall's path, proposal, merge or person's GitHub account binds to; a claim of any other work carries none.",
+            "x-go-type-skip-optional-pointer": false
+          },
+          "renewal": {
+            "$ref": "#/components/schemas/CertificateRenewal",
+            "description": "When the certificate the work is on was last decided to be due; absent before that and for any other.",
+            "x-go-type-skip-optional-pointer": false
+          },
+          "author": {
+            "$ref": "#/components/schemas/GitHubAuthor",
+            "description": "Whose decision a claimed change to git is; absent where nobody's own is, so HQ's App merges it.",
             "x-go-type-skip-optional-pointer": false
           }
         },
@@ -9853,6 +10273,13 @@
             "default": "",
             "type": "string"
           },
+          "not_before": {
+            "default": "",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "expires_on": {
             "default": "",
             "type": [
@@ -9872,6 +10299,7 @@
         "required": [
           "name",
           "provider",
+          "not_before",
           "expires_on",
           "domains"
         ]
@@ -9915,8 +10343,12 @@
             "description": "The site as git is to hold it, ``was`` in its place under another name too; null takes it out. With ``was`` null too nothing changes there, and the server is brought to what the default branch holds."
           },
           "approved": {
-            "description": "The Caddyfile an operator approved, by its git blob; blank where none was.",
+            "description": "What an operator approved, by the name ``waits_for`` gave it; blank where nothing was.",
             "type": "string"
+          },
+          "compares": {
+            "description": "Whether a server only brought to its folder says what it would load, and loads nothing, while the setup its commit brings is still to be applied.",
+            "type": "boolean"
           }
         },
         "required": [
@@ -9964,6 +10396,9 @@
           },
           "approved": {
             "type": "string"
+          },
+          "compares": {
+            "type": "boolean"
           },
           "body": {
             "type": "string"
@@ -10158,6 +10593,7 @@
           "invocations",
           "job_logs",
           "leaked_credentials",
+          "moves",
           "page_rules",
           "posture",
           "pull_states",
@@ -10194,6 +10630,7 @@
           "PartInvocations",
           "PartJobLogs",
           "PartLeakedCredentials",
+          "PartMoves",
           "PartPageRules",
           "PartPosture",
           "PartPullStates",
@@ -10617,6 +11054,7 @@
           "cloudflare.dns_record:delete",
           "cloudflare.workers_dev:reconcile",
           "cloudflare.zone_tls:reconcile",
+          "github.account:reconcile",
           "github.delivery:reconcile",
           "github.deployment:reconcile",
           "github.firewall_path:save",
@@ -10646,6 +11084,7 @@
           "ActionCloudflareDNSRecordDelete",
           "ActionCloudflareWorkersDevReconcile",
           "ActionCloudflareZoneTLSReconcile",
+          "ActionGitHubAccountReconcile",
           "ActionGitHubDeliveryReconcile",
           "ActionGitHubDeploymentReconcile",
           "ActionGitHubFirewallPathSave",
@@ -10699,6 +11138,7 @@
           "cloudflare.zone_tls",
           "dns.reverse",
           "forgejo.repository",
+          "github.account",
           "github.allowance",
           "github.delivery",
           "github.dependency_run",
@@ -10782,6 +11222,7 @@
           "ResourceKindCloudflareZoneTLS",
           "ResourceKindDNSReverse",
           "ResourceKindForgejoRepository",
+          "ResourceKindGitHubAccount",
           "ResourceKindGitHubAllowance",
           "ResourceKindGitHubDelivery",
           "ResourceKindGitHubDependencyRun",
@@ -11313,6 +11754,9 @@
         ],
         "type": "object"
       },
+      "SealedText": {
+        "type": "string"
+      },
       "SecretRenderAttempt": {
         "properties": {
           "at": {
@@ -11840,6 +12284,13 @@
             },
             "type": "array"
           },
+          "asked": {
+            "description": "Those of ``kinds`` an event or a person asked for, which are read and reported before the rest.",
+            "items": {
+              "$ref": "#/components/schemas/ResourceKind"
+            },
+            "type": "array"
+          },
           "subjects": {
             "additionalProperties": {
               "items": {
@@ -11854,6 +12305,7 @@
         },
         "required": [
           "kinds",
+          "asked",
           "subjects"
         ],
         "type": "object"
@@ -12059,20 +12511,13 @@
               "$ref": "#/components/schemas/OnePasswordPublication"
             },
             "type": "array"
-          },
-          "renewal_window_days": {
-            "default": 30,
-            "maximum": 60,
-            "minimum": 1,
-            "type": "integer"
           }
         },
         "required": [
           "certificate_name",
           "domains",
           "consumers",
-          "publish_to",
-          "renewal_window_days"
+          "publish_to"
         ],
         "type": "object"
       },

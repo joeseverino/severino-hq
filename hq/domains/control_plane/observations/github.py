@@ -73,6 +73,8 @@ ENVIRONMENTS = ReadingPart("environments", "Environments", requires=(GitHub.ADMI
 RUNNERS = ReadingPart("runners", "Self-hosted runners", requires=(GitHub.ADMINISTRATION_READ,))
 ACCESS = ReadingPart("access", "Access and Actions policy", requires=(GitHub.ADMINISTRATION_READ,))
 VARIABLES = ReadingPart("variables", "Actions variables", requires=(GitHub.VARIABLES_READ,))
+# Who moved the default branch, each time.
+MOVES = ReadingPart("moves", "Who moved the default branch", requires=(GitHub.CONTENTS_READ,))
 # Each workflow's ``uses:`` lines and the commit each tag names now: what a
 # pinning fix replaces them with.
 WORKFLOW_PINS = ReadingPart("workflow_pins", "Workflow action pins", requires=(GitHub.CONTENTS_READ,))
@@ -104,6 +106,7 @@ PARTS = (
     RUNNERS,
     ACCESS,
     VARIABLES,
+    MOVES,
     WORKFLOW_PINS,
     COMPOSE,
     JOB_LOGS,
@@ -113,6 +116,9 @@ PARTS = (
 COMPOSE_KEPT = 500
 # How many commits of a default branch HQ reads back, at most the 100 GitHub answers in a page.
 HISTORY_KEPT = 100
+# How many moves of a default branch HQ reads back, a page as well: past them it cannot say who made a
+# commit its head.
+MOVES_KEPT = 100
 
 
 class WorkflowRunRecord(ObservationRecord):
@@ -308,6 +314,18 @@ class MainCommit(TypedDict, total=False):
     apps: list[str]
 
 
+class BranchMove(TypedDict):
+    """One time the default branch went from one commit to another, as GitHub's own record of its activity says it."""
+
+    before: str
+    after: str
+    how: str
+    """GitHub's word for it: ``pr_merge``, ``push``, ``force_push``."""
+    account: str
+    """GitHub's number for the account that made it, which never changes hands; blank where it names none."""
+    login: str
+
+
 class RepositoryRecord(GitRepositoryRecord):
     # GitHub's own number for it, the same under every name it has; 0 where none was read.
     id: int = 0
@@ -354,6 +372,9 @@ class RepositoryRecord(GitRepositoryRecord):
     firewalls: list[FirewallList] | None = None
     # Its newest commits, newest first, read with the Compose part.
     history: list[MainCommit] = Field(default=[], max_length=HISTORY_KEPT)
+    # Each move of the default branch, newest first, asked after its head and at every read, so a move
+    # GitHub lists late is there at the next; None where that was refused.
+    moves: list[BranchMove] | None = Field(default=None, max_length=MOVES_KEPT)
     # What GitHub's change query answered when this record was read, hashed:
     # with when it was read in full (``read_at``), the plan HQ sends the controller.
     fingerprint: str = ""
@@ -604,6 +625,9 @@ class WebhookRecord(ObservationRecord):
     # two the App's settings page is addressed by.
     owner: str
     organization: bool = False
+    # What names the App as a person authorizes it, "" while its connection
+    # holds no client secret, without which nobody can.
+    client_id: str = ""
     events: list[str] = []
     # The delivery log's newest page, newest first as GitHub orders it.
     deliveries: list[Delivery] = Field(default=[], max_length=DELIVERIES_READ)
@@ -677,7 +701,10 @@ def _others(before: Mapping[str, Any] | None, record: Mapping[str, Any]) -> tupl
     if before is None or not record.get("resets_at") or before.get("resets_at") != record.get("resets_at"):
         return None, None
     then, now = moment(before.get("started_at")), moment(record.get("started_at"))
-    if then is None or now is None or then >= now:
+    if then is not None and then == now:
+        # The same sweep's, told again as it ends.
+        return before.get("others_spent"), before.get("others_since")
+    if then is None or now is None or then > now:
         return None, None
     between = int(record.get("used") or 0) - int(before.get("used") or 0) - int(before.get("spent") or 0)
     return max(between, 0) + int(before.get("others_spent") or 0), str(

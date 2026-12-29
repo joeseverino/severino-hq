@@ -2,8 +2,10 @@ package host
 
 import (
 	"archive/tar"
+	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,6 +22,7 @@ import (
 	"filippo.io/age"
 
 	"github.com/joeseverino/severino-hq/controller/internal/atomicfile"
+	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
 )
 
 // BackupDir is where a host keeps its archives.
@@ -92,9 +95,6 @@ func (m *Machine) SetUpBackup(ctx context.Context, file string) error {
 	if _, err := os.Lstat(file); !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("backups are set up here already, by %s", file)
 	}
-	if _, err := m.Command(ctx, "sqlite3", "--version").Said(); err != nil {
-		return errors.New("a backup copies the database with sqlite3, which is not here: sudo apt install sqlite3")
-	}
 	identity, err := age.GenerateHybridIdentity()
 	if err != nil {
 		return err
@@ -124,8 +124,8 @@ func parseRecipient(recipient string) (*age.HybridRecipient, error) {
 }
 
 // Backup archives HQ's volumes, where docker says they are, so a host
-// arranges no path for it to find them, with the connections the host keeps
-// itself and HQ's signing key, decrypted, inside the archive's encryption. What
+// arranges no path for it to find them, with the controller's sealing seed and
+// certificates, the connections the host keeps itself and HQ's signing key, decrypted, inside the archive's encryption. What
 // of those it cannot read leaves them out and never the archive: it is
 // written first, and then the run fails naming each.
 func (m *Machine) Backup(ctx context.Context, getenv func(string) string) error {
@@ -146,7 +146,7 @@ func (m *Machine) Backup(ctx context.Context, getenv func(string) string) error 
 		return fmt.Errorf("there is no database at %s to back up", database)
 	}
 	held, unread := m.carried(ctx)
-	if err := m.backup(ctx, settings, database, map[string]string{"media": at["/media"], "exports": at["/exports"], "seal": m.Seal}, held, time.Now()); err != nil {
+	if err := m.backup(ctx, settings, database, map[string]string{"media": at["/media"], "exports": at["/exports"], "seal": m.Seal, "acme": m.ACME}, held, time.Now()); err != nil {
 		return errors.Join(err, unread)
 	}
 	if unread != nil {
@@ -164,20 +164,19 @@ const (
 )
 
 // carried is what of the host's own an archive holds, by its name there, and
-// why any of it could not be read. A signing key the host's vault gave HQ comes
-// back with the vault, so it is left there, as its connections are.
+// why any of it could not be read. Connections the host's vault gives HQ come
+// back with the vault, so they are left there.
 func (m *Machine) carried(ctx context.Context) (map[string][]byte, error) {
 	held := map[string][]byte{}
 	key, err := os.ReadFile(m.SecretKey)
 	if errors.Is(err, fs.ErrNotExist) {
 		err = nil
 	}
-	given, givenErr := renderedEnv(m.AppEnv)
-	if len(key) > 0 && string(key) != given["DJANGO_SECRET_KEY"] {
+	if len(key) > 0 {
 		held[archivedKey] = key
 	}
 	config, configErr := LoadConfig(m.HostConfig)
-	if err = errors.Join(err, givenErr, configErr); configErr != nil || config.Connect != nil {
+	if err = errors.Join(err, configErr); configErr != nil || config.Connect != nil {
 		return held, err
 	}
 	kept, damaged, keptErr := m.kept(ctx)
@@ -194,20 +193,21 @@ func (m *Machine) carried(ctx context.Context) (map[string][]byte, error) {
 	return held, errors.Join(err, m.unopened(damaged))
 }
 
-// backup snapshots database, archives it with each directory under its name and
+// backup copies database, archives the copy with each directory under its name and
 // what is held, and writes the archive into m.Backups whole or not at all.
 func (m *Machine) backup(ctx context.Context, settings BackupSettings, database string, dirs map[string]string, held map[string][]byte, now time.Time) error {
+	// A backup that was killed left its copy, older than any one under way.
+	left := func(name string) bool { return strings.HasPrefix(name, backupCopy) }
+	if err := errors.Join(prune(filepath.Dir(database), left, time.Hour, now), roomFor(database)); err != nil {
+		return err
+	}
 	if err := os.MkdirAll(m.Backups, 0o700); err != nil {
 		return err
 	}
-	stage, err := os.MkdirTemp("", "severino-backup-")
-	if err != nil {
-		return err
-	}
-	defer os.RemoveAll(stage)
-	snapshot := filepath.Join(stage, Database)
-	fmt.Fprintln(m.Out, "[1/2] Snapshotting the database with VACUUM INTO.")
-	if err := m.snapshot(ctx, database, snapshot); err != nil {
+	fmt.Fprintln(m.Out, "[1/2] Copying the database and checking the copy.")
+	snapshot := filepath.Join(filepath.Dir(database), backupCopy+rand.Text())
+	defer os.Remove(snapshot)
+	if err := m.snapshot(ctx, filepath.Base(snapshot)); err != nil {
 		return err
 	}
 
@@ -233,23 +233,64 @@ func (m *Machine) backup(ctx context.Context, settings BackupSettings, database 
 	return errors.Join(prune(m.Backups, IsArchive, settings.Retention, now), prune(filepath.Dir(database), setAside, settings.Retention, now))
 }
 
-// snapshot copies the live database consistently and checks the copy.
-func (m *Machine) snapshot(ctx context.Context, database, snapshot string) error {
-	vacuum := "VACUUM INTO '" + strings.ReplaceAll(snapshot, "'", "''") + "';"
-	if err := m.run(ctx, "sqlite3", database, vacuum); err != nil {
-		return fmt.Errorf("the database could not be snapshotted: %w", err)
+// roomFor refuses a copy of database its disk cannot hold beside it, where
+// HQ's own writes would fail with it.
+func roomFor(database string) error {
+	var takes uint64
+	for _, path := range []string{database, database + "-wal"} {
+		if info, err := os.Stat(path); err == nil {
+			takes += uint64(info.Size()) //nolint:gosec // G115: a file's size is never negative
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
 	}
-	return m.intact(ctx, snapshot)
+	free, _, err := hostcore.Statfs(filepath.Dir(database))
+	if err != nil {
+		return err
+	}
+	if free <= takes {
+		return fmt.Errorf("no backup was made: a copy of the database takes %d MiB, and its disk has %d MiB free", takes>>20, free>>20)
+	}
+	return nil
 }
 
-// intact refuses a copy of the database SQLite finds damaged.
-func (m *Machine) intact(ctx context.Context, database string) error {
-	result, err := m.Command(ctx, "sqlite3", database, "PRAGMA integrity_check;").Said()
+// backupCopy starts the name of the copy a backup archives, beside the database
+// until the archive is written.
+const backupCopy = "backup-copy-"
+
+// copyScript copies one SQLite database to another file and fails unless the
+// copy is whole. The copy is one moment's, whoever writes the first meanwhile.
+const copyScript = `import sqlite3, sys
+live = sqlite3.connect(f"file:{sys.argv[1]}?mode=ro", uri=True)
+copy = sqlite3.connect(sys.argv[2])
+live.backup(copy)
+found = copy.execute("PRAGMA integrity_check").fetchone()[0]
+copy.close()
+live.close()
+sys.exit(None if found == "ok" else f"the copy is damaged: {found}")`
+
+// copies has c copy the database at from to to by copyScript, in the idle IO
+// class, so it reads production's after the live app does (background).
+func (c container) copies(from, to string) container {
+	c.limits, c.background = stepLimits, true
+	c.program, c.args = "ionice", []string{"-c", "3", "python", "-c", copyScript, from, to}
+	return c
+}
+
+// snapshot has the release this host runs copy HQ's database to name beside
+// it: the image has SQLite, so the host needs none.
+func (m *Machine) snapshot(ctx context.Context, name string) error {
+	image, err := m.recorded()
 	if err != nil {
-		return fmt.Errorf("the database copy's integrity could not be checked: %w", err)
+		return err
 	}
-	if result != "ok" {
-		return fmt.Errorf("the database copy failed its integrity check: %s", result)
+	run := m.beginRun()
+	defer run.end()
+	step := container{name: fresh("backup"), image: image, label: run.label()}
+	step.lend(volume(volumeAt("/data").Name, "/data"))
+	var said bytes.Buffer
+	if err := m.launch(ctx, step.copies("/data/"+Database, "/data/"+name), &said, &said); err != nil {
+		return fmt.Errorf("the database could not be copied: %w: %s", err, bytes.TrimSpace(said.Bytes()))
 	}
 	return nil
 }
@@ -274,7 +315,7 @@ func (m *Machine) writeArchive(file io.Writer, recipients []*age.HybridRecipient
 }
 
 // archived is each directory an archive holds beside the database.
-var archived = []string{"media", "exports", "seal"}
+var archived = []string{"media", "exports", "seal", "acme"}
 
 // assemble writes a gzipped tar of the snapshot at its top level, what is held,
 // and each directory that exists under its name, warning on warn about a file

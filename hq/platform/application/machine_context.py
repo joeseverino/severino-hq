@@ -97,7 +97,7 @@ def _names(machine, *, principal: Principal) -> Section | None:
     # unmeasured; each is said in its own words.
     def supplied(service, facet_id: str) -> Cell:
         facet = next((f for f in service.facets if f.id == facet_id), None) if service else None
-        claim = next(iter(facet.claims), None) if facet and facet.present else None
+        claim = next(iter(facet.claims), None) if facet else None
         if claim is None:
             address = service.forwards_to if service and facet_id == "proxy" else ""
             return Cell(address, readout=True) if address else Cell(DoesNotApply())

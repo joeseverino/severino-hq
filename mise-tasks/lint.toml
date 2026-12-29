@@ -304,8 +304,6 @@ sources = [
   "controller/**",
   "go.mod",
   "go.sum",
-  # workerd.gen.go's spec.
-  "worker/package-lock.json",
   "{{ vars.python }}",
   "{{ vars.pins }}",
 ]

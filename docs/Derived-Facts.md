@@ -332,7 +332,8 @@ installed files were last confirmed, and whether Connect is syncing.
 A unit that fails does not wait for the next sweep: `severino-hq-events.service`
 tells HQ its job ended failed ([Deployment](Deployment.md#units)), which makes
 `host.unit` due at once and rings the doorbell, so the next pass reads that
-one kind.
+one kind. A unit a pass read running is told as it ends too, and makes the
+reading due where HQ still holds it so.
 
 `host.filesystem` is the space on each real filesystem of the machine, one record per filesystem: where it is mounted,
 its free bytes (what a process other than root can still write, as `df` counts
@@ -466,12 +467,13 @@ declared. A hop HQ cannot see reads "not read: <kind>, because <reason>".
 
 The certificate is per hop: a proxied name shows the edge certificate, then the
 origin certificate the proxy behind it serves; a tailnet name shows the
-certificate the proxy serves. A proxy host states the certificate it serves
-when the edge loads one from a file whose names cover the route, and otherwise
-why it cannot (`ServedCertificate.unread`). The edge target's read-only
-`certificates` operation hands over the public leaf of every file the edge
-loads, and each route names the one covering it, an exact name before a
-wildcard. A
+certificate the proxy serves. A Caddy route's is the one its server shows the
+controller for that name in a TLS handshake at the server's own address, the
+read a delivered certificate is checked by (`peersAt`). One that has expired, or
+whose authority the controller does not trust, still states its name, issuer and
+expiry, though it never proves a delivery. A route with none says why
+(`ServedCertificate.unread`): a wildcard, a site without TLS, a server that does
+not answer, or a certificate that does not cover the name. A
 proxy host whose upstream is a placeholder (`{http.request.host}:443`)
 forwards to whichever host the request names: its record keeps the placeholder
 and has no origin, so its path ends at the proxy. A route is a line of its server's own files, so it is observed, never adopted
@@ -761,12 +763,13 @@ and is as urgent as that is where it reaches more than attention; an advisory
 is raised only where the release that fixes it is no move to make. Every
 door names a finding by its notification key, so two findings a page tells apart never
 share one.
-- `certificate-expiring`: any certificate-facet reading within 21 days of
-  expiry, by `expiry.days_until`, on the connection that read it
-  (`hq/platform/application/certificate_expiry.py`).
-- `certificate-renewal`: a certificate HQ renews, inside its declared renewal
-  window, on the certificate, offering the renewal; serious inside a week of
-  expiry (`hq/platform/application/certificate_renewal.py`, a step of its
+- `certificate-expiring`: a certificate a connection reads or a proxy serves, within 21
+  days of expiry, serious within 7 where it is in use, on that connection. One
+  known to be valid for under 90 days is held to the same share of its own life
+  (`certificate_expiry.near`, which every reader that judges a certificate
+  asks).
+- `certificate-renewal`: a certificate HQ renews, once it is due, on the
+  certificate, offering the renewal; serious by the same `near` (`hq/platform/application/certificate_renewal.py`, a step of its
   renewal's sequence).
 
 The machine, service, domain and declaration pages render the section, with
@@ -856,6 +859,19 @@ a person arriving writes nothing.
 | a repository was left unread for the allowance (`left_unread`) | due in 5 minutes |
 | somebody asks | now, a kind with its own `every` only when the ask names it |
 | an event says it changed | now, or, where its last read failed, once it has waited; a reading only some of its events change (`InboundSpec.where`) by those alone |
+
+A pass reads and reports what was asked for first, by itself
+(`SweepRead.asked`), and then what the clock made due. It takes both in one
+statement and dates both by that moment, so nothing is asked of a provider
+twice. The clock's reads give way once the doorbell rings
+(`controller/runtime/sweep.go`): each provider ends with the kind it is on, and
+one GitHub repository, what is read is reported, and the pass the ring starts
+reads what was asked for first. A kind left out is due again 5 minutes after it
+was taken, and each pass reads at least one of each provider's, so rings never
+starve the clock. The running pass does not serve the ask itself, since the
+plan and the host's files it was given are older than it. controller-runtime's
+[priority queue](https://github.com/kubernetes-sigs/controller-runtime/blob/v0.25.3/pkg/controller/priorityqueue/priorityqueue.go)
+puts a watch's event ahead of a resync the same way, and interrupts neither.
 
 An ask is the row it moved. What waits, since when and for what is read back
 from the rows a read is owed of (`read_requests`), and an ask ends as a read
@@ -1243,7 +1259,7 @@ A repository whose workflows were not read gets the reason instead.
 Watching shows the signed-in person's GitHub profile and the repositories they
 star, from the controller's `github.profile` reading. That reading comes from
 GitHub's public API, under a GitHub App token that reads one covered repository's metadata where an
-app is connected, for its allowance, and anonymously where none is. Whose profile is the login their sign-in claims
+app is connected, for its allowance, and anonymously where none is. Whose profile is the GitHub account they connected
 (`hq.platform.application.linked_accounts`), never one typed into HQ;
 `hq.platform.application.github_profile.plan` hands the controller those
 accounts and says when the reading is due. Refresh asks for a read now; no

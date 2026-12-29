@@ -143,7 +143,6 @@ class CertificatePart(TypedDict):
     """A certificate as the controller resolves its declaration."""
 
     certificate_name: Annotated[str, Describe("The name the certificate is filed under.")]
-    renewal_window_days: Annotated[int, Describe("How many days before it expires it renews.")]
     domains: Annotated[list[str], Describe("The names it is issued for.")]
 
 

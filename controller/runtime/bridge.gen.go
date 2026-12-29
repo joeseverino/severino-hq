@@ -323,6 +323,51 @@ func (e FirewallPathLeads) Valid() bool {
 	}
 }
 
+// Defines values for GitHubAccountSpecWants.
+const (
+	Connect    GitHubAccountSpecWants = "connect"
+	Disconnect GitHubAccountSpecWants = "disconnect"
+)
+
+// Valid indicates whether the value is a known member of the GitHubAccountSpecWants enum.
+func (e GitHubAccountSpecWants) Valid() bool {
+	switch e {
+	case Connect:
+		return true
+	case Disconnect:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GitHubAsApp.
+const (
+	GitHubAsAppEnded        GitHubAsApp = "ended"
+	GitHubAsAppNoAccess     GitHubAsApp = "no_access"
+	GitHubAsAppNoRole       GitHubAsApp = "no_role"
+	GitHubAsAppNoSecret     GitHubAsApp = "no_secret"
+	GitHubAsAppNotConnected GitHubAsApp = "not_connected"
+)
+
+// Valid indicates whether the value is a known member of the GitHubAsApp enum.
+func (e GitHubAsApp) Valid() bool {
+	switch e {
+	case GitHubAsAppEnded:
+		return true
+	case GitHubAsAppNoAccess:
+		return true
+	case GitHubAsAppNoRole:
+		return true
+	case GitHubAsAppNoSecret:
+		return true
+	case GitHubAsAppNotConnected:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GitHubDeliveryProduction.
 const (
 	GitHubDeliveryProductionCurrent GitHubDeliveryProduction = "Every extension at the commit main pins, confirmed on GitHub"
@@ -455,6 +500,27 @@ func (e GitHubProposalRefusal) Valid() bool {
 	case GitHubProposalRefusalNotPlanned:
 		return true
 	case GitHubProposalRefusalUnchanged:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GitHubProposalSpecRemove.
+const (
+	Devices     GitHubProposalSpecRemove = "devices"
+	NetworkMode GitHubProposalSpecRemove = "network_mode"
+	Pid         GitHubProposalSpecRemove = "pid"
+)
+
+// Valid indicates whether the value is a known member of the GitHubProposalSpecRemove enum.
+func (e GitHubProposalSpecRemove) Valid() bool {
+	switch e {
+	case Devices:
+		return true
+	case NetworkMode:
+		return true
+	case Pid:
 		return true
 	default:
 		return false
@@ -879,6 +945,7 @@ const (
 	PartInvocations       ReadingPartName = "invocations"
 	PartJobLogs           ReadingPartName = "job_logs"
 	PartLeakedCredentials ReadingPartName = "leaked_credentials"
+	PartMoves             ReadingPartName = "moves"
 	PartPageRules         ReadingPartName = "page_rules"
 	PartPosture           ReadingPartName = "posture"
 	PartPullStates        ReadingPartName = "pull_states"
@@ -937,6 +1004,8 @@ func (e ReadingPartName) Valid() bool {
 	case PartJobLogs:
 		return true
 	case PartLeakedCredentials:
+		return true
+	case PartMoves:
 		return true
 	case PartPageRules:
 		return true
@@ -1144,6 +1213,7 @@ const (
 	ActionCloudflareDNSRecordReconcile    ResourceAction = "cloudflare.dns_record:reconcile"
 	ActionCloudflareWorkersDevReconcile   ResourceAction = "cloudflare.workers_dev:reconcile"
 	ActionCloudflareZoneTLSReconcile      ResourceAction = "cloudflare.zone_tls:reconcile"
+	ActionGitHubAccountReconcile          ResourceAction = "github.account:reconcile"
 	ActionGitHubDeliveryReconcile         ResourceAction = "github.delivery:reconcile"
 	ActionGitHubDeploymentReconcile       ResourceAction = "github.deployment:reconcile"
 	ActionGitHubFirewallPathSave          ResourceAction = "github.firewall_path:save"
@@ -1184,6 +1254,8 @@ func (e ResourceAction) Valid() bool {
 	case ActionCloudflareWorkersDevReconcile:
 		return true
 	case ActionCloudflareZoneTLSReconcile:
+		return true
+	case ActionGitHubAccountReconcile:
 		return true
 	case ActionGitHubDeliveryReconcile:
 		return true
@@ -1257,6 +1329,7 @@ const (
 	ResourceKindCloudflareZoneTLS            ResourceKind = "cloudflare.zone_tls"
 	ResourceKindDNSReverse                   ResourceKind = "dns.reverse"
 	ResourceKindForgejoRepository            ResourceKind = "forgejo.repository"
+	ResourceKindGitHubAccount                ResourceKind = "github.account"
 	ResourceKindGitHubAllowance              ResourceKind = "github.allowance"
 	ResourceKindGitHubDelivery               ResourceKind = "github.delivery"
 	ResourceKindGitHubDependencyRun          ResourceKind = "github.dependency_run"
@@ -1371,6 +1444,8 @@ func (e ResourceKind) Valid() bool {
 	case ResourceKindDNSReverse:
 		return true
 	case ResourceKindForgejoRepository:
+		return true
+	case ResourceKindGitHubAccount:
 		return true
 	case ResourceKindGitHubAllowance:
 		return true
@@ -2087,6 +2162,15 @@ type AccessPolicyRecord struct {
 	Name string `json:"name"`
 }
 
+// AccountInput What connecting or ending a GitHub account works from, each sealed to the controller under the record's key.
+type AccountInput struct {
+	// Code GitHub's code for the grant, with what proves who asked for it; null where a grant ends.
+	Code *SealedText `json:"code"`
+
+	// Grant The grant to end; null where one is made.
+	Grant *SealedText `json:"grant"`
+}
+
 // Acknowledgement Django's answer to a report; the controller reads only ok.
 type Acknowledgement struct {
 	OK                   bool           `json:"ok"`
@@ -2312,6 +2396,15 @@ type Branch struct {
 	Upgrades    []Upgrade `json:"upgrades"`
 }
 
+// BranchMove One time the default branch went from one commit to another, as GitHub's own record of its activity says it.
+type BranchMove struct {
+	Account string `json:"account"`
+	After   string `json:"after"`
+	Before  string `json:"before"`
+	How     string `json:"how"`
+	Login   string `json:"login"`
+}
+
 // BranchRules defines model for BranchRules.
 type BranchRules struct {
 	BlocksDeletion  bool     `json:"blocks_deletion"`
@@ -2484,6 +2577,13 @@ type Capability struct {
 
 	// Kind Every kind of resource or reading HQ's provider registry declares.
 	Kind ResourceKind `json:"kind"`
+}
+
+// CertificateRenewal When the certificate HQ holds is due, as the controller decided it: from its authority's window, else a share of its own life. It is kept beside the status (“ManagedResource.renewal“), whose shape the release before refuses with it.
+type CertificateRenewal struct {
+	AskAgain          string `json:"ask_again"`
+	Due               string `json:"due"`
+	FingerprintSha256 string `json:"fingerprint_sha256"`
 }
 
 // CheckRun One check as its last run stands: a workflow run's job, another app's check, or a commit status, in GitHub's words, lower-cased, with when it started and finished and its page where GitHub says them.
@@ -2905,7 +3005,7 @@ type ControllerRegistry struct {
 	// Extensions Each extension the running image composes, which delivery follows.
 	Extensions []AdmittedExtension `json:"extensions"`
 
-	// GithubProfiles Whose public GitHub profile the controller reads: the accounts an operator's sign-in names.
+	// GithubProfiles Whose public GitHub profile the controller reads: the accounts connected to HQ.
 	GithubProfiles GitHubProfilePlan `json:"github_profiles"`
 
 	// GithubRepositories Each GitHub repository HQ holds a record of, with the fingerprint of what GitHub's change query answered when that record was read, and whether its full read is due on HQ's clock. A repository whose answer still has that fingerprint, and is not due, is carried: the controller sends only its name and HQ keeps the record.
@@ -2938,6 +3038,9 @@ type ControllerReport struct {
 	// Logins Whether each login a try of a playbook's logins tried let the worker in, one per machine it names; an operation other than a try reports none.
 	Logins []AutomationLoginRecord `json:"logins,omitempty"`
 
+	// MadeAs Whom a change to git was merged on GitHub as; work that merged nothing there reports none.
+	MadeAs *GitHubMadeAs `json:"made_as,omitempty"`
+
 	// Message How the work ended, in a line; a run says only what its report leaves out, beside its outcome.
 	Message            string `json:"message,omitempty"`
 	ObservedGeneration int64  `json:"observed_generation"`
@@ -2947,6 +3050,9 @@ type ControllerReport struct {
 
 	// Preview What a run's playbook wrote of what it changes on each machine; an operation other than a run reports none.
 	Preview *RunPreview `json:"preview,omitempty"`
+
+	// Renewal When the certificate it is about is due, whether or not the work succeeded; other work reports none.
+	Renewal *CertificateRenewal `json:"renewal,omitempty"`
 
 	// Stated What a run's playbook stated beside its result; an operation other than a run reports none.
 	Stated *RunStated `json:"stated,omitempty"`
@@ -3132,6 +3238,24 @@ type GitFile struct {
 	Path   string `json:"path"`
 }
 
+// GitHubAccount Who GitHub says a grant is of.
+type GitHubAccount struct {
+	ID    int    `json:"id"`
+	Login string `json:"login"`
+}
+
+// GitHubAccountSpec One person's GitHub account being connected to HQ or disconnected, which HQ declares only while the controller does it.
+type GitHubAccountSpec struct {
+	// Person The person in HQ, by ID.
+	Person int `json:"person"`
+
+	// Wants What is being done.
+	Wants GitHubAccountSpecWants `json:"wants"`
+}
+
+// GitHubAccountSpecWants What is being done.
+type GitHubAccountSpecWants string
+
 // GitHubAllowanceRecord One App installation's hourly REST allowance as a sweep began, and what the sweep spent of it.
 type GitHubAllowanceRecord struct {
 	Account       string `json:"account"`
@@ -3153,6 +3277,20 @@ type GitHubAppsHeld struct {
 	Firewalls     []FirewallList `json:"firewalls"`
 	Head          string         `json:"head"`
 	History       []MainCommit   `json:"history"`
+}
+
+// GitHubAsApp Why a change a person asked for or approved is made on GitHub as HQ's App.
+type GitHubAsApp string
+
+// GitHubAuthor The person whose own decision a claimed change to git is, whom the controller merges it on GitHub as.
+type GitHubAuthor struct {
+	// Grant Their grant, sealed to the controller under their record's key; null where withheld says why.
+	Grant *SealedText `json:"grant"`
+
+	// Login Their GitHub login; empty where they have connected none.
+	Login    string       `json:"login"`
+	Person   int          `json:"person"`
+	Withheld *GitHubAsApp `json:"withheld"`
 }
 
 // GitHubDeliveryProduction What a github.delivery record says of production once it runs the commit main pins. Until then it says what stands between.
@@ -3234,6 +3372,27 @@ type GitHubFirewallPathStatus struct {
 	Merged *GitMerge `json:"merged,omitempty"`
 }
 
+// GitHubGrantAnswer Whether HQ keeps the grant it was handed.
+type GitHubGrantAnswer struct {
+	OK bool `json:"ok"`
+
+	// Refused Why HQ did not keep it, in a sentence; empty where it did.
+	Refused string `json:"refused"`
+}
+
+// GitHubGrantKept What one person's grant is now, handed to HQ before anything uses it.
+type GitHubGrantKept struct {
+	// Account Whose it is, for a new one.
+	Account *GitHubAccount `json:"account"`
+
+	// Now The grant from now on; null where GitHub takes the old one no more.
+	Now    *SealedText `json:"now"`
+	Person int         `json:"person"`
+
+	// Was The grant this takes the place of, as HQ handed it out; null for a new one.
+	Was *SealedText `json:"was"`
+}
+
 // GitHubInstallationRecord One installation of the App: the account it is on, the repositories it lets the App reach, from “GET /installation/repositories“, and the permissions it grants, from “GET /app/installations“.
 type GitHubInstallationRecord struct {
 	Account       string                            `json:"account"`
@@ -3248,6 +3407,15 @@ type GitHubInstallationRecord struct {
 
 // GitHubInstallationRecordSelection defines model for GitHubInstallationRecord.Selection.
 type GitHubInstallationRecordSelection string
+
+// GitHubMadeAs Whom a change to git was merged on GitHub as.
+type GitHubMadeAs struct {
+	// Because Why it was the App though a person decided it; null where it was the person, or nobody decided it.
+	Because *GitHubAsApp `json:"because"`
+
+	// Login The person's login; empty for HQ's App.
+	Login string `json:"login"`
+}
 
 // GitHubMergeRefusal Why GitHub refused a merge, as a refused merge's status says it.
 type GitHubMergeRefusal string
@@ -3281,7 +3449,7 @@ type GitHubOpenPullRequestRecord struct {
 	URL             string                    `json:"url"`
 }
 
-// GitHubProfilePlan Whose public GitHub profile the controller reads: the accounts an operator's sign-in names.
+// GitHubProfilePlan Whose public GitHub profile the controller reads: the accounts connected to HQ.
 type GitHubProfilePlan struct {
 	// Accounts GitHub logins.
 	Accounts []string `json:"accounts"`
@@ -3322,8 +3490,11 @@ type GitHubProposalSpec struct {
 	// Path The Compose file it edits, from the repository's root.
 	Path string `json:"path"`
 
+	// ReadOnly The mounts of the service it makes read-only, each by its path in the container.
+	ReadOnly []string `json:"read_only"`
+
 	// Remove The keys it removes from the service.
-	Remove []string `json:"remove"`
+	Remove []GitHubProposalSpecRemove `json:"remove"`
 
 	// Repository The repository, as owner/name.
 	Repository Repository `json:"repository"`
@@ -3337,6 +3508,9 @@ type GitHubProposalSpec struct {
 	// Title The pull request's title, and its commit's message.
 	Title string `json:"title"`
 }
+
+// GitHubProposalSpecRemove defines model for GitHubProposalSpec.Remove.
+type GitHubProposalSpecRemove string
 
 // GitHubProposalStatus What a proposal reports: the pull request it opened or found open, or why none.
 type GitHubProposalStatus struct {
@@ -3427,6 +3601,7 @@ type GitHubRepositoryRecord struct {
 	Head              HeadCommit                `json:"head"`
 	History           []MainCommit              `json:"history"`
 	ID                int                       `json:"id"`
+	Moves             *[]BranchMove             `json:"moves,omitempty"`
 	Pins              *[]WorkflowPin            `json:"pins,omitempty"`
 	Private           bool                      `json:"private"`
 	PullRequestChecks []string                  `json:"pull_request_checks"`
@@ -3451,6 +3626,7 @@ type GitHubRunHeld struct {
 // GitHubWebhookRecord What the App's webhook sends and what its newest attempts were: the events the App is subscribed to, from “GET /app“, and its delivery log's newest page, from “GET /app/hook/deliveries“.
 type GitHubWebhookRecord struct {
 	App           string     `json:"app"`
+	ClientID      string     `json:"client_id"`
 	ConnectionRef string     `json:"connection_ref"`
 	Deliveries    []Delivery `json:"deliveries"`
 	Events        []string   `json:"events"`
@@ -4007,6 +4183,11 @@ type MainCommit struct {
 	Subject string   `json:"subject"`
 }
 
+// MergeInput What a claimed merge says of itself in the commit it makes, under GitHub's own title.
+type MergeInput struct {
+	Body string `json:"body"`
+}
+
 // MountUser defines model for MountUser.
 type MountUser struct {
 	Container   string `json:"container"`
@@ -4054,18 +4235,24 @@ type PassPhases struct {
 
 // Pending The operation a claim leased, with the contract version and resource it is of. verification is the action's declared verification policy, when it has one; input is what claimed work binds to.
 type Pending struct {
-	// Input What a claimed run, try of the logins, approval of routes, publish of a route, save of a firewall's path or proposal binds to; a claim of any other work carries none.
-	Input         *Pending_Input `json:"input,omitempty"`
-	OK            bool           `json:"ok"`
-	Operation     *Operation     `json:"operation"`
-	Resource      Resource       `json:"resource,omitempty"`
-	SchemaVersion int            `json:"schema_version,omitempty"`
+	// Author Whose decision a claimed change to git is; absent where nobody's own is, so HQ's App merges it.
+	Author *GitHubAuthor `json:"author,omitempty"`
+
+	// Input What a claimed run, try of the logins, approval of routes, publish of a route, save of a firewall's path, proposal, merge or person's GitHub account binds to; a claim of any other work carries none.
+	Input     *Pending_Input `json:"input,omitempty"`
+	OK        bool           `json:"ok"`
+	Operation *Operation     `json:"operation"`
+
+	// Renewal When the certificate the work is on was last decided to be due; absent before that and for any other.
+	Renewal       *CertificateRenewal `json:"renewal,omitempty"`
+	Resource      Resource            `json:"resource,omitempty"`
+	SchemaVersion int                 `json:"schema_version,omitempty"`
 
 	// Verification The operation's action's verification policy, when it declares one.
 	Verification *Verification `json:"verification,omitempty"`
 }
 
-// Pending_Input What a claimed run, try of the logins, approval of routes, publish of a route, save of a firewall's path or proposal binds to; a claim of any other work carries none.
+// Pending_Input What a claimed run, try of the logins, approval of routes, publish of a route, save of a firewall's path, proposal, merge or person's GitHub account binds to; a claim of any other work carries none.
 type Pending_Input struct {
 	union json.RawMessage
 }
@@ -4565,13 +4752,17 @@ type ProxyCertificate struct {
 	Domains   []string `json:"domains"`
 	ExpiresOn string   `json:"expires_on"`
 	Name      string   `json:"name"`
+	NotBefore string   `json:"not_before"`
 	Provider  string   `json:"provider"`
 }
 
 // PublishAsked What a publish of a route changes in git, as it was asked for. The files are a server's own (“controller/providers/caddy_publish.go“ says where), so nothing here names a path or a branch.
 type PublishAsked struct {
-	// Approved The Caddyfile an operator approved, by its git blob; blank where none was.
+	// Approved What an operator approved, by the name ``waits_for`` gave it; blank where nothing was.
 	Approved string `json:"approved"`
+
+	// Compares Whether a server only brought to its folder says what it would load, and loads nothing, while the setup its commit brings is still to be applied.
+	Compares bool `json:"compares,omitempty"`
 
 	// Now The site as git is to hold it, ``was`` in its place under another name too; null takes it out. With ``was`` null too nothing changes there, and the server is brought to what the default branch holds.
 	Now *CaddySite `json:"now"`
@@ -4590,6 +4781,7 @@ type PublishAsked struct {
 type PublishInput struct {
 	Approved   string     `json:"approved"`
 	Body       string     `json:"body"`
+	Compares   bool       `json:"compares,omitempty"`
 	Now        *CaddySite `json:"now"`
 	Repository string     `json:"repository"`
 	Server     string     `json:"server"`
@@ -4955,6 +5147,9 @@ type ScannedRole struct {
 	Role         string `json:"role"`
 }
 
+// SealedText defines model for SealedText.
+type SealedText = string
+
 // SecretRenderAttempt defines model for SecretRenderAttempt.
 type SecretRenderAttempt struct {
 	At      string  `json:"at"`
@@ -5105,6 +5300,9 @@ type StepFailure struct {
 
 // SweepRead What a pass reads of the kinds.
 type SweepRead struct {
+	// Asked Those of ``kinds`` an event or a person asked for, which are read and reported before the rest.
+	Asked []ResourceKind `json:"asked"`
+
 	// Kinds The kinds the pass reads, and none beside them.
 	Kinds []ResourceKind `json:"kinds"`
 
@@ -5140,11 +5338,10 @@ type TLSCertificateName = string
 
 // TLSCertificateSpec defines model for TLSCertificateSpec.
 type TLSCertificateSpec struct {
-	CertificateName   string                   `json:"certificate_name"`
-	Consumers         []TLSConsumer            `json:"consumers"`
-	Domains           []string                 `json:"domains"`
-	PublishTo         []OnePasswordPublication `json:"publish_to"`
-	RenewalWindowDays int                      `json:"renewal_window_days"`
+	CertificateName string                   `json:"certificate_name"`
+	Consumers       []TLSConsumer            `json:"consumers"`
+	Domains         []string                 `json:"domains"`
+	PublishTo       []OnePasswordPublication `json:"publish_to"`
 }
 
 // TLSCertificateStatus What every consumer of a certificate HQ issues served when last read.
@@ -5572,6 +5769,15 @@ type JobParams struct {
 	Name string `form:"name" json:"name"`
 }
 
+// KeepGrantParams defines parameters for KeepGrant.
+type KeepGrantParams struct {
+	// ControllerID The reporting controller.
+	ControllerID string `form:"controller-id" json:"controller-id"`
+
+	// Operation Operation id.
+	Operation string `form:"operation" json:"operation"`
+}
+
 // LastEventParams defines parameters for LastEvent.
 type LastEventParams struct {
 	// Source The channel the listener hears on.
@@ -5643,6 +5849,9 @@ type GlanceJSONRequestBody = GlanceObservations
 
 // InventoryJSONRequestBody defines body for Inventory for application/json ContentType.
 type InventoryJSONRequestBody = Inventory
+
+// KeepGrantJSONRequestBody defines body for KeepGrant for application/json ContentType.
+type KeepGrantJSONRequestBody = GitHubGrantKept
 
 // RenewJSONRequestBody defines body for Renew for application/json ContentType.
 type RenewJSONRequestBody = RunProgress
@@ -5954,6 +6163,58 @@ func (t *Pending_Input) MergeProposeInput(v ProposeInput) error {
 	return err
 }
 
+// AsMergeInput returns the union data inside the Pending_Input as a MergeInput
+func (t Pending_Input) AsMergeInput() (MergeInput, error) {
+	var body MergeInput
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromMergeInput overwrites any union data inside the Pending_Input as the provided MergeInput
+func (t *Pending_Input) FromMergeInput(v MergeInput) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeMergeInput performs a merge with any union data inside the Pending_Input, using the provided MergeInput
+func (t *Pending_Input) MergeMergeInput(v MergeInput) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsAccountInput returns the union data inside the Pending_Input as a AccountInput
+func (t Pending_Input) AsAccountInput() (AccountInput, error) {
+	var body AccountInput
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromAccountInput overwrites any union data inside the Pending_Input as the provided AccountInput
+func (t *Pending_Input) FromAccountInput(v AccountInput) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeAccountInput performs a merge with any union data inside the Pending_Input, using the provided AccountInput
+func (t *Pending_Input) MergeAccountInput(v AccountInput) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
 func (t Pending_Input) MarshalJSON() ([]byte, error) {
 	b, err := t.union.MarshalJSON()
 	return b, err
@@ -6141,6 +6402,20 @@ type ClientInterface interface {
 	//
 	// Corresponds with POST /job (the `Job` operationId).
 	Job(ctx context.Context, params *JobParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// KeepGrantWithBody Keep a person's GitHub grant in place of the one it was made from.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /keep-grant (the `KeepGrant` operationId).
+	KeepGrantWithBody(ctx context.Context, params *KeepGrantParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// KeepGrant Keep a person's GitHub grant in place of the one it was made from.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /keep-grant (the `KeepGrant` operationId).
+	KeepGrant(ctx context.Context, params *KeepGrantParams, body KeepGrantJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// LastEvent Name the last event HQ took of a source's log.
 	//
@@ -6469,6 +6744,40 @@ func (c *Client) Inventory(ctx context.Context, params *InventoryParams, body In
 // Corresponds with POST /job (the `Job` operationId).
 func (c *Client) Job(ctx context.Context, params *JobParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewJobRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// KeepGrantWithBody Keep a person's GitHub grant in place of the one it was made from.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /keep-grant (the `KeepGrant` operationId).
+func (c *Client) KeepGrantWithBody(ctx context.Context, params *KeepGrantParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewKeepGrantRequestWithBody(c.Server, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// KeepGrant Keep a person's GitHub grant in place of the one it was made from.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /keep-grant (the `KeepGrant` operationId).
+func (c *Client) KeepGrant(ctx context.Context, params *KeepGrantParams, body KeepGrantJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewKeepGrantRequest(c.Server, params, body)
 	if err != nil {
 		return nil, err
 	}
@@ -7239,6 +7548,77 @@ func NewJobRequest(server string, params *JobParams) (*http.Request, error) {
 	return req, nil
 }
 
+// NewKeepGrantRequest calls the generic KeepGrant builder with application/json body
+func NewKeepGrantRequest(server string, params *KeepGrantParams, body KeepGrantJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewKeepGrantRequestWithBody(server, params, "application/json", bodyReader)
+}
+
+// NewKeepGrantRequestWithBody constructs an http.Request for the KeepGrant method, with any body, and a specified content type
+func NewKeepGrantRequestWithBody(server string, params *KeepGrantParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/keep-grant"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "controller-id", params.ControllerID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, err
+		} else {
+			for _, qp := range strings.Split(queryFrag, "&") {
+				rawQueryFragments = append(rawQueryFragments, qp)
+			}
+		}
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "operation", params.Operation, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, err
+		} else {
+			for _, qp := range strings.Split(queryFrag, "&") {
+				rawQueryFragments = append(rawQueryFragments, qp)
+			}
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewLastEventRequest constructs an http.Request for the LastEvent method
 func NewLastEventRequest(server string, params *LastEventParams) (*http.Request, error) {
 	var err error
@@ -7866,6 +8246,20 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with POST /job (the `Job` operationId).
 	JobWithResponse(ctx context.Context, params *JobParams, reqEditors ...RequestEditorFn) (*JobResponse, error)
 
+	// KeepGrantWithBodyWithResponse Keep a person's GitHub grant in place of the one it was made from.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /keep-grant (the `KeepGrant` operationId).
+	KeepGrantWithBodyWithResponse(ctx context.Context, params *KeepGrantParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*KeepGrantResponse, error)
+
+	// KeepGrantWithResponse Keep a person's GitHub grant in place of the one it was made from.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /keep-grant (the `KeepGrant` operationId).
+	KeepGrantWithResponse(ctx context.Context, params *KeepGrantParams, body KeepGrantJSONRequestBody, reqEditors ...RequestEditorFn) (*KeepGrantResponse, error)
+
 	// LastEventWithResponse Name the last event HQ took of a source's log.
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -8425,6 +8819,54 @@ func (r JobResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r JobResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type KeepGrantResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *GitHubGrantAnswer
+	// ApplicationProblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationProblemJSONDefault *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r KeepGrantResponse) GetJSON200() *GitHubGrantAnswer {
+	return r.JSON200
+}
+
+// GetApplicationProblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r KeepGrantResponse) GetApplicationProblemJSONDefault() *Problem {
+	return r.ApplicationProblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r KeepGrantResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r KeepGrantResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r KeepGrantResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r KeepGrantResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -9071,6 +9513,32 @@ func (c *ClientWithResponses) JobWithResponse(ctx context.Context, params *JobPa
 	return ParseJobResponse(rsp)
 }
 
+// KeepGrantWithBodyWithResponse Keep a person's GitHub grant in place of the one it was made from.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /keep-grant (the `KeepGrant` operationId).
+func (c *ClientWithResponses) KeepGrantWithBodyWithResponse(ctx context.Context, params *KeepGrantParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*KeepGrantResponse, error) {
+	rsp, err := c.KeepGrantWithBody(ctx, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseKeepGrantResponse(rsp)
+}
+
+// KeepGrantWithResponse Keep a person's GitHub grant in place of the one it was made from.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /keep-grant (the `KeepGrant` operationId).
+func (c *ClientWithResponses) KeepGrantWithResponse(ctx context.Context, params *KeepGrantParams, body KeepGrantJSONRequestBody, reqEditors ...RequestEditorFn) (*KeepGrantResponse, error) {
+	rsp, err := c.KeepGrant(ctx, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseKeepGrantResponse(rsp)
+}
+
 // LastEventWithResponse Name the last event HQ took of a source's log.
 //
 // Returns a wrapper object for the known response body format(s).
@@ -9540,6 +10008,39 @@ func ParseJobResponse(rsp *http.Response) (*JobResponse, error) {
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest JobOutcome
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationProblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseKeepGrantResponse parses an HTTP response from a KeepGrantWithResponse call
+func ParseKeepGrantResponse(rsp *http.Response) (*KeepGrantResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &KeepGrantResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest GitHubGrantAnswer
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}

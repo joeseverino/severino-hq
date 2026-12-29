@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/godbus/dbus/v5"
@@ -29,15 +30,14 @@ type closed struct{}
 func (closed) Close() error { return nil }
 
 // bus is a systemd source whose signals the test sends; each open of it
-// arrives on opened, and closing a read's signals ends that read. Each opens
-// on a machine whose units in failed already are.
-func bus(t *testing.T, failed ...string) (source Source, opened chan chan *dbus.Signal) {
+// arrives on opened, and closing a read's signals ends that read.
+func bus(t *testing.T) (source Source, opened chan chan *dbus.Signal) {
 	t.Helper()
 	opened = make(chan chan *dbus.Signal, 8)
 	return func(context.Context) (Stream, error) {
 		signals := make(chan *dbus.Signal, 8)
 		opened <- signals
-		return listening(signals, closed{}, failed), nil
+		return listening(signals, closed{}, nil), nil
 	}, opened
 }
 
@@ -91,15 +91,73 @@ func TestAJobsEndIsToldAsTheUnitsJob(t *testing.T) {
 	}
 }
 
-// unitSignal is systemd's PropertiesChanged(s interface, a{sv} changed, as
-// invalidated) of example-pull.service, whose object's path escapes its name.
-func unitSignal(state string) *dbus.Signal {
+// stateSignal is systemd's PropertiesChanged(s interface, a{sv} changed, as
+// invalidated) of unit, whose object's path escapes its name.
+func stateSignal(unit, state string) *dbus.Signal {
+	escaped := strings.NewReplacer("-", "_2d", ".", "_2e", "@", "_40").Replace(unit)
 	return &dbus.Signal{
 		Sender: ":1.0",
-		Path:   "/org/freedesktop/systemd1/unit/example_2dpull_2eservice",
+		Path:   dbus.ObjectPath("/org/freedesktop/systemd1/unit/" + escaped),
 		Name:   "org.freedesktop.DBus.Properties.PropertiesChanged",
 		Body:   []any{"org.freedesktop.systemd1.Unit", map[string]dbus.Variant{"ActiveState": dbus.MakeVariant(state)}, []string{}},
 	}
+}
+
+// A unit HQ may hold running, since a pass read it up, is told once it ends:
+// whichever unit it is, one of HQ's own runs too, with a job of its own or
+// none, and between passes, since one under way would answer the ask with what
+// it read before. The pass's own run asks nothing, nor does a unit no pass saw.
+func TestAUnitAPassReadRunningIsToldOnceItEnds(t *testing.T) {
+	const running, resident, before = "example-check.service", "example-served.service", "example-up-before.service"
+	signals := make(chan *dbus.Signal)
+	stream := listening(signals, closed{}, map[string]string{before: "active", "example-idle.service": "inactive"})
+	heard := make(chan runtime.InboundArrival, 64)
+	go func() { _ = stream.Read(t.Context(), heard) }()
+
+	stands := func(state string, units ...string) {
+		for _, unit := range units {
+			signals <- stateSignal(unit, state)
+		}
+	}
+	hears := func(when string, want ...string) {
+		t.Helper()
+		// Taken only once everything before it was handled.
+		signals <- &dbus.Signal{}
+		var got []string
+		for len(heard) > 0 {
+			event := <-heard
+			got = append(got, event.Event+" "+event.Subject)
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: told %q, want %q", when, got, want)
+		}
+	}
+
+	stands("activating", running)
+	stands("inactive", running)
+	signals <- jobRemovedSignal(1, running, "done")
+	hears("a run no pass read")
+
+	stands("active", resident)
+	stands("activating", running, host.ControllerUnit)
+	stands("activating", host.AutomationUnit)
+	stands("inactive", running)
+	signals <- jobRemovedSignal(2, running, "done")
+	hears("a run that ends while the pass that read it is under way")
+	stands("inactive", host.ControllerUnit)
+	signals <- jobRemovedSignal(3, host.ControllerUnit, "done")
+	hears("that pass over", "unit.job.done "+running)
+
+	stands("inactive", host.AutomationUnit)
+	signals <- jobRemovedSignal(4, host.AutomationUnit, "done")
+	hears("HQ's own run that outlasts the pass", "unit.job.done "+host.AutomationUnit)
+	stands("failed", resident)
+	stands("inactive", before)
+	hears("two that end with no job", "unit.job.failed "+resident, "unit.job.done "+before)
+
+	stands("activating", running)
+	stands("inactive", running)
+	hears("the next run, which no pass read")
 }
 
 // A unit's job is told where the unit went wrong, once however often it does,
@@ -110,21 +168,21 @@ func unitSignal(state string) *dbus.Signal {
 func TestAUnitsJobIsToldOnlyWhereItSaysSomethingNew(t *testing.T) {
 	const unit, before = "example-pull.service", "example-failed-before.service"
 	signals := make(chan *dbus.Signal)
-	stream := listening(signals, closed{}, []string{before})
+	stream := listening(signals, closed{}, map[string]string{before: "failed"})
 	heard, ended := make(chan runtime.InboundArrival, 64), make(chan error)
 	go func() { ended <- stream.Read(t.Context(), heard) }()
 
 	ends := func(unit, result string) { signals <- jobRemovedSignal(1, unit, result) }
 	// Each state a unit passes through as its job runs is said before the job's end.
 	runs := func(state, result string) {
-		signals <- unitSignal("activating")
-		signals <- unitSignal(state)
+		signals <- stateSignal(unit, "activating")
+		signals <- stateSignal(unit, state)
 		ends(unit, result)
 	}
 	hears := func(when string, want ...string) {
 		t.Helper()
 		// Taken only once everything before it was handled.
-		signals <- unitSignal("activating")
+		signals <- stateSignal(unit, "activating")
 		var got []string
 		for len(heard) > 0 {
 			got = append(got, (<-heard).Event)
@@ -149,14 +207,14 @@ func TestAUnitsJobIsToldOnlyWhereItSaysSomethingNew(t *testing.T) {
 	runs("inactive", "done")
 	runs("inactive", "done")
 	hears("one that recovers", "unit.job.done")
-	signals <- unitSignal("failed")
+	signals <- stateSignal(unit, "failed")
 	runs("active", "done")
 	hears("one that died while it ran, started again", "unit.job.done")
 	runs("failed", "failed")
-	signals <- unitSignal("inactive")
+	signals <- stateSignal(unit, "inactive")
 	runs("failed", "failed")
 	hears("one cleared that fails again", "unit.job.failed", "unit.job.failed")
-	signals <- unitSignal("inactive")
+	signals <- stateSignal(unit, "inactive")
 	runs("inactive", "done")
 	hears("one cleared that ends well", "unit.job.done")
 	ends(host.ControllerUnit, "failed")

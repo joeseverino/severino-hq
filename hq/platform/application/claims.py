@@ -20,7 +20,6 @@ from .run_outcome import OUTCOME, Ending, ended_as
 from .ui import ended
 lazy from .automation_runs import other_profiles
 lazy from .cadence import AUTOMATION_WORK, ask
-lazy from .controller import release_anchor
 
 # Untried work first, then by when it was asked: work that stopped its worker
 # never stands before work that has yet to have a turn.
@@ -79,7 +78,6 @@ def _unheard(operation: OperationRequest, message: str = "", reason: str = "", *
         message = prose(ended(message), "The change may be in git.")
     failed = {"ok": False, "message": message, "reason": reason}
     end(operation, OperationRequest.State.FAILED, failed, lapsed=lapsed)
-    release_anchor(operation)
 
 
 def _repeats(run: OperationRequest) -> bool:

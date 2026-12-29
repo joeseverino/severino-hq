@@ -10,7 +10,6 @@ from django.utils import timezone
 lazy from django.db.models import Max, Q
 
 from hq.domains.control_plane.observations.host import (
-    CONTROLLER_UNIT,
     RENDER_STATUS_KIND,
     UNIT_KIND,
     HostRenderStatusRecord,
@@ -291,19 +290,16 @@ def _unit_runs(unit: SystemdName, title: str = "", shown: str = "") -> tuple[str
 
 def _scheduled(starter: Any, target: Any) -> WorkUnit:
     """A timer, path or socket, as the work it starts: last run when it or
-    anything else last started that work. The controller's own run takes the
-    reading, so it always sees itself under way: its starter says the last run
-    that ended, where one has since the machine started."""
+    anything else last started that work, or, for the controller's, when it
+    last ended (``UnitState.reads_itself``)."""
 
     ended_at = None
 
     if target is None or starter.absent:
         result, tone = _result(starter)
-    elif target.unit == CONTROLLER_UNIT and target.active in ("activating", "active"):
+    elif target.reads_itself:
         ended_at = moment(target.ended_at)
-        state = JobRow.State.RUNNING
-        if ended_at is not None:
-            state = JobRow.State.FAILED if went_wrong(target.unit) else JobRow.State.SUCCEEDED
+        state = JobRow.State.FAILED if went_wrong(target.unit, target.ended_at) else JobRow.State.SUCCEEDED
         result, tone = state.label, state.tone
     else:
         result, tone = _result(target)
@@ -541,7 +537,7 @@ def own_work(work: Work) -> OwnWork:
 
 # ----- What its background passes cost it (``passes``) -------------------------
 
-# How many answers are named, costliest first.
+# How many answers the page draws, costliest first.
 NAMED = 5
 
 
@@ -558,14 +554,14 @@ class PassCosts(TypedDict):
     count: Annotated[int, Describe("How many ran in the last hour, or since HQ started where that is less.")]
     seconds: Annotated[int, Describe("How long they are counted over: 3600, or since HQ started where that is less.")]
     cpu_ms: Annotated[int, Describe("The CPU they took, in milliseconds.")]
-    answers: Annotated[list[AnswerCost], Describe("The answers that took the most CPU, costliest first.")]
+    answers: Annotated[list[AnswerCost], Describe("Every answer they derived, costliest first.")]
 
 
 def pass_costs() -> PassCosts:
     """What this process has counted of its passes: none where it keeps no answers current."""
 
     found, over = passes.PASSES.last_hour()
-    costliest = sorted(found.answers.items(), key=lambda item: item[1].cpu, reverse=True)[:NAMED]
+    costliest = sorted(found.answers.items(), key=lambda item: item[1].cpu, reverse=True)
     return {
         "count": found.passes,
         "seconds": int(over.total_seconds()),
@@ -587,7 +583,7 @@ def passes_drawn(found: PassCosts) -> tuple[Body, ...]:
         Fact("Runs", measured(found["count"], ""), capfirst(over)),
         Fact("CPU", _seconds(found["cpu_ms"]), measured(each, "ms a pass", 0)),
     )
-    return facts, DataTable.of("Most CPU", _ANSWER_COLUMNS, found["answers"])
+    return facts, DataTable.of("Most CPU", _ANSWER_COLUMNS, found["answers"][:NAMED])
 
 
 def _seconds(cpu_ms: int) -> Cell:

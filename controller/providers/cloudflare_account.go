@@ -73,28 +73,32 @@ func cloudflareD1Size(ctx context.Context, at cloudflareAt, uuid string) (*int, 
 	return detail.FileSize, err
 }
 
-// accessDestinationHost is the hostname one destination names: a public one's
-// is in its uri, any other's its own, and a CIDR has none.
-func accessDestinationHost(kind, uri, name string) string {
-	if kind == "public" {
-		if _, after, found := strings.Cut(uri, "://"); found {
-			uri = after
-		}
-		name, _, _ = strings.Cut(uri, "/")
+// accessDestination is what one destination names: a public one's hostname and
+// the path it is held to, any other's hostname, and "" for a CIDR.
+func accessDestination(kind, uri, name string) string {
+	if kind != "public" {
+		return hostname(name)
 	}
-	return hostname(name)
+	if _, after, found := strings.Cut(uri, "://"); found {
+		uri = after
+	}
+	host, path, _ := strings.Cut(uri, "/")
+	if path == "" {
+		return hostname(host)
+	}
+	return hostname(host) + "/" + path
 }
 
-// accessDestinationHosts are hostnames from an application's destinations,
-// without paths or CIDRs.
-func accessDestinationHosts(app cfAccessApp) []string {
-	hosts := []string{}
+// accessDestinations are the hostnames, each with its path, that an
+// application's destinations name.
+func accessDestinations(app cfAccessApp) []string {
+	named := []string{}
 	for _, destination := range app.Destinations {
-		if host := accessDestinationHost(destination.Type, destination.URI, destination.Hostname); host != "" && !slices.Contains(hosts, host) {
-			hosts = append(hosts, host)
+		if name := accessDestination(destination.Type, destination.URI, destination.Hostname); name != "" && !slices.Contains(named, name) {
+			named = append(named, name)
 		}
 	}
-	return hosts
+	return named
 }
 
 func accessPolicies(app cfAccessApp) []runtime.AccessPolicyRecord {
@@ -109,7 +113,7 @@ func (r *Registry) cloudflareAccessApps(ctx context.Context) ([]runtime.Cloudfla
 	return eachAccount(ctx, r, r.refs(runtime.ConnectionProviderCloudflareAPI), eachItem(ctx, cloudflareAccessAppList, func(at cloudflareAt, app cfAccessApp) runtime.CloudflareAccessAppRecord {
 		return runtime.CloudflareAccessAppRecord{
 			ConnectionRef: at.ref, AccountID: at.account, ID: app.ID, Name: app.Name, Type: app.Type, Domain: app.Domain,
-			Destinations: accessDestinationHosts(app), SessionDuration: app.SessionDuration, Policies: accessPolicies(app),
+			Destinations: accessDestinations(app), SessionDuration: app.SessionDuration, Policies: accessPolicies(app),
 		}
 	}))
 }

@@ -15,6 +15,7 @@ from django.contrib.sessions.backends.db import SessionStore
 from django.db import connection, transaction
 from django.http import StreamingHttpResponse
 from django.test import RequestFactory, SimpleTestCase, TestCase, TransactionTestCase
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
 from hq.platform.application import answer_clock, derivations, passes
@@ -232,6 +233,37 @@ class AskedAgainTests(Remembering, TestCase):
 
                 clock.shift(timedelta(minutes=6))
                 self.assertIn("test.ahead.keyed", derive_ahead(written=set()))
+
+    def _keyed_on_a_part(self, part, asks: int):
+        """A question asked ``asks`` ways, whose answer ``part`` alone keys."""
+
+        part_as, _ = self.enterContext(declared(f"test.ahead.part{asks}", reads=(READING,), compared=True))
+        whole_as, _ = self.enterContext(declared(f"test.ahead.whole{asks}", reads=(part_as(part),), ahead=asks))
+        whole = whole_as(lambda way: way)
+        for way in range(asks):
+            with projection_scope():
+                whole(way)
+
+    def test_a_pass_that_finds_nothing_new_reads_no_more_however_many_questions_it_looks_at(self):
+        sent = []
+        for asks in (2, 12):
+            derivations.forget()
+            self._keyed_on_a_part(lambda: 0, asks)
+            with CaptureQueriesContext(connection) as captured:
+                self.assertEqual(derive_ahead(written={UpstreamReading._meta.db_table}), [])
+            sent.append(len(captured))
+
+        self.assertEqual(sent[0], sent[1])
+
+    def test_an_answer_whose_moment_comes_during_a_pass_moves_the_questions_it_keys_that_are_still_to_ask(self):
+        ends = MOMENT + timedelta(minutes=5)
+        with frozen(MOMENT) as clock:
+            self._keyed_on_a_part(lambda: answer_clock.reached(ends), 3)
+            # The moment comes once the part and the first way were looked at.
+            waits = iter((0, 0, 6))
+            asked = derive_ahead(lambda: clock.shift(timedelta(minutes=next(waits, 0))))
+
+        self.assertEqual(asked, ["test.ahead.whole3"] * 2)
 
     def test_an_answer_that_cannot_be_kept_is_not_derived_in_a_loop(self):
         with declared("test.ahead.unkept", reads=(READING,)) as (register, calls):

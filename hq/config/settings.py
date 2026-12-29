@@ -232,7 +232,9 @@ SECURE_CSP: dict[str, list[str]] = {
     "connect-src": [CSP.SELF],
     "object-src": [CSP.NONE],
     "base-uri": [CSP.SELF],
-    "form-action": [CSP.SELF],
+    # GitHub is where Connect sends a person, and form-action governs every
+    # redirect a press follows.
+    "form-action": [CSP.SELF, "https://github.com/login/oauth/authorize"],
     "frame-ancestors": [CSP.NONE],
     "require-trusted-types-for": ["'script'"],
     "trusted-types": ["hq-fragment"],
@@ -622,11 +624,11 @@ OIDC_OP_LOGOUT_URL_METHOD = "hq.platform.core.oidc_end_session.end_session_url"
 
 # A form submitted after its session has expired is redirected on to sign in at
 # the provider, and form-action governs every redirect a submission follows.
-# The one origin added is the configured identity provider's, read from its
-# authorization endpoint; with no provider, forms reach HQ alone.
+# The origin added is the configured identity provider's, read from its
+# authorization endpoint.
 _sign_in = urlsplit(OIDC_OP_AUTHORIZATION_ENDPOINT)
 if _sign_in.scheme in {"http", "https"} and _sign_in.netloc:
-    SECURE_CSP["form-action"] = [CSP.SELF, f"{_sign_in.scheme}://{_sign_in.netloc}"]
+    SECURE_CSP["form-action"].append(f"{_sign_in.scheme}://{_sign_in.netloc}")
 
 # Where a sign-in that did not finish lands: the login page, told to stop and
 # say why rather than going straight back to the provider in a loop.

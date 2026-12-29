@@ -1,9 +1,9 @@
 """A certificate HQ issues, declared as the sequence of its renewal
 (``sequences.SequenceSpec``): the certificate its authority issued, then its
-renewal, which waits for the window its declaration names and is due once
-that opens. The controller renews it on its own inside the window, and the
-person may ask for it there. Each step is read from the certificate's own
-record (its ``not_after`` and ``renewal_window_days``); its node on the map
+renewal, which waits until it is due. The controller decides when that is,
+from the window its authority names, and renews it on its own from then on, when
+the person may ask for it too. Each step is read from the certificate's own
+record (its ``not_after`` and ``renewal``); its node on the map
 holds that record, so what the renewal raises is about the certificate."""
 
 from dataclasses import dataclass, replace
@@ -18,17 +18,16 @@ lazy from hq.platform.core.database import newest
 
 from .action_links import Press
 from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing
-from .certificate_expiry import RENEW, SERIOUS_DAYS
+from .certificate_expiry import RENEW, SERIOUS_DAYS, SHORTER, near
 from .derivations import as_of
 from .entity_links import record_name
-from .expiry import days_until, renewal_opens_at, renewal_window
 from .findings.steps import Do, Yours
 from .freshness import record_age
 from .labels import capfirst, dotted, lower_first
 from .moments import expiry_words, moment
 from .projection import projected
 from .sequences import Example, Finds, Read, SequenceSpec, StepSpec
-lazy from .certificates import certificate_expires, served
+lazy from .certificates import certificate_expires, certificate_life, decided_renewal, served
 lazy from .work_runs import of_run, standings
 
 # The authority HQ issues each certificate through, which renews it.
@@ -53,17 +52,12 @@ class Certificate:
     def expires(self) -> datetime | None:
         return certificate_expires(self.record)
 
-    @property
-    def window(self) -> int:
-        """The days before it expires that its renewal is due."""
-
-        return renewal_window(self.record.spec or {})
-
-    @property
+    @cached_property
     def opens(self) -> datetime | None:
-        """When its renewal is due: its window's first moment."""
+        """When its renewal is due, as the controller decided it."""
 
-        return renewal_opens_at(self.expires, self.window) if self.expires else None
+        decided = decided_renewal(self.record)
+        return moment(decided.due) if decided else None
 
     @property
     def asked(self) -> tuple[OperationRequest, Standing] | None:
@@ -119,10 +113,9 @@ def _issued(certificate: Certificate) -> Read:
 def _renewal(certificate: Certificate) -> Read | None:
     if certificate.expires is None or certificate.opens is None:
         return None
-    days = days_until(certificate.expires)
-    serious = days <= SERIOUS_DAYS.value
+    serious = near(certificate.expires, SERIOUS_DAYS, certificate_life(certificate.record))
     # A renewal asked inside its window stands as its run does until it ends
-    # well, which moves the window on, or until the serious days are left.
+    # well, which moves the window on, or until too little time is left.
     newest = certificate.asked
     asked = newest[1] if newest and newest[0].created_at >= certificate.opens else None
     if asked is not None and asked.state != DONE and not serious:
@@ -148,7 +141,7 @@ DUE = Finds(
     remedy=Yours(Do("Renew it from its page, or read there why its renewal failed.", label="Renew")),
     clears="the renewal issues a new certificate",
     under_way="a certificate HQ renews is inside its renewal window",
-    failed=f"its renewal failed, or has not run with {SERIOUS_DAYS} left",
+    failed=f"its renewal failed, or has not run with {SERIOUS_DAYS} left, {SHORTER}",
     waiting=False,
 )
 

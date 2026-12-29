@@ -7,11 +7,12 @@ import glob
 import re
 from functools import lru_cache
 from pathlib import PurePosixPath
-from typing import Annotated, Literal, Self
+from typing import Annotated, Literal, Self, get_args
 
 from pydantic import ConfigDict, Field, StringConstraints, model_validator
 
 from hq.domains.control_plane.names import is_hostname, normalized_hostname
+from hq.platform.application.command_fields import Choices
 from hq.platform.application.contracts import DOTTED_NAME, Closed, Effect
 from hq.platform.application.describe import Describe
 from hq.platform.application.non_empty import NonEmpty, RequiredText
@@ -147,6 +148,12 @@ REVISION_INPUT = "revision"
 
 # What a playbook may do: it acts on machines, so it never only changes a record.
 PlaybookEffect = Literal[Effect.READ, Effect.INFRASTRUCTURE_CHANGE, Effect.DESTRUCTIVE]
+# Whether a run that stopped without a known outcome may be run again, in every page's words.
+RETRY_WORDS = {
+    "never": "No",
+    "observe_first": "After checking the machines",
+    "safe": "Yes",
+}
 
 
 class RunTerms(Closed):
@@ -172,13 +179,19 @@ class RunTerms(Closed):
         Field(title="Delegates to"),
         Describe(api="Other machines its tasks may be delegated to."),
     ] = ()
-    effect: Annotated[PlaybookEffect, Field(title="Effect"), Describe(api="What running it does.")]
+    effect: Annotated[
+        PlaybookEffect,
+        Choices((effect, effect.label) for effect in get_args(PlaybookEffect)),
+        Field(title="Effect"),
+        Describe(api="What running it does."),
+    ]
     timeout_seconds: Annotated[
         int, Field(title="Timeout", ge=1, le=LONGEST_TIMEOUT_SECONDS), Describe(api="How many seconds a run may take.")
     ]
     recovery: Annotated[Statements, Field(title="Recovery"), Describe(api="What to do when a run fails.")]
     retry: Annotated[
-        Literal["never", "observe_first", "safe"],
+        str,
+        Choices(RETRY_WORDS.items()),
         Field(title="Retry"),
         Describe(api="Whether a run that did not finish may be run again."),
     ]

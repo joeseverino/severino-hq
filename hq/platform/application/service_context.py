@@ -591,26 +591,22 @@ def missing_facets(service: Any) -> list[Any]:
     # A name served somewhere HQ does not reach is routed and certified there,
     # so nothing HQ could add for those parts would be the one it is served by.
     elsewhere = not service.served_here
-    shown = _shown_on(service.path)
+    answered = _answered_on(service.path)
     return [
         facet
         for facet in service.facets
         if facet.missing
         and not (elsewhere and (facet.routes or facet.id == CERTIFICATE_FACET))
-        and (facet.observed or facet.id not in shown)
+        and (facet.observed or not (answered and facet.id == RUNTIME_FACET))
         # One nothing can be added for says only that the path lacks it.
         and (facet.observed or (not service.is_hq and (facet.not_visible or facet.additions or facet.unavailable)))
     ]
 
 
-def _shown_on(path) -> frozenset[str]:
-    """The parts a name's own path shows it has: the certificate a client is
-    served, and what answers, which where a proxy answers or forwards is no container of its own."""
+def _answered_on(path) -> bool:
+    """Whether a name's own path shows what answers, which where a proxy answers or forwards is no container of its own."""
 
-    hops = [hop for route in path.routes for hop in route.hops]
-    certified = any(hop.certificate is not None and hop.certificate.name for hop in hops)
-    answered = any(hop.step in ("ingress", *ANSWERS) for hop in hops)
-    return frozenset((CERTIFICATE_FACET,) * certified + (RUNTIME_FACET,) * answered)
+    return any(hop.step in ("ingress", *ANSWERS) for route in path.routes for hop in route.hops)
 
 
 def service_badges(reach: Mapping[str, Any]) -> tuple[Any, ...]:

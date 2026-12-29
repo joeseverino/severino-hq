@@ -8,6 +8,7 @@ import (
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
+	"encoding/pem"
 	"fmt"
 	"io"
 	"io/fs"
@@ -137,7 +138,7 @@ func (s *server) hosted() {
 	}))
 	s.t.Cleanup(forge.Close)
 	s.trusts = filepath.Join(folder, "authority.pem")
-	s.at(s.trusts, string(pemEncode(forge.Certificate().Raw)))
+	s.at(s.trusts, string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: forge.Certificate().Raw})))
 	s.write("source.json", fmt.Sprintf(`{"repository":"%s/example/apps","folder":"reverse-proxy/example-edge"}`, forge.URL))
 }
 
@@ -331,11 +332,18 @@ func sitesRequest(approved, must string) string {
 
 // What a server ends at is the commit's two files or the two it had, never one
 // of each, on disk and in Caddy alike, whatever the commit holds and whatever
-// fails.
+// fails. A line that stood goes, changes or has its port opened another way only
+// once that is approved, by the name the server gave what it waits for.
 func TestAServerStandsAtTheCommitOrWhereItStood(t *testing.T) {
 	t.Parallel()
 	const photo, note, wiki, health = "photos.example.com", "notes.example.com", "wiki.example.home", "health.example.com"
 	both := []SiteAnswer{{photo, true, false}, {note, true, false}, {health, true, false}}
+	const again = "import app photos.example.com 9999\n"
+	// losing is what is waited for where photos gives way to sites under a Caddyfile.
+	losing := func(caddyfile, sites string) string {
+		return Approval(Blob([]byte(caddyfile)), Loses(reviewed, photos, sites))
+	}
+	lands := func(sites string) func(*server) { return func(s *server) { s.sites = sites } }
 	for name, c := range map[string]struct {
 		change   func(*server)
 		approved string
@@ -343,13 +351,30 @@ func TestAServerStandsAtTheCommitOrWhereItStood(t *testing.T) {
 		reason   string
 		sites    []SiteAnswer
 	}{
-		"a new site":            {func(s *server) { s.sites = photos + notes }, "", SitesApplied, "", both},
-		"an approved Caddyfile": {func(s *server) { s.caddyfile, s.sites = newer, photos+notes }, Blob([]byte(newer)), SitesApplied, "", both},
-		"another one approved":  {func(s *server) { s.caddyfile = newer }, Blob([]byte(moved)), SitesWait, "", nil},
-		"no site left":          {func(s *server) { s.sites = "" }, "", SitesApplied, "", []SiteAnswer{{health, true, false}}},
-		"a name twice":          {func(s *server) { s.sites = photos + notes + photos }, "", SitesRefused, "line 3 of sites.caddy names photos.example.com", nil},
+		"a new site":                                   {func(s *server) { s.sites = photos + notes }, "", SitesApplied, "", both},
+		"an approved Caddyfile":                        {func(s *server) { s.caddyfile, s.sites = newer, photos+notes }, Blob([]byte(newer)), SitesApplied, "", both},
+		"another one approved":                         {func(s *server) { s.caddyfile = newer }, Blob([]byte(moved)), SitesWait, "", nil},
+		"a note alone":                                 {lands("# Album\n" + photos), "", SitesApplied, "", []SiteAnswer{{photo, true, false}, {health, true, false}}},
+		"a second name":                                {lands(photos + "import app notes.example.com 2342\n"), "", SitesApplied, "", both},
+		"a second name let in another way":             {lands(photos + "import sso notes.example.com 2342\n"), "", SitesWait, "", nil},
+		"no site left":                                 {lands(""), "", SitesWait, "", nil},
+		"another snippet":                              {lands("import sso photos.example.com 2342\n"), "", SitesWait, "", nil},
+		"another port":                                 {lands(again), "", SitesWait, "", nil},
+		"another name":                                 {lands("import app notes.example.com 2342\n"), "", SitesWait, "", nil},
+		"a Caddyfile approved, a site gone since":      {func(s *server) { s.caddyfile, s.sites = newer, "" }, Blob([]byte(newer)), SitesWait, "", nil},
+		"a removal approved, another site since":       {lands(notes), losing(reviewed, ""), SitesApplied, "", []SiteAnswer{{note, true, false}, {health, true, false}}},
+		"a removal approved, put back elsewhere since": {lands(again), losing(reviewed, ""), SitesWait, "", nil},
+		"a port of the Caddyfile's own, another way": {func(s *server) {
+			s.write(CaddyfileName, broken)
+			s.running[0], s.caddyfile, s.sites = broken, broken, photos+"import sso notes.example.com 9999\n"
+		}, "", SitesWait, "", nil},
+		"standing sites that do not read": {func(s *server) {
+			s.write(SitesName, photos+"respond hello\n")
+			s.running[1] = photos + "respond hello\n"
+		}, "", SitesWait, "", nil},
+		"a name twice": {func(s *server) { s.sites = photos + notes + photos }, "", SitesRefused, "line 3 of sites.caddy names photos.example.com", nil},
 		"what Caddy refuses": {func(s *server) {
-			s.sites, s.breaks["adapt"] = notes, "unrecognized directive: hunter2, at Caddyfile:75 import chain ['/etc/caddy/sites.caddy:1 (import app)']"
+			s.sites, s.breaks["adapt"] = photos+notes, "unrecognized directive: hunter2, at Caddyfile:75 import chain ['/etc/caddy/sites.caddy:1 (import app)']"
 		}, "", SitesRefused, "caddy adapt failed at line 1 of sites.caddy", nil},
 		"an admin endpoint moved": {func(s *server) { s.caddyfile = moved }, Blob([]byte(moved)), SitesRefused, "caddy reload failed", nil},
 		"another file mounted": {
@@ -365,14 +390,14 @@ func TestAServerStandsAtTheCommitOrWhereItStood(t *testing.T) {
 			"", SitesApplied, "", []SiteAnswer{{photo, true, false}, {note, false, false}, {health, true, false}},
 		},
 		"another site moved to where nothing answers, under a removal": {
-			func(s *server) { s.sites, s.down = "import app photos.example.com 9999\n", []string{"9999"} },
-			"", SitesRefused, "from " + photo, []SiteAnswer{{photo, false, false}, {health, true, false}},
+			func(s *server) { s.sites, s.down = again, []string{"9999"} },
+			losing(reviewed, again), SitesRefused, "from " + photo, []SiteAnswer{{photo, false, false}, {health, true, false}},
 		},
 		"a site moved to where nothing answers, its Caddyfile with it": {
 			func(s *server) {
-				s.caddyfile, s.sites, s.down = newer, "import app photos.example.com 9999\n", []string{"9999"}
+				s.caddyfile, s.sites, s.down = newer, again, []string{"9999"}
 			},
-			Blob([]byte(newer)), SitesRefused, "from " + photo, []SiteAnswer{{photo, false, false}, {health, true, false}},
+			losing(newer, again), SitesRefused, "from " + photo, []SiteAnswer{{photo, false, false}, {health, true, false}},
 		},
 		"a name of the Caddyfile's own that stops": {
 			func(s *server) { s.caddyfile, s.down = broken, []string{"9999"} },
@@ -398,6 +423,7 @@ func TestAServerStandsAtTheCommitOrWhereItStood(t *testing.T) {
 			runs := [2]string{want[CaddyfileName], want[SitesName]}
 			// Asked again it ends the same, and changes nothing more.
 			breaks := maps.Clone(s.breaks)
+			waits := ""
 			for range 2 {
 				s.breaks = maps.Clone(breaks)
 				code, answer, said := s.apply(t.Context(), sitesRequest(c.approved, s.must))
@@ -405,7 +431,7 @@ func TestAServerStandsAtTheCommitOrWhereItStood(t *testing.T) {
 				if answer.Fault != nil {
 					why = answer.Fault.Said
 				}
-				if code != 0 || answer.Commit != s.head || answer.Version != Version || c.outcome == SitesWait && answer.Judged != named(s.caddyfile, s.sites) ||
+				if code != 0 || answer.Commit != s.head || answer.Version != Version || c.outcome == SitesWait && answer.Judged != named(s.caddyfile, s.sites) || (answer.WaitsFor == "") != (c.outcome != SitesWait) ||
 					(answer.ServedAt == "") != (c.outcome != SitesApplied) || answer.Outcome != c.outcome || !slices.Equal(answer.Sites, c.sites) ||
 					!strings.Contains(why, c.reason) || (why == "") != (c.outcome != SitesRefused) || strings.Contains(why, "hunter2") {
 					t.Fatalf("exit %d, answered %+v (%s): %s", code, answer, why, said)
@@ -417,6 +443,13 @@ func TestAServerStandsAtTheCommitOrWhereItStood(t *testing.T) {
 				if !maps.Equal(s.stands(), want) || s.running != runs {
 					t.Fatalf("holds %v and runs %v, want %v", s.stands(), s.running, want)
 				}
+				waits = answer.WaitsFor
+			}
+			if waits == "" {
+				return
+			}
+			if _, answer, said := s.apply(t.Context(), sitesRequest(waits, "")); answer.Outcome != SitesApplied || s.read(s.SitesFile) != s.sites {
+				t.Errorf("approved, answered %+v: %s", answer, said)
 			}
 		})
 	}

@@ -61,9 +61,6 @@ type Checker struct {
 	HostConfig, AppEnv string
 	// OnTailnet is whether this machine is on a tailnet (OnTailnet on a host).
 	OnTailnet func() bool
-	// Workerd is where the install puts the events Worker's runtime
-	// (WorkerdProgram).
-	Workerd string
 
 	failed, unverified bool
 }
@@ -92,7 +89,6 @@ func (c *Checker) Check(ctx context.Context) int {
 	c.signers(ctx)
 	c.started(ctx)
 	c.egress(ctx)
-	c.workerd(ctx)
 	c.rootsAlone()
 	c.room()
 	switch {
@@ -420,28 +416,4 @@ func SystemGroupID(name string) (uint32, error) {
 	}
 	gid, err := strconv.ParseUint(group.Gid, 10, 32)
 	return uint32(gid), err
-}
-
-// workerd: the events Worker's runtime is the release this one pins, and the
-// program the install verified. Another release is what this release's
-// install replaces, so it decides nothing; a program that is not the one the
-// install put there is a fault.
-func (c *Checker) workerd(ctx context.Context) {
-	reports, err := c.Command(ctx, c.Workerd, "--version").Said()
-	if err != nil || reports != WorkerdReports {
-		c.skip("%s is not workerd %s; this release's install puts it there", c.Workerd, WorkerdVersion)
-		return
-	}
-	installed, err := readWorkerdInstalled(c.Workerd)
-	digest, digestErr := fileDigest(c.Workerd)
-	switch {
-	case err != nil || digestErr != nil:
-		c.bad("%s has no record of the package it came from; 'sudo hq-host install' puts the pinned one there", c.Workerd)
-	case installed.Integrity != WorkerdIntegrity:
-		c.skip("%s came from another package than this release pins; this release's install replaces it", c.Workerd)
-	case digest != installed.SHA256:
-		c.bad("%s is not the program the install verified (sha256 %s); 'sudo hq-host install' puts the pinned one there", c.Workerd, digest)
-	default:
-		c.ok("%s is workerd %s, sha256 %s, from the package the Worker's lock pins", c.Workerd, WorkerdVersion, digest)
-	}
 }

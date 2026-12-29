@@ -27,3 +27,4 @@
   when: "'molecule-idempotence-notest' in ansible_skip_tags"
   vars:
     setup_vars: "{{ lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') }}/setup.json"
+    workerd: "{{ lookup('ansible.builtin.env', 'HQ_COLLECTIONS') }}/workerd"

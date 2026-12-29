@@ -16,6 +16,7 @@ lazy from .images import ImageRef, version
 lazy from .labels import capfirst, dotted, lower_first, short_commit
 lazy from .projection import read_once
 lazy from .ui import counted
+lazy from .web_addresses import commit_page
 
 if TYPE_CHECKING:
     from hq.domains.control_plane.observations.github import MainCommit
@@ -366,7 +367,7 @@ def brought_by(
 APPLIES: Final = "Applies"
 UNDOES: Final = "Takes back"
 UNKNOWN: Final = "Commits unknown"
-CARRIED: Mapping[str, str] = {APPLIES: "Adds", UNDOES: "Rolls back", UNKNOWN: "Commits unknown"}
+CARRIED: Mapping[str, str] = {APPLIES: "Adds", UNDOES: "Rolls back", UNKNOWN: "Not compared"}
 
 
 def carried_by(
@@ -408,7 +409,7 @@ def carried_by(
                 for label, commits in ((APPLIES, brings), (UNDOES, undoes)):
                     for commit in commits:
                         if app in commit.get("apps", ()):
-                            page = f"{repository.url}/commit/{commit['sha']}"
+                            page = commit_page(repository.url, commit["sha"])
                             found[label].setdefault(app, {})[page] = commit.get("subject", "")
         # What every app there is released before, so an app it changed is one the machine never released.
         new = set[str].intersection(*since) if since else set[str]()

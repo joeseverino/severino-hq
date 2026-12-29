@@ -70,7 +70,7 @@ func TestEachServiceIsConfinedButForWhatItIsGiven(t *testing.T) {
 		GlanceUnit:                         with(owns, "ReadWritePaths=/run"),
 		"severino-hq-connect-api.service":  connects("api"),
 		"severino-hq-connect-sync.service": connects("sync"),
-		"severino-hq-backup.service": with(owns, "ReadWritePaths="+BackupDir+" -/var/lib/docker/volumes/severino-hq_severino_data/_data", "UMask=0077",
+		"severino-hq-backup.service": with(owns, "ReadWritePaths="+BackupDir+" "+RunsDir+" -/var/lib/docker/volumes/severino-hq_severino_data/_data", "UMask=0077",
 			"Environment=SEVERINO_BACKUP_RETENTION_DAYS=30", "EnvironmentFile="+BackupSettingsFile),
 		RenovateUnit: with(netfilter, "CapabilityBoundingSet=CAP_NET_ADMIN", "ReadWritePaths=/run/severino-hq-renovate "+RunsDir,
 			"LogsDirectory=severino-hq", "LogsDirectoryMode=0700", "StateDirectory=severino-hq/renovate", "StateDirectoryMode=0700", "UMask=0077"),
@@ -81,8 +81,7 @@ func TestEachServiceIsConfinedButForWhatItIsGiven(t *testing.T) {
 		// sudo starts under no no-new-privileges.
 		"severino-hq-script-drift.service": {"NoNewPrivileges=no", "RuntimeDirectory=severino-hq-verify"},
 		"severino-hq-sign-web@.service":    signs(SignerOf(SignWeb)), "severino-hq-sign-controller@.service": signs(SignerOf(SignController)),
-		SignProbeUnit:                      signs(SignerOf("%i")),
-		"severino-hq-workerd-keys.service": {"ReadWritePaths=" + LocalEventsKeys},
+		SignProbeUnit: signs(SignerOf("%i")),
 		"severino-hq-workerd-tls.service": {"LogsDirectory=severino-hq", "LogsDirectoryMode=0700", "RuntimeDirectory=severino-hq-workerd-tls",
 			"ReadWritePaths=" + RunsDir + " /var/lib/severino-hq/started"},
 		"severino-hq-workerd.service": {"User=severino-hq-workerd", "IPAddressDeny=", "MemoryDenyWriteExecute=no", "StateDirectory=severino-hq-workerd", "StateDirectoryMode=0700",

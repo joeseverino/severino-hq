@@ -24,6 +24,7 @@ import (
 	"time"
 
 	legoacme "github.com/go-acme/lego/v5/acme"
+	legoapi "github.com/go-acme/lego/v5/acme/api"
 	"github.com/go-acme/lego/v5/certificate"
 	"github.com/go-acme/lego/v5/challenge/dns01"
 	"github.com/go-acme/lego/v5/lego"
@@ -130,11 +131,9 @@ func (a acmeAccount) GetEmail() string                           { return a.emai
 func (a acmeAccount) GetRegistration() *legoacme.ExtendedAccount { return nil }
 func (a acmeAccount) GetPrivateKey() crypto.Signer               { return a.key }
 
-// acmeClient is a client signed in to the account the ACME connection names,
-// answering DNS-01 through challenges. Registering an account whose key the
-// authority already holds returns that account (RFC 8555 7.3.1), so the terms
-// are agreed only the first time the key is seen.
-func (r *Registry) acmeClient(ctx context.Context, acmeDir string, challenges *cloudflareChallenges) (*lego.Client, error) {
+// acmeAuthority is a client of the certificate authority the ACME connection
+// names, holding its account's key and not signed in.
+func (r *Registry) acmeAuthority(acmeDir string) (*lego.Client, error) {
 	// The certificate authority account is the one connection of its shape.
 	account, err := runtime.Only(r.Supplied, func(c connections.Connection) *connections.ACME { return c.ACME })
 	if err != nil {
@@ -152,6 +151,18 @@ func (r *Registry) acmeClient(ctx context.Context, acmeDir string, challenges *c
 	})
 	if err != nil {
 		return nil, &ProviderError{Message: "the certificate authority's directory could not be read", Err: err}
+	}
+	return client, nil
+}
+
+// acmeClient is a client signed in to the account the ACME connection names,
+// answering DNS-01 through challenges. Registering an account whose key the
+// authority already holds returns that account (RFC 8555 7.3.1), so the terms
+// are agreed only the first time the key is seen.
+func (r *Registry) acmeClient(ctx context.Context, acmeDir string, challenges *cloudflareChallenges) (*lego.Client, error) {
+	client, err := r.acmeAuthority(acmeDir)
+	if err != nil {
+		return nil, err
 	}
 	if _, err := client.Registration.Register(ctx, registration.RegisterOptions{TermsOfServiceAgreed: true}); err != nil {
 		return nil, &ProviderError{Message: "the certificate authority refused to register the account", Err: err}
@@ -176,9 +187,17 @@ type cloudflareChallenges struct {
 	once  sync.Once
 	slept error
 
-	mu      sync.Mutex
-	placed  map[string]challengeRecord // by challenge token
-	failure []error
+	mu        sync.Mutex
+	presented bool                       // whether any record was asked for
+	placed    map[string]challengeRecord // by challenge token
+	failure   []error
+}
+
+// asked is whether the order got as far as its challenges.
+func (c *cloudflareChallenges) asked() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.presented
 }
 
 func (r *Registry) challenges() *cloudflareChallenges {
@@ -187,6 +206,9 @@ func (r *Registry) challenges() *cloudflareChallenges {
 
 // Present places the record that answers one challenge (RFC 8555 8.4).
 func (c *cloudflareChallenges) Present(ctx context.Context, domain, token, keyAuth string) error {
+	c.mu.Lock()
+	c.presented = true
+	c.mu.Unlock()
 	digest := sha256.Sum256([]byte(keyAuth))
 	record, err := c.r.placeChallenge(ctx, "_acme-challenge."+hostname(domain), base64.RawURLEncoding.EncodeToString(digest[:]))
 	if err != nil {
@@ -295,8 +317,9 @@ type issued struct {
 
 // orderCertificate runs one order to its certificate. The records it placed
 // are removed by the caller's finish, after the result is saved, so a failed
-// removal never costs the certificate.
-func (r *Registry) orderCertificate(ctx context.Context, acmeDir string, challenges *cloudflareChallenges, domains []string) (issued, error) {
+// removal never costs the certificate. The order names the certificate it
+// replaces, nil for none, so its authority can hold it to no rate limit.
+func (r *Registry) orderCertificate(ctx context.Context, acmeDir string, challenges *cloudflareChallenges, domains []string, replaces *x509.Certificate) (issued, error) {
 	client, err := r.acmeClient(ctx, acmeDir, challenges)
 	if err != nil {
 		return issued{}, err
@@ -305,7 +328,19 @@ func (r *Registry) orderCertificate(ctx context.Context, acmeDir string, challen
 	if err != nil {
 		return issued{}, err
 	}
-	resource, err := client.Certificate.Obtain(ctx, certificate.ObtainRequest{Domains: domains, PrivateKey: key, Bundle: true})
+	request := certificate.ObtainRequest{Domains: domains, PrivateKey: key, Bundle: true}
+	if replaces != nil {
+		if request.ReplacesCertID, err = legoapi.MakeARICertID(replaces); err != nil {
+			return issued{}, err
+		}
+	}
+	resource, err := client.Certificate.Obtain(ctx, request)
+	if err != nil && replaces != nil && !challenges.asked() {
+		// An authority refuses an order that names a certificate it did not
+		// issue to this account (RFC 9773 5), so it is made again naming none.
+		request.ReplacesCertID = ""
+		resource, err = client.Certificate.Obtain(ctx, request)
+	}
 	if err != nil {
 		return issued{}, &ProviderError{Message: "the certificate authority did not issue the certificate", Err: err}
 	}

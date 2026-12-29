@@ -215,7 +215,32 @@ func (q *queue) applyOne(ctx context.Context) (bool, *ProviderError, error) {
 	q.begin(resource.Kind)
 	defer q.end(resource.Kind)
 	release := w.hold(ctx, pending.Operation.ID)
-	result, err := w.execute(WithReached(ctx, func(status any) {
+	// A grant GitHub already made is handed over though the pass is ending.
+	keeping := WithKeeping(ctx, func(kept GitHubGrantKept) error {
+		ctx := context.WithoutCancel(ctx)
+		var answer GitHubGrantAnswer
+		err := untilAnswered(ctx, func() (err error) {
+			answer, err = w.Bridge.KeepGrant(ctx, w.ID, pending.Operation.ID, kept)
+			return err
+		})
+		if err != nil {
+			return &ProviderError{Message: "HQ could not save this GitHub sign-in. Connect the account again.", Err: err}
+		}
+		if answer.Refused != "" {
+			return &ProviderError{Message: answer.Refused}
+		}
+		return nil
+	})
+	var madeAs *GitHubMadeAs
+	naming := WithMadeAs(keeping, func(as GitHubMadeAs) {
+		// The merge that was asked for comes first; what HQ puts back after it is its own.
+		if madeAs == nil {
+			madeAs = &as
+		}
+	})
+	var renewal *CertificateRenewal
+	deciding := WithRenewal(naming, func(due *CertificateRenewal) { renewal = due })
+	result, err := w.execute(WithReached(deciding, func(status any) {
 		var progress RunProgress
 		if data, err := json.Marshal(status); err == nil && json.Unmarshal(data, &progress.Status) == nil {
 			_ = w.Bridge.Renew(ctx, w.ID, pending.Operation.ID, progress)
@@ -242,6 +267,8 @@ func (q *queue) applyOne(ctx context.Context) (bool, *ProviderError, error) {
 		Message:            result.Message,
 		Changed:            result.Changed,
 		Detail:             detail,
+		MadeAs:             madeAs,
+		Renewal:            renewal,
 		Limited:            refusal != nil && refusal.Limited,
 	}
 	if err := q.report(func() error { return w.report(ctx, pending.Operation.ID, report) }); err != nil {
@@ -283,16 +310,26 @@ func (w *Worker) hold(ctx context.Context, operation string) func() {
 	return func() { cancel(); <-ended }
 }
 
-// report sends how the operation ended until HQ answers, for as long as a
-// lease stands. One HQ refuses after a try whose answer was lost, it took then.
+// report sends how the operation ended until HQ answers. One HQ refuses after a
+// try whose answer was lost, it took then, which ended the operation.
 func (w *Worker) report(ctx context.Context, operation string, report ControllerReport) error {
-	until := time.Now().Add(time.Duration(ClaimLeaseSeconds) * time.Second)
-	for again := false; ; again = true {
+	lost := false
+	return untilAnswered(ctx, func() error {
 		err := w.Bridge.Report(ctx, w.ID, operation, report)
-		_, refused := errors.AsType[*BridgeRefusal](err)
-		if refused && again {
+		if _, refused := errors.AsType[*BridgeRefusal](err); refused && lost {
 			return nil
 		}
+		lost = err != nil
+		return err
+	})
+}
+
+// untilAnswered tells HQ something until it answers, for as long as a lease
+// stands.
+func untilAnswered(ctx context.Context, tell func() error) error {
+	for until := time.Now().Add(time.Duration(ClaimLeaseSeconds) * time.Second); ; {
+		err := tell()
+		_, refused := errors.AsType[*BridgeRefusal](err)
 		if err == nil || refused || time.Now().After(until) || clock.Sleep(ctx, retryEvery) != nil {
 			return err
 		}

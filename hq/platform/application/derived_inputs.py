@@ -295,6 +295,9 @@ FINDINGS_READS: tuple[str | Any, ...] = (
     # Who asked each run a workflow's step shows (``history.asked_by``), and
     # who the brakes hold back, whose asks wait: the pause and each block.
     accounts,
+    # Whose merge of a head has HQ preview it.
+    "core.LinkedAccount",
+    "core.PersonRole",
     "core.AgentAccess",
     blocked,
     "assets.Asset",
@@ -309,6 +312,18 @@ FINDINGS_READS: tuple[str | Any, ...] = (
 # The composed notifications: the findings, whose read set holds each held request's
 # asker too (``history.asked_by``).
 NOTIFICATION_READS: tuple[str | Any, ...] = FINDINGS_READS
+# What says whether a new head is previewed, and why not (``automation_heads.judgments``).
+HEAD_READS: tuple[str | Any, ...] = (
+    *CATALOG_READS,
+    "control_plane.SourceProposal",
+    "control_plane.OperationRequest",
+    leased,
+    "control_plane.ApprovalRequest",
+    heads_filed,
+    accounts,
+    "core.LinkedAccount",
+    "core.PersonRole",
+)
 # What the setups that wait are read from (``automation_heads.setup_ahead``): of the workflows
 # a head's alone (``heads_filed``), so work filed in any other derives none again.
 SETUP_READS = tuple(each for each in NOTIFICATION_READS if each != "control_plane.WorkflowInstance")

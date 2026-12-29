@@ -44,6 +44,7 @@ from .record_errors import Sentence, worded
 from .resource_operations import ACTION_CAPABILITY
 from .ui import ended
 from .web_addresses import web_url
+lazy from .automation_heads import setup_of
 lazy from .automation_verdict import changes_its_machines
 lazy from .change_flow import takes_back
 lazy from .connections.rows import connection_rows
@@ -68,6 +69,8 @@ _ANYONE = "Anyone on the network"
 # Who each snippet any site may use lets in, the first the one to prefer. Any
 # other is made for the sites whose lines have it, and is offered to no more.
 LETS_IN = {PLAIN: _ANYONE, PRIVATE_CA: _ANYONE, "sso": "Signed-in users"}
+# What a server whose load waits for a person needs, wherever that is told.
+NEEDS_APPROVAL = "Caddy files need approval"
 START = ACTION_CAPABILITY[OperationRequest.Action.START]
 # The container a receiver manages (``caddyContainer`` in ``controller/edge``).
 CADDY = "caddy"
@@ -95,6 +98,13 @@ def folder_of(server: str) -> str:
     """Its folder in the repository, as ``controller/providers/caddy_publish.go`` names it."""
 
     return f"reverse-proxy/{server}"
+
+
+def loads(names: Mapping[str, str]) -> bool:
+    """Whether a publish of ``names`` brings a server to what git holds and changes nothing there: it is of
+    the server's folder, by a name no site can have, since a site may be called what its server is."""
+
+    return names.get("hostname") == folder_of(names.get("server", ""))
 
 
 def line_of(site: CaddySite | None) -> str:
@@ -208,7 +218,7 @@ class Reason(Enum):
         settles=_start,
     )
     # Its workflow offers the approval.
-    WAITS = Stands("Caddyfile needs approval")
+    WAITS = Stands(NEEDS_APPROVAL)
     REFUSED = Stands("Config rejected", "Still running the previous config", settles=_line)
     # Its last ask ended before the server ruled on it.
     FAILED = Stands("Not loaded", "Retrying automatically")
@@ -486,7 +496,7 @@ def unfinished(server: SiteServer) -> tuple[OperationRequest, ...]:
         work
         for work in waiting_on(server)
         if work.instance is not None
-        and work.instance.key != server.name
+        and work.instance.key != folder_of(server.name)
         and server.site(work.instance.key) == (work.input or {}).get("now")
     )
 
@@ -511,8 +521,6 @@ class Behind:
     since: datetime | None = None
     # When HQ next asks it to load what git holds, by itself; None for not.
     again: datetime | None = None
-    # Whether its list of sites is all that moved, which it loads with nobody's approval.
-    sites_alone: bool = False
 
     @classmethod
     def of(cls, server: SiteServer) -> Behind:
@@ -521,7 +529,8 @@ class Behind:
         if (stopped := server.stopped) is not None:
             return cls(server, *stopped, server.fault)
         # A load someone cancelled is one that has not loaded, and waits as one that failed does.
-        unloaded = Q(state=OperationState.FAILED) | Q(state=OperationState.CANCELLED, instance__key=server.name)
+        load = Q(instance__key=folder_of(server.name))
+        unloaded = Q(state=OperationState.FAILED) | load & Q(state=OperationState.CANCELLED)
         ended_asks = _asks(server).filter(Q(state=OperationState.SUCCEEDED) | unloaded)
         last = ended_asks.select_related("instance").order_by("-completed_at").first()
         said, at = status_of(last), last.completed_at if last else None
@@ -540,10 +549,11 @@ class Behind:
         changed = OperationRequest.objects.filter(
             changes_its_machines(), action=OperationRequest.Action.RUN, hosts__host=server.name, completed_at__gt=at
         )
-        # What waited went as it was taken back, so the server's own load is what waits now.
-        if said.applied or (said.judged and said.judged != held) or takes_back(last) or changed.exists():
-            sites_alone = holds is not None and holds["caddyfile"] == held["caddyfile"]
-            return cls(server, last=last, again=at, sites_alone=sites_alone)
+        moved = said.applied or (said.judged and said.judged != held) or changed.exists()
+        # What waited went as it was taken back, or the setup it was compared for did, so the server's own load is what waits now.
+        by_itself = (last.input or {}).get("compares") and setup_of(server.repository) is None
+        if moved or by_itself or takes_back(last):
+            return cls(server, last=last, again=at)
         if said.waits_for:
             return cls(server, Reason.WAITS, last=last)
         failed = _asks(server).filter(unloaded)

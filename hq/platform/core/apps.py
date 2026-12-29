@@ -39,7 +39,7 @@ def _audit_people_and_agents() -> None:
     register_audit(Appearance, "Appearance")
     # Confirming a role at each sign-in is HQ looking; a new role is the event.
     register_audit(PersonRole, "Role", observation=("resolved_at",))
-    register_audit(LinkedAccount, "Linked account")
+    register_audit(LinkedAccount, "Linked account", redact=("grant",))
     # A new picture is the event, which its digest says; fetching the same one again is not.
     register_audit(
         Avatar,

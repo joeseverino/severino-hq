@@ -136,7 +136,7 @@ class PageTests(ProfileCase):
 
         LinkedAccount.objects.all().delete()
         unlinked = self.page()
-        self.assertContains(unlinked, "No GitHub account is linked to your sign-in.")
+        self.assertContains(unlinked, "No GitHub account of yours is connected.")
         self.assertNotContains(unlinked, f"kind={github_profile.KIND}")
 
     def test_it_is_clearly_your_profile_and_the_app_reading_your_repositories_is_a_second_proof(self):

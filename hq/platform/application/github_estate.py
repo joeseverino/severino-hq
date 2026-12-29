@@ -288,6 +288,8 @@ class Repository:
     observed_at: datetime | None
     # The parts GitHub does not offer on this repository, by name.
     unoffered: frozenset[str] = frozenset()
+    # Whether its last read answered; its record is of an earlier one where not.
+    answered: bool = True
 
     @property
     def runs(self) -> tuple[WorkflowRunRecord, ...]:
@@ -799,7 +801,8 @@ def repositories() -> dict[str, Repository]:
                 # was read, so its age is that read's, never the sweep's.
                 read_at = snapshot.read_of(record)
                 off = frozenset(part for scope, part in unoffered if scope == repository_key(name))
-                found[name] = Repository(name, record, read_at, off)
+                answered = snapshot.answered(record.through, name)
+                found[name] = Repository(name, record, read_at, off, answered)
     return found
 
 

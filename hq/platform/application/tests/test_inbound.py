@@ -130,7 +130,7 @@ class ApplyEventsTests(TestCase):
         tells of systemd's JobRemoved: the unit's name, and the job's id and
         when it was heard as the delivery. A job that failed, timed out or was
         canceled reads the units; one that ended done reads them only where HQ
-        holds its unit failed, or was last told it went wrong, which the read
+        holds its unit running or failed, or was last told it went wrong, which the read
         clears, or where the unit works only while active, though HQ read it
         active before the machine restarted, and is otherwise stored with
         nothing asked, so no pass starts."""
@@ -142,11 +142,13 @@ class ApplyEventsTests(TestCase):
             "host.unit",
             {**unit, "unit": "example-pull@7ad6909.service", "active": "failed", "result": "exit-code"},
             {**unit, "unit": "example-reconcile.service", "active": "inactive", "result": "success"},
+            {**unit, "unit": "example-check.service", "active": "activating"},
             {**unit, "unit": "run-example.mount", "active": "active"},
         )
         held = {
             "example-pull@7ad6909.service": "failed",
             "example-reconcile.service": "working",
+            "example-check.service": "running",
             "example-new.service": "unread",
             "run-example.mount": "kept active",
         }
@@ -160,7 +162,7 @@ class ApplyEventsTests(TestCase):
                         "delivery_id": f"job-{turn}-{subject}-{result}", "received_at": "2026-11-26T12:00:00Z",
                     }]})  # fmt: skip
 
-                    reads = [] if not turn and state not in ("failed", "kept active") else ["host.unit"]
+                    reads = [] if not turn and state not in ("failed", "running", "kept active") else ["host.unit"]
                     self.assertEqual((asked_kinds(), answer["asked"], answer["applied"]), (reads, reads, 1))
                     self.assertEqual(
                         InboundEvent.objects.get(delivery_id=f"job-{turn}-{subject}-{result}").reads, reads
@@ -404,7 +406,7 @@ class ApplyEventsTests(TestCase):
                     if facts:
                         self.assertIsInstance(facts[-1].fact, fact.record)
                         self.assertEqual(facts[-1].said, said["fact"])
-                    self.assertEqual(told(provider, {subject: moment(said["said_at"])}), {})
+                    self.assertEqual(told(provider, {subject: moment(said["said_at"] or arrived["received_at"])}), {})
                     nothing_asked()
                     if asking := fact.asking:
                         action = pointed(asking, spec.action_pointer) if spec.action_pointer else ""

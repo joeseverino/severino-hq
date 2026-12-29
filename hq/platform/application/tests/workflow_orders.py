@@ -58,6 +58,12 @@ def recap(changed: int) -> dict:
     return {"readings": {MACHINE: {"host.recap": [here | ran, there | ran]}}}
 
 
+def line(site: dict | None) -> str:
+    """What a server compares of a site, its note aside; "" for none."""
+
+    return f"{site['snippet']} {site['name']} {site['upstream']}" if site else ""
+
+
 class Git:
     """The playbooks' repository: each commit by the one before it, its files
     by the name git gives their content, and each path of the machine's firewall."""
@@ -102,6 +108,15 @@ class Git:
 
     def sites_of(self, server: str) -> dict:
         return self.sites if server == MACHINE else {}
+
+    def waits_for(self, server: str, caddyfile: str, stood: dict) -> str:
+        """What a server that runs ``caddyfile`` and serves ``stood`` waits to have approved: the folder's
+        Caddyfile, and the site where its line goes or changes; "" where it waits for neither."""
+
+        moved, was, now = self.caddyfiles[server], line(stood.get(SITE)), line(self.sites_of(server).get(SITE))
+        if was and was != now:
+            return sha1(f"{moved} {was} {now}".encode(), usedforsecurity=False).hexdigest()
+        return moved if moved != caddyfile else ""
 
     def before(self, sha: str) -> str:
         return self.commits[sha][0]
@@ -284,6 +299,14 @@ _PUBLISHED = (
     ("controller_publishes", "loads"),
     ("controller_publishes", "loads"),
 )
+# A site served since before a commit whose setup changes the machine, that has yet to be previewed.
+_SET_UP = (
+    *_IN_SYNC,
+    ("site_is_changed", "person", "publish"),
+    ("controller_publishes", "loads"),
+    ("controller_settles_a_name",),
+    ("a_commit_lands", "more"),
+)
 # That site approved, its name written, then taken out.
 _TAKEN_OUT = (
     *_PUBLISHED,
@@ -307,6 +330,25 @@ _ASKED_AGAIN = (
 # an order the walk alone seldom takes, so each promise is asked where it could break.
 OPENINGS = {
     "nothing asked": (),
+    "a head no person merged, previewed by a person's press": (
+        *_IN_SYNC,
+        ("a_merge_no_person_made_lands",),
+        ("worker_scans_the_head",),
+        ("person_presses_the_first", "head_apply:"),
+        ("worker_arrives",),
+        ("worker_reports_a_run", "succeeded"),
+    ),
+    "a head whose branch comes back to it from one no person merged, applied twice": (
+        ("github_reads_the_playbooks_head", HEADS[0]),
+        *_PREVIEWED,
+        ("a_merge_no_person_made_lands",),
+        ("worker_scans_the_head",),
+        ("github_reads_the_playbooks_head", HEADS[0]),
+        ("person_presses_the_first", "head_apply:"),
+        ("worker_arrives",),
+        ("worker_reports_a_run", "task_failed"),
+        ("person_presses_the_first", "head_apply:"),
+    ),
     "a site approved, its name written, then taken out": _TAKEN_OUT,
     "a site approved and taken out, whose server's next load is cancelled": (
         *_TAKEN_OUT,
@@ -366,15 +408,29 @@ OPENINGS = {
         ("controller_publishes", "loads"),
         ("controller_publishes", "loads"),
     ),
-    "a Caddyfile changed again, whose first approval's press is refused": (
-        *_PUBLISHED[::2],
-        *_PUBLISHED[::2],
-        ("person_presses_a_stale_link", "web"),
+    "a site changed by a merge alone, approved once and its note changed since": (
+        *_SET_UP[len(_IN_SYNC) : -1],
+        ("a_merge_changes_the_site", True),
+        ("controller_publishes", "loads"),
+        ("person_presses_the_first", "site:"),
+        ("a_merge_changes_the_site", False),
+        ("controller_publishes", "loads"),
+        ("controller_publishes", "loads"),
+        ("every_server_holds_git",),
     ),
-    "a commit's setup and two servers' Caddyfiles, applied as one": (
-        *_IN_SYNC,
-        ("a_commit_lands", "more"),
-        ("a_caddyfile_lands",),
+    "a site's note changed beside a setup that is turned down, loaded with nobody's approval": (
+        *_SET_UP,
+        ("a_merge_changes_the_site", False),
+        ("controller_publishes", "loads"),
+        *_PREVIEWED,
+        ("preview_is_rejected", "person"),
+        ("the_folder_is_read_again",),
+        ("controller_publishes", "loads"),
+        ("every_server_holds_git",),
+    ),
+    "a commit's setup, one server's site and another's Caddyfile, applied as one": (
+        *_SET_UP,
+        ("a_merge_changes_the_site", True),
         ("a_caddyfile_lands", ELSEWHERE),
         ("controller_publishes", "loads"),
         ("controller_publishes", "loads"),
@@ -390,6 +446,7 @@ OPENINGS = {
         ("time_passes", 16),
         ("the_folder_is_read_again",),
         ("controller_publishes", "loads"),
+        ("every_server_holds_git",),
     ),
     "a site approved while HQ asks for it again by itself": (
         *_IN_SYNC,
@@ -452,6 +509,16 @@ OPENINGS = {
         ("worker_arrives",),
         ("worker_reports_a_run", "succeeded"),
         ("time_passes", 6 * 60),
+    ),
+    "a path rolled back twice while its preview waits past its time": (
+        *_SAVED,
+        ("person_rolls_back",),
+        ("worker_scans_the_head",),
+        ("time_passes", 25 * 60),
+        ("a_commit_lands", "more"),
+        ("worker_arrives",),
+        ("a_commit_lands", "more"),
+        ("person_rolls_back",),
     ),
     "a path applied, whose report HQ refuses, then its next head applied, which leaves out what the machine has": (
         *_SAVED,

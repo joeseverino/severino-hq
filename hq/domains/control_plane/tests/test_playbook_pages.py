@@ -206,6 +206,8 @@ class PlaybooksPageTests(TestCase):
             with self.subTest(run=str(run.pk), seen=run.seen):
                 seen = JobState(run.seen)
                 self.assertEqual((standing.state, standing.label), (seen.stands, seen.label))
+                if row.finished:
+                    self.assertEqual(standing.seconds, int((row.finished - row.created_at).total_seconds()))
                 if run.seen == JobState.LOST and run.state == OperationRequest.State.CLAIMED:
                     self.assertEqual(standing.note, STOPPED_REPORTING)
 

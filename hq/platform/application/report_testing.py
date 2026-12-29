@@ -9,6 +9,7 @@ path (``Action.serve``), so a test cannot pass where the bridge fails.
 """
 
 from collections.abc import Iterable
+from datetime import datetime, timedelta
 from typing import Any
 
 from hq.domains.control_plane.bridge_actions import DECLARED
@@ -59,6 +60,14 @@ def certificate_served(
         "consumers": [{**read, "sans": [], **each} for each in consumers],
     }
     return {**quiet, "unreachable_consumers": [missed | each for each in unreachable], **members}
+
+
+def certificate_until(expires: datetime, **members: Any) -> dict[str, Any]:
+    """What a record keeps of a certificate HQ issues that ``expires`` then,
+    due 30 days before as a 90-day one is, with ``members`` of its status set."""
+
+    due = {"fingerprint_sha256": "", "due": (expires - timedelta(days=30)).isoformat(), "ask_again": ""}
+    return {"status": certificate_served(not_after=expires.isoformat(), **members), "renewal": due}
 
 
 def refused_part(part: str, **members: Any) -> dict[str, Any]:

@@ -46,11 +46,12 @@ from hq.platform.application.role_choices import Role
 from hq.platform.application.sealed_secrets_testing import SEAL_PUBLIC_KEY
 from hq.platform.application.security import subject_of, web_principal
 from hq.platform.application.tests import sentinel
-from hq.platform.application.tests.command_examples import EDGE, site_server
+from hq.platform.application.tests.command_examples import site_server
 from hq.platform.application.tests.consent import pressed
 from hq.platform.application.tests.host_only import host_only
 from hq.platform.application.tests.procedures import APP, DB, RESTART, RESTART_RUN, Supply, manifest, run_payload
 from hq.platform.core import database
+from hq.platform.core.example_estate.names import EDGE
 from hq.platform.core.models import AgentAccess, AuditLog, IdempotencyRecord
 from hq.platform.core.network import host_of
 from hq.platform.core.testing import (

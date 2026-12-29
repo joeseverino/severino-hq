@@ -608,13 +608,15 @@ comes before its commit is visible. It then reads SQLite's
 the revisions' sum, which moves with its own duties' writes too. Once either
 moves, the thread reads the table revisions and finds the
 tables written since its last pass. `derive_ahead` looks at the remembered
-questions that read one, and asks again whatever no longer stands. Only then does it tell the pages open on HQ which read sets
+questions that read one, reads what keys their answers once for them all, and
+asks again, in a projection of its own, whatever no longer stands. Only then does it tell the pages open on HQ which read sets
 changed (`core.live`), so a page asking again finds its answer stored. The same
 thread wakes when the earliest remembered answer's moment comes.
 
 HQ's own page and the `hq` resource say what the passes of the last hour cost:
-how many ran, their CPU, and the answers that took the most of it, each with how
-often it was derived and how often it came out unchanged. The thread counts
+how many ran, their CPU, and the answers they derived, costliest first (the
+page draws five), each with how often it was derived and how often it came out
+unchanged. The thread counts
 them in memory (`application.passes`), so they start again with the process.
 
 The same wake settles each of the keeper's duties, work that is no derived
@@ -1253,14 +1255,18 @@ follow, each held by `controller/providers/github_spend_test.go`:
   read under, or one whose row is due, `observations.github.FULL_READ_EVERY`
   after it was last read. Every
   pass asks the query, so a repository whose event never arrived is read at
-  the next one, as an informer relists. A pass read only in part (an event
-  read of a repository, or any pass while events keep the repositories
-  current) reads in full what it names, what is due and what moved. Any other repository is sent carried,
+  the next one, as an informer relists. A pass a repository was asked for in
+  leaves those merely due to a later one. Any other repository is sent carried,
   and HQ keeps its record
   (`ObservationSpec.from_last`). A conditional request would not do this job:
   GitHub's ETag follows the token's text, and every sweep mints a new token.
 - A full read spends on what moved, not on how many pull requests are open.
-  Every open pull request's head checks come from one GraphQL query. HQ's
+  Every open pull request's head checks come from one GraphQL query, the
+  deployments with their statuses, commits and the latest release from
+  another, and every app's Compose files from a third. The rest are asked
+  beside each other, `githubAtOnce` under way at most, once the head commit is
+  read; the first that is limited, or that the read cannot do without, ends
+  it, and nothing more is asked. HQ's
   plan hands back each job failure it holds by the job's id, and each pull
   request's code scanning counts with the head and checks they were read at,
   so a job's log is read once and a settled head's alerts once. Why a job
@@ -1268,8 +1274,8 @@ follow, each held by `controller/providers/github_spend_test.go`:
   half its ceiling, so no read of one repository nears it.
 - A fuse caps each installation's spend
   (`controller/providers/github_limit.go`). It counts each answer GitHub
-  counts, and stops the sweep's reads under that installation at a ceiling
-  per sweep, and every read, an operation's too, when GitHub says the
+  counts, and stops the sweep's reads under that installation once what it
+  counted and has under way reaches a ceiling per sweep, and every read, an operation's too, when GitHub says the
   installation has fewer requests left than a floor. What is still to read is
   carried where HQ holds it. The repositories' read spends what a round
   leaves (`Registry.leftover`), so it comes after every other kind of its
@@ -1418,11 +1424,10 @@ routing, event naming and delivery have one implementation:
   ID's audit stream and back-channel logout), from
   `deploy/workerd/hq-events.capnp`. workerd is the binary the Worker's tests
   already run in, at the version `worker/package-lock.json` locks, so
-  Renovate moves both together: every setup, an install's and a deploy's,
-  fetches Cloudflare's
-  package at that version and refuses it unless it matches the lock's
-  integrity (`controller/host/workerd.gen.go`, generated from the lock), and
-  the image carries only the Worker's bundle. systemd binds its sockets
+  Renovate moves both together. The image carries the Worker's bundle and the
+  runner image workerd, as npm installs it from that lock, and every setup,
+  an install's and a deploy's, copies it onto the host. A new one alone
+  restarts the Worker. systemd binds its sockets
   (`severino-hq-workerd.socket`), and the same listener process holds a
   socket to it over a Unix socket.
 
@@ -1625,7 +1630,9 @@ each fails if a call comes to cost a process again.
 Each pass ends with one line in its unit's journal, `event=host.controller.pass`:
 why it ran (`pass-due`'s reason, or the grant whose token is due) and what each
 of root's phases took, the container's whole run among them. An idle applying
-pass's own output line splits the container's time (`phases`, in milliseconds).
+pass's own output line splits the container's time (`phases`, in milliseconds),
+and each sweep's reads log `event=controller.sweep`: how many kinds, how long
+they took together, and the slowest kind with its own milliseconds.
 
 - **One listener, one application.**
   `hq/domains/control_plane/bridge_application.py` is an ASGI application of its
@@ -1706,13 +1713,13 @@ supported kind and action pairs.
 
 The validated capability document declares which actions are automatic. A
 generic scheduler derives reconciliation for generation and health drift, and
-the TLS provider adds expiry-window renewal. Every declared action dispatches
-through one kind-and-action map.
+the TLS provider adds renewal once a certificate is due. Every declared action
+dispatches through one kind-and-action map.
 
 | Provider | In apply mode |
 |---|---|
 | AdGuard | reconciles |
-| TLS reconciliation | installs the saved certificate wherever it is missing, without contacting ACME |
+| TLS reconciliation | installs the saved certificate wherever it is missing, orders none, and asks its authority when it is due |
 | TLS renewal | issues through DNS-01 only when needed, deploys to every consumer that lacks it, and verifies the fingerprint at each |
 | Tailnet policy | writes the approved document over the version it read (`If-Match`); Tailscale runs the document's own tests on that write and refuses one that fails them |
 
@@ -1735,6 +1742,15 @@ the whole order in place of lego's own check, since a resolver on a
 split-horizon network does not answer as the public one does. They are removed
 once the order ends, whether it succeeded or not. The Cloudflare token is
 never written to disk.
+
+A certificate is due when its authority says so (ACME Renewal Information, RFC
+9773), which `controller/providers/tls_renewal.go` alone decides and reports in
+the certificate's status, for HQ's schedule, its page and the calendar to read.
+The authority is asked in the reconcile that checks the certificate anyway, no
+sooner than its Retry-After allows. Where it names no window, the certificate is
+due with a third of its life left, or half where that life is under 10 days. An
+order names the certificate it replaces, which its authority can exempt from
+its rate limits.
 
 The certificate gets a fresh P-256 key, and is saved only after it is checked
 against its names and key. `fullchain.pem` and `privkey.pem` are written beside
@@ -1935,7 +1951,7 @@ out of range is refused when it is built. What it holds, and why:
 | `retry` | `never`, `observe_first` or `safe` | After an uncertain failure, whether the run may repeat, or must be observed first. |
 | `fixes` | The finding rules a run of it fixes, `filesystem-nearly-full`; empty by default | A finding of one about a machine it may run on offers its Run page, the machine chosen, as a remedy. It grants nothing: the run is authorized, approved and held as any other, and it is left out of what a run binds to. |
 | `readings` | The kinds of reading a run states through `set_stats`, `apps.pull`; empty for one that states its result alone | Whoever asks for a run knows what to read back. Each is a kind HQ declares the words of (`run_evidence.wording`), so an adoption refuses one it does not, and it is left out of what a run binds to. A read that asks for no input and names a reading only a run takes (`read_by` `run`) is run by HQ itself on that reading's clock, on every machine it reaches, as the scheduled `automation.reads` job: the playbook keeps no schedule of its own. |
-| `previews_head` | Whether HQ previews it at each new head of its repository's default branch; false by default | A merge reaches its machines only through a person's press ([Applying each head](#applying-each-head)). Only a change written for named hosts whose one required input is `revision` may say so, one of them in a repository, and it is left out of what a run binds to. |
+| `previews_head` | Whether HQ previews it at each new head of its repository's default branch; false by default | A merge reaches its machines only through a person's press ([Applying each head](#applying-each-head)). Its preview waits for a press too where no person HQ knows merged the head. Only a change written for named hosts whose one required input is `revision` may say so, one of them in a repository, and it is left out of what a run binds to. |
 | `paths` | Files of its repository, as GitHub Actions' `on.push.paths` writes them: globs of relative paths, `**` crossing directories, a leading `!` leaving out what an earlier one took, the last that matches deciding; `["**"]` by default. With `previews_head`, the files whose change makes a commit a head to preview. Without it, what its run reads that HQ cannot tell by itself ([Adopting the playbooks](#adopting-the-playbooks)) | With `previews_head`, a commit that changes none of them is no head for it to preview, and they never ask for an adoption. A playbook whose paths take a file in the folder of an app its repository holds sets up what the apps stand on, so its apply goes on to release them; the default `**` takes every folder, so a playbook that sets up something else names its own paths. Without `previews_head`, a commit that changes none of them, nor what HQ binds by itself, leaves the playbook as adopted. It is left out of what a run binds to. |
 
 `admits(kind, host)` says whether a target is one the playbook names.
@@ -2023,6 +2039,23 @@ and name alone, never a file's lines. The way is called by its playbook, then th
 commit it brings and how many more came with it (`automation_heads.brings`), so
 two playbooks one commit moves read apart.
 
+HQ asks for that preview by itself only where it can vouch for the head
+(`head_moves.judged`): each move of the branch to it, back to a commit a run of
+the playbook started at, merged a pull request, by the GitHub account of an
+active person who may run the playbook or as work of HQ's own such a person
+decided. The moves are GitHub's own activity list, read with the repository
+(`RepositoryRecord.moves`), never what an event told, which only asks for the
+read. Any other head, by a push, an app's or a stranger's merge, or a list with a
+gap, one that ends too soon or one GitHub refused, runs nothing: its way stands
+at Preview approval, says who moved the branch and why that waits, and takes one press,
+`automation.preview.start`. That is judged once per change of what it is read from, for every page and
+finding that asks (`automation_heads.judgments`). A head whose read is under way raises nothing and is
+judged as that read is stored. The same press asks again for a preview that
+failed. Beside either press, and an apply's, a link to the git host shows what
+changed (`head_moves.compared`). The rule stands where every run is queued
+(`head_moves.vouch`), so an agent's run at such a head is refused until a person
+approves it.
+
 `automation.run.reject`, beside it, turns that preview down with a reason, and
 an agent may press it on any preview that waits, since only applying needs a
 person. The offer is stored then as the request it is, an `ApprovalRequest` of
@@ -2031,7 +2064,7 @@ read, audit and refuse alike, and rejecting an agent's held apply turns the head
 down the same way. From then on the way ends at Approve, saying who and why;
 nothing raises it, HQ previews the head no more, each request held there is
 answered rejected, and an apply of any preview of that head is refused in those
-words where it is authorized (`automation_heads.rejection`), until a newer head
+words where it is authorized (`head_rejection.rejection`), until a newer head
 is previewed. A reject and an apply asked at once are each a capability's one
 transaction, so whichever commits first refuses the other. A person may still run
 the playbook itself at that commit. The note on an agent's own held request is
@@ -2059,7 +2092,7 @@ starts to apply it, its page offers Undo, the same press it offers once it
 ended (`SequenceSpec.takes_back`). Pressed then, it is a step of the change
 itself: it cancels what HQ queued to apply it, saves the file as it was, and the
 change ends there, since no machine ever had it. A path can be taken back until
-its apply is claimed, and a site while its server's Caddyfile waits for
+its apply is claimed, and a site while its server's Caddy files wait for
 approval, or was approved and is not yet loaded; the server's own load is then
 what waits for that approval. Any other change of the same thing waits until
 the one under way is over (`sequences.one_at_a_time`). A change whose preview
@@ -2100,20 +2133,23 @@ the machines stops at Adopt instead, one press on a row named by the commit, and
 so does one whose apply adopted nothing. Adopt on the Playbooks page takes the
 same scan at any step.
 
-The press approves each changed `Caddyfile` that waits on a server of the
-commit's repository too, by its git blob. The sites declare that
+The press approves the Caddy files that wait on each server of the commit's
+repository too, by the name [their server](Deployment.md#sites-from-git) waits
+for. The sites declare that
 (`SequenceSpec.with_setup`, `setup_sites.SITES`), so the playbooks know nothing
 of them. What waits then decides, never the commit's list of files. The names
 of those servers are said beside the press, and the files are in the preview's
 **Diff**. Each server loads its folder after the release, and the way's last
-step, Caddyfiles, holds it open until every load ended. While a setup waits, a
-`Caddyfile` has no press of its own (`site_publish.BY_ITSELF`), and a load HQ
-would ask for by itself, of a changed `sites.caddy` alone, waits for the setup
-as well. An approver needs the capability of each, and a press or a call that
-names other blobs than those that wait is refused.
+step, Caddy files, holds it open until every load ended. While a setup waits,
+the files have no press of their own (`site_publish.BY_ITSELF`), and a load HQ
+asks for by itself only compares them (`PublishAsked.compares`), so a site
+that is only added is loaded after the setup as well. Where the setup goes
+unapplied, HQ asks for the load again. An approver needs the capability of
+each, and a press or a call that names other files than those that wait is
+refused.
 
 The approval binds the preview and its commit, both playbooks as adopted, the
-machines of each, each `Caddyfile` by its blob, and each commit the release applies, by app and machine.
+machines of each, each server's Caddy files by name, and each commit the release applies, by app and machine.
 Any of them moving before the press stales the request. After it, the run
 hands the release on as approved (`Flow.hands`), and `APPLY.then` queues it
 once that run succeeds (`app_release_runs.after_setup`), as its requester and
@@ -2139,7 +2175,7 @@ command asks (`Change.flow`): the preview's apply, or a run of the playbook at
 that revision. Once one of them runs, or a person's own run there does, the
 head needs none (`SequenceSpec.needs`), and each other request is settled
 stale (`approvals.overtake`). Its security properties: HQ asks by itself
-only for previews; an apply is a person's press, or an agent's held for one,
+only for previews, of heads people it knows merged; an apply is a person's press, or an agent's held for one,
 and it runs only the playbook that was previewed, and after it only the release
 that press named; what HQ's worker runs is the playbook as adopted, its hosts,
 privilege and inputs included, whatever the head changes, so a change to it runs
@@ -2374,9 +2410,12 @@ that:
 - An approval of a preview applies only a preview. `check` is part of what a
   held run is measured against (`automation_runs.running`), so approving
   it never queues a run that acts.
-- What a preview changes on a machine is bounded by its reviewed playbook: only
-  the tasks its author marked `check_mode: false`, in the files an adoption
-  reviewed. Nothing a caller sends adds one.
+- What a preview may do on a machine is what its tasks marked
+  `check_mode: false` do, and nothing a caller sends adds one. Those tasks are in
+  files an adoption reviewed, except in a playbook that runs its repository at
+  the commit named: there they run that commit's own code, with the playbook's
+  access, which is why HQ previews a head by itself only where it can vouch for
+  it ([Applying each head](#applying-each-head)).
 - A preview is a step of no update, so nothing follows it and one counts as
   no apply.
 
@@ -2396,7 +2435,7 @@ receiver out. It and a run wait for each other only where both change the
 machine: a preview, or a playbook that only reads, holds up no publish and
 waits for none. Publishes of one server go one after another, so an approval
 pressed while HQ has the server load its folder again by itself runs once that
-load ends. Until that load says something of the Caddyfile, the approval before
+load ends. Until that load says something of the files, the approval before
 it still waits and is still offered.
 
 A queued run waits its turn (`automation_verdict.waits_its_turn`): while a
@@ -2684,8 +2723,20 @@ Fix, and the apply follows as above. A head that moved since stops
 it, said on the update's Approve step. Its security properties are that
 module's.
 
-Every change HQ makes in git, that proposal, a site's line or a firewall's path,
-says what it changes, why, who asked and approved, and its workflow's address in
+The controller commits only an edit HQ could have written, whatever the web
+process asks. `hq/domains/control_plane/compose_keys.py` declares the one text
+each key is set in and the keys that are removed, HQ's declaration and the
+controller both hold a proposal to it through the bridge contract, and a check's
+example whose fix is written any other way fails `test_standards`. A capability,
+a security option or an image must also be one the service's own file holds
+(`controller/providers/compose_powers.go`). A mount is only ever made read-only,
+named by its path in the container, and keeps the source its file gives it
+(`controller/providers/compose_mounts.go`).
+
+HQ opens each change to git as its GitHub App, and the person who decided it merges
+it [as themselves](Single-Sign-On.md#your-github-account).
+Every change HQ makes in git, that proposal, a merge, a site's line or a firewall's
+path, says what it changes, why, who asked and approved, and its workflow's address in
 HQ. `landings.landing_body` composes it as the work is claimed, from what the
 kind's `ProviderSpec.lands` names, and the controller uses it whole as the pull
 request's description and the commit's message. A value in it is data: it stands

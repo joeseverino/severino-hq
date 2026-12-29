@@ -34,6 +34,7 @@ lazy from hq.platform.application.contracts import Effect
 lazy from hq.platform.application.entity_links import EntityLink
 lazy from hq.platform.application.findings.steps import ByHand, Do, Why
 lazy from hq.platform.application.labels import Listed, dotted
+lazy from hq.platform.application.linked_accounts import merger
 lazy from hq.platform.application.machines import MachineState
 lazy from hq.platform.application.pages import PageAction, RowMark, RowOrder
 lazy from hq.platform.application.payload_words import UNREAD, ChangeRow, changed_words
@@ -194,6 +195,7 @@ def _approval(
         **following(shown, work),
         "resource_url": applies_url,
         "resource_label": applies,
+        "merges_as": merger({"login": "example-person", "because": None}, label="Merges as") if pending else None,
         # As an operator is offered it: both decisions while it waits.
         "offer": Offer(
             tuple(

@@ -29,6 +29,13 @@ def https_url(value: Any) -> str:
     return text if urlsplit(text).scheme == "https" else ""
 
 
+def commit_page(repository: str, commit: str, *, since: str = "") -> str:
+    """The page of ``commit`` on the git host whose page of its repository is
+    ``repository``, or, given an earlier commit ``since``, of all that changed from there to it."""
+
+    return web_url(f"{repository}/compare/{since}...{commit}" if since else f"{repository}/commit/{commit}")
+
+
 def link_url(value: Any) -> str:
     """``value`` when it is a page in HQ (a path) or a ``web_url``, else ""."""
 

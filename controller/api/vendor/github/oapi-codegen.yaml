@@ -32,11 +32,13 @@ output-options:
     - actions/list-workflow-runs-for-repo
     - activity/list-repos-starred-by-user
     - apps/create-installation-access-token
+    - apps/delete-authorization
     - apps/get-authenticated
     - apps/get-repo-installation
     - apps/list-installations
     - apps/list-webhook-deliveries
     - apps/list-repos-accessible-to-installation
+    - apps/scope-token
     - checks/create
     - checks/list-annotations
     - checks/list-for-ref
@@ -46,7 +48,6 @@ output-options:
     - dependabot/list-alerts-for-repo
     - git/create-ref
     - git/delete-ref
-    - git/get-tree
     - git/update-ref
     - issues/create-comment
     - issues/list-comments
@@ -66,13 +67,14 @@ output-options:
     - repos/get-commit
     - repos/get-content
     - repos/get-latest-release
+    - repos/list-activities
     - repos/list-collaborators
     - repos/list-commits
     - repos/list-deploy-keys
     - repos/list-deployment-statuses
     - repos/list-deployments
     - repos/list-pull-requests-associated-with-commit
-    - repos/list-releases
     - secret-scanning/list-alerts-for-repo
     - security-advisories/list-repository-advisories
+    - users/get-authenticated
     - users/get-by-username

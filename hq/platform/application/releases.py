@@ -36,7 +36,7 @@ from .routes import reverse
 from .security import Capability
 from .tone import Tone
 from .ui import ended
-from .web_addresses import web_url
+from .web_addresses import commit_page, web_url
 lazy from . import hq_self
 lazy from .hq_context.release_part import repository
 
@@ -199,9 +199,11 @@ class Timeline:
         return release_timeline.retries(self.line, self.places[id(deployment)])
 
     def find(self, commit: str) -> Deployment | None:
-        """The newest deployment whose commit is ``commit``, or starts with it."""
+        """How the release whose commit is ``commit``, or starts with it, stands (``release_timeline.standing``)."""
 
-        return next((item for item in self.deployments if commit and item.sha.startswith(commit)), None)
+        named = next((item.sha for item in self.deployments if commit and item.sha.startswith(commit)), None)
+        its = [item for item in self.deployments if item.sha == named]
+        return its[release_timeline.standing([_deployed(item) for item in its])] if its else None
 
 
 def _sha(deployment: Deployment | None) -> str:
@@ -265,7 +267,7 @@ def _item(line: Timeline, deployment: Deployment, found: Verdict, kept: Collecti
     return {
         "commit": commit,
         "url": reverse("releases:detail", args=[commit]),
-        "commit_url": f"{source}/commit/{commit}" if source else "",
+        "commit_url": commit_page(source, commit) if source else "",
         "subject": deployment.subject,
         "pull_request": _pull(deployment),
         "outcome": deployment.outcome,
@@ -334,18 +336,20 @@ def history(commit: str = "") -> list[HistoryRecord]:
     """The ``CHARTED`` releases production ran last, or those around an older
     ``commit``, newest first: each whose readings HQ kept."""
 
-    # A commit deployed again is one release: its newest deployment.
-    newest = {_sha(item): item for item in reversed(timeline().deployments)}
-    ran = [sha for sha, item in newest.items() if deploy_outcomes.went_live(item)][::-1]
-    at = ran.index(commit) if commit in ran else 0
-    readings = charted(*ran[at - CHARTED // 2 if at >= CHARTED else 0 :][:CHARTED])
+    # A commit deployed again is one release.
+    line = timeline()
+    stands = {sha: line.find(sha) for sha in dict.fromkeys(item.sha for item in reversed(line.deployments))}
+    ran = {sha: item for sha, item in reversed(stands.items()) if item is not None and deploy_outcomes.went_live(item)}
+    shas = [*ran]
+    at = shas.index(commit) if commit in ran else 0
+    readings = charted(*shas[at - CHARTED // 2 if at >= CHARTED else 0 :][:CHARTED])
     return [
         {
-            **link(newest[sha]),
-            "went_live_at": iso(_deployed(newest[sha]).at) or "",
+            **link(ran[sha]),
+            "went_live_at": iso(_deployed(ran[sha]).at) or "",
             "measurements": _whole(readings[sha]),
         }
-        for sha in ran
+        for sha in shas
         if sha in readings
     ]
 

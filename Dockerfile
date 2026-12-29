@@ -10,7 +10,7 @@
 # mise is the release min_version names, from its image by digest
 # (lint:toolchain holds the tag to min_version).
 FROM python:3.15-slim-trixie@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027fc8b8fc751b8a AS tools
-COPY --from=ghcr.io/jdx/mise:2026.12.16@sha256:56408e625c655ac0a9ae581fbfc88f986ac84c2493baa4ece90601d526d872e9 /usr/local/bin/mise /usr/local/bin/mise
+COPY --from=ghcr.io/jdx/mise:2026.12.21@sha256:8eef8038d0896623077a810dd6bfd9cf8056a7534f672d5569565f6ab3d3d9da /usr/local/bin/mise /usr/local/bin/mise
 ENV MISE_TRUSTED_CONFIG_PATHS=/tools
 WORKDIR /tools
 COPY mise.toml mise.lock go.mod ./
@@ -74,10 +74,10 @@ RUN find /install/lib/python*/site-packages -mindepth 2 -maxdepth 2 -type d \
         /install/lib/python*/site-packages/pydantic/v1 /install/bin/cffi-gen-src
 
 
-# The controller, the root secret renderer and the host's own program, one static
-# binary each: CGO off, -trimpath, so the runtime image carries no Go toolchain
-# and the binaries no build paths. Their Go is mise's, the release go.mod's
-# toolchain line names.
+# The controller, the root secret renderer, the receiver of a server whose
+# Caddy HQ manages and the host's own program, one static binary each: CGO off,
+# -trimpath, so the runtime image carries no Go toolchain and the binaries no
+# build paths. Their Go is mise's, the release go.mod's toolchain line names.
 FROM tools AS controller
 ENV PATH=/opt/go/bin:$PATH \
     CGO_ENABLED=0 \
@@ -92,14 +92,16 @@ COPY controller/ controller/
 ARG HQ_SOURCE=""
 RUN go build -trimpath -ldflags='-s -w -buildid=' -o /out/hq-controller ./controller/cmd/hq-controller \
     && go build -trimpath -ldflags='-s -w -buildid=' -o /out/hq-secrets ./controller/cmd/hq-secrets \
+    && go build -trimpath -ldflags='-s -w -buildid=' -o /out/hq-edge ./controller/cmd/hq-edge \
     && go build -trimpath -ldflags="-s -w -buildid= -X github.com/joeseverino/severino-hq/controller/host.BuildSource=${HQ_SOURCE#https://github.com/}" \
         -o /out/hq-host ./controller/cmd/hq-host
 
 
 # The inbound-events Worker's bundle as HQ's host runs it (deploy/workerd),
-# as worker:deploy builds it for Cloudflare. The runtime it runs in is the
-# host's own, which hq-host install fetches at the release the lock pins
-# (controller/host/workerd.go), so the image carries the bundle alone.
+# as worker:deploy builds it for Cloudflare, and the runtime it runs in there:
+# the workerd its tests run in, which npm checks against the lock. The bundle
+# ships in this image's tree and workerd in the runner's, which the setup
+# copies it from, since every check of a host reads the tree whole.
 # Its node is mise's, from mise.lock; no install script runs. Node's own
 # build links libatomic, which the slim base leaves out.
 FROM tools AS local-worker
@@ -113,7 +115,8 @@ COPY worker/tsconfig.json worker/wrangler.jsonc ./
 COPY worker/public/ public/
 COPY worker/src/ src/
 RUN mise exec node -- ./node_modules/.bin/wrangler deploy --dry-run --outdir /bundle >/dev/null \
-    && mkdir /out && cp /bundle/index.js /out/index.js
+    && install -D -m 0644 /bundle/index.js /out/index.js \
+    && install -m 0755 node_modules/@cloudflare/workerd-linux-*/bin/workerd /out/workerd
 
 
 # The automation worker's dependencies: the runner group alone, from the same
@@ -143,8 +146,8 @@ RUN purelib=$(python -c 'import sysconfig; print(sysconfig.get_path("purelib", v
 # The automation worker (hq_runner), an image of its own: CI builds this
 # stage beside the web image, and a release pins it (deploy/automation/image).
 # It carries ansible-runner, the ansible-playbook it runs, the collections it
-# ships, and the ssh and git a run's connections and checkout need, none of
-# which the web image holds.
+# ships, the ssh and git a run's connections and checkout need, and the events
+# Worker's workerd, none of which the web image holds.
 # hq-host runs it as the web account, which the bridge's peer check admits,
 # and ssh refuses to run for an account with no passwd entry. Its home is
 # /tmp, the scratch tmpfs and the one place its read-only root lets it write:
@@ -165,6 +168,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PYTHONHASHSEED=random
 COPY --from=runner-build /install /usr/local
+# The events Worker's runtime, which the setup gives the host (deploy/ansible).
+COPY --from=local-worker /out/workerd /opt/workerd/workerd
 WORKDIR /app
 # Its tests ship with it, as the web image's do, so its smoke runs in it.
 COPY hq_runner/ /app/hq_runner/
@@ -190,8 +195,7 @@ ARG DEBIAN_SECURITY_RELEASE=
 # (composition/Dockerfile), so pip here would only be code nothing runs:
 # its vendored libraries still count against the image in a scan.
 #
-# The controller speaks SSH in process, so no OpenSSH client ships. The
-# database is backed up from the host, with the host's sqlite3.
+# The controller speaks SSH in process, so no OpenSSH client ships.
 RUN python -m pip uninstall --yes pip \
     && groupadd --system --gid 10001 severino \
     && useradd  --system --uid 10001 --gid severino \
@@ -239,7 +243,8 @@ COPY --exclude=controller --exclude=hq_runner --exclude=tests/test_interrupted_r
 # The renderer root runs on the host. It ships in the root-run tree, beside
 # the units that name it, which hq-host copies out of the signed image: the
 # host's copy is the image's, byte for byte, and checked daily like every script.
-COPY --from=controller /out/hq-secrets /out/hq-host /app/deploy/bin/
+# The receiver is there for an administrator to install on a server from.
+COPY --from=controller /out/hq-secrets /out/hq-edge /out/hq-host /app/deploy/bin/
 # The bundle of the events Worker this host runs for its senders, beside its
 # config, which the root-run tree carries to the host as it carries the units.
 COPY --from=local-worker /out/index.js /app/deploy/workerd/

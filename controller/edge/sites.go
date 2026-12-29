@@ -55,7 +55,7 @@ const (
 type SitesRequest struct {
 	// Token reads the contents of the machine's one repository.
 	Token secret.Value `json:"token"`
-	// Approved is the git blob of the Caddyfile a person approved.
+	// Approved is what a person approved, by its name (Approval).
 	Approved string `json:"approved,omitempty"`
 	// Must is the site the change is of, which has to answer. Any other that is
 	// new and silent is told, and undoes nothing.
@@ -67,8 +67,9 @@ const (
 	// SitesApplied is that the server stands at the commit, whether this run
 	// or an earlier one brought it there.
 	SitesApplied = "applied"
-	// SitesWait is that the commit's Caddyfile differs from the installed one
-	// and the request does not approve its content. Nothing changed.
+	// SitesWait is that the commit's Caddyfile differs from the installed one,
+	// or its sites lose a line that stands (Loses), and the request does not
+	// approve that. Nothing changed.
 	SitesWait = "waits_for_approval"
 	// SitesRefused is that the server stands as it did before.
 	SitesRefused = "refused"
@@ -80,12 +81,14 @@ const (
 // SitesAnswer is what sites:apply prints.
 type SitesAnswer struct {
 	Version string `json:"version"`
-	// Commit is what the default branch holds, Judged its two files, whose
-	// Caddyfile is what an approval names, and Stood the two they would replace.
+	// Commit is what the default branch holds, Judged its two files, and Stood
+	// the two they would replace.
 	Commit  string `json:"commit"`
 	Judged  Files  `json:"judged"`
 	Stood   Files  `json:"stood"`
 	Outcome string `json:"outcome"`
+	// WaitsFor is the name of what an approval is waited for (Approval).
+	WaitsFor string `json:"waits_for,omitempty"`
 	// Fault is why it was refused or failed.
 	Fault *Fault `json:"fault,omitempty"`
 	// Changed is whether this run is what brought the server to the commit.
@@ -200,6 +203,58 @@ func ReadSites(text []byte) ([]Site, error) {
 		sites = append(sites, site)
 	}
 	return sites, nil
+}
+
+// Loses is what next takes from the sites that stood, notes aside: "- " and each
+// line it lacks, one that is no site among them, and "+ " and each new line
+// of a name that lost its own, or on a port that standing lines, the
+// Caddyfile's own among them, serve only another way. Snippets are compared and
+// never ranked, since whom one lets in is the Caddyfile's to say.
+func Loses(caddyfile, stood, next string) []string {
+	lost, gone, ways := []string{}, map[string]bool{}, map[string][]string{}
+	standing, kept := siteLines(stood), siteLines(next)
+	for _, line := range standing {
+		if !slices.Contains(kept, line) {
+			lost = append(lost, "- "+line)
+			gone[imports(line).Name] = true
+		}
+	}
+	for _, line := range slices.Concat(siteLines(caddyfile), standing) {
+		site := imports(line)
+		ways[site.Upstream] = append(ways[site.Upstream], site.Snippet)
+	}
+	for _, line := range kept {
+		site := imports(line)
+		if way := ways[site.Upstream]; !slices.Contains(standing, line) && (gone[site.Name] || way != nil && !slices.Contains(way, site.Snippet)) {
+			lost = append(lost, "+ "+line)
+		}
+	}
+	slices.Sort(lost)
+	return lost
+}
+
+// siteLines is each line of text but its comments and empty ones.
+func siteLines(text string) []string {
+	return slices.DeleteFunc(strings.Split(text, "\n"), func(line string) bool { return line == "" || line[0] == '#' })
+}
+
+// imports is the site a line of either file imports, the zero Site where it
+// imports none.
+func imports(line string) Site {
+	if words := strings.Fields(line); strings.HasPrefix(line, "import ") && len(words) > 3 {
+		return Site{Snippet: words[1], Name: words[2], Upstream: words[3]}
+	}
+	return Site{}
+}
+
+// Approval is the name an approval gives of a Caddyfile, by its git blob, and of
+// the lines lost beside it. A later line that takes nothing leaves the name as
+// it was, and any other loss does not.
+func Approval(caddyfile string, lost []string) string {
+	if len(lost) == 0 {
+		return caddyfile
+	}
+	return Blob([]byte(caddyfile + "\n" + strings.Join(lost, "\n")))
 }
 
 func unread(line int, format string, args ...any) error {
@@ -358,7 +413,7 @@ func (r Receiver) applySites(ctx context.Context, stdin io.Reader, stdout io.Wri
 		!asked.Token.Holds(tokenShape.MatchString) || asked.Approved != "" && !objectShape.MatchString(asked.Approved) ||
 		asked.Must != "" && !siteName.MatchString(asked.Must) {
 		// The decoder's error quotes its input, which holds the token.
-		return refuse("Refusing: the request is not a token, the git blob of an approved Caddyfile and the name that must answer.")
+		return refuse("Refusing: the request is not a token, the name of what was approved and the site that must answer.")
 	}
 	answer := SitesAnswer{Version: Version, Outcome: SitesApplied, Sites: []SiteAnswer{}}
 	if err := r.toHead(ctx, asked, &answer); err != nil {
@@ -466,7 +521,9 @@ func (r Receiver) toHead(ctx context.Context, asked SitesRequest, answer *SitesA
 	if fault, ok := errors.AsType[*Fault](err); ok {
 		return &ruling{outcome: SitesRefused, Fault: fault}
 	}
-	if answer.Judged.Caddyfile != answer.Stood.Caddyfile && asked.Approved != answer.Judged.Caddyfile {
+	lost := Loses(string(stood.Caddyfile), string(stood.Sites), string(next.Sites))
+	if name := Approval(answer.Judged.Caddyfile, lost); asked.Approved != name && (len(lost) != 0 || answer.Judged.Caddyfile != answer.Stood.Caddyfile) {
+		answer.WaitsFor = name
 		return &ruling{outcome: SitesWait}
 	}
 	if answer.Judged != answer.Stood {

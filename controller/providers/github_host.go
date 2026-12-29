@@ -123,19 +123,27 @@ func (g *githubRepository) propose(ctx context.Context, change gitChange) (gitPr
 
 func (g *githubRepository) state(ctx context.Context, proposal gitProposal) (gitState, error) {
 	now, err := queried[githubMerging](ctx, g, githubPullStatesRead, githubMergeQuery, map[string]any{"number": proposal.Number}, "merge")
+	if now.PullRequest.MergeCommit.Oid != "" {
+		g.mergedBy(ctx, now.PullRequest.MergedBy)
+	}
 	checks, _ := now.PullRequest.StatusCheckRollup.checks(proposal.Commit)
 	return gitState{Merged: now.PullRequest.MergeCommit.Oid, Onto: now.DefaultBranchRef.Target.Oid, Failing: checksFailing(checks)}, err
 }
 
 func (g *githubRepository) squash(ctx context.Context, proposal gitProposal, title, body string) (string, squashing, error) {
-	merged, err := json200(g.api.PullsMergeWithResponse(ctx, g.owner, g.repo, strconv.Itoa(proposal.Number), githubapi.PullsMergeJSONRequestBody{
+	merged, err := json200(g.merges.PullsMergeWithResponse(ctx, g.owner, g.repo, strconv.Itoa(proposal.Number), githubapi.PullsMergeJSONRequestBody{
 		MergeMethod: githubapi.PullsMergeJSONBodyMergeMethodSquash, Sha: proposal.Commit, CommitTitle: title, CommitMessage: body,
 	}))
 	if err == nil && merged.Merged && merged.Sha != "" {
+		runtime.MadeAs(ctx, g.as)
 		return merged.Sha, squashed, nil
 	}
 	if err == nil {
 		err = &ProviderError{Message: "GitHub did not merge " + g.name + "#" + strconv.Itoa(proposal.Number) + "."}
+	}
+	if author := runtime.AuthorFrom(ctx); g.as.Login != "" && httpStatus(err) == http.StatusUnauthorized {
+		err = &ProviderError{Message: "@" + author.Login + "'s access to GitHub ended, so nothing was merged. Connect it again.", Err: githubGrantOver(ctx, author.Person, g.held)}
+		return "", squashRefused, err
 	}
 	return "", squashAnswer(err), err
 }
@@ -151,20 +159,31 @@ func (g *githubRepository) drop(ctx context.Context, proposal gitProposal) error
 }
 
 func (g *githubRepository) texts(ctx context.Context, blobs ...string) (map[string]string, error) {
-	var declares, asks strings.Builder
-	variables, found := map[string]any{}, map[string]string{}
-	for i, blob := range blobs {
-		fmt.Fprintf(&declares, ", $b%d: GitObjectID!", i)
-		fmt.Fprintf(&asks, " b%d: object(oid: $b%d) { "+githubBlob+" }", i, i)
-		variables[fmt.Sprintf("b%d", i)] = blob
-	}
-	held, err := queried[map[string]gitBlob](ctx, g, githubContentsRead, `query($owner: String!, $name: String!`+declares.String()+`) { repository(owner: $owner, name: $name) {`+asks.String()+` } }`, variables, "files a server holds")
-	for i, blob := range blobs {
-		file := held[fmt.Sprintf("b%d", i)]
+	found := map[string]string{}
+	held, err := g.blobs(ctx, githubContentsRead, blobs...)
+	for _, blob := range blobs {
+		file := held[blob]
 		file.Oid = blob // The one asked for, whatever GitHub says it sent.
 		if text, err := file.whole(blob); err == nil {
 			found[blob] = text
 		}
+	}
+	return found, err
+}
+
+// blobs is each file named, by its id or as COMMIT:PATH, from one query, and
+// empty for a path its commit does not hold.
+func (g *githubRepository) blobs(ctx context.Context, permissions githubapi.AppPermissions, names ...string) (map[string]gitBlob, error) {
+	var declares, asks strings.Builder
+	variables, found := map[string]any{}, map[string]gitBlob{}
+	for i, name := range names {
+		fmt.Fprintf(&declares, ", $b%d: String!", i)
+		fmt.Fprintf(&asks, " b%d: object(expression: $b%d) { "+githubBlob+" }", i, i)
+		variables[fmt.Sprintf("b%d", i)] = name
+	}
+	held, err := queried[map[string]gitBlob](ctx, g, permissions, `query($owner: String!, $name: String!`+declares.String()+`) { repository(owner: $owner, name: $name) {`+asks.String()+` } }`, variables, "files")
+	for i, name := range names {
+		found[name] = held[fmt.Sprintf("b%d", i)]
 	}
 	return found, err
 }

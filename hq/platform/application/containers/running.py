@@ -14,6 +14,7 @@ from datetime import datetime
 from functools import partial
 from typing import Any, override
 
+from hq.domains.control_plane.compose_keys import WRITTEN
 from hq.domains.control_plane.observations.portainer import (
     CONTAINER_KIND,
     RUNTIME_KIND,
@@ -60,7 +61,7 @@ lazy from ..inventory import record_token
 lazy from ..machines import Machine, Serving, machine as machine_named, served_by
 lazy from ..osv import grouped
 lazy from ..supply_chain import supply_chain_of
-lazy from ..web_addresses import web_url
+lazy from ..web_addresses import commit_page
 lazy from .hardening import compose_fix_of, help_for
 lazy from .usage import NO_SAMPLE, usage_of
 
@@ -363,7 +364,7 @@ class Container:
             or (standing.repository.url if standing.repository else "")
         )
         commit = self.commit
-        return web_url(f"{source}/commit/{commit}") if source and re.fullmatch(r"[0-9a-f]{7,40}", commit) else ""
+        return commit_page(source, commit) if source and re.fullmatch(r"[0-9a-f]{7,40}", commit) else ""
 
     @property
     def address(self) -> str:
@@ -803,7 +804,10 @@ def example(runtime: Mapping[str, Any] | None = None, **standing: Any) -> Any:
 
 def _fixed(container: Any, check: Check) -> bool:
     fix = compose_fix_of(container)
-    return fix.covers(check.id) or any(gap.check == check.id and gap.reason for gap in fix.unwritten)
+    # An edit is a fix only where the controller commits it as it is written.
+    if (edit := fix.edit(check.id)) is not None:
+        return re.fullmatch(WRITTEN, edit.set) is not None
+    return any(gap.check == check.id and gap.reason for gap in fix.unwritten)
 
 
 # How a well-run container reads: a user, no-new-privileges, a limit, a check.

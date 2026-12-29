@@ -271,12 +271,12 @@ func (f *fakeHost) answer(c hosttest.Call) error {
 	case c.Line == "nft -f -":
 		rules := c.Given()
 		f.tables[strings.Fields(rules)[2]] = rules
+	case c.Is("diff "):
+		return c.Runs()
 	case c.Is("cp -a "):
 		return os.CopyFS(last, os.DirFS(c.Args[2]))
 	case c.Is("cp "):
 		return copied(c.Args[len(c.Args)-2], last)
-	case c.Is("sqlite3 "):
-		return c.Runs()
 	}
 	return nil
 }
@@ -330,6 +330,17 @@ func (f *fakeHost) start(unit string) {
 
 func (f *fakeHost) docker(c hosttest.Call, last string) error {
 	switch {
+	case c.Is("docker run ") && strings.HasPrefix(value(c.Args, "--name"), "severino-hq-backup-"):
+		// The image's own python and SQLite, on the volume it is lent.
+		script := slices.Index(c.Args, "-c")
+		script += slices.Index(c.Args[script+1:], "-c") + 1
+		args := slices.Clone(c.Args[script:])
+		for i := range args[2:] {
+			args[i+2] = filepath.Join(f.data(), strings.TrimPrefix(args[i+2], "/data"))
+		}
+		if out, err := exec.CommandContext(f.t.Context(), "python3", args...).CombinedOutput(); err != nil {
+			return c.Fails(string(out))
+		}
 	case c.Is(setupCall) && strings.Contains(c.Line, " --check "):
 		return c.Says(`{"plays": [], "stats": {}}`)
 	case c.Is(setupCall):
@@ -517,6 +528,7 @@ func newFakeHost(t *testing.T) *fakeHost {
 		State:      filepath.Join(root, "state"),
 		Seal:       filepath.Join(root, "kept", "seal"),
 		SealPublic: filepath.Join(root, "state", "seal", "public.key"),
+		ACME:       filepath.Join(root, "kept", "acme"),
 		SecretKey:  filepath.Join(root, "kept", "django.key"),
 		KeptDir:    filepath.Join(root, "kept", "connections"),
 		AppEnv:     filepath.Join(root, "run", "severino-hq-secrets", "web", hostcore.AppEnvName),
@@ -525,19 +537,19 @@ func newFakeHost(t *testing.T) *fakeHost {
 		Backups:    filepath.Join(root, "backups"),
 		Runs:       filepath.Join(root, "run", "severino-hq-runs"),
 		HostConfig: filepath.Join(root, "host.json"),
+		WorkerdDir: filepath.Join(root, "workerd"),
 		Out:        &f.out,
 		Command:    f.command, Units: f,
-		Programs: func(ctx context.Context) error { return f.command(ctx, "install-programs").Run() },
-		Own:      func(string) error { return nil },
-		Owner:    func(*os.Root, string) error { return nil },
-		Lend:     func(string) error { return nil },
+		Own:   func(string) error { return nil },
+		Owner: func(*os.Root, string) error { return nil },
+		Lend:  func(string) error { return nil },
 	}
 	t.Cleanup(func() {
 		if left, _ := os.ReadDir(f.machine.Runs); len(left) != 0 {
 			t.Errorf("runs outlived the work they registered for: %v", left)
 		}
 	})
-	for _, dir := range []string{"systemd", "tmpfiles.d", "run/severino-hq", "run/severino-hq-secrets", "sudoers.d", "kept/acme", "kept/seal", "state/seal"} {
+	for _, dir := range []string{"systemd", "tmpfiles.d", "run/severino-hq", "run/severino-hq-secrets", "sudoers.d", "workerd", "kept/acme", "kept/seal", "state/seal"} {
 		if err := os.MkdirAll(filepath.Join(root, dir), 0o755); err != nil {
 			t.Fatal(err)
 		}
