@@ -205,7 +205,7 @@ def workflow_for(work: OperationRequest | ApprovalRequest, *, user: Any) -> Enti
     spec = named(row.workflow) if row is not None else None
     found = way(spec, row, web_principal(user)) if spec is not None and row is not None else None
     link = workflow_of(work)
-    return EntityLink(found.about, link.url) if found is not None and link is not None else None
+    return EntityLink(found.about, link.url, kind_label="Workflow") if found is not None and link is not None else None
 
 
 def _declared_reading(record: Mapping[str, Any]) -> Fact:

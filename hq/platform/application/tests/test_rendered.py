@@ -51,6 +51,7 @@ from hq.platform.core.example_estate.testing import throwaway_media
 from hq.platform.core.testing import SignedInTestCase
 
 from .. import answer_clock, automation_sources, derivations, derived_store, expiry, moments
+from ..pages import Page
 from ..projection import projection_scope
 from ..record_pages import RecordListMixin, RecordPageMixin
 from ..routes import routed
@@ -297,6 +298,9 @@ class Crawl:
             page.feed(html.replace("<wbr>", ""))  # a place a name may break parts no word
             if page.styled:
                 refused.append(f"{path}: writes a style the policy refuses: {', '.join(page.styled[:5])}")
+            head = response.context.get("page") if response.context else None
+            if isinstance(head, Page) and head.title in dict(head.trail):
+                refused.append(f"{path}: its trail repeats its title, {head.title!r}")
             # A fragment fetched into another page (a deferred panel) is judged
             # as part of that page, not as a page of its own.
             if "<main" in html:

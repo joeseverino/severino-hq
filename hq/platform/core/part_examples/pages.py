@@ -227,7 +227,7 @@ MODAL_STATES = {
 PAGE_HEAD = Example(
     context=lambda: {
         "page": Page(
-            title="Example",
+            title="Example page",
             trail=(("Ex", "/example/"), ("Ex", "/example/ex/"), ("Example", "/example/ex/example/")),
         )
     },

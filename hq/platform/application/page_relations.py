@@ -35,16 +35,18 @@ def record_trail(found: Relationships) -> tuple[Crumb, ...]:
     belongs to, else the list of every record."""
 
     home = found.home
-    return ((home.label, home.url),) if home and home.url else (page_named("control_plane:list"),)
+    return (home,) if home and home.url else (page_named("control_plane:list"),)
 
 
 def press_trail(resource: ManagedResource, *, principal: Principal) -> tuple[Crumb, ...]:
     """What a page that changes ``resource`` hangs from: the record, below what
     that hangs from, or that alone where the record is what declares it and so has its name."""
 
-    home = record_trail(relationships_for(Kind.RESOURCE.of(resource.key), principal=principal))
-    name = record_name(resource.kind, resource.spec, resource.key)
-    return home if name == home[-1][0] else (*home, (name, resource.get_absolute_url()))
+    found = relationships_for(Kind.RESOURCE.of(resource.key), principal=principal)
+    above, name = record_trail(found), record_name(resource.kind, resource.spec, resource.key)
+    if found.home in above and name == found.home.label:
+        return above
+    return (*above, (name, resource.get_absolute_url()))
 
 
 def for_service(service: Any, sections: Iterable[Any], *, principal: Principal) -> Relationships:

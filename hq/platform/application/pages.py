@@ -33,6 +33,7 @@ lazy from .capabilities import command_spec
 lazy from .command_routes import command_named, runs_at
 lazy from .contracts import Effect
 lazy from .domains import domain_navigation
+lazy from .entity_links import EntityLink
 lazy from .page_reads import page_here, remedy
 lazy from .plugins import NavigationItem
 lazy from .record_errors import Refused
@@ -68,9 +69,10 @@ MISSING = {"title": "Page not found", "body": "The link may be old, or what it p
 # Who a page is asked about: the person a request's session signed in.
 type User = AbstractBaseUser | AnonymousUser
 
-# One step of a trail, (label, url); the url may be lazy, since a trail is
+# One step of a trail: a page as (label, url), or a thing as the link to it,
+# which says its kind where its name is the title (``Page``). The url may be lazy, since a trail is
 # declared on a class before the URLconf loads.
-type Crumb = tuple[str, str | Promise]
+type Crumb = tuple[str, str | Promise] | EntityLink
 
 
 @dataclass(frozen=True, slots=True)
@@ -424,7 +426,14 @@ class Page:
             if each is not None and (not isinstance(each, PageAction) or offered_now(each.url))
         )
         object.__setattr__(self, "actions", actions)
-        object.__setattr__(self, "trail", tuple(crumb for crumb in self.trail if offered_now(crumb[1])))
+        # A thing the page has the name of is said as what it is ("Workflow"), so no title is said twice.
+        steps = (
+            (each.kind_label if each.label == self.title else each.label, each.url)
+            if isinstance(each, EntityLink)
+            else each
+            for each in self.trail
+        )
+        object.__setattr__(self, "trail", tuple(step for step in steps if offered_now(step[1])))
 
     @property
     def remedy(self) -> Filling:
