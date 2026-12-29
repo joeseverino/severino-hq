@@ -96,7 +96,13 @@ class StandingAnswer(TypedDict):
     stated: Annotated[
         str, Describe("What the work's own author said of how it ended, as written; empty when it said nothing.")
     ]
-    seconds: Annotated[int, Describe("How long ago the work was asked for, in whole seconds; 0 when it was not.")]
+    seconds: Annotated[
+        int,
+        Describe(
+            "How long the work has gone on since it was asked for, in whole seconds, and once it ended how long it "
+            "took; 0 when it was not asked for, or nothing says when it ended."
+        ),
+    ]
     percent: Annotated[int | None, Describe("How far along the work is, where it knows; null where it does not.")]
     url: Annotated[str, Describe("The work's own page: a playbook run's or a scan's; empty where it has none.")]
 
@@ -191,7 +197,13 @@ class Standing:
 
     @property
     def seconds(self) -> int:
-        return 0 if self.since is None else Elapsed(self.since)
+        """How long it has gone on, or took once it ended, so no reader takes its age for how long it ran."""
+
+        if self.since is None:
+            return 0
+        if self.state in (DONE, FAILED):
+            return max(0, int((self.ended - self.since).total_seconds())) if self.ended else 0
+        return Elapsed(self.since)
 
     @property
     def left(self) -> int | None:
@@ -204,7 +216,7 @@ class Standing:
         """The standing ``as_json`` answered, its word the declared state it
         says, in that state's words and tone, where it says one."""
 
-        since = timezone.now() - timedelta(seconds=said["seconds"]) if said["seconds"] else None
+        since = timezone.now() - timedelta(seconds=said["seconds"]) if said["live"] and said["seconds"] else None
         return cls(
             said["state"],
             said["note"],

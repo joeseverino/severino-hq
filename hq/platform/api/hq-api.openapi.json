@@ -35511,7 +35511,7 @@
             "description": "How far along the work is, where it knows; null where it does not."
           },
           "seconds": {
-            "description": "How long ago the work was asked for, in whole seconds; 0 when it was not.",
+            "description": "How long the work has gone on since it was asked for, in whole seconds, and once it ended how long it took; 0 when it was not asked for, or nothing says when it ended.",
             "type": "integer"
           },
           "state": {
