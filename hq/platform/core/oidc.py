@@ -8,9 +8,8 @@ from typing import Any, override
 import requests
 from django.conf import settings
 from django.contrib.auth import BACKEND_SESSION_KEY, SESSION_KEY, get_user_model, load_backend, logout
-from django.contrib.auth.signals import user_logged_in
+from django.contrib.sessions.backends.base import UpdateError
 from django.core.exceptions import PermissionDenied, SuspiciousOperation
-from django.dispatch import receiver
 from mozilla_django_oidc.auth import OIDCAuthenticationBackend
 lazy from django.http import HttpResponse
 lazy from django.urls import Resolver404, resolve
@@ -359,14 +358,18 @@ def _next_renewal() -> datetime:
     return timezone.now() + timedelta(seconds=settings.OIDC_RENEW_ID_TOKEN_EXPIRY_SECONDS)
 
 
-@receiver(user_logged_in)
-def keep_grant(request, **_kwargs) -> None:
-    """Keep what the session signing in on ``request`` renews with, in its own
-    row; a sign-in granted no refresh token leaves it none."""
+def keep_grant(request) -> None:
+    """Keep what the session signed in on ``request`` renews with, in its own
+    row; a sign-in granted no refresh token adds none, and a session a logout
+    ended while the provider answered stays ended."""
 
-    if token := getattr(request, "refresh_token", ""):
+    token = getattr(request, "refresh_token", "")
+    if token and SESSION_KEY in request.session:
         # The row names the session's, so that is stored first.
-        request.session.save()
+        try:
+            request.session.save()
+        except UpdateError:
+            return
         granted = {"refresh_token": token, "renew_at": _next_renewal(), "confirmed_at": timezone.now()}
         SessionGrant.objects.update_or_create(session_id=request.session.session_key, defaults=granted)
 
