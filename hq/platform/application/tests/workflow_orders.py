@@ -510,6 +510,16 @@ OPENINGS = {
         ("worker_reports_a_run", "succeeded"),
         ("time_passes", 6 * 60),
     ),
+    "a path rolled back twice while its preview waits past its time": (
+        *_SAVED,
+        ("person_rolls_back",),
+        ("worker_scans_the_head",),
+        ("time_passes", 25 * 60),
+        ("a_commit_lands", "more"),
+        ("worker_arrives",),
+        ("a_commit_lands", "more"),
+        ("person_rolls_back",),
+    ),
     "a path applied, whose report HQ refuses, then its next head applied, which leaves out what the machine has": (
         *_SAVED,
         *_PREVIEWED,

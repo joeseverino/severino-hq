@@ -251,8 +251,10 @@ def _at_work(found: Stands, finding: Finding, listed: Instance, *, own: bool) ->
     # Work that waits or runs past its step's stall still moves it, but one that stands at a person's press.
     way = listed.sequence
     pressed = way.yours is not None and way.yours is way.at
-    moved = under_way(listed.row) if own and not pressed else ()
-    waits = next(map(work_standing, moved), None)
+    # So does work filed in another instance this row is alone the row of (``notification_sources.rows``).
+    whole = (instances().get(step.within) for step in way.steps if step.alone)
+    moved = (listed.row, *(each.row for each in whole if each)) if own and not pressed else ()
+    waits = next((work_standing(work) for row in moved for work in under_way(row)), None)
     moving = lines.under_way or waits or awaited
     found = replace(found, under_way=found.under_way or moving, lead=listed.spec.opens(listed.row) if moving else None)
     if not listed.row.runs:
