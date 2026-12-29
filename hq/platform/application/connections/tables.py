@@ -5,10 +5,10 @@ from typing import Any
 
 from ..action_links import Press
 from ..asks import FAILED
-from ..github_account import CONNECT, DISCONNECT, Connected
+from ..github_account import CONNECT, DISCONNECT, PROVIDER, Connected
 from ..labels import Listed
 from ..page_body import Body, Checks, Empty, Notice, Part, Section, Way
-from ..page_reads import Remedy
+from ..page_reads import Remedy, here
 from ..pages import PageAction
 from ..pieces import Partial
 from ..security_checks import guide
@@ -140,7 +140,7 @@ def panel(path: Any, checks: Any, account: Connected) -> tuple[Part, ...]:
         Section("Your connection", contradicted(path)),
         Piece(Partial.PEERING, {"connection": connection, "security_checks": checks}, ""),
         Section("Identity", (connection.identity_facts, _vouched(connection))),
-        github(account),
+        *((github(account),) if here((PROVIDER,)) else ()),
         Section(
             "The link",
             (

@@ -173,6 +173,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             label="Connect your GitHub account",
             verb="Connect",
             reached_from="connection",
+            tools=(PROVIDER,),
         ),
         CapabilitySpec(
             DISCONNECT,
@@ -185,5 +186,6 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             label="Disconnect your GitHub account",
             verb="Disconnect",
             reached_from="connection",
+            tools=(PROVIDER,),
         ),
     )
