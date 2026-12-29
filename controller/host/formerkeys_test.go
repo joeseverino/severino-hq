@@ -31,9 +31,9 @@ func TestTheFormerKeysAreWhereHQKeptThem(t *testing.T) {
 		}
 		return c.Says(data + "\n")
 	}}
-	machine := &Machine{Command: programs.Command}
+	machine := &Machine{Command: programs.Command, ACME: acme}
 	for _, caller := range SignCallers {
-		if former, err := machine.FormerKeys(t.Context(), caller, acme); err != nil || len(former) != 0 {
+		if former, err := machine.FormerKeys(t.Context(), caller); err != nil || len(former) != 0 {
 			t.Errorf("a host with no %s key file retires %v (%v)", caller, former, err)
 		}
 	}
@@ -43,10 +43,10 @@ func TestTheFormerKeysAreWhereHQKeptThem(t *testing.T) {
 	for _, path := range append([]string{web}, seeds...) {
 		put(t, path, "key")
 	}
-	if former, err := machine.FormerKeys(t.Context(), SignWeb, acme); err != nil || !slices.Equal(former, []string{web}) {
+	if former, err := machine.FormerKeys(t.Context(), SignWeb); err != nil || !slices.Equal(former, []string{web}) {
 		t.Errorf("the web's former key is %v (%v)", former, err)
 	}
-	former, err := machine.FormerKeys(t.Context(), SignController, acme)
+	former, err := machine.FormerKeys(t.Context(), SignController)
 	slices.Sort(seeds)
 	if err != nil || !slices.Equal(former, seeds) {
 		t.Errorf("the controller's former keys are %v (%v), not %v", former, err, seeds)

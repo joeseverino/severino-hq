@@ -1,46 +1,45 @@
 # Backup
 
-HQ's state is six things:
-
-1. The SQLite database (`SEVERINO_DATABASE_PATH`).
-2. Uploaded receipt files (`SEVERINO_MEDIA_ROOT`).
-3. Generated exports (`SEVERINO_EXPORTS_ROOT`), which can be regenerated from
-   the database.
-4. The controller's sealing seed (`/opt/apps/severino-hq/secrets/seal/`),
-   without which no value HQ sealed to the controller can be opened
-   ([Secrets](Secrets.md#sealing-to-the-controller)).
-5. HQ's signing key ([Security](Security.md#signing-key)).
-6. The connections this machine keeps, on a host with no 1Password
-   ([Secrets](Secrets.md#kept-on-this-machine)).
+One nightly archive holds everything a new server needs to be the HQ you had.
 
 ## The backup
 
 `hq-host backup` ([`controller/host/backup.go`](../controller/host/backup.go))
-asks Docker where HQ's volumes are. It snapshots the live database with
-SQLite's `VACUUM INTO`, so a write in progress cannot tear it, and checks the
-snapshot's integrity. It then archives the snapshot with the uploads, the
-exports and the secrets a restore cannot get elsewhere:
+has the running release's own image copy the live database and check the
+copy's integrity, so a write in progress cannot tear it and the host needs no
+SQLite. It archives the copy with the rest of HQ's state:
 
 | In the archive | What | Left out |
 |---|---|---|
-| `severino.sqlite3`, `media/`, `exports/` | the snapshot, the uploads, the exports | never |
-| `seal/` | the sealing seed | before the controller has made one |
-| `django.key` | the signing key | where the host's vault item holds the same key |
-| `connections/` | what each kept connection holds, decrypted | on a host that reads its connections from 1Password |
+| `severino.sqlite3`, `media/`, `exports/` | the database, the uploads, the generated exports | never |
+| `seal/` | the controller's sealing seed, without which no value HQ sealed can be opened ([Secrets](Secrets.md#sealing-to-the-controller)) | before the controller has made one |
+| `acme/` | each certificate HQ issued with its private key, and the accounts and keys the controller keeps beside them | never |
+| `django.key` | HQ's signing key ([Security](Security.md#signing-key)) | where the host's vault item holds the same key |
+| `connections/` | the connections this machine keeps, decrypted ([Secrets](Secrets.md#kept-on-this-machine)) | on a host that reads its connections from 1Password |
+
+Four things are not in it:
+
+- `host.json` and `backup.env`, which you declare. Keep both with your
+  servers' own configuration.
+- What a 1Password vault gives HQ, which it gives again.
+- HQ's sign-in key, and a manager key the TPM holds. A new server makes its
+  own, to register once more ([Single Sign-On](Single-Sign-On.md)).
+- What is uploaded again: the exports an extension reads, beside the database.
 
 A kept connection that does not decrypt costs the archive that connection
-alone. The archive is written without it, then the unit fails and names it.
+alone. The archive is written without it, then the unit fails and names it. A
+missing database fails the run.
 
 The archive is encrypted as it is written, in process with
-[age](https://age-encryption.org)'s own library, so no plaintext archive is
-written. The archive is `severino-hq-<UTC timestamp>.tar.gz.age` in
-`/srv/severino-hq/backups`, mode `0640` with the web group (the controller
-reads it for the [off-site copy](#the-off-site-copy)), and appears whole or
-not at all. The host needs `sqlite3`.
+[age](https://age-encryption.org)'s own library, so no plaintext archive
+touches the disk, and only to post-quantum recipients (`age1pq1...`, ML-KEM-768
+with X25519). The seed, the certificates' private keys and every other secret in
+it have that one protection. So an identity that opens an archive opens every
+secret HQ holds, and signs as HQ: keep it off the host, as you keep those secrets.
 
-So a restore, onto a new machine too, needs no secret entered again. An
-identity that opens an archive therefore opens every secret HQ holds, and signs
-as HQ: keep it as you keep those secrets.
+It is `severino-hq-<UTC timestamp>.tar.gz.age` in `/srv/severino-hq/backups`,
+mode `0640` with the web group (the controller reads it for the
+[off-site copy](#the-off-site-copy)), and appears whole or not at all.
 
 ### Enabling it
 
@@ -50,18 +49,16 @@ sudo hq-host backup --key
 
 It makes the key, prints the identity that opens the archives once, writes the
 key's recipient to `/etc/severino-hq/backup.env` and makes the first archive.
-Keep the identity off the host.
 
 `severino-hq-backup.timer` then runs it nightly as root and keeps 30 days of
 archives, and of the databases an unfinished deploy set aside
-([Deployment](Deployment.md)). Until that file is there each run is skipped,
-which fails nothing, and Get started offers to back HQ up.
+([Deployment](Deployment.md)). Without that file each run is skipped, which
+fails nothing: Get started offers to back HQ up, and where the off-site bucket
+holds a copy, a notification says backups are no longer set up.
 
-Every archive is encrypted, and only to post-quantum hybrid recipients
-(`age1pq1...`, ML-KEM-768 with X25519). A run with a classic `age1...` X25519
-one is refused before anything is written. To use a key of your own, made
-with `age-keygen -pq` (age 1.3 or later), or another retention, write the file
-yourself, root-owned, mode `0600`, more than one recipient separated by commas:
+To use a key of your own, made with `age-keygen -pq` (age 1.3 or later), or
+another retention, write the file yourself, root-owned, mode `0600`, more than
+one recipient separated by commas:
 
 ```sh
 SEVERINO_BACKUP_AGE_RECIPIENTS=age1pq1...
@@ -69,17 +66,7 @@ SEVERINO_BACKUP_RETENTION_DAYS=30
 ```
 
 When the key is replaced, keep the previous identity until the last archive
-encrypted to it ages out, `SEVERINO_BACKUP_RETENTION_DAYS` after the change.
-
-A missing database fails the run instead of skipping it.
-
-`controller/host/restore_test.go` is the restore drill, which CI runs on every
-pull request: a backup, then a crash that leaves SQLite's log, later uploads
-and other secrets, then the restore, whose result is compared with the
-backup's. The Molecule scenario restores one with systemd's own encryption, on
-a machine whose key is another.
-
-Back up the snapshot, never the live `.sqlite3` file.
+encrypted to it ages out, here and in the bucket.
 
 ## The off-site copy
 
@@ -88,21 +75,15 @@ A local archive is not an off-host backup. HQ copies each one to a
 retention lock, through the optional `r2` connection
 ([Connections](Connections.md#cloudflare-r2-backups)).
 
-The backup unit, which holds the plaintext, has no network. Root makes the
-archive readable by the web group before it appears, and lends the newest one,
-read-only, to each applying controller pass (`lendArchive` in
-`controller/host/controller.go`). The controller, which never sees plaintext,
-lists the bucket. When the bucket lacks the archive and the connection
-manages, it uploads it with `If-None-Match: *`, then lists the bucket again
-(`controller/providers/r2.go`). That listing is the `r2.backup` reading: the
-newest archive's key, size and upload time, and how many the bucket keeps,
-shown on the connection's page and beside HQ's jobs on its own page. The
-upload and the pages agree because they read the same listing. An archive
-arrives on the first applying pass after the nightly run. The finding
-`offsite-backup-late` raises once two of the backup timer's runs, each up to
-its randomized delay late, pass with no newer copy, or with none at all once
-the connection has been set up that long (`findings.backup`, reading the
-timer's own `OnCalendar` and `RandomizedDelaySec`).
+The backup unit, which holds the plaintext, has no network. It lends the newest
+archive, read-only, to each applying controller pass (`lendArchive` in
+`controller/host/controller.go`). When the bucket lacks the archive and the
+connection manages, the controller, which never sees plaintext, uploads it with
+`If-None-Match: *`, then lists the bucket again (`controller/providers/r2.go`).
+That listing is the `r2.backup` reading the pages show. An archive arrives on
+the first applying pass after the nightly run. The finding `offsite-backup-late`
+raises once two of the timer's runs, each up to its randomized delay late, pass
+with no newer copy (`findings.backup`).
 
 What holds:
 
@@ -145,58 +126,77 @@ Secret Access Key, the account's S3 endpoint
 set to `1`. The next controller pass probes the bucket, and the one after the
 nightly backup uploads its archive.
 
-To restore from the bucket, fetch an archive and follow [Restore](#restore):
-
-```sh
-npx wrangler r2 object get <bucket>/severino-hq-<timestamp>.tar.gz.age --file severino-hq-<timestamp>.tar.gz.age --remote
-```
-
 ## Restore
 
-Decrypt the archive where its key is, with age 1.3 or later, which reads
-post-quantum identities, and send it to the host:
+1. Where the archive's key is, get the archive, from the bucket if the server is
+   gone (its dashboard lists them by date):
 
-```sh
-age -d -i severino-backup.key severino-hq-<timestamp>.tar.gz.age | ssh <host> 'umask 077; cat > restore.tar.gz'
-```
+   ```sh
+   npx wrangler r2 object get <bucket>/severino-hq-<timestamp>.tar.gz.age --file severino-hq-<timestamp>.tar.gz.age --remote
+   ```
 
-Then, on the host, which runs a release at least as new as the archive's:
+2. Decrypt it there, with [age](https://github.com/FiloSottile/age/releases) 1.3
+   or later, and send it to the server. `severino-backup.key` is a file holding
+   the identity `hq-host backup --key` printed:
 
-```sh
-sudo hq-host restore restore.tar.gz
-```
+   ```sh
+   age -d -i severino-backup.key severino-hq-<timestamp>.tar.gz.age | ssh <host> 'umask 077; cat > restore.tar.gz'
+   ```
 
-An archive older than release 482426e2 needs one step first, since later
-releases hold HQ's tables as one migration each and refuse a database that
-ran only some of the ones they replace. Extract the archive to a directory, run
-`python manage.py migrate` from that release's image on the database in it, and
-restore the directory, holding only the files it came with. Until then the
-restore refuses it and changes nothing.
+3. On the server, which runs or is given a release at least as new as the
+   archive's:
 
-It takes the directory an archive was extracted to as well. It either puts
-back exactly what the archive holds, or changes nothing and says why
-([`controller/host/restore.go`](../controller/host/restore.go)). While HQ still
-serves, it checks the archive and has the installed release migrate its
-database. It says when the archive's last act was and asks you to type
-`restore`. Then it stops HQ, puts the archive's state in its place and starts
-HQ. If HQ does not serve it, what was there before goes back. A playbook
-that is running is never cut off: the restore refuses until it ends.
+   - **A server that runs HQ:**
 
-A restore cut off part way, as by a power cut, is put right by running it
-again: it asks, puts back what HQ held before the cut restore, then restores.
+     ```sh
+     sudo hq-host restore restore.tar.gz
+     ```
 
-What the archive held waiting or under way ends on Runs as "HQ was restored
-from a backup". Every agent is paused and everyone signed out, since HQ may
-have shut one out after the archive was made: read the Agents page, then
-resume them there. HQ then applies what it declared at the archive's moment
-over anything changed since.
+   - **A new server:** put your `host.json` and `backup.env` in
+     `/etc/severino-hq/` if you keep them. If `host.json` names `connect`,
+     [set 1Password Connect up](Secrets.md#setting-up-1password-connect). Then do
+     [Install](Install.md)'s first step and give the second the archive. No first
+     account is asked for: yours is in it. If you ran an image of your own copy, name
+     it here in place of the public one.
 
-Each connection in the archive is encrypted again for the machine the restore
-runs on. A host whose `host.json` names `connect` reads its own from its vault,
-so it leaves those in the archive out, says so, and restores the rest.
+     ```sh
+     sudo hq-host install --restore restore.tar.gz ghcr.io/joeseverino/severino-hq@sha256:DIGEST
+     ```
 
-An archive leaves out what is uploaded again (the exports an extension reads,
-beside the database) and what the host holds or makes itself (`host.json`, the
-vault's secrets, certificates, HQ's sign-in keys).
+   Either says when the archive's last act was, and goes on once you type
+   `restore`.
 
-Delete `restore.tar.gz` afterwards: it is every secret HQ holds, in the clear.
+4. Delete the plaintext, which is every secret HQ holds:
+
+   ```sh
+   rm restore.tar.gz
+   ```
+
+5. On a new server that signs in through Pocket ID, make its sign-in keys
+   and register them, as [Single Sign-On](Single-Sign-On.md#setting-it-up) says.
+
+6. Read the Agents page and resume your agents. Every agent is paused and
+   everyone signed out, since HQ may have shut one out after the archive was
+   made.
+
+A restore puts back exactly what the archive holds, or changes nothing and
+says why ([`controller/host/restore.go`](../controller/host/restore.go)). While
+HQ still serves, the installed release checks the archive's database and
+migrates it. Then HQ stops, the archive's state takes its place and HQ starts. If
+HQ does not serve it, what was there before goes back. It refuses while a playbook
+runs. One cut off part way, as by a power cut, is put right by running it again.
+It takes the directory an archive was extracted to as well.
+
+HQ then applies what it declared at the archive's moment over anything changed
+since. What was waiting or under way ends on Runs as "HQ was restored from a
+backup". The certificates are delivered as they were, with no new one asked of
+the authority until each is due. Each kept connection is encrypted again for this
+machine, or left out where `host.json` names `connect`.
+
+An archive made by the release before is restored by the same steps. It holds no
+`acme/`, so on a new server renew each certificate once in HQ.
+
+`controller/host/restore_test.go` is the restore drill, which CI runs on every
+pull request. The Molecule scenarios restore an archive with systemd's own
+encryption, over an HQ whose machine has another key and, at each release, on a
+server HQ was taken off.

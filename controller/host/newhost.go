@@ -361,6 +361,11 @@ func (d *Deployer) prerequisites(ctx context.Context, first bool) (has, missing 
 	if _, err := d.Command(ctx, "python3", "--version").Said(); err != nil {
 		missing = append(missing, "it has no python3, which its setup runs on: sudo apt install python3")
 	}
+	// systemd seals to the host's own key where the libraries are missing, and
+	// says so to no one; it opens them by name, so no package needs them.
+	if tpm, _ := d.Command(ctx, "systemd-analyze", "has-tpm2").Said(); strings.Contains(tpm, "+driver") && strings.Contains(tpm, "-libraries") {
+		missing = append(missing, "it has a TPM, and not every library systemd seals secrets to it with: sudo apt install libtss2-esys-3.0.2-0t64 libtss2-rc0t64")
+	}
 	if free, _, err := hostcore.Statfs(d.FreeOn); err == nil && free < d.FreeBytes {
 		missing = append(missing, fmt.Sprintf("%d MiB are free on %s, and HQ needs %d: free some", free>>20, d.FreeOn, d.FreeBytes>>20))
 	} else if err == nil {

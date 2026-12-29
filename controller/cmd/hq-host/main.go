@@ -324,7 +324,7 @@ func signer(verb string) func(context.Context, call, []string) int {
 			Caller: hostcore.WebUID,
 			Become: sign.Become,
 			Former: func(client sign.Client) ([]string, error) {
-				return machine(c.stderr).FormerKeys(context.Background(), string(client), host.ACMEDir)
+				return machine(c.stderr).FormerKeys(context.Background(), string(client))
 			},
 		})
 	}
@@ -405,6 +405,7 @@ func machine(stdout io.Writer) *host.Machine {
 		LogDir:     "/var/log/severino-hq",
 		State:      host.StateDir,
 		Seal:       host.SealDir,
+		ACME:       host.ACMEDir,
 		SealPublic: host.SealPublicKey,
 		SecretKey:  host.SecretKeyFile,
 		KeptDir:    project.KeptDir,
@@ -445,7 +446,6 @@ func controller(stdout, stderr io.Writer, log *slog.Logger) *host.Controller {
 	return &host.Controller{
 		Machine:        machine(stdout),
 		SecretDir:      hostcore.SecretDir,
-		ACME:           host.ACMEDir,
 		Tailscaled:     host.TailscaledSocket,
 		TailscaledUnit: host.TailscaledEnabledUnit,
 		NftablesUnit:   host.NftablesEnabledUnit,

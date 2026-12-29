@@ -13,10 +13,10 @@ import (
 
 // FormerKeys are the files that held caller's key before its signer did: the
 // web's beside its database on the data volume, and the controller's in its
-// certificate state, acme, one for each client of each Pocket ID it signed
+// certificate state, one for each client of each Pocket ID it signed
 // for. Once the TPM holds the key nothing reads them, and a copy of the disk
 // would carry them, so `hq-host sign --provision` removes them.
-func (m *Machine) FormerKeys(ctx context.Context, caller, acme string) ([]string, error) {
+func (m *Machine) FormerKeys(ctx context.Context, caller string) ([]string, error) {
 	switch caller {
 	case SignWeb:
 		data, err := m.dataDir(ctx)
@@ -31,7 +31,7 @@ func (m *Machine) FormerKeys(ctx context.Context, caller, acme string) ([]string
 		}
 		return []string{path}, nil
 	case SignController:
-		return filepath.Glob(runtime.PocketIDKeyFiles(acme))
+		return filepath.Glob(runtime.PocketIDKeyFiles(m.ACME))
 	}
 	return nil, fmt.Errorf("no signer's caller is %q", caller)
 }

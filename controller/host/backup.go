@@ -123,8 +123,8 @@ func parseRecipient(recipient string) (*age.HybridRecipient, error) {
 }
 
 // Backup archives HQ's volumes, where docker says they are, so a host
-// arranges no path for it to find them, with the connections the host keeps
-// itself and HQ's signing key, decrypted, inside the archive's encryption. What
+// arranges no path for it to find them, with the controller's sealing seed and
+// certificates, the connections the host keeps itself and HQ's signing key, decrypted, inside the archive's encryption. What
 // of those it cannot read leaves them out and never the archive: it is
 // written first, and then the run fails naming each.
 func (m *Machine) Backup(ctx context.Context, getenv func(string) string) error {
@@ -145,7 +145,7 @@ func (m *Machine) Backup(ctx context.Context, getenv func(string) string) error 
 		return fmt.Errorf("there is no database at %s to back up", database)
 	}
 	held, unread := m.carried(ctx)
-	if err := m.backup(ctx, settings, database, map[string]string{"media": at["/media"], "exports": at["/exports"], "seal": m.Seal}, held, time.Now()); err != nil {
+	if err := m.backup(ctx, settings, database, map[string]string{"media": at["/media"], "exports": at["/exports"], "seal": m.Seal, "acme": m.ACME}, held, time.Now()); err != nil {
 		return errors.Join(err, unread)
 	}
 	if unread != nil {
@@ -292,7 +292,7 @@ func (m *Machine) writeArchive(file io.Writer, recipients []*age.HybridRecipient
 }
 
 // archived is each directory an archive holds beside the database.
-var archived = []string{"media", "exports", "seal"}
+var archived = []string{"media", "exports", "seal", "acme"}
 
 // assemble writes a gzipped tar of the snapshot at its top level, what is held,
 // and each directory that exists under its name, warning on warn about a file

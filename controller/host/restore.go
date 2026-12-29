@@ -27,7 +27,7 @@ import (
 const restoreName = "severino-hq-restore"
 
 // notArchived is what an archive leaves out, and why.
-const notArchived = "An archive leaves out what is uploaded again (the exports an extension reads, beside the database) and what the host holds or makes itself (host.json, the vault's secrets, certificates, HQ's sign-in keys)."
+const notArchived = "An archive leaves out what is uploaded again (the exports an extension reads, beside the database) and what the host holds or makes itself (host.json, the vault's secrets, HQ's sign-in key)."
 
 // staged is where a restore readies what takes the place of live, beside it,
 // out of reach of the image that readies the database.
@@ -176,7 +176,7 @@ func (d *Deployer) clearRestore(ctx context.Context) error {
 	if err := d.writeTrades(nil); err != nil {
 		return err
 	}
-	if err := errors.Join(os.RemoveAll(staged(d.Seal)), os.RemoveAll(staged(d.KeptDir)), os.RemoveAll(staged(d.SecretKey)), d.run(ctx, "docker", "volume", "rm", "--force", restoreName)); err != nil {
+	if err := errors.Join(os.RemoveAll(staged(d.Seal)), os.RemoveAll(staged(d.ACME)), os.RemoveAll(staged(d.KeptDir)), os.RemoveAll(staged(d.SecretKey)), d.run(ctx, "docker", "volume", "rm", "--force", restoreName)); err != nil {
 		return err
 	}
 	return os.Remove(d.tradesPath())
@@ -311,7 +311,7 @@ func (d *Deployer) trades(ctx context.Context, stage string) ([]trade, error) {
 	} else if held {
 		trades = append(trades, trade{Staged: staged(d.Seal), Live: d.Seal})
 	}
-	for _, live := range []string{d.KeptDir, d.SecretKey} {
+	for _, live := range []string{d.ACME, d.KeptDir, d.SecretKey} {
 		if _, err := os.Lstat(staged(live)); err == nil {
 			trades = append(trades, trade{Staged: staged(live), Live: live})
 		} else if !errors.Is(err, fs.ErrNotExist) {
@@ -495,8 +495,12 @@ func (d *Deployer) unarchive(ctx context.Context, from, stage string) error {
 	if parts != 3 {
 		return fmt.Errorf("it lacks %s, media or exports, which every backup of HQ's holds", Database)
 	}
-	if seal := filepath.Join(stage, "seal"); slices.ContainsFunc(holds, func(entry fs.DirEntry) bool { return entry.Name() == "seal" }) {
-		if err := errors.Join(d.run(ctx, "cp", "-a", seal, staged(d.Seal)), os.RemoveAll(seal)); err != nil {
+	for name, live := range map[string]string{"seal": d.Seal, "acme": d.ACME} {
+		from := filepath.Join(stage, name)
+		if _, err := os.Lstat(from); errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err := errors.Join(d.run(ctx, "cp", "-a", from, staged(live)), os.RemoveAll(from)); err != nil {
 			return err
 		}
 	}

@@ -526,6 +526,7 @@ func newFakeHost(t *testing.T) *fakeHost {
 		State:      filepath.Join(root, "state"),
 		Seal:       filepath.Join(root, "kept", "seal"),
 		SealPublic: filepath.Join(root, "state", "seal", "public.key"),
+		ACME:       filepath.Join(root, "kept", "acme"),
 		SecretKey:  filepath.Join(root, "kept", "django.key"),
 		KeptDir:    filepath.Join(root, "kept", "connections"),
 		AppEnv:     filepath.Join(root, "run", "severino-hq-secrets", "web", hostcore.AppEnvName),

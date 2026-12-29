@@ -40,8 +40,6 @@ type Controller struct {
 	*Machine
 	// SecretDir is the renderer's tmpfs (SecretDir on a host).
 	SecretDir string
-	// ACME is the controller's certificate state (ACMEDir on a host).
-	ACME string
 	// Tailscaled is the tailscale daemon's local API socket.
 	Tailscaled string
 	// TailscaledUnit and NftablesUnit are the links systemd keeps for each

@@ -44,10 +44,10 @@ copied.
 sudo hq-host install ghcr.io/joeseverino/severino-hq@sha256:DIGEST
 ```
 
-It first checks the machine and names everything it lacks at once, each with
-what puts it right. Then it asks for HQ's address, where Enter takes the name
-Tailscale gives this server, and for the name and password you will sign in
-with, 12 characters or more. The rest takes a few minutes and asks nothing:
+It first names everything the machine lacks at once, each with what puts it
+right, such as the library a server with a TPM needs. Then it asks for HQ's address,
+where Enter takes the name Tailscale gives this server, and for the name and
+password you will sign in with, 12 characters or more. The rest takes a few minutes:
 
 ```text
 This machine: systemd 257, Docker 29.10.2, 41 GB free, Tailscale up. Ready.
@@ -58,7 +58,8 @@ Password again:
 ```
 
 It ends with `HQ is healthy` and the address to open. Where it stops, run it
-again: it goes on from there, and on a finished install it changes nothing.
+again: a finished install changes nothing. To bring back an HQ you backed up,
+[give it the archive](Backup.md#restore).
 
 ## 3. Sign in
 
@@ -68,9 +69,9 @@ dashboard, lists what a new HQ can do next, and each step goes once it is done.
 
 ## 4. Connect a provider
 
-HQ knows what its connections can read. For each provider, **Connections** says
-which credential to make and which permissions to tick. Then give it to HQ on the
-server, which asks for it without showing it, tries it and keeps it encrypted:
+For each provider, **Connections** says which credential to make and which
+permissions to tick. Then give it to HQ on the server, which tries it and keeps
+it encrypted:
 
 ```sh
 sudo hq-host connect tailscale
@@ -85,9 +86,7 @@ command lists what this server keeps ([Secrets](Secrets.md#kept-on-this-machine)
 sudo hq-host check
 ```
 
-One line for each thing it checks: HQ answers, its secrets were rendered, and
-the server is set up as its release sets it up. `FAIL` marks a line that
-needs attention, and the line says what to do.
+One line for each thing it checks. One marked `FAIL` says what to do.
 
 ## Updates
 

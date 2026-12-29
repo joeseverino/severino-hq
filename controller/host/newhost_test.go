@@ -24,6 +24,8 @@ type box struct {
 	// systemd, docker, tailscale and serves are what each program says, ""
 	// for one that is not there.
 	systemd, docker, tailscale, serves, python string
+	// tpm is what systemd-analyze says it can use of one.
+	tpm string
 	// operator is the account HQ made, which refuses the password it was told
 	// to, and given every stdin it was handed.
 	operator account
@@ -70,6 +72,8 @@ func newBox(t *testing.T) *box {
 			b.starts()
 		case c.Is("systemctl --version"):
 			return says(b.systemd)
+		case c.Is("systemd-analyze has-tpm2"):
+			return true, c.Exits(4, b.tpm, "")
 		case c.Is("docker info "):
 			return says(b.docker)
 		case c.Is("timedatectl "):
@@ -153,13 +157,14 @@ func TestAnInstallNamesEverythingAMachineLacksTogether(t *testing.T) {
 	b.docker = `{"ServerVersion":"29.10.2","Architecture":"aarch64","KernelVersion":"5.15.0","SecurityOptions":["name=userns"]}`
 	b.tailscale = `{"BackendState":"Running","Self":{"DNSName":"box.example.ts.net."},"CertDomains":null}`
 	b.serves = servesOther
+	b.tpm = "partial\n-firmware\n+driver\n+system\n+subsystem\n-libraries\n  +libtss2-esys.so.0\n  -libtss2-rc.so.0\n"
 
 	err = b.d.InstallImage(t.Context(), next, "", Place{}, Operator{})
 
 	if err == nil {
 		t.Fatal("it was installed")
 	}
-	for _, fix := range []string{"systemd is 255", "no python3", "snap", "aarch64", "5.15.0", "userns-remap", "MiB are free", b.d.Port, "admin/dns", "serve --https=443 off"} {
+	for _, fix := range []string{"systemd is 255", "no python3", "libtss2-rc0t64", "snap", "aarch64", "5.15.0", "userns-remap", "MiB are free", b.d.Port, "admin/dns", "serve --https=443 off"} {
 		if strings.Count(err.Error(), fix) != 1 {
 			t.Errorf("%q is not said once in:\n%v", fix, err)
 		}
@@ -167,12 +172,15 @@ func TestAnInstallNamesEverythingAMachineLacksTogether(t *testing.T) {
 	b.unchanged(t)
 
 	// Nothing there at all, which each says of itself alone.
-	b.systemd, b.docker, b.tailscale = "", "", ""
+	b.systemd, b.docker, b.tailscale, b.tpm = "", "", "", "no\n-firmware\n-driver\n+system\n+subsystem\n-libraries\n"
 	err = b.d.InstallImage(t.Context(), next, "", Place{}, Operator{})
 	for _, fix := range []string{"no systemd", "docs.docker.com", "sudo tailscale up", "--address https://hq.example.com --network 10.0.0.0/24"} {
 		if err == nil || strings.Count(err.Error(), fix) != 1 {
 			t.Errorf("%q is not said once in:\n%v", fix, err)
 		}
+	}
+	if strings.Contains(err.Error(), "libtss2") {
+		t.Errorf("a machine with no TPM is asked for its library:\n%v", err)
 	}
 	b.unchanged(t)
 }
@@ -238,7 +246,7 @@ func TestANewServerIsInstalledFromAnArchive(t *testing.T) {
 	_, _, archive, seed := used(t)
 	b := newBox(t)
 	b.keeps("new")
-	if err := errors.Join(os.Remove(b.machine.HostConfig), os.MkdirAll(b.volume("media"), 0o755), os.MkdirAll(b.volume("exports"), 0o755)); err != nil {
+	if err := errors.Join(os.Remove(b.machine.HostConfig), os.MkdirAll(b.volume("media"), 0o755), os.MkdirAll(b.volume("exports"), 0o755), os.MkdirAll(b.machine.ACME, 0o700)); err != nil {
 		t.Fatal(err)
 	}
 	const readied, confirm = " release --restored", "Type restore to go on: "
@@ -267,7 +275,7 @@ func TestANewServerIsInstalledFromAnArchive(t *testing.T) {
 		t.Errorf("asked %q, and handed HQ %q", asked, b.given)
 	}
 	held := b.holds(t)
-	if held["database"] != "300|0|0" || held["key"] != "key-one" || held["connections/portainer"] != "token-one" || held["seal/"+seed] == "" || held["media/receipts/receipt.txt"] != "receipt-proof\n" {
+	if held["database"] != "300|0|0" || held["key"] != "key-one" || held["connections/portainer"] != "token-one" || held["seal/"+seed] == "" || held["acme/certificate/example/privkey.pem"] != "certificate-one" || held["media/receipts/receipt.txt"] != "receipt-proof\n" {
 		t.Errorf("the new server holds %q", held)
 	}
 	if !b.called("systemctl start "+BackupUnit) || !strings.HasSuffix(b.out.String(), "Open "+tailnetAddress+"\n") {

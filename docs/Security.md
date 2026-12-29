@@ -845,7 +845,7 @@ is refused the audit log (`read_audit_log`) and the calendar
       controller's own state
       (`<ACME directory>/pocket-id/`, mode 0600, named by a digest of the
       issuer and the client), never in the image, the vault or the web
-      process. Each client the controller signs for holds a key of its own.
+      process. A [backup](Backup.md#the-backup) carries it, encrypted. Each client the controller signs for holds a key of its own.
     - Pocket ID pins the public half on the client (Public keys, never a JWKS
       URL), so it fetches nothing and nothing HQ serves can change what it
       trusts. The public key reveals nothing secret; the page shows it to be

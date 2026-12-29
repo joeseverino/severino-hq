@@ -26,6 +26,8 @@ type Machine struct {
 	// Seal holds the controller's sealing keys (SealDir on a host), and
 	// SealPublic the public half the web seals with (SealPublicKey).
 	Seal, SealPublic string
+	// ACME is the controller's certificate state (ACMEDir on a host).
+	ACME string
 	// SecretKey is HQ's signing key (SecretKeyFile on a host), and AppEnv the
 	// application environment the renderer wrote.
 	SecretKey, AppEnv string
