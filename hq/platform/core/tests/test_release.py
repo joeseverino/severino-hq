@@ -70,12 +70,6 @@ class ReleaseTests(TransactionTestCase):
 
         self.migrate.assert_not_called()
 
-    def test_a_migration_a_live_webs_writes_cannot_wait_out_may_not_overlap(self):
-        said = StringIO()
-        with patch.dict(release.connection.settings_dict["OPTIONS"], timeout=0):
-            call_command("release", stdout=said)
-        self.assertEqual(said.getvalue().splitlines()[-1], "overlap=no:too-long migrate")
-
     def applied(self, *more: tuple[str, str], none: bool = False):
         """Django's record of what this database applied, with ``more`` in it, or empty."""
 
@@ -115,13 +109,11 @@ class ReleaseReprojectionTests(TransactionTestCase):
         row = SearchDocument.objects.filter(scope="records", object_id=node.key)
         row.update(body="harbor")
 
-        said = StringIO()
         with shipping("search_index") as added:
             # No flush between tests empties Django's own record of what it applied.
             self.addCleanup(MigrationRecorder(release.connection).record_unapplied, *added)
-            call_command("release", stdout=said, stderr=StringIO())
+            call_command("release", stdout=StringIO(), stderr=StringIO())
 
-        self.assertRegex(said.getvalue().splitlines()[-1], r"^overlap=(yes|no:[a-z-]+ \S+)$")
         self.assertEqual(row.get().body, "harbor")
         with held_jobs() as jobs:
             outbound_work.start_due_at_start()

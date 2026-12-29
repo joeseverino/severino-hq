@@ -39,20 +39,13 @@ func activeState(ctx context.Context, unit string) string {
 	return out
 }
 
-func runs(state string) bool { return state == "activating" || serves(state) }
-
-func serves(state string) bool { return state == "active" || state == "reloading" }
+func runs(state string) bool { return state == "activating" || state == "active" }
 
 // Restart is one systemctl call, which waits until HQ answers its health
-// check. An HQ that serves goes on until another does on the new environment
-// (hq-host hand-over), and is kept where none will. One still starting may
-// have read the environment before, so it starts again.
+// check, while systemd holds HQ's port and a request that comes waits. One
+// still starting may have read the environment before, so it starts again.
 func (u UnitWeb) Restart(ctx context.Context) error {
-	how := "restart"
-	if serves(activeState(ctx, u.Unit)) {
-		how = "reload"
-	}
-	return hostcore.Command(ctx, "systemctl", how, u.Unit).Run()
+	return hostcore.Command(ctx, "systemctl", "restart", u.Unit).Run()
 }
 
 // Relisten leaves a stopped listener stopped, since it reads the document when

@@ -91,8 +91,6 @@ func TestEachServiceIsConfinedButForWhatItIsGiven(t *testing.T) {
 		// The events watcher holds Docker's socket and the system bus.
 		eventsUnit:                  nil,
 		"severino-hq-unit@.service": nil,
-		// It is asked to hand over there.
-		hostcore.WebUnit: {"RuntimeDirectory=" + filepath.Base(WebAsksDir)},
 	}
 	shipped, err := Shipped(shippedUnits)
 	if err != nil {

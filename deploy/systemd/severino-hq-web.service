@@ -26,15 +26,8 @@ Type=notify
 NotifyAccess=main
 User=root
 ExecStart=/usr/local/lib/severino-hq/deploy/bin/hq-host run-web
-# A reload runs another web and hands it HQ's port while this one serves. The
-# command asks this unit's main process for it and waits for the answer, so a
-# reload that did not hand over fails, and HQ goes on as it was.
-ExecReload=/usr/local/lib/severino-hq/deploy/bin/hq-host hand-over
-# Where it is asked (WebAsksDir in controller/host/layout.go).
-RuntimeDirectory=severino-hq-web
 # The wait for the environment (four minutes), the release phase's migration
-# (three) and the image's start period. It bounds a reload too, past
-# hq-host's own bound on one (AskBound in controller/host/layout.go).
+# (three) and the image's start period.
 TimeoutStartSec=9min
 # Past hq-host's own bound on a stop (StopBound in controller/host/layout.go),
 # so hq-host ends the stop, never systemd's kill, which would leave the

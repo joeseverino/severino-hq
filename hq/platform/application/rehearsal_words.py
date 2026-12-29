@@ -55,7 +55,7 @@ _FOUND = {
 
 
 def found(outcome: str) -> str:
-    """What a check found, in words: ``ok,7,overlap=yes`` is "Passed in 7 seconds"."""
+    """What a check found, in words: ``ok,7`` is "Passed in 7 seconds"."""
 
     state = outcome.partition(",")[0]
     word = _FOUND.get(state) or state[:1].upper() + state[1:].replace("-", " ")
@@ -66,12 +66,6 @@ def found(outcome: str) -> str:
 def lasted(outcome: str) -> str:
     """How long a check that is timed took: "7 seconds", or "" for any other."""
 
+    # A release may have said more after them, as one that ended before this does.
     seconds = outcome.partition(",")[2].partition(",")[0]
     return f"{seconds} second{'' if seconds == '1' else 's'}" if seconds else ""
-
-
-def overlap(outcome: str) -> str:
-    """What the migration said of the live HQ serving through it: "yes",
-    "no:" and why, "unread", or "" where it said nothing."""
-
-    return outcome.partition(",overlap=")[2]

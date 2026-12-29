@@ -1557,8 +1557,7 @@ nothing leaked.
       answers only loopback, every caller, browser or MCP client, comes through
       the reverse proxy, and no other process can bind it while HQ restarts. No
       process of root's reads a request: `hq-host` hands the socket on, to the
-      one container it finds healthy. Only root can ask it for a handover, in a
-      directory of root's (`controller/host/handover.go`).
+      one container it finds healthy.
 - [ ] Caddy or Tailscale Serve terminates TLS.
 - [ ] A co-located proxy is the only member of `SEVERINO_TRUSTED_PROXIES`
       (`127.0.0.1/32,::1/128`). `SEVERINO_TRUSTED_NETWORKS` is unset,

@@ -9,10 +9,9 @@
 # A boot starts HQ before its environment is rendered: the unit must wait,
 # start nothing, and leave the file's path alone, then come up healthy once
 # the file is there. The setup started HQ already, so this boot is a reboot. A
-# crash must bring it back. A restart must refuse no request, and a reload must
-# hand HQ to another container. A release that only adds to the schema must
-# take over with no request refused, or leave the one before serving, and one
-# that changes it and cannot serve must be undone, schema and all. The unit
+# crash must bring it back. A restart must refuse no request, and so must a
+# release, which is kept where it serves and undone, schema and all, where it
+# cannot. The unit
 # runs as the playbook installed it, with the drop-ins every HQ service shares,
 # so the drill proves HQ serves inside its sandbox and comes back however often
 # it is started. A controller pass must read the host's units inside its own.
@@ -30,7 +29,6 @@ secrets=/run/severino-hq-secrets/web
 env_file="$secrets/severino_hq_env"
 dropin=/etc/systemd/system/severino-hq-web.service.d
 recorded=/var/lib/severino-hq/release
-overlaps=/var/lib/severino-hq/overlaps
 # Each failure in words, and the name of each case that failed or did not run.
 noted=$(mktemp)
 failed=$(mktemp)
@@ -80,7 +78,6 @@ note() {
 # it, whatever the case left.
 settled() {
   await active 180 && healthy || return 1
-  sudo rm -f "$overlaps"
   sudo docker inspect --format '{{.Config.Image}}' severino-hq | sudo tee "$recorded" >/dev/null
 }
 
@@ -171,17 +168,9 @@ answered() {
   echo "$name: each of $(wc -l <"$served") requests was answered, the slowest in $(sort -n "$served" | tail -n 1)s."
 }
 
-# HQ's container, and the process that supervises it, which a handover keeps
-# and a restart does not. It is asked first: a deploy that restarted HQ in
-# place of handing it over fails every later check of a handover too, and its
-# own log says why it did.
-serving() { sudo docker inspect --format '{{.Id}}' severino-hq; }
-supervisor() { systemctl show --property MainPID --value severino-hq-web.service; }
-handed_over() { [ "$(supervisor)" = "$supervised" ] || fail "HQ was restarted, never handed over."; }
-
 # Releases of the drill's, each the running one with one more migration and the
 # runner this host's tree pins. Each is switched to by the code a deploy runs,
-# its rollback included (hq-host replace), told what a rehearsal would say.
+# its rollback included (hq-host replace).
 # drilled NAME OPERATION [LINE]: the digest of a release whose migration
 # OPERATION makes the table core_NAME, with one more LINE of its Dockerfile.
 drilled() {
@@ -219,9 +208,6 @@ host=/usr/local/lib/severino-hq/deploy/bin/hq-host
 migrated() { [ "$(query "SELECT count(*) FROM sqlite_master WHERE name = 'core_$1'")" = 1 ]; }
 applied() { query "SELECT count(*) FROM django_migrations"; }
 runs() { [ "$(sudo docker inspect --format '{{.Config.Image}}' severino-hq)" = "$1" ] && [ "$(cat "$recorded")" = "$1" ] && healthy; }
-# said ANSWER: a release phase since $since judged its migrations so.
-said() { grep -q "^overlap=$1" <<<"$(sudo journalctl --no-pager --output cat --unit severino-hq-web.service --since "$since")"; }
-
 # A boot: /run is empty, and the unit starts before the render.
 boot() {
   # The case is the one renderer here, whenever the timer next comes round.
@@ -290,79 +276,28 @@ restart() {
   answered
 }
 
-# The same process hands HQ over to another container, and nothing waits on it.
-reload() {
-  first=$(serving)
-  supervised=$(supervisor)
+# A release that serves is kept, and the next case starts from it.
+release() {
+  image=$(drilled kept "$(adds kept)")
   asks
-  sudo systemctl reload severino-hq-web.service || fail "HQ was not handed over."
+  sudo "$host" replace "$image" || fail "the release was not kept."
   answered
-  handed_over
-  [ "$(serving)" != "$first" ] || fail "the same container serves."
-  [ "$(sudo docker ps --all --quiet --filter 'name=^/?severino-hq(-next|-retiring)?$' | wc -l)" = 1 ] \
-    || fail "more than HQ's one container is left."
-}
-
-# A release that only adds to the schema and cannot serve: the web before it
-# serves throughout, and after.
-refused_release() {
-  image=$(drilled refused "$(adds refused)" "$broken")
-  supervised=$(supervisor)
-  asks
-  if sudo "$host" replace --overlap yes "$image"; then
-    fail "a release that cannot serve was kept."
-  fi
-  answered
-  handed_over
-  migrated refused || fail "it did not migrate, so the drill proves nothing."
-  said yes || fail "its release phase does not say it may overlap."
-  runs "$pinned" || fail "the previous release does not serve."
-}
-
-# A reload that is refused, which no deploy rolls back, leaves the web before it
-# all of HQ. The sockets the controller reaches it by are the next case's.
-refused_reload() {
-  image=$(drilled refused "$(adds refused)" "$broken")
-  first=$(serving)
-  supervised=$(supervisor)
-  echo "$image" | sudo tee "$recorded" "$overlaps" >/dev/null
-  asks
-  if sudo systemctl reload severino-hq-web.service; then
-    fail "HQ was handed to a web that cannot serve."
-  fi
-  answered
-  sudo rm "$overlaps"
-  echo "$pinned" | sudo tee "$recorded" >/dev/null
-  handed_over
-  # Else the reload was refused before the web that cannot serve was tried.
-  said yes || fail "the release it was refused for did not migrate, so the drill proves nothing."
-  [ "$(serving)" = "$first" ] || fail "the web before it does not serve."
-  runs "$pinned" || fail "the web before it does not answer, or is not the release recorded."
-}
-
-# One that only adds and serves is handed HQ, and the next starts from it.
-handover() {
-  image=$(drilled handed "$(adds handed)")
-  supervised=$(supervisor)
-  asks
-  sudo "$host" replace --overlap yes "$image" || fail "the release was not kept."
-  answered
-  handed_over
-  migrated handed || fail "the release did not migrate, so the drill proves nothing."
+  migrated kept || fail "the release did not migrate, so the drill proves nothing."
   runs "$image" || fail "the release does not serve."
 }
 
-# One that rewrites data and cannot serve: HQ stops first, what is asked
-# meanwhile waits, and the release before comes back on the schema it knows.
+# One that cannot serve: what is asked meanwhile waits, and the release before
+# comes back on the schema it knows.
 schema_rollback() {
-  image=$(drilled undone 'migrations.RunSQL("CREATE TABLE core_undone (id integer)")' "$broken")
+  image=$(drilled undone "$(adds undone)" "$broken")
   before=$(applied)
   asks
-  if sudo "$host" replace --overlap no:data-rewritten "$image"; then
+  if sudo "$host" replace "$image"; then
     fail "a release that cannot serve was kept."
   fi
   answered
-  said no:data-rewritten || fail "it did not migrate, or does not say it may not overlap."
+  grep -q "^Kept the database before migrating" <<<"$(sudo journalctl --no-pager --output cat --unit severino-hq-web.service --since "$since")" \
+    || fail "it did not migrate, so the drill proves nothing."
   runs "$pinned" || fail "the previous release does not serve."
   if migrated undone || [ "$(applied)" != "$before" ]; then
     fail "the database is not the one the release found."
@@ -379,12 +314,9 @@ drill "Boot" "" boot
 drill "Pass" "" passes
 drill "Crash" "" crash
 drill "Restart" "" restart
-drill "Reload" "" reload
-drill "Refused release" "Reload" refused_release
-drill "Refused reload" "Reload" refused_reload
-drill "Pass after a refused reload" "Pass,Refused reload" passes
-drill "Handover" "Reload" handover
+drill "Release" "" release
 drill "Schema rollback" "" schema_rollback
+drill "Pass after a rollback" "Pass,Schema rollback" passes
 
 if [ -s "$noted" ]; then
   echo "The boot drill failed:"

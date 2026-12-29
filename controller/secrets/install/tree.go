@@ -282,8 +282,8 @@ func Read(root *os.Root, name string, uid int, mode fs.FileMode) ([]byte, bool) 
 var errLonger = errors.New("longer")
 
 // WriteAppEnv replaces the application environment whole, as the web account's.
-// A running web keeps the file it was started on: every start, a reload's
-// handover included, makes a container, which mounts the one here then.
+// A running web keeps the file it was started on: every start
+// makes a container, which mounts the one here then.
 func (t *Tree) WriteAppEnv(data []byte) error {
 	file, err := atomicfile.CreateIn(t.web, AppEnvName, 0o400)
 	if err == nil {

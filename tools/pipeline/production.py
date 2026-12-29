@@ -146,7 +146,7 @@ def rehearsed(verdict: str, failed: str, guide: str) -> list[str]:
             rows.append(f"| {title} | {found} |")
     where = "its rehearsal** on a copy of production's data"
     if passed:
-        said = [f"**Passed {where}: all {len(rows)} checks.", "", _serving(outcomes.get("migrate", ""))]
+        said = [f"**Passed {where}: all {len(rows)} checks.", "", "**HQ restarts as it switches**, and requests wait."]
     else:
         log = "Each step's output is in `/var/log/severino-hq/rehearsal.log` on the deploy host."
         said = [f"**Failed {where}.", "", *broken, "", rehearsal_words.REFUSAL, "", log]
@@ -155,18 +155,6 @@ def rehearsed(verdict: str, failed: str, guide: str) -> list[str]:
     said += ["", f"{fold}<summary>What it checked</summary>", "", "| Check | Found |", "| --- | --- |", *rows, ""]
     said += [f"{again if passed else ''} [About the rehearsal]({guide}#a-rehearsal-before-approval).".strip()]
     return [*said, "", "</details>"]
-
-
-def _serving(migrated: str) -> str:
-    """Whether HQ serves through the deploy, by what its migration said on the copy."""
-
-    serves = rehearsal_words.overlap(migrated).partition(":")[0]
-    if serves == "yes":
-        return "**HQ keeps serving while it switches.**"
-    if serves == "no":
-        took = plain(rehearsal_words.lasted(migrated))
-        return f"**HQ pauses while it moves its data** ({took} in the rehearsal) and starts again. Requests wait."
-    return "**HQ may pause while it switches**: the rehearsal did not say."
 
 
 def main(argv: Sequence[str] | None = None) -> int:

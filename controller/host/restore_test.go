@@ -158,7 +158,7 @@ func usedOn(t *testing.T, f *fakeHost) (_ *fakeHost, d *Deployer, archive, seed 
 				}
 			}
 			sql(t, filepath.Join(readied, Database), "DELETE FROM queue;")
-			return c.Says("overlap=yes\nrestored=Dec 23, 2026|1 piece of work\n")
+			return c.Says("restored=Dec 23, 2026|1 piece of work\n")
 		case c.Is("tar "), c.Is("cp -a ") && strings.Contains(c.Line, restoreName):
 			return c.Runs()
 		}

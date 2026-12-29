@@ -24,15 +24,13 @@ const servedImage = "ghcr.io/example/hq@" + digest
 
 // heldWeb is one web's container, as Docker holds it.
 type heldWeb struct {
-	id, name, image, handoff string
+	id, name, handoff string
 	// health is what each read of it answers, the last one from then on; ""
 	// is a read that fails.
 	health []string
 	// stopped closes as it stops, and healthy is that it once read healthy.
 	stopped chan struct{}
 	healthy bool
-	// deaf is that a stop does not stop it.
-	deaf bool
 }
 
 func (w *heldWeb) running() bool {
@@ -67,8 +65,7 @@ type webHost struct {
 	// calls then find no daemon.
 	lost chan struct{}
 	down int
-	// port is the webs that hold HQ's port, and refuses why none will.
-	port    []*heldWeb
+	// refuses is why no web takes HQ's port.
 	refuses error
 	notes   []string
 	// deaf is that a stop stops nothing.
@@ -101,18 +98,14 @@ func newWebHost(t *testing.T) *webHost {
 				t.Errorf("HQ's port is sent through %s, where %d webs wait, not one that is healthy", dir, len(waits))
 				return h.refuses
 			}
-			if h.refuses == nil {
-				h.port = append(h.port, waits[0])
-			}
 			// Among the notes, READY=1 follows it.
 			h.notes = append(h.notes, "serves")
 			return h.refuses
 		},
-		Handoffs: WebHandoffs, Asks: Asks(t.TempDir()), Overlaps: filepath.Join(root, "overlaps"),
-		Again:  func(Handover) error { return errors.New("example refusal") },
-		Config: func() (Config, error) { return Config{Address: "https://hq.example.com"}, nil },
-		Lock:   filepath.Join(t.TempDir(), "web.lock"),
-		Poll:   WebPoll, Await: time.Minute, Stop: StopBound, Migrate: ReleaseBound,
+		Handoff: WebHandoff,
+		Config:  func() (Config, error) { return Config{Address: "https://hq.example.com"}, nil },
+		Lock:    filepath.Join(t.TempDir(), "web.lock"),
+		Poll:    WebPoll, Await: time.Minute, Stop: StopBound, Migrate: ReleaseBound,
 		Stdout: io.Discard, Stderr: io.Discard, Log: slog.New(slog.DiscardHandler),
 	}
 	if err := os.Mkdir(h.runner.SecretDir, 0o700); err != nil {
@@ -172,7 +165,7 @@ func (h *webHost) held(c hosttest.Call) (out string, runs func(hosttest.Call) er
 		return "", h.release, nil
 	case c.Is("docker run "):
 		web := &heldWeb{
-			id: fmt.Sprintf("web%d", len(h.webs)+1), name: webName.FindStringSubmatch(c.Line)[1], image: words[len(words)-1],
+			id: fmt.Sprintf("web%d", len(h.webs)+1), name: webName.FindStringSubmatch(c.Line)[1],
 			handoff: webHandoff.FindStringSubmatch(c.Line)[1], health: h.health, stopped: make(chan struct{}),
 		}
 		if h.named(web.name) != nil {
@@ -204,11 +197,6 @@ func (h *webHost) held(c hosttest.Call) (out string, runs func(hosttest.Call) er
 				return "exited Exited (3) 2 seconds ago\n", nil, nil
 			}
 		}
-	case c.Is("docker inspect ") && strings.Contains(c.Line, ".Config.Image"):
-		if last == nil {
-			return "", nil, c.Fails("no such container")
-		}
-		return fmt.Sprintf("running %s %s %s\n", last.id, last.image, last.handoff), nil, nil
 	case c.Is("docker inspect "):
 		health := last.health[0]
 		last.health = last.health[min(1, len(last.health)-1):]
@@ -222,11 +210,6 @@ func (h *webHost) held(c hosttest.Call) (out string, runs func(hosttest.Call) er
 			return "", nil, c.Fails("not ready")
 		}
 		h.named(words[2]).healthy = true
-	case c.Is("docker rename "):
-		if last != nil {
-			return "", nil, c.Fails("the name is in use")
-		}
-		h.named(words[2]).name = words[3]
 	case c.Is("docker rm ") && strings.HasSuffix(c.Line, hostcore.Container+ReleaseSuffix):
 		if h.called(stacksCall) == 1 {
 			close(h.gone)
@@ -234,7 +217,7 @@ func (h *webHost) held(c hosttest.Call) (out string, runs func(hosttest.Call) er
 	case c.Is("docker stop "), c.Is("docker rm "):
 		for _, word := range words[2:] {
 			web := h.named(word)
-			if web == nil || h.deaf || web.deaf {
+			if web == nil || h.deaf {
 				continue
 			}
 			if web.running() {
@@ -306,9 +289,7 @@ func (h *webHost) during(t *testing.T, span time.Duration, then func()) {
 func TestHQIsReadyOnlyWhenHealthyAndStopsCleanly(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := newWebHost(t)
-		for _, name := range webNames {
-			h.webs = append(h.webs, &heldWeb{id: "left-" + name, name: name, stopped: make(chan struct{})})
-		}
+		h.webs = append(h.webs, &heldWeb{id: "left", name: hostcore.Container, stopped: make(chan struct{})})
 		h.during(t, WebPoll*3/2, func() {
 			if h.told("READY=1") != 0 || h.told("WATCHDOG=1") != 0 {
 				t.Errorf("ready before HQ was healthy: %q", h.notes)

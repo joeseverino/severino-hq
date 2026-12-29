@@ -6,18 +6,12 @@ that copy back before the previous image starts: an image only knows the
 schema it was built with. A copy already there is the database as the release
 found it, from an earlier attempt at this release, so it is never replaced.
 
-It then says whether the release before could have served meanwhile
-(``schema_overlap``), which the deploy's rehearsal reads (controller/host/
-rehearse.go): ``overlap=yes``, or ``overlap=no:`` with the first reason's word
-and then where, which names a table or a migration.
-
 ``--restored`` is ``hq-host restore`` readying an archive's database before
 HQ starts on it: one a later release migrated is refused, and its old work is
 ended (``application.restore``), as the last line says.
 """
 
 import os
-import time
 from pathlib import Path
 from typing import Any, override
 
@@ -28,7 +22,6 @@ from django.db.migrations.executor import MigrationExecutor
 from django.db.migrations.migration import Migration
 from django.utils.text import get_text_list
 
-from hq.platform.core import schema_overlap
 lazy from hq.platform.application import restore
 
 
@@ -87,16 +80,9 @@ class Command(BaseCommand):
             raise CommandError(f"The archive is a later release's: this one lacks {later[-1]}.")
         stands = restore.last_act() if options["restored"] else ""
         named = os.environ.get("SEVERINO_SCHEMA_SNAPSHOT", "")
-        plan = pending()
-        if named and not Path(named).exists() and plan:
+        if pending() and named and not Path(named).exists():
             keep(Path(named))
             self.stdout.write(f"Kept the database before migrating, at {named}.")
-        before, began = schema_overlap.read(), time.monotonic()
         call_command("migrate", interactive=False, verbosity=options["verbosity"])
-        reason = schema_overlap.refused(before, schema_overlap.read(), plan)
-        # One writer at a time: a web's write waits this long for a migration, then fails.
-        if time.monotonic() - began > connection.settings_dict["OPTIONS"]["timeout"]:
-            reason = reason or schema_overlap.Reason("too-long", "migrate")
-        self.stdout.write(f"overlap=no:{reason.word} {reason.where}" if reason else "overlap=yes")
         if stands:
             self.stdout.write(f"restored={stands}|{restore.settle()}")

@@ -7,7 +7,6 @@ package main
 import (
 	"bufio"
 	"context"
-	"errors"
 	"fmt"
 	"github.com/joeseverino/severino-hq/controller/internal/born"
 	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
@@ -18,8 +17,6 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
-	"slices"
-	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -68,9 +65,6 @@ var commands = []command{
 	{usage.Form{Words: "run-web", Does: "run the web container, until it stops (severino-hq-web.service)"}, false, func(ctx context.Context, c call, _ []string) int {
 		return c.ended(runWeb(ctx, c))
 	}},
-	{usage.Form{Words: "hand-over", Does: "have another web take over from the one that serves (the reload of severino-hq-web.service)"}, false, func(ctx context.Context, c call, _ []string) int {
-		return c.ended(handOver(ctx, c))
-	}},
 	{usage.Form{Words: "controller", Does: "ask every connection whether it answers, and change nothing"}, false, pass(host.Probe)},
 	{usage.Form{Words: "controller --apply", Does: "run one controller pass that applies what is queued and sweeps"}, false, pass(host.Apply)},
 	{usage.Form{Words: "controller --glance", Does: "read only the dashboard panels HQ waits on"}, false, pass(host.Glance)},
@@ -103,8 +97,8 @@ var commands = []command{
 	}},
 	// The boot drill's, which runs a release's switch and its rollback on
 	// images nothing signed.
-	{usage.Form{Words: "replace --overlap ANSWER IMAGE", Does: "release's second half: switch HQ to IMAGE, a digest this host holds, verified by nothing here, install it, or roll back; ANSWER is what its rehearsal said of the overlap"}, false, func(ctx context.Context, c call, values []string) int {
-		return c.ended(deployer(c.stdout).Replace(ctx, values[1], values[0]))
+	{usage.Form{Words: "replace IMAGE", Does: "release's second half: switch HQ to IMAGE, a digest this host holds, verified by nothing here, install it, or roll back"}, false, func(ctx context.Context, c call, values []string) int {
+		return c.ended(deployer(c.stdout).Replace(ctx, values[0]))
 	}},
 	{usage.Form{Words: "install IMAGE", Does: "make this a host that runs IMAGE: check what HQ needs of it, verify and pull IMAGE, set it up, have Tailscale serve HQ and make its first operator"}, false, func(ctx context.Context, c call, values []string) int {
 		return c.ended(deployer(c.stdout).InstallImage(ctx, values[0], host.Place{}, operator(c)))
@@ -360,22 +354,9 @@ func runWeb(ctx context.Context, c call) error {
 	if err != nil {
 		return err
 	}
-	handover, err := host.HandoverOf(c.getenv(host.HandoverEnv))
-	if err != nil {
-		return err
-	}
 	runner := &host.WebRunner{
-		Hand:     func(ctx context.Context, dir string) error { return listener.Hand(ctx, dir, hostcore.WebUID) },
-		Handoffs: host.WebHandoffs,
-		Asks:     host.WebAsksDir,
-		HandOver: handover,
-		Again: func(handover host.Handover) error {
-			// The later of two values counts, to this program and to the next.
-			env := slices.DeleteFunc(os.Environ(), func(held string) bool { return strings.HasPrefix(held, host.HandoverEnv+"=") })
-			env = append(env, host.HandoverEnv+"="+handover.String())
-			return listener.Again(&hostcore.Cmd{Cmd: hostcore.Process(ctx, env, host.HostProgram, "run-web")})
-		},
-		Overlaps:  host.OverlapFile,
+		Hand:      func(ctx context.Context, dir string) error { return listener.Hand(ctx, dir, hostcore.WebUID) },
+		Handoff:   host.WebHandoff,
 		Lock:      host.WebLock,
 		Release:   host.ReleaseFile,
 		SecretDir: host.WebSecretDir,
@@ -399,16 +380,6 @@ func runWeb(ctx context.Context, c call) error {
 		SignDir: host.SignWebDir, SecretKey: host.SecretKeyFile, Roots: host.HostRoots,
 	}
 	return runner.Run(ctx)
-}
-
-// handOver asks the web unit's main process, which systemd names to the
-// unit's ExecReload=, for a handover.
-func handOver(ctx context.Context, c call) error {
-	pid, err := strconv.Atoi(c.getenv("MAINPID"))
-	if err != nil {
-		return errors.New("run it as systemctl reload " + hostcore.WebUnit)
-	}
-	return host.Asks(host.WebAsksDir).Ask(ctx, pid, time.Second)
 }
 
 func hostChecker(out io.Writer, euid int) *host.Checker {
@@ -582,7 +553,7 @@ func deployer(stdout io.Writer) *host.Deployer {
 			LookPath: exec.LookPath, Poll: 250 * time.Millisecond, Ready: host.RehearsalReady, Migrate: host.ReleaseBound,
 			Lock: host.RehearsalLock,
 		},
-		Lock: host.DeployLock, WebLock: host.WebLock, RestoreLock: host.RestoreLock, Asks: host.WebAsksDir,
+		Lock: host.DeployLock, WebLock: host.WebLock, RestoreLock: host.RestoreLock,
 		GitHub: &http.Client{Timeout: 30 * time.Second},
 	}
 }

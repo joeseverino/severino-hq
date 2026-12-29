@@ -14,7 +14,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -184,28 +183,26 @@ func (d *Deployer) Rehearse(ctx context.Context, image string, piped io.Reader, 
 	defer release()
 	fmt.Fprintln(d.Out, rehearsalBegins)
 	d.Out = said
-	_, err = d.rehearse(ctx, image, "")
-	return err
+	return d.rehearse(ctx, image, "")
 }
 
-// rehearse refuses image unless it passes its rehearsal, and is what that
-// said of image running beside the live web (overlap). tree is the approved
+// rehearse refuses image unless it passes its rehearsal. tree is the approved
 // release's tree, staged, or "" for the half that needs no approval.
-func (d *Deployer) rehearse(ctx context.Context, image, tree string) (string, error) {
+func (d *Deployer) rehearse(ctx context.Context, image, tree string) error {
 	mountpoint, err := d.dataDir(ctx)
 	if err != nil {
-		return "", err
+		return err
 	}
 	// The copy, and room for its migrations to rewrite it, above the floor
 	// the deploy keeps.
 	size := fileSize(filepath.Join(mountpoint, Database)) + fileSize(filepath.Join(mountpoint, Database+"-wal"))
 	if free, _, err := hostcore.Statfs(d.FreeOn); err == nil && free < d.FreeBytes+2*size {
-		return "", fmt.Errorf("a rehearsal needs %d MiB free for its copy of the database; %d MiB are",
+		return fmt.Errorf("a rehearsal needs %d MiB free for its copy of the database; %d MiB are",
 			(d.FreeBytes+2*size)>>20, free>>20)
 	}
 	log, err := d.privateLog("rehearsal")
 	if err != nil {
-		return "", err
+		return err
 	}
 	defer log.Discard()
 	r := &rehearsing{Deployer: d, image: image, tree: tree, data: volumeAt("/data").Name, log: log,
@@ -221,9 +218,9 @@ func (d *Deployer) rehearse(ctx context.Context, image, tree string) (string, er
 		fmt.Fprintf(d.Out, "Failed: %s. Nothing live was held, synced or restarted; the private host log says why.\n", strings.Join(failed, ", "))
 	}
 	if r.record.Result != runtime.Pass {
-		return "", fmt.Errorf("refusing to deploy %s: it failed its rehearsal on a copy of production's data", image)
+		return fmt.Errorf("refusing to deploy %s: it failed its rehearsal on a copy of production's data", image)
 	}
-	return r.overlap, nil
+	return nil
 }
 
 // RehearseUnits is what a release does on the host of the release before
@@ -255,9 +252,6 @@ type rehearsing struct {
 	log                        io.Writer
 	// own is the run every container of the rehearsal is labeled with.
 	own ownRun
-	// overlap is what the release phase said of the live web serving through
-	// its migrations.
-	overlap string
 	// record is what it keeps for the controller to read.
 	record runtime.HostRehearsalRecord
 }
@@ -288,15 +282,9 @@ func (r *rehearsing) run(ctx context.Context) (said verdict) {
 		return said
 	}
 	// As live: the release phase migrates the copy before a web starts on it.
-	// Its outcome is the phase's state and its whole seconds, then whether the
-	// live web could serve meanwhile ("ok,12,overlap=yes").
-	var phase strings.Builder
-	state, took := releasePhase(ctx, r.docker, r.web(), r.Rehearsal.Migrate, r.Rehearsal.Poll, io.MultiWriter(r.log, &phase))
+	// Its outcome is the phase's state and its whole seconds ("ok,12").
+	state, took := releasePhase(ctx, r.docker, r.web(), r.Rehearsal.Migrate, r.Rehearsal.Poll, r.log)
 	outcome := state + "," + strconv.Itoa(int(took.Round(time.Second).Seconds()))
-	if state == "ok" {
-		r.overlap = overlap(phase.String())
-		outcome += ",overlap=" + r.overlap
-	}
 	if !said.says(runtime.Migrate, outcome, state == "ok") {
 		return said
 	}
@@ -341,21 +329,6 @@ func (r *rehearsing) run(ctx context.Context) (said verdict) {
 	pages := r.pages(ctx)
 	said.says(runtime.Pages, pages, pages == "ok" || pages == noOperator)
 	return said
-}
-
-// overlapSaid is the release phase's last word (hq/platform/core/management/
-// commands/release.py): "yes", or "no:" and the first reason's word. Where the
-// reason is, a table or a migration, may be an extension's, so it stays in the
-// private log.
-var overlapSaid = regexp.MustCompile(`(?m)^overlap=(yes|no:[a-z-]+)(?: .*)?$`)
-
-// overlap is what the release phase said of the live web serving through its
-// migrations, "unread" where it said nothing, which is no yes.
-func overlap(phase string) string {
-	if said := overlapSaid.FindAllStringSubmatch(phase, -1); said != nil {
-		return said[len(said)-1][1]
-	}
-	return "unread"
 }
 
 // revision is the commit the image is built for, as its OCI label names it;
