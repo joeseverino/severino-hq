@@ -41,7 +41,7 @@ from .asks import Asked, AskedAnswer, Standing
 from .cadence import ask, swept
 from .checks import require
 from .command_fields import Describe, stored_in
-from .conditions import PROBLEMS, holding
+from .conditions import holding, problem_in
 from .infrastructure import (
     ManagedResourceCommand,
     release_anchor,
@@ -413,11 +413,12 @@ def end(
     outcome = result.get(OUTCOME) or {}
     cancelled = outcome.get("ending") == Ending.CANCELLED
     succeeded = state == OperationRequest.State.SUCCEEDED
+    problem = succeeded and problem_in(result) is not None
     routine = (
         succeeded
         and is_hq(operation.requested_actor, operation.requested_interface)
         and result.get("changed") is False
-        and not holding(result.get("conditions"), *PROBLEMS)
+        and not problem
     )
     fields = {
         "state": state,
@@ -452,7 +453,8 @@ def end(
     seconds = (ended_at - operation.claimed_at).total_seconds() if operation.claimed_at else None
     ok = succeeded or cancelled
     facets = () if ok else (failure,)
-    work_ended(operation, Outcome(message=message, seconds=seconds, ok=ok, routine=routine, facets=facets))
+    ended = Outcome(message=message, seconds=seconds, ok=ok, problem=problem, routine=routine, facets=facets)
+    work_ended(operation, ended)
     # One cancelled before any worker took it began no step to go on from.
     if operation.attempt_count or not cancelled:
         _apart(operation, read_moved, scan_ended, account_ended, follow)

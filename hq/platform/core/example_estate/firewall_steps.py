@@ -125,7 +125,6 @@ def changed(owner: Any, at: str) -> None:
     and left as ``at`` says: applied, undone, or waiting for the one reason it names."""
 
     person, agent, _ = automation.askers(owner)
-    automation.heads_in_sync(person)
     command, asked, paths = _asks(at)
     by_hand = {_LIST: hexed(_LIST, "by hand", length=40)}
     if at == "behind":

@@ -6,7 +6,7 @@ one thing asks for that thing's readings").
   {% include "partials/_visit_refresh.html" with visit=page_visit %}
 
 page.html and the dashboard draw it, and its note (`#note`) ends a line the
-head already has, naming the form it speaks for. Nobody pressed it, so it says
+head already has, naming the ask it speaks for. Nobody pressed it, so it says
 nothing while its readings are under way. A region that fills itself
 (`refresh="[data-panel]"`) draws its ask inside it, and its note stands on the
 title's line of the page or the dialog around it (`panel=True`). The control is a
@@ -24,4 +24,4 @@ stand.
     {% if refresh %}<input type="hidden" name="refresh" value="{{ refresh }}">{% endif %}
   </form>
 </div>
-{% partialdef note %}<output class="visit-status" form="{% if panel %}panel{% else %}page{% endif %}-visit" data-ask-note data-ask-cut></output>{% endpartialdef %}
+{% partialdef note %}<output class="visit-status" data-ask-note="{% if panel %}panel{% else %}page{% endif %}-visit" data-ask-cut></output>{% endpartialdef %}

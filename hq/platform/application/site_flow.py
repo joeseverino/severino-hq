@@ -33,7 +33,7 @@ from .caddy_files import contents
 from .change_flow import UNDO, Landed, approval, merged_said, never_started, undone
 from .findings.model import Finding, FindingEstate, FindingRule, Level
 from .findings.steps import ByHand, Do, Yours
-from .labels import capfirst
+from .labels import capfirst, dotted
 from .moments import moment
 from .references import Kind
 from .sequence_steps import PERSON, Step
@@ -43,6 +43,7 @@ from .site_publish import (
     AGAIN,
     APPROVE,
     CHANGE,
+    LET_AT,
     PUBLISH,
     REMOVE,
     RETRY,
@@ -56,6 +57,7 @@ from .site_publish import (
 )
 from .site_servers import (
     GITHUB,
+    NEEDS_COMMIT,
     Behind,
     Reason,
     folder_of,
@@ -63,6 +65,8 @@ from .site_servers import (
     leads_to,
     line_url,
     loads,
+    pull_url,
+    rejected,
     resolves,
     served_by,
     server_of,
@@ -194,6 +198,9 @@ def _reads(at: str, tells: Callable[[Publishing, Any], Read]) -> Callable[[Publi
             over = moment(said.at) if said else work.completed_at
             names = publishing.names
             url = line_url(names["repository"], names["server"], refused) if refused else ""
+            if rejected(work) and publishing.status.put_back is None:
+                told = str(dotted(NEEDS_COMMIT, told))
+                url = pull_url(names["repository"], names["server"], refused) or url
             return Read(Standing(FAILED, told, since=_began(publishing, at), ended=over, url=url, own=True), parts)
         if said:
             return _timed(tells(publishing, said), _began(publishing, at))
@@ -285,7 +292,14 @@ def _caddyfile(publishing: Publishing) -> Read | None:
         said = f"{f'{servers}: ' if others else ''}Caddy files changed in {repository}"
         return Read(Standing(IDLE, said, url=url), yours=True)
     let = next((each for each in publishing.publishes if (each.input or {}).get("approved")), None)
-    return replace(Read.approved(let), within=str(handed(let).get(WITHIN, ""))) if let is not None else None
+    if let is None:
+        return None
+    # One HQ asked for again still rests on whoever approved it, whom its own asker no longer names.
+    by = "" if let.approval_id else let.requested_actor
+    read, given = Read.approved(let, by), handed(let)
+    if at := moment(given.get(LET_AT)):
+        read = replace(read, standing=replace(read.standing, since=at, ended=at))
+    return replace(read, within=str(given.get(WITHIN, "")))
 
 
 def _name(publishing: Publishing) -> Read | None:
@@ -445,6 +459,7 @@ SITE = SequenceSpec(
         "load-again": Example("site-load-again", _EDGE, CADDYFILE, IDLE, CADDYFILE, row="approve"),
         "loads-wait": Example("site-loads-wait", _EDGE, CADDYFILE, IDLE, CADDYFILE, row="approve"),
         "load-refused": Example("site-load-refused", _EDGE, SERVED, FAILED, row="yours"),
+        "load-retried": Example("site-load-retried", _EDGE, SERVED, FAILED, row="waiting"),
         # A server's changed Caddy files whose commit brings a setup, yet to be previewed, then to be approved with it.
         "with-preview": Example("site-setup-lands", _EDGE, CADDYFILE, IDLE, says="Waiting for preview"),
         "with-setup": Example("site-setup-waits", _EDGE, CADDYFILE, IDLE, says="Approved with"),
@@ -501,7 +516,7 @@ RULES: tuple[FindingRule, ...] = (
         "Server out of date with git",
         (Level(Tone.ATTENTION, "a server's sites differ from its folder in git"),),
         _behind,
-        remedy=Yours(Do("Fix what blocks it. HQ retries automatically.", label="View error")),
+        remedy=Yours(Do("Fix what blocks it. HQ then loads it automatically.", label="View error")),
         clears="the server serves what its folder in git holds",
     ),
 )

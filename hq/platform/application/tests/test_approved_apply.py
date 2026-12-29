@@ -5,11 +5,11 @@ the apply is held to the change approved: it runs only over a live record read
 since the approval as the copy the change replaced.
 """
 
-from django.db import transaction
 from django.test import TestCase
 
 from hq.domains.control_plane.models import ApprovalRequest, OperationRequest
 from hq.platform.core.models import AuditLog
+from hq.platform.core.testing import thrown_away
 
 from ..approval_review import preview
 from ..approvals import APPROVE, AUDIT_LABEL, REJECT, offers
@@ -105,7 +105,7 @@ class ApprovedChangeAppliesTests(TestCase):
         """Changed at the provider since the approval, or already unlike HQ's copy as it was approved."""
 
         for case, read_first in (("since", policy_document()), ("already", policy_document("group:changed-live"))):
-            with self.subTest(case), transaction.atomic():
+            with self.subTest(case), thrown_away():
                 self.live(read_first)
                 self.approved(policy_document("group:elsewhere"))
                 self.live(policy_document("group:changed-live"))
@@ -116,7 +116,6 @@ class ApprovedChangeAppliesTests(TestCase):
                 self.assertEqual(
                     (operation.state, operation.result["reason"]), (OperationRequest.State.FAILED, "Drifted")
                 )
-                transaction.set_rollback(True)
 
     def test_an_apply_whose_live_record_moved_draws_its_approve_refused_and_goes_stale_when_pressed(self):
         self.resource.status = {"document": policy_document("group:live")}

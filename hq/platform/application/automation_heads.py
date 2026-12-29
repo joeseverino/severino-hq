@@ -402,7 +402,8 @@ def _caddyfiles(way: HeadWay) -> Read | None:
     if not runs:
         return None
     parts = tuple(
-        Step(str(run.input["server"]), stands, by=HOST) for run, stands in zip(runs, standings(runs), strict=True)
+        Step(str(run.input["server"]), with_setup().stands(run, stands), by=HOST)
+        for run, stands in zip(runs, standings(runs), strict=True)
     )
     moving = min(
         (each.standing for each in parts if each.standing.state in (RUNNING, QUEUED)),
@@ -931,6 +932,10 @@ HEAD = SequenceSpec(
         ),
         # A head whose approval lets each server's Caddyfile through, each to load once the release is done.
         "loads": Example("site-setup-releasing", "automation-homelab-host_apply", RELEASE, RUNNING, row="waiting"),
+        # Those done, and one server refused its files.
+        "load-refused": Example(
+            "site-setup-refused", "automation-homelab-host_apply", row="yours", says="Loaded on docker-host-01"
+        ),
         # That apply failed, so nothing is released: the same press applies it again, with all its approval did.
         "failed": Example("head-apply-failed", "automation-homelab-host_apply", APPLY, FAILED, APPLY, row="approve"),
     },

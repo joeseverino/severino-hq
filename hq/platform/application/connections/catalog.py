@@ -41,8 +41,7 @@ from .lifecycle import WORKING, Lifecycle, connection_standings, connection_use,
 from .rows import connection_rows
 lazy from ..capabilities import command_spec
 lazy from ..entity_links import entity_link
-lazy from ..routes import reverse
-lazy from ..url_query import with_query
+lazy from ..problems import problems_url
 lazy from ..web_addresses import link_url
 lazy from .credential_sight import Sight, Standing, read_through, sight_by_connection, stale_readings, unread
 
@@ -246,7 +245,7 @@ class ConnectionView:
         name what it left unlisted; "" for any other state."""
 
         parts = [found.part for seen in self.unread for found in seen.emptied if found.part]
-        return with_query(reverse("notifications"), {"about": entity_link("machine", parts[0]).url}) if parts else ""
+        return problems_url(entity_link("machine", parts[0]).url) if parts else ""
 
     @property
     def says_fault(self) -> bool:

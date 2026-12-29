@@ -8,6 +8,7 @@ nowhere else, so the packages it served stop updating with no error.
 
 import shlex
 from dataclasses import dataclass
+from datetime import timedelta
 
 from hq.domains.control_plane.observations.host import HEALTH_KIND, SystemdName
 
@@ -20,6 +21,8 @@ from .model import FindingRule, Level
 from .steps import ByHand, Do, Plays, Why, Yours
 
 SOURCES = "/etc/apt/sources.list.d"
+# Two of the daily runs in which a host installs its own security upgrades.
+INSTALLS_ITSELF = timedelta(days=2)
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,12 +49,11 @@ class HostHealth(ReadingRow):
 
     @property
     def security_waited(self) -> bool:
-        """Whether security upgrades a reading before this one stated still
-        wait: one a host installs itself on its own clock is gone by the
-        next daily reading."""
+        """Whether security upgrades have waited longer than a host that
+        installs its own, once a day, leaves one (``INSTALLS_ITSELF``)."""
 
         since, read = moment(self.security_since), moment(self.read_at)
-        return self.security_upgrades > 0 and since is not None and read is not None and since < read
+        return self.security_upgrades > 0 and since is not None and read is not None and read - since > INSTALLS_ITSELF
 
 
 def _read_source(node: TopologyNode, row: HostHealth) -> tuple[ByHand, ...]:
@@ -103,7 +105,7 @@ RULES: tuple[FindingRule, ...] = (
     FindingRule(
         "security-upgrades-waiting",
         "Security upgrades waiting",
-        (Level(Tone.ATTENTION, "security upgrades still wait a reading after one first stated them"),),
+        (Level(Tone.ATTENTION, "security upgrades have waited over 2 days"),),
         _security_waiting,
         gathered=True,
         reads=HEALTH_KIND,

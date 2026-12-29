@@ -4,16 +4,13 @@ One internal DNS record is declared, applied, changed at AdGuard behind HQ's
 back, kept as live, switched off and on, removed and adopted, between sweeps
 that list AdGuard, carry it or read another kind. A fake AdGuard holds the
 records and a fake controller does what HQ hands it. After each step HQ keeps
-the promises below; a broken one prints the shortest list of steps that breaks
-it. A machine whose steps choose among records by their ids draws those ids
-with ``example_estate.automation.numbered()``, so a failure it finds replays.
+the promises below; a broken one prints the shortest list of steps that breaks it.
 """
 
 import json
 from datetime import timedelta
 from unittest import skipUnless
 
-from django.db import transaction
 from django.test import TestCase, tag
 from django.utils import timezone
 
@@ -21,13 +18,11 @@ from hq.domains.control_plane.models import ManagedResource, OperationLease, Ope
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.control_plane.tests import bridge_client
 from hq.platform.application.tests.consent import consented, pressed
-from hq.platform.core.isolation_testing import forget_this_process
-from hq.platform.core.testing import managing_everything
+from hq.platform.core.testing import managing_everything, one_example
 
 from ..adoption import ADOPT
 from ..claims import TRIES, release_lapsed
 from ..controller import ControllerReport, claim_next_operation, report_operation
-from ..derivation_testing import frozen
 from ..findings.derived import derive_findings
 from ..infrastructure import ManagedResourceCommand, managed, save_managed_resource
 from ..inventory import record_identity
@@ -161,15 +156,8 @@ if HYPOTHESIS:
             assert not ManagedResource.objects.exists(), "an example began with another's declarations"
             assert not ProviderInventory.objects.exists(), "an example began with another's sweep"
             self.principal = cli_principal()
-            forget_this_process()
-            # One savepoint per example, rolled back in teardown, so each starts
-            # from the test's own rows. Opened last: Hypothesis tears down only
-            # a machine it has, and a savepoint left open would end the test's
-            # own transaction in place of it.
-            self._clock = frozen()
-            self._moment = self._clock.__enter__()
-            self._savepoint = transaction.atomic()
-            self._savepoint.__enter__()
+            self._example = one_example()
+            self._moment, _drawn = self._example.__enter__()
             # AdGuard's rewrites, each a domain and its answer by what makes
             # it that record, in the order it lists them.
             self.live: dict[tuple[str, ...], tuple[str, str]] = {}
@@ -186,9 +174,7 @@ if HYPOTHESIS:
             self.asked = 0
 
         def teardown(self):
-            transaction.set_rollback(True)
-            self._savepoint.__exit__(None, None, None)
-            self._clock.__exit__(None, None, None)
+            self._example.__exit__(None, None, None)
 
         # What HQ is asked to do.
 

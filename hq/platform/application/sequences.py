@@ -179,6 +179,8 @@ class WithSetup:
     starts: Callable[[OperationRequest, Iterable[str]], list[str]] = lambda _run, _named: []
     # Each file one named changes, and how, as a diff.
     shows: Callable[[str], list[tuple[str, str]]] = lambda _named: []
+    # How the work that loads one stands, in what its server said of it.
+    stands: Callable[[OperationRequest, Standing], Standing] = lambda _load, standing: standing
     # The command that approves one by itself, which whoever applies the setup may use too.
     approved_by: str = ""
     # What is read again as a setup may no longer wait, so what waited for it starts.

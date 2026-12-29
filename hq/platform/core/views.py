@@ -741,9 +741,8 @@ class HQView(PageMixin, TemplateView):
 
     @override
     def status(self):
-        tone, said = self.hq.status
-        first = f"#hq-{self.hq.parts[0]}-heading" if self.hq.parts else ""
-        return (Cell.toned(said, tone, "#problems-here" if self.problems() else first),)
+        tone, said, url = self.hq.status
+        return (Cell.toned(said, tone, url),)
 
     @override
     def problems(self):

@@ -38,13 +38,16 @@ GOING, WAITS, TAKEN_BACK, PUT_BACK, DONE = "going", "waits", "taken-back", "put-
 # write, or shows a certificate its server does not trust.
 MOVES, LEFT, UNWRITTEN, UNTRUSTED = "moves", "left", "unwritten", "untrusted"
 # The edge machine's own folder: its load waits, a site let in without signing in or one gone, and HQ has it load
-# again meanwhile, or is refused, or its file cannot be read.
+# again meanwhile, or is refused, or its file cannot be read, or its approved load failed, which HQ tried again.
 LOAD_WAITS, LOAD_AGAIN, LOAD_REFUSED, UNREADABLE = "load-waits", "load-again", "load-refused", "unreadable"
+LOAD_RETRIED = "load-retried"
 # Both machines' folders, moved by a commit that changes nothing else.
 LOADS_WAIT = "loads-wait"
-# One machine's Caddyfile and the other's sites, moved by a commit whose setup waits too, is being applied, or is done and its apps' release runs.
-SETUPS = SETUP_LANDS, SETUP_WAITS, SETUP_RELEASING = "setup-lands", "setup-waits", "setup-releasing"
-STANDS = (LOAD_WAITS, LOAD_AGAIN, LOAD_REFUSED, UNREADABLE, LOADS_WAIT)
+# One machine's Caddyfile and the other's sites, moved by a commit whose setup waits too, is being applied, or is done
+# and its apps' release runs, or all of it is and one machine refused its files.
+SETUPS = ("setup-lands", "setup-waits", "setup-releasing", "setup-refused")
+SETUP_LANDS, SETUP_WAITS, SETUP_RELEASING, SETUP_REFUSED = SETUPS
+STANDS = (LOAD_WAITS, LOAD_AGAIN, LOAD_REFUSED, LOAD_RETRIED, UNREADABLE, LOADS_WAIT)
 SITE, ELSEWHERE = f"monitor.{ZONE}", "monitor.example.org"
 # Where the site's name was moved to, an address of no machine of the estate's.
 MOVED_TO = "198.51.100.77"
@@ -139,16 +142,20 @@ def stands(owner, at: str, *, passes: Passes = lambda _by: None) -> None:
     if at == LOADS_WAIT:
         _both_moved(f"example/{APPS}", passes)
         return
-    waits = at in (LOAD_WAITS, LOAD_AGAIN)
+    if at == LOAD_RETRIED:
+        passes(-timedelta(minutes=9))
+    waits = at in (LOAD_WAITS, LOAD_AGAIN, LOAD_RETRIED)
     moved = {**STOOD, "sites" if waits else "caddyfile": CADDYFILE}
     _edge(lambda folder: {**folder, "files": moved, "fault": _UNREAD if at == UNREADABLE else None})
     said: dict[str, Any] = {}
     if waits:
-        works = partial(_waits, said, passes, moved, _OPENED if at == LOAD_WAITS else _REMOVED)
+        works = partial(_waits, said, passes, moved, _REMOVED if at == LOAD_AGAIN else _OPENED)
         _load(owner, EDGE, said, key="example-load-again", works=works, told=_TOLD)
         if at == LOAD_AGAIN:
             passes(timedelta(seconds=9))
             _loads_again({**moved, "sites": WITH_SITE})
+        elif at == LOAD_RETRIED:
+            _retried(owner, moved, passes)
     elif at == LOAD_REFUSED:
         said.update(judged=moved, refused=_UNADAPTED)
         works = partial(passes, timedelta(seconds=4))
@@ -162,6 +169,26 @@ def stands(owner, at: str, *, passes: Passes = lambda _by: None) -> None:
         )
 
 
+def _retried(owner, moved: dict[str, str], passes: Passes) -> None:
+    """What waits approved by ``owner``, its machine out of reach then and as HQ asked again."""
+
+    from hq.platform.application.caddy_files import contents
+    from hq.platform.application.security import internal_principal
+    from hq.platform.application.site_publish import APPROVE, folders_moved, waiting, waits_of
+    from hq.platform.application.site_servers import site_servers
+
+    repository = site_servers()[EDGE].repository
+    read = {"repository": repository, "caddyfiles": contents(waits_of(waiting(repository)))}
+    person, _agent, _approver = automation.askers(owner)
+    automation.pressed(APPROVE, read, person=person, key="example-load-approved")
+    works = partial(passes, timedelta(seconds=3))
+    out_of_reach = partial(doors.settled, _CLAIMS, {"judged": moved}, works=works, refused=f"{EDGE} did not answer.")
+    out_of_reach()
+    passes(timedelta(minutes=6))
+    folders_moved((SERVER_KIND,), principal=internal_principal("controller"))
+    out_of_reach()
+
+
 def with_setup(owner, at: str, *, passes: Passes = lambda _by: None) -> None:
     """A commit that changes one machine's Caddyfile, takes a site off the other,
     and changes the setup they stand on and their apps: HQ is yet to preview its newest, or did, each machine
@@ -170,7 +197,8 @@ def with_setup(owner, at: str, *, passes: Passes = lambda _by: None) -> None:
     from hq.domains.projects.models import Project
     from hq.platform.application.security import web_principal
 
-    automation.head_changes_sites(web_principal(owner), lands=at == SETUP_LANDS)
+    if at == SETUP_LANDS:
+        automation.head_lands_unread()
     url = f"https://github.com/{automation.SOURCE_REPOSITORY}"
     amend(
         INSTALLATION_KIND,
@@ -178,8 +206,31 @@ def with_setup(owner, at: str, *, passes: Passes = lambda _by: None) -> None:
     )
     Project.objects.create(name="Playbooks", slug="playbooks", repository_url=url, dependency_updates=True)
     _both_moved(automation.SOURCE_REPOSITORY, passes)
-    if at == SETUP_RELEASING:
+    if at in (SETUP_RELEASING, SETUP_REFUSED):
         automation.head_releases(web_principal(owner))
+    if at == SETUP_REFUSED:
+        _one_refused(passes)
+
+
+def _one_refused(passes: Passes) -> None:
+    """The release under way done, and the loads after it: the edge machine's site stopped, and the other's loaded."""
+
+    from hq.domains.control_plane.models import OperationRequest
+
+    automation.finished(OperationRequest.objects.get(state=OperationRequest.State.CLAIMED))
+    silent = {"file": "", "line": 0, "said": f"no answer through Caddy from {EDGE_NAME}"}
+    loaded, refused = CADDY_FOLDERS
+    answered = {
+        "at": _now(),
+        "sites": [{"name": site["name"], "answers": site["name"] != EDGE_NAME} for site in refused["sites"]],
+    }
+    doors.settled(
+        _CLAIMS,
+        {"judged": _moved(refused), "refused": silent, "answered": answered},
+        refused=f"{refused['server']} rejected {MERGED[:7]}: {silent['said']}.",
+    )
+    said: dict[str, Any] = {}
+    doors.settled(_CLAIMS, said, works=partial(_loads, {**loaded, "files": _moved(loaded)}, said, passes))
 
 
 def _both_moved(repository: str, passes: Passes) -> None:

@@ -7842,7 +7842,7 @@
         "description": "One row of the log: what was done to what, and by whom.",
         "properties": {
           "action": {
-            "description": "What was done: `created`, `updated`, `deleted`, `login`, `logout`, `login_failed`, `uploaded`, `exported`, `imported`, `done`, `failed`, `settings_changed`, `viewed`, `denied` or `observed`.",
+            "description": "What was done: `created`, `updated`, `deleted`, `login`, `logout`, `login_failed`, `uploaded`, `exported`, `imported`, `done`, `problem_found`, `failed`, `settings_changed`, `viewed`, `denied` or `observed`.",
             "type": "string"
           },
           "action_label": {
@@ -37550,6 +37550,9 @@
           "status_label": {
             "$ref": "#/components/schemas/TopologyRecord/properties/status_label"
           },
+          "status_url": {
+            "$ref": "#/components/schemas/TopologyRecord/properties/status_url"
+          },
           "subtitle": {
             "$ref": "#/components/schemas/TopologyRecord/properties/subtitle"
           },
@@ -37575,6 +37578,7 @@
           "summary",
           "status",
           "status_label",
+          "status_url",
           "detail",
           "url",
           "kind_key",
@@ -37733,7 +37737,12 @@
           },
           "status_label": {
             "default": "",
-            "description": "How it stands, in the words a page shows beside it.",
+            "description": "How it stands, in the words a page shows beside it: the open problem about it, or how many, if any.",
+            "type": "string"
+          },
+          "status_url": {
+            "default": "",
+            "description": "Where the open problems `status_label` says are shown. Empty when it says none.",
             "type": "string"
           },
           "subtitle": {
@@ -37780,6 +37789,7 @@
           "summary",
           "status",
           "status_label",
+          "status_url",
           "detail",
           "url",
           "kind_key",
@@ -47423,6 +47433,7 @@
                   "exported",
                   "imported",
                   "done",
+                  "problem_found",
                   "failed",
                   "settings_changed",
                   "viewed",
@@ -47431,7 +47442,7 @@
                 ],
                 "type": "string"
               },
-              "maxItems": 15,
+              "maxItems": 16,
               "minItems": 1,
               "title": "Action",
               "type": "array"

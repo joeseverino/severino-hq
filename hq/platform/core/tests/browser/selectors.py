@@ -172,7 +172,7 @@ _DECLARED = {
     "ask_note": _S("[data-ask-note]", "partials/_ask.html"),
     # A page's note on its readings, at the end of the head's first line, the
     # trail's or the title's, and the page it heads.
-    "page_note": _S('.page-head [data-ask-note]:is([form="page-visit"], [form="panel-visit"])', optional=True),
+    "page_note": _S('.page-head [data-ask-note$="-visit"]', optional=True),
     "page_note_line": _S(":is(.page-trail-row, .page-name)", "partials/_page_head.html", optional=True),
     "content": _S("#content", "page_main", optional=True),
     # A family's toggle, and the row toggle, which a list may draw none of.

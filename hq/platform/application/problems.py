@@ -7,7 +7,7 @@ Nothing is detected here, and each answer is the reader's, through
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from functools import partial
-from typing import Any
+from typing import Any, NamedTuple
 
 from hq.platform.core.database import serialized
 
@@ -19,11 +19,15 @@ lazy from .dashboard import gathered_rows
 lazy from .findings.derived import finding_key
 lazy from .findings.rules import rule_for
 lazy from .findings.told import Kept, Told, every_row, told_to
+lazy from .labels import dotted
 lazy from .notification_sources import readable_by, standings
 lazy from .notifications import about_urls, count_waiting, with_dismissals
 lazy from .projection import projection_scope
+lazy from .routes import reverse
 lazy from .security import Principal
 lazy from .tone import Tone
+lazy from .ui import urgencies
+lazy from .url_query import with_query
 
 
 @derivation("notifications.by_subject", reads=NOTIFICATION_READS, vary=composed_variant)
@@ -159,19 +163,39 @@ def problems_by_part(parts: Mapping[str, About], principal: Principal) -> tuple[
     return tuple((name, told_to(item, principal)) for name, item in _placed(items, tests))
 
 
-def tones_about(parts: Mapping[str, About]) -> tuple[Tone, ...]:
-    """The tone of each open problem about any of ``parts``, whoever may read
-    it: how a thing stands, which names none of what is wrong with it."""
-
-    tests = _tests(parts)
-    return tuple(Tone(row["tone"]) for _part, row in _placed(_rows_about(tests), tests))
-
-
 def problems_of(about: About, principal: Principal) -> tuple[Told, ...]:
     """The open problems ``principal`` may read about a page with no record
     of its own, such as the controller's, in their order in Notifications."""
 
     return tuple(item for _part, item in problems_by_part({"": about}, principal))
+
+
+class Asked(NamedTuple):
+    """What asks something of a reader, in the words and tone it is drawn in,
+    and where it is shown."""
+
+    tone: Tone
+    words: str
+    url: str
+
+
+def asked(problems: Iterable[Asked], *, every: str) -> Asked | None:
+    """What a thing's state gives way to while ``problems`` about it ask
+    something of a reader: the one problem, or how many of each urgency there
+    are, leading to where they are all shown, ``every`` where that is no one
+    page of theirs. None where none asks."""
+
+    asks = [each for each in problems if each.tone.acted_on]
+    if len(asks) < 2:
+        return asks[0] if asks else None
+    tones, pages = [each.tone for each in asks], {each.url for each in asks}
+    return Asked(Tone.worst(tones), str(dotted(*urgencies(tones))), pages.pop() if len(pages) == 1 else every)
+
+
+def problems_url(about: str) -> str:
+    """Notifications showing only what is about the page at ``about``."""
+
+    return with_query(reverse("notifications"), {"about": about})
 
 
 def grouped[R](found: Iterable[tuple[str, R]]) -> dict[str, tuple[R, ...]]:

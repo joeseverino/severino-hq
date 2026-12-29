@@ -6,22 +6,20 @@ it is configured: ``release``, ``hq_self``, ``work`` and ``sight`` derive each
 part, and a reading that could not be taken is said, never filled in.
 """
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Annotated, Any, TypedDict
-
-from hq.platform.application.labels import dotted
 
 from ..answers.page import ResourceCollection
 from ..card_items import Answer
 from ..describe import Describe, listed
 from ..integration_specs import ListRead, ResourceSpec
 from ..labels import Listed
-from ..projection import page_of, projected, projection_scope
+from ..projection import page_of, projection_scope
 from ..resources import EmptyQuery
 from ..tables import Cell, Fact
 from ..tone import Phrase, Tone
-from ..ui import counted, urgencies
+from ..ui import counted
 from .release_part import Release, RunningRelease, release, release_tile, repository as repository_of, running_release
 from .sight_part import KEYLESS, HqSight, ReadingCounts, reading_counts, sight, sight_tile
 from .work_part import (
@@ -44,7 +42,7 @@ lazy from ..findings.told import HQS_PROBLEM
 lazy from ..hq_self import hq_hostnames, own_machine, site_label
 lazy from ..notification_sources import notifying_findings
 lazy from ..page_reads import here
-lazy from ..problems import About, grouped, problems_by_part, tones_about
+lazy from ..problems import About, Asked, asked, grouped, problems_by_part
 lazy from ..records import commands as records
 lazy from ..request.path import request_path
 lazy from ..security import Capability, Principal
@@ -56,7 +54,6 @@ if TYPE_CHECKING:
 @dataclass(frozen=True, slots=True)
 class HQContext:
     label: str
-    status: tuple[str, str]
     release: Release
     machine: Any = None
     container: Any = None
@@ -69,6 +66,13 @@ class HQContext:
     request_path: Any = None
 
     @property
+    def status(self) -> Asked:
+        """How HQ is doing: what its open problems ask, else that it runs."""
+
+        asks = _asks(zip(self.parts, self.problems, strict=True))
+        return asked(asks, every=asks[0].url if asks else "") or Asked(Tone.GOOD, "Running", "")
+
+    @property
     def problems_in(self) -> dict[str, tuple[Told, ...]]:
         """The problems about each part of the page, by part."""
 
@@ -78,9 +82,7 @@ class HQContext:
     def framed(self) -> tuple[Told, ...]:
         """The problems its page frames above its parts: the urgent ones, and those about what it sees, which has no part there."""
 
-        return tuple(
-            item for part, item in zip(self.parts, self.problems, strict=True) if part == SIGHT or _urgent(item)
-        )
+        return tuple(item for part, item in zip(self.parts, self.problems, strict=True) if _framed(part, item))
 
     @property
     def filed(self) -> dict[str, tuple[Told, ...]]:
@@ -132,7 +134,7 @@ class HQContext:
 
         problems = self.problems_in
         return tuple(
-            _worse(tile, problems.get(part, ()))
+            _worse(tile, _asks((part, item) for item in problems.get(part, ())))
             for part, tile in (
                 (RELEASE, release_tile(self.release)),
                 (WHERE, _runs_tile(self)),
@@ -157,7 +159,6 @@ def _context(request: Any, principal: Principal) -> HQContext:
     problems = tuple(item for _, item in found)
     return HQContext(
         label=site_label() or "HQ",
-        status=status(item["tone"] for item in problems),
         release=release(container),
         machine=machine,
         container=container,
@@ -175,16 +176,6 @@ def _where_it_runs() -> tuple[Any, Any]:
 
 
 # ----- Problems ------------------------------------------------------------------
-
-
-@projected
-def open_tones() -> tuple[Tone, ...]:
-    """The tone of every open problem about HQ, whoever may read it: what
-    HQ's own service's health is judged from (``status``, ``counts``)."""
-
-    container, machine = _where_it_runs()
-    # As its page finds them for a request, which finds the most.
-    return tones_about(_about(machine, container, reached=True))
 
 
 RELEASE, WHERE, REACH, SIGHT, WORK = "release", "where", "reach", "sight", "work"
@@ -232,31 +223,32 @@ def _urgent(item: Told) -> bool:
     return item["tone"] == Tone.SERIOUS and not item["notice"]
 
 
-def status(tones: Iterable[str]) -> tuple[Tone, str]:
-    """How HQ is doing, from the tone of each open problem: that of the worst someone has to act on,
-    with how many of each kind are open: "1 urgent · 1 needs attention"."""
+def _framed(part: str, item: Told) -> bool:
+    """Whether its page frames it above its parts (``HQContext.framed``)."""
 
-    found = counts(tones)
-    if not found:
-        return Tone.GOOD, "Running"
-    return found[0][0], str(dotted(*(words for _, words in found)))
+    return part == SIGHT or _urgent(item)
 
 
-def counts(tones: Iterable[str]) -> tuple[tuple[Tone, str], ...]:
-    """How many open problems of each tone someone has to act on, worst first,
-    each in its words: ``(Tone.SERIOUS, "1 urgent")``."""
+def _asks(placed: Iterable[tuple[str, Told]]) -> list[Asked]:
+    """The problems about HQ that ask something of a reader, each leading to
+    its row by the part of its page it is about."""
 
-    return tuple((Tone(said.tone), said) for said in urgencies(tones))
+    return [
+        Asked(tone, item["title"], "#problems-here" if _framed(part, item) else f"#hq-{part}-heading")
+        for part, item in placed
+        if (tone := Tone(item["tone"])).acted_on
+    ]
 
 
-def _worse(tile: Fact, problems: Iterable[Mapping[str, Any]]) -> Fact:
-    """``tile`` led by the problems about its part that ask something of a reader, counted in the worst one's tone."""
+def _worse(tile: Fact, asks: list[Asked]) -> Fact:
+    """``tile`` led by how many problems about its part ask something of a
+    reader, in the worst one's tone, leading to them where it leads nowhere."""
 
-    acted_on = [tone for item in problems if (tone := Tone(item["tone"])).acted_on]
-    if not acted_on or not isinstance(tile.value, Answer):
+    if not asks or not isinstance(tile.value, Answer):
         return tile
-    counted_here = Phrase(counted(len(acted_on), "problem"), Tone.worst(acted_on))
-    return replace(tile, value=Answer.of(counted_here, tile.value.lead, *tile.value.worded))
+    counted_here = Phrase(counted(len(asks), "problem"), Tone.worst(each.tone for each in asks))
+    value = Answer.of(counted_here, tile.value.lead, *tile.value.worded)
+    return replace(tile, value=value, url=tile.url or asks[0].url)
 
 
 def _runs_tile(found: HQContext) -> Fact | None:

@@ -10,6 +10,7 @@ from hq.domains.control_plane.models import ManagedResource, OperationRequest
 from hq.domains.control_plane.provider_adapters.github import CURRENT, KIND
 from hq.platform.application.markup_testing import all_elements, select, texts
 from hq.platform.core.bindings import operation_context
+from hq.platform.core.models import AuditLog
 from hq.platform.core.testing import declare, managing_everything, operator
 from hq_sdk.testing import plain
 
@@ -18,7 +19,7 @@ from ..infrastructure import ResourceState, resource_health
 from ..inventory import confirm_observed
 from ..projection import projection_scope
 from ..resource_context import record_status
-from ..resource_operations import resource_history, serialize_operation
+from ..resource_operations import end, resource_history, serialize_operation
 from .inventory_records import kind_read
 
 READY = [{"type": "Ready", "status": True, "reason": "Observed", "message": "Matches HQ's config."}]
@@ -283,6 +284,14 @@ class HistoryShowsChangesTests(TestCase):
         self.assertEqual((summary["tone"], summary["state_label"]), ("attention", "Problem found"))
         self.assertNotIn("guidance", summary)
         self.assertNotIn("No action is required", str(summary))
+
+        # Its audit row says the same, and work that left all in place is done.
+        for condition, says in (("Degraded", "Problem found"), ("Ready", "Done")):
+            with self.subTest(condition=condition):
+                operation = self.ran("Deploy reported.", condition=condition)
+                end(operation, OperationRequest.State.SUCCEEDED, operation.result)
+                row = AuditLog.objects.filter(object_id=str(operation.pk)).latest("pk")
+                self.assertEqual(row.get_action_display(), says)
 
     def test_an_operations_answer_says_who_asked_as_its_audit_row_does(self):
         operation = self.ran("Unchanged.", by="mcp")

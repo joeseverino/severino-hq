@@ -71,9 +71,7 @@ var (
 )
 
 func (r *Registry) admitCalendarFeeds() {
-	read(r, runtime.ResourceKindCalendarFeed, r.calendarFeeds)
-	// Read with no connection: the subscriptions HQ names are the source.
-	r.readsOnlyHeld(runtime.ResourceKindCalendarFeed, func(ctx context.Context) bool { return len(planOf(ctx).CalendarFeeds.Feeds) > 0 })
+	readNamed(r, runtime.ResourceKindCalendarFeed, r.calendarFeeds, func(plan runtime.SweepPlan) []runtime.CalendarFeed { return plan.CalendarFeeds.Feeds })
 }
 
 // calendarFeeds reads every feed the plan names. A feed that cannot be read is refused on its own, by its record's key,

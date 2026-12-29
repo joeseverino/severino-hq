@@ -34,7 +34,7 @@ lazy from hq.platform.application.url_query import with_query
 lazy from hq.platform.application.work_runs import NOT_STARTED, cancel_action, run_word, worked_for
 lazy from hq.platform.application.workflow_pages import workflow_page
 
-from .models import LIVE, Job, JobState
+from .models import LIVE, Job
 
 # A run's tone (``JobState``'s) in the notice's own names for it.
 NOTICE_TONES: dict[Tone, Literal["error", "warning"]] = {Tone.SERIOUS: "error", Tone.ATTENTION: "warning"}
@@ -145,26 +145,18 @@ class JobListView(ListPageMixin, TemplateView):
 
     @override
     def body(self):
-        # What failed or stopped on its last run, which a later run of the same work has not got past.
-        kinds, listed = work_runs.work_kinds(), reverse("jobs:list")
+        # What failed or stopped on its last run, which a later run of the same work has not got past:
+        # HQ's own jobs have no row here until asked for, and any other's may be pages down.
+        failing, listed = work_runs.still_failing(), reverse("jobs:list")
         ended = {
-            JobState(state): [
-                PageAction(
-                    # A button keeps its line, so its name fits the narrowest screen.
-                    Truncator(found.title).chars(32),
-                    with_query(listed, {EVERYTHING: "on", "kind": found.kind}),
-                    title=found.title,
-                )
-                for found in kinds
-                if found.failing and found.state == state
-            ]
+            state: tuple(
+                Cell(each.title, each.url or with_query(listed, {EVERYTHING: "on", "kind": each.kind}))
+                for each in failing
+                if each.state == state
+            )
             for state in work_runs.ENDED_BADLY
         }
-        return tuple(
-            Notice(state.label, None, tuple(named), tone=NOTICE_TONES[state.tone])
-            for state, named in ended.items()
-            if named
-        )
+        return tuple(Notice(state.label, said, tone=NOTICE_TONES[state.tone]) for state, said in ended.items() if said)
 
 
 class RunView(RecordPageMixin, TemplateView):

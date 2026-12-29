@@ -14,7 +14,6 @@ from itertools import product
 from typing import Any, Literal
 
 from asgiref.sync import async_to_sync
-from django.db import transaction
 from django.test import TestCase, override_settings
 from mcp import Client, types
 from mcp.client.extension import ClientExtension, ResultClaim
@@ -31,7 +30,7 @@ from hq.platform.application.site import site_url
 from hq.platform.application.tests.consent import pressed
 from hq.platform.application.tests.procedures import RESTART_RUN, Supply, manifest, run_payload
 from hq.platform.core.models import AgentIdentity
-from hq.platform.core.testing import declare, managing_everything, operator, run_ended
+from hq.platform.core.testing import declare, managing_everything, operator, run_ended, thrown_away
 
 from ..identity import set_principal
 from ..server import mcp
@@ -156,9 +155,8 @@ class TaskTests(TestCase):
     def _apart(self, **case):
         """A subtest whose rows are gone when it ends."""
 
-        with self.subTest(**case), transaction.atomic():
+        with self.subTest(**case), thrown_away():
             yield
-            transaction.set_rollback(True)
 
     def test_work_is_a_task_that_waits_for_its_person_and_its_end_then_answers_as_the_call_would(self):
         for case, work in WORK.items():

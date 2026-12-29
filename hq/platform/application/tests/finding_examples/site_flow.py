@@ -4,7 +4,7 @@ from typing import Any
 from hq.domains.control_plane.models import OperationHost, OperationRequest, WorkflowInstance
 from hq.domains.control_plane.observations.caddy import SERVER_KIND
 from hq.domains.control_plane.observations.forgejo import REPOSITORY_KIND as FORGEJO_KIND
-from hq.domains.control_plane.observations.github import REPOSITORY_KIND
+from hq.domains.control_plane.observations.github import PULL_REQUEST_KIND, REPOSITORY_KIND
 from hq.domains.projects.models import Project
 from hq.platform.core.example_estate.names import EDGE
 from hq.platform.core.testing import connection, managing_everything
@@ -19,6 +19,9 @@ REPOSITORY = "example/homelab"
 _HELD, _BEFORE = {"caddyfile": "a" * 40, "sites": "a" * 40}, {"caddyfile": "b" * 40, "sites": "a" * 40}
 _UNREAD = {"file": "sites.caddy", "line": 3, "said": "line 3 of sites.caddy is not a site, a comment or empty"}
 _REFUSED = {"file": "Caddyfile", "line": 12, "said": "caddy adapt failed at line 12 of Caddyfile"}
+_UNREADY = {"file": "", "line": 0, "said": "caddy adapt failed"}
+_SILENT = {"file": "", "line": 0, "said": "no answer through Caddy from app.example.com"}
+_ANSWERED = {"at": NOW.written(), "sites": [{"name": "app.example.com", "answers": False}]}
 _OLDER = "install the receiver of release hq-edge-v8 or later"
 _OLDER_ELSEWHERE = "install the receiver of release hq-edge-v9 or later"
 
@@ -44,12 +47,22 @@ def site_server(
     return {"server": EDGE}
 
 
+def _pull(number: int, file: str) -> dict[str, Any]:
+    """An open pull request that changes ``file`` in the server's folder."""
+
+    url = f"https://github.com/{REPOSITORY}/pull/{number}"
+    files = [{"path": f"{folder_of(EDGE)}/{file}"}]
+    return {"connection_ref": "github", "repository": REPOSITORY, "number": number, "url": url, "files": files}
+
+
 def _stood(
     *said: dict[str, Any],
     refused: str = "",
     title: str = "",
     claim: str = "",
     presses: tuple[str, ...] = (),
+    pulls: tuple[dict[str, Any], ...] = (),
+    primary: tuple[str, str] | None = None,
     **server: Any,
 ) -> Example:
     """The server asked once for each of ``said``, the last refused for
@@ -57,6 +70,7 @@ def _stood(
 
     def given() -> None:
         named = site_server(**server)["server"]
+        store(PULL_REQUEST_KIND, *pulls)
         for age, status in enumerate(reversed(said)):
             failed = bool(refused) and not age
             # What waits on a person stays open, and its workflow offers the approval.
@@ -74,7 +88,7 @@ def _stood(
             )
             OperationHost.objects.create(operation=work, host=named)
 
-    raised = Raised(on(EDGE, title), gist=claim, presses=presses)
+    raised = Raised(on(EDGE, title), gist=claim, presses=presses, primary=primary)
     return Example(given=given, raises=(raised,) if title else ())
 
 
@@ -97,7 +111,27 @@ EXAMPLES = (
                 refused="edge refused ccccccc: caddy adapt failed at line 12 of Caddyfile.",
                 holds=_BEFORE,
                 title="Config rejected",
-                claim="Caddy adapt failed at line 12 of Caddyfile. Still running the previous config.",
+                claim="Caddy adapt failed at line 12 of Caddyfile. Needs a new commit. Still running the previous config.",
+            ),
+            # A site that answered until those files loaded, which another try of them would stop again.
+            _stood(
+                _LOADED,
+                {"judged": _HELD, "refused": _SILENT, "answered": _ANSWERED},
+                refused="edge refused ccccccc: no answer through Caddy from app.example.com.",
+                holds=_BEFORE,
+                title="Config rejected",
+                claim="No answer through Caddy from app.example.com. Needs a new commit. Still running the previous config.",
+                pulls=(_pull(8, "Caddyfile"), _pull(9, "sites.caddy"), _pull(10, "README.md")),
+                primary=("Open pull request", _pull(9, "")["url"]),
+            ),
+            # What it says of itself may be put right with no commit, so HQ asks again.
+            _stood(
+                _LOADED,
+                {"judged": _HELD, "refused": _UNREADY},
+                refused="edge refused ccccccc: caddy adapt failed.",
+                holds=_BEFORE,
+                title="Config rejected",
+                claim="Caddy adapt failed. Still running the previous config. Retrying.",
             ),
             _stood(
                 _LOADED,
@@ -105,7 +139,7 @@ EXAMPLES = (
                 refused="GitHub did not answer.",
                 holds=_BEFORE,
                 title="Not loaded",
-                claim="GitHub did not answer. Retrying automatically.",
+                claim="GitHub did not answer. Retrying.",
             ),
             # Whether or not it holds what git does.
             _stood(_LOADED, says={"running": False}, title="Caddy is not running"),

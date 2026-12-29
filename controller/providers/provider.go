@@ -308,6 +308,13 @@ func (r *Registry) readsOnlyHeld(kind runtime.ResourceKind, has func(context.Con
 	r.declareHeld(kind, heldSource{has: has, only: true})
 }
 
+// readNamed registers the reader of a kind whose whole source is what HQ
+// names in a pass's plan, read whatever connections exist.
+func readNamed[T, N any](r *Registry, kind runtime.ResourceKind, records func(context.Context) ([]T, error), named func(runtime.SweepPlan) []N) {
+	read(r, kind, records)
+	r.readsOnlyHeld(kind, func(ctx context.Context) bool { return len(named(planOf(ctx))) > 0 })
+}
+
 func (r *Registry) declareHeld(kind runtime.ResourceKind, source heldSource) {
 	if _, exists := r.held[string(kind)]; exists {
 		panic("duplicate native controller held source: " + string(kind))
@@ -613,6 +620,12 @@ func condition(kind runtime.ConditionType, reason, message string) Condition {
 }
 func result(changed bool, status any, reason, detail, message string) Result {
 	return Result{Changed: changed, Status: status, Conditions: []Condition{condition(runtime.ConditionReady, reason, detail)}, Message: message}
+}
+
+// degraded is work that ended and left something wrong. Its one line is its
+// condition too, so HQ never says it is done.
+func degraded(changed bool, status any, reason, said string) Result {
+	return Result{Changed: changed, Status: status, Conditions: []Condition{condition(runtime.ConditionDegraded, reason, said)}, Message: said}
 }
 
 // refs is every connection of provider, or one that names none, whose read

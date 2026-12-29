@@ -8,11 +8,11 @@ seed can ask for a run knowing only its id.
 """
 
 import hashlib
+from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
-from itertools import count
 from typing import Any
 from uuid import NAMESPACE_URL, UUID, uuid5
 
@@ -605,7 +605,6 @@ PINNED_HEAD = hexed("playbooks", "pinned head", length=40)
 _SETUP_CHANGED = "Rotate the journal by size (#42)"
 _HEADS = uuid5(NAMESPACE_URL, "https://example.com/heads")
 _HELD_HEAD = uuid5(NAMESPACE_URL, "https://example.com/held-head")
-_UNTOLD_HEAD = uuid5(NAMESPACE_URL, "https://example.com/untold-head")
 _APPLYING_HEAD = uuid5(NAMESPACE_URL, "https://example.com/applying-head")
 _ASKED_HEAD = uuid5(NAMESPACE_URL, "https://example.com/asked-head")
 _SETTING_HEAD = uuid5(NAMESPACE_URL, "https://example.com/setting-head")
@@ -727,12 +726,12 @@ def _release_ran(
     _asked(manifest, host, person, ago, ended, approver=person, parameters={"revision": revision})
 
 
-def _heads_previewed(
+def heads_previewed(
     person: Principal,
     ended: Ended,
     *,
     releases: bool = False,
-    unread: tuple[str, ...] = (),
+    unread: bool = False,
     composed: bool = False,
     settings: bool = False,
     adopts: bool = False,
@@ -741,7 +740,7 @@ def _heads_previewed(
     """The procedure HQ previews at each head adopted by ``person`` on the
     server, and HQ's own preview ended as ``ended`` at the head before the
     newest and again at the newest, which changed what its unit sets up and
-    asked for no adoption; given ``releases``, apps of both machines too (``CHANGED_APPS``), beside those ``unread``,
+    asked for no adoption; given ``releases``, apps of both machines too (``CHANGED_APPS``), beside, given ``unread``, one HQ knows no release of,
     and given ``composed``, by their Compose files; given ``settings``, the two change an app's setting and then its words instead (``SETTING``); given
     ``adopts``, the newest changes HQ's playbooks too: its own role, and what the cache flush escalates to; given
     ``varies``, a variables file every playbook reads."""
@@ -754,7 +753,7 @@ def _heads_previewed(
     # HQ previews a head by itself only from a commit a run of its playbook started at.
     _head_ran(person, HOST_REVISION, _reported(HOST_CHANGES), check=True, ago=timedelta(hours=22))
     if releases:
-        _apps_beside(person, *unread)
+        _apps_beside(person, *((UNREAD_APP,) if unread else ()))
     previews = OperationRequest.objects.filter(
         resource__key=resource_key(HOST_APPLY), state=OperationRequest.State.QUEUED
     )
@@ -789,12 +788,6 @@ def _heads_previewed(
             _carry_out(run, scan.created_at, _reported(ended))
         # While its records still tell of it, before the next head takes its place.
         date_instances()
-
-
-def heads_in_sync(person: Principal) -> None:
-    """The procedure HQ previews at each head adopted by ``person``, its machine as the newest head says."""
-
-    _heads_previewed(person, HOST_IN_SYNC)
 
 
 def previewed(wrote: str, *recaps: dict[str, Any]) -> Ended:
@@ -836,8 +829,8 @@ def scan_waits(owner, head: str, subject: str) -> None:
 
 
 def head_applying(person: Principal, stand: str) -> None:
-    """HQ's preview of the newest head passed with changes
-    (``_heads_previewed``), and the apply ``person`` pressed from it four
+    """From HQ's preview of the newest head passed with changes
+    (``heads_previewed``), the apply ``person`` pressed from it four
     minutes ago runs on the server while ``stand`` is "applying" or failed
     ("apply-failed"); else it is done, and the release of the apps that head
     changes stands as ``stand`` says: under way, done, failed, failed and
@@ -859,7 +852,6 @@ def head_applying(person: Principal, stand: str) -> None:
         "release-replaced": lambda: _releaser_moved(person),
     }
     with numbered(_APPLYING_HEAD):
-        _heads_previewed(person, HOST_CHANGES, releases=stand != "applying")
         run = _applied_from(_previews().latest("created_at"), person)
         at, began = run.created_at, _working(((HOST_TASK, "started", ""),))
         if stand == "release-unnamed":
@@ -947,14 +939,12 @@ def head_barred(person: Principal) -> None:
         _carry_out(run, run.created_at, _reported(HOST_APPLIED))
 
 
-def head_asked(person: Principal, *, composed: bool = False) -> None:
-    """HQ's preview of the newest head passed with changes
-    (``_heads_previewed``) since ``person`` last applied the playbook, and the
-    agent's apply of it, with the release of the apps it changes, is held."""
+def head_asked(person: Principal) -> None:
+    """``person`` last applied the playbook before HQ previewed the newest head
+    (``heads_previewed``), and the agent's apply of it, with the release of the apps it changes, is held."""
 
     agent = token_principal(CLAIMS, MCP_INTERFACE)
     with numbered(_ASKED_HEAD):
-        _heads_previewed(person, BOTH_CHANGE if composed else HOST_CHANGES, releases=True, composed=composed)
         manifest, ago, at = operation_registry()[HOST_APPLY], timedelta(hours=20), {"revision": HOST_REVISION}
         _asked(manifest, MACHINE, person, ago, _reported(DONE), approver=None, parameters=at)
         with doors.mcp():
@@ -967,50 +957,34 @@ def app_ahead_of_setup(person: Principal) -> None:
     """The newest head changes what sets both machines up and an app of each
     (``head_asked``), and a head since, which no playbook reads, a third app."""
 
-    head_asked(person, composed=True)
+    heads_previewed(person, BOTH_CHANGE, releases=True, composed=True)
+    head_asked(person)
     _head_read(PINNED_HEAD, "Mount Jellyfin's library read-only (#43)", SETTING_APP)
     found = _host_catalog(PINNED_HEAD, _apply((MACHINE, EDGE)), **_SETUP, **_COMPOSED, **SETTING)
     _scanned("example-scan-pinned", found, "Read the playbooks.", timedelta(minutes=30))
 
 
-def head_unread(person: Principal) -> None:
-    """HQ's preview of the newest head passed with changes, for ``person`` to
-    apply, the edge machine releasing an app HQ knows no release of."""
-
-    with numbered(_APPLYING_HEAD):
-        _heads_previewed(person, HOST_CHANGES, releases=True, unread=(UNREAD_APP,))
-
-
 def setting_changed(person: Principal) -> None:
     """An app's setting changed at the head before the newest and its words
-    at the newest (``_heads_previewed``), its image as it runs and its setup
+    at the newest (``heads_previewed``), its image as it runs and its setup
     in sync: its release waits for ``person``, and the agent's ask of it is held."""
 
     agent = token_principal(CLAIMS, MCP_INTERFACE)
     with numbered(_SETTING_HEAD):
-        _heads_previewed(person, HOST_IN_SYNC, releases=True, settings=True)
+        heads_previewed(person, HOST_IN_SYNC, releases=True, settings=True)
         asked = {"repository": SOURCE_REPOSITORY, "app": SETTING_APP, "head_sha": NEWEST_HEAD}
         with doors.mcp():
             observe(agent)
             doors.held(run_capability(APPLY_UPDATE, asked, principal=agent, idempotency_key="example-apply-setting"))
 
 
-def head_untold(person: Principal) -> None:
-    """HQ's preview of the newest head passed (``_heads_previewed``), its
-    recap left out of its worker's report, so nothing says what would change."""
-
-    with numbered(_UNTOLD_HEAD):
-        _heads_previewed(person, HOST_UNTOLD)
-
-
 def head_superseded(person: Principal) -> None:
-    """HQ's own preview failed at the newest head (``_heads_previewed``),
-    and ``person``'s preview at it passed since, saying nothing would change.
+    """``person``'s preview at the newest head passed since HQ's own failed
+    there (``heads_previewed``), saying nothing would change.
     A head since moves only an app's pin, which nothing HQ runs reads: it
     waits for no adoption and is previewed by nobody."""
 
     with numbered(_HEADS):
-        _heads_previewed(person, HOST_PREVIEW_FAILED)
         _asked(
             operation_registry()[HOST_APPLY],
             MACHINE,
@@ -1028,18 +1002,10 @@ def head_superseded(person: Principal) -> None:
         raise RuntimeError("A head that moves only a released app's pin was previewed, or waits to be adopted.")
 
 
-def head_preview_failed(person: Principal) -> None:
-    """HQ's own preview failed at the newest head (``_heads_previewed``), and nobody ran another."""
-
-    with numbered(_HEADS):
-        _heads_previewed(person, HOST_PREVIEW_FAILED)
-
-
-def head_previewing(person: Principal) -> None:
+def head_previewing() -> None:
     """HQ's preview of a head that landed two minutes ago is running, the one before it with nothing left to apply."""
 
     with numbered(_HEADS):
-        _heads_previewed(person, HOST_IN_SYNC)
         _head_read(PINNED_HEAD, "Keep the journal for 90 days (#43)")
         found = _host_catalog(PINNED_HEAD, **{SETUP_ROLE: "changed again"})
         scan = _scanned("example-scan-previewing", found, "Read the playbooks.", timedelta(minutes=2))
@@ -1059,12 +1025,11 @@ HELD: Mapping[str, Mapping[str, Any]] = {
 }
 
 
-def head_held(person: Principal, by: str = "") -> None:
+def head_held(by: str = "") -> None:
     """A head that landed two minutes ago as ``HELD`` says of ``by``: no
-    preview of it runs until ``person`` asks for one."""
+    preview of it runs until a person asks for one."""
 
     with numbered(_HELD_HEAD):
-        _heads_previewed(person, HOST_IN_SYNC)
         _head_read(PINNED_HEAD, "Keep the journal for 90 days (#43)", **HELD[by])
         if by == "-unread":
             amend(REPOSITORY_KIND, change={"moves": None}, repository=SOURCE_REPOSITORY)
@@ -1078,24 +1043,10 @@ def _previews() -> QuerySet[OperationRequest]:
     return OperationRequest.objects.filter(resource__key=resource_key(HOST_APPLY), input__check=True)
 
 
-def head_change_waits(person: Principal) -> None:
-    """The newest head changes the machines, their apps and HQ's own
-    playbooks, and HQ's preview of it passed (``_heads_previewed``): one
-    approval of ``person`` for all three."""
+def head_lands_unread() -> None:
+    """A head HQ has yet to preview, there since the newest it did."""
 
-    with numbered(_STALE):
-        _heads_previewed(person, HOST_CHANGES, releases=True, adopts=True)
-
-
-def head_changes_sites(person: Principal, *, lands: bool) -> None:
-    """The newest head changes the machines, their apps and the Caddyfile of
-    both, which the playbooks' repository holds (``site_steps.with_setup``);
-    given ``lands``, one HQ has yet to preview is there since."""
-
-    with numbered(_STALE):
-        _heads_previewed(person, HOST_CHANGES, releases=True)
-        if lands:
-            _head_read(PINNED_HEAD, "Keep the journal for 90 days (#43)")
+    _head_read(PINNED_HEAD, "Keep the journal for 90 days (#43)")
 
 
 def head_releases(person: Principal) -> None:
@@ -1110,21 +1061,6 @@ def head_releases(person: Principal) -> None:
     _carry_out(release, at, _working(((PULL_TASK, "started", f"{CHANGED_APPS[0]}: pull (1 of 2)"),)))
 
 
-def head_varies(person: Principal) -> None:
-    """The newest head changes the machines, their apps and a variables file
-    every playbook reads, and HQ's preview of it passed."""
-
-    with numbered(_STALE):
-        _heads_previewed(person, HOST_CHANGES, releases=True, varies=True)
-
-
-def head_rejected(person: Principal) -> None:
-    """That preview (``head_change_waits``) turned down by ``person``, who said why."""
-
-    head_change_waits(person)
-    reject_preview(person, "Restarts the resolver before its standby is up.")
-
-
 def reject_preview(person: Principal, reason: str) -> None:
     """HQ's newest preview turned down by ``person``, for ``reason``."""
 
@@ -1133,21 +1069,11 @@ def reject_preview(person: Principal, reason: str) -> None:
         _ran(REJECT_PREVIEW, asked, principal=person, key="example-reject-head")
 
 
-def head_adoption_waits(person: Principal) -> None:
-    """The newest head changes HQ's own playbooks and nothing on the
-    machines, so its adoption alone waits for ``person``."""
-
-    with numbered(_STALE):
-        _heads_previewed(person, HOST_IN_SYNC, adopts=True)
-
-
 def head_previewed_then_adopted(person: Principal) -> None:
-    """HQ's preview of a head that changes its playbook passed, and ``person``
-    adopted that change on its own: HQ previewed the head again at the
+    """``person`` adopted what a previewed head changes of its playbook on its own: HQ previewed the head again at the
     playbook as adopted now, and that preview passed with changes."""
 
     with numbered(_STALE):
-        _heads_previewed(person, HOST_CHANGES, adopts=True)
         scan = SourceProposal.objects.latest("pk").operation
         _adopt(scan, person)
         adopted_at = scan.created_at + timedelta(hours=1)
@@ -1935,14 +1861,15 @@ def _ran(
 
 
 @contextmanager
-def numbered(namespace: UUID = _RUNS) -> Iterator[None]:
+def numbered(namespace: UUID = _RUNS) -> Iterator[Counter[str]]:
     """Draw each UUID a record made in the block takes by default, every
     model's, from its field and its place among that field's, so every build
     of the estate gives a record the same address: a page one build found
     (dev:look's walk, each of its shares, a base) is the page another build
     answers. The default is swapped while the block lasts, so an id read
     before its row is saved, or written by ``bulk_create``, is the drawn one
-    too; an inner block draws its own until it ends."""
+    too; an inner block draws its own until it ends. Yields how many each
+    field has drawn, which a test that takes writes back sets back."""
 
     fields = [
         (field, field.default)
@@ -1950,18 +1877,22 @@ def numbered(namespace: UUID = _RUNS) -> Iterator[None]:
         for field in model._meta.concrete_fields
         if isinstance(field, UUIDField) and callable(field.default)
     ]
+    drawn = Counter[str]()
     try:
         for field, _ in fields:
-            _defaults_to(field, _drawn(namespace, f"{field.model._meta.label}.{field.name}"))
-        yield
+            _defaults_to(field, _drawn(namespace, f"{field.model._meta.label}.{field.name}", drawn))
+        yield drawn
     finally:
         for field, default in fields:
             _defaults_to(field, default)
 
 
-def _drawn(namespace: UUID, field: str) -> Callable[[], UUID]:
-    written = count()
-    return lambda: uuid5(namespace, f"{field}:{next(written)}")
+def _drawn(namespace: UUID, field: str, drawn: Counter[str]) -> Callable[[], UUID]:
+    def draw() -> UUID:
+        drawn[field] += 1
+        return uuid5(namespace, f"{field}:{drawn[field] - 1}")
+
+    return draw
 
 
 def _defaults_to(field: UUIDField, default: Callable[[], UUID]) -> None:

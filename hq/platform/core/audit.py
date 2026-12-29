@@ -100,6 +100,7 @@ SECURITY_ACTIONS: frozenset[str] = frozenset(
         AuditLog.Action.EXPORTED,
         AuditLog.Action.IMPORTED,
         AuditLog.Action.DONE,
+        AuditLog.Action.PROBLEM_FOUND,
         AuditLog.Action.FAILED,
         AuditLog.Action.SETTINGS_CHANGED,
         AuditLog.Action.VIEWED,
@@ -749,12 +750,14 @@ def last_set(record: Model, name: str) -> AuditLog | None:
 @dataclass(frozen=True, slots=True)
 class Outcome:
     """How a piece of work ended: ``seconds`` how long it took where that was
-    measured, ``facets`` what it measured of itself, ``routine`` an end of work
+    measured, ``problem`` whether it finished and left something wrong,
+    ``facets`` what it measured of itself, ``routine`` an end of work
     only HQ asked for that changed nothing, and ``filed_under`` its row's type where no audit registration names one."""
 
     message: str
     seconds: float | None = None
     ok: bool = True
+    problem: bool = False
     routine: bool = False
     facets: tuple[Facet, ...] = ()
     detail: dict[str, Any] = field(default_factory=dict)
@@ -771,6 +774,8 @@ def work_ended(row: Model | None, outcome: Outcome) -> AuditLog | None:
     return _record(
         AuditLog.Action.FAILED
         if not outcome.ok
+        else AuditLog.Action.PROBLEM_FOUND
+        if outcome.problem
         else AuditLog.Action.OBSERVED
         if outcome.routine
         else AuditLog.Action.DONE,

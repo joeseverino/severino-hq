@@ -66,9 +66,7 @@ var errCarried = errors.New("nothing newer; the last reading is kept")
 func githubProfileCost() int { return 3 + 2*githubWatchedLimit }
 
 func (r *Registry) admitGitHubProfile() {
-	read(r, runtime.ResourceKindGitHubProfile, r.githubProfiles)
-	// Read with or without a connection: the accounts HQ names are the source.
-	r.readsOnlyHeld(runtime.ResourceKindGitHubProfile, func(ctx context.Context) bool { return len(planOf(ctx).GithubProfiles.Accounts) > 0 })
+	readNamed(r, runtime.ResourceKindGitHubProfile, r.githubProfiles, func(plan runtime.SweepPlan) []string { return plan.GithubProfiles.Accounts })
 }
 
 // githubPublicBearer is the token public reads are made under, or "" where no

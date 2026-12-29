@@ -178,7 +178,7 @@ class LayoutBrowserTests(BrowserGate):
         notes = self.page.evaluate(
             _PAGE_NOTE, self.css([SELECTORS["page_note"], SELECTORS["page_note_line"], SELECTORS["content"]])
         )
-        if 'form="page-visit"' in self.pages[name]:
+        if 'data-ask-note="page-visit"' in self.pages[name]:
             self.assertGreater(len(notes), 0, "the probe measured nothing")
         for note in notes:
             self.assertEqual(note["silent"], note["gone"])

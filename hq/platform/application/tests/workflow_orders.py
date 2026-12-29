@@ -2,10 +2,15 @@
 reads, what a worker's report says of a run, and the orders each walk opens on."""
 
 import json
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager, nullcontext
+from copy import deepcopy
 from datetime import datetime, timedelta
 from hashlib import sha1
 
 from hq.domains.control_plane.models import OperationRequest
+from hq.platform.core.isolation_testing import Process
+from hq.platform.core.testing import thrown_away
 
 from ..github_estate_testing import check_runs
 from .procedures import APP as ELSEWHERE, BACK, HOST_APPLY, MACHINE, READY
@@ -349,7 +354,6 @@ OPENINGS = {
         ("worker_reports_a_run", "task_failed"),
         ("person_presses_the_first", "head_apply:"),
     ),
-    "a site approved, its name written, then taken out": _TAKEN_OUT,
     "a site approved and taken out, whose server's next load is cancelled": (
         *_TAKEN_OUT,
         ("a_caddyfile_lands",),
@@ -915,3 +919,34 @@ OPENINGS = {
         ("worker_scans_the_head",),
     ),
 }
+
+
+def walk_each(walk, openings: Mapping[str, tuple] = OPENINGS, at: int = 0) -> None:
+    """Every opening of ``openings``, which are one up to ``at``, walked on
+    from there by ``walk``: an event several open on happens, and is judged,
+    once, and each way they part starts from where it left HQ."""
+
+    onward: dict[tuple, dict[str, tuple]] = {}
+    for name, events in openings.items():
+        for event in events[at : at + 1]:
+            onward.setdefault(event, {})[name] = events
+    for (event, *given), sharing in onward.items():
+        with _apart(walk) if len(onward) > 1 else nullcontext(), walk.test.subTest(openings=[*sharing]):
+            getattr(walk, event)(*given)
+            walk.promises_hold()
+            walk_each(walk, sharing, at + 1)
+
+
+@contextmanager
+def _apart(walk) -> Iterator[None]:
+    """What the block does to HQ, to this process and to what ``walk`` remembers, undone when it ends."""
+
+    process, cookies, drawn = Process(), deepcopy(walk.test.client.cookies), dict(walk.drawn)
+    remembered = deepcopy({name: held for name, held in vars(walk).items() if name not in walk.fixed})
+    with thrown_away():
+        yield
+    process.hold()
+    walk.drawn.clear()
+    walk.drawn.update(drawn)
+    walk.test.client.cookies = cookies
+    vars(walk).update(remembered)

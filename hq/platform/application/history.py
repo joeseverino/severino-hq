@@ -850,6 +850,8 @@ def _who_did_each(asked: Sequence[Acts], ids: Sequence[frozenset[str]]) -> list[
         each.append((place, condition))
     found: list[dict[str, Attribution]] = [{} for _ in asked]
     rows = AuditLog.objects.filter(Q(*(condition for _place, condition in each), _connector=Q.OR))
+    if any(acts.action == AuditLog.Action.CREATED for acts in asked):
+        rows = rows.annotate(retried=_made_in_its_like())
     # Which act a row answers, which only a call asking for several has to be told.
     if len(each) > 1:
         rows = rows.annotate(asked=Case(*(When(condition, then=Value(place)) for place, condition in each)))
@@ -864,8 +866,21 @@ def _who_did_each(asked: Sequence[Acts], ids: Sequence[frozenset[str]]) -> list[
         for row in rows.select_related("user").order_by("created_at", "pk"):
             answers = found[getattr(row, "asked", 0)]
             if row.object_id not in answers:
-                answers[row.object_id] = who(row)
+                answers[row.object_id] = replace(who(row), retried=getattr(row, "retried", False))
     return found
+
+
+def _made_in_its_like() -> Exists:
+    """Whether a row that created a record was written in the operation of an earlier one of the same
+    kind and name: the same work, which HQ asked for again as that ended. A step that only follows another is named apart."""
+
+    earlier = AuditLog.objects.filter(
+        action=AuditLog.Action.CREATED,
+        object_type=OuterRef("object_type"),
+        object_id=OuterRef("operation_id"),
+        object_repr=OuterRef("object_repr"),
+    )
+    return Exists(earlier.exclude(object_id=OuterRef("object_id")).exclude(object_repr=""))
 
 
 def asking(model: type, records: Iterable[Any], *, changed: str = "") -> Acts:

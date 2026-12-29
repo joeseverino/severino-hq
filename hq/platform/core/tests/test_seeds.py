@@ -339,8 +339,8 @@ class BuiltTests(TestCase):
                     self.assertEqual(presses, {restore} if url == notified else set())
 
     def filing_costs_the_same_however_many_are_open(self, spec, key):
-        """Work filed under ``key`` reads that one row, and it and its
-        instance read back derive that one subject, whatever else was filed."""
+        """Work filed under ``key`` reads as many rows, and it and its instance
+        read back derive as many subjects, whatever else was filed."""
 
         def cost() -> tuple[int, int]:
             read, made, loaded = Counter(), SequenceSpec._made, WorkflowInstance.from_db
@@ -364,14 +364,20 @@ class BuiltTests(TestCase):
                 spec.live(open_row(spec.name, key))
             return rows, read["subjects"]
 
-        once = cost()
-        with thrown_away():
+        def beside(numbers: range) -> tuple[int, int]:
+            """The cost once others of the workflow stand, open and ended, by ``numbers``."""
+
             for ended, how in ((None, None), (timezone.now(), WorkflowEnd.DONE)):
                 WorkflowInstance.objects.bulk_create(
                     WorkflowInstance(workflow=spec.name, key=f"{key}-{n}", ended_at=ended, ended_as=how)
-                    for n in range(20)
+                    for n in numbers
                 )
-            self.assertEqual(cost(), once, spec.name)
+            return cost()
+
+        with thrown_away():
+            # An example may stand beside no other, and filing may read the one before it.
+            few = beside(range(1))
+            self.assertEqual(beside(range(1, 20)), few, spec.name)
 
     def presses_rest_where_they_did_what_they_asked(self, seed, owner, pages) -> int:
         def signed_in():
@@ -425,7 +431,7 @@ class DemoTests(TestCase):
     def setUp(self):
         # A demo is written beside the estate, whatever the estate holds, so none is built.
         self.enterContext(mock.patch.object(seeds.example_estate, "build"))
-        beside = seeds.Seed(lambda _owner: None, on_estate=True)
+        beside = seeds.Seed(lambda _owner: None, onto=seeds.ESTATE)
         self.enterContext(mock.patch.dict(seeds.SEEDS, {"example-set": beside}))
         self.enterContext(throwaway_media())
 

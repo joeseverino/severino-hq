@@ -18,8 +18,6 @@ from hq.platform.core.audit import last_activity
 from hq.platform.core.audit_words import summary_of
 from hq.platform.core.models import AuditLog
 lazy from hq.domains.control_plane.connection_kinds import connection_kinds
-lazy from hq.platform.application.routes import reverse
-lazy from hq.platform.application.url_query import with_query
 
 from ..action_links import offer, read_now
 from ..cadence import ControllerSweepCommand, controller_possible
@@ -30,7 +28,7 @@ from ..facts import records_for_connection
 from ..findings.steps import ByHand, Do
 from ..freshness import Freshness, freshness
 from ..json_schemas import as_written
-from ..problems import problem_counts
+from ..problems import problem_counts, problems_url
 from ..projection import iso, page_of, projected, projection_scope
 from ..read_requests import ASKED_OF
 from ..record_errors import RecordNotFound
@@ -155,8 +153,7 @@ class ConnectionRow:
 
     @property
     def problems_url(self) -> str:
-        about = entity_link("connection", self.instance.label).url
-        return with_query(reverse("notifications"), {"about": about}) if self.problems else ""
+        return problems_url(entity_link("connection", self.instance.label).url) if self.problems else ""
 
     @property
     def reads(self) -> tuple[Read, ...]:

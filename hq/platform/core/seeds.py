@@ -10,10 +10,10 @@ from base64 import b64encode
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
-from typing import Any
-from uuid import NAMESPACE_URL, uuid5
+from typing import Any, Self
+from uuid import NAMESPACE_URL, UUID, uuid5
 
 from django.apps import apps
 from django.conf import settings
@@ -37,9 +37,9 @@ lazy from hq.platform.core.models import SectionChoice
 lazy from hq.platform.core.testing import thrown_away
 
 # Where a site published at the edge machine is left, and where that machine stands to its folder in git.
-_SETUPS = ("setup-lands", "setup-waits", "setup-releasing")
+_SETUPS = ("setup-lands", "setup-waits", "setup-releasing", "setup-refused")
 _SITES = ("going", "waits", "taken-back", "put-back", "done", "moves", "left", "unwritten", "untrusted")
-_SERVERS = ("load-waits", "load-again", "load-refused", "unreadable", "loads-wait")
+_SERVERS = ("load-waits", "load-again", "load-refused", "load-retried", "unreadable", "loads-wait")
 _FIREWALLS = (
     *("done", "added", "removed", "agent-asked", "agent-done", "undone", "rejected", "waits", "waiting"),
     *("two-paths", "unapproved", "not-told", "other-machine", "behind", "other-file", "git-moved", "taken-back"),
@@ -63,7 +63,7 @@ class SeedRefused(Exception):
 @dataclass(frozen=True)
 class Seed:
     """``plant`` writes the set, owned by the user it is given: into an empty
-    database, or onto the example estate where ``on_estate``. Each setting is
+    database, or onto the set it starts from where ``onto`` names one. Each setting is
     read from the environment variable of its name, so a server takes them as
     its environment and a test as settings."""
 
@@ -71,17 +71,16 @@ class Seed:
     settings: Mapping[str, str | tuple[str, ...]] = frozendict()
     # Writes the set with every count multiplied by a scale, for a set that has one.
     at_scale: Callable[[Any, float], object] | None = None
-    # Written after the example estate, so sets that differ only in what they
-    # write onto it share one build of it (``shared``).
-    on_estate: bool = False
+    # The set this one is written onto, so sets that start alike share one build of it (``each_built``).
+    onto: Seed | None = None
     # What a reader's request for its pages arrives with, by WSGI name.
     request: Callable[[], Mapping[str, Any]] = lambda: example_estate.REQUEST
 
     @property
-    def base(self) -> tuple[bool, Mapping[str, str | tuple[str, ...]]]:
-        """What the set is written onto and the settings it stands under, one build of which its equals share."""
+    def starts(self) -> tuple[Seed, ...]:
+        """What the set is written onto, in the order it is written."""
 
-        return self.on_estate, frozendict(self.settings)
+        return (*self.onto.starts, self.onto) if self.onto is not None else ()
 
     @property
     def environment(self) -> dict[str, str]:
@@ -145,6 +144,9 @@ def _estate(owner: AbstractBaseUser) -> None:
         for demo in demos:
             with _DEMO_OWNER.set(owner), outside_every_door():
                 demo(owner)
+
+
+ESTATE = Seed(_estate)
 
 
 def _reading(owner: AbstractBaseUser) -> None:
@@ -243,10 +245,7 @@ def _held_run_approved(ended: str) -> Callable[[Any], None]:
     """The example estate with an agent's held run waiting for the owner, or
     approved by them with its run left as ``ended`` says (``example_estate.automation.approved_held``)."""
 
-    def seed(owner: AbstractBaseUser) -> None:
-        example_estate.automation.approved_held(owner, ended)
-
-    return seed
+    return lambda owner: example_estate.automation.approved_held(owner, ended)
 
 
 def _worker_image_missing(owner: AbstractBaseUser) -> None:
@@ -361,19 +360,13 @@ def _connections_unused(owner: AbstractBaseUser) -> None:
 def _certificate(days: int) -> Callable[[Any], None]:
     """The example estate with its certificate ``days`` from expiring."""
 
-    def seed(owner: AbstractBaseUser) -> None:
-        example_estate.infra.certificate_expires_in(days)
-
-    return seed
+    return lambda _owner: example_estate.infra.certificate_expires_in(days)
 
 
 def _renewal(ended: str) -> Callable[[Any], None]:
     """The example estate with its certificate's renewal left as ``ended`` says (``example_estate.infra.certificate_renewal``)."""
 
-    def seed(owner: AbstractBaseUser) -> None:
-        example_estate.infra.certificate_renewal(ended)
-
-    return seed
+    return lambda _owner: example_estate.infra.certificate_renewal(ended)
 
 
 def _pocket_id(state: example_estate.agents.PocketIDState) -> Callable[[Any], None]:
@@ -383,10 +376,7 @@ def _pocket_id(state: example_estate.agents.PocketIDState) -> Callable[[Any], No
     (``example_estate.agents.pocket_id_manager``); the estate itself holds it
     registered with every reading right."""
 
-    def seed(owner: AbstractBaseUser) -> None:
-        example_estate.agents.pocket_id_manager(state)
-
-    return seed
+    return lambda _owner: example_estate.agents.pocket_id_manager(state)
 
 
 def _github_account(state: example_estate.work.GitHubAccountState) -> Callable[[Any], None]:
@@ -528,19 +518,13 @@ def _told_again(owner: AbstractBaseUser) -> None:
 def _head_applying(stand: str) -> Callable[[Any], None]:
     """The example estate with a head's apply standing as ``stand`` says (``example_estate.automation.head_applying``)."""
 
-    def seed(owner: AbstractBaseUser) -> None:
-        example_estate.automation.head_applying(web_principal(owner), stand)
-
-    return seed
+    return lambda owner: example_estate.automation.head_applying(web_principal(owner), stand)
 
 
 def _head_held(by: str) -> Callable[[Any], None]:
     """The example estate with a head that waits for its preview to be asked, held ``by`` (``example_estate.automation.HELD``)."""
 
-    def seed(owner: AbstractBaseUser) -> None:
-        example_estate.automation.head_held(web_principal(owner), by)
-
-    return seed
+    return lambda _owner: example_estate.automation.head_held(by)
 
 
 def _restarting(stand: str) -> Callable[[Any], None]:
@@ -641,10 +625,37 @@ _SET_UP = frozendict(
 )
 
 
-def _on_estate(plant: Callable[[Any], object], **settings: str) -> Seed:
-    """The set ``plant`` writes onto the example estate, set up, with ``settings`` besides."""
+def _on_estate(plant: Callable[[Any], object], *, onto: Seed = ESTATE, **settings: str) -> Seed:
+    """The set ``plant`` writes onto the example estate, or a start ``onto`` it, set up, with ``settings`` besides."""
 
-    return Seed(plant, frozendict({**_SET_UP, **settings}), on_estate=True)
+    return Seed(plant, frozendict({**_SET_UP, **settings}), onto=onto)
+
+
+def _as_started(_owner: AbstractBaseUser) -> None:
+    """Nothing: the set is its start."""
+
+
+def _heads(ended: Callable[[], Any], **landed: Any) -> Seed:
+    """The start where HQ's preview of each head ended as ``ended`` says (``example_estate.automation.heads_previewed``)."""
+
+    def seed(owner: AbstractBaseUser) -> None:
+        example_estate.automation.heads_previewed(web_principal(owner), ended(), **landed)
+
+    return Seed(seed, onto=ESTATE)
+
+
+# What several sets start from: each head in sync, changing the machines and their apps, failed,
+# or changing HQ's own playbooks too; an app update opened, or each app's; and what each names.
+_IN_SYNC, _CHANGES = (
+    _heads(lambda: example_estate.automation.HOST_IN_SYNC),
+    _heads(lambda: example_estate.automation.HOST_CHANGES, releases=True),
+)
+_PREVIEW_FAILED, _ADOPTS = (
+    _heads(lambda: example_estate.automation.HOST_PREVIEW_FAILED),
+    _heads(lambda: example_estate.automation.HOST_CHANGES, releases=True, adopts=True),
+)
+_OPENED, _UPDATES = Seed(seeded_updates.opened, onto=ESTATE), Seed(seeded_updates.updates, onto=ESTATE)
+_AHEAD, _SETTINGS = Seed(seeded_updates.ahead_of_setup, onto=ESTATE), Seed(seeded_updates.settings_changed, onto=ESTATE)
 
 
 SEEDS: dict[str, Seed] = {
@@ -702,7 +713,7 @@ SEEDS: dict[str, Seed] = {
     "short-named": _on_estate(_short_named),
     "loopback-granted": _on_estate(_loopback_granted),
     "firewall-unread": _on_estate(lambda _owner: example_estate.network.firewall_unread()),
-    "firewall-newer": _on_estate(_firewall_newer),
+    "firewall-newer": _on_estate(_firewall_newer, onto=_CHANGES),
     "retired": _on_estate(_retired),
     "host-network": _on_estate(_host_network),
     # The certificate inside its renewal window, inside a week of expiry with its renewal not run, and past it.
@@ -734,7 +745,7 @@ SEEDS: dict[str, Seed] = {
     # A restart from HQ's check before it to HQ's check after it (``restart_flow``).
     **{f"restart-{stand}": _on_estate(_restarting(stand)) for stand in RESTART_STANDS},
     **{
-        f"update-{ended}": _on_estate(seeded_updates.approved(ended))
+        f"update-{ended}": _on_estate(seeded_updates.approved(ended), onto=_OPENED)
         for ended in (
             "merging",
             "not-applied",
@@ -748,33 +759,36 @@ SEEDS: dict[str, Seed] = {
             "apply-queued",
         )
     },
-    "update-applied-dismissed": _on_estate(seeded_updates.applied_and_dismissed),
+    "update-applied-dismissed": _on_estate(seeded_updates.applied_and_dismissed, onto=_OPENED),
     # One pull request moving two apps, applying: its run a step of each app's update.
-    "update-applying-paired": _on_estate(seeded_updates.approved("applying", paired=True)),
+    "update-applying-paired": _on_estate(seeded_updates.approved("applying", paired=True), onto=_OPENED),
     # An update of the sources a built image comes from, which pins none, past the commit its merge made.
     **{
-        f"update-built-{ended}": _on_estate(seeded_updates.approved(ended, built=True))
+        f"update-built-{ended}": _on_estate(seeded_updates.approved(ended, built=True), onto=_UPDATES)
         for ended in ("applying", "applied", "partly-released")
     },
     # The open app update's new image, whose publisher attaches no package list.
     "update-unlisted": _on_estate(seeded_updates.unlisted),
     # The open app update on a machine that refuses the login its playbook runs as.
-    "update-login-refused": _on_estate(seeded_updates.login_refused),
-    "app-updates": _on_estate(seeded_updates.updates),
+    "update-login-refused": _on_estate(seeded_updates.login_refused, onto=_UPDATES),
+    "app-updates": _on_estate(_as_started, onto=_UPDATES),
     # HQ's preview of each head failed, then a person's preview of the newest passed.
-    "head-superseded": _on_estate(lambda owner: example_estate.automation.head_superseded(web_principal(owner))),
-    # HQ's preview of the newest head runs, failed, or waits for a person to ask.
-    **{f"head-held{by}": _on_estate(_head_held(by)) for by in ("", "-unknown", "-pushed", "-unread")},
-    "head-previewing": _on_estate(lambda owner: example_estate.automation.head_previewing(web_principal(owner))),
-    "head-preview-failed": _on_estate(
-        lambda owner: example_estate.automation.head_preview_failed(web_principal(owner))
+    "head-superseded": _on_estate(
+        lambda owner: example_estate.automation.head_superseded(web_principal(owner)), onto=_PREVIEW_FAILED
     ),
+    # HQ's preview of the newest head runs, failed, or waits for a person to ask.
+    **{f"head-held{by}": _on_estate(_head_held(by), onto=_IN_SYNC) for by in ("", "-unknown", "-pushed", "-unread")},
+    "head-previewing": _on_estate(lambda _owner: example_estate.automation.head_previewing(), onto=_IN_SYNC),
+    "head-preview-failed": _on_estate(_as_started, onto=_PREVIEW_FAILED),
     # HQ's preview of the newest head passed, what it stated left out of its report.
-    "head-untold": _on_estate(lambda owner: example_estate.automation.head_untold(web_principal(owner))),
+    "head-untold": _on_estate(_as_started, onto=_heads(lambda: example_estate.automation.HOST_UNTOLD)),
     # HQ's preview of the newest head ended, and the apply a person pressed from it runs, failed, or is
     # done and went on to release the apps the head changes, refused where something moved meanwhile.
     **{
-        f"head-{at}": _on_estate(_head_applying(at))
+        f"head-{at}": _on_estate(
+            _head_applying(at),
+            onto=_CHANGES if at != "applying" else _heads(lambda: example_estate.automation.HOST_CHANGES),
+        )
         for at in (
             "applying",
             "apply-failed",
@@ -789,24 +803,36 @@ SEEDS: dict[str, Seed] = {
         )
     },
     # An agent's apply approved and done, the agent barred from releasing apps meanwhile.
-    "head-release-barred": _on_estate(lambda owner: example_estate.automation.head_barred(web_principal(owner))),
+    "head-release-barred": _on_estate(
+        lambda owner: example_estate.automation.head_barred(web_principal(owner)), onto=_CHANGES
+    ),
     # A passed preview of a head whose release holds an app HQ knows no release of.
-    "head-release-unread": _on_estate(lambda owner: example_estate.automation.head_unread(web_principal(owner))),
+    "head-release-unread": _on_estate(
+        _as_started, onto=_heads(lambda: example_estate.automation.HOST_CHANGES, releases=True, unread=True)
+    ),
     # HQ's preview of the newest head passed with changes, and an agent asks to apply it.
-    "head-asked": _on_estate(lambda owner: example_estate.automation.head_asked(web_principal(owner))),
+    "head-asked": _on_estate(lambda owner: example_estate.automation.head_asked(web_principal(owner)), onto=_CHANGES),
     # A previewed head that changes the machines and HQ's own playbooks: one approval for both.
-    "head-change-waits": _on_estate(lambda owner: example_estate.automation.head_change_waits(web_principal(owner))),
+    "head-change-waits": _on_estate(_as_started, onto=_ADOPTS),
     # A previewed head that changes the machines and a variables file every playbook reads.
-    "head-varies": _on_estate(lambda owner: example_estate.automation.head_varies(web_principal(owner))),
+    "head-varies": _on_estate(
+        _as_started, onto=_heads(lambda: example_estate.automation.HOST_CHANGES, releases=True, varies=True)
+    ),
     # That head's preview turned down, and why.
-    "head-rejected": _on_estate(lambda owner: example_estate.automation.head_rejected(web_principal(owner))),
+    "head-rejected": _on_estate(
+        lambda owner: example_estate.automation.reject_preview(
+            web_principal(owner), "Restarts the resolver before its standby is up."
+        ),
+        onto=_ADOPTS,
+    ),
     # A previewed head that changes HQ's own playbooks alone, which a person adopts.
     "head-adoption-waits": _on_estate(
-        lambda owner: example_estate.automation.head_adoption_waits(web_principal(owner))
+        _as_started, onto=_heads(lambda: example_estate.automation.HOST_IN_SYNC, adopts=True)
     ),
     # HQ's passed preview of a head whose change to its playbook was adopted on its own since, and its preview after it.
     "head-previewed-then-adopted": _on_estate(
-        lambda owner: example_estate.automation.head_previewed_then_adopted(web_principal(owner))
+        lambda owner: example_estate.automation.head_previewed_then_adopted(web_principal(owner)),
+        onto=_heads(lambda: example_estate.automation.HOST_CHANGES, adopts=True),
     ),
     **{
         f"deploy-{at}": _on_estate(seeded_updates.deploying(state))
@@ -826,37 +852,53 @@ SEEDS: dict[str, Seed] = {
     "deploy-approved-late": _on_estate(lambda _owner: example_estate.work.approved_late()),
     # HQ running its next release, main's newest commit, before GitHub records that deploy as ended.
     "deploy-restarted": _on_estate(lambda _owner: example_estate.work.restarted()),
-    **{f"app-update-{at}": _on_estate(seeded_updates.opening(at)) for at in ("asked", "running", "failed", "opened")},
+    **{
+        f"app-update-{at}": _on_estate(seeded_updates.opening(at), onto=_UPDATES)
+        for at in ("asked", "running", "failed", "opened")
+    },
     # The open app update's checks under way.
-    "app-update-checks-running": _on_estate(seeded_updates.checks_running),
+    "app-update-checks-running": _on_estate(seeded_updates.checks_running, onto=_UPDATES),
     # The open app update's checks failed, with nothing that says why.
-    "app-update-checks-failed": _on_estate(seeded_updates.checks_failed()),
+    "app-update-checks-failed": _on_estate(seeded_updates.checks_failed(), onto=_UPDATES),
     # The open app update refused by its image scan: its new image brings a fixable vulnerability.
-    "app-update-scan-refused": _on_estate(seeded_updates.checks_failed(refused=True)),
+    "app-update-scan-refused": _on_estate(seeded_updates.checks_failed(refused=True), onto=_UPDATES),
     # The open app update in conflict with its base, which GitHub would refuse to merge.
-    "app-update-conflicted": _on_estate(seeded_updates.conflicted),
+    "app-update-conflicted": _on_estate(seeded_updates.conflicted, onto=_UPDATES),
     # App updates on two machines whose setup, one run for both, waits to be applied, failed or was turned down.
-    **{f"app-update-{at}": _on_estate(seeded_updates.ahead_of_setup(at)) for at in seeded_updates.SETUPS},
+    "app-update-ahead-of-setup": _on_estate(_as_started, onto=_AHEAD),
+    "app-update-setup-failed": _on_estate(
+        lambda owner: example_estate.automation.apply_failed(web_principal(owner)), onto=_AHEAD
+    ),
+    "app-update-setup-rejected": _on_estate(
+        lambda owner: example_estate.automation.reject_preview(
+            web_principal(owner), "The journal keeps its size for now."
+        ),
+        onto=_AHEAD,
+    ),
     # An open update that changes its machine's setup, which its release follows, its approval held.
-    "app-update-changes-setup": _on_estate(seeded_updates.setup_changing),
+    "app-update-changes-setup": _on_estate(seeded_updates.setup_changing, onto=_SETTINGS),
     # An app whose default branch changed a setting its release reads, and no image.
-    "app-update-settings": _on_estate(seeded_updates.settings_changed),
+    "app-update-settings": _on_estate(_as_started, onto=_SETTINGS),
     # GitHub's events of example/homelab since its read: a push, a run under way and a pull request opened.
     "github-told": _on_estate(lambda _owner: example_estate.events.github_told()),
     # An open update of the sources the built app's image is built from, checks passing.
-    "app-update-source": _on_estate(seeded_updates.source_update),
+    "app-update-source": _on_estate(seeded_updates.source_update, onto=_UPDATES),
     # The thumbnailer's Fix pressed: its checks running, one failed, or passed and applied.
-    **{f"fix-{at}": _on_estate(seeded_updates.fixing(at)) for at in ("checking", "checks-failed", "applied")},
+    **{
+        f"fix-{at}": _on_estate(seeded_updates.fixing(at), onto=_UPDATES)
+        for at in ("checking", "checks-failed", "applied")
+    },
     # A site published at the edge machine, and that machine behind its folder in git, in each state either can be in.
-    **{f"site-{at}": _on_estate(seeded_updates.site_left(at)) for at in (*_SITES, *_SERVERS, *_SETUPS)},
+    **{f"site-{at}": _on_estate(seeded_updates.site_left(at)) for at in (*_SITES, *_SERVERS)},
+    **{f"site-{at}": _on_estate(seeded_updates.site_left(at), onto=_CHANGES) for at in _SETUPS},
     # A path of the machine's firewall changed from its page: its preview says more than that, or that alone.
-    **{f"firewall-{at}": _on_estate(seeded_updates.path_changed(at)) for at in _FIREWALLS},
+    **{f"firewall-{at}": _on_estate(seeded_updates.path_changed(at), onto=_IN_SYNC) for at in _FIREWALLS},
     # The same asked by the agent, where its approver's access to GitHub ended: merged as HQ's App.
-    **{f"firewall-{at}-as-app": _on_estate(_as_app(at)) for at in ("agent-asked", "agent-done")},
+    **{f"firewall-{at}-as-app": _on_estate(_as_app(at), onto=_IN_SYNC) for at in ("agent-asked", "agent-done")},
     # Applied only by a playbook written for another machine.
     "app-updates-elsewhere": _on_estate(seeded_updates.updates_elsewhere),
     # The merged app released on its machine by another playbook than the one that applies updates.
-    "app-update-released-elsewhere": _on_estate(seeded_updates.released_elsewhere),
+    "app-update-released-elsewhere": _on_estate(seeded_updates.released_elsewhere, onto=_UPDATES),
     # A fresh install: its one signed-up user, and nothing else.
     # The estate with its optional sections off: what a page draws of them is a defect.
     "sections-off": _on_estate(_sections_off),
@@ -900,13 +942,12 @@ def _refuse_held() -> None:
         )
 
 
-def _begin(seed: Seed, owner: AbstractBaseUser) -> None:
-    """What every set starts from in a database that holds none: every section enabled, then its estate."""
+def _begin(seed: Seed, owner: AbstractBaseUser) -> Shared:
+    """What every set starts from in a database that holds none: every section enabled, and nothing written yet."""
 
     _refuse_held()
     every_section_on()
-    if seed.on_estate:
-        _estate(owner)
+    return Shared(seed.settings, (), owner)
 
 
 def every_section_on() -> None:
@@ -918,8 +959,8 @@ def every_section_on() -> None:
     switched_on.catch_up()
 
 
-def _write(seed: Seed, owner: AbstractBaseUser) -> None:
-    with example_estate.automation.numbered(_PLANTED):
+def _write(seed: Seed, owner: AbstractBaseUser, namespace: UUID = _PLANTED) -> None:
+    with example_estate.automation.numbered(namespace):
         seed.plant(owner)
     example_estate.automation.date_instances()
 
@@ -932,9 +973,9 @@ def plant(name: str, owner: AbstractBaseUser, scale: float | None = None) -> Non
     seed = get(name)
     if scale is not None and seed.at_scale is None:
         raise SeedRefused(f"The {name} set has no scale, so nothing was seeded.")
-    _begin(seed, owner)
+    begun = _begin(seed, owner).begun(name)
     if scale is None:
-        _write(seed, owner)
+        begun._write(name)
     elif seed.at_scale is not None:
         seed.at_scale(owner, scale)
         example_estate.automation.date_instances()
@@ -942,16 +983,37 @@ def plant(name: str, owner: AbstractBaseUser, scale: float | None = None) -> Non
 
 @dataclass(frozen=True)
 class Shared:
-    """What every set of one ``base`` is written onto, built once, and the example owner of all of them."""
+    """One build of the starts ``written`` so far, which every set written onto them under ``settings`` shares, and
+    the example owner of all of them."""
 
-    base: tuple[bool, Mapping[str, str | tuple[str, ...]]]
+    settings: Mapping[str, str | tuple[str, ...]]
+    written: tuple[Seed, ...]
     owner: Any
 
-    def _write(self, name: str) -> None:
+    def _left(self, name: str) -> tuple[Seed, ...]:
+        """The starts of the named set yet to be written."""
+
         seed = get(name)
-        if seed.base != self.base:
-            raise LookupError(f"The {name} set is written onto another base, or shown under other settings.")
-        _write(seed, self.owner)
+        at = len(self.written)
+        if seed.settings != self.settings or seed.starts[:at] != self.written:
+            raise LookupError(f"The {name} set is written onto another start, or shown under other settings.")
+        return seed.starts[at:]
+
+    def onto(self, *starts: Seed) -> Self:
+        """This build with each of ``starts`` written on it, which draws ids of its own by how deep it is."""
+
+        for start in starts:
+            _write(start, self.owner, uuid5(_PLANTED, str(len(start.starts))))
+        return replace(self, written=(*self.written, *starts))
+
+    def begun(self, name: str) -> Self:
+        """This build with every start of the named set written."""
+
+        return self.onto(*self._left(name))
+
+    def _write(self, name: str) -> None:
+        self.begun(name)
+        _write(get(name), self.owner)
         # The catalog it adopted, not the set before's, which its rollback left this process holding.
         automation_adoption.catch_up()
 
@@ -968,6 +1030,19 @@ class Shared:
             self._write(name)
             yield self.owner
 
+    def each(self, names: Iterable[str]) -> Iterator[tuple[str, Any]]:
+        """Each named set held in turn, those that start alike on one build of that start."""
+
+        onward: dict[tuple[Seed, ...], list[str]] = {}
+        for name in names:
+            onward.setdefault(self._left(name)[:1], []).append(name)
+        for name in onward.pop((), ()):
+            with self.holding(name) as owner:
+                yield name, owner
+        for start, members in onward.items():
+            with thrown_away():
+                yield from self.onto(*start).each(members)
+
 
 @contextmanager
 def shared(name: str) -> Iterator[Shared]:
@@ -978,23 +1053,19 @@ def shared(name: str) -> Iterator[Shared]:
     seed = get(name)
     with override_settings(**seed.settings):
         owner = example_estate.example_owner()
-        _begin(seed, owner)
-        yield Shared(seed.base, owner)
+        yield _begin(seed, owner).begun(name)
 
 
 def each_built(names: Iterable[str]) -> Iterator[tuple[str, Any]]:
     """Each named set in turn in this database, with the example owner it
-    yields and its settings in force, undone before the next. Sets of one
-    ``base`` share one build of it."""
+    yields and its settings in force, undone before the next (``Shared.each``)."""
 
     groups: dict[Any, list[str]] = {}
     for name in names:
-        groups.setdefault(get(name).base, []).append(name)
-    for members in groups.values():
-        with thrown_away(), shared(members[0]) as base:
-            for name in members:
-                with base.holding(name) as owner:
-                    yield name, owner
+        groups.setdefault(frozendict(get(name).settings), []).append(name)
+    for settings_of, members in groups.items():
+        with thrown_away(), override_settings(**settings_of):
+            yield from _begin(get(members[0]), example_estate.example_owner()).each(members)
 
 
 @contextmanager

@@ -4,8 +4,8 @@ from contextvars import copy_context
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
-from django.db import transaction
-from django.test import SimpleTestCase, TestCase, override_settings
+from django.http import HttpResponse
+from django.test import RequestFactory, SimpleTestCase, TestCase, override_settings
 from django.utils import timezone
 
 from hq.domains.control_plane.models import OperationRequest
@@ -15,7 +15,8 @@ from hq.domains.projects.models import Project
 from hq.platform.application.derivation_testing import uncached
 from hq.platform.application.security import cli_principal
 from hq.platform.core.bindings import operation_context
-from hq.platform.core.testing import declare
+from hq.platform.core.middleware import ProjectionMiddleware
+from hq.platform.core.testing import declare, thrown_away
 from hq_sdk.ui import AllocationBar, Share
 
 from ..cadence_chart import Cadence, CadenceRow, CadenceWeek
@@ -335,8 +336,8 @@ class OperationProjectionTests(TestCase):
 
 
 class SerializedReadsTests(TestCase):
-    """What a capability reads, in its checks and in its transaction, is read
-    once between its writes, and afresh after each."""
+    """What a write request and its capability read, in its checks and in its
+    transaction, is read once between its writes, and afresh after each."""
 
     def test_a_read_is_shared_between_the_works_writes(self):
         from hq.platform.application.projection import read_once, serialized_reads, shared_until_written
@@ -345,7 +346,10 @@ class SerializedReadsTests(TestCase):
             with shared_until_written():
                 work()
 
-        for door in (serialized_reads, checked):
+        def posted(work):
+            ProjectionMiddleware(lambda _request: work() or HttpResponse())(RequestFactory().post("/"))
+
+        for door in (serialized_reads, checked, posted):
             with self.subTest(door.__name__):
                 self._shared_between_writes(door, read_once)
 
@@ -363,10 +367,9 @@ class SerializedReadsTests(TestCase):
 
         def work():
             rows = Project.objects.filter(slug="temporary")
-            with transaction.atomic():
+            with thrown_away():
                 Project.objects.create(name="Temporary", slug="temporary")
                 self.assertTrue(read_once("example.exists", rows.exists))
-                transaction.set_rollback(True)
             self.assertFalse(read_once("example.exists", rows.exists))
 
         with self.subTest("checking"), shared_until_written():

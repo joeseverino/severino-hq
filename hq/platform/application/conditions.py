@@ -44,6 +44,13 @@ def holding(conditions: Iterable[Any] | None, *types: Kind) -> list[dict[str, An
     ]
 
 
+def problem_in(result: Mapping[str, Any]) -> dict[str, Any] | None:
+    """What work that ended found wrong, from its ``result``: None where it
+    left all in place, and only then is it said to be done."""
+
+    return next(iter(holding(result.get("conditions"), *PROBLEMS)), None)
+
+
 def stamped(
     previous: Iterable[Any], conditions: Iterable[Mapping[str, Any]], now: datetime | None = None
 ) -> list[dict[str, Any]]:

@@ -90,6 +90,10 @@ class WhatServesWhatTests(TestCase):
         about = {whole.holding(each.subject) for each in raised_findings(principal=cli_principal()) if each.asks}
         self.assertTrue(about - {""})
         self.assertLessEqual(about - {""}, shown)
+        for node in whole.nodes:
+            if node.status_url:
+                with self.subTest("the page its words lead to says the problem", node=node.id):
+                    self.assertContains(self.client.get(node.status_url), "data-notification-row")
 
     def test_a_container_says_how_docker_last_found_it_and_holds_a_port_only_while_it_runs(self):
         records = {

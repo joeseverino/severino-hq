@@ -9,6 +9,7 @@ from collections.abc import Callable, Iterator, Mapping
 from dataclasses import KW_ONLY, dataclass
 from datetime import datetime, timedelta
 from enum import Enum
+from typing import Final
 
 from django.db.models import Q, QuerySet
 
@@ -71,6 +72,8 @@ _ANYONE = "Anyone on the network"
 LETS_IN = {PLAIN: _ANYONE, PRIVATE_CA: _ANYONE, "sso": "Signed-in users"}
 # What a server whose load waits for a person needs, wherever that is told.
 NEEDS_APPROVAL = "Caddy files need approval"
+# What a server that refused the files themselves needs (``rejected``), wherever that is told.
+NEEDS_COMMIT: Final = "Needs a new commit"
 START = ACTION_CAPABILITY[OperationRequest.Action.START]
 # The container a receiver manages (``caddyContainer`` in ``controller/edge``).
 CADDY = "caddy"
@@ -170,6 +173,24 @@ def line_url(repository: str, server: str, fault: CaddyFault) -> str:
     return web_url(f"{held.url}/{host.shows}/{held.default_branch}/{folder_of(server)}/{fault['file']}{at}")
 
 
+def _commit(server: SiteServer, fault: CaddyFault | None) -> ActionLink | None:
+    """What changes the files a server refused: the pull request that does, else the line that is why."""
+
+    url = pull_url(server.repository, server.name, fault)
+    return opens("Open pull request", url) if url else _line(server, fault)
+
+
+def pull_url(repository: str, server: str, fault: CaddyFault | None) -> str:
+    """The newest open pull request HQ holds the files of that changes a server's files, the
+    one that is at ``fault`` where one is; "" for none."""
+
+    held = repositories().get(repository)
+    files = [fault["file"]] if fault and fault["file"] else ["Caddyfile", "sites.caddy"]
+    paths = {f"{folder_of(server)}/{file}" for file in files}
+    moves = [each for each in held.pull_requests if paths & {file.path for file in each.files or ()}] if held else []
+    return web_url(max(moves, key=lambda each: each.number).url) if moves else ""
+
+
 def _receiver(_server: SiteServer, _fault: CaddyFault | None) -> ActionLink | None:
     url = docs_url("Deployment.md", "installing-the-receiver")
     return opens("Open the steps", url) if url else None
@@ -219,9 +240,11 @@ class Reason(Enum):
     )
     # Its workflow offers the approval.
     WAITS = Stands(NEEDS_APPROVAL)
-    REFUSED = Stands("Config rejected", "Still running the previous config", settles=_line)
+    REJECTED = Stands("Config rejected", f"{NEEDS_COMMIT}. Still running the previous config", settles=_commit)
+    # What it said of itself, a missing certificate or key, which may be there the next time.
+    REFUSED = Stands("Config rejected", "Still running the previous config. Retrying")
     # Its last ask ended before the server ruled on it.
-    FAILED = Stands("Not loaded", "Retrying automatically")
+    FAILED = Stands("Not loaded", "Retrying")
 
 
 @dataclass(frozen=True, slots=True)
@@ -478,6 +501,17 @@ def status_of(work: OperationRequest | None) -> CaddyPublishStatus:
     return CaddyPublishStatus.model_validate(said or {})
 
 
+def rejected(work: OperationRequest) -> bool:
+    """Whether its server refused ``work`` for the files themselves, which it would again until another commit:
+    it named the file that is why, or a site that answered until they loaded stopped. The
+    site ``work`` is of never had, so its app may only be down."""
+
+    said, own = status_of(work), ((work.input or {}).get("now") or {}).get("name")
+    if said.refused is None or said.refused["file"] or said.answered is None:
+        return said.refused is not None and bool(said.refused["file"])
+    return all(site.answers or site.untrusted for site in said.answered.sites if site.name == own)
+
+
 def _asks(server: SiteServer) -> QuerySet[OperationRequest]:
     return OperationRequest.objects.filter(action=OperationRequest.Action.PUBLISH, hosts__host=server.name)
 
@@ -519,7 +553,7 @@ class Behind:
     # The last ask that ended, and since when they have failed.
     last: OperationRequest | None = None
     since: datetime | None = None
-    # When HQ next asks it to load what git holds, by itself; None for not.
+    # When HQ next asks it to load what git holds, by itself; None for not, or until something moves.
     again: datetime | None = None
 
     @classmethod
@@ -562,14 +596,15 @@ class Behind:
         ) is not None:
             failed = failed.filter(completed_at__gt=stood.completed_at)
         since = failed.order_by("completed_at").values_list("completed_at", flat=True).first() or at
+        refused = Reason.REJECTED if rejected(last) else Reason.REFUSED if said.refused else Reason.FAILED
         return cls(
             server,
-            (Reason.REFUSED if said.refused else Reason.FAILED) if behind else None,
+            refused if behind else None,
             said.refused["said"] if said.refused else str((last.result or {}).get("message") or ""),
             said.refused,
             last,
             since,
-            waited(at, since, RETRY_SOONEST, _LATEST),
+            None if refused is Reason.REJECTED else waited(at, since, RETRY_SOONEST, _LATEST),
         )
 
     @property
@@ -589,3 +624,12 @@ class Behind:
     @property
     def due(self) -> bool:
         return self.again is not None and reached(self.again)
+
+
+def _would_load(server: SiteServer) -> bool:
+    behind = Behind.of(server)
+    return behind.reason is not Reason.REJECTED or not (behind.fault and behind.fault["file"])
+
+
+# A server is not asked for files it named the line of. One whose site stopped may be: its app may have as they loaded.
+LOADABLE = Need("site-files-loadable", _would_load, NEEDS_COMMIT)

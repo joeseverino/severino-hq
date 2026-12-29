@@ -1,10 +1,8 @@
 """One health rule for every service: the list's State, the page's Health, the API.
 
 A declared service is as healthy as its parts. HQ's own name is up while it
-answers the request asking, and stands at the worst of every open problem
-about HQ, whoever may read each, saying only how many there are
-(``hq_context.open_tones``). A name nothing declares stands as what its path
-leads to does.
+answers the request asking, and a problem of HQ or its machine is that one's
+page's to say. A name nothing declares stands as what its path leads to does.
 """
 
 from dataclasses import dataclass
@@ -18,7 +16,6 @@ from .freshness import NOT_READ, OUT_OF_DATE
 from .labels import say
 from .tone import Phrase, Tone
 from .ui import counted, ended
-lazy from . import hq_context
 lazy from .moments import when
 lazy from .paths import reads_every_route, unserved
 lazy from .whereabouts import nothing_on
@@ -30,9 +27,6 @@ class Health:
     state: Tone | None
     label: str
     detail: str | Listed[str] = ""
-    # Each part of a label that counts several kinds, in its own tone, so a
-    # row says them as separate states that wrap between them.
-    counts: tuple[tuple[Tone, str], ...] = ()
 
     @property
     def tone(self) -> Tone:
@@ -40,29 +34,15 @@ class Health:
 
         return self.state or Tone.NEUTRAL
 
-    @property
-    def parts(self) -> tuple[tuple[Tone, str], ...]:
-        """The states a row draws: each count, or the label alone."""
 
-        return self.counts or ((self.tone, self.label),)
-
-
-def service_health(service: Any, *, own_findings: bool = True) -> Health:
-    """The health of one listed service.
-
-    ``own_findings=False`` leaves HQ's findings out, for the topology the
-    findings are derived from.
-    """
+def service_health(service: Any) -> Health:
+    """The health of one listed service."""
 
     if not service.is_hq and (down := _down(service.container)) is not None:
-        found = _as_last_read(down, service)
-    elif service.declared_claims:
-        found = _as_last_read(_declared(service), service)
-    elif service.is_hq:
-        found = Health(Tone.GOOD, "Up")
-    else:
-        return _as_routed(service)
-    return _with_own_findings(found) if service.is_hq and own_findings else found
+        return _as_last_read(down, service)
+    if service.declared_claims:
+        return _as_last_read(_declared(service), service)
+    return Health(Tone.GOOD, "Up") if service.is_hq else _as_routed(service)
 
 
 def _down(running: Any) -> Health | None:
@@ -145,20 +125,3 @@ def _as_last_read(found: Health, service: Any) -> Health:
         OUT_OF_DATE,
         prose(said, found.detail),
     )
-
-
-def _with_own_findings(found: Health) -> Health:
-    """HQ's health, worsened by the problems about HQ itself, in the words the
-    ``hq`` record says them.
-
-    A word that is not already a problem gives way to that count: "Health
-    check passing" drawn in the attention tone would contradict itself.
-    """
-
-    tones = hq_context.open_tones()
-    tone, said = hq_context.status(tones)
-    if not tone.acted_on:
-        return found
-    if found.state in (Tone.ATTENTION, Tone.SERIOUS):
-        return Health(Tone.worst((found.state, tone)), found.label, prose(found.detail, ended(said)))
-    return Health(tone, said, found.detail, counts=hq_context.counts(tones))

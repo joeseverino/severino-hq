@@ -198,13 +198,6 @@ class Service:
 
         return service_health(self)
 
-    @cached_property
-    def base_health(self):
-        """The same rule without HQ's own findings: what the topology, and so
-        the findings, are derived from."""
-
-        return service_health(self, own_findings=False)
-
     @property
     def status(self) -> str:
         """Its health's tone, or ``unknown`` for no health reading: the word

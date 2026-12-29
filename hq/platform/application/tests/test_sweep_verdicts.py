@@ -12,11 +12,10 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from django.conf import settings
-from django.db import transaction
 from django.test import TestCase, override_settings, tag
 from django.utils import timezone
 
-from hq.platform.core.testing import connection
+from hq.platform.core.testing import connection, thrown_away
 
 from .. import cadence, reading_due, sweep_verdict
 from ..derivation_testing import frozen
@@ -94,7 +93,7 @@ class SweepVerdictsGoldenTests(TestCase):
     def test_the_golden_file_is_the_verdict_hq_derives_for_each_arrangement(self):
         derived = {}
         for name, arrange in ARRANGEMENTS.items():
-            with transaction.atomic():
+            with thrown_away():
                 whole_sweep()
                 for ref, reachable in (("example-down", False), ("example-up", True)):
                     connection("ssh", ref, reachable=reachable, observed_at=timezone.now() - timedelta(minutes=5))
@@ -104,7 +103,6 @@ class SweepVerdictsGoldenTests(TestCase):
                 arrange()
                 self.clock.shift(timedelta(seconds=1))
                 derived[name] = json.loads(json.dumps(sweep_verdict.begin(CONTROLLER)))
-                transaction.set_rollback(True)
         written = json.dumps(derived, indent=2) + "\n"
         self.assertEqual(
             json.loads(GOLDEN.read_text(encoding="utf-8")),

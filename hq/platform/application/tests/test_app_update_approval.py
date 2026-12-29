@@ -8,7 +8,6 @@ from itertools import pairwise
 from types import SimpleNamespace
 from unittest import mock
 
-from django.db import transaction
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
@@ -22,7 +21,7 @@ from hq.domains.control_plane.models import (
 )
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.application.inventory_testing import store
-from hq.platform.core.testing import run_ended
+from hq.platform.core.testing import run_ended, thrown_away
 
 from ..app_update_approval import APPLY as APPLY_UPDATE
 from ..app_updates import update_said
@@ -514,11 +513,10 @@ class ApproveUpdateTests(TestCase):
 
     def test_an_agents_ask_goes_stale_once_its_head_moved_or_a_press_is_under_way_which_refuses_the_next(self):
         self.press(principal=AGENT)
-        with transaction.atomic():
+        with thrown_away():
             github(updater=UPDATER, pull_requests=[pull(moves=[moved()]) | {"head": "e" * 40}])
             self.assertEqual(decided(ApprovalRequest.objects.get()), ApprovalRequest.State.STALE)
             self.assertFalse(OperationRequest.objects.exists())
-            transaction.set_rollback(True)
 
         self.assertTrue(self.press()["ok"])
         self.assertEqual(ApprovalRequest.objects.get().state, ApprovalRequest.State.STALE)
@@ -547,20 +545,19 @@ class ApproveUpdateTests(TestCase):
             ("GitHub named no commit", lambda: None, {"status": {"merge_sha": "not-a-sha"}}),
             ("who approved may no longer run its playbook", no_longer_may, {}),
         ):
-            with self.subTest(case), transaction.atomic():
+            with self.subTest(case), thrown_away():
                 self.press()
                 since()
                 self.settle(**settled)
 
                 self.assertFalse(self.applies().exists())
                 self.assertFalse(self.standing().taken)
-                transaction.set_rollback(True)
 
     def test_a_commit_that_lands_before_the_merge_is_never_applied_on_its_approval(self):
         last_pull("app")
         named, late, opened = "1" * 40, "2" * 40, {"pull_requests": [pull(moves=[moved()])]}
         for onto, applied in ((named, True), (late, False), ("", False)):
-            with self.subTest(onto=onto), transaction.atomic():
+            with self.subTest(onto=onto), thrown_away():
                 on_branch(named, **opened)
                 self.press()
                 on_branch(late, named, **opened)
@@ -569,7 +566,6 @@ class ApproveUpdateTests(TestCase):
                 self.assertEqual(self.applies().exclude(idempotency_key="example-last-pull").exists(), applied)
                 said = str((merge.result.get(THEN) or {}).get(REFUSED, ""))
                 self.assertEqual("New commits since approval" in said, not applied)
-                transaction.set_rollback(True)
 
     def test_a_failed_apply_is_applied_at_main_in_one_press(self):
         from ..app_updates import merged_of, update_state
@@ -671,7 +667,7 @@ class ApproveUpdateTests(TestCase):
             # Its start was refused: only the task's own message says so.
             ("ok", "success", False),
         ):
-            with self.subTest(result, unit=unit, success=success), transaction.atomic():
+            with self.subTest(result, unit=unit, success=success), thrown_away():
                 self.merged()
                 app = {"project": "app", "result": result, "changed": True}
                 events = () if success else stopped("Require the pull released every app", STOPPED)
@@ -686,7 +682,6 @@ class ApproveUpdateTests(TestCase):
                 self.assertEqual("exit-code" in standing.words, result == "ok" and unit != "success", standing.words)
                 self.assertEqual(applied_at(APP, "app"), MERGED if result == "ok" else "")
                 self.assertEqual(ManagedResource.objects.get(kind="github.deployment").spec["state"], "failure")
-                transaction.set_rollback(True)
 
 
 class ChangesSetupTests(TestCase):
@@ -776,10 +771,9 @@ class AheadOfSetupTests(TestCase):
             ),
             "its parent was never scanned": SourceProposal.objects.filter(revision=EARLIER_HEAD).delete,
         }.items():
-            with self.subTest(why), transaction.atomic():
+            with self.subTest(why), thrown_away():
                 change()
                 self.assertFalse(said())
-                transaction.set_rollback(True)
         self.assertTrue(said())
 
     def test_only_a_setup_whose_paths_take_a_file_of_the_apps_folders_goes_on_to_release_them(self):

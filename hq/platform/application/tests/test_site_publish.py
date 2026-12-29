@@ -5,7 +5,6 @@ Caddyfile, and what a server has yet to apply is asked again whole."""
 from datetime import timedelta
 from unittest import mock
 
-from django.db import transaction
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
@@ -27,11 +26,15 @@ from hq.platform.core.example_estate.names import EDGE, EDGE_NAME, HOME_NAME, HQ
 from hq.platform.core.example_estate.sweep import amend, read_again
 from hq.platform.core.example_estate.testing import sign_in
 from hq.platform.core.models import Pin
-from hq.platform.core.testing import connection, declare
+from hq.platform.core.testing import connection, declare, thrown_away
 
 from ..action_links import Press
+from ..automation_heads import HEAD
 from ..checks import require
 from ..dashboard import readable_notifications
+from ..history import asked_by
+from ..instance_rows import ref
+from ..instances import instances
 from ..plugin_testing import form_keyed
 from ..reading_due import next_due
 from ..record_errors import HostRefusal, PolicyError
@@ -39,6 +42,7 @@ from ..report_testing import refused_part
 from ..resource_operations import end
 from ..run_outcome import OUTCOME, Ending, ended_as
 from ..security import internal_principal, web_principal
+from ..sequence_reads import get_instance
 from ..site_flow import BEHIND, SITE, putting, site_presses
 from ..site_publish import (
     AGAIN,
@@ -50,9 +54,19 @@ from ..site_publish import (
     planned,
     waiting,
 )
-from ..site_servers import PRIVATE_CA, SERVED, Behind, Reason, SiteServer, folder_of, leads_to, resolves, site_servers
+from ..site_servers import (
+    PRIVATE_CA,
+    SERVED,
+    Behind,
+    Reason,
+    SiteServer,
+    folder_of,
+    leads_to,
+    resolves,
+    site_servers,
+)
 from ..whereabouts import holder
-from ..work_runs import call_work
+from ..work_runs import call_work, standing
 from ..workflow_pages import workflow_page
 
 _NAME = ("adguard.rewrite", "reconcile")
@@ -329,10 +343,9 @@ class SitePublishTests(TestCase):
                 ("else.example.net", ""),
                 ("2001:db8::99", ""),
             ):
-                with self.subTest(answer), transaction.atomic():
+                with self.subTest(answer), thrown_away():
                     declare("new-dns", "adguard.rewrite", {"domain": name, "answer": answer})
                     self.assertEqual(resolves(name, server).writes, writes)
-                    transaction.set_rollback(True)
 
     def test_undoing_a_publish_that_moved_a_name_gives_it_its_former_address(self):
         with self.sites.holding("site-moves") as owner:
@@ -429,7 +442,7 @@ class SitePublishTests(TestCase):
 
     def test_a_server_behind_is_asked_again_as_its_waits_grow(self):
         """At once where either side moved or a playbook changed the machine,
-        and never where it holds what git does."""
+        and never where it holds what git does, or refused the files that are there."""
 
         with self.sites.holding("site-done"):
             stood = {**site_steps.STOOD, "sites": site_steps.WITH_SITE}
@@ -443,13 +456,19 @@ class SitePublishTests(TestCase):
                 return mock.patch("django.utils.timezone.now", return_value=began + timedelta(minutes=minutes))
 
             with later(6):
-                self.assertEqual(self.swept(), [_LOAD])
-                doors.settled(_LOAD, {"judged": stood}, refused="No route to host")
                 self.assertEqual(self.swept(), [])
+                from ..site_servers import LOADABLE
+
+                with self.assertRaises(HostRefusal):
+                    require((LOADABLE,), site_servers()[EDGE])
             with later(7):
                 self.assertEqual(self.swept(files=_MOVED), [_LOAD])
                 doors.settled(_LOAD, {"judged": _MOVED}, refused="No route to host")
-            with later(8):
+                self.assertEqual(self.swept(), [])
+            with later(15):
+                self.assertEqual(self.swept(), [_LOAD])
+                doors.settled(_LOAD, {"judged": _MOVED}, refused="No route to host")
+            with later(16):
                 changing = declare("example-release", "automation.operation", {"effect": "infrastructure_change"})
                 run = OperationRequest.objects.create(
                     resource=changing,
@@ -460,6 +479,67 @@ class SitePublishTests(TestCase):
                 )
                 OperationHost.objects.create(operation=run, host=EDGE)
                 self.assertEqual(self.swept(), [_LOAD])
+
+    def test_a_failure_asks_for_nothing_once_a_later_run_did_its_work(self):
+        """Not while that only waits; the failed run itself stays failed. One filed in no workflow, or another's, counts."""
+
+        def later(failed, name, **result):
+            site = {"name": name, "snippet": "app", "upstream": "9000", "note": ""}
+            OperationRequest.objects.create(
+                action=failed.action,
+                input={**failed.input, "now": site},
+                state=OperationRequest.State.SUCCEEDED,
+                result=result,
+                idempotency_key=f"example-{name}",
+                completed_at=timezone.now(),
+            )
+
+        def listed(row):
+            return ref(row) in instances()
+
+        def asks(row):
+            word = get_instance(str(row.pk), principal=internal_principal("example"))["state_label"]
+            return {"Done, action needed": True, "Done": False}[word]
+
+        for seed, workflow, asking in (("site-load-refused", SITE, listed), ("site-setup-refused", HEAD, asks)):
+            with self.subTest(seed=seed), self.sites.holding(seed):
+                publishes = OperationRequest.objects.filter(action=OperationRequest.Action.PUBLISH)
+                failed = publishes.get(state=OperationRequest.State.FAILED)
+                row = WorkflowInstance.objects.filter(workflow=workflow.name).latest("opened_at")
+                self.assertTrue(asking(row))
+                later(failed, "waits.example.com", then={"waits": "Caddy files need approval"})
+                self.assertTrue(asking(row))
+                later(failed, "loads.example.com")
+                self.assertFalse(asking(row))
+                failed.refresh_from_db()
+                self.assertEqual(standing(failed).state, "failed")
+
+    def test_a_load_hq_asks_again_is_hqs_own_on_the_approval_it_rests_on(self):
+        """One that only follows a person's press is that person's still."""
+
+        def words(seed):
+            with self.sites.holding(seed) as owner:
+                failed = OperationRequest.objects.filter(
+                    action=OperationRequest.Action.PUBLISH, state=OperationRequest.State.FAILED
+                )
+                self.assertEqual({each.requested_actor for each in failed}, {owner.username})
+                who = asked_by(OperationRequest, failed)
+                return [
+                    who[str(each.pk)].words.replace(owner.username, "person") for each in failed.order_by("created_at")
+                ]
+
+        self.assertEqual(
+            words("site-load-retried"), ["person, on the web", "HQ, retrying\N{NO-BREAK SPACE}· approved by person"]
+        )
+        self.assertEqual(words("site-setup-refused"), ["person, on the web"])
+
+    def test_a_failure_hq_retried_has_one_row(self):
+        """The later run's, which says why it failed and that HQ tries again."""
+
+        with self.sites.holding("site-load-retried") as owner:
+            row = WorkflowInstance.objects.filter(workflow=SITE.name).latest("opened_at")
+            told = [item for item in readable_notifications(web_principal(owner)) if EDGE in item["title"]]
+            self.assertEqual([(item["instance"], item["standing"]) for item in told], [(ref(row), None)])
 
     def test_each_server_that_never_loaded_is_asked_to(self):
         with self.sites.holding("site-done"):

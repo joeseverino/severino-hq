@@ -61,6 +61,7 @@ from .sequences import HeldBack, one_at_a_time
 from .site_servers import (
     GIT_HOSTS,
     LETS_IN,
+    LOADABLE,
     NAME_KIND,
     NEEDS_APPROVAL,
     NOWHERE,
@@ -79,6 +80,7 @@ from .site_servers import (
     line_of,
     loads,
     managed,
+    rejected,
     resolves,
     served_by,
     server_of,
@@ -98,7 +100,7 @@ lazy from .doors import is_hq
 lazy from .entity_links import entity_link
 lazy from .hq_self import hq_hostnames, sign_in_hostname
 lazy from .infrastructure import save_carried
-lazy from .instance_rows import REFUSED, WAITS, Carried, Move, Place, Weighed, carried, go_on, named_by, ref
+lazy from .instance_rows import REFUSED, WAITS, Carried, Move, Place, Weighed, carried, go_on, handed, named_by, ref
 lazy from .landings import Landing
 lazy from .pins import follow
 lazy from .sequence_steps import Flow
@@ -106,6 +108,8 @@ lazy from .sweep_verdict import subject_clocks
 
 # What a load hands on: the setup's instance it goes with, by name.
 WITHIN: Final = "within"
+# Beside that, of a load HQ asks for again: when a person approved what it loads.
+LET_AT: Final = "let_at"
 # The workflow each is a step of (``site_flow``), by its name.
 WORKFLOW: Final = "site"
 PUBLISH: Final[str] = ACTION_CAPABILITY[OperationRequest.Action.PUBLISH]
@@ -568,9 +572,9 @@ def site_answers(operation: OperationRequest) -> dict[str, Any]:
     ask(reads=(kept,), subject=names["repository"] if kept in subject_clocks() else "")
     server, said, undoes = site_servers().get(names["server"]), status_of(operation), takes_back(operation)
     if not said.applied:
-        if said.put_back or undoes or operation.state == OperationRequest.State.CANCELLED:
+        if said.put_back or undoes or operation.state == OperationRequest.State.CANCELLED or rejected(operation):
             return {}
-        return {WAITS: NEEDS_APPROVAL if said.waits_for else "Retrying automatically"}
+        return {WAITS: NEEDS_APPROVAL if said.waits_for else "Retrying"}
     if server is None:
         return {}
     if undoes:
@@ -750,9 +754,12 @@ def _settled(server: SiteServer) -> None:
             go_on(work, {REFUSED: "It changed in git."})
 
 
-def load_approved(server: SiteServer, caddyfile: str, *, asked: OperationRequest, within: str = "") -> OperationRequest:
+def load_approved(
+    server: SiteServer, caddyfile: str, *, asked: OperationRequest, within: str = "", let_at: str = ""
+) -> OperationRequest:
     """Have ``server`` load its folder with the Caddy files approved in
-    ``asked``, as who asked and approved that, once for it: a step of the instance ``within`` too, by name."""
+    ``asked``, as who asked and approved that, once for it: a step of the instance ``within`` too, by name.
+    ``let_at`` is when they were approved, where that was before ``asked``'s own work."""
 
     load, acting = loading(server), acting_for(asked)
     permit(command_spec(APPROVE), held_now(acting))
@@ -765,7 +772,7 @@ def load_approved(server: SiteServer, caddyfile: str, *, asked: OperationRequest
         asked=asked,
         once=once,
         carries={**given},
-        flow=replace(load.flow, hands={WITHIN: within} if within else {}),
+        flow=replace(load.flow, hands={key: value for key, value in ((WITHIN, within), (LET_AT, let_at)) if value}),
     )
 
 
@@ -774,7 +781,8 @@ def _bring(behind: Behind, principal: Principal) -> None:
     if last and last.state == OperationRequest.State.FAILED and (let := (last.input or {}).get("approved")):
         # What was read stays read: the receiver loads that alone.
         with suppress(HostRefusal), transaction.atomic():
-            load_approved(behind.server, let, asked=last)
+            let_at = str(handed(last).get(LET_AT) or last.created_at.isoformat())
+            load_approved(behind.server, let, asked=last, let_at=let_at)
             return
     load = loading(behind.server)
     given = _input(load.names)
@@ -949,6 +957,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             addressed=Addressed(
                 find=_asked_server, missing="No repository has a folder for that server.", by=("server",)
             ),
+            needs=(LOADABLE,),
             waits=every_call,
             label="Update a server from git",
             verb="Update from git",

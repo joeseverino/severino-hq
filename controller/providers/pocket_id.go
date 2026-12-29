@@ -311,7 +311,7 @@ func pocketIDUnusable(applied runtime.PocketIDAPIStatus, unusable *errPocketIDSi
 		Unusable: unusable.said, KeyCommand: unusable.command,
 	}, applied)
 	said := "HQ's manager key cannot be used: " + unusable.said + "."
-	return Result{Changed: status.Unusable != applied.Unusable, Status: status, Conditions: []Condition{condition(runtime.ConditionDegraded, "KeyUnusable", said)}, Message: said}
+	return degraded(status.Unusable != applied.Unusable, status, "KeyUnusable", said)
 }
 
 // pocketIDReconcile makes HQ's API as declared: made where Pocket ID has none,
@@ -349,7 +349,7 @@ func (r *Registry) pocketIDReconcile(ctx context.Context, spec runtime.PocketIDA
 		}
 		keyed.Registered, keyed.Refused = true, true
 		said := "Pocket ID took HQ's manager key before and refuses it now. Register it again with the values on the Connections page."
-		return Result{Changed: !applied.Refused, Status: keyed, Conditions: []Condition{condition(runtime.ConditionDegraded, "Refused", said)}, Message: said}, nil
+		return degraded(!applied.Refused, keyed, "Refused", said), nil
 	}
 	if err != nil {
 		return Result{}, err

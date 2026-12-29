@@ -95,6 +95,8 @@ class AuditLog(models.Model):
         IMPORTED = "imported", Tone.NEUTRAL, "Imported"
         # A run of work that finished and changed something: its outcome.
         DONE = "done", Tone.GOOD, "Done"
+        # One that finished and left something wrong, as Runs says it.
+        PROBLEM_FOUND = "problem_found", Tone.ATTENTION, "Problem found"
         FAILED = "failed", Tone.SERIOUS, "Failed"
         SETTINGS_CHANGED = "settings_changed", Tone.NEUTRAL, "Settings changed"
         VIEWED = "viewed", Tone.NEUTRAL, "Viewed"

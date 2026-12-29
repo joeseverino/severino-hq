@@ -152,7 +152,14 @@ class TopologyRecord:
         ),
     ] = ""
     status: Annotated[str, Describe(ended(f"How it stands: {listed(Tone)}"))] = Tone.NEUTRAL
-    status_label: Annotated[str, Describe("How it stands, in the words a page shows beside it.")] = ""
+    status_label: Annotated[
+        str,
+        Describe("How it stands, in the words a page shows beside it: the open problem about it, or how many, if any."),
+    ] = ""
+    status_url: Annotated[
+        str,
+        Describe("Where the open problems `status_label` says are shown. Empty when it says none."),
+    ] = ""
     detail: Annotated[str, Describe("Why it has its status, in a line. Empty when there is nothing to add.")] = ""
     url: Annotated[
         str,

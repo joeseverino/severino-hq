@@ -214,12 +214,14 @@ def asking(items: Iterable[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
 def _asks(item: Mapping[str, Any]) -> bool:
     """Whether ``item`` waits on its reader: a request held for their decision,
     or anything else but work that waits its turn, runs or ended well, which
-    its row follows and asks nothing of them (a failed run is theirs)."""
+    its row follows and asks nothing of them (a run that failed, or left
+    something to do, is theirs)."""
 
     if item.get("held"):
         return True
     standing = item.get("standing") or {}
-    return not item.get("under_way") and standing.get("state") not in (*LIVE, DONE)
+    ended_well = standing.get("state") == DONE and not Tone(standing["tone"]).acted_on
+    return not item.get("under_way") and standing.get("state") not in LIVE and not ended_well
 
 
 def split_waiting[Item: Mapping[str, Any]](items: Iterable[Item]) -> tuple[list[Item], list[Item]]:

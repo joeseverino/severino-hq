@@ -10,7 +10,6 @@ from datetime import timedelta
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
-from django.db import transaction
 from django.test import TestCase
 from django.utils import timezone
 
@@ -24,7 +23,7 @@ from hq.platform.core.example_estate.automation import MACHINE
 from hq.platform.core.example_estate.infra import HEALTHY
 from hq.platform.core.example_estate.names import EDGE
 from hq.platform.core.example_estate.testing import throwaway_media
-from hq.platform.core.testing import operator
+from hq.platform.core.testing import operator, thrown_away
 
 from ..approval_review import asked
 from ..approvals import lapse_expired
@@ -223,7 +222,7 @@ class AFindingsAskTests(TestCase):
                     previewed = ask(web_principal(owner), "example-preview", check=True)
                 self.assertTrue(previewed["ok"], previewed)
 
-                with transaction.atomic():
+                with thrown_away():
                     # Of the instance the ask is in, only the ask is left.
                     held.instance.operations.update(instance=None)
                     # A restart's finding opens a workflow of its own, which every reader is told.
@@ -231,7 +230,6 @@ class AFindingsAskTests(TestCase):
                     for reader, told in ((web_principal(owner), True), (stranger, workflow == "restart")):
                         named = [item["instance"] for item in readable_notifications(reader)]
                         self.assertEqual(row.name in named, told, reader.actor)
-                    transaction.set_rollback(True)
 
                 readings = ProviderInventory.objects.filter(kind=kind)
                 read = readings.get().records

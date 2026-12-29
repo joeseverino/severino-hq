@@ -534,17 +534,16 @@ func (r *Registry) portainerCycler(verb, done, want string) func(context.Context
 		if len(observed) > 0 {
 			state = observed[0].State
 		}
-		kind := runtime.ConditionDegraded
-		if state == want {
-			kind = runtime.ConditionReady
-		}
 		shown := state
 		if shown == "" {
 			shown = "in an unknown state"
 		}
 		said := spec.Name + " is " + shown + "."
 		status := runtime.PortainerContainerStatus{Host: spec.Host, Container: spec.Name, State: state, Containers: observed}
-		return Result{Changed: true, Status: status, Conditions: []Condition{condition(kind, done, said)}, Message: said}, nil
+		if state != want {
+			return degraded(true, status, done, said), nil
+		}
+		return result(true, status, done, said, said), nil
 	}
 }
 

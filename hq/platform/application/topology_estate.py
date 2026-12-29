@@ -214,8 +214,8 @@ def _services(nodes, edges, estate: _Estate, zones: tuple[str, ...]) -> None:
             subtitle=(
                 own.label if service.is_hq and own is not None else _SERVICE_SUBTITLES.get(service.mark, "Service")
             ),
-            status=service.base_health.tone,
-            status_label=service.base_health.label,
+            status=service.health.tone,
+            status_label=service.health.label,
             serves_site=service.path.serves_site,
             detail=service.faults[0] if service.faults else "",
             url=service.url,

@@ -1681,9 +1681,9 @@ thing's page words, a step of the request) carries the same part itself.
 part, in one card, drawn as the dashboard's card draws Notifications, each row saying how it stands
 by its own mark. On a page made of parts a part's rows sit in that part's card
 (`partials/_problems.html#rest`); one whose part the page does not draw stays in the problems'
-card. The status at the top counts them by urgency ("1
-urgent · 1 needs attention") and links to the first, and a figure in the summary band takes the
-tone of its part's problems.
+card. The status at the top is the one problem by its title, or several counted by urgency ("1
+urgent · 1 needs attention"), and links to the first (`problems.asked`); a figure in the summary
+band leads with how many problems its part has, in their tone, and links to them.
 
 #### steps
 

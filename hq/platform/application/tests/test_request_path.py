@@ -6,14 +6,13 @@ assert the hop says so: a check that can only come back proven is decoration.
 
 from unittest import mock
 
-from django.db import transaction
 from django.test import RequestFactory, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.application.markup_testing import elements
-from hq.platform.core.testing import READER, declare, operator
+from hq.platform.core.testing import READER, declare, operator, thrown_away
 from hq.platform.core.tests.forwarding import arrived
 from hq_sdk.testing import plain
 
@@ -337,7 +336,7 @@ class TokenIdentityTests(TestCase):
         approved = {"approved_at": now, "approved_by": self.operator}
         blocked = {**approved, "blocked_at": now, "blocked_by": self.operator}
         for name, state, agrees in (("approved", approved, True), ("awaiting", {}, False), ("blocked", blocked, False)):
-            with self.subTest(name), transaction.atomic():
+            with self.subTest(name), thrown_away():
                 self.device(**state)
 
                 layer = self.served()
@@ -345,7 +344,6 @@ class TokenIdentityTests(TestCase):
                 self.assertEqual(layer["state"], "met" if agrees else "unmet")
                 if agrees:
                     self.assertIn("example-operator", layer["detail"])
-                transaction.set_rollback(True)
 
 
 class ContainerHopTests(TestCase):

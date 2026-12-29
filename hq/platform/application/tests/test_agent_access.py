@@ -9,7 +9,7 @@ device by ``test_agent_devices``, and what an agent already asked for by
 from unittest import mock
 
 from django.conf import settings
-from django.db import DatabaseError, transaction
+from django.db import DatabaseError
 from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
@@ -21,7 +21,7 @@ from hq.platform.api.tests.doors import Caller, at_the_door, each_door
 from hq.platform.api.tests.tokens import ISSUER
 from hq.platform.core.audit import audited_labels
 from hq.platform.core.models import AgentAccess, AgentDevice, AgentIdentity, AuditLog
-from hq.platform.core.testing import GROUPS_GIVE_ROLES, declare, operator, person, resolving
+from hq.platform.core.testing import GROUPS_GIVE_ROLES, declare, operator, person, resolving, thrown_away
 
 from .. import roles
 from ..agent_access import (
@@ -141,12 +141,11 @@ class BrakeTests(TestCase):
             ("its call blocked", rule("deny")),
             ("its call asked about", rule("approve")),
         ):
-            with self.subTest(case), transaction.atomic():
+            with self.subTest(case), thrown_away():
                 limit()
                 answer = pressed(REMOVE_AGENT, self.subject, principal=web_principal(self.person))
                 self.assertFalse(answer["ok"])
                 self.assertTrue(AgentIdentity.objects.exists())
-                transaction.set_rollback(True)
 
     def test_only_what_gives_an_agent_more_asks_for_the_passkey(self):
         CapabilityRule.objects.create(subject=OTHER, capability="project.create", rule="approve")

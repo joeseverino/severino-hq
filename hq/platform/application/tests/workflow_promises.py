@@ -207,6 +207,19 @@ class Promises:
         pairs = [(name, step.within) for name, step in beside(listed)]
         return dict(pairs) | {within: name for name, within in pairs}
 
+    @staticmethod
+    def _told_since(work: OperationRequest, listed) -> bool:
+        """Whether the instance of ``work`` ended failed, and the same was done to
+        the same record after, or taken up in an instance that is ``listed``."""
+
+        if work.instance is None or work.instance.ended_at is None:
+            return False
+        last = work.instance.runs[0]
+        later = OperationRequest.objects.filter(action=last.action, resource=last.resource_id)
+        done = Q(state="succeeded", completed_at__gt=last.completed_at)
+        taken = Q(created_at__gte=last.completed_at, instance__in=[each.row.pk for each in listed.values()])
+        return last.state != last.State.SUCCEEDED and later.filter(done | taken).exists()
+
     def _one_row_each(self, reader: Principal, notified, listed) -> set[tuple[str, str]]:
         for item in (each for each in notified if each["asked"]):
             row = ApprovalRequest.objects.get(pk=item["asked"]).instance
@@ -226,7 +239,8 @@ class Promises:
             beside = self._beside(listed)
             rowless = sorted(name for name in listed if not {name, beside.get(name)} & set(named))
             assert not rowless, f"an instance with no row in Notifications: {rowless}"
-            unlisted = sorted(str(work.pk) for work in self._asked_work() if not self._listed(work, listed))
+            left = (work for work in self._asked_work() if not self._listed(work, listed))
+            unlisted = sorted(str(work.pk) for work in left if not self._told_since(work, listed))
             assert not unlisted, f"work asked with no instance in Notifications: {unlisted}"
             split = self._filed().exclude(approval=None).exclude(instance=F("approval__instance"))
             # What a path's approval applies is filed on its head.

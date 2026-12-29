@@ -99,6 +99,10 @@ def door_words(interface: str) -> str:
     return DOORS.get(interface, f"through {interface_label(interface)}")
 
 
+# Who asked for work HQ asks for again by itself, wherever that is said.
+RETRYING = "HQ, retrying"
+
+
 def approved_words(approver: str) -> str:
     """Who agreed to something, as every page says it: "approved by joe"; nothing for nobody."""
 
@@ -134,6 +138,8 @@ class Attribution:
     # Worded into a stored sentence, which keeps the verified client id: a
     # name read now would be frozen into the row.
     stored: bool = False
+    # HQ asked for it again by itself, on what ``actor`` approved or asked for before.
+    retried: bool = False
 
     def __post_init__(self) -> None:
         # A person who approves their own agent's request is still its
@@ -162,6 +168,8 @@ class Attribution:
         person, else whoever acted. Whose authority an agent acted under is
         ``named``'s to say, on the request's and the run's own pages."""
 
+        if self.retried:
+            return RETRYING
         return self._agent(self.through) if self.through else self._actor
 
     @property
@@ -169,6 +177,8 @@ class Attribution:
         """Who acted and how: "example-agent, over MCP", or ``named`` where an
         agent acted for a person, or HQ's own machinery by itself, "HQ's schedule"."""
 
+        if self.retried:
+            return RETRYING
         if self.through:
             return Quoted(self.named)
         if own := _machinery().get((self.actor, self.interface)):
@@ -206,9 +216,10 @@ class Attribution:
 
     @property
     def approved(self) -> str:
-        """Who agreed to it, in words: "approved by joe"; nothing for nobody."""
+        """Who agreed to it, in words: "approved by joe"; nothing for nobody.
+        What HQ asks again rests on whoever asked for it first."""
 
-        return approved_words(self.approved_by)
+        return approved_words(self.approved_by or (self.named if self.retried else ""))
 
     @property
     def cell(self) -> Cell:

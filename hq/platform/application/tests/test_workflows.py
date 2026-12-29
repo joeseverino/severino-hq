@@ -25,7 +25,6 @@ from unittest import mock, skipUnless
 from urllib.parse import urlsplit
 from uuid import UUID
 
-from django.db import transaction
 from django.test import TestCase, tag
 from django.urls import resolve
 from django.utils import timezone
@@ -44,11 +43,10 @@ from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.projects.models import Project
 from hq.platform.application.inventory_testing import store
 from hq.platform.core.database import read_version
-from hq.platform.core.example_estate.automation import numbered
 from hq.platform.core.example_estate.sweep import amend
 from hq.platform.core.isolation_testing import forget_this_process
 from hq.platform.core.models import AuditLog
-from hq.platform.core.testing import declare, run_ended
+from hq.platform.core.testing import declare, one_example, run_ended
 
 from .. import app_update_approval, automation_adoption, resource_operations
 from ..approvals import lapse_expired
@@ -57,7 +55,6 @@ from ..capabilities import run_capability
 from ..claims import refuse_report, release_lapsed
 from ..controller import ControllerReport, claim_next_operation, renew_operation, report_operation
 from ..dashboard import readable_notifications
-from ..derivation_testing import frozen
 from ..derived_inputs import owed
 from ..firewall_change import REMOVE, SET
 from ..head_moves_testing import ACCOUNT, github_account_of, move, ran_at
@@ -103,6 +100,7 @@ from .workflow_orders import (
     line,
     restart_reading,
     said,
+    walk_each,
 )
 from .workflow_promises import WORKER, Promises, instance_named, pressable, refused_after
 
@@ -139,16 +137,10 @@ if HYPOTHESIS:
             super().__init__()
             self.test = test
             self.asked = 0
-            self._clock = frozen()
-            self.clock = self._clock.__enter__()
-            # Every id drawn as the example before drew it, so the same steps reach the same records.
-            self._ids = numbered()
-            self._ids.__enter__()
-            forget_this_process()
-            automation_adoption.catch_up()
-            # One savepoint per example, rolled back in teardown; opened last (``test_record_life``).
-            self._savepoint = transaction.atomic()
-            self._savepoint.__enter__()
+            self._example = one_example()
+            self.clock, self.drawn = self._example.__enter__()
+            # What no event of the walk changes, in its place by the time one happens.
+            self.fixed = {*vars(self), "fixed"} - {"asked"}
             assert self._written() == (2, 0, 0), f"an example began with another's work: {self._written()}"
             # Signed in afresh: the browser's cookie outlives the rollback, and
             # a session an example timed out would leave the next one signed out.
@@ -186,13 +178,7 @@ if HYPOTHESIS:
             self.serving: bool | None = False
 
         def teardown(self):
-            transaction.set_rollback(True)
-            self._savepoint.__exit__(None, None, None)
-            # The process builds its playbooks' commands from the catalog it
-            # read last, which this example may have adopted and rolled back.
-            automation_adoption.catch_up()
-            self._ids.__exit__(None, None, None)
-            self._clock.__exit__(None, None, None)
+            self._example.__exit__(None, None, None)
 
         @initialize(opening=sampled_from(tuple(OPENINGS)))
         def opens_on(self, opening):
@@ -1215,13 +1201,10 @@ class WorkflowTests(TestCase):
 
     def test_every_order_of_a_workflow_keeps_its_promises(self):
         # Each opening is walked every time, whatever the examples draw.
-        for opening in OPENINGS:
-            walk = Workflows(self)
-            with self.subTest(opening=opening):
-                try:
-                    walk.opens_on(opening)
-                finally:
-                    walk.teardown()
+        walk = Workflows(self)
+        walk.promises_hold()
+        walk_each(walk)
+        walk.teardown()
         # The weekly run searches (fuzz.yml); any other draws a few orders, the
         # same ones on CI. What must always be caught has an opening.
         drawn = settings(max_examples=200 if settings.get_current_profile_name() == "search" else 5, deadline=None)

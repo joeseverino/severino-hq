@@ -2,6 +2,7 @@
 a provider connection, the principals a use case is called as, a template
 drawn and the widths a table's columns leave at, each made one way here."""
 
+from collections import Counter
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import replace
@@ -27,12 +28,15 @@ from hq.domains.control_plane.models import (
     ProviderConnection,
 )
 from hq.platform.application import automation_adoption, readings, roles, switched_on
+from hq.platform.application.derivation_testing import Clock, frozen
 from hq.platform.application.inbound_events import CHANNEL_EVERY, channel
 from hq.platform.application.markup_testing import elements
 from hq.platform.application.role_choices import Role
 from hq.platform.application.security import Capability, Principal
 from hq.platform.application.tables import Cell, DataTable, Field, Row
 
+from .example_estate.automation import numbered
+from .isolation_testing import forget_this_process
 from .test_runner import no_default_role
 
 __all__ = (
@@ -48,6 +52,7 @@ __all__ = (
     "declare",
     "leaving",
     "managing_everything",
+    "one_example",
     "operator",
     "person",
     "render",
@@ -185,6 +190,25 @@ def thrown_away(*, keep: bool = False) -> Iterator[None]:
     automation_adoption.catch_up()
     if not keep:
         switched_on.hold(enabled)
+
+
+@contextmanager
+def one_example() -> Iterator[tuple[Clock, Counter[str]]]:
+    """One example of a state machine, begun as a new process on what its test
+    arranged and undone whole when it ends: the clock it holds, and how many
+    ids it has drawn, each as the example before drew it, so the same steps
+    reach the same records. A machine enters it once nothing can fail its
+    ``__init__``, since Hypothesis tears down only a machine it has."""
+
+    with frozen() as clock, numbered() as drawn:
+        forget_this_process()
+        automation_adoption.catch_up()
+        # A transaction of HQ's own, as a caller of what locks a row opens one.
+        with transaction.atomic():
+            yield clock, drawn
+            transaction.set_rollback(True)
+        # This process may have read a catalog of playbooks the rollback undid.
+        automation_adoption.catch_up()
 
 
 @contextmanager

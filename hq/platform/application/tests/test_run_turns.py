@@ -16,24 +16,19 @@ from dataclasses import replace
 from datetime import timedelta
 from unittest import mock, skipUnless
 
-from django.db import transaction
 from django.test import TestCase, tag
 
 from hq.domains.control_plane.models import CapabilityRule, ManagedResource, OperationRequest
 from hq.domains.jobs.runner import SCHEDULER
-from hq.platform.core.example_estate.automation import numbered
-from hq.platform.core.isolation_testing import forget_this_process
 from hq.platform.core.models import AgentAccess, AgentIdentity
-from hq.platform.core.testing import AGENT, operator, run_ended
+from hq.platform.core.testing import AGENT, one_example, operator, run_ended, thrown_away
 
-from .. import automation_adoption
 from ..automation_heads import HEAD
 from ..automation_runs import READ_PROFILE, capability_name, queue_read, run_profile
 from ..cadence import WORKER_WORK, note_automation
 from ..capabilities import enveloped, run_capability
 from ..claims import QUEUE_ORDER
 from ..controller import claim_next_operation, claimable
-from ..derivation_testing import frozen
 from ..resource_operations import end, enqueue
 from ..restart_flow import RESTART
 from ..roles import Role, assign
@@ -133,7 +128,7 @@ class WaitingRunTests(RunTurnsTestCase):
             ("no known kind", Principal("example-nobody", "example-door", frozenset()), False),
         )
         for case, asker, runs in cases:
-            with self.subTest(case), transaction.atomic():
+            with self.subTest(case), thrown_away():
                 run = self.ask(UPGRADE.id, APP)
                 OperationRequest.objects.update(
                     requested_actor=asker.actor,
@@ -143,7 +138,6 @@ class WaitingRunTests(RunTurnsTestCase):
                 self.assertEqual(self.claim() is not None, runs)
                 run.refresh_from_db()
                 self.assertEqual(run.state, State.CLAIMED if runs else State.FAILED)
-                transaction.set_rollback(True)
 
     def test_a_run_whose_playbook_or_asker_s_right_changed_as_it_waited_ends_refused(self):
         def adopted_anew():
@@ -163,15 +157,13 @@ class WaitingRunTests(RunTurnsTestCase):
             ("its agent's grant gone", AGENT, CHECK, lambda: AgentIdentity.objects.update(granted=[]), False),
         )
         for case, asker, playbook, changes, runs in cases:
-            with self.subTest(case), transaction.atomic():
+            with self.subTest(case), thrown_away():
                 run = self.ask(playbook.id, APP, principal=asker)
                 changes()
                 self.assertEqual(self.claim() is not None, runs)
                 run.refresh_from_db()
                 if not runs:
                     self.assertEqual((run.state, run.result["outcome"]["ending"]), (State.FAILED, "refused"))
-                transaction.set_rollback(True)
-            automation_adoption.catch_up()
             self.user.refresh_from_db()
 
 
@@ -183,24 +175,15 @@ if HYPOTHESIS:
         def __init__(self, test: RunTurnsTestCase):
             super().__init__()
             self.test = test
-            self._clock = frozen()
-            self.clock = self._clock.__enter__()
-            self._ids = numbered()
-            self._ids.__enter__()
-            forget_this_process()
-            automation_adoption.catch_up()
-            self._savepoint = transaction.atomic()
-            self._savepoint.__enter__()
+            self._example = one_example()
+            self.clock, _drawn = self._example.__enter__()
             self.paused = False
             # The step each run was first asked as.
             self.steps = {}
             self.sites = 0
 
         def teardown(self):
-            transaction.set_rollback(True)
-            self._savepoint.__exit__(None, None, None)
-            self._ids.__exit__(None, None, None)
-            self._clock.__exit__(None, None, None)
+            self._example.__exit__(None, None, None)
 
         @rule(
             playbook=sampled_from(sorted(PLAYBOOKS)),
