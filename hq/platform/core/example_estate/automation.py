@@ -18,7 +18,7 @@ from uuid import NAMESPACE_URL, UUID, uuid5
 
 from django.apps import apps
 from django.contrib.auth import get_user_model
-from django.db.models import F, Q, QuerySet, UUIDField
+from django.db.models import F, QuerySet, UUIDField
 from django.utils import timezone
 from pydantic import MISSING, TypeAdapter
 
@@ -64,6 +64,7 @@ from hq.platform.application.derivation_testing import frozen
 from hq.platform.application.instance_rows import close_ended, rows, work_ended
 from hq.platform.application.machines import machine_catalog
 from hq.platform.application.outbound_work import run_for_host
+from hq.platform.application.projection import projection_scope
 from hq.platform.application.resource_operations import end
 from hq.platform.application.restart_flow import RESTART, ask_due
 from hq.platform.application.run_evidence import RunEvent, TaskOutcome
@@ -783,6 +784,8 @@ def _heads_previewed(
         for run in previews.order_by("created_at"):
             OperationRequest.objects.filter(pk=run.pk).update(created_at=scan.created_at, updated_at=scan.created_at)
             _carry_out(run, scan.created_at, _reported(ended))
+        # While its records still tell of it, before the next head takes its place.
+        date_instances()
 
 
 def heads_in_sync(person: Principal) -> None:
@@ -908,8 +911,6 @@ def _applied_from(preview: OperationRequest, person: Principal) -> OperationRequ
 def apply_failed(person: Principal) -> None:
     """The apply ``person`` pressed from HQ's newest preview, failed."""
 
-    # What ran before that preview is dated first, or it reads as run since and settles the failure.
-    date_instances()
     run = _applied_from(_previews().latest("created_at"), person)
     _carry_out(run, run.created_at, _reported(HOST_FAILED))
 
@@ -1123,10 +1124,17 @@ def date_instances() -> None:
     """Each workflow instance opened and ended when its work says, which a set dates after HQ filed it."""
 
     # One done ends again as its steps say, once they are dated too, as does
-    # one whose later steps are another's runs.
-    beside = Q(workflow__in=[each.name for each in declared() if each.beside])
-    again = WorkflowInstance.objects.filter(beside | Q(ended_as=WorkflowEnd.DONE))
-    again.update(ended_at=None, ended_as=None, steps=[])
+    # one whose later steps are another's runs: each that its name says and its
+    # records tell of now. One another took the place of keeps the steps it ended with.
+    workflows, newest = {each.name: each for each in declared()}, {row.name: row for row in rows()}
+    with projection_scope():
+        again = [
+            row.pk
+            for row in newest.values()
+            if row.ended_as == WorkflowEnd.DONE or (row.ended_at and workflows[row.workflow].beside)
+            if workflows[row.workflow].being(row) is not None
+        ]
+    WorkflowInstance.objects.filter(pk__in=again).update(ended_at=None, ended_as=None, steps=[])
     for row in rows():
         opened = min(each.created_at for each in (*row.runs, *row.requests))
         ended = row.ended_at and work_ended(row, ())
