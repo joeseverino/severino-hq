@@ -49,6 +49,7 @@ from hq.platform.application.automation_procedures import AdoptedProcedure
 from hq.platform.application.automation_runs import (
     APPLY as APPLY_PREVIEW,
     REJECT as REJECT_PREVIEW,
+    applies_all,
     asks_nothing,
     capability_name,
     resource_key,
@@ -74,7 +75,6 @@ from hq.platform.application.security import (
     web_principal,
 )
 from hq.platform.application.sequences import declared
-from hq.platform.application.setup_sites import applies_all
 from hq.platform.application.tokens import token_principal
 from hq.platform.core import bindings
 from hq.platform.core.audit import stamped

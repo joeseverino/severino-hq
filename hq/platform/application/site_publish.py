@@ -12,6 +12,7 @@ A change git holds and its server has yet to apply is asked again whole
 
 import re
 from collections.abc import Callable, Iterable, Mapping
+from contextlib import suppress
 from dataclasses import dataclass, field, fields, replace
 from functools import partial
 from typing import Annotated, Any, Final, cast
@@ -37,7 +38,7 @@ from .effects import Effect
 from .integration_specs import CapabilitySpec
 from .reading_due import owe, own
 from .reasons import Reason
-from .record_errors import PolicyError, RecordNotFound, worded
+from .record_errors import HostRefusal, PolicyError, RecordNotFound, worded
 from .records.commands import EDIT
 from .references import Kind
 from .resource_operations import (
@@ -52,7 +53,7 @@ from .resource_operations import (
     queue_carried,
     request_step,
 )
-from .security import Capability, Principal
+from .security import Capability, Principal, held_now
 from .sequences import HeldBack, one_at_a_time
 from .site_servers import (
     GIT_HOSTS,
@@ -86,7 +87,8 @@ from .ui import ended
 lazy from . import sequences
 lazy from .automation_heads import setup_of
 lazy from .cadence import ask
-lazy from .capabilities import Consented, consent
+lazy from .capabilities import Consented, command_spec, consent
+lazy from .capability_policy import permit
 lazy from .doors import is_hq
 lazy from .entity_links import entity_link
 lazy from .hq_self import hq_hostnames, sign_in_hostname
@@ -97,6 +99,8 @@ lazy from .pins import follow
 lazy from .sequence_steps import Flow
 lazy from .sweep_verdict import subject_clocks
 
+# What a load hands on: the setup's instance it goes with, by name.
+WITHIN: Final = "within"
 # The workflow each is a step of (``site_flow``), by its name.
 WORKFLOW: Final = "site"
 PUBLISH: Final[str] = ACTION_CAPABILITY[OperationRequest.Action.PUBLISH]
@@ -720,15 +724,22 @@ def _settled(server: SiteServer) -> None:
             go_on(work, {REFUSED: "It changed in git."})
 
 
-def load_approved(server: SiteServer, caddyfile: str, *, asked: OperationRequest) -> OperationRequest:
-    """Have ``server`` load its folder with the ``caddyfile`` approved in ``asked``, as who asked and approved that, once for it."""
+def load_approved(server: SiteServer, caddyfile: str, *, asked: OperationRequest, within: str = "") -> OperationRequest:
+    """Have ``server`` load its folder with the ``caddyfile`` approved in
+    ``asked``, as who asked and approved that, once for it: a step of the instance ``within`` too, by name."""
 
     load, acting = SiteChange(server.name, server), acting_for(asked)
+    permit(command_spec(APPROVE), held_now(acting))
     with own_operation(asked, operation=LOAD, principal=acting):
         route = _route(load.names, acting)
     given, once = _input(load.names, approved=caddyfile), f"load:{asked.pk}:{server.name}"
     return queue_carried(
-        route, OperationRequest.Action.PUBLISH, asked=asked, once=once, carries={**given}, flow=load.flow
+        route,
+        OperationRequest.Action.PUBLISH,
+        asked=asked,
+        once=once,
+        carries={**given},
+        flow=replace(load.flow, hands={WITHIN: within} if within else {}),
     )
 
 
@@ -736,8 +747,9 @@ def _bring(behind: Behind, principal: Principal) -> None:
     last = behind.last
     if last and last.state == OperationRequest.State.FAILED and (let := (last.input or {}).get("approved")):
         # What was read stays read: the receiver loads that Caddyfile alone.
-        carry_on(last, lambda work: {"again": str(load_approved(behind.server, let, asked=work).pk)})
-        return
+        with suppress(HostRefusal), transaction.atomic():
+            load_approved(behind.server, let, asked=last)
+            return
     load = SiteChange(behind.server.name, behind.server)
     with hqs_own(LOAD):
         route = _route(load.names, principal)
@@ -747,9 +759,8 @@ def _bring(behind: Behind, principal: Principal) -> None:
     ask()
 
 
-def files_moved(work: OperationRequest) -> tuple[dict[str, str], dict[str, str], tuple[str, ...]]:
-    """What loading the Caddyfile ``work`` waits for changes: its server's two
-    files as they stand and as they would, and what to know of that."""
+def files_moved(work: OperationRequest) -> tuple[dict[str, str], dict[str, str]]:
+    """Its server's two files as they stand and as loading the Caddyfile ``work`` waits for would leave them."""
 
     changes = status_of(work).changes
     before: Mapping[str, Any] = (changes.was if changes else None) or {}
@@ -757,11 +768,12 @@ def files_moved(work: OperationRequest) -> tuple[dict[str, str], dict[str, str],
     was, now = (
         {"Caddyfile": each.get("caddyfile", ""), "sites.caddy": each.get("sites", "")} for each in (before, after)
     )
-    return was, now, () if before else ("The running files aren't in git, so the new ones are shown in full.",)
+    return was, now
 
 
 def approving(command: ApproveCaddyfileCommand | None, current: OperationRequest) -> Change:
-    names, (before, after, unknown) = named_by(current), files_moved(current)
+    names, (before, after) = named_by(current), files_moved(current)
+    unknown = () if any(before.values()) else ("The running files aren't in git, so the new ones are shown in full.",)
     return Change(
         kind=Kind.MACHINE,
         key=names["server"],

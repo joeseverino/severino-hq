@@ -37,6 +37,7 @@ from .moments import moment
 from .references import Kind
 from .sequence_steps import PERSON, Step
 from .sequences import Example, HeldBack, Read, SequenceSpec, StepSpec, Then
+from .setup_sites import SITES
 from .site_publish import (
     AGAIN,
     APPROVE,
@@ -45,6 +46,7 @@ from .site_publish import (
     REMOVE,
     RETRY,
     REVIEW,
+    WITHIN,
     WORKFLOW,
     site_answers,
     waiting,
@@ -66,7 +68,7 @@ from .site_servers import (
 from .tone import Phrase, Tone
 from .ui import counted
 from .work_runs import ACTION_NEEDED, sites_answered
-lazy from .instance_rows import THEN, carried, refusal
+lazy from .instance_rows import THEN, carried, handed, refusal
 lazy from .work_runs import standing
 
 if TYPE_CHECKING:
@@ -259,7 +261,7 @@ def _with_setup(setup: HeadWay) -> Read:
 
     if (row := setup.row) is None:
         return Read(Standing(IDLE, word="Waiting for preview"))
-    return Read(Standing(IDLE, f"Approved with {setup.about}", url=HEAD.url(row)), within=row.name)
+    return Read(Standing(IDLE, f"Approved with {HEAD.about(setup)}", url=HEAD.url(row)), within=row.name)
 
 
 def _caddyfile(publishing: Publishing) -> Read | None:
@@ -275,7 +277,7 @@ def _caddyfile(publishing: Publishing) -> Read | None:
         url = press.reach[0] if press is not None else ""
         return Read(Standing(IDLE, f"Caddyfile changed in {publishing.names['repository']}", url=url), yours=True)
     let = next((each for each in publishing.publishes if (each.input or {}).get("approved")), None)
-    return Read.approved(let) if let is not None else None
+    return replace(Read.approved(let), within=str(handed(let).get(WITHIN, ""))) if let is not None else None
 
 
 def _name(publishing: Publishing) -> Read | None:
@@ -421,6 +423,7 @@ SITE = SequenceSpec(
     follows="run",
     once_ended=_once_ended,
     takes_back=lambda row: Publishing.of(row).held_back,
+    with_setup=SITES,
     examples={
         "going": Example("site-going", _MONITOR, SERVED, RUNNING, row="waiting"),
         "waits": Example("site-waits", _MONITOR, CADDYFILE, IDLE, CADDYFILE, row="approve"),

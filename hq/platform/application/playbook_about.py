@@ -34,8 +34,7 @@ lazy from . import automation_adoption, held_answer
 lazy from .absence import Unreadable
 lazy from .app_releases import CARRIED
 lazy from .app_update_approval import applies_said, reach_fact
-lazy from .approval_review import ChangePreview, compare
-lazy from .approval_subjects import COMPARED
+lazy from .approval_review import ChangePreview
 lazy from .automation_verdict import preview_of, told
 lazy from .doors import NOBODY
 lazy from .entity_links import entity_link
@@ -248,15 +247,13 @@ def run_preview(held: ApprovalRequest) -> ChangePreview:
         *leads,
         *changed_words({}, pins),
     )
-    loads = [pair.partition(" ")[0] for pair in held.baseline.get("caddyfiles") or ()]
     commits, release, adopts = (held.baseline.get(each) or {} for each in ("commits", "release", "adopts"))
-    weighed = applies_said(commits, release, adopts, loads)
+    weighed = applies_said(commits, release, adopts, held.baseline.get("caddyfiles") or ())
     facts = tuple(reach_fact(*said) for said in weighed)
     if (previewed := preview_of({"operation_id": held.baseline.get(PREVIEWED)})) is not None:
         facts = (_previewed(previewed), *facts)
     beside = str(dotted(*(answer.beside(label) for label, answer in weighed if label not in CARRIED.values())))
-    lines = compare(**moved).lines if (moved := held.baseline.get(COMPARED)) else ()
-    return ChangePreview(label="Inputs", rows=rows, lines=lines, leads=leads, facts=facts, beside=beside)
+    return ChangePreview(label="Inputs", rows=rows, lines=(), leads=leads, facts=facts, beside=beside)
 
 
 def held_title(held: ApprovalRequest) -> str:

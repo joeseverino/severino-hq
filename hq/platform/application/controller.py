@@ -85,7 +85,7 @@ from .run_outcome import (
 )
 from .ui import counted
 lazy from . import reading_due
-lazy from .automation_heads import preview_heads
+lazy from .automation_heads import preview_heads, settled
 lazy from .automation_logins import LoginsInput, record_logins
 lazy from .automation_runs import RunInput, claimant, other_profiles
 lazy from .automation_sources import propose
@@ -105,7 +105,6 @@ lazy from .resource_operations import RoutesInput
 lazy from .run_evidence import RUN_EVENTS, RunEvent, run_events
 lazy from .section_declarations import load
 lazy from .security import CONTROLLER_INTERFACE, Principal, cli_principal
-lazy from .setup_sites import settled
 lazy from .sweep_verdict import rechecked
 
 logger = logging.getLogger("severino.operations")

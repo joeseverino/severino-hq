@@ -71,7 +71,7 @@ def workflow_page(address: str, url: str, *, user: Any) -> WorkflowPage:
             (
                 Section("Workflow", _facts(held, changed, row, asker(row, principal) if row else "")),
                 Section("Steps", Steps(sequence, actions)),
-                *(run_diffs(changed) if changed is not None else ()),
+                *(run_diffs(changed or row.runs[0]) if row is not None and row.runs and not held.moves else ()),
                 Section(ENTRIES, History(log), folded=True),
             ),
             state_word(spec, sequence, row) if sequence.steps else None,

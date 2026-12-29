@@ -65,6 +65,7 @@ from .workflow_contracts import ActionLink
 lazy from . import agent_access, capabilities, resources, roles
 lazy from .action_links import Press, offer, with_lead
 lazy from .approval_review import asked, ends
+lazy from .automation_heads import settled
 lazy from .automation_runs import APPLY as APPLY_PREVIEW
 lazy from .capabilities import execute_approved, validate_command
 lazy from .command_targets import item_name
@@ -79,7 +80,6 @@ lazy from .resources import InvalidResourceInput
 lazy from .role_choices import Role
 lazy from .run_evidence import CHECK
 lazy from .sequences import named
-lazy from .setup_sites import settled
 lazy from .ui import counted, ended
 lazy from .work_runs import call_work
 

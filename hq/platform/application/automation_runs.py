@@ -47,7 +47,7 @@ from .command_fields import (
 from .command_target import Addressed
 from .contracts import Effect, pascal
 from .integration_specs import CapabilitySpec, command_adapter
-from .record_errors import HostRefusal, Refused
+from .record_errors import HostRefusal, RecordConflict, Refused
 from .security import Capability, Principal
 lazy from . import automation_adoption, pages
 lazy from .action_links import Press
@@ -93,7 +93,7 @@ lazy from .run_evidence import CHECK
 lazy from .run_reads import RUNS
 lazy from .security import consenter, held_now
 lazy from .sequence_steps import Flow
-lazy from .setup_sites import applies_all, approving, may_load
+lazy from .sequences import with_setup
 lazy from .tone import Phrase
 lazy from .ui import ended
 
@@ -382,7 +382,7 @@ def _applied(command: ApplyPreviewCommand | None, preview: OperationRequest) -> 
     """The run that applies ``preview``, as asked by its own command
     (``running``), the preview its card shows, and what of HQ's own playbooks
     its head changes, which approving it adopts, and each Caddyfile it lets
-    through (``approving``); why not, once it was rejected."""
+    through; why not, once it was rejected."""
 
     if (found := rejection(preview)) is not None:
         return Refused(ended(f"This preview was rejected: {found.why}"))
@@ -396,8 +396,27 @@ def _applied(command: ApplyPreviewCommand | None, preview: OperationRequest) -> 
     change = running(manifest, run, hosts, adopting(str(asked["parameters"].get(REVISION, ""))))
     if change is None:
         return None
-    bound = approving(replace(change, read={**change.read, PREVIEWED: str(preview.pk)}), preview, command.caddyfiles)
-    return replace(bound, flow=head_flow(manifest, bound.read))
+    waits = with_setup().waits(preview)
+    if command.caddyfiles != (named := _blobs(waits)):
+        raise RecordConflict(
+            "Changed Caddyfiles wait to be approved with this. Read them, then send their blobs in `caddyfiles`."
+            if named
+            else "No Caddyfile waits for this now. Read the preview again.",
+            details={"caddyfiles": waits},
+        )
+    read = {**change.read, PREVIEWED: str(preview.pk), **({"caddyfiles": waits} if waits else {})}
+    return replace(change, read=read, flow=head_flow(manifest, read))
+
+
+def _blobs(waits: Iterable[str]) -> str:
+    return " ".join(sorted({each.partition(" ")[2] for each in waits}))
+
+
+def applies_all(preview: OperationRequest) -> Press:
+    """The press that applies ``preview``, naming each Caddyfile its pages show."""
+
+    named, waits = {"operation_id": str(preview.pk)}, _blobs(with_setup().waits(preview))
+    return Press(APPLY, named, sends={**named, **({"caddyfiles": waits} if waits else {})})
 
 
 def run_ends(held: ApprovalRequest) -> str:
@@ -446,7 +465,7 @@ def queue_run(
     if "digest" in hands:
         may_adopt(given.principal)
     if "caddyfiles" in hands:
-        may_load(given.principal)
+        permit(command_spec(with_setup().approved_by), given.principal)
     operation, queued = _enqueue_run(manifest, asked, given.principal, reason=reason, once=once, flow=filed)
     return operation_asked(operation, queued=queued)
 

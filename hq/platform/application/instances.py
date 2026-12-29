@@ -111,13 +111,14 @@ def instances() -> dict[str, Instance]:
 
 def beside(listed: Mapping[str, Instance]) -> list[tuple[str, Step]]:
     """Each of ``listed`` by its name with each step of it that is filed in
-    another. The two end together, so one that ended is beside none that is open: that is a later time through."""
+    another. One that ended is beside none opened since: that is a later time through."""
 
     return [
         (name, step)
         for name, each in listed.items()
         for step in each.sequence.steps
-        if step.within and not (each.row.ended_at and (other := listed.get(step.within)) and other.row.ended_at is None)
+        if step.within
+        and not (each.row.ended_at and (other := listed.get(step.within)) and other.row.opened_at > each.row.ended_at)
     ]
 
 

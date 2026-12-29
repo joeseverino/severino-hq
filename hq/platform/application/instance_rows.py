@@ -259,6 +259,8 @@ REFUSED = "refused"
 WAITS = "waits"
 # Beside what it queued: why nothing it queued follows other work, by that work's id.
 LEFT = "left"
+# Beside that: the loads that went with a setup.
+LOADS = "loads"
 # Set beside a refusal where its asker called off what was to follow.
 CALLED_OFF = "called_off"
 
@@ -279,6 +281,12 @@ def released_by(merge: OperationRequest) -> str:
     """The run that releases what ``merge`` made, by its id, "" before HQ queued it."""
 
     return str(_then(merge, "run") or "")
+
+
+def started(run: OperationRequest) -> list[str] | None:
+    """What ``run`` started of what goes with a setup (``WithSetup.starts``), by id, None before it did."""
+
+    return _then(run, LOADS)
 
 
 def left(ended: OperationRequest, work: OperationRequest) -> str:

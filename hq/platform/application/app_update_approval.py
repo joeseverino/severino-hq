@@ -183,6 +183,10 @@ FILES = "Files changed"
 
 # Each name an apply takes down while a container restarts, and the other apps its pull releases.
 DOWNTIME = "Downtime"
+# The servers that load a Caddyfile an approval lets through.
+LOADED: Final = "Caddyfiles"
+# Each answered by its names alone, whole.
+NAMED_WHOLE: Final = (DOWNTIME, LOADED)
 ALSO = "Also releases"
 # The files of the apps it applies where their default branch moves no image.
 EDITS = "Edits"
@@ -258,7 +262,7 @@ def reach_fact(label: str, answer: Answer) -> Fact:
     interrupts, what an adoption lets a run do over how many playbooks change, and
     any other answer as it is."""
 
-    if label == DOWNTIME and answer.each:
+    if label in NAMED_WHOLE and answer.each:
         return Fact(label, answer.each[0] if len(answer.each) == 1 else Listed(*answer.each))
     if label == THEN_RELEASES:
         return Fact(label, answer.each)
@@ -371,13 +375,15 @@ def applies_said(
 ) -> tuple[tuple[str, Answer], ...]:
     """What applying a head does beside what its preview lists, as its
     approval binds each: the commits it applies, the release it goes on to,
-    each server that ``loads`` its Caddyfile then and what it adopts, which
-    leads where that lets a run do more."""
+    each Caddyfile a server ``loads`` then (``WithSetup``) and what it
+    adopts, which leads where that lets a run do more."""
 
     adopted = adopts_said(adopts)
-    servers = tuple(entity_link(Kind.MACHINE, name) for name in loads)
-    caddyfiles = (("Caddyfiles", Answer(Quoted(get_text_list([*loads], "and")), each=servers)),) if servers else ()
-    then = (*carried_said(commits), *release_said(release), *caddyfiles)
+    servers = [each.partition(" ")[0] for each in loads]
+    said = Answer(
+        Quoted(get_text_list(servers, "and")), each=tuple(entity_link(Kind.MACHINE, each) for each in servers)
+    )
+    then = (*carried_said(commits), *release_said(release), *([(LOADED, said)] if servers else ()))
     return (*adopted, *then) if any(answer.tone for _label, answer in adopted) else (*then, *adopted)
 
 
