@@ -50111,7 +50111,6 @@
                 "hq.expenses",
                 "hq.infrastructure",
                 "hq.receipts",
-                "hq.self",
                 "hq.sites"
               ],
               "type": "string"
