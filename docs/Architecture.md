@@ -2442,8 +2442,9 @@ What follows a step is declared on the step, by the action of its work
 once it ends, however it ended (`resource_operations.end`). What the work hands on is held by its
 instance, by that work's id (`Flow.hands`, `instance_rows.handed`), so a later
 press changes nothing an earlier one fixed. A merge GitHub refused is asked again by the next approval at the
-same head, and the controller reads the pull request and refuses a merge into
-any branch but the default (`not_default_branch`). The controller's settle of
+same head, and the controller reads the pull request and refuses a merge in
+a repository HQ's update plan does not name (`not_planned`), from a fork
+(`from_fork`) or into any branch but the default (`not_default_branch`). The controller's settle of
 the merge with its commit queues the apply, that commit as its `revision`, as
 the merge's requester and approver (`automation_runs.queue_follow_up`),
 refused once they may no longer run the playbook, by what their role grants

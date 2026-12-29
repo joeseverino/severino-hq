@@ -874,7 +874,9 @@ REFUSED = {
     "not_mergeable": ("Merge refused", "GitHub cannot merge it"),
     "checks_failing": ("Merge refused", "Its checks failed"),
     "checks_pending": ("Merge blocked", "Its checks have not finished"),
+    "not_planned": ("Merge refused", "Its repository is not opted in to dependency updates"),
     "not_installed": ("Merge refused", "HQ's GitHub App is not installed on its repository"),
+    "from_fork": ("Merge refused", "It comes from a fork"),
     "not_default_branch": ("Merge refused", "It does not merge into the default branch"),
 }
 

@@ -10,6 +10,7 @@ import (
 
 	"go.yaml.in/yaml/v4"
 
+	"github.com/joeseverino/severino-hq/controller/edge"
 	"github.com/joeseverino/severino-hq/controller/runtime"
 )
 
@@ -172,7 +173,7 @@ func (l firewallFiles) changed(was, now *runtime.FirewallEntry) (*string, error)
 	}
 	// Whatever the lines looked like, they say this change and no other.
 	text, edited := withLines(list.text, edits), l.paths
-	edited.blob.Text = &text
+	edited.blob = gitBlob{Oid: edge.Blob([]byte(text)), Text: &text}
 	if read, err := edited.firewall(names); err != nil || !reflect.DeepEqual(read, after) {
 		return nil, refusedChange("%s would not match this change.", l.paths.path)
 	}

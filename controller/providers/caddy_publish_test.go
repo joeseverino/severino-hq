@@ -1,7 +1,6 @@
 package providers
 
 import (
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -26,7 +25,7 @@ const (
 	// signedInLine is albumLine once somebody asked for sign-in there.
 	signedInLine = "import sso photos.example.com 2342\n"
 	// caddyfileBlob is what a server says an approval must name.
-	caddyfileBlob = "3b18e512dba79e4c8300dd08aeb37f8e728b8dad"
+	caddyfileBlob = "e612144659b8c954df1d0e35a7ceaf64360d8edb"
 )
 
 // repository is a repository of two servers' sites and the server edge, which
@@ -256,7 +255,7 @@ func (g *repository) writes(at, sent string) *answered {
 		text := g.commits[g.main]["edge"]
 		g.must = body.Must
 		answer := edge.SitesAnswer{Commit: g.main, Judged: edge.Files{Caddyfile: caddyfileBlob, Sites: blobOf(text) + g.folder},
-			Stood: edge.Files{Caddyfile: "1", Sites: "2"}, ServedAt: "2030-01-01T00:00:02Z", AnsweredAt: "2030-01-01T00:00:03Z"}
+			Stood: edge.Files{Caddyfile: blobOf("as it was"), Sites: blobOf(notesLine)}, ServedAt: "2030-01-01T00:00:02Z", AnsweredAt: "2030-01-01T00:00:03Z"}
 		outcome, reason := g.refuses(text)
 		if outcome == edge.SitesWait && body.Approved == caddyfileBlob {
 			outcome = edge.SitesApplied
@@ -279,8 +278,7 @@ func (g *repository) writes(at, sent string) *answered {
 	return nil
 }
 
-// blobOf is a git blob, the same for the same text.
-func blobOf(text string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(text)))[:40] }
+func blobOf(text string) string { return edge.Blob([]byte(text)) }
 
 // album is photos.example.com as its line says it, from its port.
 func album(port string) *runtime.CaddySite {

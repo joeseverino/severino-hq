@@ -18,12 +18,14 @@ import (
 // githubContentsRead is what the token handed to a server holds.
 var githubContentsRead = githubapi.AppPermissions{Contents: githubapi.AppPermissionsContentsRead}
 
+// githubBlob asks for a file as gitBlob holds it.
+const githubBlob = `... on Blob { oid text isTruncated }`
+
 // githubFiles asks a repository for every file of a folder and of each folder
 // in it, by the variable that names it as COMMIT:FOLDER. A folder the commit
 // does not hold is null, where a commit's own file(path:) is an error.
 func githubFiles(folder string) string {
-	const text = `... on Blob { oid text isTruncated }`
-	return `object(expression: ` + folder + `) { ... on Tree { entries { name object { ` + text + ` ... on Tree { entries { name object { ` + text + ` } } } } } } }`
+	return `object(expression: ` + folder + `) { ... on Tree { entries { name object { ` + githubBlob + ` ... on Tree { entries { name object { ` + githubBlob + ` } } } } } } }`
 }
 
 func (g *githubRepository) head(ctx context.Context, folder, path string) (gitHead, error) {
@@ -153,12 +155,14 @@ func (g *githubRepository) texts(ctx context.Context, blobs ...string) (map[stri
 	variables, found := map[string]any{}, map[string]string{}
 	for i, blob := range blobs {
 		fmt.Fprintf(&declares, ", $b%d: GitObjectID!", i)
-		fmt.Fprintf(&asks, " b%d: object(oid: $b%d) { ... on Blob { text isTruncated } }", i, i)
+		fmt.Fprintf(&asks, " b%d: object(oid: $b%d) { "+githubBlob+" }", i, i)
 		variables[fmt.Sprintf("b%d", i)] = blob
 	}
 	held, err := queried[map[string]gitBlob](ctx, g, githubContentsRead, `query($owner: String!, $name: String!`+declares.String()+`) { repository(owner: $owner, name: $name) {`+asks.String()+` } }`, variables, "files a server holds")
 	for i, blob := range blobs {
-		if text, err := held[fmt.Sprintf("b%d", i)].whole(blob); err == nil {
+		file := held[fmt.Sprintf("b%d", i)]
+		file.Oid = blob // The one asked for, whatever GitHub says it sent.
+		if text, err := file.whole(blob); err == nil {
 			found[blob] = text
 		}
 	}

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/joeseverino/severino-hq/controller/edge"
 	"github.com/joeseverino/severino-hq/controller/internal/secret"
 	"github.com/joeseverino/severino-hq/controller/runtime"
 )
@@ -143,16 +144,22 @@ type gitFolder struct {
 	gitEntries[gitBlob]
 }
 
-// gitBlob is a text file, whose text is left out where it is not one.
+// gitBlob is a text file, whose text is left out where it is not one. The
+// host paired Text with Oid, so Text is read through whole alone.
 type gitBlob struct {
 	Oid         string  `json:"oid"`
 	Text        *string `json:"text"`
 	IsTruncated bool    `json:"isTruncated"`
 }
 
+// whole is the text, only where it is what Oid names: a person approves the text
+// and a server loads the file by its id.
 func (b gitBlob) whole(name string) (string, error) {
 	if b.Text == nil || b.IsTruncated {
 		return "", &ProviderError{Message: name + " is not a whole text file"}
+	}
+	if edge.Blob([]byte(*b.Text)) != b.Oid {
+		return "", &ProviderError{Message: "the git host sent another text for " + name + " than the one it names"}
 	}
 	return *b.Text, nil
 }

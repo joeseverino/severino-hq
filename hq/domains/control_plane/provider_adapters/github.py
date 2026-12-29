@@ -147,10 +147,18 @@ type Repository = Annotated[
 MERGE = "merge"
 # Why GitHub would not merge one: the head moved after the approval (409),
 # GitHub refused it as it stands (405), its head's checks fail or have not all
-# passed yet, the App is not installed on its repository, or it is open
-# against a branch other than the repository's default.
+# passed yet, HQ's update plan does not name its repository, the App is not
+# installed there, or it is open from a fork or against a branch other than
+# the repository's default.
 type GitHubMergeRefusal = Literal[
-    "head_moved", "not_mergeable", "checks_failing", "checks_pending", "not_installed", "not_default_branch"
+    "head_moved",
+    "not_mergeable",
+    "checks_failing",
+    "checks_pending",
+    "not_planned",
+    "not_installed",
+    "from_fork",
+    "not_default_branch",
 ]
 
 

@@ -1184,7 +1184,8 @@ has passed, then squash-merges it naming the head, under a token for that one
 repository with Contents and Pull requests write. GitHub refuses once the head
 moves. The merge reports the merge commit (`merge_sha`), or a refused
 merge's reason (`refused`): `head_moved`, `not_mergeable`, `checks_failing`,
-`checks_pending` or `not_installed`. The record exists only as the merge's
+`checks_pending`, `not_planned`, `not_installed`, `from_fork` or
+`not_default_branch`. The record exists only as the merge's
 target (`ends_with`), so once the merge ends, however it ended, the record goes
 and the merge stays, filed under the update, with its record unset.
 
