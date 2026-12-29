@@ -26,7 +26,7 @@ from tools.browser.widths import WIDE
 @dataclass(frozen=True)
 class Example:
     """Markup a check reads, alone on a probe page (`reading.probe`, which
-    prints ``values``) at ``width``, with script when ``scripted``.
+    prints ``values``) at ``width``, with script when ``scripted``, and on a touch screen when ``touch``, which no example also scripts.
     ``setup`` is a script run on the loaded page for what markup cannot
     say (a popover shown, a modal opened), ``premise`` a probe and its
     argument returning what the page falls short of to stand for the case
@@ -36,6 +36,7 @@ class Example:
     markup: str
     width: int = WIDE
     scripted: bool = False
+    touch: bool = False
     values: Mapping[str, Any] = field(default_factory=dict)
     setup: str = ""
     premise: tuple[str, Any] | None = None

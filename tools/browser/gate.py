@@ -340,6 +340,7 @@ class BrowserGate(ShowsPopovers, SimpleTestCase):
         self.runs_script = options["java_script_enabled"]
         # Scripts asked for while this is a list wait in it, unanswered.
         self.held = None
+        self.touch = options.get("has_touch", False)
         self.context = self.browser.new_context(**options)
         # A loaded machine slows the server and the engine alike, and an
         # action waits on both: a press that posts waits for its answer to
@@ -639,6 +640,7 @@ class BrowserGate(ShowsPopovers, SimpleTestCase):
             f"--rule {params.get('rule') or 'survey'}",
             f"--engine {self.browser.browser_type.name}",
             *(["--no-script"] if not self.runs_script else []),
+            *(["--device 'iPhone 17 Pro'"] if self.touch else []),
             *(["--dark"] if params.get("scheme") == "dark" else []),
             # A rule that opens every fold judges only what it opened, so the look leaves them closed for it.
             *(
