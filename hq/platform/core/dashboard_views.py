@@ -31,11 +31,10 @@ from hq.platform.application.glance import DASHBOARD_SETTINGS, controller_fact, 
 from hq.platform.application.glance_refresh import DASHBOARD_REFRESH, DASHBOARD_REFRESH_STALE
 from hq.platform.application.labels import SAVE_CHANGES, dotted
 from hq.platform.application.linked import Linked
-from hq.platform.application.outward_links import link_choices, outward_links
 from hq.platform.application.page_body import Band, Form, Section, charted
 from hq.platform.application.pages import PageAction, PageDialog, PageMixin, PageVisit
 from hq.platform.application.pieces import Partial
-from hq.platform.application.pins import CHOOSE, DASHBOARD_LINK
+from hq.platform.application.pins import CHOOSE, DASHBOARD_LINK, link_choices, outward_links
 from hq.platform.application.request.path import request_path
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import Principal, web_principal
