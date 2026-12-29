@@ -68,8 +68,8 @@ class ConnectCommand:
     ]
     redirect_uri: Annotated[
         RequiredText,
-        Field(max_length=500, title="Callback URL"),
-        Describe(api="The callback URL the authorization was asked with."),
+        Field(max_length=500, title="Redirect URI"),
+        Describe(api="The redirect URI the authorization was asked with."),
     ]
 
 

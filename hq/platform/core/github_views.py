@@ -50,7 +50,7 @@ def _why_not(error: str, callback: str) -> str:
     """
 
     if error == "redirect_uri_mismatch":
-        return f"GitHub does not list HQ's address. Add {callback} as a redirect URI in the App's settings on GitHub, then press Connect again."
+        return f"GitHub does not list HQ's address. Add {callback} as a Redirect URI in the App's settings on GitHub, then press Connect again."
     if error == "application_suspended":
         return "GitHub suspended HQ's App, so nobody can connect. Ask GitHub Support to restore it, then press Connect again."
     said = (
