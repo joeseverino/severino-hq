@@ -94,9 +94,9 @@ def contradicted(path: Any) -> tuple[Piece, ...]:
 
 
 def github(account: Connected) -> Section:
-    """The person's own GitHub account: how it stands with HQ, and the one press that moves it."""
+    """The person's own GitHub account: how it stands with HQ, and what moves it."""
 
-    asked, press = account.asked, None
+    asked = account.asked
     doing = "Connecting" if account.wants == "connect" else "Disconnecting"
     known = (
         Fact("Account", Cell(f"@{account.login}", url=f"https://github.com/{account.login}", external=True))
@@ -108,20 +108,22 @@ def github(account: Connected) -> Section:
     said: Body
     if asked.live or account.holds:
         said = Cell()
-    elif account.login:
-        said = Notice("", "Access ended on GitHub.")
     elif asked.state == FAILED:
         said = Notice("", asked.note)
+    elif account.login:
+        said = Notice("", "Access ended on GitHub.")
     elif not account.missing:
         said = Empty("Not connected.")
     else:
         said = Empty(account.missing, remedy=Remedy("Set it up", docs_url("Single-Sign-On.md", "your-github-account")))
-    if not asked.live:
-        press = Press(DISCONNECT) if account.holds else None if account.missing else Press(CONNECT)
+    presses = (
+        *((Press(CONNECT),) if not account.holds and not account.missing else ()),
+        *((Press(DISCONNECT),) if account.login else ()),
+    )
     return Section(
         "GitHub",
         (tuple(fact for fact in known if fact), said),
-        presses=(PageAction.of(press),) if press else (),
+        presses=() if asked.live else tuple(map(PageAction.of, presses)),
         follows="estate" if asked.live else "",
     )
 

@@ -12,12 +12,15 @@ from django.forms import BaseForm, Form
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import redirect
 from django.utils.crypto import constant_time_compare, get_random_string
+from django.utils.text import Truncator
 from django.views import View
 from mozilla_django_oidc.utils import absolutify, generate_code_challenge
 
 from hq.platform.application.capabilities import run_capability
 from hq.platform.application.github_account import CONNECT, client_id, missing_step
-from hq.platform.application.record_errors import PolicyError, Refused
+from hq.platform.application.labels import say
+from hq.platform.application.quoted import Quoted
+from hq.platform.application.record_errors import Refused
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import Capability, web_principal
 from hq.platform.application.url_query import with_query
@@ -40,6 +43,24 @@ def _callback(request: HttpRequest) -> str:
     return absolutify(request, reverse("github_callback"))
 
 
+def _why_not(error: str, callback: str) -> str:
+    """What GitHub's ``error`` means for the person, and what to do.
+
+    https://docs.github.com/en/apps/oauth-apps/maintaining-oauth-apps/troubleshooting-authorization-request-errors
+    """
+
+    if error == "redirect_uri_mismatch":
+        return f"GitHub does not list HQ's address. Add {callback} as a redirect URI in the App's settings on GitHub, then press Connect again."
+    if error == "application_suspended":
+        return "GitHub suspended HQ's App, so nobody can connect. Ask GitHub Support to restore it, then press Connect again."
+    said = (
+        say(t"GitHub did not connect your account: {Quoted(Truncator(error).chars(80))}.")
+        if error
+        else "GitHub did not connect your account."
+    )
+    return f"{said} Press Connect again."
+
+
 class GitHubConnectView(CommandPress):
     """The press that sends a person to GitHub, whose answer runs the command."""
 
@@ -53,7 +74,7 @@ class GitHubConnectView(CommandPress):
         request = self.request
         web_principal(request.user).require(Capability.CONNECT_ACCOUNT)
         if missing := missing_step():
-            raise PolicyError(missing)
+            return self._refuse(form, Refused(missing))
         # 64 characters, within the 43 to 128 RFC 7636 asks of a verifier.
         kept: _Asked = {"state": get_random_string(43), "verifier": get_random_string(64)}
         request.session[_SESSION_KEY] = kept
@@ -79,7 +100,10 @@ class GitHubCallbackView(View):
         kept: _Asked | None = request.session.pop(_SESSION_KEY, None)
         code = request.GET.get("code", "")
         if kept is None or not constant_time_compare(request.GET.get("state", ""), kept["state"]):
-            messages.error(request, "That answer from GitHub is not to your last Connect. Nothing was connected.")
+            messages.error(
+                request,
+                "HQ was not waiting for that answer from GitHub, so it changed nothing. If you are not connected, press Connect again.",
+            )
         elif code:
             sent = {"code": code, "verifier": kept["verifier"], "redirect_uri": _callback(request)}
             # The state names this one answer, as a form's retry key names its post.
@@ -88,5 +112,7 @@ class GitHubCallbackView(View):
             )
             if isinstance(ran, Refused):
                 say_refused(request, ran)
-        # One without a code is a person who chose Cancel.
+        # GitHub's word for a person who chose Cancel.
+        elif (error := request.GET.get("error", "")) != "access_denied":
+            messages.error(request, _why_not(error, _callback(request)))
         return redirect("connection")

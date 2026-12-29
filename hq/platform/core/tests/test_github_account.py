@@ -10,6 +10,7 @@ from django.urls import reverse
 
 from hq.domains.control_plane.models import ManagedResource, OperationRequest
 from hq.domains.control_plane.provider_adapters.github_account import ACCOUNT_KIND, CODE_SLOT, account_key
+from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.application import roles
 from hq.platform.application.capabilities import run_capability
 from hq.platform.application.controller import ControllerReport, claim_next_operation, report_operation
@@ -155,6 +156,38 @@ class GitHubAccountTests(TestCase):
         page = self.client.get(reverse("connection"))
         self.assertContains(page, "Access ended on GitHub.")
         self.assertContains(page, reverse("github_connect"))
+
+        # Connecting it again fails, which is what they read; and they can have HQ forget it, which asks nobody.
+        self.back(self.sent_to_github()["state"])
+        self.reported(self.claimed(), success=False, message="Example reason.")
+        page = self.client.get(reverse("connection"))
+        self.assertContains(page, "Example reason.")
+        self.assertNotContains(page, "Access ended on GitHub.")
+        self.client.post(reverse("github_disconnect"), {RETRY_KEY_FIELD: new_key()})
+        self.assertIsNone(self.claimed()["operation"])
+        self.assertFalse(LinkedAccount.objects.filter(provider="github").exists())
+
+    def test_an_answer_that_connects_nothing_says_why_but_for_a_cancel(self):
+        for error, said in (
+            ("access_denied", ""),
+            ("redirect_uri_mismatch", "http://testserver/github/callback/"),
+            ("application_suspended", "GitHub Support"),
+            ("example_error", "example_error"),
+            ("", "Press Connect again"),
+        ):
+            with self.subTest(error):
+                state = self.sent_to_github()["state"]
+                page = self.client.get(reverse("github_callback"), {"state": state, "error": error}, follow=True)
+                told = " ".join(map(str, page.context["messages"]))
+                self.assertIn(said, told)
+                self.assertEqual(bool(said), bool(told))
+        self.assertIsNone(self.claimed()["operation"])
+
+    def test_connect_pressed_once_the_app_lost_its_secret_says_so_where_it_was_pressed(self):
+        ProviderInventory.objects.filter(kind="github.webhook").delete()
+        page = self.client.post(reverse("github_connect"), follow=True)
+        self.assertRedirects(page, reverse("connection"))
+        self.assertIn("client secret", " ".join(map(str, page.context["messages"])))
 
     def test_a_person_who_revokes_it_on_github_ends_it_until_they_connect_again(self):
         linked = self.connected()

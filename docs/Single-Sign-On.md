@@ -124,4 +124,5 @@ who will merge under **Merges as**, and the finished run who did under
 
 **Disconnect** ends HQ's access at GitHub and forgets the account in HQ. You can
 also end it at GitHub, under Settings, Applications, Authorized GitHub Apps.
-GitHub ends it by itself after six months unused. Connect again on the same page.
+GitHub ends it by itself after six months unused. Connect again on the same page,
+or press **Disconnect** there to have HQ forget the account.

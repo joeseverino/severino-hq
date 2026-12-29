@@ -1274,13 +1274,15 @@ type GitHubAccountState = Literal["unset", "connecting", "ended", "refused"]
 def github_account(owner, state: GitHubAccountState) -> None:
     """The owner's own GitHub account where it is not connected: the App
     without its client secret, a connecting not taken yet, access ended on
-    GitHub, or a connecting GitHub refused."""
+    GitHub, or connecting it again refused by GitHub."""
 
     held = LinkedAccount.objects.filter(user=owner, provider=LinkedAccount.Provider.GITHUB)
-    if state == "ended":
+    if state in ("ended", "refused"):
         held.update(grant="")
+    else:
+        held.delete()
+    if state == "ended":
         return
-    held.delete()
     if state == "unset":
         amend(WEBHOOK_KIND, change={"client_id": ""})
         return

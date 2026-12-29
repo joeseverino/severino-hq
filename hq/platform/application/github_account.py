@@ -14,10 +14,11 @@ import json
 import secrets
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Annotated, Final
+from typing import Annotated, Final, Literal, TypedDict
 
 from django.db import transaction
 from pydantic import Field
+lazy from django.contrib.auth.models import User
 
 from hq.domains.control_plane.desired_state import write_desired
 from hq.domains.control_plane.models import ManagedResource, OperationRequest
@@ -27,7 +28,9 @@ from hq.domains.control_plane.provider_adapters.github_account import (
     CODE_SLOT,
     account_key,
 )
+lazy from hq.platform.core.models import LinkedAccount
 
+from .answer_fields import CallMessage
 from .asks import Standing
 from .capabilities import Consented, consent
 from .command_fields import Describe, RequiredText
@@ -35,11 +38,12 @@ from .connections.rows import offered_rows
 from .effects import Effect
 from .facts import last_held
 from .integration_specs import CapabilitySpec
-from .linked_accounts import github_account_of
+from .linked_accounts import forget, github_account_of
 from .record_errors import PolicyError, RecordConflict, Sentence, worded
 from .resource_operations import OperationAsked, queue_reconcile
 from .sealed_secrets import SEALS, set_secret
 from .security import Capability, person_of
+from .ui import ended
 from .work_runs import standing
 
 CONNECT = "github.account.connect"
@@ -74,39 +78,55 @@ class DisconnectCommand:
     pass
 
 
-def _declared(consented: Consented, wants: str, code: str = "") -> OperationAsked:
-    """Have the controller do what the person ``wants`` with their own
-    account, on a record that goes as it ends, and the code with it."""
+class AccountForgotten(TypedDict):
+    """An account GitHub had already ended HQ's access to, forgotten in HQ with no work queued."""
 
-    principal = consent(consented).principal
-    person = person_of(principal)
+    ok: Literal[True]
+    message: CallMessage
+
+
+def _asking(consented: Consented) -> tuple[User, LinkedAccount | None]:
+    """The person who asks and the account they have, refused while work on it is under way."""
+
+    person = person_of(consent(consented).principal)
     if person is None:
         raise PolicyError("Only a signed-in person has a GitHub account to connect.")
-    key = account_key(person.pk)
-    if ManagedResource.objects.filter(key=key).exists():
+    if ManagedResource.objects.filter(key=account_key(person.pk)).exists():
         raise RecordConflict(IN_PROGRESS)
-    holds = (linked := github_account_of(person.pk)) is not None and bool(linked.grant)
-    if holds and wants == "connect":
-        raise RecordConflict("Your GitHub account is already connected.")
-    if not holds and wants == "disconnect":
-        raise RecordConflict("No GitHub account of yours is connected.")
+    return person, github_account_of(person.pk)
+
+
+def _declared(consented: Consented, person: User, wants: str, code: str = "") -> OperationAsked:
+    """Have the controller do what ``person`` ``wants`` with their own
+    account, on a record that goes as it ends, and the code with it."""
+
+    key = account_key(person.pk)
     resource = ManagedResource(key=key, kind=ACCOUNT_KIND)
     write_desired(resource, {"person": person.pk, "wants": wants})
     if code:
-        set_secret(resource, CODE_SLOT, code, principal)
+        set_secret(resource, CODE_SLOT, code, consent(consented).principal)
     return queue_reconcile(resource, consented=consented, reason="", once=f"{key}:{secrets.token_urlsafe(18)}")
 
 
 @transaction.atomic
 def connect(command: ConnectCommand, *, consented: Consented) -> OperationAsked:
+    person, linked = _asking(consented)
+    if linked is not None and linked.grant:
+        raise RecordConflict("Your GitHub account is already connected.")
     sent = {"code": command.code, "code_verifier": command.verifier, "redirect_uri": command.redirect_uri}
-    return _declared(consented, "connect", json.dumps(sent))
+    return _declared(consented, person, "connect", json.dumps(sent))
 
 
 @transaction.atomic
-def disconnect(command: DisconnectCommand, *, consented: Consented) -> OperationAsked:
-    del command
-    return _declared(consented, "disconnect")
+def disconnect(_command: DisconnectCommand, *, consented: Consented) -> OperationAsked | AccountForgotten:
+    person, linked = _asking(consented)
+    if linked is None:
+        raise RecordConflict("No GitHub account of yours is connected.")
+    if linked.grant:
+        return _declared(consented, person, "disconnect")
+    # GitHub ended its grant, so nothing is left to end there.
+    forget(linked)
+    return {"ok": True, "message": ended(f"Disconnected @{linked.login}")}
 
 
 @dataclass(frozen=True, slots=True)

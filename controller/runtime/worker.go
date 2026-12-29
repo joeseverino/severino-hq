@@ -224,7 +224,7 @@ func (q *queue) applyOne(ctx context.Context) (bool, *ProviderError, error) {
 			return err
 		})
 		if err != nil {
-			return &ProviderError{Message: "HQ did not take the GitHub grant", Err: err}
+			return &ProviderError{Message: "HQ could not save this GitHub sign-in. Connect the account again.", Err: err}
 		}
 		if answer.Refused != "" {
 			return &ProviderError{Message: answer.Refused}

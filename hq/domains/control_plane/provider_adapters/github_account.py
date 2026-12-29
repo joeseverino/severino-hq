@@ -12,8 +12,7 @@ from hq.platform.application.records.fields import RecordId
 from ..provider_spec import ProviderModel
 
 ACCOUNT_KIND = "github.account"
-# Where a person's grant is kept sealed, and the code GitHub gave their browser for one.
-GRANT_SLOT = "github:grant"
+# Where the code GitHub gave a person's browser is kept sealed.
 CODE_SLOT = "github:code"
 # A value sealed to the controller, which alone opens it.
 type SealedText = str

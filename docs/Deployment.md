@@ -138,7 +138,10 @@ release that already stood, keeps the schema the newer release left: nothing una
 migration is one the release before it can run on (add a table, or a column
 that is nullable or has a `db_default`, which `lint:ast-grep` holds, and remove
 one only in a later release),
-or that rollback starts from a backup ([Backup](Backup.md)). A release that
+or that rollback starts from a backup ([Backup](Backup.md)). A release older
+than connected GitHub accounts drops each one at its person's next sign-in and
+does not end it at GitHub, so people disconnect before the rollback, or connect
+again once HQ is forward. A release that
 draws its own copy of what a newer one searches in place (the audit log,
 events) finds almost nothing of them after such a rollback, since the newer one
 removed the copies, until `manage.py rebuild_search_index` has run on it. The

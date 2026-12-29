@@ -91,6 +91,12 @@ def role_of(user) -> str:
         return ""
 
 
+def holds_now(user, authority: Capability | str) -> bool:
+    """Whether ``user`` may still sign in and holds ``authority`` by the role they have now."""
+
+    return user.is_active and authority in grants(role_of(user))
+
+
 def resolved(claims: Mapping[str, Any]) -> str:
     """The highest role the person's groups are given, or "" for none.
 

@@ -33,9 +33,8 @@ lazy from .facts import last_held
 lazy from .labels import dotted, say
 lazy from .quoted import Quoted
 lazy from .resource_operations import acting_for
-lazy from .role_choices import Role
-lazy from .roles import role_of
-lazy from .security import consenter, is_interactive, person_of
+lazy from .roles import holds_now
+lazy from .security import Capability, consenter, is_interactive, person_of
 lazy from .sweep_verdict import asked
 lazy from .tables import Fact, Said
 
@@ -154,7 +153,7 @@ def author(acting: Principal) -> GitHubAuthor | None:
         return None
     linked = github_account_of(person.pk)
     withheld: GitHubAsApp | None = None
-    if not person.is_active or role_of(person) != Role.OPERATOR:
+    if not holds_now(person, Capability.MANAGE_INFRASTRUCTURE):
         withheld = "no_role"
     elif linked is None:
         withheld = "not_connected"
@@ -236,7 +235,7 @@ def keep_grant(operation: OperationRequest, kept: GitHubGrantKept) -> str:
         # Handed over again, the answer to the first lost.
         return ""
     if (linked.grant if linked else "") != (kept["was"] or ""):
-        return "Another grant took this one's place."
+        return "Your GitHub account changed in HQ while this ran. Try again."
     if account is None:
         if linked is None:
             return "The person's GitHub account is not connected."
@@ -284,8 +283,12 @@ def account_ended(operation: OperationRequest) -> None:
     if resource is None or resource.kind != ACCOUNT_KIND or resource.spec["wants"] != "disconnect":
         return
     if (linked := github_account_of(resource.spec["person"])) is not None:
-        say_on_delete(linked, f"Disconnected {linked.named}")
-        linked.delete()
+        forget(linked)
+
+
+def forget(linked: LinkedAccount) -> None:
+    say_on_delete(linked, f"Disconnected {linked.named}")
+    linked.delete()
 
 
 def sign_in_subject(issuer: str, subject: str) -> str:
