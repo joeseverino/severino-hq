@@ -1,0 +1,105 @@
+# docs/Backup.md's new server from an archive, walked: HQ is backed up and taken
+# off the machine whole, and the install takes the archive. The person signs in
+# with the account they had, and is asked for no other.
+- name: Back HQ up as the page says
+  hosts: all
+  gather_facts: false
+  vars:
+    work: "{{ lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') }}"
+  tasks:
+    - name: Note when it begins
+      ansible.builtin.command:
+        argv: [date, +%s]
+      register: began
+      changed_when: false
+
+    - name: Set the backup up
+      ansible.builtin.command:
+        argv: [sudo, hq-host, backup, --key]
+      register: backed_up
+      changed_when: true
+      no_log: true
+
+    - name: Keep its key where the archive is opened
+      ansible.builtin.copy:
+        content: "{{ backed_up.stdout | regex_search('AGE-SECRET-KEY-PQ-1[0-9A-Z]+') }}\n"
+        dest: "{{ work }}/walk.key"
+        mode: "0600"
+      delegate_to: localhost
+      no_log: true
+
+    - name: Find the archive
+      ansible.builtin.find:
+        paths: /srv/severino-hq/backups
+        patterns: "severino-hq-*.tar.gz.age"
+      become: true
+      register: archives
+
+    - name: Take it off the server
+      ansible.builtin.fetch:
+        src: "{{ archives.files[0].path }}"
+        dest: "{{ work }}/walk.tar.gz.age"
+        flat: true
+      become: true
+
+    - name: Decrypt it
+      ansible.builtin.command:
+        argv: [mise, x, age, --, age, --decrypt, "--identity={{ work }}/walk.key", "--output={{ work }}/walk.tar.gz", "{{ work }}/walk.tar.gz.age"]
+      delegate_to: localhost
+      changed_when: true
+
+# Docker's images stay, so the install finds them pulled.
+- name: Make it a server that never ran HQ
+  ansible.builtin.import_playbook: ../shared/cleanup.yml
+  vars:
+    ansible_become: true
+
+- name: Install it from the archive
+  hosts: all
+  gather_facts: false
+  vars_files: [vars/person.yml]
+  vars:
+    work: "{{ lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') }}"
+  tasks:
+    - name: Send the archive
+      ansible.builtin.copy:
+        src: "{{ work }}/walk.tar.gz"
+        dest: /home/ana/restore.tar.gz
+        mode: "0600"
+
+    - name: Take the installer out again
+      ansible.builtin.command:
+        argv: [bash, /home/ana/step-1.sh]
+      changed_when: true
+
+    - name: Read the install's own block
+      ansible.builtin.slurp:
+        src: /home/ana/step-2.sh
+      register: step
+
+    # An account asked for would wait here until this fails.
+    - name: Install, giving it the archive
+      ansible.builtin.expect:
+        command: "{{ step.content | b64decode | trim | replace('hq-host install ', 'hq-host install --restore restore.tar.gz ') }}"
+        chdir: /home/ana
+        timeout: 900
+        responses: "{{ walk.answers | combine({'Type restore to go on: ': 'restore'}) }}"
+      register: rebuilt
+      changed_when: true
+
+    - name: It ends by naming the address
+      ansible.builtin.assert:
+        that: "('HQ is healthy. Open ' ~ walk.address) in rebuilt.stdout"
+
+    - name: Sign in with the account the archive holds
+      ansible.builtin.include_tasks: tasks/sign-in.yml
+
+    - name: Note when it ends
+      ansible.builtin.command:
+        argv: [date, +%s]
+      register: ended
+      changed_when: false
+
+    - name: What the rebuild took
+      ansible.builtin.debug:
+        msg: "Rebuilt from a backup in {{ ended.stdout | int - began.stdout | int }} seconds."
