@@ -211,6 +211,8 @@ type publishing struct {
 	// server names the machine's folder, and through is the connection to it.
 	server, through string
 	status          runtime.CaddyRouteStatus
+	// named is that the server was asked again with its own name for the change.
+	named bool
 }
 
 // caddyPublish puts or removes one site's line and has its server serve the
@@ -251,6 +253,11 @@ func (p *publishing) run(ctx context.Context, asked runtime.PublishInput) (chang
 	var title string
 	switch {
 	case cmp.Or(now, was) == nil:
+		if asked.Compares {
+			if waits, err := p.compared(ctx); waits || err != nil {
+				return false, p.stands(edge.SitesAnswer{}), err
+			}
+		}
 		answer, err := p.serve(ctx, asked, "")
 		return answer.Changed, p.stands(answer), err
 	case now == nil:
@@ -279,7 +286,7 @@ func (p *publishing) run(ctx context.Context, asked runtime.PublishInput) (chang
 // stands is how the server stands once it answered.
 func (p *publishing) stands(answer edge.SitesAnswer) string {
 	if p.status.WaitsFor != "" {
-		return p.server + "'s Caddyfile changed. It loads once it is approved in HQ."
+		return p.server + "'s Caddy files changed. They load once they are approved in HQ."
 	}
 	return p.server + " serves " + short(answer.Commit, 7) + "."
 }
@@ -396,13 +403,63 @@ func (p *publishing) serve(ctx context.Context, asked runtime.PublishInput, at s
 	}
 	if answer.Outcome == edge.SitesWait {
 		// What an approval is given to is read before anything waits for one.
-		if p.status.Changes, err = p.changes(ctx, files, answer.Stood); err == nil {
-			p.status.WaitsFor = answer.Judged.Caddyfile
+		changes, err := p.changes(ctx, files, answer.Stood)
+		if err != nil {
+			return answer, err
 		}
-		return answer, err
+		if !p.named && answer.Judged.Caddyfile == answer.Stood.Caddyfile && ownLoss(asked, changes) {
+			p.named, asked.Approved = true, answer.WaitsFor
+			return p.serve(ctx, asked, at)
+		}
+		p.status.Changes, p.status.WaitsFor = changes, cmp.Or(answer.WaitsFor, answer.Judged.Caddyfile)
+		return answer, nil
 	}
 	p.status.Applied = &runtime.CaddyApplied{At: answer.ServedAt}
 	return answer, nil
+}
+
+// ownLoss is whether all that changes takes from the server's sites is the
+// change asked for, which whoever asked approved: the server holds the site as
+// they saw it, and beside that change nothing else is lost.
+func ownLoss(asked runtime.PublishInput, changes *runtime.CaddyFilesChange) bool {
+	was, now := askedSite(asked.Was), askedSite(asked.Now)
+	if changes.Was == nil || cmp.Or(was, now) == nil {
+		return false
+	}
+	sites, err := edge.ReadSites([]byte(changes.Was.Sites))
+	stands := siteNamed(sites, cmp.Or(was, now).Name)
+	if err != nil || (stands == nil) != (was == nil) || was != nil && stands.String() != was.String() {
+		return false
+	}
+	return len(edge.Loses(changes.Was.Caddyfile, withSite(changes.Was.Sites, stands, now), changes.Now.Sites)) == 0
+}
+
+// compared is whether the server's files differ from git's, told as a load that
+// waits for approval: the setup their commit brings is applied first, and the
+// approval of that is of them too. It has the server load nothing.
+func (p *publishing) compared(ctx context.Context) (bool, error) {
+	config, err := p.r.caddyConfig(ctx, p.through)
+	if err != nil {
+		return false, err
+	}
+	now, err := p.git.head(ctx, edge.ReverseProxy, sitesFile(p.server))
+	if err != nil {
+		return false, err
+	}
+	files := now.Files.folder(p.server)
+	judged := files.blobs()
+	if config.Installed == nil || *config.Installed == judged {
+		return false, nil
+	}
+	changes, err := p.changes(ctx, files, edge.Files(*config.Installed))
+	if err != nil {
+		return false, err
+	}
+	p.status.Judged, p.status.Changes, p.status.WaitsFor = &judged, changes, judged.Caddyfile
+	if changes.Was != nil && outdated(config.Version, edge.NeededToWeigh) == "" {
+		p.status.WaitsFor = edge.Approval(judged.Caddyfile, edge.Loses(changes.Was.Caddyfile, changes.Was.Sites, changes.Now.Sites))
+	}
+	return true, nil
 }
 
 // changes is the text of the server's files as it holds them, by what git

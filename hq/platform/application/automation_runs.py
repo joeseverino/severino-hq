@@ -382,7 +382,7 @@ def running(
 def _applied(command: ApplyPreviewCommand | None, preview: OperationRequest) -> Change | Refused | None:
     """The run that applies ``preview``, as asked by its own command
     (``running``), the preview its card shows, and what of HQ's own playbooks
-    its head changes, which approving it adopts, and each Caddyfile it lets
+    its head changes, which approving it adopts, and the Caddy files it lets
     through; why not, once it was rejected."""
 
     if (found := rejection(preview)) is not None:
@@ -400,9 +400,9 @@ def _applied(command: ApplyPreviewCommand | None, preview: OperationRequest) -> 
     waits = with_setup().waits(preview)
     if command.caddyfiles != (named := _blobs(waits)):
         raise RecordConflict(
-            "Changed Caddyfiles wait to be approved with this. Read them, then send their blobs in `caddyfiles`."
+            "Changed Caddy files wait to be approved with this. Read them, then send their names in `caddyfiles`."
             if named
-            else "No Caddyfile waits for this now. Read the preview again.",
+            else "No Caddy files wait for this now. Read the preview again.",
             details={"caddyfiles": waits},
         )
     read = {**change.read, PREVIEWED: str(preview.pk), **({"caddyfiles": waits} if waits else {})}
@@ -414,7 +414,7 @@ def _blobs(waits: Iterable[str]) -> str:
 
 
 def applies_all(preview: OperationRequest) -> Press:
-    """The press that applies ``preview``, naming each Caddyfile its pages show."""
+    """The press that applies ``preview``, naming the Caddy files its pages show."""
 
     named, waits = {"operation_id": str(preview.pk)}, _blobs(with_setup().waits(preview))
     return Press(APPLY, named, sends={**named, **({"caddyfiles": waits} if waits else {})})
@@ -621,10 +621,10 @@ class ApplyPreviewCommand:
     ]
     caddyfiles: Annotated[
         str,
-        Field(pattern=r"^([0-9a-f]{40}( [0-9a-f]{40})*)?$", title="Caddyfiles"),
+        Field(pattern=r"^([0-9a-f]{40}( [0-9a-f]{40})*)?$", title="Caddy files"),
         Describe(
-            api="Each changed Caddyfile you read that waits for this, by its git blob, sorted, with a space between "
-            "two. Leave it out where none waits. Any other is refused, naming those that wait."
+            api="Each server's changed Caddy files you read that wait for this, by the name in its publish's "
+            "`status.waits_for`, sorted, with a space between two. Leave it out where none waits. Any other is refused, naming those that wait."
         ),
     ] = ""
 
@@ -747,7 +747,7 @@ def _apply_spec() -> CapabilitySpec:
             "Refuse one that changes HQ's own playbooks where you may not adopt them.",
             "Once it succeeds, adopt what its commit changes of HQ's own playbooks, as you.",
             "Then queue the release of the apps its commit changes, as you.",
-            "Then have each server load the Caddyfile you named, as you.",
+            "Then have each server load the Caddy files you named, as you.",
         ),
         label="Apply preview",
         verb="Apply",

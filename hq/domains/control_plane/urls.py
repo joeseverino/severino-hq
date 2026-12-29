@@ -141,7 +141,7 @@ urlpatterns = [
             success_url_name="control_plane:services",
             of="server",
             variants=("", REVIEW),
-            asks="Approve {}'s Caddyfile?",
+            asks="Approve {}'s Caddy files?",
             note="To reject it, revert the commit.",
         ),
         name="caddyfile_approve",

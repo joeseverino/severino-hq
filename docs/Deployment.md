@@ -1319,11 +1319,11 @@ It is the only way HQ writes a server's Caddy. A server's first load, in order:
    (`update-ca-certificates`).
 
 4. HQ has the server load its folder by itself. Where the server's `Caddyfile`
-   differs from git's it waits, and the dashboard asks for it. Where the
+   differs from git's, or a site it serves would change or go, it waits, and the dashboard asks for it. Where the
    commit changes the machines' setup too, that setup's **Apply** approves it.
    Otherwise press
    **Review**, which shows what changes in both files, or both whole where no
-   commit ever held what the server has, then **Approve Caddyfile**. The server
+   commit ever held what the server has, then **Approve**. The server
    loads both files and asks each site.
 5. Delete any file of `/opt/apps/caddy/conf` the new `Caddyfile` no
    longer imports.
@@ -1370,7 +1370,7 @@ did, the folder moved or a playbook changed the machine, and after a growing wai
 where the last try failed. A change that is in git and that its server has yet
 to apply is asked again whole, so its DNS name follows it. While one stays
 behind, HQ raises one finding on its machine with the reason: its
-`Caddyfile` waits for approval, it refused the folder, the
+files wait for approval, it refused the folder, the
 last load failed before it ruled on it, or a line of `sites.caddy` is no site.
 The same finding says that Caddy is not running, or that the receiver is older
 than HQ needs. A server that does not answer raises its connection's finding
@@ -1390,11 +1390,27 @@ pushes too, since a pushed head waits for a person's **Preview**
 waits up to 60 seconds for a check. One that fails ends the publish by that
 check's name, and a pull request HQ gives up on, for any reason, is closed.
 
-A changed `Caddyfile` waits until its content is approved, and every change to
-`sites.caddy` waits with it, since the two load together. A run that waits has
-not failed. One approval, of the file's git blob, serves everything that waits
-on that server, and holds while the default branch has that content, whatever
-else is committed. While a setup from the same repository waits to be applied,
+What a merge adds loads by itself, and what it takes from a server waits for
+approval (`edge.Loses`):
+
+| The change | It |
+| --- | --- |
+| a new site, on a port no site has or one served by the same snippet | loads |
+| a note | loads |
+| a site that goes, or whose name, port or snippet changes | waits |
+| a new site on a port that sites are served at by another snippet alone | waits |
+| any change of the `Caddyfile` | waits |
+
+The two files load together, so what loads waits with what waits. A change made
+in HQ is approved there and does not wait again, unless something else would be
+lost beside it. The server compares lines and ranks no snippet, so turning
+sign-in on by hand waits too. A receiver before version 11 waits for a changed
+`Caddyfile` alone.
+
+A run that waits has not failed. One approval serves everything that waits on
+that server. It names the `Caddyfile`'s content and the lines lost
+(`edge.Approval`), so it holds whatever else is committed, and any other loss
+asks again. While a setup from the same repository waits to be applied,
 its **Apply** is that approval, for every server
 ([Applying each head](Architecture.md#applying-each-head)), and its **Diff** shows
 the files. Otherwise **Review** shows how both files differ from the ones the

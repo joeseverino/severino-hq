@@ -86,7 +86,7 @@ EXAMPLES = (
                 _LOADED,
                 {"waits_for": _HELD["caddyfile"], "judged": _HELD},
                 holds=_BEFORE,
-                title="Caddyfile needs approval",
+                title="Caddy files need approval",
                 presses=(APPROVE,),
             ),
             _stood(

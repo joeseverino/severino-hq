@@ -184,8 +184,8 @@ FILES = "Files changed"
 
 # Each name an apply takes down while a container restarts, and the other apps its pull releases.
 DOWNTIME = "Downtime"
-# The servers that load a Caddyfile an approval lets through.
-LOADED: Final = "Caddyfiles"
+# The servers that load the Caddy files an approval lets through.
+LOADED: Final = "Caddy files"
 # What a head changes, on its git host.
 COMMITS: Final = "Commits"
 # Each answered by its names alone, whole.

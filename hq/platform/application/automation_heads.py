@@ -880,7 +880,7 @@ APPLY = StepSpec(
 # The apply adopts it, and a person where nothing is left to apply.
 ADOPT = StepSpec("Adopt", _adopt, PERSON, takes=automation_adoption.ADOPT, finds=ADOPTION_WAITS)
 RELEASE = StepSpec("Release", _release, HOST, asked=APPLY, retried=True)
-CADDYFILES = StepSpec("Caddyfiles", _caddyfiles, HOST, asked=APPLY)
+CADDYFILES = StepSpec("Caddy files", _caddyfiles, HOST, asked=APPLY)
 
 HEAD = SequenceSpec(
     "head_apply",

@@ -1,7 +1,7 @@
 """Caddy: the routes a server serves, as its config says them, and what puts one there or takes it out."""
 
 import re
-from typing import Annotated, Any, TypedDict
+from typing import Annotated, Any, NotRequired, TypedDict
 
 from pydantic import Field
 
@@ -116,7 +116,11 @@ class PublishAsked(TypedDict):
     is brought to what the default branch holds.
     """
     approved: str
-    """The Caddyfile an operator approved, by its git blob; blank where none was."""
+    """What an operator approved, by the name ``waits_for`` gave it; blank where nothing was."""
+    compares: NotRequired[bool]
+    """Whether a server only brought to its folder says what it would load, and loads nothing, while the setup its
+    commit brings is still to be applied.
+    """
 
 
 @MESSAGE
@@ -178,7 +182,7 @@ class CaddyPublishStatus(ProviderModel):
     put_back: GitMerge | None = None
     # Why the server refused what git holds.
     refused: CaddyFault | None = None
-    # The Caddyfile the server waits to have approved, by its git blob.
+    # What the server waits to have approved: the Caddyfile's git blob, or the name of that and the sites it loses.
     waits_for: str = ""
     # What that approval is given to.
     changes: CaddyFilesChange | None = None

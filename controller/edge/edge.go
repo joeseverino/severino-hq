@@ -20,17 +20,18 @@
 //     write, and the text is what its default branch holds, at one commit
 //     signed by a key root put in SSHKeys or PGPKeys: a git host's own word
 //     holds for any person's key. Its body is a SitesRequest: a token, which
-//     reaches git in its environment and no answer, error or argument, the git
-//     blob of the approved Caddyfile, and the one name that must answer. Every
-//     line of sites.caddy passes ReadSites, so what merges there unreviewed can
-//     only forward a name to a port. A site forwarded to Caddy's own admin
+//     reaches git in its environment and no answer, error or argument, the name of
+//     what a person approved, and the one site that must answer. Every line of
+//     sites.caddy passes ReadSites, so it can only forward a name to a port, and
+//     what merges there unreviewed can only add one: a line that goes or
+//     changes, or opens a port otherwise than it stood, waits (Loses). A site forwarded to Caddy's own admin
 //     endpoint is answered 403: on a loopback address it takes only a request
 //     for that address (checkHost in Caddy's admin.go), and reverse_proxy
 //     passes the site's name on. On a Unix socket no line can name it. A
 //     snippet that rewrites Host or forwards to a Unix address, or an admin
 //     endpoint on every interface, would undo that. A changed Caddyfile, which
-//     can do anything Caddy can, loads only when its own bytes are the approved
-//     blob's, whatever commit holds them. That approval is HQ's word: a
+//     can do anything Caddy can, waits too. An approval names those bytes and
+//     lines (Approval), whatever commit holds them. It is HQ's word: a
 //     controller that lies about it still loads only what the branch holds.
 //   - It fetches over HTTPS alone, follows no redirect and reads no proxy from
 //     its environment. It asks each name Caddy's configuration serves of this
@@ -90,7 +91,7 @@ import (
 // Version moves whenever the receiver's code does (lint:edge-version), and one
 // that moves on main is released (.github/workflows/hq-edge.yml). Every JSON
 // answer carries it, so a receiver older than HQ needs reads as one.
-const Version = "10"
+const Version = "11"
 
 // Needed is the oldest version that answers what the controller asks: it moves
 // to Version with a change either side has to understand, and with no other, so
@@ -100,6 +101,10 @@ const Needed = "8"
 // NeededElsewhere is the oldest that takes a server's files from a git host
 // other than GitHub, by a key the server keeps (SSHKeys).
 const NeededElsewhere = "9"
+
+// NeededToWeigh is the oldest that names what a load waits for by the lines it
+// loses (Approval). One before names the Caddyfile alone.
+const NeededToWeigh = "11"
 
 // Redeploy is what to do about a receiver older than needed, worded once for
 // every finding that names one.

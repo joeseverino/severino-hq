@@ -4751,8 +4751,11 @@ type ProxyCertificate struct {
 
 // PublishAsked What a publish of a route changes in git, as it was asked for. The files are a server's own (“controller/providers/caddy_publish.go“ says where), so nothing here names a path or a branch.
 type PublishAsked struct {
-	// Approved The Caddyfile an operator approved, by its git blob; blank where none was.
+	// Approved What an operator approved, by the name ``waits_for`` gave it; blank where nothing was.
 	Approved string `json:"approved"`
+
+	// Compares Whether a server only brought to its folder says what it would load, and loads nothing, while the setup its commit brings is still to be applied.
+	Compares bool `json:"compares,omitempty"`
 
 	// Now The site as git is to hold it, ``was`` in its place under another name too; null takes it out. With ``was`` null too nothing changes there, and the server is brought to what the default branch holds.
 	Now *CaddySite `json:"now"`
@@ -4771,6 +4774,7 @@ type PublishAsked struct {
 type PublishInput struct {
 	Approved   string     `json:"approved"`
 	Body       string     `json:"body"`
+	Compares   bool       `json:"compares,omitempty"`
 	Now        *CaddySite `json:"now"`
 	Repository string     `json:"repository"`
 	Server     string     `json:"server"`

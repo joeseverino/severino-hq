@@ -2091,7 +2091,7 @@ starts to apply it, its page offers Undo, the same press it offers once it
 ended (`SequenceSpec.takes_back`). Pressed then, it is a step of the change
 itself: it cancels what HQ queued to apply it, saves the file as it was, and the
 change ends there, since no machine ever had it. A path can be taken back until
-its apply is claimed, and a site while its server's Caddyfile waits for
+its apply is claimed, and a site while its server's Caddy files wait for
 approval, or was approved and is not yet loaded; the server's own load is then
 what waits for that approval. Any other change of the same thing waits until
 the one under way is over (`sequences.one_at_a_time`). A change whose preview
@@ -2132,20 +2132,23 @@ the machines stops at Adopt instead, one press on a row named by the commit, and
 so does one whose apply adopted nothing. Adopt on the Playbooks page takes the
 same scan at any step.
 
-The press approves each changed `Caddyfile` that waits on a server of the
-commit's repository too, by its git blob. The sites declare that
+The press approves the Caddy files that wait on each server of the commit's
+repository too, by the name [their server](Deployment.md#sites-from-git) waits
+for. The sites declare that
 (`SequenceSpec.with_setup`, `setup_sites.SITES`), so the playbooks know nothing
 of them. What waits then decides, never the commit's list of files. The names
 of those servers are said beside the press, and the files are in the preview's
 **Diff**. Each server loads its folder after the release, and the way's last
-step, Caddyfiles, holds it open until every load ended. While a setup waits, a
-`Caddyfile` has no press of its own (`site_publish.BY_ITSELF`), and a load HQ
-would ask for by itself, of a changed `sites.caddy` alone, waits for the setup
-as well. An approver needs the capability of each, and a press or a call that
-names other blobs than those that wait is refused.
+step, Caddy files, holds it open until every load ended. While a setup waits,
+the files have no press of their own (`site_publish.BY_ITSELF`), and a load HQ
+asks for by itself only compares them (`PublishAsked.compares`), so a site
+that is only added is loaded after the setup as well. Where the setup goes
+unapplied, HQ asks for the load again. An approver needs the capability of
+each, and a press or a call that names other files than those that wait is
+refused.
 
 The approval binds the preview and its commit, both playbooks as adopted, the
-machines of each, each `Caddyfile` by its blob, and each commit the release applies, by app and machine.
+machines of each, each server's Caddy files by name, and each commit the release applies, by app and machine.
 Any of them moving before the press stales the request. After it, the run
 hands the release on as approved (`Flow.hands`), and `APPLY.then` queues it
 once that run succeeds (`app_release_runs.after_setup`), as its requester and
@@ -2431,7 +2434,7 @@ receiver out. It and a run wait for each other only where both change the
 machine: a preview, or a playbook that only reads, holds up no publish and
 waits for none. Publishes of one server go one after another, so an approval
 pressed while HQ has the server load its folder again by itself runs once that
-load ends. Until that load says something of the Caddyfile, the approval before
+load ends. Until that load says something of the files, the approval before
 it still waits and is still offered.
 
 A queued run waits its turn (`automation_verdict.waits_its_turn`): while a

@@ -10325,8 +10325,12 @@
             "description": "The site as git is to hold it, ``was`` in its place under another name too; null takes it out. With ``was`` null too nothing changes there, and the server is brought to what the default branch holds."
           },
           "approved": {
-            "description": "The Caddyfile an operator approved, by its git blob; blank where none was.",
+            "description": "What an operator approved, by the name ``waits_for`` gave it; blank where nothing was.",
             "type": "string"
+          },
+          "compares": {
+            "description": "Whether a server only brought to its folder says what it would load, and loads nothing, while the setup its commit brings is still to be applied.",
+            "type": "boolean"
           }
         },
         "required": [
@@ -10374,6 +10378,9 @@
           },
           "approved": {
             "type": "string"
+          },
+          "compares": {
+            "type": "boolean"
           },
           "body": {
             "type": "string"

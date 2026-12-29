@@ -475,7 +475,7 @@ class Promises:
 
         for row in every_row().filter(workflow="head_apply"):
             steps = way(named_spec(row.workflow), row, self.test.person).steps
-            for step in (each for each in steps if each.title == "Caddyfiles" and each.standing.state == "done"):
+            for step in (each for each in steps if each.title == "Caddy files" and each.standing.state == "done"):
                 loaded = {each.title for each in step.parts if each.standing.state != "failed"}
                 named = {each.title for each in step.parts if each.title in step.standing.note}
                 assert named == loaded, f"{row} says {step.standing.note!r} of the servers {loaded}"

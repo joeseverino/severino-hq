@@ -125,13 +125,13 @@ class Publishing(Landed):
 
     @property
     def waits_for(self) -> str:
-        """The Caddyfile the server waits to have approved, by its blob; "" for none, or once it was taken back."""
+        """What the server waits to have approved, by its name; "" for none, or once it was taken back."""
 
         return self.status.waits_for if self.undo is None else ""
 
     @cached_property
     def held_back(self) -> HeldBack | None:
-        """While its server's Caddyfile waits for approval, or a worker has yet to load the one approved with it."""
+        """While its server's Caddy files wait for approval, or a worker has yet to load the one approved with it."""
 
         queued = self.work if self.work is not None and self.work.state == OperationRequest.State.QUEUED else None
         saved = next(iter(self.publishes[1:] if queued else self.publishes), None)
@@ -144,7 +144,7 @@ class Publishing(Landed):
 
     @cached_property
     def never_applied(self) -> bool:
-        """Its server still waits for the Caddyfile, so it loaded nothing since."""
+        """Its server still waits for approval, so it loaded nothing since."""
 
         return bool(status_of(self.undo).waits_for)
 
@@ -269,14 +269,14 @@ def _caddyfile(publishing: Publishing) -> Read | None:
     if publishing.waits_for:
         if (setup := setup_of(publishing.names["repository"])) is not None:
             return _with_setup(setup)
-        # One approval of a server's Caddyfile lets through all that waits for it.
+        # One approval of a server's Caddy files lets through all that waits for it.
         asked = waiting(publishing.names["server"]) or publishing
         if asked.filed.key != publishing.filed.key:
             url = SITE.url(asked.filed.row or asked.filed.key)
             return Read(Standing(IDLE, f"Approved with {asked.about}", url=url))
         press = _press(publishing)
         url = press.reach[0] if press is not None else ""
-        return Read(Standing(IDLE, f"Caddyfile changed in {publishing.names['repository']}", url=url), yours=True)
+        return Read(Standing(IDLE, f"Caddy files changed in {publishing.names['repository']}", url=url), yours=True)
     let = next((each for each in publishing.publishes if (each.input or {}).get("approved")), None)
     return replace(Read.approved(let), within=str(handed(let).get(WITHIN, ""))) if let is not None else None
 
@@ -326,7 +326,7 @@ def _undone(publishing: Publishing) -> Read | None:
 
 
 def _press(publishing: Publishing) -> Press | None:
-    """The one approval of its server's Caddyfile, on the page that shows what changed in it."""
+    """The one approval of its server's Caddy files, on the page that shows what changed in them."""
 
     if not publishing.waits_for or setup_of(publishing.names["repository"]) is not None:
         return None
@@ -438,7 +438,7 @@ SITE = SequenceSpec(
         "load-waits": Example("site-load-waits", _EDGE, CADDYFILE, IDLE, CADDYFILE, row="approve"),
         "load-again": Example("site-load-again", _EDGE, CADDYFILE, IDLE, CADDYFILE, row="approve"),
         "load-refused": Example("site-load-refused", _EDGE, SERVED, FAILED, row="yours"),
-        # A server's changed Caddyfile whose commit brings a setup, yet to be previewed, then to be approved with it.
+        # A server's changed Caddy files whose commit brings a setup, yet to be previewed, then to be approved with it.
         "with-preview": Example("site-setup-lands", _EDGE, CADDYFILE, IDLE, says="Waiting for preview"),
         "with-setup": Example("site-setup-waits", _EDGE, CADDYFILE, IDLE, says="Approved with"),
     },
@@ -469,7 +469,7 @@ def _behind(_estate: FindingEstate) -> tuple[Finding, ...]:
                 primary=SITE.opens(key) if key else settles if isinstance(settles, ActionLink) else None,
                 steps=(settles,) if isinstance(settles, Press | ByHand) else (),
                 since=behind.since,
-                # One whose Caddyfile waits for approval settles by that, whatever HQ tries meanwhile.
+                # One whose Caddy files wait for approval settles by that, whatever HQ tries meanwhile.
                 until=behind.again if behind.reason is Reason.FAILED and not key else None,
                 decided=behind.reason is Reason.WAITS,
                 instance=f"{WORKFLOW}:{key}" if key else last.name if last is not None else "",

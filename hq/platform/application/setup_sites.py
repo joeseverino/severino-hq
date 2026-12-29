@@ -1,7 +1,7 @@
-"""The Caddyfiles that go with a setup of the machines (``SITES``, a
+"""The Caddy files that go with a setup of the machines (``SITES``, a
 ``WithSetup``). A commit applies as one: while the setup it brings waits to be
 applied (``automation_heads.setup_of``), the one approval of that is also of
-each Caddyfile that waits then, by the git blob that was read, and each server
+the files that wait then, by the name that was read, and each server
 loads its own once the setup is done and the release of the apps after it."""
 
 from collections.abc import Iterable
@@ -21,7 +21,7 @@ lazy from .approval_review import compare
 
 
 def _waits(preview: OperationRequest) -> list[str]:
-    """Each server whose Caddyfile applying ``preview`` lets through: none
+    """Each server whose Caddy files applying ``preview`` lets through: none
     while a newer head is still to be previewed, which what waits may be of."""
 
     found = []
@@ -34,7 +34,7 @@ def _waits(preview: OperationRequest) -> list[str]:
 
 
 def _starts(run: OperationRequest, named: Iterable[str]) -> list[str]:
-    """Have each server load the Caddyfile the approval of ``run`` ``named``.
+    """Have each server load the Caddy files the approval of ``run`` ``named``.
     One HQ may not ask for now is left waiting, to be approved by itself."""
 
     began, within = [], run.instance.name if run.instance is not None else ""

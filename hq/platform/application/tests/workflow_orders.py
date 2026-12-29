@@ -58,6 +58,12 @@ def recap(changed: int) -> dict:
     return {"readings": {MACHINE: {"host.recap": [here | ran, there | ran]}}}
 
 
+def line(site: dict | None) -> str:
+    """What a server compares of a site, its note aside; "" for none."""
+
+    return f"{site['snippet']} {site['name']} {site['upstream']}" if site else ""
+
+
 class Git:
     """The playbooks' repository: each commit by the one before it, its files
     by the name git gives their content, and each path of the machine's firewall."""
@@ -102,6 +108,15 @@ class Git:
 
     def sites_of(self, server: str) -> dict:
         return self.sites if server == MACHINE else {}
+
+    def waits_for(self, server: str, caddyfile: str, stood: dict) -> str:
+        """What a server that runs ``caddyfile`` and serves ``stood`` waits to have approved: the folder's
+        Caddyfile, and the site where its line goes or changes; "" where it waits for neither."""
+
+        moved, was, now = self.caddyfiles[server], line(stood.get(SITE)), line(self.sites_of(server).get(SITE))
+        if was and was != now:
+            return sha1(f"{moved} {was} {now}".encode(), usedforsecurity=False).hexdigest()
+        return moved if moved != caddyfile else ""
 
     def before(self, sha: str) -> str:
         return self.commits[sha][0]
@@ -284,6 +299,14 @@ _PUBLISHED = (
     ("controller_publishes", "loads"),
     ("controller_publishes", "loads"),
 )
+# A site served since before a commit whose setup changes the machine, that has yet to be previewed.
+_SET_UP = (
+    *_IN_SYNC,
+    ("site_is_changed", "person", "publish"),
+    ("controller_publishes", "loads"),
+    ("controller_settles_a_name",),
+    ("a_commit_lands", "more"),
+)
 # That site approved, its name written, then taken out.
 _TAKEN_OUT = (
     *_PUBLISHED,
@@ -379,10 +402,29 @@ OPENINGS = {
         *_PUBLISHED[::2],
         ("person_presses_a_stale_link", "web"),
     ),
-    "a commit's setup and two servers' Caddyfiles, applied as one": (
-        *_IN_SYNC,
-        ("a_commit_lands", "more"),
-        ("a_caddyfile_lands",),
+    "a site changed by a merge alone, approved once and its note changed since": (
+        *_SET_UP[len(_IN_SYNC) : -1],
+        ("a_merge_changes_the_site", True),
+        ("controller_publishes", "loads"),
+        ("person_presses_the_first", "site:"),
+        ("a_merge_changes_the_site", False),
+        ("controller_publishes", "loads"),
+        ("controller_publishes", "loads"),
+        ("every_server_holds_git",),
+    ),
+    "a site's note changed beside a setup that is turned down, loaded with nobody's approval": (
+        *_SET_UP,
+        ("a_merge_changes_the_site", False),
+        ("controller_publishes", "loads"),
+        *_PREVIEWED,
+        ("preview_is_rejected", "person"),
+        ("the_folder_is_read_again",),
+        ("controller_publishes", "loads"),
+        ("every_server_holds_git",),
+    ),
+    "a commit's setup, one server's site and another's Caddyfile, applied as one": (
+        *_SET_UP,
+        ("a_merge_changes_the_site", True),
         ("a_caddyfile_lands", ELSEWHERE),
         ("controller_publishes", "loads"),
         ("controller_publishes", "loads"),
@@ -398,6 +440,7 @@ OPENINGS = {
         ("time_passes", 16),
         ("the_folder_is_read_again",),
         ("controller_publishes", "loads"),
+        ("every_server_holds_git",),
     ),
     "a site approved while HQ asks for it again by itself": (
         *_IN_SYNC,

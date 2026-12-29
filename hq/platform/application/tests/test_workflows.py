@@ -100,6 +100,7 @@ from .workflow_orders import (
     SITE,
     Git,
     disk_reading,
+    line,
     restart_reading,
     said,
 )
@@ -159,6 +160,8 @@ if HYPOTHESIS:
             self.git, self.machine, self.saw = Git(), ROOT, {}
             # What each server's Caddy holds of its folder, and each port the machine's ever served the site at.
             self.serves, self.served = self.git.folders, set()
+            # The sites it serves of that folder, by name.
+            self.stood: dict[str, dict] = {MACHINE: {}, ELSEWHERE: {}}
             # Each move of that branch, newest first, and each commit no person HQ knows merged there.
             self.moves, self.strangers = [], set()
             self._head = mock.patch(f"{automation_heads.__name__}.source_head", lambda: self.head)
@@ -768,8 +771,8 @@ if HYPOTHESIS:
         def site_is_changed(self, by, how):
             """The site put at another port, taken out, or left as its page's Undo has it, where that offers one."""
 
-            line = {"hostname": SITE, "server": MACHINE, "upstream": "3001" if SITE not in self.git.sites else "3002"}
-            command, sends = (PUBLISH, line) if how == "publish" else (REMOVE_SITE, {"hostname": SITE})
+            site = {"hostname": SITE, "server": MACHINE, "upstream": "3001" if SITE not in self.git.sites else "3002"}
+            command, sends = (PUBLISH, site) if how == "publish" else (REMOVE_SITE, {"hostname": SITE})
             if how == "undo":
                 row = every_row().filter(workflow=SITES.name, key=SITE).last()
                 back = row and SITES.takes_back and SITES.takes_back(row)
@@ -785,6 +788,21 @@ if HYPOTHESIS:
 
             self.git.caddyfiles[server] = f"{int(self.git.caddyfiles[server], 16) + 1:040x}"
             self._read_sites()
+
+        @precondition(lambda self: self.git.sites)
+        @rule(takes=sampled_from((True, False)))
+        def a_merge_changes_the_site(self, takes):
+            """Someone's own: whom the site lets in, which ``takes`` its line from the server, or its note alone."""
+
+            site = self.git.sites[SITE]
+            other = {"snippet": "sso" if site["snippet"] == "app" else "app"} if takes else {"note": self._key()}
+            self.git.sites = {SITE: {**site, **other}}
+            self._read_sites()
+
+        def every_server_holds_git(self):
+            """Where an opening that settled ends: no server is left behind its folder."""
+
+            assert self.serves == self.git.folders, f"{self.serves}, and git holds {self.git.folders}"
 
         @rule(read=sampled_from((True, False)))
         def the_caddyfile_goes_back(self, read):
@@ -812,7 +830,8 @@ if HYPOTHESIS:
         @rule(ends=sampled_from(("loads", "loads", "refuses", "unreachable")))
         def controller_publishes(self, ends):
             """The line merged where git still holds it as it was asked over, and the server's word of the
-            folder: it ``loads`` that, waits for its Caddyfile, or refuses it and has the line put back.
+            folder: it ``loads`` that, waits for approval of what that takes from it, or refuses it and
+            has the line put back. One HQ has it compare alone waits, and loads nothing.
             One that ``forgets`` is a report HQ stopped in before it said what follows."""
 
             self.controller_takes_a_publish()
@@ -825,7 +844,15 @@ if HYPOTHESIS:
                 self.git.sites = {SITE: now} if now else {}
                 status["merged"] = {"at": at, "number": 9, "url": url, "commit": f"{self._written()[0]:040x}"}
             folder, held = self.git.folders[server], self.serves[server]
-            approved = folder["caddyfile"] in (work.input["approved"], held["caddyfile"])
+            sites, stood = self.git.sites_of(server), self.stood[server]
+            waits_for = self.git.waits_for(server, held["caddyfile"], stood)
+            # A change asked in HQ is approved there, where the server holds the site as it was asked over.
+            alike = was != now and folder["caddyfile"] == held["caddyfile"]
+            own = alike and (line(stood.get(SITE)), line(sites.get(SITE))) == (line(was), line(now))
+            if own or waits_for == work.input["approved"]:
+                waits_for = ""
+            if work.input.get("compares") and folder != held:
+                waits_for, ends = waits_for or folder["caddyfile"], "loads" if ends == "refuses" else ends
             if ends != "unreachable":
                 status["judged"] = folder
             if ends == "refuses":
@@ -833,13 +860,13 @@ if HYPOTHESIS:
                 if "merged" in status:
                     self.git.sites = before
                     status["put_back"] = status["merged"]
-            elif ends != "unreachable" and not approved:
+            elif ends != "unreachable" and waits_for:
                 changes = {"was": None, "now": {"caddyfile": "", "sites": ""}}
-                status |= {"waits_for": folder["caddyfile"], "changes": changes}
+                status |= {"waits_for": waits_for, "changes": changes}
             elif ends != "unreachable":
-                sites = [{"name": name, "answers": True} for name in self.git.sites_of(server)]
-                status |= {"applied": {"at": at}, "answered": {"at": at, "sites": sites}}
-                self.serves = {**self.serves, server: folder}
+                answered = [{"name": name, "answers": True} for name in sites]
+                status |= {"applied": {"at": at}, "answered": {"at": at, "sites": answered}}
+                self.serves, self.stood = {**self.serves, server: folder}, {**self.stood, server: dict(sites)}
                 if server == MACHINE:
                     self.served |= {site["upstream"] for site in self.git.sites.values()}
                     self.serving = SITE in self.git.sites if ends == "loads" else None

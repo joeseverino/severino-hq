@@ -8217,9 +8217,9 @@
             "properties": {
               "caddyfiles": {
                 "default": "",
-                "description": "Each changed Caddyfile you read that waits for this, by its git blob, sorted, with a space between two. Leave it out where none waits. Any other is refused, naming those that wait.",
+                "description": "Each server's changed Caddy files you read that wait for this, by the name in its publish's `status.waits_for`, sorted, with a space between two. Leave it out where none waits. Any other is refused, naming those that wait.",
                 "pattern": "^([0-9a-f]{40}( [0-9a-f]{40})*)?$",
-                "title": "Caddyfiles",
+                "title": "Caddy files",
                 "type": "string"
               },
               "operation_id": {
@@ -34550,12 +34550,12 @@
           },
           "payload": {
             "additionalProperties": false,
-            "description": "A changed Caddyfile a server waits to load, by its content.",
+            "description": "The changed Caddy files a server waits to load, by their content.",
             "properties": {
               "caddyfile": {
-                "description": "The Caddyfile you read, by its git blob.",
+                "description": "The Caddy files you read, by the name in the publish's `status.waits_for`.",
                 "pattern": "^[0-9a-f]{40}$",
-                "title": "Caddyfile",
+                "title": "Caddy files",
                 "type": "string"
               },
               "reason": {
@@ -45479,7 +45479,7 @@
     },
     "/api/v2/capabilities/service.caddyfile.approve/": {
       "post": {
-        "description": "Approve a changed Caddyfile for its server to load.",
+        "description": "Approve changed Caddy files for their server to load.",
         "operationId": "serviceCaddyfileApproveV2",
         "parameters": [
           {
@@ -45544,7 +45544,7 @@
             ]
           }
         ],
-        "summary": "Approve a Caddyfile",
+        "summary": "Approve Caddy files",
         "tags": [
           "hq.sites"
         ],
