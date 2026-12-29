@@ -380,11 +380,18 @@ def applies_said(
 
     adopted = adopts_said(adopts)
     servers = [each.partition(" ")[0] for each in loads]
-    said = Answer(
-        Quoted(get_text_list(servers, "and")), each=tuple(entity_link(Kind.MACHINE, each) for each in servers)
-    )
-    then = (*carried_said(commits), *release_said(release), *([(LOADED, said)] if servers else ()))
+    files = _named_whole(LOADED, Kind.MACHINE, servers, counted(len(servers), "server"))
+    then = (*carried_said(commits), *release_said(release), *files)
     return (*adopted, *then) if any(answer.tone for _label, answer in adopted) else (*then, *adopted)
+
+
+def _named_whole(label: str, kind: Kind, names: list[str], many: str) -> tuple[tuple[str, Answer], ...]:
+    """``label`` answered by the pages of ``names``, in a line by the only one or how ``many``; nothing for none."""
+
+    if not names:
+        return ()
+    said = Quoted(names[0]) if len(names) == 1 else many
+    return ((label, Answer(said, each=tuple(entity_link(kind, name) for name in names))),)
 
 
 def interrupts(items: Iterable[Container]) -> tuple[tuple[str, Answer], ...]:
@@ -394,10 +401,7 @@ def interrupts(items: Iterable[Container]) -> tuple[tuple[str, Answer], ...]:
     for item in items:
         if held := serving.get((item.machine.name, item.running.name)):
             found.update(held.names, *(names for _does, names in held.through))
-    if not (names := sorted(found)):
-        return ()
-    said = Quoted(names[0]) if len(names) == 1 else counted(len(names), "name")
-    return ((DOWNTIME, Answer(said, each=tuple(entity_link(Kind.SERVICE, name) for name in names))),)
+    return _named_whole(DOWNTIME, Kind.SERVICE, sorted(found), counted(len(found), "name"))
 
 
 def reaching(shown: ChangePreview, held: Any, items: tuple[Container, ...]) -> ChangePreview:

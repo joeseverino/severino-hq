@@ -2097,8 +2097,20 @@ the machines stops at Adopt instead, one press on a row named by the commit, and
 so does one whose apply adopted nothing. Adopt on the Playbooks page takes the
 same scan at any step.
 
+The press approves each changed `Caddyfile` that waits on a server of the
+commit's repository too, by its git blob. The sites declare that
+(`SequenceSpec.with_setup`, `setup_sites.SITES`), so the playbooks know nothing
+of them. What waits then decides, never the commit's list of files. The names
+of those servers are said beside the press, and the files are in the preview's
+**Diff**. Each server loads its folder after the release, and the way's last
+step, Caddyfiles, holds it open until every load ended. While a setup waits, a
+`Caddyfile` has no press of its own (`site_publish.BY_ITSELF`), and a load HQ
+would ask for by itself, of a changed `sites.caddy` alone, waits for the setup
+as well. An approver needs the capability of each, and a press or a call that
+names other blobs than those that wait is refused.
+
 The approval binds the preview and its commit, both playbooks as adopted, the
-machines of each, and each commit the release applies, by app and machine.
+machines of each, each `Caddyfile` by its blob, and each commit the release applies, by app and machine.
 Any of them moving before the press stales the request. After it, the run
 hands the release on as approved (`Flow.hands`), and `APPLY.then` queues it
 once that run succeeds (`app_release_runs.after_setup`), as its requester and

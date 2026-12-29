@@ -1049,26 +1049,27 @@ def head_change_waits(person: Principal) -> None:
         _heads_previewed(person, HOST_CHANGES, releases=True, adopts=True)
 
 
-def head_changes_sites(person: Principal) -> None:
+def head_changes_sites(person: Principal, *, lands: bool) -> None:
     """The newest head changes the machines, their apps and the Caddyfile of
-    both, which the playbooks' repository holds (``site_steps.with_setup``)."""
+    both, which the playbooks' repository holds (``site_steps.with_setup``);
+    given ``lands``, one HQ has yet to preview is there since."""
 
     with numbered(_STALE):
         _heads_previewed(person, HOST_CHANGES, releases=True)
+        if lands:
+            _head_read(PINNED_HEAD, "Keep the journal for 90 days (#43)")
 
 
-def head_goes_on(person: Principal, *, releases: bool) -> None:
-    """The newest preview applied by ``person``, which runs, or, given ``releases``, is done and its release runs."""
+def head_releases(person: Principal) -> None:
+    """The newest preview applied by ``person``, and the release after it runs."""
 
     run = _applied_from(_previews().latest("created_at"), person)
-    began = _working(((HOST_TASK, "started", ""),))
-    _carry_out(run, run.created_at, _reported(HOST_APPLIED) if releases else began)
-    if releases:
-        release = OperationRequest.objects.get(instance=run.instance, resource__key=resource_key(APPS_APPLY))
-        # Asked before the loads that follow it, which the estate's clock dates alike.
-        at = release.created_at - timedelta(seconds=1)
-        OperationRequest.objects.filter(pk=release.pk).update(created_at=at, updated_at=at)
-        _carry_out(release, at, _working(((PULL_TASK, "started", f"{CHANGED_APPS[0]}: pull (1 of 2)"),)))
+    _carry_out(run, run.created_at, _reported(HOST_APPLIED))
+    release = OperationRequest.objects.get(instance=run.instance, resource__key=resource_key(APPS_APPLY))
+    # Asked before the loads that follow it, which the estate's clock dates alike.
+    at = release.created_at - timedelta(seconds=1)
+    OperationRequest.objects.filter(pk=release.pk).update(created_at=at, updated_at=at)
+    _carry_out(release, at, _working(((PULL_TASK, "started", f"{CHANGED_APPS[0]}: pull (1 of 2)"),)))
 
 
 def head_varies(person: Principal) -> None:

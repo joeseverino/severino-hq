@@ -260,8 +260,9 @@ def _with_setup(setup: HeadWay) -> Read:
     """It is approved with the setup its commit brings, whose row has the one press."""
 
     if (row := setup.row) is None:
-        return Read(Standing(IDLE, word="Waiting for preview"))
-    return Read(Standing(IDLE, f"Approved with {HEAD.about(setup)}", url=HEAD.url(row)), within=row.name)
+        return Read(Standing(IDLE, word="Waiting for preview"), by=HOST)
+    said = f"Approved with {HEAD.about(setup)}"
+    return Read(Standing(IDLE, said, url=HEAD.url(row)), by=HOST, within=row.name)
 
 
 def _caddyfile(publishing: Publishing) -> Read | None:
@@ -437,6 +438,9 @@ SITE = SequenceSpec(
         "load-waits": Example("site-load-waits", _EDGE, CADDYFILE, IDLE, CADDYFILE, row="approve"),
         "load-again": Example("site-load-again", _EDGE, CADDYFILE, IDLE, CADDYFILE, row="approve"),
         "load-refused": Example("site-load-refused", _EDGE, SERVED, FAILED, row="yours"),
+        # A server's changed Caddyfile whose commit brings a setup, yet to be previewed, then to be approved with it.
+        "with-preview": Example("site-setup-lands", _EDGE, CADDYFILE, IDLE, says="Waiting for preview"),
+        "with-setup": Example("site-setup-waits", _EDGE, CADDYFILE, IDLE, says="Approved with"),
     },
 )
 

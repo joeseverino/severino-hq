@@ -1350,7 +1350,9 @@ It is the only way HQ writes a server's Caddy. A server's first load, in order:
    (`update-ca-certificates`).
 
 4. HQ has the server load its folder by itself. Where the server's `Caddyfile`
-   differs from git's it waits, and the dashboard asks for it: press
+   differs from git's it waits, and the dashboard asks for it. Where the
+   commit changes the machines' setup too, that setup's **Apply** approves it.
+   Otherwise press
    **Review**, which shows what changes in both files, or both whole where no
    commit ever held what the server has, then **Approve Caddyfile**. The server
    loads both files and asks each site.
@@ -1419,8 +1421,11 @@ A changed `Caddyfile` waits until its content is approved, and every change to
 `sites.caddy` waits with it, since the two load together. A run that waits has
 not failed. One approval, of the file's git blob, serves everything that waits
 on that server, and holds while the default branch has that content, whatever
-else is committed. **Review** shows how
-both files differ from the ones the server holds. Once a playbook that changes the machine ends, HQ asks
+else is committed. While a setup from the same repository waits to be applied,
+its **Apply** is that approval, for every server
+([Applying each head](Architecture.md#applying-each-head)), and its **Diff** shows
+the files. Otherwise **Review** shows how both files differ from the ones the
+server holds. Once a playbook that changes the machine ends, HQ asks
 again with no approval, so a release that installs the same files ends the
 wait. The reviewer looks for what the server does not check:
 

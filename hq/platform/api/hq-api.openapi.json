@@ -8157,6 +8157,13 @@
             "additionalProperties": false,
             "description": "The preview to apply, by its run's id.",
             "properties": {
+              "caddyfiles": {
+                "default": "",
+                "description": "Each changed Caddyfile you read that waits for this, by its git blob, sorted, with a space between two. Leave it out where none waits. Any other is refused, naming those that wait.",
+                "pattern": "^([0-9a-f]{40}( [0-9a-f]{40})*)?$",
+                "title": "Caddyfiles",
+                "type": "string"
+              },
               "operation_id": {
                 "description": "The preview to apply. Its `operation.id`; only one that passed is applied.",
                 "type": "string"

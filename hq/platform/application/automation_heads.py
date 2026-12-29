@@ -934,6 +934,8 @@ HEAD = SequenceSpec(
         "release-unread": Example(
             "head-release-unread", "automation-homelab-host_apply", APPROVE, IDLE, APPROVE, row="approve"
         ),
+        # A head whose approval lets each server's Caddyfile through, each to load once the release is done.
+        "loads": Example("site-setup-releasing", "automation-homelab-host_apply", RELEASE, RUNNING, row="waiting"),
         # That apply failed, so nothing is released: the same press applies it again, with all its approval did.
         "failed": Example("head-apply-failed", "automation-homelab-host_apply", APPLY, FAILED, APPLY, row="approve"),
     },

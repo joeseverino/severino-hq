@@ -39,7 +39,7 @@ MOVES, LEFT, UNWRITTEN, UNTRUSTED = "moves", "left", "unwritten", "untrusted"
 # The edge machine's own folder: its load waits, and HQ has it load again meanwhile, or is refused, or its file cannot be read.
 LOAD_WAITS, LOAD_AGAIN, LOAD_REFUSED, UNREADABLE = "load-waits", "load-again", "load-refused", "unreadable"
 # Both machines' Caddyfiles, moved by a commit whose setup waits too, is being applied, or is done and its apps' release runs.
-SETUPS = SETUP_WAITS, SETUP_APPLYING, SETUP_RELEASING = "setup-waits", "setup-applying", "setup-releasing"
+SETUPS = SETUP_LANDS, SETUP_WAITS, SETUP_RELEASING = "setup-lands", "setup-waits", "setup-releasing"
 STANDS = (LOAD_WAITS, LOAD_AGAIN, LOAD_REFUSED, UNREADABLE)
 SITE, ELSEWHERE = f"monitor.{ZONE}", "monitor.example.org"
 # Where the site's name was moved to, an address of no machine of the estate's.
@@ -154,8 +154,8 @@ def stands(owner, at: str, *, passes: Passes = lambda _by: None) -> None:
 
 def with_setup(owner, at: str, *, passes: Passes = lambda _by: None) -> None:
     """A commit that changes both machines' Caddyfiles, the setup they stand
-    on and their apps: HQ previewed that, each machine said what its Caddyfile
-    changes, and ``owner`` pressed the one Apply where ``at`` goes on."""
+    on and their apps: HQ is yet to preview its newest, or did, each machine
+    said what its Caddyfile changes, and ``owner`` pressed the one Apply where ``at`` goes on."""
 
     from hq.domains.projects.models import Project
     from hq.platform.application.security import internal_principal, web_principal
@@ -164,7 +164,7 @@ def with_setup(owner, at: str, *, passes: Passes = lambda _by: None) -> None:
 
     for host in (GITHUB, FORGEJO):
         amend(host.reading, change={"caddy_folders": []})
-    automation.head_changes_sites(web_principal(owner))
+    automation.head_changes_sites(web_principal(owner), lands=at == SETUP_LANDS)
     url = f"https://github.com/{automation.SOURCE_REPOSITORY}"
     amend(
         INSTALLATION_KIND,
@@ -178,8 +178,8 @@ def with_setup(owner, at: str, *, passes: Passes = lambda _by: None) -> None:
     for _folder in moved:
         said: dict[str, Any] = {}
         doors.settled(_CLAIMS, said, works=partial(_judged, said, passes), told="It loads once it is approved in HQ.")
-    if at != SETUP_WAITS:
-        automation.head_goes_on(web_principal(owner), releases=at == SETUP_RELEASING)
+    if at == SETUP_RELEASING:
+        automation.head_releases(web_principal(owner))
 
 
 def _changed_on(server: str) -> str:

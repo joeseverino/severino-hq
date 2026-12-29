@@ -26,7 +26,7 @@ PATH = "app-door"
 _LIST = f"firewall/{MACHINE}/paths.yml"
 _ENDS = {"tailnet": (True, False, []), "app": (False, True, [8080])}
 
-# The one name the machine's Caddy may serve, and the server's Caddyfile as each walk opens.
+# The one name the machine's Caddy may serve. The other's serves none.
 SITE = "app.example.com"
 
 # A held request's decisions, which a row offers beside each other as its one next action.
@@ -71,8 +71,8 @@ class Git:
             "reason": "People open it.",
         }
         self.commits, self.tip = {}, ""
-        # The folder the machine's Caddy takes its sites from.
-        self.caddyfile, self.sites = "1" * 40, {}
+        # The folder each server's Caddy takes its sites from: its Caddyfile, and the machine's sites.
+        self.caddyfiles, self.sites = dict.fromkeys((MACHINE, ELSEWHERE), "1" * 40), {}
         for sha in (*HEADS, ROOT):
             self.tip = ""
             self.lands({PATH: {"name": PATH, **held}}, sha, sha)
@@ -89,11 +89,19 @@ class Git:
         return sha
 
     @property
-    def folder(self) -> dict[str, str]:
-        """The folder's two files, by the name git gives their content."""
+    def folders(self) -> dict[str, dict[str, str]]:
+        """Each server's folder's two files, by the name git gives their content."""
 
-        sites = sha1(json.dumps(self.sites).encode(), usedforsecurity=False).hexdigest()
-        return {"caddyfile": self.caddyfile, "sites": sites}
+        return {
+            server: {
+                "caddyfile": caddyfile,
+                "sites": sha1(json.dumps(self.sites_of(server)).encode(), usedforsecurity=False).hexdigest(),
+            }
+            for server, caddyfile in self.caddyfiles.items()
+        }
+
+    def sites_of(self, server: str) -> dict:
+        return self.sites if server == MACHINE else {}
 
     def before(self, sha: str) -> str:
         return self.commits[sha][0]
@@ -172,12 +180,13 @@ class Git:
             ],
             "caddy_folders": [
                 {
-                    "server": MACHINE,
-                    "files": self.folder,
+                    "server": server,
+                    "files": files,
                     "snippets": ["app"],
-                    "sites": [*self.sites.values()],
+                    "sites": [*self.sites_of(server).values()],
                     "fault": None,
                 }
+                for server, files in self.folders.items()
             ],
         }
 
@@ -361,6 +370,26 @@ OPENINGS = {
         *_PUBLISHED[::2],
         *_PUBLISHED[::2],
         ("person_presses_a_stale_link", "web"),
+    ),
+    "a commit's setup and two servers' Caddyfiles, applied as one": (
+        *_IN_SYNC,
+        ("a_commit_lands", "more"),
+        ("a_caddyfile_lands",),
+        ("a_caddyfile_lands", ELSEWHERE),
+        ("controller_publishes", "loads"),
+        ("controller_publishes", "loads"),
+        *_PREVIEWED,
+        ("person_applies_the_preview",),
+        ("worker_arrives",),
+        ("worker_reports_a_run", "succeeded"),
+        ("worker_arrives",),
+        ("worker_reports_a_run", "succeeded"),
+        # One server is out of reach at first.
+        ("controller_publishes", "unreachable"),
+        ("controller_publishes", "loads"),
+        ("time_passes", 16),
+        ("the_folder_is_read_again",),
+        ("controller_publishes", "loads"),
     ),
     "a site approved while HQ asks for it again by itself": (
         *_IN_SYNC,
