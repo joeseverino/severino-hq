@@ -608,13 +608,15 @@ comes before its commit is visible. It then reads SQLite's
 the revisions' sum, which moves with its own duties' writes too. Once either
 moves, the thread reads the table revisions and finds the
 tables written since its last pass. `derive_ahead` looks at the remembered
-questions that read one, and asks again whatever no longer stands. Only then does it tell the pages open on HQ which read sets
+questions that read one, reads what keys their answers once for them all, and
+asks again, in a projection of its own, whatever no longer stands. Only then does it tell the pages open on HQ which read sets
 changed (`core.live`), so a page asking again finds its answer stored. The same
 thread wakes when the earliest remembered answer's moment comes.
 
 HQ's own page and the `hq` resource say what the passes of the last hour cost:
-how many ran, their CPU, and the answers that took the most of it, each with how
-often it was derived and how often it came out unchanged. The thread counts
+how many ran, their CPU, and the answers they derived, costliest first (the
+page draws five), each with how often it was derived and how often it came out
+unchanged. The thread counts
 them in memory (`application.passes`), so they start again with the process.
 
 The same wake settles each of the keeper's duties, work that is no derived
