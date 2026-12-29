@@ -108,11 +108,11 @@ class DashboardQueueTests(SignedInTestCase):
             left = [said for said, url in links(page) if url == path and said.endswith(" more")]
             self.assertEqual(left, [more] if more else [])
 
-        # Set aside, it is counted as that, never as resolved.
+        # Set aside, an item no longer waits.
         items = composed_notifications()
         set_dismissed(self.user, [item["key"] for item in items], dismissed=True, current=items)
         page = self.client.get("/")
-        self.assertEqual((page.context["notification_count"], page.context["dismissed_count"]), (0, 4))
+        self.assertEqual(page.context["notification_count"], 0)
 
     def test_the_dashboard_asks_for_what_its_queue_is_drawn_from_only_when_it_is_due(self):
         ask = f'action="{reverse("control_plane:visit")}"'

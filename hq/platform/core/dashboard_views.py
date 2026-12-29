@@ -254,7 +254,6 @@ class DashboardView(PageMixin, TemplateView):
             last_read=last_read(),
             # While work on a row is under way its count follows it, as the row does.
             notifications_moving=any(item.get("under_way") for item in self.waiting),
-            dismissed_count=sum(1 for item in self.snapshot["notifications"] if item["dismissed"]),
             notification_count=waits,
             show_notification_count=True,
             **_glance(self.request, controller),
