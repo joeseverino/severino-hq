@@ -582,11 +582,6 @@ handed over needs its worker image handed over beside it. The worker's image is
 built first, and `--push-runner`, which CI passes, pushes it so the host image
 pins its digest. An image built without it pins none, and `hq-host` refuses it.
 
-`--cache <ref>` reads a registry layer cache, and the worker's build reads its
-own beside it at `<ref>-runner` as well as the host's. `--cache-write` writes
-both, the worker's to its own ref, since an export replaces what its ref held.
-Only main's Build cache job passes it.
-
 The same file holds this machine's other values, each written with
 `mise set --file mise.local.toml NAME=value`:
 

@@ -116,13 +116,6 @@ RUN mise exec node -- ./node_modules/.bin/wrangler deploy --dry-run --outdir /bu
     && mkdir /out && cp /bundle/index.js /out/index.js
 
 
-# The built programs alone. A layer cache holds this stage as one small layer,
-# so a runtime copy from it rerun by a change above it in that stage fetches
-# the programs, never the Go toolchain and modules they were built with.
-FROM scratch AS programs
-COPY --from=controller /out/ /
-
-
 # The automation worker's dependencies: the runner group alone, from the same
 # lock, complete, hashed and installed from wheels without resolving, as the
 # build stage's.
@@ -233,7 +226,7 @@ ENV GLIBC_TUNABLES=glibc.malloc.arena_max=1:glibc.malloc.mmap_threshold=1048576:
 # Install Python deps from the build stage.
 COPY --from=build /install /usr/local
 # The controller hq-host starts in a container of this image.
-COPY --from=programs /hq-controller /usr/local/bin/hq-controller
+COPY --from=controller /out/hq-controller /usr/local/bin/hq-controller
 
 WORKDIR /app
 # The controller's source is the controller stage's input: its programs are
@@ -246,7 +239,7 @@ COPY --exclude=controller --exclude=hq_runner --exclude=tests/test_interrupted_r
 # The renderer root runs on the host. It ships in the root-run tree, beside
 # the units that name it, which hq-host copies out of the signed image: the
 # host's copy is the image's, byte for byte, and checked daily like every script.
-COPY --from=programs /hq-secrets /hq-host /app/deploy/bin/
+COPY --from=controller /out/hq-secrets /out/hq-host /app/deploy/bin/
 # The bundle of the events Worker this host runs for its senders, beside its
 # config, which the root-run tree carries to the host as it carries the units.
 COPY --from=local-worker /out/index.js /app/deploy/workerd/
