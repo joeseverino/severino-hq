@@ -5,9 +5,10 @@ are the person's own session's, made at the press and spent by the first
 answer, so an answer nobody here asked for, or one replayed, connects nothing.
 """
 
-from typing import TypedDict
+from typing import TypedDict, override
 
 from django.contrib import messages
+from django.forms import BaseForm, Form
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import redirect
 from django.utils.crypto import constant_time_compare, get_random_string
@@ -24,6 +25,7 @@ from hq.platform.application.url_query import with_query
 from . import speculation
 from .oidc_views import sent_out
 from .web_refusals import say_refused
+from .writes import CommandPress
 
 AUTHORIZE = "https://github.com/login/oauth/authorize"
 _SESSION_KEY = "github_authorization"
@@ -38,13 +40,17 @@ def _callback(request: HttpRequest) -> str:
     return absolutify(request, reverse("github_callback"))
 
 
-class GitHubConnectView(View):
-    """The press that sends a person to GitHub."""
+class GitHubConnectView(CommandPress):
+    """The press that sends a person to GitHub, whose answer runs the command."""
 
-    http_method_names = ("post",)
-    runs = (CONNECT,)
+    submits = CONNECT
+    success_url_name = "connection"
+    # GitHub's answer holds what the command takes, so the press posts none of it.
+    form_class = Form
 
-    def post(self, request: HttpRequest) -> HttpResponse:
+    @override
+    def form_valid(self, form: BaseForm) -> HttpResponse:
+        request = self.request
         web_principal(request.user).require(Capability.CONNECT_ACCOUNT)
         if missing := missing_step():
             raise PolicyError(missing)

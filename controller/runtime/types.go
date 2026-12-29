@@ -193,7 +193,7 @@ type Bridge interface {
 	Claim(ctx context.Context, controllerID string, capabilities []string) (Pending, error)
 	Renew(ctx context.Context, controllerID, operation string, progress RunProgress) error
 	Report(ctx context.Context, controllerID, operation string, report ControllerReport) error
-	KeepGrant(ctx context.Context, controllerID, operation string, kept GitHubGrantKept) (string, error)
+	KeepGrant(ctx context.Context, controllerID, operation string, kept GitHubGrantKept) (GitHubGrantAnswer, error)
 	Schedule(ctx context.Context, controllerID string) error
 	SweepDue(ctx context.Context, controllerID string) (SweepVerdict, error)
 	GlancePlan(ctx context.Context, controllerID string) (GlancePlan, error)

@@ -218,16 +218,16 @@ func (q *queue) applyOne(ctx context.Context) (bool, *ProviderError, error) {
 	// A grant GitHub already made is handed over though the pass is ending.
 	keeping := WithKeeping(ctx, func(kept GitHubGrantKept) error {
 		ctx := context.WithoutCancel(ctx)
-		var refused string
+		var answer GitHubGrantAnswer
 		err := untilAnswered(ctx, func() (err error) {
-			refused, err = w.Bridge.KeepGrant(ctx, w.ID, pending.Operation.ID, kept)
+			answer, err = w.Bridge.KeepGrant(ctx, w.ID, pending.Operation.ID, kept)
 			return err
 		})
 		if err != nil {
 			return &ProviderError{Message: "HQ did not take the GitHub grant", Err: err}
 		}
-		if refused != "" {
-			return &ProviderError{Message: refused}
+		if answer.Refused != "" {
+			return &ProviderError{Message: answer.Refused}
 		}
 		return nil
 	})
