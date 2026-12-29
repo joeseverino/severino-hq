@@ -595,7 +595,13 @@ def _measured(held: ApprovalRequest, principal: Principal, *, drawn: bool = Fals
     what this answers, and a page draws the press by it (``drawn``)."""
 
     spec, target = capabilities.command_spec(held.capability), held.target or None
-    acting = askers.runs_as(held, principal.capabilities, approved_by=principal.actor, approval=str(held.id))
+    acting = askers.runs_as(
+        held,
+        principal.capabilities,
+        approved_by=principal.actor,
+        approval=str(held.id),
+        passkey_at=principal.passkey_at,
+    )
     try:
         command = validate_command(spec, held.payload, target, drawn=drawn)
         named = capabilities.named_by(spec, command, target)

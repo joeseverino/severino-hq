@@ -50,8 +50,9 @@ def runs_as(
     *,
     approved_by: str = "",
     approval: str = "",
+    passkey_at: float | None = None,
 ) -> Principal:
-    """Who ``row`` runs as: its asker, with the approver and the approval given."""
+    """Who ``row`` runs as: its asker, with the approver, the approval given and the approver's passkey for it."""
 
     return Principal(
         row.requested_actor,
@@ -61,4 +62,5 @@ def runs_as(
         approval=approval,
         person_key=row.requested_person_key,
         device=row.requested_device,
+        passkey_at=passkey_at,
     )

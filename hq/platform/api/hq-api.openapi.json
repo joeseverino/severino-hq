@@ -3857,6 +3857,28 @@
           }
         }
       },
+      "CallUnauthorized": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/CallUnauthorizedRefusal"
+            }
+          }
+        },
+        "description": "Unauthorized.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/CacheControl"
+          },
+          "WWW-Authenticate": {
+            "description": "How to authenticate. On `insufficient_user_authentication`: `error=\"insufficient_user_authentication\"` (RFC 9470), which no new token gets past: a person does it in HQ in the browser.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        }
+      },
       "CapabilityRequestCatalogSuccess": {
         "content": {
           "application/json": {
@@ -8943,6 +8965,44 @@
       "CallMessage": {
         "description": "What the call did, in a sentence.",
         "type": "string"
+      },
+      "CallUnauthorizedRefusal": {
+        "additionalProperties": false,
+        "properties": {
+          "error": {
+            "additionalProperties": false,
+            "description": "Why HQ refused, and what gets past it.",
+            "properties": {
+              "code": {
+                "$ref": "#/components/schemas/RefusalCode",
+                "enum": [
+                  "insufficient_user_authentication",
+                  "invalid_token"
+                ]
+              },
+              "details": {
+                "$ref": "#/components/schemas/RefusalDetails"
+              },
+              "message": {
+                "$ref": "#/components/schemas/RefusalMessage"
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ],
+            "type": "object"
+          },
+          "ok": {
+            "$ref": "#/components/schemas/Outcome",
+            "const": false
+          }
+        },
+        "required": [
+          "ok",
+          "error"
+        ],
+        "type": "object"
       },
       "CallerAddressPart": {
         "additionalProperties": false,
@@ -39763,7 +39823,7 @@
             "$ref": "#/components/responses/UntargetedChangeBadRequest"
           },
           "401": {
-            "$ref": "#/components/responses/Unauthorized"
+            "$ref": "#/components/responses/CallUnauthorized"
           },
           "403": {
             "$ref": "#/components/responses/ChangeForbidden"
@@ -39838,7 +39898,7 @@
             "$ref": "#/components/responses/UntargetedChangeBadRequest"
           },
           "401": {
-            "$ref": "#/components/responses/Unauthorized"
+            "$ref": "#/components/responses/CallUnauthorized"
           },
           "403": {
             "$ref": "#/components/responses/ChangeForbidden"
@@ -39913,7 +39973,7 @@
             "$ref": "#/components/responses/UntargetedChangeBadRequest"
           },
           "401": {
-            "$ref": "#/components/responses/Unauthorized"
+            "$ref": "#/components/responses/CallUnauthorized"
           },
           "403": {
             "$ref": "#/components/responses/ChangeForbidden"
@@ -39988,7 +40048,7 @@
             "$ref": "#/components/responses/UntargetedChangeBadRequest"
           },
           "401": {
-            "$ref": "#/components/responses/Unauthorized"
+            "$ref": "#/components/responses/CallUnauthorized"
           },
           "403": {
             "$ref": "#/components/responses/ChangeForbidden"
@@ -40063,7 +40123,7 @@
             "$ref": "#/components/responses/UntargetedChangeBadRequest"
           },
           "401": {
-            "$ref": "#/components/responses/Unauthorized"
+            "$ref": "#/components/responses/CallUnauthorized"
           },
           "403": {
             "$ref": "#/components/responses/ChangeForbidden"
@@ -40137,7 +40197,7 @@
             "$ref": "#/components/responses/UntargetedChangeBadRequest"
           },
           "401": {
-            "$ref": "#/components/responses/Unauthorized"
+            "$ref": "#/components/responses/CallUnauthorized"
           },
           "403": {
             "$ref": "#/components/responses/ChangeForbidden"
@@ -40211,7 +40271,7 @@
             "$ref": "#/components/responses/TargetedChangeBadRequest"
           },
           "401": {
-            "$ref": "#/components/responses/Unauthorized"
+            "$ref": "#/components/responses/CallUnauthorized"
           },
           "403": {
             "$ref": "#/components/responses/ChangeForbidden"
@@ -40285,7 +40345,7 @@
             "$ref": "#/components/responses/TargetedChangeBadRequest"
           },
           "401": {
-            "$ref": "#/components/responses/Unauthorized"
+            "$ref": "#/components/responses/CallUnauthorized"
           },
           "403": {
             "$ref": "#/components/responses/ChangeForbidden"
@@ -40380,7 +40440,7 @@
             "$ref": "#/components/responses/UntargetedChangeBadRequest"
           },
           "401": {
-            "$ref": "#/components/responses/Unauthorized"
+            "$ref": "#/components/responses/CallUnauthorized"
           },
           "403": {
             "$ref": "#/components/responses/ChangeForbidden"
@@ -40475,7 +40535,7 @@
             "$ref": "#/components/responses/UntargetedChangeBadRequest"
           },
           "401": {
-            "$ref": "#/components/responses/Unauthorized"
+            "$ref": "#/components/responses/CallUnauthorized"
           },
           "403": {
             "$ref": "#/components/responses/ChangeForbidden"
@@ -40570,7 +40630,7 @@
             "$ref": "#/components/responses/UntargetedChangeBadRequest"
           },
           "401": {
-            "$ref": "#/components/responses/Unauthorized"
+            "$ref": "#/components/responses/CallUnauthorized"
           },
           "403": {
             "$ref": "#/components/responses/ChangeForbidden"
@@ -40644,7 +40704,7 @@
             "$ref": "#/components/responses/UntargetedChangeBadRequest"
           },
           "401": {
-            "$ref": "#/components/responses/Unauthorized"
+            "$ref": "#/components/responses/CallUnauthorized"
           },
           "403": {
             "$ref": "#/components/responses/ChangeForbidden"
@@ -40718,7 +40778,7 @@
             "$ref": "#/components/responses/TargetedChangeBadRequest"
           },
           "401": {
-            "$ref": "#/components/responses/Unauthorized"
+            "$ref": "#/components/responses/CallUnauthorized"
           },
           "403": {
             "$ref": "#/components/responses/ChangeForbidden"
@@ -40792,7 +40852,7 @@
             "$ref": "#/components/responses/TargetedChangeBadRequest"
           },
           "401": {
-            "$ref": "#/components/responses/Unauthorized"
+            "$ref": "#/components/responses/CallUnauthorized"
           },
           "403": {
             "$ref": "#/components/responses/ChangeForbidden"
@@ -40866,7 +40926,7 @@
             "$ref": "#/components/responses/UntargetedChangeBadRequest"
           },
           "401": {
-            "$ref": "#/components/responses/Unauthorized"
+            "$ref": "#/components/responses/CallUnauthorized"
           },
           "403": {
             "$ref": "#/components/responses/ChangeForbidden"
@@ -40941,7 +41001,7 @@
             "$ref": "#/components/responses/UntargetedChangeBadRequest"
           },
           "401": {
-            "$ref": "#/components/responses/Unauthorized"
+            "$ref": "#/components/responses/CallUnauthorized"
           },
           "403": {
             "$ref": "#/components/responses/ChangeForbidden"
@@ -41017,7 +41077,7 @@
             "$ref": "#/components/responses/TargetedChangeBadRequest"
           },
           "401": {
-            "$ref": "#/components/responses/Unauthorized"
+            "$ref": "#/components/responses/CallUnauthorized"
           },
           "403": {
             "$ref": "#/components/responses/ChangeForbidden"
@@ -41091,7 +41151,7 @@
             "$ref": "#/components/responses/TargetedChangeBadRequest"
           },
           "401": {
-            "$ref": "#/components/responses/Unauthorized"
+            "$ref": "#/components/responses/CallUnauthorized"
           },
           "403": {
             "$ref": "#/components/responses/ChangeForbidden"
@@ -41166,7 +41226,7 @@
             "$ref": "#/components/responses/TargetedChangeBadRequest"
           },
           "401": {
-            "$ref": "#/components/responses/Unauthorized"
+            "$ref": "#/components/responses/CallUnauthorized"
           },
           "403": {
             "$ref": "#/components/responses/ChangeForbidden"
@@ -41240,7 +41300,7 @@
             "$ref": "#/components/responses/TargetedChangeBadRequest"
           },
           "401": {
-            "$ref": "#/components/responses/Unauthorized"
+            "$ref": "#/components/responses/CallUnauthorized"
           },
           "403": {
             "$ref": "#/components/responses/ChangeForbidden"
@@ -41315,7 +41375,7 @@
             "$ref": "#/components/responses/TargetedChangeBadRequest"
           },
           "401": {
-            "$ref": "#/components/responses/Unauthorized"
+            "$ref": "#/components/responses/CallUnauthorized"
           },
           "403": {
             "$ref": "#/components/responses/ChangeForbidden"
@@ -41390,7 +41450,7 @@
             "$ref": "#/components/responses/UntargetedChangeBadRequest"
           },
           "401": {
-            "$ref": "#/components/responses/Unauthorized"
+            "$ref": "#/components/responses/CallUnauthorized"
           },
           "403": {
             "$ref": "#/components/responses/ChangeForbidden"
@@ -41464,7 +41524,7 @@
             "$ref": "#/components/responses/UntargetedChangeBadRequest"
           },
           "401": {
-            "$ref": "#/components/responses/Unauthorized"
+            "$ref": "#/components/responses/CallUnauthorized"
           },
           "403": {
             "$ref": "#/components/responses/ChangeForbidden"
@@ -41538,7 +41598,7 @@
             "$ref": "#/components/responses/TargetedChangeBadRequest"
           },
           "401": {
-            "$ref": "#/components/responses/Unauthorized"
+            "$ref": "#/components/responses/CallUnauthorized"
           },
           "403": {
             "$ref": "#/components/responses/ChangeForbidden"
@@ -41612,7 +41672,7 @@
             "$ref": "#/components/responses/TargetedChangeBadRequest"
           },
           "401": {
-            "$ref": "#/components/responses/Unauthorized"
+            "$ref": "#/components/responses/CallUnauthorized"
           },
           "403": {
             "$ref": "#/components/responses/ChangeForbidden"
@@ -41686,7 +41746,7 @@
             "$ref": "#/components/responses/TargetedChangeBadRequest"
           },
           "401": {
-            "$ref": "#/components/responses/Unauthorized"
+            "$ref": "#/components/responses/CallUnauthorized"
           },
           "403": {
             "$ref": "#/components/responses/ChangeForbidden"
@@ -41760,7 +41820,7 @@
             "$ref": "#/components/responses/UntargetedChangeBadRequest"
           },
           "401": {
-            "$ref": "#/components/responses/Unauthorized"
+            "$ref": "#/components/responses/CallUnauthorized"
           },
           "403": {
             "$ref": "#/components/responses/ChangeForbidden"
@@ -41834,7 +41894,7 @@
             "$ref": "#/components/responses/UntargetedChangeBadRequest"
           },
           "401": {
-            "$ref": "#/components/responses/Unauthorized"
+            "$ref": "#/components/responses/CallUnauthorized"
           },
           "403": {
             "$ref": "#/components/responses/ChangeForbidden"
@@ -41909,7 +41969,7 @@
             "$ref": "#/components/responses/UntargetedChangeBadRequest"
           },
           "401": {
-            "$ref": "#/components/responses/Unauthorized"
+            "$ref": "#/components/responses/CallUnauthorized"
           },
           "403": {
             "$ref": "#/components/responses/ChangeForbidden"
@@ -41983,7 +42043,7 @@
             "$ref": "#/components/responses/UntargetedChangeBadRequest"
           },
           "401": {
-            "$ref": "#/components/responses/Unauthorized"
+            "$ref": "#/components/responses/CallUnauthorized"
           },
           "403": {
             "$ref": "#/components/responses/ChangeForbidden"
@@ -42057,7 +42117,7 @@
             "$ref": "#/components/responses/TargetedChangeBadRequest"
           },
           "401": {
-            "$ref": "#/components/responses/Unauthorized"
+            "$ref": "#/components/responses/CallUnauthorized"
           },
           "403": {
             "$ref": "#/components/responses/ChangeForbidden"
@@ -42131,7 +42191,7 @@
             "$ref": "#/components/responses/UntargetedChangeBadRequest"
           },
           "401": {
-            "$ref": "#/components/responses/Unauthorized"
+            "$ref": "#/components/responses/CallUnauthorized"
           },
           "403": {
             "$ref": "#/components/responses/ChangeForbidden"
@@ -42211,7 +42271,7 @@
             "$ref": "#/components/responses/TargetedChangeBadRequest"
           },
           "401": {
-            "$ref": "#/components/responses/Unauthorized"
+            "$ref": "#/components/responses/CallUnauthorized"
           },
           "403": {
             "$ref": "#/components/responses/ChangeForbidden"
@@ -42285,7 +42345,7 @@
             "$ref": "#/components/responses/UntargetedChangeBadRequest"
           },
           "401": {
-            "$ref": "#/components/responses/Unauthorized"
+            "$ref": "#/components/responses/CallUnauthorized"
           },
           "403": {
             "$ref": "#/components/responses/ChangeForbidden"
@@ -42359,7 +42419,7 @@
             "$ref": "#/components/responses/TargetedChangeBadRequest"
           },
           "401": {
-            "$ref": "#/components/responses/Unauthorized"
+            "$ref": "#/components/responses/CallUnauthorized"
           },
           "403": {
             "$ref": "#/components/responses/ChangeForbidden"
@@ -42433,7 +42493,7 @@
             "$ref": "#/components/responses/TargetedChangeBadRequest"
           },
           "401": {
-            "$ref": "#/components/responses/Unauthorized"
+            "$ref": "#/components/responses/CallUnauthorized"
           },
           "403": {
             "$ref": "#/components/responses/ChangeForbidden"
@@ -42508,7 +42568,7 @@
             "$ref": "#/components/responses/UntargetedChangeBadRequest"
           },
           "401": {
-            "$ref": "#/components/responses/Unauthorized"
+            "$ref": "#/components/responses/CallUnauthorized"
           },
           "403": {
             "$ref": "#/components/responses/ChangeForbidden"
@@ -42583,7 +42643,7 @@
             "$ref": "#/components/responses/UntargetedChangeBadRequest"
           },
           "401": {
-            "$ref": "#/components/responses/Unauthorized"
+            "$ref": "#/components/responses/CallUnauthorized"
           },
           "403": {
             "$ref": "#/components/responses/ChangeForbidden"
@@ -42658,7 +42718,7 @@
             "$ref": "#/components/responses/UntargetedChangeBadRequest"
           },
           "401": {
-            "$ref": "#/components/responses/Unauthorized"
+            "$ref": "#/components/responses/CallUnauthorized"
           },
           "403": {
             "$ref": "#/components/responses/ChangeForbidden"
@@ -42734,7 +42794,7 @@
             "$ref": "#/components/responses/TargetedChangeBadRequest"
           },
           "401": {
-            "$ref": "#/components/responses/Unauthorized"
+            "$ref": "#/components/responses/CallUnauthorized"
           },
           "403": {
             "$ref": "#/components/responses/ChangeForbidden"
@@ -42809,7 +42869,7 @@
             "$ref": "#/components/responses/TargetedChangeBadRequest"
           },
           "401": {
-            "$ref": "#/components/responses/Unauthorized"
+            "$ref": "#/components/responses/CallUnauthorized"
           },
           "403": {
             "$ref": "#/components/responses/ChangeForbidden"
@@ -42883,7 +42943,7 @@
             "$ref": "#/components/responses/UntargetedChangeBadRequest"
           },
           "401": {
-            "$ref": "#/components/responses/Unauthorized"
+            "$ref": "#/components/responses/CallUnauthorized"
           },
           "403": {
             "$ref": "#/components/responses/ChangeForbidden"
@@ -42958,7 +43018,7 @@
             "$ref": "#/components/responses/TargetedChangeBadRequest"
           },
           "401": {
-            "$ref": "#/components/responses/Unauthorized"
+            "$ref": "#/components/responses/CallUnauthorized"
           },
           "403": {
             "$ref": "#/components/responses/ChangeForbidden"
@@ -43033,7 +43093,7 @@
             "$ref": "#/components/responses/UntargetedChangeBadRequest"
           },
           "401": {
-            "$ref": "#/components/responses/Unauthorized"
+            "$ref": "#/components/responses/CallUnauthorized"
           },
           "403": {
             "$ref": "#/components/responses/ChangeForbidden"
@@ -43107,7 +43167,7 @@
             "$ref": "#/components/responses/UntargetedChangeBadRequest"
           },
           "401": {
-            "$ref": "#/components/responses/Unauthorized"
+            "$ref": "#/components/responses/CallUnauthorized"
           },
           "403": {
             "$ref": "#/components/responses/ChangeForbidden"
@@ -43182,7 +43242,7 @@
             "$ref": "#/components/responses/TargetedChangeBadRequest"
           },
           "401": {
-            "$ref": "#/components/responses/Unauthorized"
+            "$ref": "#/components/responses/CallUnauthorized"
           },
           "403": {
             "$ref": "#/components/responses/ChangeForbidden"
@@ -43256,7 +43316,7 @@
             "$ref": "#/components/responses/TargetedChangeBadRequest"
           },
           "401": {
-            "$ref": "#/components/responses/Unauthorized"
+            "$ref": "#/components/responses/CallUnauthorized"
           },
           "403": {
             "$ref": "#/components/responses/ChangeForbidden"
@@ -43331,7 +43391,7 @@
             "$ref": "#/components/responses/TargetedChangeBadRequest"
           },
           "401": {
-            "$ref": "#/components/responses/Unauthorized"
+            "$ref": "#/components/responses/CallUnauthorized"
           },
           "403": {
             "$ref": "#/components/responses/ChangeForbidden"
@@ -43406,7 +43466,7 @@
             "$ref": "#/components/responses/TargetedChangeBadRequest"
           },
           "401": {
-            "$ref": "#/components/responses/Unauthorized"
+            "$ref": "#/components/responses/CallUnauthorized"
           },
           "403": {
             "$ref": "#/components/responses/ChangeForbidden"
@@ -43480,7 +43540,7 @@
             "$ref": "#/components/responses/TargetedChangeBadRequest"
           },
           "401": {
-            "$ref": "#/components/responses/Unauthorized"
+            "$ref": "#/components/responses/CallUnauthorized"
           },
           "403": {
             "$ref": "#/components/responses/ChangeForbidden"
@@ -43554,7 +43614,7 @@
             "$ref": "#/components/responses/TargetedChangeBadRequest"
           },
           "401": {
-            "$ref": "#/components/responses/Unauthorized"
+            "$ref": "#/components/responses/CallUnauthorized"
           },
           "403": {
             "$ref": "#/components/responses/ChangeForbidden"
@@ -43629,7 +43689,7 @@
             "$ref": "#/components/responses/TargetedChangeBadRequest"
           },
           "401": {
-            "$ref": "#/components/responses/Unauthorized"
+            "$ref": "#/components/responses/CallUnauthorized"
           },
           "403": {
             "$ref": "#/components/responses/ChangeForbidden"
@@ -43704,7 +43764,7 @@
             "$ref": "#/components/responses/TargetedChangeBadRequest"
           },
           "401": {
-            "$ref": "#/components/responses/Unauthorized"
+            "$ref": "#/components/responses/CallUnauthorized"
           },
           "403": {
             "$ref": "#/components/responses/ChangeForbidden"
@@ -43779,7 +43839,7 @@
             "$ref": "#/components/responses/UntargetedChangeBadRequest"
           },
           "401": {
-            "$ref": "#/components/responses/Unauthorized"
+            "$ref": "#/components/responses/CallUnauthorized"
           },
           "403": {
             "$ref": "#/components/responses/ChangeForbidden"
@@ -43854,7 +43914,7 @@
             "$ref": "#/components/responses/TargetedChangeBadRequest"
           },
           "401": {
-            "$ref": "#/components/responses/Unauthorized"
+            "$ref": "#/components/responses/CallUnauthorized"
           },
           "403": {
             "$ref": "#/components/responses/ChangeForbidden"
@@ -43929,7 +43989,7 @@
             "$ref": "#/components/responses/UntargetedChangeBadRequest"
           },
           "401": {
-            "$ref": "#/components/responses/Unauthorized"
+            "$ref": "#/components/responses/CallUnauthorized"
           },
           "403": {
             "$ref": "#/components/responses/ChangeForbidden"
@@ -44004,7 +44064,7 @@
             "$ref": "#/components/responses/TargetedChangeBadRequest"
           },
           "401": {
-            "$ref": "#/components/responses/Unauthorized"
+            "$ref": "#/components/responses/CallUnauthorized"
           },
           "403": {
             "$ref": "#/components/responses/ChangeForbidden"
@@ -44079,7 +44139,7 @@
             "$ref": "#/components/responses/TargetedChangeBadRequest"
           },
           "401": {
-            "$ref": "#/components/responses/Unauthorized"
+            "$ref": "#/components/responses/CallUnauthorized"
           },
           "403": {
             "$ref": "#/components/responses/ChangeForbidden"
@@ -44147,7 +44207,7 @@
             "$ref": "#/components/responses/UntargetedReadBadRequest"
           },
           "401": {
-            "$ref": "#/components/responses/Unauthorized"
+            "$ref": "#/components/responses/CallUnauthorized"
           },
           "403": {
             "$ref": "#/components/responses/ReadForbidden"
@@ -44215,7 +44275,7 @@
             "$ref": "#/components/responses/UntargetedReadBadRequest"
           },
           "401": {
-            "$ref": "#/components/responses/Unauthorized"
+            "$ref": "#/components/responses/CallUnauthorized"
           },
           "403": {
             "$ref": "#/components/responses/ReadForbidden"
@@ -44290,7 +44350,7 @@
             "$ref": "#/components/responses/UntargetedChangeBadRequest"
           },
           "401": {
-            "$ref": "#/components/responses/Unauthorized"
+            "$ref": "#/components/responses/CallUnauthorized"
           },
           "403": {
             "$ref": "#/components/responses/ChangeForbidden"
@@ -44364,7 +44424,7 @@
             "$ref": "#/components/responses/UntargetedChangeBadRequest"
           },
           "401": {
-            "$ref": "#/components/responses/Unauthorized"
+            "$ref": "#/components/responses/CallUnauthorized"
           },
           "403": {
             "$ref": "#/components/responses/ChangeForbidden"
@@ -44439,7 +44499,7 @@
             "$ref": "#/components/responses/UntargetedChangeBadRequest"
           },
           "401": {
-            "$ref": "#/components/responses/Unauthorized"
+            "$ref": "#/components/responses/CallUnauthorized"
           },
           "403": {
             "$ref": "#/components/responses/ChangeForbidden"
@@ -44514,7 +44574,7 @@
             "$ref": "#/components/responses/UntargetedChangeBadRequest"
           },
           "401": {
-            "$ref": "#/components/responses/Unauthorized"
+            "$ref": "#/components/responses/CallUnauthorized"
           },
           "403": {
             "$ref": "#/components/responses/ChangeForbidden"
@@ -44589,7 +44649,7 @@
             "$ref": "#/components/responses/UntargetedChangeBadRequest"
           },
           "401": {
-            "$ref": "#/components/responses/Unauthorized"
+            "$ref": "#/components/responses/CallUnauthorized"
           },
           "403": {
             "$ref": "#/components/responses/ChangeForbidden"
@@ -44663,7 +44723,7 @@
             "$ref": "#/components/responses/UntargetedChangeBadRequest"
           },
           "401": {
-            "$ref": "#/components/responses/Unauthorized"
+            "$ref": "#/components/responses/CallUnauthorized"
           },
           "403": {
             "$ref": "#/components/responses/ChangeForbidden"
@@ -44737,7 +44797,7 @@
             "$ref": "#/components/responses/TargetedChangeBadRequest"
           },
           "401": {
-            "$ref": "#/components/responses/Unauthorized"
+            "$ref": "#/components/responses/CallUnauthorized"
           },
           "403": {
             "$ref": "#/components/responses/ChangeForbidden"
@@ -44812,7 +44872,7 @@
             "$ref": "#/components/responses/UntargetedChangeBadRequest"
           },
           "401": {
-            "$ref": "#/components/responses/Unauthorized"
+            "$ref": "#/components/responses/CallUnauthorized"
           },
           "403": {
             "$ref": "#/components/responses/ChangeForbidden"
@@ -44888,7 +44948,7 @@
             "$ref": "#/components/responses/TargetedChangeBadRequest"
           },
           "401": {
-            "$ref": "#/components/responses/Unauthorized"
+            "$ref": "#/components/responses/CallUnauthorized"
           },
           "403": {
             "$ref": "#/components/responses/ChangeForbidden"
@@ -44962,7 +45022,7 @@
             "$ref": "#/components/responses/TargetedChangeBadRequest"
           },
           "401": {
-            "$ref": "#/components/responses/Unauthorized"
+            "$ref": "#/components/responses/CallUnauthorized"
           },
           "403": {
             "$ref": "#/components/responses/ChangeForbidden"
@@ -45037,7 +45097,7 @@
             "$ref": "#/components/responses/TargetedChangeBadRequest"
           },
           "401": {
-            "$ref": "#/components/responses/Unauthorized"
+            "$ref": "#/components/responses/CallUnauthorized"
           },
           "403": {
             "$ref": "#/components/responses/ChangeForbidden"
@@ -45112,7 +45172,7 @@
             "$ref": "#/components/responses/TargetedChangeBadRequest"
           },
           "401": {
-            "$ref": "#/components/responses/Unauthorized"
+            "$ref": "#/components/responses/CallUnauthorized"
           },
           "403": {
             "$ref": "#/components/responses/ChangeForbidden"
@@ -45180,7 +45240,7 @@
             "$ref": "#/components/responses/UntargetedReadBadRequest"
           },
           "401": {
-            "$ref": "#/components/responses/Unauthorized"
+            "$ref": "#/components/responses/CallUnauthorized"
           },
           "403": {
             "$ref": "#/components/responses/ReadForbidden"
@@ -45255,7 +45315,7 @@
             "$ref": "#/components/responses/UntargetedChangeBadRequest"
           },
           "401": {
-            "$ref": "#/components/responses/Unauthorized"
+            "$ref": "#/components/responses/CallUnauthorized"
           },
           "403": {
             "$ref": "#/components/responses/ChangeForbidden"
@@ -45330,7 +45390,7 @@
             "$ref": "#/components/responses/UntargetedChangeBadRequest"
           },
           "401": {
-            "$ref": "#/components/responses/Unauthorized"
+            "$ref": "#/components/responses/CallUnauthorized"
           },
           "403": {
             "$ref": "#/components/responses/ChangeForbidden"
@@ -45405,7 +45465,7 @@
             "$ref": "#/components/responses/UntargetedChangeBadRequest"
           },
           "401": {
-            "$ref": "#/components/responses/Unauthorized"
+            "$ref": "#/components/responses/CallUnauthorized"
           },
           "403": {
             "$ref": "#/components/responses/ChangeForbidden"
@@ -45480,7 +45540,7 @@
             "$ref": "#/components/responses/UntargetedChangeBadRequest"
           },
           "401": {
-            "$ref": "#/components/responses/Unauthorized"
+            "$ref": "#/components/responses/CallUnauthorized"
           },
           "403": {
             "$ref": "#/components/responses/ChangeForbidden"
@@ -45555,7 +45615,7 @@
             "$ref": "#/components/responses/UntargetedChangeBadRequest"
           },
           "401": {
-            "$ref": "#/components/responses/Unauthorized"
+            "$ref": "#/components/responses/CallUnauthorized"
           },
           "403": {
             "$ref": "#/components/responses/ChangeForbidden"
@@ -45630,7 +45690,7 @@
             "$ref": "#/components/responses/TargetedChangeBadRequest"
           },
           "401": {
-            "$ref": "#/components/responses/Unauthorized"
+            "$ref": "#/components/responses/CallUnauthorized"
           },
           "403": {
             "$ref": "#/components/responses/ChangeForbidden"
@@ -45705,7 +45765,7 @@
             "$ref": "#/components/responses/TargetedChangeBadRequest"
           },
           "401": {
-            "$ref": "#/components/responses/Unauthorized"
+            "$ref": "#/components/responses/CallUnauthorized"
           },
           "403": {
             "$ref": "#/components/responses/ChangeForbidden"
@@ -45780,7 +45840,7 @@
             "$ref": "#/components/responses/TargetedChangeBadRequest"
           },
           "401": {
-            "$ref": "#/components/responses/Unauthorized"
+            "$ref": "#/components/responses/CallUnauthorized"
           },
           "403": {
             "$ref": "#/components/responses/ChangeForbidden"
@@ -45855,7 +45915,7 @@
             "$ref": "#/components/responses/TargetedChangeBadRequest"
           },
           "401": {
-            "$ref": "#/components/responses/Unauthorized"
+            "$ref": "#/components/responses/CallUnauthorized"
           },
           "403": {
             "$ref": "#/components/responses/ChangeForbidden"
@@ -45930,7 +45990,7 @@
             "$ref": "#/components/responses/UntargetedChangeBadRequest"
           },
           "401": {
-            "$ref": "#/components/responses/Unauthorized"
+            "$ref": "#/components/responses/CallUnauthorized"
           },
           "403": {
             "$ref": "#/components/responses/ChangeForbidden"
@@ -46133,7 +46193,7 @@
             "$ref": "#/components/responses/AnyCallBadRequest"
           },
           "401": {
-            "$ref": "#/components/responses/Unauthorized"
+            "$ref": "#/components/responses/CallUnauthorized"
           },
           "403": {
             "$ref": "#/components/responses/ChangeForbidden"

@@ -243,6 +243,12 @@ class InsufficientScope(AuthorizationError):
         return refusal
 
 
+class PasskeyNeeded(AuthorizationError):
+    """Refused until its person uses their passkey for this one act (``CapabilitySpec.passkey``)."""
+
+    code = Code.INSUFFICIENT_USER_AUTHENTICATION
+
+
 class PolicyDenied(AuthorizationError):
     """Refused by operator policy rather than a missing grant."""
 
@@ -317,6 +323,10 @@ class Principal:
     # When admission would refuse its token, as a POSIX time; None for a
     # principal no token made. The same caller, whichever token it holds.
     admitted_until: float | None = field(default=None, compare=False)
+    # When its person used their passkey for this one act, as a POSIX time.
+    # Only a browser's press proves one (``passkey.proof``), so every other
+    # door leaves it None and a command that asks for it refuses.
+    passkey_at: float | None = field(default=None, compare=False)
 
     @property
     def held(self) -> frozenset[Capability | str]:

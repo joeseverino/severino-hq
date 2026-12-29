@@ -15,6 +15,7 @@ from django.shortcuts import redirect
 from django.template.response import TemplateResponse
 from django.views.generic import FormView
 
+from hq.platform.application import passkey
 from hq.platform.application.absence import DoesNotApply
 from hq.platform.application.action_links import Press
 from hq.platform.application.capabilities import capability_spec
@@ -322,6 +323,7 @@ class CommandView(CapabilityCommandMixin, FormView):
                 hook="data-command-form" + (" data-command-hydrate-target" if self.spec.target_initial_fields else ""),
                 submit=submit,
                 switch=(field, choices),
+                note="HQ may ask for your passkey." if passkey.may_ask(self.spec) else "",
             ),
             # What the command says of itself under its form: how it has gone, then what it is.
             *(about.sections if about else ()),

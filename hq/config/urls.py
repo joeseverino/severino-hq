@@ -37,6 +37,7 @@ from hq.platform.core.notification_views import (
 )
 from hq.platform.core.oidc import HANDSHAKE
 from hq.platform.core.oidc_logout import backchannel_logout
+from hq.platform.core.passkey_views import PasskeyView
 from hq.platform.core.speculation import rules_document
 from hq.platform.core.static import root_icon
 from hq.platform.core.views import (
@@ -102,6 +103,7 @@ urlpatterns = [
     path("oidc/", public("mozilla_django_oidc.urls", HANDSHAKE)),
     # Beside the library's handshake, outside its urlconf: the provider's own server posts here.
     path("oidc/backchannel-logout/", backchannel_logout, name="oidc_backchannel_logout"),
+    path("passkey/", PasskeyView.as_view(), name="passkey"),
     path("speculation-rules.json", rules_document, name="speculation_rules"),
     path("live/", live_stream, name="live"),
     path("favicon.ico", root_icon("img/favicon.ico")),

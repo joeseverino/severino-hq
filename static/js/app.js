@@ -586,6 +586,9 @@ document.addEventListener("click", async (event) => {
   if (panel.isConnected) panel.showPopover();
 });
 
+// A press whose passkey was used is sent on as its page is drawn (passkey_views.py).
+hqFragment.each("form[data-passkey-used]", (form) => form.requestSubmit());
+
   // While Cmd or Ctrl is held, mark what a Cmd-click would open; clear it on
   // release or when the window loses focus.
 const heldModifier = (event) => document.documentElement.classList.toggle("modifier-held", event.metaKey || event.ctrlKey);

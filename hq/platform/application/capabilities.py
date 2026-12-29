@@ -16,7 +16,7 @@ from hq.platform.core.demo_mode import current_demo, demo_scope, showing_demo, s
 from hq.platform.core.tracing import note, span
 lazy from hq.domains.control_plane.providers import PROVIDERS
 
-from . import compiled_graph, idempotency
+from . import compiled_graph, idempotency, passkey
 from .answer_fields import Permitted, RequiredPermissions, SchemaVersion
 from .approval_subjects import WAITS_FOR_APPROVAL, no_rule_allows
 from .approvals import Approved, Settled, approval, hold_for_approval, overtake
@@ -51,6 +51,7 @@ from .security import (
     API_INTERFACE,
     CLI_INTERFACE,
     Capability,
+    PasskeyNeeded,
     Principal,
     agent_subject,
     cli_principal,
@@ -759,6 +760,8 @@ def _run(
     current = acted_on(spec, command, target, principal)
     if (refused := refused_now(spec, named_by(spec, command, target), principal, command)) is not None:
         raise HostRefusal(refused)
+    if principal.passkey_at is None and passkey.asks(spec, command, current):
+        raise PasskeyNeeded("This needs your passkey. Do it in HQ in the browser.")
     given = {
         "principal": principal,
         CONSENT_KEYWORD: consented,

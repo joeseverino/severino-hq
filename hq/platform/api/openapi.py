@@ -201,7 +201,16 @@ class _Builder:
             error["required"] = [*detail["required"], "retry_after"]
         self.components.add(schema, {**envelope, "properties": {**envelope["properties"], "error": error}})
         headers = self.answered()
-        if status == HTTPStatus.UNAUTHORIZED:
+        if Code.INSUFFICIENT_USER_AUTHENTICATION in codes:
+            headers["WWW-Authenticate"] = {
+                "description": (
+                    'How to authenticate. On `insufficient_user_authentication`: `error="insufficient_user_authentication"`'
+                    " (RFC 9470), which no new token gets past: a person does it in HQ in the browser."
+                ),
+                "required": True,
+                "schema": {"type": "string"},
+            }
+        elif status == HTTPStatus.UNAUTHORIZED:
             headers["WWW-Authenticate"] = {
                 "description": "How to authenticate.",
                 "required": True,

@@ -223,6 +223,8 @@ class HQOIDCAuthenticationBackend(OIDCAuthenticationBackend):
         session.setdefault(SIGNED_IN_SESSION_KEY, timezone.now().isoformat())
         # The provider's session, whose logout ends this one.
         session[PROVIDER_SESSION_KEY] = str(payload.get("sid") or "")
+        # When they last used their passkey there, for a press that waits for it (``passkey.prove``).
+        self.request.auth_time = payload.get("auth_time")
         return user
 
     def _remember_picture(self, user) -> None:

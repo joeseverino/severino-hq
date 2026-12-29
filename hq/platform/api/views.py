@@ -209,7 +209,10 @@ def _answer(refusal: Refused) -> HttpResponse:
     """A refusal, at the status its code has everywhere (``refusal_status``)."""
 
     response = _json(refusal.envelope(), status=refusal.status)
-    if refusal.status == 401:
+    if refusal.code == Code.INSUFFICIENT_USER_AUTHENTICATION:
+        # RFC 9470, naming no max_age: a new sign-in gives a token nothing that proves a passkey.
+        response["WWW-Authenticate"] = agent_admission.challenge(("realm", REALM_NAME), ("error", refusal.code))
+    elif refusal.status == 401:
         # A native client cannot use an HTML login page. Saying *how* to
         # authenticate is the difference between a retryable failure and a
         # Shortcut that silently shows a wall of markup.

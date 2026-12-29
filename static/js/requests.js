@@ -150,6 +150,12 @@ const hqFetch = async (input, options = {}) => {
     signedOut.end();
     return response;
   }
+  // A press that needs a passkey: HQ kept it, and the provider sends the person back to finish it.
+  const passkey = response.headers.get("Location");
+  if (passkey) {
+    window.location.assign(passkey);
+    throw new DOMException("Passkey asked for", "AbortError");
+  }
   if (!leaving && hqEdits([document]).size) {
     signedOut.say();
     throw new DOMException("Signed out", "AbortError");

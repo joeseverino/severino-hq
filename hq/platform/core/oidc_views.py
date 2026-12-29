@@ -1,14 +1,56 @@
 """The identity provider's answer to a sign-in (OIDC_CALLBACK_CLASS)."""
 
 from typing import override
+from urllib.parse import urlsplit
 
+from django.conf import settings
 from django.contrib import auth
-from django.http import HttpResponseRedirect
-from mozilla_django_oidc.views import OIDCAuthenticationCallbackView
+from django.http import HttpResponse, HttpResponseRedirect, QueryDict
+from mozilla_django_oidc.views import OIDCAuthenticationCallbackView, OIDCAuthenticationRequestView
 
+from hq.platform.application import passkey
 from hq.platform.application.request.identity import signed_in
+from hq.platform.application.routes import reverse
+from hq.platform.application.security import safe_next
+from hq.platform.application.web_writes import scripted
 
 from .oidc import SSO_FAILURE_SESSION_KEY, keep_grant
+
+
+class PasskeyRequestView(OIDCAuthenticationRequestView):
+    """A sign-in the provider asks the passkey for whatever session it holds,
+    and says when it was used (OpenID Connect Core, ``max_age``)."""
+
+    @override
+    def get_extra_params(self, request):
+        return {**super().get_extra_params(request), "prompt": "login", "max_age": "0"}
+
+
+def ask_passkey(request, name: str) -> HttpResponse:
+    """Keep the press of ``name`` on ``request`` and send its person to the
+    provider for their passkey: a page's script is told where to go, since it
+    cannot follow a redirect to another origin."""
+
+    provider = PasskeyRequestView().get(request).url
+    page = safe_next(request, fallback=reverse("dashboard"), given=request.headers.get("Referer", ""))
+    browser = passkey.keep(
+        request, name, state=QueryDict(urlsplit(provider).query)["state"], back=safe_next(request, fallback=page)
+    )
+    answer = (
+        HttpResponse(status=401, headers={"Location": provider})
+        if scripted(request)
+        else HttpResponseRedirect(provider)
+    )
+    # Lax, since the provider's answer comes from its own origin.
+    answer.set_cookie(
+        passkey.COOKIE,
+        browser,
+        max_age=passkey.LIFETIME,
+        secure=settings.SESSION_COOKIE_SECURE,
+        httponly=True,
+        samesite="Lax",
+    )
+    return answer
 
 
 class HQCallbackView(OIDCAuthenticationCallbackView):
@@ -16,7 +58,15 @@ class HQCallbackView(OIDCAuthenticationCallbackView):
 
     One answered while the person is signed in and refused (a group removed, a
     token that does not verify) ends the session the library leaves standing.
+    One to a press that needs a passkey goes to the page that finishes it.
     """
+
+    @property
+    @override
+    def success_url(self):
+        press = passkey.held(self.request)
+        kept = press is not None and press["state"] == self.request.GET.get("state")
+        return reverse("passkey") if kept else super().success_url
 
     @override
     def get(self, request):
@@ -39,6 +89,7 @@ class HQCallbackView(OIDCAuthenticationCallbackView):
     def login_success(self):
         answer = super().login_success()
         keep_grant(self.request)
+        passkey.prove(self.request, state=self.request.GET["state"], auth_time=getattr(self.request, "auth_time", None))
         return answer
 
     @override

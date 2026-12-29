@@ -762,6 +762,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             variants=(("on", "Block"), ("off", "Allow")),
             reached_from="agent_policy",
             state=lambda agent: agent.blocked_at is not None,
+            passkey=lambda command, _agent: not command.blocked,
         ),
         CapabilitySpec(
             REMOVE_AGENT,

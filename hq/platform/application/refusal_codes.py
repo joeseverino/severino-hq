@@ -131,6 +131,8 @@ class Code(StrEnum):
         "its token lacks a permission this needs",
         (Door.ADMISSION, Door.ENDPOINT, Door.CAPABILITY),
     )
+    # The command asks its person for their passkey, which only HQ in the browser can (RFC 9470's code).
+    INSUFFICIENT_USER_AUTHENTICATION = auto(), 401, "it needs a passkey", (Door.CAPABILITY,)
     # The operator's brakes: no change to the request gets it through.
     AGENTS_PAUSED = auto(), 403, "agents are paused", (Door.ADMISSION,)
     AGENT_BLOCKED = auto(), 403, "the operator blocked this client", (Door.ADMISSION,)
