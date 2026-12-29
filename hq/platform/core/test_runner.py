@@ -6,6 +6,7 @@ Its parts live beside it: the stall watch (``stalls``), what a run reports
 """
 
 import contextlib
+import gc
 import multiprocessing
 import os
 import re
@@ -308,6 +309,10 @@ def prepare_this_process() -> None:
     views_keep_djangos_names()
     bind_test_arrangement()
     hypothesis_profiles()
+    # What is loaded outlives every test, and a page drawn leaves thousands of
+    # objects a collection finds in use, so neither is walked again and again.
+    gc.freeze()
+    gc.set_threshold(20_000)
 
 
 def _init_worker_on_file_databases(counter, *args, **kwargs):
