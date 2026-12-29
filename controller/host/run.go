@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -185,8 +186,11 @@ func (r *WebRunner) web(ctx context.Context) (Web, error) {
 		return Web{}, err
 	}
 	web := Web{Image: image, StartPeriod: r.StartPeriod, Roots: r.Roots}
-	if r.sealPublic() {
+	if err := r.sealPublic(); err == nil {
 		web.SealPublic = r.SealPublic
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		r.Log.Warn("HQ is given no public sealing key, so it stores no secret.",
+			slog.String("event", "host.web.unsealed"), slog.Any("error", err))
 	}
 	if r.tailnet() {
 		web.TailscaleRun = r.TailscaleRun
@@ -422,21 +426,21 @@ func (r *WebRunner) stop(web *serving) error {
 	}
 }
 
-// sealPublic is whether HQ is given the public sealing key: only root's file,
-// in root's directory, that no other account can write, so the account HQ
-// shares with the controller cannot choose the key HQ seals to. Anything
-// else, a host whose first pass has not written it included, leaves HQ
-// holding no sealed secret rather than not starting.
-func (r *WebRunner) sealPublic() bool {
+// sealPublic is why HQ is not given the public sealing key, nil where it is:
+// only root's file, in root's directory, that no other account can write, so
+// the account HQ shares with the controller cannot choose the key HQ seals to.
+// Anything else, a host whose first pass has not written it included, leaves
+// HQ holding no sealed secret rather than not starting.
+func (r *WebRunner) sealPublic() error {
 	dir, err := os.Lstat(filepath.Dir(r.SealPublic))
 	if err != nil {
-		return false
+		return err
 	}
 	if uid, _, ok := hostcore.Ownership(dir); !ok || uid != r.RootUID || dir.Mode().Perm()&0o022 != 0 {
-		return false
+		return errors.New("its directory is open to another account")
 	}
-	_, err = ownfile.Read(r.SealPublic, r.RootUID, 0o022, 1<<10)
-	return err == nil
+	_, err = ownfile.Read(r.SealPublic, r.RootUID, 0o022, sealPublicBytes)
+	return err
 }
 
 // enabled is whether the unit whose link systemd keeps at link is enabled
