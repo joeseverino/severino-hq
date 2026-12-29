@@ -185,7 +185,7 @@ func TestARenewalOrdersACertificateAndRemovesItsChallenges(t *testing.T) {
 	f.spec.Consumers = []runtime.TLSConsumer{{Kind: "caddy", Name: "edge", ConnectionRef: "edge", VerifyDomains: f.spec.Domains[:1]}}
 	synctest.Test(t, func(t *testing.T) {
 		ctx := runtime.WithPending(t.Context(), runtime.Pending{Verification: &runtime.Verification{TimeoutSeconds: 30, IntervalSeconds: 5}})
-		result, err := f.c.renewTLS(ctx, f.spec)
+		result, err := f.c.renewTLS(ctx, f.spec, nil)
 		if err != nil || result.Status.(*runtime.TLSCertificateStatus).ArtifactSource != "new_issuance" {
 			t.Fatalf("%+v, %v", result, err)
 		}

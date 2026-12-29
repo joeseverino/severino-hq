@@ -2546,6 +2546,13 @@ type Capability struct {
 	Kind ResourceKind `json:"kind"`
 }
 
+// CertificateRenewal When the certificate HQ holds is due, as the controller decided it: from its authority's window, else a share of its own life.
+type CertificateRenewal struct {
+	AskAgain          string `json:"ask_again"`
+	Due               string `json:"due"`
+	FingerprintSha256 string `json:"fingerprint_sha256"`
+}
+
 // CheckRun One check as its last run stands: a workflow run's job, another app's check, or a commit status, in GitHub's words, lower-cased, with when it started and finished and its page where GitHub says them.
 type CheckRun struct {
 	CompletedAt string `json:"completed_at"`
@@ -5297,6 +5304,7 @@ type TLSCertificateStatus struct {
 	NotBefore                 string              `json:"not_before,omitempty"`
 	NotRunning                []string            `json:"not_running,omitempty"`
 	PublishedFacts            []PublishedFact     `json:"published_facts,omitempty"`
+	Renewal                   *CertificateRenewal `json:"renewal,omitempty"`
 	RenewedFingerprintSha256  string              `json:"renewed_fingerprint_sha256,omitempty"`
 	UnreachableConsumers      []TLSUnreachable    `json:"unreachable_consumers"`
 	VerifiedDomains           []string            `json:"verified_domains"`

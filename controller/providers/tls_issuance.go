@@ -143,10 +143,10 @@ func (r *Registry) lineageMaterial(spec runtime.TLSCertificateSpec) func() ([]by
 }
 
 // resumableLineage is a saved certificate that some consumer does not hold yet
-// and that is good past the renewal window, instead of issuing again: what a
+// and that is not itself due, instead of issuing again: what a
 // failed renewal left, or what a consumer added since has still to be given.
 // Nil where there is none, or where it no longer covers the spec's names.
-func (r *Registry) resumableLineage(spec runtime.TLSCertificateSpec, placed []placement) (*heldPair, error) {
+func (r *Registry) resumableLineage(ctx context.Context, spec runtime.TLSCertificateSpec, held *runtime.CertificateRenewal, placed []placement) (*heldPair, error) {
 	dir, err := r.lineagePath(spec)
 	if err != nil {
 		return nil, err
@@ -163,8 +163,7 @@ func (r *Registry) resumableLineage(spec runtime.TLSCertificateSpec, placed []pl
 	if err != nil {
 		return nil, &ProviderError{Message: "the saved certificate is unreadable", Err: err}
 	}
-	minimum := r.Now().UTC().Add(time.Duration(spec.RenewalWindowDays) * 24 * time.Hour)
-	if !leaf.NotAfter.UTC().Truncate(time.Second).After(minimum) {
+	if due, err := time.Parse(time.RFC3339, r.renewal(ctx, leaf, held).Due); err != nil || !r.Now().Before(due) {
 		return nil, nil
 	}
 	return &heldPair{fullchain, privateKey}, nil
@@ -231,7 +230,7 @@ func (r *Registry) issueCertificate(ctx context.Context, spec runtime.TLSCertifi
 	challenges := r.challenges()
 	ctx, cancel := context.WithTimeout(ctx, acmeOrderTimeout)
 	defer cancel()
-	result, err := r.orderCertificate(ctx, acme, challenges, domains)
+	result, err := r.orderCertificate(ctx, acme, challenges, domains, savedLeaf(lineage))
 	if err == nil {
 		err = saveIssued(lineage, result, domains)
 	}

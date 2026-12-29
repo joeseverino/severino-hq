@@ -16,7 +16,7 @@ EXPIRING = ("ExpiringSoon", "A certificate a site serves expires in 5 days.")
 
 
 def expiring(days: float, *faults: tuple[str, str], **row) -> Example:
-    """The certificate HQ issues, ``days`` from expiring, renewed 30 days
+    """The certificate HQ issues, ``days`` from expiring, due 30 days
     before it does, holding a ``Degraded`` condition for each of ``faults``,
     its reason and message, with ``row`` over its record."""
 

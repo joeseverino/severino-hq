@@ -199,6 +199,16 @@ class PublishedFact(ProviderModel):
     detail: str = ""
 
 
+class CertificateRenewal(ProviderModel):
+    """When the certificate HQ holds is due, as the controller decided it: from
+    its authority's window, else a share of its own life."""
+
+    fingerprint_sha256: str
+    due: str
+    # When its authority may next be asked.
+    ask_again: str
+
+
 class TLSCertificateStatus(ProviderModel):
     """What every consumer of a certificate HQ issues served when last read."""
 
@@ -211,6 +221,8 @@ class TLSCertificateStatus(ProviderModel):
     unreachable_consumers: list[TLSUnreachable]
     # When its authority issued the newest one served.
     not_before: str = ""
+    # None until the controller has decided it.
+    renewal: CertificateRenewal | None = None
     expected_fingerprint_sha256: str = ""
     artifact_source: str = ""
     renewed_fingerprint_sha256: str = ""

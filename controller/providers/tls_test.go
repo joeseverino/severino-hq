@@ -45,12 +45,12 @@ var testRoot = sync.OnceValues(func() (*x509.Certificate, *ecdsa.PrivateKey) {
 	return must(x509.ParseCertificate(must(x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)))), key
 })
 
-// issuedUntil is a new certificate for names: its chain, leaf then root, and
+// issuedUntil is a new 90-day certificate for names: its chain, leaf then root, and
 // its PKCS #8 key.
 func issuedUntil(notAfter time.Time, names ...string) (string, string) {
 	root, rootKey := testRoot()
 	key := must(ecdsa.GenerateKey(elliptic.P256(), rand.Reader))
-	template := &x509.Certificate{SerialNumber: must(rand.Int(rand.Reader, big.NewInt(1<<62))), Subject: pkix.Name{CommonName: names[0]}, DNSNames: names, NotBefore: time.Unix(0, 0), NotAfter: notAfter}
+	template := &x509.Certificate{SerialNumber: must(rand.Int(rand.Reader, big.NewInt(1<<62))), Subject: pkix.Name{CommonName: names[0]}, DNSNames: names, NotBefore: notAfter.AddDate(0, 0, -90), NotAfter: notAfter}
 	block := func(kind string, der []byte) string {
 		return string(pem.EncodeToMemory(&pem.Block{Type: kind, Bytes: der}))
 	}
@@ -152,14 +152,14 @@ func TestACertificatesFactsAreRecordedOnce(t *testing.T) {
 // not installed again in its place.
 func TestASavedCertificateThatLacksANameIsNotInstalledAgain(t *testing.T) {
 	c := newEstate(t).controller()
-	spec := runtime.TLSCertificateSpec{CertificateName: "a", Domains: []string{"app.example.com"}, RenewalWindowDays: 30}
+	spec := runtime.TLSCertificateSpec{CertificateName: "a", Domains: []string{"app.example.com"}}
 	chain, key := issuedUntil(estateNow.AddDate(0, 0, 90), spec.Domains...)
 	if err := saveLineage(must(c.lineagePath(spec)), []byte(chain), []byte(key)); err != nil {
 		t.Fatal(err)
 	}
 	for _, names := range [][]string{{"app.example.com"}, {"app.example.com", "b.example.com"}} {
 		spec.Domains = names
-		if pair, err := c.resumableLineage(spec, []placement{{}}); err != nil || (pair != nil) != (len(names) == 1) {
+		if pair, err := c.resumableLineage(t.Context(), spec, nil, []placement{{}}); err != nil || (pair != nil) != (len(names) == 1) {
 			t.Errorf("%v: %v, %v", names, pair, err)
 		}
 	}

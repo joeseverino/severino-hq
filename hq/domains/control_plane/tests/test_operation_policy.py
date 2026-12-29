@@ -32,12 +32,12 @@ class QueueTests(TestCase):
         declare_targets()
         self.resource = declare("example-wildcard", "tls.certificate", certificate_spec())
 
-    def served(self, *, days: int, behind: int = 0, read_at=None) -> None:
-        """The certificate as it stands: ``days`` from its expiry, ``behind`` its settings, last read ``read_at``."""
+    def served(self, *, days: int, behind: int = 0, read_at=None, **said) -> None:
+        """The certificate as it stands: ``days`` from its expiry, ``behind`` its settings, last read ``read_at``, with ``said`` over its report."""
 
         now = timezone.now()
         self.resource.conditions = [{"type": "Ready", "status": True, "reason": "Verified"}]
-        self.resource.status = certificate_served(not_after=(now + timedelta(days=days)).isoformat())
+        self.resource.status = certificate_served(not_after=(now + timedelta(days=days)).isoformat(), **said)
         self.resource.observed_generation = self.resource.generation - behind
         self.resource.last_observed_at = read_at or now
         self.resource.save()
@@ -47,6 +47,8 @@ class QueueTests(TestCase):
         due = timezone.now() - timedelta(hours=13)
         for standing, queued in (
             ({"days": 29}, "renew"),
+            # The controller has yet to decide when it is due, so it is asked, and nothing is issued.
+            ({"days": 53, "renewal": None}, "reconcile"),
             ({"days": 89, "behind": 1}, "reconcile"),
             ({"days": 89, "read_at": due}, "reconcile"),
             ({"days": 89}, ""),

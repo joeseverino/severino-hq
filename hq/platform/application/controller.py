@@ -251,6 +251,8 @@ def _automatic_reconcile(resource: ManagedResource, rechecks: Rechecks) -> tuple
     again = f"recheck-{iso(row.tried_at)}" if row and row.tried_at else ""
     if (held := served(resource)) and held.not_after and certificate_expires(resource) is None:
         return True, "Automatic: the certificate's expiry could not be read.", again or "invalid-expiry"
+    if held and held.renewal is None:
+        return True, "Automatic: when it renews is not known.", again or "renewal-unknown"
     if resource.applied is Applied.BEHIND:
         return True, "Automatic: HQ's config for it changed.", again or "generation"
     if problems := holding(resource.conditions, *PROBLEMS):
@@ -268,7 +270,7 @@ def _automatic_reconcile(resource: ManagedResource, rechecks: Rechecks) -> tuple
 def _automatic_renewal(resource: ManagedResource, now) -> tuple[bool, str, str]:
     held = served(resource)
     if held and (opens := Certificate(resource).opens) is not None and now >= opens:
-        return True, "Automatic renewal window reached.", held.not_after
+        return True, "Automatic: its renewal is due.", held.not_after
     return False, "", ""
 
 

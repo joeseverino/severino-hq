@@ -1,9 +1,9 @@
 """A certificate HQ issues, declared as the sequence of its renewal
 (``sequences.SequenceSpec``): the certificate its authority issued, then its
-renewal, which waits for the window its declaration names and is due once
-that opens. The controller renews it on its own inside the window, and the
-person may ask for it there. Each step is read from the certificate's own
-record (its ``not_after`` and ``renewal_window_days``); its node on the map
+renewal, which waits until it is due. The controller decides when that is,
+from the window its authority names, and renews it on its own from then on, when
+the person may ask for it too. Each step is read from the certificate's own
+record (its ``not_after`` and ``renewal``); its node on the map
 holds that record, so what the renewal raises is about the certificate."""
 
 from dataclasses import dataclass, replace
@@ -21,7 +21,7 @@ from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing
 from .certificate_expiry import RENEW, SERIOUS_DAYS
 from .derivations import as_of
 from .entity_links import record_name
-from .expiry import days_until, renewal_opens_at, renewal_window
+from .expiry import days_until
 from .findings.steps import Do, Yours
 from .freshness import record_age
 from .labels import capfirst, dotted, lower_first
@@ -53,17 +53,12 @@ class Certificate:
     def expires(self) -> datetime | None:
         return certificate_expires(self.record)
 
-    @property
-    def window(self) -> int:
-        """The days before it expires that its renewal is due."""
-
-        return renewal_window(self.record.spec or {})
-
-    @property
+    @cached_property
     def opens(self) -> datetime | None:
-        """When its renewal is due: its window's first moment."""
+        """When its renewal is due, as the controller decided it."""
 
-        return renewal_opens_at(self.expires, self.window) if self.expires else None
+        held = served(self.record)
+        return moment(held.renewal.due) if held and held.renewal else None
 
     @property
     def asked(self) -> tuple[OperationRequest, Standing] | None:
