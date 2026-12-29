@@ -49,7 +49,7 @@ from ..site_publish import (
     planned,
     waits_on,
 )
-from ..site_servers import PRIVATE_CA, SERVED, Behind, Reason, SiteServer, leads_to, resolves, site_servers
+from ..site_servers import PRIVATE_CA, SERVED, Behind, Reason, SiteServer, folder_of, leads_to, resolves, site_servers
 from ..whereabouts import holder
 from ..work_runs import call_work
 from ..workflow_pages import workflow_page
@@ -358,7 +358,7 @@ class SitePublishTests(TestCase):
     def test_a_load_that_waits_is_under_way_until_its_server_loads_its_folder(self):
         with self.sites.holding("site-load-waits"):
             publishes = OperationRequest.objects.filter(action=OperationRequest.Action.PUBLISH)
-            load = publishes.filter(instance__key=EDGE).latest("created_at")
+            load = publishes.filter(instance__key=folder_of(EDGE)).latest("created_at")
             self.assertTrue(call_work(load).standing.live)
             files = {**site_steps.STOOD, "sites": "c" * 40}
             self.assertEqual(self.swept(files=files, holds=files), [_LOAD])

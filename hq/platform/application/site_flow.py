@@ -59,6 +59,7 @@ from .site_servers import (
     git_host,
     leads_to,
     line_url,
+    loads,
     resolves,
     served_by,
     server_of,
@@ -89,7 +90,7 @@ class Publishing(Landed):
     def loads(self) -> bool:
         """Whether it brings a server to what git holds and changes nothing there."""
 
-        return self.names.get("hostname") == self.names.get("server")
+        return loads(self.names)
 
     @property
     def about(self) -> str:
@@ -412,7 +413,7 @@ UNDONE = StepSpec("Undone", _in_git(_undone), GITHUB.provider, asked=ANSWERS)
 NAMED = StepSpec("DNS name", _name, "adguard", asked=ANSWERS, stalls_after=timedelta(hours=1))
 
 # The example estate's site and its server (``example_estate.site_steps``).
-_MONITOR, _EDGE = "monitor.example.com", "edge-01"
+_MONITOR, _EDGE = "monitor.example.com", folder_of("edge-01")
 
 SITE = SequenceSpec(
     WORKFLOW,

@@ -100,6 +100,13 @@ def folder_of(server: str) -> str:
     return f"reverse-proxy/{server}"
 
 
+def loads(names: Mapping[str, str]) -> bool:
+    """Whether a publish of ``names`` brings a server to what git holds and changes nothing there: it is of
+    the server's folder, by a name no site can have, since a site may be called what its server is."""
+
+    return names.get("hostname") == folder_of(names.get("server", ""))
+
+
 def line_of(site: CaddySite | None) -> str:
     return f"import {site['snippet']} {site['name']} {site['upstream']}" if site else ""
 
@@ -489,7 +496,7 @@ def unfinished(server: SiteServer) -> tuple[OperationRequest, ...]:
         work
         for work in waiting_on(server)
         if work.instance is not None
-        and work.instance.key != server.name
+        and work.instance.key != folder_of(server.name)
         and server.site(work.instance.key) == (work.input or {}).get("now")
     )
 
@@ -522,7 +529,8 @@ class Behind:
         if (stopped := server.stopped) is not None:
             return cls(server, *stopped, server.fault)
         # A load someone cancelled is one that has not loaded, and waits as one that failed does.
-        unloaded = Q(state=OperationState.FAILED) | Q(state=OperationState.CANCELLED, instance__key=server.name)
+        load = Q(instance__key=folder_of(server.name))
+        unloaded = Q(state=OperationState.FAILED) | load & Q(state=OperationState.CANCELLED)
         ended_asks = _asks(server).filter(Q(state=OperationState.SUCCEEDED) | unloaded)
         last = ended_asks.select_related("instance").order_by("-completed_at").first()
         said, at = status_of(last), last.completed_at if last else None

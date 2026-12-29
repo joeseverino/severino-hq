@@ -74,6 +74,7 @@ from .site_servers import (
     leads_to,
     leaving,
     line_of,
+    loads,
     managed,
     resolves,
     served_by,
@@ -212,7 +213,7 @@ class PublishCommand:
 class SiteChange:
     """A call worked out: the server, its site as it stands and as it would,
     and its name's way there. With neither site it brings the server to what
-    git holds, and is named by its machine."""
+    git holds, and is named by its folder (``loading``)."""
 
     name: str
     server: SiteServer
@@ -299,6 +300,12 @@ class SiteChange:
             Weighed(label=label, said=way.moves, because=way.unwritten) for label, way in ways.items() if way.moves
         )
         return Flow(WORKFLOW, self.name, Carried(names=self.names, moves=(move,), on=on, weighed=weighed))
+
+
+def loading(server: SiteServer) -> SiteChange:
+    """``server`` brought to what git holds."""
+
+    return SiteChange(folder_of(server.name), server)
 
 
 def _server(command: PublishCommand | RemoveSiteCommand, name: str) -> SiteServer:
@@ -510,7 +517,7 @@ def _asked(
 def _spec(names: Mapping[str, str], site: CaddySite | None) -> dict[str, Any]:
     return {
         "connection_ref": names["connection_ref"],
-        "domain": site["name"] if site else names["hostname"],
+        "domain": site["name"] if site else names["server" if loads(names) else "hostname"],
         "upstream": site["upstream"] if site else "",
     }
 
@@ -679,7 +686,9 @@ def _go_on(server: SiteServer, *, loaded: bool = False) -> bool:
     works = unfinished(server)
     if loaded:
         theirs = (each for each in waiting_on(server) if not is_hq(each.requested_actor, each.requested_interface))
-        works += tuple(each for each in theirs if each.instance is not None and each.instance.key == server.name)
+        works += tuple(
+            each for each in theirs if each.instance is not None and each.instance.key == folder_of(server.name)
+        )
     for work in works:
         carry_on(work, _again)
     return bool(works)
@@ -719,7 +728,7 @@ def _settled(server: SiteServer) -> None:
     for work in waiting_on(server):
         key, now = work.instance.key if work.instance is not None else "", (work.input or {}).get("now")
         read = work.completed_at and server.files_at and server.files_at > work.completed_at
-        if read and key != server.name and server.site(key) != now:
+        if read and key != folder_of(server.name) and server.site(key) != now:
             go_on(work, {REFUSED: "It changed in git."})
 
 
@@ -727,7 +736,7 @@ def load_approved(server: SiteServer, caddyfile: str, *, asked: OperationRequest
     """Have ``server`` load its folder with the Caddy files approved in
     ``asked``, as who asked and approved that, once for it: a step of the instance ``within`` too, by name."""
 
-    load, acting = SiteChange(server.name, server), acting_for(asked)
+    load, acting = loading(server), acting_for(asked)
     permit(command_spec(APPROVE), held_now(acting))
     with own_operation(asked, operation=LOAD, principal=acting):
         route = _route(load.names, acting)
@@ -749,7 +758,7 @@ def _bring(behind: Behind, principal: Principal) -> None:
         with suppress(HostRefusal), transaction.atomic():
             load_approved(behind.server, let, asked=last)
             return
-    load = SiteChange(behind.server.name, behind.server)
+    load = loading(behind.server)
     given = _input(load.names)
     # A commit goes as one: while its setup waits, the server says what it would load, which is approved with that.
     if setup_of(behind.server.repository) is not None:
@@ -818,7 +827,7 @@ def _asked_server(named: Mapping[str, Any]) -> SiteServer | None:
 def load_sites(command: LoadSitesCommand, *, consented: Consented, current: SiteServer) -> OperationAsked:
     """Have the server load what git holds now, where that waits for no one."""
 
-    load = SiteChange(_able(current).name, current)
+    load = loading(_able(current))
     return _asked(load.names, load.flow, consented=consented)
 
 

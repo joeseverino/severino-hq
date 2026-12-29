@@ -181,7 +181,9 @@ def with_setup(owner, at: str, *, passes: Passes = lambda _by: None) -> None:
     folders_moved((GITHUB.reading,), principal=internal_principal("controller"))
     for _ in moved:
         said: dict[str, Any] = {}
-        doors.settled(_CLAIMS, said, works=partial(_judged, said, passes), told="They load once they are approved in HQ.")
+        doors.settled(
+            _CLAIMS, said, works=partial(_judged, said, passes), told="They load once they are approved in HQ."
+        )
     if at == SETUP_RELEASING:
         automation.head_releases(web_principal(owner))
 
