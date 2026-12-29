@@ -17337,7 +17337,7 @@
             "type": "string"
           },
           "present": {
-            "description": "Whether any record of HQ's supplies it.",
+            "description": "Whether anything supplies it, a record of HQ's or only what HQ reads.",
             "type": "boolean"
           },
           "resources": {
@@ -17348,7 +17348,7 @@
             "type": "array"
           },
           "state": {
-            "description": "How the records behind it stand: `good`, `attention` or `serious`; empty when none supplies it.",
+            "description": "How the records behind it stand: `good`, `attention` or `serious`; empty when none of HQ's supplies it.",
             "type": "string"
           }
         },

@@ -68,23 +68,36 @@ class ServiceFacet:
     # Readings joined to the name that supply this facet: an edge certificate,
     # a tunnel. Observed, never a claim.
     readings: tuple[Joined, ...] = ()
+    # Whether the name's own path shows it with no record to name: the
+    # certificate a proxy serves of its own.
+    on_path: bool = False
+
+    @property
+    def declared(self) -> bool:
+        return bool(self.claims)
 
     @property
     def present(self) -> bool:
-        return bool(self.claims)
+        """Whether anything supplies it: a declaration, what HQ reads, or a
+        record that routes the name, declared or not, which its path follows."""
+
+        return (
+            self.declared
+            or self.on_path
+            or bool(self.observed or self.readings)
+            or any(routing(self.context.hostname, self.id))
+        )
 
     @property
     def missing(self) -> bool:
         """Whether nothing declares it, and what HQ sees supplying it is either
-        nothing or a container to take on: a reading or a record that routes the name does its job."""
+        nothing or a container to take on."""
 
-        if self.present or self.observed:
-            return not self.present
-        return self.here and not self.readings and not any(routing(self.context.hostname, self.id))
+        return not self.declared and (bool(self.observed) or (self.here and not self.present))
 
     @property
     def absent(self) -> Absent | None:
-        """Why the name has none of it, where nothing declares it."""
+        """Why the name has none of it, where nothing supplies it."""
 
         return None if self.present else NOT_SET_UP
 
