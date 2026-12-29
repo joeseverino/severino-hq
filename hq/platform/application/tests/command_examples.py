@@ -429,6 +429,10 @@ def site_served() -> dict[str, str]:
     return {"hostname": site_steps.SITE}
 
 
+# The commit that changed it brings a setup, which waits to be applied (``setup_of``).
+a_setup_waits = partial(mock.patch, "hq.platform.application.site_publish.setup_of")
+
+
 def caddyfile_waits() -> dict[str, str]:
     """A site published there, whose server waits on the Caddyfile merged with it."""
 
@@ -663,7 +667,7 @@ EXAMPLES = (
         command="agent.remove",
         kept=example_agent,
         alone=lambda: web_principal(operator()),
-        breaks={"agent-unblocked": changed(AgentIdentity, blocked_at=timezone.now())},
+        breaks={"agent-unlimited": changed(AgentIdentity, blocked_at=timezone.now())},
     ),
     CommandExample(
         command="infrastructure.connection.remove",
@@ -703,7 +707,11 @@ EXAMPLES = (
         never=({"server": MACHINE, "name": "web"},),
     ),
     CommandExample(command=LOAD, kept=site_server, breaks={MISSING: gone(Project)}),
-    CommandExample(command=APPROVE, kept=caddyfile_waits, breaks={MISSING: gone(OperationRequest)}),
+    CommandExample(
+        command=APPROVE,
+        kept=caddyfile_waits,
+        breaks={"caddyfile-by-itself": a_setup_waits, MISSING: gone(OperationRequest)},
+    ),
     CommandExample(
         command="app_update.approve",
         kept=update_open,

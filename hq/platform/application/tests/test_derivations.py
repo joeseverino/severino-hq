@@ -1,10 +1,12 @@
 """Derived facts: computed once per change of their inputs, and never served stale."""
 
 import pickle
-from contextlib import contextmanager
+import threading
+from contextlib import contextmanager, nullcontext
 from datetime import UTC, datetime, timedelta
 from functools import partial
 from unittest import mock
+from uuid import uuid4
 
 from django.conf import settings
 from django.core.cache import caches
@@ -25,7 +27,7 @@ from hq.platform.application.derivation_testing import frozen
 from hq.platform.application.derivations import DERIVATIONS, derivation
 from hq.platform.application.expiry import days_until
 from hq.platform.application.history import asked_by
-from hq.platform.application.projection import projected, projection_scope
+from hq.platform.application.projection import projected, projection_scope, shared_until_written
 from hq.platform.application.tests.host_only import host_only
 from hq.platform.application.tests.test_code_identity import FIRST, PACKAGE, SECOND, importable
 from hq.platform.core import revisions
@@ -167,9 +169,38 @@ class SerializedDerivationTests(TransactionTestCase):
 
 
 class ConcurrentDerivationTests(TransactionTestCase):
-    def test_an_answer_a_taken_write_lock_kept_unstored_answers_every_thread_and_the_next_store_writes_it(self):
-        import threading
+    def test_an_answer_made_of_a_read_another_writer_outdated_is_never_stored_as_current(self):
+        def commit_elsewhere():
+            try:
+                UpstreamReading.objects.create(key=str(uuid4()), value={}, observed_at=MOMENT)
+            finally:
+                connections.close_all()
 
+        def outdated(read, ask):
+            read()
+            thread = threading.Thread(target=commit_elsewhere)
+            thread.start()
+            thread.join(30)
+            ask()
+
+        shared, reads = projected(_readings), ("core.UpstreamReading",)
+        with (
+            declared("test.inner", reads=reads) as (register_inner, _),
+            declared("test.outer", reads=reads) as (register_outer, _),
+            declared("test.learner", reads=(), learns=True) as (register_learner, _),
+        ):
+            inner = register_inner(shared)
+            outer = register_outer(inner)
+            learner = register_learner(outer)
+            for opened in (projection_scope, shared_until_written, nullcontext):
+                for read, ask, stored in ((shared, inner, inner), (inner, learner, outer)):
+                    with self.subTest(opened=opened, stored=stored):
+                        with opened():
+                            projected(outdated)(read, ask)
+                        with projection_scope():
+                            self.assertEqual(stored(), _readings())
+
+    def test_an_answer_a_taken_write_lock_kept_unstored_answers_every_thread_and_the_next_store_writes_it(self):
         def ask():
             try:
                 with derived_store.together():

@@ -13,7 +13,7 @@ from django.utils.safestring import SafeString, mark_safe
 from hq.platform.application.absence import Absent
 from hq.platform.application.labels import DOT_MARKUP, Listed, capfirst
 from hq.platform.application.moments import WHEN_FORMS, Age
-from hq.platform.application.page_parts import href, html_attributes
+from hq.platform.application.page_parts import href, html_attributes, tipped
 from hq.platform.application.printable import code_html, format_html, name_html, printed
 from hq.platform.application.table_layout import GIST
 from hq.platform.application.tables import Cell, Piece
@@ -204,8 +204,7 @@ def value_html(
     elif value.muted and not hushed and not lone_link(value, beside):
         drawn = muted(drawn, tip=value.tip, title=value.title)
     elif value.tip or value.title:
-        tipped = html_attributes({"title": value.title, "tabindex": "0" if value.tip else None, "data-tip": value.tip})
-        drawn = safe("<span", tipped, ">", drawn, "</span>")
+        drawn = safe("<span", html_attributes({"title": value.title, **tipped(value.tip)}), ">", drawn, "</span>")
     if value.shows and not (whole or gist):
         drawn = safe('<span class="', SHOWN[value.shows], '">', drawn, "</span>")
     if value.count is not None:

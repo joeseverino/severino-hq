@@ -120,6 +120,13 @@ APPROVE = "app_update.approve"
 _asked = attrgetter("requested_actor", "requested_interface", "requested_person_key", "approval_id", "instance_id")
 
 
+def _serve(folders: dict[str, dict[str, str]]) -> None:
+    """What a sweep reads of each server's Caddy, which runs on its folder of ``folders``."""
+
+    said = {"running": True, "outdated": ""}
+    store(SERVER_KIND, *({"connection_ref": server, "installed": held, **said} for server, held in folders.items()))
+
+
 if HYPOTHESIS:
 
     class Workflows(Promises, RuleBasedStateMachine):
@@ -148,8 +155,8 @@ if HYPOTHESIS:
             self.head, self.scanned = "", set()
             # The playbooks' repository, the commit its machine is at, and what git held as each save was pressed.
             self.git, self.machine, self.saw = Git(), ROOT, {}
-            # What the machine's Caddy holds of its folder, and each port it ever served the site at.
-            self.serves, self.served = self.git.folder, set()
+            # What each server's Caddy holds of its folder, and each port the machine's ever served the site at.
+            self.serves, self.served = self.git.folders, set()
             self._head = mock.patch(f"{automation_heads.__name__}.source_head", lambda: self.head)
             self._head.start()
             # Each reader's Notifications as the last step left it, by reader.
@@ -229,9 +236,11 @@ if HYPOTHESIS:
             self._post(data.draw(sampled_from(sorted(self._presses())), label="press"))
 
         def person_presses_the_first(self, of=""):
-            """The first press offered, or the first that names an instance ``of`` a workflow."""
+            """The first press offered, or the first that names an instance ``of`` a workflow, which starts its work."""
 
-            self._post(min(url for url in self._presses() if instance_named(url).startswith(of)))
+            url, before = min(url for url in self._presses() if instance_named(url).startswith(of)), self._written()
+            self._post(url)
+            assert self._written() != before, f"{url} was offered and did nothing"
 
         @precondition(lambda self: self._stale())
         @rule(door=sampled_from(("web", "api")))
@@ -761,40 +770,53 @@ if HYPOTHESIS:
                 command, sends = press.capability, dict(press.given)
             self._ask(command, sends, getattr(self.test, by))
 
-        @rule()
-        def a_caddyfile_lands(self):
-            """Someone's own change of what every site of the machine is served by."""
+        @rule(server=sampled_from((MACHINE, ELSEWHERE)))
+        def a_caddyfile_lands(self, server=MACHINE):
+            """Someone's own change of what every site of ``server`` is served by."""
 
-            self.git.caddyfile = f"{int(self.git.caddyfile, 16) + 1:040x}"
+            self.git.caddyfiles[server] = f"{int(self.git.caddyfiles[server], 16) + 1:040x}"
             self._read_sites()
 
         @rule(read=sampled_from((True, False)))
         def the_caddyfile_goes_back(self, read):
             """That change reverted in git to the one the machine serves by, which HQ may not have ``read`` yet."""
 
-            self.git.caddyfile = self.serves["caddyfile"]
+            self.git.caddyfiles[MACHINE] = self.serves[MACHINE]["caddyfile"]
             if read:
                 self._read_sites()
 
         @precondition(lambda self: self._work(OperationRequest.Action.PUBLISH, OperationRequest.State.QUEUED))
+        @rule()
+        def the_folder_is_read_again(self):
+            """A sweep's read that finds what the last one did, whatever ran on the machine since."""
+
+            self._read_sites()
+
+        @rule()
+        def controller_takes_a_publish(self):
+            """The next one claimed, which has said nothing yet."""
+
+            if not self._work(OperationRequest.Action.PUBLISH, OperationRequest.State.CLAIMED):
+                claims = (("caddy.route", "publish"),)
+                self._acting(lambda: claim_next_operation(CONTROLLER, capabilities=claims, attempt=self._key()))
+
         @rule(ends=sampled_from(("loads", "loads", "refuses", "unreachable")))
         def controller_publishes(self, ends):
             """The line merged where git still holds it as it was asked over, and the server's word of the
             folder: it ``loads`` that, waits for its Caddyfile, or refuses it and has the line put back.
             One that ``forgets`` is a report HQ stopped in before it said what follows."""
 
-            claims = (("caddy.route", "publish"),)
-            claimed = self._acting(lambda: claim_next_operation(CONTROLLER, capabilities=claims, attempt=self._key()))
-            if claimed["operation"] is None:
+            self.controller_takes_a_publish()
+            if not (taken := self._work(OperationRequest.Action.PUBLISH, OperationRequest.State.CLAIMED)):
                 return  # A run has the machine.
-            work = OperationRequest.objects.get(pk=claimed["operation"]["id"])
+            work, server = taken[0], taken[0].input["server"]
             was, now, at = work.input["was"], work.input["now"], self.clock.at.isoformat()
             status, before, url = {}, dict(self.git.sites), "https://github.com/example/alpha/pull/9"
             if was != now and self.git.sites.get(SITE) == was:
                 self.git.sites = {SITE: now} if now else {}
                 status["merged"] = {"at": at, "number": 9, "url": url, "commit": f"{self._written()[0]:040x}"}
-            folder = self.git.folder
-            approved = work.input["approved"] == folder["caddyfile"] or folder["caddyfile"] == self.serves["caddyfile"]
+            folder, held = self.git.folders[server], self.serves[server]
+            approved = folder["caddyfile"] in (work.input["approved"], held["caddyfile"])
             if ends != "unreachable":
                 status["judged"] = folder
             if ends == "refuses":
@@ -806,11 +828,12 @@ if HYPOTHESIS:
                 changes = {"was": None, "now": {"caddyfile": "", "sites": ""}}
                 status |= {"waits_for": folder["caddyfile"], "changes": changes}
             elif ends != "unreachable":
-                sites = [{"name": name, "answers": True} for name in self.git.sites]
+                sites = [{"name": name, "answers": True} for name in self.git.sites_of(server)]
                 status |= {"applied": {"at": at}, "answered": {"at": at, "sites": sites}}
-                self.serves = folder
-                self.served |= {site["upstream"] for site in self.git.sites.values()}
-                self.serving = SITE in self.git.sites if ends == "loads" else None
+                self.serves = {**self.serves, server: folder}
+                if server == MACHINE:
+                    self.served |= {site["upstream"] for site in self.git.sites.values()}
+                    self.serving = SITE in self.git.sites if ends == "loads" else None
             success = ends in ("loads", "forgets")
             report = ControllerReport(
                 success=success,
@@ -850,7 +873,7 @@ if HYPOTHESIS:
             """A sweep's read of the folder in git and of what the server holds of it."""
 
             amend(REPOSITORY_KIND, change={**self.git.record, "read_at": self.clock.at.isoformat()})
-            amend(SERVER_KIND, change={"installed": self.serves})
+            _serve(self.serves)
             self._acting(lambda: folders_moved((REPOSITORY_KIND,), principal=internal_principal("controller")))
 
         @precondition(lambda self: self.head)
@@ -893,6 +916,7 @@ if HYPOTHESIS:
                     self._presses_open_their_instance(reader, notified)
                     self.offered.setdefault(reader.actor, set()).update(offered)
                     if reader is self.test.person:
+                        self._a_commit_is_approved_once(offered)
                         self._each_says_what_it_waits_on(listed, notified)
                     self.notified[reader.actor] = notified
                 self.listed = {each.row.pk for each in listed.values()}
@@ -1122,7 +1146,7 @@ class WorkflowTests(TestCase):
         # A provider nobody connected, asked on every sweep: what HQ never reads holds nothing open.
         url = "https://github.com/example/alpha"
         Project.objects.create(name="Example", slug="example", repository_url=url, dependency_updates=True)
-        store(SERVER_KIND, {"connection_ref": MACHINE, "running": True, "installed": Git().folder, "outdated": ""})
+        _serve(Git().folders)
         # HQ writes names in the site's domain, since it wrote one there.
         declare("example-name", "adguard.rewrite", {"domain": "other.example.com", "answer": "192.0.2.10"})
         ProviderInventory.objects.create(

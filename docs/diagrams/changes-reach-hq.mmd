@@ -8,7 +8,7 @@ flowchart TB
     rehearse["Rehearse<br/>on a copy of production's data"]
     approve{"Deploy<br/>approval in production"}
     runner["Self-hosted runner<br/>no Docker, one sudo rule"]
-    host["hq-host deploy → release<br/>verify · rehearse · sync · restart · install"]
+    host["hq-host deploy → release<br/>verify · sync · restart · install"]
     web["severino-hq-web.service<br/>HQ, healthy on the new image"]
 
     pr --> ci --> compose --> ready

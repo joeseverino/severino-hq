@@ -29,6 +29,7 @@ from hq.domains.control_plane.models import (
     OperationHost,
     OperationLease,
     OperationRequest,
+    WorkflowEnd,
     WorkflowInstance,
 )
 from hq.domains.control_plane.observations.automation import AutomationLoginRecord
@@ -49,6 +50,7 @@ from hq.platform.application.automation_procedures import AdoptedProcedure
 from hq.platform.application.automation_runs import (
     APPLY as APPLY_PREVIEW,
     REJECT as REJECT_PREVIEW,
+    applies_all,
     asks_nothing,
     capability_name,
     resource_key,
@@ -62,6 +64,7 @@ from hq.platform.application.derivation_testing import frozen
 from hq.platform.application.instance_rows import close_ended, rows, work_ended
 from hq.platform.application.machines import machine_catalog
 from hq.platform.application.outbound_work import run_for_host
+from hq.platform.application.projection import projection_scope
 from hq.platform.application.resource_operations import end
 from hq.platform.application.restart_flow import RESTART, ask_due
 from hq.platform.application.run_evidence import RunEvent, TaskOutcome
@@ -781,6 +784,8 @@ def _heads_previewed(
         for run in previews.order_by("created_at"):
             OperationRequest.objects.filter(pk=run.pk).update(created_at=scan.created_at, updated_at=scan.created_at)
             _carry_out(run, scan.created_at, _reported(ended))
+        # While its records still tell of it, before the next head takes its place.
+        date_instances()
 
 
 def heads_in_sync(person: Principal) -> None:
@@ -896,8 +901,9 @@ def _applied_from(preview: OperationRequest, person: Principal) -> OperationRequ
 
     at = timezone.now() - timedelta(minutes=4)
     with stamped(lambda *_: {"created_at": at}), doors.request(f"/commands/{APPLY_PREVIEW}/"):
-        asked = {"operation_id": str(preview.pk)}
-        answer = _ran(APPLY_PREVIEW, asked, principal=person, key=f"example-apply-{preview.pk}")
+        answer = _ran(
+            APPLY_PREVIEW, dict(applies_all(preview).sends), principal=person, key=f"example-apply-{preview.pk}"
+        )
     OperationRequest.objects.filter(pk=answer["operation"]["id"]).update(created_at=at, updated_at=at)
     return OperationRequest.objects.get(pk=answer["operation"]["id"])
 
@@ -905,8 +911,6 @@ def _applied_from(preview: OperationRequest, person: Principal) -> OperationRequ
 def apply_failed(person: Principal) -> None:
     """The apply ``person`` pressed from HQ's newest preview, failed."""
 
-    # What ran before that preview is dated first, or it reads as run since and settles the failure.
-    date_instances()
     run = _applied_from(_previews().latest("created_at"), person)
     _carry_out(run, run.created_at, _reported(HOST_FAILED))
 
@@ -1047,6 +1051,29 @@ def head_change_waits(person: Principal) -> None:
         _heads_previewed(person, HOST_CHANGES, releases=True, adopts=True)
 
 
+def head_changes_sites(person: Principal, *, lands: bool) -> None:
+    """The newest head changes the machines, their apps and the Caddyfile of
+    both, which the playbooks' repository holds (``site_steps.with_setup``);
+    given ``lands``, one HQ has yet to preview is there since."""
+
+    with numbered(_STALE):
+        _heads_previewed(person, HOST_CHANGES, releases=True)
+        if lands:
+            _head_read(PINNED_HEAD, "Keep the journal for 90 days (#43)")
+
+
+def head_releases(person: Principal) -> None:
+    """The newest preview applied by ``person``, and the release after it runs."""
+
+    run = _applied_from(_previews().latest("created_at"), person)
+    _carry_out(run, run.created_at, _reported(HOST_APPLIED))
+    release = OperationRequest.objects.get(instance=run.instance, resource__key=resource_key(APPS_APPLY))
+    # Asked before the loads that follow it, which the estate's clock dates alike.
+    at = release.created_at - timedelta(seconds=1)
+    OperationRequest.objects.filter(pk=release.pk).update(created_at=at, updated_at=at)
+    _carry_out(release, at, _working(((PULL_TASK, "started", f"{CHANGED_APPS[0]}: pull (1 of 2)"),)))
+
+
 def head_varies(person: Principal) -> None:
     """The newest head changes the machines, their apps and a variables file
     every playbook reads, and HQ's preview of it passed."""
@@ -1096,15 +1123,23 @@ def head_previewed_then_adopted(person: Principal) -> None:
 def date_instances() -> None:
     """Each workflow instance opened and ended when its work says, which a set dates after HQ filed it."""
 
-    # One whose later steps are another's runs ends as those say, once they are dated too.
-    beside = WorkflowInstance.objects.filter(workflow__in=[each.name for each in declared() if each.beside])
-    beside.update(ended_at=None, ended_as=None, steps=[])
+    # One done ends again as its steps say, once they are dated too, as does
+    # one whose later steps are another's runs: each that its name says and its
+    # records tell of now. One another took the place of keeps the steps it ended with.
+    workflows, newest = {each.name: each for each in declared()}, {row.name: row for row in rows()}
+    with projection_scope():
+        again = [
+            row.pk
+            for row in newest.values()
+            if row.ended_as == WorkflowEnd.DONE or (row.ended_at and workflows[row.workflow].beside)
+            if workflows[row.workflow].being(row) is not None
+        ]
+    WorkflowInstance.objects.filter(pk__in=again).update(ended_at=None, ended_as=None, steps=[])
     for row in rows():
         opened = min(each.created_at for each in (*row.runs, *row.requests))
         ended = row.ended_at and work_ended(row, ())
         WorkflowInstance.objects.filter(pk=row.pk).update(opened_at=opened, ended_at=ended)
-    if beside.exists():
-        close_ended()
+    close_ended()
 
 
 def approved_held(owner, ended: str) -> None:

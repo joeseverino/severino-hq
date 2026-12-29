@@ -142,7 +142,7 @@ NAVIGATION_GROUPS = {
     "Projects": "What gets made: the projects, their documentation and the repositories behind them.",
     "Web": "The public site and what it publishes, the messages it receives and how it is read.",
     "Business": "The company ledger: expenses, receipts, assets and the reports drawn from them.",
-    "Infrastructure": "What HQ expects of the live systems and keeps them to, and the machines and services they run on.",
+    "Infrastructure": "The live systems HQ manages, and the machines and services they run on.",
     "System": "HQ's own machinery: its connections and the controller that reads them, its runs, its audit log, its "
     "agents, this API and HQ itself.",
 }

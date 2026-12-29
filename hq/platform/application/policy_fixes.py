@@ -26,7 +26,7 @@ lazy from .tailnet_loopback import loopback_grants, moved_tests
 # justifies it; it raises ``PolicyError`` where that is nothing.
 type Derivation = Callable[[str, ManagedResource], str]
 
-UNREADABLE: Final = "HQ cannot read the policy as a JSON object, so it cannot edit it. Edit it in Tailscale."
+UNREADABLE: Final = "HQ cannot read the policy as JSON. Edit it in Tailscale."
 
 # Where a rule names who it admits and what it admits to.
 _RULE_SIDES = ("src", "dst")
@@ -172,9 +172,7 @@ def opened_paths(document: str, resource: ManagedResource) -> str:
     known = tailnet.devices()
     watcher = tailnet.observer(known)
     if watcher is None:
-        raise PolicyError(
-            "HQ does not know which tailnet device the controller runs on, so there is nothing to allow access from."
-        )
+        raise PolicyError("HQ does not know which tailnet device the controller runs on.")
     shut: set[tuple[str, int]] = set()
     for item in found.unreachable_consumers if (found := served(resource)) else ():
         target = tailnet.device_at(item.endpoint, known)
@@ -188,9 +186,7 @@ def opened_paths(document: str, resource: ManagedResource) -> str:
         if verdict.known and not verdict.allowed:
             shut.add((target.selector, port))
     if not shut:
-        raise PolicyError(
-            "The tailnet policy blocks none of the places that failed, so allowing more will not fix this."
-        )
+        raise PolicyError("The tailnet policy blocks none of the places that failed.")
 
     opened = document
     for selector, port in sorted(shut):

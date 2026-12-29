@@ -47,22 +47,22 @@
   ansible.builtin.slurp:
     src: "{{ served.tls[item] }}"
   loop: [ca_key, ca, key, chain]
-  register: held_files
+  register: tls_files
   failed_when: false
   no_log: true
 
 - name: Take what the host holds
   ansible.builtin.set_fact:
-    held: >-
-      {{ dict(held_files.results | map(attribute='item')
-         | zip(held_files.results | map(attribute='content', default='') | map('b64decode'))) }}
+    tls: >-
+      {{ dict(tls_files.results | map(attribute='item')
+         | zip(tls_files.results | map(attribute='content', default='') | map('b64decode'))) }}
   no_log: true
 
 # The pipe modules below run where the play runs from: this one is an action
 # of the controller's by its nature, the rest are delegated to it.
 - name: Make the CA's key
   community.crypto.openssl_privatekey_pipe:
-    content: "{{ held.ca_key or omit }}"
+    content: "{{ tls.ca_key or omit }}"
     type: ECC
     curve: secp256r1
     return_current_key: true
@@ -89,16 +89,16 @@
 
 - name: Read the CA's certificate
   community.crypto.x509_certificate_info:
-    content: "{{ held.ca }}"
+    content: "{{ tls.ca }}"
     valid_at:
       kept: "+365d"
   delegate_to: localhost
   register: ca_held
-  when: held.ca | length > 0
+  when: tls.ca | length > 0
 
 - name: Sign the CA's certificate
   community.crypto.x509_certificate_pipe:
-    content: "{{ held.ca or omit }}"
+    content: "{{ tls.ca or omit }}"
     provider: selfsigned
     csr_content: "{{ ca_request.csr }}"
     privatekey_content: "{{ ca_key.privatekey }}"
@@ -110,7 +110,7 @@
 
 - name: Make the certificate's key
   community.crypto.openssl_privatekey_pipe:
-    content: "{{ held.key or omit }}"
+    content: "{{ tls.key or omit }}"
     type: ECC
     curve: secp256r1
     return_current_key: true
@@ -138,17 +138,17 @@
 
 - name: Read the certificate
   community.crypto.x509_certificate_info:
-    content: "{{ held.chain }}"
+    content: "{{ tls.chain }}"
     valid_at:
       kept: "{{ renew_within }}"
   delegate_to: localhost
   register: chain_held
-  when: held.chain | length > 0
+  when: tls.chain | length > 0
 
 # Issued an hour back, so a sender's clock a little behind accepts it.
 - name: Issue the certificate
   community.crypto.x509_certificate_pipe:
-    content: "{{ held.chain or omit }}"
+    content: "{{ tls.chain or omit }}"
     provider: ownca
     csr_content: "{{ request.csr }}"
     ownca_content: "{{ ca.certificate }}"

@@ -12,7 +12,9 @@ from time import monotonic
 from typing import override
 
 from django.conf import settings
+from django.contrib import messages
 from django.contrib.auth import middleware as auth_middleware
+from django.contrib.auth.views import redirect_to_login
 from django.core.exceptions import PermissionDenied
 from django.http import HttpResponse
 from django.template.response import SimpleTemplateResponse
@@ -28,11 +30,14 @@ from hq.platform.core.outbound import serving
 from hq.platform.core.write_bounds import NOTHING, writes
 lazy from hq.platform.application import automation_adoption, derivations, derived_flight, derived_store, fragments
 lazy from hq.platform.application.pages import authorizes_itself, page_refusal
+lazy from hq.platform.application.passkey import PressWaits
 lazy from hq.platform.application.projection import projection_scope
 lazy from hq.platform.application.request.identity import signed_in
 lazy from hq.platform.application.routes import urlconf_in_force
-lazy from hq.platform.application.security import API_INTERFACE, API_NAMESPACE, WEB_INTERFACE
+lazy from hq.platform.application.security import API_INTERFACE, API_NAMESPACE, WEB_INTERFACE, safe_next
 lazy from hq.platform.application.web_writes import scripted
+
+lazy from .oidc_views import ask_passkey
 
 _request_logger = logging.getLogger("severino.request")
 
@@ -225,9 +230,15 @@ class LoginRequiredMiddleware(auth_middleware.LoginRequiredMiddleware):
 
     A page's script is answered 401, on which it opens its page again
     (``hqFetch``), whose own redirect signs the person in and returns; an
-    extension's routes that carry their own authentication answer it too. A page's capability (``pages.page_refusal``) is
-    checked here too, the one place every routed view passes through.
+    extension's routes that carry their own authentication answer it too. A form
+    sent plainly is told nothing was saved, and returns to the page it was on.
+    A page's capability (``pages.page_refusal``) is checked here too, the one
+    place every routed view passes through. A press that needs a passkey is
+    sent on to it here too.
     """
+
+    def process_exception(self, request, exception):
+        return ask_passkey(request, exception) if isinstance(exception, PressWaits) else None
 
     @override
     def process_view(self, request, view_func, view_args, view_kwargs):
@@ -236,7 +247,15 @@ class LoginRequiredMiddleware(auth_middleware.LoginRequiredMiddleware):
         redirected = super().process_view(request, view_func, view_args, view_kwargs)
         if redirected is not None:
             # A script cannot follow a sign-in to another origin.
-            return HttpResponse(status=401) if scripted(request) else redirected
+            if scripted(request):
+                return HttpResponse(status=401)
+            if request.method != "POST":
+                return redirected
+            messages.error(request, "You were signed out. Nothing was saved.")
+            # The address a form posts to may answer no GET.
+            return redirect_to_login(
+                safe_next(request, fallback=request.get_full_path(), given=request.headers.get("Referer", ""))
+            )
         refusal = page_refusal(request.user, view_func, view_kwargs)
         if refusal is not None:
             # Django's own 403 page, which names no capability and shows nothing of the page's.

@@ -1,9 +1,9 @@
 """The structural bar as a gate: fail on a near-duplicate function pair outside
 tests that the baseline does not list (Structural Gate, in docs).
 
-``--record`` rewrites the baseline; ``--pairs`` prints every pair with what
-explains it. The pairs are kept under var/structural by a digest of their
-inputs, so a run on inputs already read answers without the graph.
+``--record`` rewrites the baseline. The pairs are kept under var/structural by
+a digest of their inputs, so a run on inputs already read answers without the
+graph.
 """
 
 from __future__ import annotations
@@ -19,13 +19,13 @@ from pathlib import Path
 
 from hq.platform.application.ui import counted
 from tools.gate.tree import working_tree
-from tools.structural.classify import COLUMNS, similar_pairs
+from tools.structural.pairs import COLUMNS, similar_pairs
 from tools.task import Usage, usage
 
 ROOT = Path(__file__).resolve().parents[2]
 BASELINE = Path(__file__).with_name("baseline.txt")
 TOOL = "codebase-memory-mcp"
-# Each function's MinHash fingerprint, compared here at the classifier's
+# Each function's MinHash fingerprint, compared here at the bar's
 # threshold: the graph's own SIMILAR_TO edges stop at a fixed, higher one.
 QUERY = f"MATCH (f) WHERE f:Function OR f:Method RETURN {', '.join(COLUMNS)}"
 # The answer for each set of inputs the bar has read, by its key: an
@@ -37,8 +37,9 @@ KEPT = 16
 # under it, and nothing but the bar writes here.
 COPY = CACHE / "tree"
 HEADER = (
-    "# Structural baseline for `mise run lint:structural`: each near-duplicate\n"
-    "# pair outside tests. Pairs only leave. Rewrite with --record.\n"
+    "# The near-duplicate pairs outside tests that a review found to be two\n"
+    "# functions; `mise run lint:structural` fails on any other. The list only\n"
+    "# shrinks. Rewrite with --record.\n"
 )
 
 
@@ -72,7 +73,7 @@ def cli(store: Path, tool: str, arguments: dict) -> dict:
 
 def graph_pages(store: Path, project: str) -> list[dict]:
     """Every page of the answer: the graph pages a large result, and the
-    classifier refuses one that does not add up to its total."""
+    bar refuses one that does not add up to its total."""
 
     pages, cursor = [], None
     while True:
@@ -90,17 +91,6 @@ def graph_pages(store: Path, project: str) -> list[dict]:
             return pages
 
 
-def build_inspector(directory: Path) -> Path:
-    """The Go syntax reader, from the controller's module: it uses the standard
-    library only, so no provider code is loaded."""
-
-    program = directory / "structural-inspector"
-    subprocess.run(
-        ["go", "build", "-o", str(program), "./cmd/structural-inspector"], cwd=ROOT / "controller", check=True
-    )
-    return program
-
-
 def main(asked: Usage) -> int:
     # Only the repository's ignore rules apply, so every machine reads the same files.
     tree = working_tree(ROOT, user_ignores=False, leaving=[str(BASELINE.relative_to(ROOT))])
@@ -114,23 +104,16 @@ def main(asked: Usage) -> int:
     else:
         print(f"structural bar: answered from {CACHE.relative_to(ROOT)}, which read these same inputs", file=sys.stderr)
 
-    # One line, so a gate's verdict is never pushed out of view by pairs that pass.
-    explained = sum(1 for reason in current.values() if reason)
-    print(f"{counted(explained, 'similar pair', 'similar pairs')} explained by a classification", file=sys.stderr)
-    if asked.switch("pairs"):
-        for line, reason in current.items():
-            print(f"{line.removeprefix('similar ')}\t{reason or 'unexplained'}")
-    unexplained = [line for line, reason in current.items() if not reason]
     if asked.switch("record"):
-        BASELINE.write_text(HEADER + "".join(f"{line}\n" for line in unexplained))
+        BASELINE.write_text(HEADER + "".join(f"{line}\n" for line in current))
         print("structural baseline recorded")
         return 0
-    return compare(unexplained)
+    return compare(current)
 
 
-def measure(tree: str) -> dict[str, str | None] | None:
-    """Every pair outside tests with what explains it, from a graph of
-    ``tree``; None when the classifier refuses the graph."""
+def measure(tree: str) -> list[str] | None:
+    """Every pair outside tests, from a graph of ``tree``; None when the
+    graph's answer is refused."""
 
     project = "structural-bar"
     # The graph's indexes outlive the run, so the graph's own incremental
@@ -151,7 +134,7 @@ def measure(tree: str) -> dict[str, str | None] | None:
         check_out(tree)
         cli(store, "index_repository", {"repo_path": str(COPY), "mode": "full", "name": project})
         try:
-            return similar_pairs(COPY, build_inspector(store), graph_pages(store, project))
+            return similar_pairs(COPY, graph_pages(store, project))
         except ValueError as refused:
             print(f"the structural bar cannot trust the graph: {refused}", file=sys.stderr)
             return None
@@ -181,19 +164,16 @@ def check_out(tree: str) -> None:
 
 
 def inputs_key(tree: str) -> str:
-    """Everything the pairs depend on, as one digest: the graph and Go
-    releases that read the tree, and the tree of every file git sees, the
-    bar's own among them, which the graph indexes. The baseline is left out:
-    it is compared after."""
+    """Everything the pairs depend on, as one digest: the graph's
+    release, and the tree of every file git sees, the bar's own among them,
+    which it indexes. The baseline is left out: it is compared after."""
 
-    digest = hashlib.sha256()
-    for command in ([TOOL, "--version"], ["go", "version"]):
-        digest.update(subprocess.run(command, cwd=ROOT, check=True, capture_output=True).stdout)
+    digest = hashlib.sha256(subprocess.run([TOOL, "--version"], check=True, capture_output=True).stdout)
     digest.update(tree.encode())
     return digest.hexdigest()
 
 
-def cached(key: str) -> dict[str, str | None] | None:
+def cached(key: str) -> list[str] | None:
     """The pairs a run with these inputs found, or None when none is kept."""
 
     entry = CACHE / f"{key}.json"
@@ -206,7 +186,7 @@ def cached(key: str) -> dict[str, str | None] | None:
     return pairs
 
 
-def keep(key: str, pairs: dict[str, str | None]) -> None:
+def keep(key: str, pairs: list[str]) -> None:
     """Keep these pairs as the answer for these inputs, and drop all but the KEPT newest entries."""
 
     CACHE.mkdir(parents=True, exist_ok=True)
@@ -233,11 +213,11 @@ def compare(current: list[str]) -> int:
     known = set(BASELINE.read_text().splitlines())
     new = [line for line in current if line not in known]
     for line in new:
-        print(f"new near-duplicate outside tests: {line.removeprefix('similar ')}", file=sys.stderr)
+        print(f"new near-duplicate outside tests: {line}", file=sys.stderr)
     if new:
         print(
             f"{counted(len(new), 'new near-duplicate pair', 'new near-duplicate pairs')} outside tests. The baseline only"
-            " shrinks, so the cure is to merge each pair into one function. `mise run lint:structural` lists them.",
+            " shrinks, so the cure is to merge each pair into one function.",
             file=sys.stderr,
         )
         return 1

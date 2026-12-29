@@ -9,12 +9,13 @@ from django.urls import reverse
 from django.utils import timezone
 
 from hq.domains.control_plane.models import InboundEvent, InboundOutcome, InboundSource
-from hq.domains.control_plane.observations.host import RENDER_STATUS_KIND, UNIT_KIND
+from hq.domains.control_plane.observations.host import REHEARSAL_KIND, REHEARSAL_PASSED, RENDER_STATUS_KIND, UNIT_KIND
 from hq.platform.application.security import cli_principal
 from hq.platform.core.testing import declare, operator
 
 from ..app_updates import update_said
-from ..containers.words import UPDATE_AVAILABLE
+from ..containers.running import containers
+from ..containers.words import UP_TO_DATE, UPDATE_AVAILABLE
 from ..github_estate_testing import check_runs
 from ..hq_context import hq_context
 from ..inventory_testing import store
@@ -25,11 +26,13 @@ PREVIOUS = "sha256:" + "b" * 64
 HQ = "Example/HQ"
 IMAGE = f"ghcr.io/example/hq/composition@{DIGEST}"
 HEAD = "c" * 40
+# The pull request's head its image was composed of, a commit no branch holds.
+BUILT = "9" * 40
 SITE = override_settings(
     SEVERINO_SITE_HOST="hq.example.com",
     ALLOWED_HOSTS=["hq.example.com", "testserver"],
     SEVERINO_HQ_SOURCE=f"https://github.com/{HQ}",
-    SEVERINO_HQ_REVISION=HEAD,
+    SEVERINO_HQ_REVISION=BUILT,
 )
 
 
@@ -252,6 +255,16 @@ class ProjectionTests(TestCase):
         self.assertIn("main", found.release.standing)
         self.assertEqual((said.tone, "Main" in said), ("attention", True))
 
+        # HQ runs that commit as its deploy goes on, before GitHub holds it as live or its container is read again.
+        going = deployment(HEAD, PREVIOUS, outcome="", state="in_progress")
+        store("github.repository", repository(deployments=[going, deployment("e" * 40)]))
+        store(REHEARSAL_KIND, {"revision": BUILT, "image": going["image"], "result": REHEARSAL_PASSED})
+        with mock.patch("hq.platform.application.request.path.own_container_id", return_value="f" * 12):
+            found = hq_context(principal=cli_principal())
+
+            self.assertEqual({item.standing.update_state for item in containers()}, {UP_TO_DATE})
+            self.assertEqual((found.release.behind, found.release.commit), (False, HEAD))
+
 
 @SITE
 class ProblemTests(TestCase):
@@ -380,7 +393,7 @@ class ResourceTests(TestCase):
 
     def test_what_each_event_of_a_deploy_tells_is_what_the_next_read_says(self):
         """A release's run started, its deploy waited for its reviewer, was
-        approved and ended live with a check failed, then its run ended. An
+        approved and went live, then its run ended. An
         open update's checks ran, failed, ran again and ran on a newer head,
         and main moved past a commit whose nightly run fails it. What every
         answer says after each event is what it says once GitHub is read again."""
@@ -460,7 +473,7 @@ class ResourceTests(TestCase):
             (None, "in_progress", minutes[35]),
             (waits, "", minutes[33]),
             (began, "", minutes[30]),
-            (live["live-check-failed"], "", minutes[20]),
+            (live["live"], "", minutes[20]),
             (None, "completed", minutes[10]),
         ):
             with self.subTest(status or state["description"]):
@@ -471,7 +484,7 @@ class ResourceTests(TestCase):
                 else:
                     said = {"state": state["state"], "description": state["description"]}
                     tell(HEAD, said=at, made=minutes[40], **said)
-                    ended = {} if state in (waits, began) else {"outcome": "live-check-failed", "ended_at": stamp(at)}
+                    ended = {} if state in (waits, began) else {"outcome": "live", "ended_at": stamp(at)}
                     release = {**release, **said, "url": f"{RUN}/8/job/8", "state_at": stamp(at), **ended}
                 # Every event so far laid over the one read before them all.
                 read(minutes[39], recorded, **first)
@@ -538,8 +551,6 @@ class ResourceTests(TestCase):
         _, held, approved, went, over = found
         self.assertEqual([[run["sha"] for run in each["waiting"]] for each in (held, approved)], [[HEAD], []])
         self.assertTrue(went["page"]["live_from"] and not went["page"]["live_until"])
-        self.assertTrue(went["page"]["check_failed"])
-        self.assertIn("release-check-failed", {rule for rule, *_ in went["findings"]})
         self.assertEqual(
             [(each["run"].id, each["run"].status) for each in (went, over)], [(8, "in_progress"), (8, "completed")]
         )

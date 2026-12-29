@@ -11,14 +11,12 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
 	"github.com/joeseverino/severino-hq/controller/runtime"
 )
 
 // HQ's port is systemd's: WebSocketUnit binds it from boot to shutdown and
 // hands the one listening socket to `hq-host run-web`, which hands it to a web
-// container once that container is healthy, as HAProxy's seamless reload and
-// nginx's binary upgrade hand theirs on. A request that comes while no web
+// container once that container is healthy. A request that comes while no web
 // serves waits in the kernel's queue.
 //
 // Its security properties:
@@ -59,17 +57,6 @@ func HeldListener(getenv func(string) string) (Listener, error) {
 	}
 	syscall.CloseOnExec(systemdListener)
 	return systemdListener, nil
-}
-
-// Again starts this process again as program, which takes the listener as
-// this one did, and returns only where it could not.
-func (l Listener) Again(program *hostcore.Cmd) error {
-	if _, _, errno := syscall.Syscall(syscall.SYS_FCNTL, uintptr(l), syscall.F_SETFD, 0); errno != 0 {
-		return errno
-	}
-	err := program.Exec()
-	syscall.CloseOnExec(int(l))
-	return err
 }
 
 // Hand sends the listener to the web waiting in dir, which runs as uid, and

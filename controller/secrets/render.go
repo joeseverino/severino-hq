@@ -499,33 +499,46 @@ func (r *Runner) render(ctx context.Context, tree *install.Tree, status *secrets
 	// only then is anything installed touched.
 	layout := config.Layout
 	var encoded []byte
-	var stage *install.Stage
+	stage, err := tree.NewStage()
+	if err != nil {
+		return Result{}, err
+	}
+	defer stage.Close()
 	if out.Withheld == nil {
-		if stage, encoded, err = stageController(tree, out, layout); err != nil {
+		if encoded, err = stageController(stage, out, layout); err != nil {
 			return Result{}, err
 		}
-		defer stage.Close()
 	}
 	if err := r.at("staged"); err != nil {
 		return Result{}, err
 	}
 
+	// A changed environment is tried before it replaces one, and before the
+	// lock below, which the launcher would wait on meanwhile.
+	current, ok := install.Read(tree.Web(), install.AppEnvName, layout.WebUID, 0o400)
+	differs := !ok || !bytes.Equal(current, out.AppEnv)
+	if _, err := tree.Web().Lstat(install.AppEnvName); err == nil && differs {
+		if err := stage.Write("web-env", out.AppEnv, layout.WebUID, layout.WebGID, 0o400); err != nil {
+			return Result{}, err
+		}
+		if err := r.Web.Try(ctx, stage.Path("web-env")); err != nil {
+			return Result{}, err
+		}
+	}
+
 	result := Result{Outcome: secretstatus.OutcomeRendered}
 	// Every installed file changes under the lock the launcher copies them
-	// with, the application environment included: its in-place write truncates
-	// first. Taken before anything is touched, so a launcher that holds it
+	// with. Taken before anything is touched, so a launcher that holds it
 	// longer than the wait leaves this run with nothing half done.
 	unlock, err := tree.LockSSH(ctx)
 	if err != nil {
 		return result, err
 	}
 	defer unlock()
-	// The restart is owed from before the first byte is written until the
+	// The restart is owed from before the environment is replaced until the
 	// container is healthy on it. A run that dies in between leaves the mark,
 	// and the next run, finding the file already equal, still restarts.
 	_, owed, _ := r.pending(tree)
-	current, ok := install.Read(tree.Web(), install.AppEnvName, layout.WebUID, 0o400)
-	differs := !ok || !bytes.Equal(current, out.AppEnv)
 	if differs || owed {
 		if err := r.markPending(tree, out.AppEnv); err != nil {
 			return result, err
@@ -534,13 +547,12 @@ func (r *Runner) render(ctx context.Context, tree *install.Tree, status *secrets
 	if err := r.at("marked"); err != nil {
 		return result, err
 	}
-	// The web container binds the file, so it is updated in place.
-	changed, err := install.InPlace(tree.Web(), install.AppEnvName, out.AppEnv, layout.WebUID, layout.WebGID, 0o400)
-	if err != nil {
-		return result, err
+	if differs {
+		if err := tree.WriteAppEnv(out.AppEnv); err != nil {
+			return result, err
+		}
 	}
-	result.WebChanged = changed
-	result.Changed = result.WebChanged
+	result.WebChanged, result.Changed = differs, differs
 	if err := r.at("web-env"); err != nil {
 		return result, err
 	}
@@ -620,30 +632,23 @@ func holdsConnections(tree *install.Tree, uid int) bool {
 
 // stageController encodes the connections document and stages it with the
 // identities, beside the runtime directory they are renamed into.
-func stageController(tree *install.Tree, out project.Output, layout install.Layout) (*install.Stage, []byte, error) {
+func stageController(stage *install.Stage, out project.Output, layout install.Layout) ([]byte, error) {
 	encoded, err := out.Document.Encode()
 	if err != nil {
-		return nil, nil, err
-	}
-	stage, err := tree.NewStage()
-	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	if err := stage.Write("connections", encoded, layout.RootUID, layout.RootGID, 0o400); err != nil {
-		stage.Close()
-		return nil, nil, err
+		return nil, err
 	}
 	if err := stage.Mkdir(install.SSHDirName); err != nil {
-		stage.Close()
-		return nil, nil, err
+		return nil, err
 	}
 	for _, file := range out.SSH {
 		if err := stage.Write(install.SSHDirName+"/"+file.Name, file.Data, layout.RootUID, layout.RootGID, file.Mode); err != nil {
-			stage.Close()
-			return nil, nil, err
+			return nil, err
 		}
 	}
-	return stage, encoded, nil
+	return encoded, nil
 }
 
 // installController moves the connections document and the identities into

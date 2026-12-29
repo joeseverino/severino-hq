@@ -870,12 +870,12 @@ CONNECTIONS = {
         create="A random token, set as the inbound-events Worker's SOCKET_TOKEN secret by its deploy.",
         create_url="https://developers.cloudflare.com/workers/configuration/secrets/",
         address_is="The Worker's socket, wss://NAME/socket, by the name on your zone it answers on.",
-        gives="Your providers' events as they happen, so what changed is read in seconds.",
+        gives="Your providers' events as they happen.",
         observes=(
             Observes(
                 name="inbound_events.hear",
                 label="Provider events",
-                summary="Hears each event your providers send the inbound-events Worker, as it arrives.",
+                summary="Hears each event your providers send, as it arrives.",
                 subject_resource="inbound_events",
                 # The token opens the socket and carries no permission.
                 asks_no_scope=True,

@@ -6,11 +6,13 @@ A record that only says why a part was unreadable is left to the facts.
 """
 
 from collections.abc import Callable, Iterable, Mapping
+from dataclasses import replace
 from typing import Any
 
 from hq.domains.control_plane.observations.contract import ObservationRecord
 from hq.domains.control_plane.observations.portainer import (
     CONTAINER_KIND,
+    DEFAULT_NETWORKS,
     ENVIRONMENT_KIND,
     IMAGE_KIND,
     NETWORK_KIND,
@@ -26,14 +28,15 @@ from hq.domains.control_plane.observations.portainer import (
 )
 
 from .absence import UNREPORTED, Absent, DoesNotApply, NoneHeld
+from .containers.running import container_watchers
 from .docker_estate import IMAGE_BEHIND, image_names, image_verdicts, kept_names
-from .entity_links import entity_link
+from .entity_links import container_link, entity_link
 from .facts import emptied_through, readings
 from .freshness import freshness, last_read
 from .labels import Listed, capfirst, human_bytes, lower_first
 from .moments import when_day
 from .page_body import Section, listed
-from .tables import Cell, Said
+from .tables import Below, Cell, Said
 from .tone import Phrase, Tone
 from .ui import counted
 lazy from .connections.credential_sight import EMPTIED
@@ -111,8 +114,30 @@ def docker_line(machine) -> Listed[Said] | None:
     return Listed(f"Docker {_version(record)}".strip(), environment_state(record), through)
 
 
+def _network(record: NetworkRecord, projects: set[str]) -> Cell:
+    """A network by what it is: one of Docker's own in words, a Compose
+    project's as its app, linked to the container that is the app. Docker's
+    name for either is on its row's open line."""
+
+    app = record.name.removesuffix("_default")
+    if own := DEFAULT_NETWORKS.get(record.name):
+        cell = Cell(own)
+    elif app == record.name or app not in projects:
+        return Cell(record.name)
+    elif held := app if app in record.containers else record.containers[0] if len(record.containers) == 1 else "":
+        page = container_link(record.host, held, container_watchers().get((record.host, held), ""))
+        cell = Cell.of(replace(page, label=app))
+    else:
+        cell = Cell(app)
+    return replace(cell, below=(Below("Docker's name", (Cell(record.name, readout=True),)),))
+
+
 def _networks(machine) -> Section | None:
-    records = sorted(_records(machine, NetworkRecord), key=lambda record: record.name)
+    projects = {record.name for record in _records(machine, StackRecord)}
+    records = sorted(
+        (each for each in _records(machine, NetworkRecord) if each.containers or each.name not in DEFAULT_NETWORKS),
+        key=lambda record: record.name,
+    )
     if not records:
         return None
     return Section(
@@ -121,8 +146,8 @@ def _networks(machine) -> Section | None:
             ("Network", "Driver", "Subnet", "Containers"),
             (
                 (
-                    Cell(record.name),
-                    _text(record.driver),
+                    _network(record, projects),
+                    Cell() if record.name == "none" else _text(record.driver),
                     _names(record.subnets, "subnets"),
                     _names(record.containers, "containers"),
                 )

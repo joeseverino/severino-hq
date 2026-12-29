@@ -15,7 +15,7 @@ from django.test import TestCase
 from django.utils import timezone
 
 from hq.domains.control_plane.connection_shapes import READ_PROFILE
-from hq.domains.control_plane.models import ManagedResource, OperationLease, OperationRequest
+from hq.domains.control_plane.models import ManagedResource, OperationLease, OperationRequest, WorkflowInstance
 from hq.domains.control_plane.observations.automation import LOGIN_KIND
 from hq.domains.control_plane.observations.host import RENDER_STATUS_KIND
 from hq.domains.control_plane.tests import bridge_client
@@ -35,6 +35,7 @@ from ..resource_operations import OperationCommand, enqueue, request_lifecycle, 
 from ..run_outcome import Ending, ended_as
 from ..run_reads import get_run
 from ..security import cli_principal, internal_principal
+from ..sequence_reads import get_instance
 from ..work_runs import CANCEL, recent_runs, run_of
 from .consent import consented
 from .inventory_records import A_REWRITE, a_sweep
@@ -291,6 +292,16 @@ class EndedRunTests(LeasedRunTestCase):
                     ended = AuditLog.objects.filter(object_id=self.operation_id).latest("pk")
                     self.assertEqual(ended.message, "Stopped reporting")
                 transaction.set_rollback(True)
+
+    def test_a_workflow_worked_as_long_as_its_run_never_as_long_as_it_waited_for_a_person(self):
+        self.claim()
+        self.report()
+        run = OperationRequest.objects.filter(pk=self.operation_id)
+        run.update(claimed_at=F("completed_at") - timedelta(seconds=5))
+        instance = self.operation().instance
+        WorkflowInstance.objects.filter(pk=instance.pk).update(opened_at=F("ended_at") - timedelta(hours=1))
+
+        self.assertEqual(get_instance(str(instance.pk), principal=PERSON)["duration_seconds"], 5)
 
     def test_cancelling_a_run_its_lapse_ended_answers_that_ending_and_keeps_it(self):
         self.claim()

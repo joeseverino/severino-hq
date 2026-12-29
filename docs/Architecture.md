@@ -484,7 +484,9 @@ starts from an empty cache.
 **Revisions.** `core.Revision` holds one counter per table. Insert, update and
 delete triggers on every model table move it inside the writing statement. So
 `save()`, `QuerySet.update()`, `bulk_create()`, a cascade and raw SQL all move
-it, and a counter never commits apart from its rows.
+it, and a counter never commits apart from its rows. A projection reads them
+before the first read it shares (`projection.table_revisions`), so an answer is
+never stamped with a revision newer than what it was made from.
 
 `hq.platform.core.revisions.install` restores the triggers after every
 `migrate`, since SQLite drops them when a migration rebuilds a table. It also
@@ -618,8 +620,7 @@ them in memory (`application.passes`), so they start again with the process.
 The same wake settles each of the keeper's duties, work that is no derived
 answer (`core.duties`), before it derives anything, and settles one asked
 meanwhile between two questions, so a ring never waits on deriving. It takes
-them up once its process answers for HQ
-([Handing over](Deployment.md#handing-over)), so no pass is rung for before the
+them up once its process answers for HQ, so no pass is rung for before the
 bridge it asks is there. Whether a controller pass is due is one
 (`cadence.ring_when_due`): asked when a write to queued work, a managed record
 or a reading's next moment commits, when the moment the last ask named comes
@@ -656,8 +657,7 @@ navigation in its order, and never the API reference, which costs the most and
 is opened least. Between two pages it settles its duties. A visit gives way to
 requests (`derived_flight.behind_requests`): before each statement it sends, it
 waits for those in flight, unless it is deriving, which a request may be waiting
-for. A web that takes over from another visits them before it has the port
-([Handing over](Deployment.md#handing-over)). What the pages ask is stored and remembered like any
+for. What the pages ask is stored and remembered like any
 reader's, so the first visit a person makes finds it warm. The walk, the one
 `manage.py page_costs` measures pages with in perf and a release's rehearsal, reads
 through a session of its own because a page reads its session from the store
@@ -1600,8 +1600,7 @@ has to be worded around a credential:
 HQ runs. It drops every capability and sets `no-new-privileges`, with a
 read-only root, a `noexec` scratch tmpfs, caps on its memory and processes,
 and `--pull never`. Every container `hq-host` makes is one declaration
-(`controller/host/container.go`) whose zero value is that confinement, and a
-rehearsal's probe pass runs under the pass's own. Its
+(`controller/host/container.go`) whose zero value is that confinement. Its
 entrypoint is `/usr/local/bin/hq-controller`, the static Go binary the image's
 `controller` stage built, so the host needs no toolchain and cannot drift from
 the deployed application. It runs as the web process's unprivileged UID, which
@@ -1673,6 +1672,10 @@ pass's own output line splits the container's time (`phases`, in milliseconds).
   and cut to its length. Never the payload. A repeated refusal replaces its
   row, the next accepted call of that action by that controller deletes it, and
   the controller is answered whether or not it is kept.
+- **An error of HQ's own is on Errors.** Each call has an id of its own, under
+  which an error logged while it runs is kept with its traceback
+  (`core.server_errors`). A step that fails after a sweep is stored is kept so
+  too, and the sweep's other steps run (`sweep.record_sweep`).
 - **Calls may run together.** Each runs on a thread with its own database
   connection; transactions begin `IMMEDIATE` and a writer waits up to the busy
   timeout for the one ahead.
@@ -2097,8 +2100,20 @@ the machines stops at Adopt instead, one press on a row named by the commit, and
 so does one whose apply adopted nothing. Adopt on the Playbooks page takes the
 same scan at any step.
 
+The press approves each changed `Caddyfile` that waits on a server of the
+commit's repository too, by its git blob. The sites declare that
+(`SequenceSpec.with_setup`, `setup_sites.SITES`), so the playbooks know nothing
+of them. What waits then decides, never the commit's list of files. The names
+of those servers are said beside the press, and the files are in the preview's
+**Diff**. Each server loads its folder after the release, and the way's last
+step, Caddyfiles, holds it open until every load ended. While a setup waits, a
+`Caddyfile` has no press of its own (`site_publish.BY_ITSELF`), and a load HQ
+would ask for by itself, of a changed `sites.caddy` alone, waits for the setup
+as well. An approver needs the capability of each, and a press or a call that
+names other blobs than those that wait is refused.
+
 The approval binds the preview and its commit, both playbooks as adopted, the
-machines of each, and each commit the release applies, by app and machine.
+machines of each, each `Caddyfile` by its blob, and each commit the release applies, by app and machine.
 Any of them moving before the press stales the request. After it, the run
 hands the release on as approved (`Flow.hands`), and `APPLY.then` queues it
 once that run succeeds (`app_release_runs.after_setup`), as its requester and
@@ -2379,7 +2394,10 @@ A server's publish (`caddy.route:publish`) is in the same queue
 (`models.TAKES_ITS_TURN`), since a release of the server's apps locks the
 receiver out. It and a run wait for each other only where both change the
 machine: a preview, or a playbook that only reads, holds up no publish and
-waits for none.
+waits for none. Publishes of one server go one after another, so an approval
+pressed while HQ has the server load its folder again by itself runs once that
+load ends. Until that load says something of the Caddyfile, the approval before
+it still waits and is still offered.
 
 A queued run waits its turn (`automation_verdict.waits_its_turn`): while a
 claimed run, or one queued before it, shares its playbook or one of its
@@ -2427,8 +2445,9 @@ What follows a step is declared on the step, by the action of its work
 once it ends, however it ended (`resource_operations.end`). What the work hands on is held by its
 instance, by that work's id (`Flow.hands`, `instance_rows.handed`), so a later
 press changes nothing an earlier one fixed. A merge GitHub refused is asked again by the next approval at the
-same head, and the controller reads the pull request and refuses a merge into
-any branch but the default (`not_default_branch`). The controller's settle of
+same head, and the controller reads the pull request and refuses a merge in
+a repository HQ's update plan does not name (`not_planned`), from a fork
+(`from_fork`) or into any branch but the default (`not_default_branch`). The controller's settle of
 the merge with its commit queues the apply, that commit as its `revision`, as
 the merge's requester and approver (`automation_runs.queue_follow_up`),
 refused once they may no longer run the playbook, by what their role grants

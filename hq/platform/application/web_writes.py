@@ -10,6 +10,7 @@ once, as a token's write does. A refused answer is
 import json
 import secrets
 from collections.abc import Iterable, Mapping
+from dataclasses import replace
 from functools import cache
 from typing import TYPE_CHECKING, Any, NamedTuple, TypeAliasType, Unpack, get_type_hints
 
@@ -23,12 +24,13 @@ from pydantic import ConfigDict, TypeAdapter, ValidationError
 from pydantic_core import to_json
 lazy from django.forms import BaseForm
 
-from . import capabilities
+from . import capabilities, passkey
 from .call_envelope import Beside
 from .capabilities import Ran, enveloped, first_answer, run_capability
 from .forms import file_as_sent
 from .integration_specs import STALE_WRITE_KEYWORD, capability_schema, command_adapter
 from .json_schemas import fields as whole_fields
+from .refusal_codes import Code
 from .security import web_principal
 from .sequence_steps import INSTANCE
 lazy from .record_errors import Refused
@@ -69,17 +71,22 @@ def run_posted(request: HttpRequest, name: str, payload: dict[str, Any], **besid
     """Run ``name`` as the signed-in person, under the key their form posted,
     with what the form sent as text read in the command's types
     (``_as_documented``), as a press of the workflow instance its address
-    names (``SequenceSpec.press_url``), a form's link or a control's route."""
+    names (``SequenceSpec.press_url``), a form's link or a control's route.
+    One that needs a passkey is kept and asked for it (``passkey.PressWaits``)."""
 
     spec = capabilities.capability_spec(name)
     named: Beside = {"instance": request.GET.get(INSTANCE), **beside}
-    return run_capability(
+    sent = payload if spec is None else _as_documented(spec.command_type, payload)
+    ran = run_capability(
         name,
-        payload if spec is None else _as_documented(spec.command_type, payload),
-        principal=web_principal(request.user),
+        sent,
+        principal=replace(web_principal(request.user), passkey_at=passkey.proof(request)),
         idempotency_key=_call_key(request),
         **named,
     )
+    if isinstance(ran, Refused) and ran.code == Code.INSUFFICIENT_USER_AUTHENTICATION:
+        raise passkey.PressWaits(name, sent, beside.get("target"))
+    return ran
 
 
 def _as_documented(command_type: type, payload: dict[str, Any]) -> dict[str, Any]:

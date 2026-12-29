@@ -266,20 +266,24 @@ def by_doing(items: list[Told]) -> list[dict[str, Any]]:
     return [whole(found, label)[0] for label, found in groups.items() if found]
 
 
-def at_a_glance(items: list[Told], short: int) -> list[Told]:
-    """What a glance at Notifications reads of ``items``, what waits: the held
-    requests, what else is yours to approve (``decisions.doing``) and the
-    work a person set going, at any length, which stays from
-    their press until its outcome was shown (``instances.OUTCOME_SHOWN``),
-    then what is urgent while the whole stays ``short``; each in the order
-    its page lists them (``by_doing``)."""
+def at_a_glance(items: list[Told], short: int) -> tuple[list[Told], int]:
+    """What a glance at Notifications reads of ``items``, what waits, and how
+    many more it leaves to their page: the held requests, what else is yours
+    to approve (``decisions.doing``) and the work a person set going, at any
+    length, which stays from their press until its outcome was shown
+    (``instances.OUTCOME_SHOWN``), then whatever else waits on its reader
+    while the whole stays ``short``, each in the order its page lists them
+    (``by_doing``), the urgent first."""
 
     listed = [item for group in by_doing(items) for item in group["items"]]
     going = dashboard.going()
     # A held request stands while its Approve is refused too, when it only waits.
     kept = [item for item in listed if item["held"] or doing(item) is Doing.APPROVE or item["instance"] in going]
-    urgent = [item for item in listed if item["severity"] == Tone.SERIOUS and item not in kept]
-    return [*kept, *urgent] if len(kept) + len(urgent) <= short else kept
+    others = [item for item in listed if item not in kept and _asks(item)]
+    room = max(short - len(kept), 0)
+    # The count of what is left out takes a row, so one alone is drawn in it.
+    drawn = others if len(others) <= room + 1 else others[:room]
+    return [*kept, *drawn], len(others) - len(drawn)
 
 
 def whole(items: list[Told], label: str = "") -> list[dict[str, Any]]:

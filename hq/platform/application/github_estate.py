@@ -15,6 +15,7 @@ from datetime import datetime, timedelta
 from functools import partial
 from typing import Any, NamedTuple, Self
 
+from django.conf import settings
 from django.utils import timezone
 from django.utils.text import get_text_list
 
@@ -42,6 +43,7 @@ from hq.domains.control_plane.observations.github_pulls import (
     PullRequestRecord,
     check_word,
 )
+from hq.domains.control_plane.observations.host import HostRehearsalRecord
 from hq.domains.control_plane.provider_adapters.github import PROPOSAL_BRANCH, UPDATE_BRANCH
 from hq.domains.control_plane.reading_parts import refused_parts
 from hq.platform.application.labels import dotted, short_commit
@@ -66,7 +68,7 @@ from .ui import counted
 from .web_addresses import web_url
 from .workflow_contracts import ActionLink
 lazy from .app_updates import app_updates
-lazy from .facts import last_held, loaded, snapshots_of
+lazy from .facts import kept_by, last_held, loaded, snapshots_of
 
 # A deploy held for approval is fine for a while; hours later it is a
 # scheduled run about to be cancelled.
@@ -710,6 +712,15 @@ class Repository:
         return self.releases[line.index(found)] if found is not None else None
 
     @property
+    def started_here(self) -> Deployment | None:
+        """Production's deployment this process runs, its deploy ended or not: the one whose image was
+        rehearsed as the commit this build names, a pull request's head where that is what composed it."""
+
+        rehearsed = kept_by(HostRehearsalRecord, "image")
+        ours = {image for image, each in rehearsed.items() if each.revision == settings.SEVERINO_HQ_REVISION}
+        return next((item for item in self.releases if item.image in ours), None)
+
+    @property
     def running_run(self) -> WorkflowRunRecord | None:
         """The workflow run that put ``running`` there, as read or told since:
         it ends after its last job, so a step that follows the deploy (the
@@ -761,9 +772,14 @@ class Repository:
     @property
     def undeployed(self) -> bool | None:
         """Whether the default branch has moved past what production runs: None
-        when either commit is unknown, so an unread deploy is never "current"."""
+        when either commit is unknown, so an unread deploy is never "current".
+        Never past a commit this process runs, which GitHub records as deployed
+        only once its deploy ends."""
 
         head, deployed = str(self.head.get("sha", "")), self.deployed_sha
+        here = self.started_here
+        if head and head in (settings.SEVERINO_HQ_REVISION, here.sha if here is not None else ""):
+            return False
         if not head or not deployed:
             return None
         return head != deployed

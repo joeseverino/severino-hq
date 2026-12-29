@@ -14,6 +14,7 @@ from typing import Any
 
 from .tone import Urgency
 lazy from .action_links import read_link, revived, with_lead
+lazy from .app_update_approval import NAMED_WHOLE
 lazy from .capabilities import capability_spec
 lazy from .entity_links import EntityLink
 lazy from .freshness import Freshness, freshness
@@ -139,13 +140,13 @@ def _said(said: str, value: str) -> bool:
 def _facts(facts: Iterable[Mapping[str, Any]], said: str) -> list[dict[str, Any]]:
     """Facts by label, in the order first given: each label once, with every
     value it was given that ``said`` (the row's title and gist) does not
-    already say, one that names a page as its link to it, the kind of thing
-    it is said by its label."""
+    already say, but every one a label names whole (``NAMED_WHOLE``), one that
+    names a page as its link to it, the kind of thing it is said by its label."""
 
     grouped: dict[str, list[dict[str, Any]]] = {}
     for fact in facts:
         label, text, url = fact["label"], fact["value"], fact["url"]
-        if _said(said, text):
+        if label not in NAMED_WHOLE and _said(said, text):
             continue
         link = EntityLink(text, url, external=bool(web_url(url)), kind_label=label) if url else None
         grouped.setdefault(label, []).append({"text": text, "link": link, "code": fact["code"]})

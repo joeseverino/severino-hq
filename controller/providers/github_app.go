@@ -409,7 +409,7 @@ func (r *Registry) githubCovers(ctx context.Context, c githubConnection) ([]gith
 				return nil, err
 			}
 			client := r.githubClient(token, true, nil)
-			repositories, err := githubPaged(func(page int) ([]string, error) {
+			repositories, err := paged("GitHub", githubListPage, func(page int) ([]string, error) {
 				listed, err := json200(client.AppsListReposAccessibleToInstallationWithResponse(ctx, &githubapi.AppsListReposAccessibleToInstallationParams{PerPage: new(githubListPage), Page: new(page)}))
 				names := make([]string, len(listed.Repositories))
 				for i, repository := range listed.Repositories {
@@ -483,7 +483,7 @@ func (r *Registry) githubInstalled(ctx context.Context) ([]runtime.GitHubInstall
 func (r *Registry) githubInstallations(ctx context.Context, c githubConnection) ([]githubapi.Installation, error) {
 	return cached(ctx, "github_app.installations|"+c.ref, func() ([]githubapi.Installation, error) {
 		client := r.githubAsApp(c)
-		return githubPaged(func(page int) ([]githubapi.Installation, error) {
+		return paged("GitHub", githubListPage, func(page int) ([]githubapi.Installation, error) {
 			return json200(client.AppsListInstallationsWithResponse(ctx, &githubapi.AppsListInstallationsParams{PerPage: new(githubListPage), Page: new(page)}))
 		})
 	})
@@ -497,26 +497,25 @@ func (r *Registry) githubItself(ctx context.Context, c githubConnection) (github
 	})
 }
 
-// githubPageLimit bounds a paged list: a list that never comes back short is
+// pageLimit bounds a paged list: a list that never comes back short is
 // refused rather than followed.
-const githubPageLimit = 100
+const pageLimit = 100
 
-// githubPaged is every item of a paged GitHub list, read a full page at a time
-// until a page comes back short. read takes the page's number and asks for
-// githubListPage items.
-func githubPaged[T any](read func(page int) ([]T, error)) ([]T, error) {
+// paged is every item of a list provider pages, read until a page holds fewer than
+// full. read takes the page's number.
+func paged[T any](provider string, full int, read func(page int) ([]T, error)) ([]T, error) {
 	found := []T{}
-	for page := 1; page <= githubPageLimit; page++ {
+	for page := 1; page <= pageLimit; page++ {
 		items, err := read(page)
 		if err != nil {
 			return nil, err
 		}
 		found = append(found, items...)
-		if len(items) < githubListPage {
+		if len(items) < full {
 			return found, nil
 		}
 	}
-	return nil, &ProviderError{Message: fmt.Sprintf("GitHub listed more than %d pages", githubPageLimit)}
+	return nil, &ProviderError{Message: fmt.Sprintf("%s listed more than %d pages", provider, pageLimit)}
 }
 
 // sshKeyFingerprint is a public key's fingerprint as GitHub lists an app's

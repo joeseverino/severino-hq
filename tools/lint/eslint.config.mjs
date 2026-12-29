@@ -153,11 +153,17 @@ export default [
       sourceType: "script",
       globals: {
         ...globals.browser,
-        // fragment.js declares these, and loads before any handler runs.
+        // requests.js and fragment.js declare these, and load before any handler runs.
         hqEvery: "readonly",
         hqFetch: "readonly",
         hqFragment: "readonly",
         hqOpenLine: "readonly",
+        hqEdits: "readonly",
+        hqReapply: "readonly",
+        hqSay: "readonly",
+        hqUnsay: "readonly",
+        hqWithin: "readonly",
+        hqWord: "readonly",
       },
     },
   },
@@ -185,7 +191,7 @@ export default [
     },
   },
   // Each file of the primitive declares its own names.
-  { files: ["static/js/requests.js"], languageOptions: { globals: { hqEvery: "off", hqFetch: "off", hqOpenLine: "off" } } },
+  { files: ["static/js/requests.js"], languageOptions: { globals: { hqEvery: "off", hqFetch: "off", hqOpenLine: "off", hqEdits: "off", hqReapply: "off", hqSay: "off", hqUnsay: "off", hqWithin: "off", hqWord: "off" } } },
   { files: ["static/js/fragment.js"], languageOptions: { globals: { hqFragment: "off" } } },
   {
     files: PRIMITIVE,

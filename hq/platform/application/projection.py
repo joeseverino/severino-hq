@@ -8,7 +8,7 @@ refusal of an input that cannot narrow) are each defined once here.
 """
 
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from contextlib import contextmanager, nullcontext
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
@@ -16,12 +16,13 @@ from functools import wraps
 from typing import Any, cast, overload
 
 from django.conf import settings
+from django.db import connection
 from django.db.models import FETCH_PEERS, FETCH_RAISE, Q, QuerySet, Value
 lazy from django.utils import timezone
 lazy from pydantic import ConfigDict
 
 from hq.platform.core.demo_mode import Demo, current_demo
-lazy from hq.platform.core import database
+lazy from hq.platform.core import database, revisions
 
 from .answer_clock import Shared, reuse, sharing
 lazy from .answers.page import ResourceCollection
@@ -35,6 +36,8 @@ MAX_PAGE_SIZE = 100
 
 
 _MISSING = sentinel("_MISSING")
+# Where a projection keeps the tables' revisions (``table_revisions``).
+REVISIONS = "derivation.revisions"
 
 
 @dataclass(slots=True)
@@ -159,18 +162,60 @@ def read_once[T](key: str, loader: Callable[[], T]) -> T:
     return _read(key, loader)
 
 
+def table_revisions() -> revisions.Revisions | None:
+    """The tables' revisions what this projection shares is stamped with: as
+    they stood before the first statement of the first read it shares, so what
+    another writer commits between two reads outdates the stamp, and an answer
+    made of both is never stored as current. A read that asks the database
+    nothing reads none."""
+
+    scope = _current()
+    if scope is None:
+        return revisions.read()
+    _version(scope)
+    return _revisions_of(scope)
+
+
+def _revisions_of(scope: _Scope) -> revisions.Revisions | None:
+    if REVISIONS not in scope.values:
+        # Held first, so its own statement asks for none.
+        scope.values[REVISIONS] = None
+        scope.values[REVISIONS] = revisions.read()
+    return scope.values[REVISIONS]
+
+
+def _stamping(scope: _Scope) -> AbstractContextManager[None]:
+    """Read ``scope``'s revisions before the first statement of the block."""
+
+    if REVISIONS in scope.values:
+        return nullcontext()
+
+    def first(execute: Callable[..., Any], *statement: Any) -> Any:
+        _revisions_of(scope)
+        return execute(*statement)
+
+    return connection.execute_wrapper(first)
+
+
+def _version(scope: _Scope) -> tuple[object, int] | None:
+    """What this connection has written, ``scope`` holding its seed alone once that moved."""
+
+    version = database.read_version() if scope.version is not None else None
+    if version != scope.version:
+        scope.forget()
+        scope.version = version
+    return version
+
+
 def _read[T](key: object, loader: Callable[[], T]) -> T:
     scope = _current()
     if scope is None:
         with _fresh(writing=True), _ANSWERED.set(None):
             return loader()
-    version = database.read_version() if scope.version is not None else None
-    if version != scope.version:
-        scope.forget()
-        scope.version = version
+    version = _version(scope)
     found = scope.values.get(key, _MISSING)
     if found is _MISSING:
-        with _ANSWERED.set(None), sharing() as told:
+        with _stamping(scope), _ANSWERED.set(None), sharing() as told:
             found = loader()
         # A write or rollback inside the loader invalidates its own result too.
         if version is None or database.read_version() == version:

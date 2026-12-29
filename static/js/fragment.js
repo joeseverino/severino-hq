@@ -100,41 +100,18 @@ const hqFragment = (() => {
   const notice = (tone) =>
     document.querySelector(`template[data-notice="${tone}"]`).content.firstElementChild.cloneNode(true);
   // One line, the same everywhere a part could not be had, and the link that
-  // offers where it can (its frame, scripts/fragment.html#notices).
+  // offers where it can (its frame, scripts/requests.html).
   const explain = (region, text, link) => {
-    const line = link
-      ? document.querySelector('template[data-notice-link="warning"]').content.firstElementChild.cloneNode(true)
-      : notice("warning");
-    if (link) {
-      const anchor = line.querySelector("a");
-      anchor.href = link.href;
-      anchor.textContent = link.label;
-      line.prepend(text, " ");
-    } else line.append(text);
+    const line = notice("warning");
+    hqWord(line, text, link);
     region.replaceChildren(line);
   };
-  // A line among the page's messages, where the server says how a post went,
-  // cloned from the list the server draws them in (_messages.html).
-  const say = (region, text) => {
-    const drawn = document.querySelector("template[data-messages]").content.firstElementChild.cloneNode(true);
-    drawn.querySelector("li > *").textContent = text;
-    const list = region.querySelector(":scope > .messages");
-    if (list) list.append(drawn.firstElementChild);
-    else region.prepend(drawn);
-  };
-  // The page's one announcer (scripts/fragment.html), which says to
-  // assistive technology what a press is doing, why it was refused, and each
-  // status an answer changed. It is emptied first, so a line said again is
-  // heard again.
-  const speak = (text) => {
-    const announcer = document.querySelector("[data-announcer]");
-    if (!announcer || !text) return;
-    announcer.textContent = "";
-    window.requestAnimationFrame(() => { announcer.textContent = text; });
-  };
+  // Says to assistive technology what a press is doing, why it was refused,
+  // and each status an answer changed. Playwright's WebKit is built without it.
+  const speak = (text) => { if (text) document.ariaNotify?.(text); };
   const STATUS = "[role=status]";
   const statusesOf = (roots) =>
-    roots.flatMap((root) => within(root, STATUS)).map((line) => line.textContent.trim()).filter(Boolean);
+    roots.flatMap((root) => hqWithin(root, STATUS)).map((line) => line.textContent.trim()).filter(Boolean);
 
   // Why a press was refused, among the messages of the region it was made in
   // in place of any said before, where the window always shows them while the
@@ -142,12 +119,10 @@ const hqFragment = (() => {
   // answer may have replaced it; one taken off the page leaves the content.
   const sayOn = (region, lines) => {
     document.querySelectorAll(".messages > li:has(> [role=alert])").forEach((line) => {
-      const list = line.parentElement;
-      line.remove();
-      if (!list.children.length) list.remove();
+      hqUnsay(line);
     });
     const shown = document.getElementById(region.id) || document.querySelector("main");
-    lines.forEach((line) => say(shown, line));
+    lines.forEach((line) => hqSay(shown, line));
   };
 
   // A refusal told to the control pressed, which takes it to say itself.
@@ -198,17 +173,16 @@ const hqFragment = (() => {
   // and popovers they opened, how far they scrolled inside it, and where the
   // keyboard was.
   const keyOfDisclosure = (details) => details.id || details.dataset.fragmentPart || "";
-  const within = (root, selector) => [...(root.matches?.(selector) ? [root] : []), ...root.querySelectorAll(selector)];
   const carry = (was, next) => {
-    const open = new Map(within(was, "details").filter(keyOfDisclosure).map((d) => [keyOfDisclosure(d), d.open]));
-    within(next, "details").forEach((details) => {
+    const open = new Map(hqWithin(was, "details").filter(keyOfDisclosure).map((d) => [keyOfDisclosure(d), d.open]));
+    hqWithin(next, "details").forEach((details) => {
       const key = keyOfDisclosure(details);
       if (open.has(key)) details.open = open.get(key);
     });
     // A row the reader opened (tables.js) stays as they left it, a fold or a
     // row shown whole, which tables.js fills again once it is placed.
-    const rows = new Map(within(was, "tr[id]").map((row) => [row.id, row]));
-    within(next, "tr[id]").forEach((row) => {
+    const rows = new Map(hqWithin(was, "tr[id]").map((row) => [row.id, row]));
+    hqWithin(next, "tr[id]").forEach((row) => {
       const before = rows.get(row.id);
       if (!before) return;
       row.toggleAttribute("data-open", before.hasAttribute("data-open"));
@@ -222,7 +196,7 @@ const hqFragment = (() => {
   };
 
   const scrolled = (was) =>
-    within(was, "[id]")
+    hqWithin(was, "[id]")
       .filter((box) => box.scrollTop || box.scrollLeft)
       .map((box) => [box.id, box.scrollTop, box.scrollLeft]);
 
@@ -275,7 +249,7 @@ const hqFragment = (() => {
   const refocus = (memo, roots) => {
     for (const [index, key] of (memo?.keys || []).entries()) {
       for (const root of roots) {
-        const revived = root.isConnected ? within(root, key).find((found) => !found.matches(":disabled")) : null;
+        const revived = root.isConnected ? hqWithin(root, key).find((found) => !found.matches(":disabled")) : null;
         if (!revived) continue;
         const text = index === 0 ? memo.text : null;
         if (text) revived.value = text.value;
@@ -284,47 +258,6 @@ const hqFragment = (() => {
         return;
       }
     }
-  };
-
-  // What the reader has typed or chosen and not sent outlives an answer that
-  // draws its field again: each field they changed takes their value back,
-  // found by its form's address, its name and its place among fields of that
-  // name. The form being sent takes the server's answer.
-  const FIELDS = "input:not([type=hidden], [type=submit], [type=button], [type=reset], [type=image], [type=file]), textarea, select";
-  const checkable = (field) => field.type === "checkbox" || field.type === "radio";
-  const fieldKey = (field) => {
-    const scope = field.form || field.closest("[id]") || document;
-    const same = within(scope, FIELDS).filter((other) => other.name === field.name);
-    const form = field.form?.id || field.form?.getAttribute("action") || "";
-    return `${form} ${field.name} ${checkable(field) ? field.value : same.indexOf(field)}`;
-  };
-  // A field's state as it stands, or as the server drew it (`drawn`).
-  const stateOf = (field, drawn = false) => {
-    const [checked, selected, value] = drawn
-      ? ["defaultChecked", "defaultSelected", "defaultValue"]
-      : ["checked", "selected", "value"];
-    if (checkable(field)) return field[checked];
-    return field.matches("select") ? [...field.options].map((option) => option[selected]).join() : field[value];
-  };
-  const editsOf = (regions, sent) =>
-    new Map(
-      regions
-        .flatMap((region) => within(region, FIELDS))
-        .filter((field) => field.name && (!sent || field.form !== sent) && stateOf(field) !== stateOf(field, true))
-        .map((field) => [fieldKey(field), stateOf(field)]),
-    );
-  const reapply = (edits, roots) => {
-    if (!edits.size) return;
-    roots.flatMap((root) => within(root, FIELDS)).forEach((field) => {
-      const key = field.name && fieldKey(field);
-      if (!edits.has(key)) return;
-      const value = edits.get(key);
-      if (checkable(field)) field.checked = value;
-      else if (field.matches("select")) {
-        const chosen = value.split(",");
-        [...field.options].forEach((option, at) => { option.selected = chosen[at] === "true"; });
-      } else field.value = value;
-    });
   };
 
   // What a region draws around its parts, each part reduced to its key.
@@ -368,7 +301,7 @@ const hqFragment = (() => {
   // open is shown again once the element that replaces it, found by its id,
   // is placed: a filter's panel stays open across the answer to its own box.
   const place = (was, nodes) => {
-    const raised = within(was, "[popover][id]:popover-open").map((popover) => popover.id);
+    const raised = hqWithin(was, "[popover][id]:popover-open").map((popover) => popover.id);
     const placed = put(was, nodes);
     raised.forEach((id) => {
       const popover = document.getElementById(id);
@@ -550,7 +483,7 @@ const hqFragment = (() => {
       }
       options.before?.(page);
       const memo = focusOf(regions, options.focus);
-      const edits = editsOf(regions, options.sent);
+      const edits = hqEdits(regions, options.sent);
       const said = new Set(statusesOf(regions));
       const at = [window.scrollX, window.scrollY];
       let roots = [];
@@ -574,7 +507,7 @@ const hqFragment = (() => {
       if (options.history === "replace") window.history.replaceState({}, "", landed);
       if (options.history === "push") window.history.pushState({}, "", landed);
       stamp(roots, question.ticket);
-      reapply(edits, roots);
+      hqReapply(edits, roots);
       refocus(memo, roots);
       if (window.scrollX !== at[0] || window.scrollY !== at[1]) window.scrollTo(at[0], at[1]);
       // A status the answer drew anew is a new element, which assistive
@@ -605,7 +538,7 @@ const hqFragment = (() => {
   let heard = "";
   let reopenMs = REOPEN_MS;
   let reopening = false;
-  const lives = () => within(document.documentElement, "[data-fragment-live]");
+  const lives = () => hqWithin(document.documentElement, "[data-fragment-live]");
   const quiet = () => {
     stream?.close();
     stream = null;
@@ -668,7 +601,7 @@ const hqFragment = (() => {
   // to hear then, is asked again at that moment, on the one loop.
   const timed = new WeakSet();
   const expire = (root) => {
-    within(root, "[data-fragment-live][data-fragment-until]").forEach((region) => {
+    hqWithin(root, "[data-fragment-live][data-fragment-until]").forEach((region) => {
       if (timed.has(region)) return;
       timed.add(region);
       hqEvery(() => {
@@ -695,7 +628,7 @@ const hqFragment = (() => {
     }
   };
   const reveal = (root) => {
-    within(root, "[data-fragment-load]").forEach((slot) => {
+    hqWithin(root, "[data-fragment-load]").forEach((slot) => {
       if (!closed(slot)) load(slot);
     });
   };
@@ -710,7 +643,7 @@ const hqFragment = (() => {
   const autoKey = (form) => `${form.action} ${regionFor(form)?.id}`;
   const send = (root) => {
     if (document.visibilityState !== "visible") return;
-    within(root, "form[data-fragment-auto]").forEach((form) => {
+    hqWithin(root, "form[data-fragment-auto]").forEach((form) => {
       const region = regionFor(form);
       if (!region || closed(form) || region.dataset.fragmentLive) return;
       const key = autoKey(form);
@@ -728,7 +661,7 @@ const hqFragment = (() => {
     (event) => {
       if (!event.target.open) return;
       reveal(event.target);
-      within(event.target, "form[data-fragment-auto]").forEach((form) => autoSent.delete(autoKey(form)));
+      hqWithin(event.target, "form[data-fragment-auto]").forEach((form) => autoSent.delete(autoKey(form)));
       send(event.target);
     },
     true,
@@ -765,8 +698,8 @@ const hqFragment = (() => {
   const ENTRIES = "[data-fragment-entries]";
   // The address a question (a GET form) asks: its fields in place of the query.
   const question = (action, fields) => `${action.split("?")[0]}?${new URLSearchParams(fields)}`;
-  const turn = (url, options = {}) =>
-    swap(ENTRIES, { url, strict: false, title: true, ...options }).catch(() => window.location.assign(url));
+  const entries = (url, options) => swap(ENTRIES, { url, strict: false, title: true, ...options });
+  const turn = (url, options) => entries(url, options).catch(() => window.location.assign(url));
   const turnsAt = (control, address) =>
     control.closest(ENTRIES) && new URL(address, window.location.href).pathname === window.location.pathname;
 
@@ -831,7 +764,11 @@ const hqFragment = (() => {
     const url = field?.form && question(field.form.action, new FormData(field.form));
     const region = field?.form.querySelector("[data-fragment]");
     if (!url) return;
-    if (field.closest(ENTRIES)) turn(url, { history: "replace" });
+    if (field.closest(ENTRIES)) {
+      // Nobody asked to leave: a failure keeps the page and what was typed.
+      entries(url, { history: "replace" }).catch((error) =>
+        document.querySelectorAll(ENTRIES).forEach((part) => fail(part, error)));
+    }
     else if (region) swap(region, { url }).catch((error) => fail(region, error));
   };
   document.addEventListener("input", (event) => {
@@ -853,8 +790,7 @@ const hqFragment = (() => {
 
   // Every submit keeps the button's label, size, focus and posted value.
   // The button's own busy band gives visible feedback (page.css), and the
-  // page's one announcer says the form's words for it. Only undo marks this
-  // press added.
+  // form's words for it are spoken. Only undo marks this press added.
   const sending = (form, submitter) => {
     const controls = [...form.elements].filter((control) =>
       control.type === "submit" && !control.hasAttribute("aria-disabled"));
@@ -939,8 +875,8 @@ const hqFragment = (() => {
       if (submitter && !submitter.dispatchEvent(refusal(said))) return;
       // A press's region is the page's content, which keeps what it shows:
       // each line is said where the server says how a post went, among the
-      // page's messages, whose alert is heard. Anywhere else the announcer
-      // says it too.
+      // page's messages, whose alert is heard. Anywhere else it is
+      // spoken too.
       if (pressed && !status?.isConnected) {
         sayOn(region, said);
         return;
@@ -997,7 +933,7 @@ const hqFragment = (() => {
   // outside it, since a replaced element's setup is never undone.
   const each = (selector, setup) => {
     const done = new WeakSet();
-    const run = (root) => within(root, selector).forEach((element) => {
+    const run = (root) => hqWithin(root, selector).forEach((element) => {
       if (done.has(element)) return;
       done.add(element);
       setup(element);

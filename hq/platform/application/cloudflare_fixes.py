@@ -52,12 +52,12 @@ WORKER_ACCOUNT = Need(
 CUSTOM_DOMAIN = Need(
     "worker-custom-domain",
     lambda worker: bool(worker.domains),
-    "The Worker answers at no custom domain, so workers.dev is the only address it has",
+    "workers.dev is the Worker's only address",
 )
 UNANSWERED = Need(
     "name-unanswered",
     unanswered,
-    "Something answers at that name, so its Access applications keep it",
+    "Something answers at that name",
 )
 
 

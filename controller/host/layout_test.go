@@ -89,7 +89,6 @@ func TestTheUnitsKeepTheBoundsTheirWorkNests(t *testing.T) {
 		// Every owner's run ends by its token's expiry, which the hand-off
 		// holds within one token's life.
 		{"Renovate's unit waits out its tokens and a removal", unitSetting(t, RenovateUnit, "TimeoutStartSec"), TokenLife + clockSkew + time.Minute, false},
-		{"a reload is answered before systemd ends it", unitSetting(t, hostcore.WebUnit, "TimeoutStartSec"), AskBound + time.Second, false},
 		{"a sweep may run longer than a glance", unitSetting(t, ControllerUnit, "TimeoutStartSec"), unitSetting(t, GlanceUnit, "TimeoutStartSec"), false},
 		{"a deploy waits out the longest unit request", deployLockWait, unitSetting(t, "severino-hq-unit@.service", "RuntimeMaxSec"), false},
 		{"a signer's caller waits no longer than a minute", time.Minute + 1, unitSetting(t, "severino-hq-sign-web@.service", "RuntimeMaxSec"), false},
@@ -141,7 +140,7 @@ func TestTheShippedFilesNameWhatTheLaunchersDo(t *testing.T) {
 	handoff := fmt.Sprintf("2710 %d root -", hostcore.WebUID)
 	for rule, want := range map[string]string{
 		"d " + UnitSocketDir: web, "d " + filepath.Dir(LocalEventsSocket): web, "d " + AutomationState: web,
-		"d " + filepath.Dir(WebHandoffs[0]): "0700 root root -", "d " + WebHandoffs[0]: handoff, "d " + WebHandoffs[1]: handoff,
+		"d " + filepath.Dir(WebHandoff): "0700 root root -", "d " + WebHandoff: handoff,
 		"d " + DeployLockDir: "0700 root root -", "f " + DeployLock: "0600 root root -", "f " + WebLock: "0600 root root -",
 	} {
 		if rules[rule] != want {
@@ -161,7 +160,7 @@ func TestTheShippedFilesNameWhatTheLaunchersDo(t *testing.T) {
 	// looks again at a file that exists when what it started ends, so a ring
 	// during a pass starts the next; a change it would swallow.
 	holds("severino-hq-ring@.path", map[string]string{"PathExists": hostcore.RunDir + "/%i-doorbell", "Unit": "severino-hq-%i.service", "PathChanged": ""})
-	holds(hostcore.WebUnit, map[string]string{"ExecStart": HostProgram + " run-web", "ExecReload": HostProgram + " hand-over"})
+	holds(hostcore.WebUnit, map[string]string{"ExecStart": HostProgram + " run-web"})
 	holds(GlanceUnit, map[string]string{"ExecStart": HostProgram + " controller --glance", "ExecStartPre": "/bin/rm -f " + hostcore.RunDir + "/glance-doorbell"})
 	holds(AutomationUnit, map[string]string{"ExecStart": HostProgram + " automation", "ExecStartPre": "/bin/rm -f " + AutomationDoorbell})
 	holds("severino-hq-automation.timer", map[string]string{"Unit": AutomationUnit})

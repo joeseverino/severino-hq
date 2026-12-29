@@ -339,8 +339,10 @@ document.addEventListener("change", (event) => {
 // step or a tap gives it.
 (() => {
   // eslint-disable-next-line no-restricted-syntax -- the frame's tip (base.html), which no fragment holds
-  const tip = document.querySelector("[data-tip-shown]");
+  const tip = document.getElementById("page-tip");
   if (!tip) return;
+  // The mark whose tip is shown.
+  let shown = null;
 
   const place = ({ clientX, clientY }) => {
     // Measured after the text is set, so a tooltip near an edge flips to the
@@ -363,10 +365,21 @@ document.addEventListener("change", (event) => {
       ? `${mark.dataset.tip} ⌘-click for more.`
       : mark.dataset.tip;
 
+  const hide = () => {
+    shown?.removeAttribute("aria-describedby");
+    shown = null;
+    tip.togglePopover(false);
+  };
+
   const show = (mark, at) => {
-    const text = textOf(mark);
-    if (tip.textContent !== text) tip.textContent = text;
-    tip.hidden = false;
+    if (shown !== mark) {
+      hide();
+      shown = mark;
+      tip.textContent = textOf(mark);
+      // One whose own words are its tip's says them once.
+      if ((mark.ariaLabel ?? mark.textContent.trim()) !== mark.dataset.tip) mark.setAttribute("aria-describedby", tip.id);
+      tip.togglePopover(true);
+    }
     place(at);
   };
 
@@ -378,17 +391,21 @@ document.addEventListener("change", (event) => {
     if (event.pointerType === "touch") return;
     const mark = event.target.closest("[data-tip]");
     if (!mark) {
-      if (!tip.hidden && !document.activeElement?.matches("[data-tip]")) tip.hidden = true;
+      if (shown && !document.activeElement?.matches("[data-tip]")) hide();
       return;
     }
     show(mark, event);
   });
   // A finger's drag scrolls the page out from under the tip its tap opened.
   for (const type of ["pointerleave", "pointercancel", "focusout"]) {
-    document.addEventListener(type, () => {
-      tip.hidden = true;
-    });
+    document.addEventListener(type, hide);
   }
+  // Escape closes the tip alone, and the next press what is behind it.
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || !shown) return;
+    event.preventDefault();
+    hide();
+  });
   document.addEventListener("focusin", (event) => {
     const mark = event.target.closest("[data-tip]");
     if (!mark) return;
@@ -416,9 +433,9 @@ document.addEventListener("change", (event) => {
 document.addEventListener("keydown", (event) => {
   if (event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented) return;
   if (event.target.closest("input, textarea, select, [contenteditable], dialog[open]")) return;
-  const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
-  // A control may answer several keys: data-hotkey="ArrowRight j n".
-  const control = document.querySelector(`[data-hotkey~="${CSS.escape(key)}"]`);
+  // An open menu has the keyboard first: Escape closes it, not what is behind it.
+  if (document.querySelector(":popover-open:not([role=tooltip])")) return;
+  const control = document.querySelector(`[data-hotkey="${CSS.escape(event.key)}"]`);
   if (!control) return;
   event.preventDefault();
   if (!control.matches("input")) return control.click();
@@ -568,6 +585,9 @@ document.addEventListener("click", async (event) => {
   else body.append(pressed.querySelector("template").content.cloneNode(true));
   if (panel.isConnected) panel.showPopover();
 });
+
+// A press whose passkey was used is sent on as its page is drawn (passkey_views.py).
+hqFragment.each("form[data-passkey-used]", (form) => form.requestSubmit());
 
   // While Cmd or Ctrl is held, mark what a Cmd-click would open; clear it on
   // release or when the window loses focus.

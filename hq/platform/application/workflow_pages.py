@@ -1,7 +1,7 @@
 """What a workflow instance's own page shows beside the read of it
 (``sequence_reads.get_sequence``): its way as
-its reader may read it, what it changes and where, who asked for it and when
-it ended, the press its row offers, and every audit entry of its chain."""
+its reader may read it, what it changes and where, who asked for it and when,
+the press its row offers, and every audit entry of its chain."""
 
 from dataclasses import dataclass
 from typing import Any
@@ -16,7 +16,6 @@ from .history import ENTRIES, chains_made
 from .host_recap import changed_on, states_recap
 from .instance_rows import Carried, asker, carried, reads
 from .labels import Listed
-from .moments import Span
 from .page_body import History, Section, Steps
 from .pages import PageAction, offered
 from .playbook_about import change_facts
@@ -71,7 +70,7 @@ def workflow_page(address: str, url: str, *, user: Any) -> WorkflowPage:
             (
                 Section("Workflow", _facts(held, changed, row, asker(row, principal) if row else "")),
                 Section("Steps", Steps(sequence, actions)),
-                *(run_diffs(changed) if changed is not None else ()),
+                *(run_diffs(changed or row.runs[0]) if row is not None and row.runs and not held.moves else ()),
                 Section(ENTRIES, History(log), folded=True),
             ),
             state_word(spec, sequence, row) if sequence.steps else None,
@@ -103,7 +102,6 @@ def _facts(held: Any, changed: OperationRequest | None, row: Any, asked_by: str)
         Fact("Target", Listed(*on)),
         Fact("Requested by", Quoted(asked_by)),
         Fact("Opened", row.opened_at if row else None),
-        Fact("Duration", Span(row.ended_at - row.opened_at) if row and row.ended_at else None),
     )
 
 

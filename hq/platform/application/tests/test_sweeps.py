@@ -1,25 +1,26 @@
 """A page a person loads is answered from what is stored, sweeps or not."""
 
+import json
 from unittest import mock
 
 from django.test import TestCase, TransactionTestCase
 from django.urls import reverse
 
-from hq.domains.control_plane.bridge_actions import ACTIONS
 from hq.domains.control_plane.models import ManagedResource
 from hq.domains.control_plane.provider_inventory import ProviderInventory
+from hq.domains.control_plane.tests import bridge_client
 from hq.platform.application import derivations
 from hq.platform.application.cadence import note_activity
 from hq.platform.application.dashboard import waiting
 from hq.platform.application.derivation_testing import uncached
 from hq.platform.application.derivations import counting, derive_ahead
 from hq.platform.application.projection import projection_scope
-from hq.platform.application.refused_reports import READINGS_ACTION
 from hq.platform.application.security import web_principal
 from hq.platform.core import ahead, database
 from hq.platform.core.attribution import from_the_shell
 from hq.platform.core.bench import CONTROLLER, seed, unchanged_sweep
-from hq.platform.core.example_estate import doors
+from hq.platform.core.models import ServerError
+from hq.platform.core.testing import declare
 
 
 class SweepTests(TestCase):
@@ -125,21 +126,20 @@ class SweepTests(TestCase):
         self.assertEqual(dict(ran), {})
 
 
-class SweepLockTests(TransactionTestCase):
-    def test_a_sweep_derives_without_the_write_lock_and_keeps_what_it_recorded(self):
+class SweepStepTests(TransactionTestCase):
+    def test_a_step_that_fails_holds_no_lock_stops_no_other_and_is_kept_on_errors(self):
         held = []
 
-        def derive(payload):
+        def fails(payload):
             held.append(database.holds_write_lock())
-            raise RuntimeError("A derivation failed.")
+            raise RuntimeError("One bad step.")
 
-        sweep = next(action for action in ACTIONS if action.name == READINGS_ACTION)
-        with (
-            mock.patch("hq.platform.application.sweep.confirm_observed", derive),
-            doors.controller(READINGS_ACTION),
-            self.assertRaises(RuntimeError),
-        ):
-            sweep.run({"controller-id": CONTROLLER}, {"adguard.rewrite": {"ok": True, "records": []}})
+        declare("example-gone", "example.gone")
+        body = json.dumps({"adguard.rewrite": {"ok": True, "records": []}}).encode()
+        with mock.patch("hq.platform.application.sweep.confirm_observed", fails):
+            answer = bridge_client.request("/inventory", query={"controller-id": CONTROLLER}, body=body)
 
-        self.assertEqual(held, [False])
+        self.assertEqual((answer.status, held), (200, [False]))
         self.assertTrue(ProviderInventory.objects.filter(kind="adguard.rewrite").exists())
+        self.assertFalse(ManagedResource.objects.filter(key="example-gone").exists(), "a later step ran")
+        self.assertEqual([each.message for each in ServerError.objects.all()], ["One bad step."])

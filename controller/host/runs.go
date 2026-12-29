@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+
+	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
 )
 
 // HQ's own containers. Each run of hq-host that starts containers (a deploy,
@@ -28,10 +30,10 @@ import (
 //     boot for a run killed before it removed its file. Making a container
 //     takes Docker access, which is root's already.
 const (
-	RunLabel = "severino-hq.run"
+	RunLabel = hostcore.RunLabel
 	// RunsDir is the registry on a host. The tmpfiles rule makes it at boot,
 	// and beginRun before a first install has applied that rule.
-	RunsDir = "/run/severino-hq-runs"
+	RunsDir = hostcore.RunsDir
 )
 
 // RunNonce is a nonce as rand.Text draws it.

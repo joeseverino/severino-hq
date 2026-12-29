@@ -26,7 +26,7 @@ PATH = "app-door"
 _LIST = f"firewall/{MACHINE}/paths.yml"
 _ENDS = {"tailnet": (True, False, []), "app": (False, True, [8080])}
 
-# The one name the machine's Caddy may serve, and the server's Caddyfile as each walk opens.
+# The one name the machine's Caddy may serve. The other's serves none.
 SITE = "app.example.com"
 
 # A held request's decisions, which a row offers beside each other as its one next action.
@@ -71,8 +71,8 @@ class Git:
             "reason": "People open it.",
         }
         self.commits, self.tip = {}, ""
-        # The folder the machine's Caddy takes its sites from.
-        self.caddyfile, self.sites = "1" * 40, {}
+        # The folder each server's Caddy takes its sites from: its Caddyfile, and the machine's sites.
+        self.caddyfiles, self.sites = dict.fromkeys((MACHINE, ELSEWHERE), "1" * 40), {}
         for sha in (*HEADS, ROOT):
             self.tip = ""
             self.lands({PATH: {"name": PATH, **held}}, sha, sha)
@@ -89,11 +89,19 @@ class Git:
         return sha
 
     @property
-    def folder(self) -> dict[str, str]:
-        """The folder's two files, by the name git gives their content."""
+    def folders(self) -> dict[str, dict[str, str]]:
+        """Each server's folder's two files, by the name git gives their content."""
 
-        sites = sha1(json.dumps(self.sites).encode(), usedforsecurity=False).hexdigest()
-        return {"caddyfile": self.caddyfile, "sites": sites}
+        return {
+            server: {
+                "caddyfile": caddyfile,
+                "sites": sha1(json.dumps(self.sites_of(server)).encode(), usedforsecurity=False).hexdigest(),
+            }
+            for server, caddyfile in self.caddyfiles.items()
+        }
+
+    def sites_of(self, server: str) -> dict:
+        return self.sites if server == MACHINE else {}
 
     def before(self, sha: str) -> str:
         return self.commits[sha][0]
@@ -172,12 +180,13 @@ class Git:
             ],
             "caddy_folders": [
                 {
-                    "server": MACHINE,
-                    "files": self.folder,
+                    "server": server,
+                    "files": files,
                     "snippets": ["app"],
-                    "sites": [*self.sites.values()],
+                    "sites": [*self.sites_of(server).values()],
                     "fault": None,
                 }
+                for server, files in self.folders.items()
             ],
         }
 
@@ -286,6 +295,14 @@ _TAKEN_OUT = (
     ("controller_settles_a_name",),
 )
 
+# A run that changes the machine ends, so HQ asks again by itself for what waits on its Caddyfile.
+_ASKED_AGAIN = (
+    ("person_runs_the_head",),
+    ("worker_arrives",),
+    ("worker_reports_a_run", "succeeded"),
+    ("the_folder_is_read_again",),
+)
+
 # Where an example opens: events of the walk's own, each with what it is given, in
 # an order the walk alone seldom takes, so each promise is asked where it could break.
 OPENINGS = {
@@ -330,6 +347,68 @@ OPENINGS = {
         ("controller_publishes", "loads"),
         ("the_caddyfile_goes_back", False),
         ("site_is_changed", "person", "undo"),
+        ("controller_publishes", "loads"),
+    ),
+    "a Caddyfile approved while HQ's own load of its server is queued": (
+        *_IN_SYNC,
+        *_PUBLISHED[::2],
+        *_ASKED_AGAIN,
+        ("person_presses_the_first", "site:"),
+        ("controller_publishes", "loads"),
+        ("controller_publishes", "loads"),
+    ),
+    "a Caddyfile approved while HQ's own load of its server runs": (
+        *_IN_SYNC,
+        *_PUBLISHED[::2],
+        *_ASKED_AGAIN,
+        ("controller_takes_a_publish",),
+        ("person_presses_the_first", "site:"),
+        ("controller_publishes", "loads"),
+        ("controller_publishes", "loads"),
+    ),
+    "a Caddyfile changed again, whose first approval's press is refused": (
+        *_PUBLISHED[::2],
+        *_PUBLISHED[::2],
+        ("person_presses_a_stale_link", "web"),
+    ),
+    "a commit's setup and two servers' Caddyfiles, applied as one": (
+        *_IN_SYNC,
+        ("a_commit_lands", "more"),
+        ("a_caddyfile_lands",),
+        ("a_caddyfile_lands", ELSEWHERE),
+        ("controller_publishes", "loads"),
+        ("controller_publishes", "loads"),
+        *_PREVIEWED,
+        ("person_applies_the_preview",),
+        ("worker_arrives",),
+        ("worker_reports_a_run", "succeeded"),
+        ("worker_arrives",),
+        ("worker_reports_a_run", "succeeded"),
+        # One server is out of reach at first.
+        ("controller_publishes", "unreachable"),
+        ("controller_publishes", "loads"),
+        ("time_passes", 16),
+        ("the_folder_is_read_again",),
+        ("controller_publishes", "loads"),
+    ),
+    "a site approved while HQ asks for it again by itself": (
+        *_IN_SYNC,
+        *_PUBLISHED,
+        *_ASKED_AGAIN,
+        ("controller_takes_a_publish",),
+        ("person_presses_the_first", f"site:{SITE}"),
+        ("controller_publishes", "loads"),
+        ("controller_publishes", "loads"),
+        ("controller_settles_a_name",),
+    ),
+    "a site undone while HQ asks for it again by itself": (
+        *_IN_SYNC,
+        *_PUBLISHED,
+        *_ASKED_AGAIN,
+        ("site_is_changed", "person", "undo"),
+        ("controller_publishes", "loads"),
+        ("controller_publishes", "loads"),
+        ("person_presses_the_first", "site:"),
         ("controller_publishes", "loads"),
     ),
     "a load cancelled while its server's Caddyfile still waits for approval": (

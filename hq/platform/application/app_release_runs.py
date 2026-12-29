@@ -59,7 +59,7 @@ lazy from .app_update_approval import made_by, release_merged
 lazy from .app_update_flow import UPDATE as MOVES
 lazy from .app_updates import managed_containers
 lazy from .automation_adoption import Adoption, adopt_approved, operation_registry, scan_result, scanned_files
-lazy from .automation_heads import replaced, set_up_for
+lazy from .automation_heads import replaced, set_up_for, settled
 lazy from .automation_manifest import REVISION_INPUT as REVISION, selects
 lazy from .automation_procedures import AdoptedProcedure
 lazy from .automation_runs import manifest_of, may_run, queue_follow_up, resource_key
@@ -70,13 +70,13 @@ lazy from .containers.findings import UPDATE
 lazy from .github_estate import repositories, repository_for
 lazy from .host_recap import InSync
 lazy from .infrastructure import save_carried
-lazy from .instance_rows import REFUSED, beside, go_on, handed, named_by, refusal, released_by
+lazy from .instance_rows import LOADS, REFUSED, beside, go_on, handed, named_by, refusal, released_by
 lazy from .projection import read_once
 lazy from .resource_operations import carry_on, declare_one, queue_carried
 lazy from .run_evidence import CHECK, stated
 lazy from .run_outcome import HEARD_LATE
 lazy from .security import held_now
-lazy from .sequences import declared
+lazy from .sequences import declared, with_setup
 lazy from .site import site_url
 lazy from .work_runs import run_url, standing as run_standing
 
@@ -291,11 +291,14 @@ def after_setup(run: OperationRequest) -> dict[str, Any]:
     """What a run of a playbook that sets machines up starts, once it
     succeeded with its playbook as adopted then: the release its approval
     named, and the adoption it named, which the release is queued within, by
-    the playbook that adopts and before the reads that asks for; and what
+    the playbook that adopts and before the reads that asks for; the load of
+    each Caddyfile it let through, whose turn comes after that release; and what
     that release starts (``after_apply``). A preview of one starts its apply
     where that waits for no one (``SequenceSpec.on_preview``), and where it found
     nothing to change, the releases that waited for it (``_release_unchanged``)."""
 
+    if run.completed_at is not None:
+        settled()
     asked = run.input or {}
     if CHECK in asked:
         _release_unchanged(run)
@@ -324,10 +327,15 @@ def after_setup(run: OperationRequest) -> dict[str, Any]:
         except HostRefusal as refused:
             said[REFUSED] = str(refused)
 
-    if "digest" in named:
-        said["adopted"] = adopt_approved(run, named, first=release)
-    else:
+    def hand_on() -> None:
         release()
+        if "caddyfiles" in named:
+            said[LOADS] = with_setup().starts(run, named["caddyfiles"])
+
+    if "digest" in named:
+        said["adopted"] = adopt_approved(run, named, first=hand_on)
+    else:
+        hand_on()
     return said
 
 

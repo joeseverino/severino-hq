@@ -34,8 +34,6 @@ call.
 
 `cmd/hq-host` is the host's side of HQ, what systemd and the deploy run on the
 machine (`host/`); its command table lists every subcommand.
-`cmd/structural-inspector` reads one Go file for the structural bar and prints
-what it declares as JSON, executing no provider code.
 
 `cmd/hq-edge` is the receiver on a server whose Caddy the controller manages
 over SSH (`edge/`, which states what it trusts, and holds the operation names

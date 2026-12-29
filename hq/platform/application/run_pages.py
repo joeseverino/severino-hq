@@ -10,13 +10,13 @@ from hq.domains.jobs.models import JobState
 
 from .app_update_approval import reach_fact
 from .automation_adoption import operation_registry
-from .automation_heads import rejection
+from .automation_heads import acted, rejection
 from .capabilities import capability_spec
 from .command_routes import command_url
 from .doors import NOBODY
 from .entity_links import EntityLink, entity_link
 from .history import ENTRIES, asked_by, chain_url, chains_made
-from .instance_rows import way
+from .instance_rows import handed, way
 from .labels import Listed
 from .linked import Linked
 from .moments import moment
@@ -27,12 +27,12 @@ from .playbook_about import change_facts, reading_words
 from .quoted import Quoted
 from .references import Kind
 from .routes import reverse
-from .run_evidence import RunEvidence, TaskOutcome
+from .run_evidence import CHECK, RunEvidence, TaskOutcome
 from .run_outcome import LEFT_OUT
 from .run_preview import MachinePreview, Play, Step
 from .run_reads import evidence_of
 from .security import web_principal
-from .sequences import named
+from .sequences import named, with_setup
 from .tables import Below, Cell, DataTable, Fact, Field, Group, Piece, Row, names
 from .work_runs import ENDED_BADLY, shown_result, worked_for
 lazy from .instances import workflow_of
@@ -99,7 +99,7 @@ def run_sections(
     return (
         Section("Changes", changed),
         Section("Run", asked),
-        *diffs(tuple((each["host"], tuple(each["lines"])) for each in record["preview"])),
+        *diffs(tuple((each["host"], tuple(each["lines"])) for each in record["preview"]), _with(work)),
         # Why it failed is among its tasks.
         Section("Details", details, folded=True, opened=record["state"] in ENDED_BADLY),
         Section(ENTRIES, History(steps, whole=chain_url(steps[0].events[0].trace) if steps else ""), folded=True),
@@ -108,53 +108,71 @@ def run_sections(
 
 
 def run_diffs(run: OperationRequest) -> tuple[Section, ...]:
-    """What the playbook of ``run`` wrote of what it changes, folded, a section for each machine it ran on."""
+    """What the playbook of ``run`` wrote of what it changes, folded, a section
+    for each machine it ran on, the first led by what goes with it (``_with``)."""
 
     written = run.hosts.exclude(preview="").order_by("host").values_list("host", "preview")
-    return diffs(tuple((host, tuple(text.splitlines())) for host, text in written))
+    return diffs(tuple((host, tuple(text.splitlines())) for host, text in written), _with(run))
 
 
-def diffs(written: tuple[tuple[str, tuple[str, ...]], ...]) -> tuple[Section, ...]:
-    return tuple(_diff(host, lines, named=len(written) > 1) for host, lines in written)
+def _with(run: OperationRequest) -> tuple[Group, ...]:
+    """The files of each server that applying ``run``, a preview, lets
+    through, or that it did, itself the apply or the preview of one (``WithSetup.shows``)."""
+
+    rider, apply = with_setup(), run
+    if CHECK in (run.input or {}):
+        apply = acted(run) or run
+    named = handed(apply).get("caddyfiles") or rider.waits(run)
+
+    def row(file: str, diff: str) -> Row:
+        return Row((Cell(Quoted(file), name=True, below=(Below("", readout=diff),)), Cell()))
+
+    shown = ((each.partition(" ")[0], rider.shows(each)) for each in named)
+    return tuple(Group(server, tuple(row(*file) for file in files), counted=True) for server, files in shown if files)
 
 
-def _diff(host: str, lines: tuple[str, ...], *, named: bool) -> Section:
+def diffs(written: tuple[tuple[str, tuple[str, ...]], ...], beside: tuple[Group, ...] = ()) -> tuple[Section, ...]:
+    wrote = [(host, MachinePreview(lines)) for host, lines in written]
+    first = next((host for host, each in wrote if each.plays or each.recap), None)
+    found = tuple(_diff(host, each, beside if host == first else (), named=len(wrote) > 1) for host, each in wrote)
+    return (
+        found
+        if first or not beside
+        else (_fold(beside, tuple(row for group in beside for row in group.rows), Cell()), *found)
+    )
+
+
+def _diff(host: str, wrote: MachinePreview, beside: tuple[Group, ...], *, named: bool) -> Section:
     """What the run's playbook wrote on ``host``: a row for each step that
     changes something or failed, then the rest it wrote and its recap. A run
     that stopped before either wrote why, so that is drawn open."""
 
-    wrote = MachinePreview(lines)
     around = Readout(wrote.around)
     if not (wrote.plays or wrote.recap):
         return Section("Output", (_machine(host, named=named), around))
     whole = (Section("Other output", around, folded=True), Section("Recap", Readout(wrote.recap), folded=True))
-    return _steps(host, wrote, *whole, named=named)
+    several = len(wrote.machines) > 1
+    plays = (*beside, *(_play(play, several=several) for play in wrote.plays))
+    changed = (*(row for group in beside for row in group.rows), *(step for step in wrote.steps if step.changes))
+    return _fold(plays, changed, _machine(host, named=named), *whole)
 
 
 def _machine(host: str, *, named: bool) -> Cell:
     return Cell(parts=Listed(Cell.of(entity_link("machine", host))), fit=True) if named else Cell()
 
 
-def _steps(host: str, wrote: MachinePreview, *also: Body, named: bool) -> Section:
-    """A row for each step of ``wrote`` that changes something on ``host`` or failed, then ``also``."""
+def _fold(groups: tuple[Group, ...], changed: tuple[object, ...], of: Body, *also: Body) -> Section:
+    """A row for each file that goes with the run, then each step that changes
+    something or failed, by the play it is of, then ``also``; how many ``changed``."""
 
-    several = len(wrote.machines) > 1
-    return Section(
+    table = DataTable(
         "Diff",
-        (
-            _machine(host, named=named),
-            DataTable(
-                "Diff",
-                (Field("Step"), Field("Outcome", kind="status")),
-                groups=tuple(_play(play, several=several) for play in wrote.plays),
-                headed=False,
-                region={"empty": "No changes."},
-            ),
-            *also,
-        ),
-        counted=tuple(step for step in wrote.steps if step.changes),
-        folded=True,
+        (Field("Step"), Field("Outcome", kind="status")),
+        groups=groups,
+        headed=False,
+        region={"empty": "No changes."},
     )
+    return Section("Diff", (of, table, *also), counted=changed, folded=True)
 
 
 def _play(play: Play, *, several: bool) -> Group:

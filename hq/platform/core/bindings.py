@@ -9,6 +9,7 @@ runner and the attribution core import this module, which lint:imports holds.
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
+from datetime import UTC, datetime
 from functools import cache
 from typing import Any
 from uuid import uuid7
@@ -40,6 +41,7 @@ def operation_context(
     cause: str = "",
     approved_by: str = "",
     approval: str = "",
+    passkey_at: str = "",
     person: Callable[[], Any] | None = None,
     trace: str = "",
 ) -> Iterator[None]:
@@ -76,6 +78,7 @@ def operation_context(
     # placed, and the consent the outer one carried.
     if outer is not None and outer.actor == actor:
         device, person = device or outer.device, person or outer.person
+        passkey_at = passkey_at or outer.passkey_at
         if not approval:
             approved_by, approval = outer.approved_by, outer.approval
     with bound_operation.OPERATION.set(
@@ -88,6 +91,7 @@ def operation_context(
             cause=cause,
             approved_by=approved_by,
             approval=approval,
+            passkey_at=passkey_at,
             person=person,
             trace=trace,
         )
@@ -125,10 +129,15 @@ def audit_operation(
         cause=cause,
         approved_by=getattr(principal, "approved_by", None) or "",
         approval=getattr(principal, "approval", None) or "",
+        passkey_at=_iso(getattr(principal, "passkey_at", None)),
         person=_acted_for(principal),
         trace=trace,
     ):
         yield
+
+
+def _iso(at: float | None) -> str:
+    return datetime.fromtimestamp(at, UTC).isoformat() if at is not None else ""
 
 
 def _acted_for(principal: object | None) -> Callable[[], AbstractBaseUser | None] | None:

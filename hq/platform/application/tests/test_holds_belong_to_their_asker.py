@@ -148,8 +148,8 @@ class AFindingsAskTests(TestCase):
                 self.assertTrue(previewed["ok"], previewed)
 
                 with transaction.atomic():
-                    # Of the instance's work, only the ask is left.
-                    row.operations.update(instance=None)
+                    # Of the instance the ask is in, only the ask is left.
+                    held.instance.operations.update(instance=None)
                     # A restart's finding opens a workflow of its own, which every reader is told.
                     stranger = Principal("other-agent", "mcp", GRANT)
                     for reader, told in ((web_principal(owner), True), (stranger, workflow == "restart")):

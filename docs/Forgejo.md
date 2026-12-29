@@ -57,6 +57,16 @@ git.example.com {
 `tls internal` needs [your devices to trust it](Install-Without-Tailscale.md#4-trust-it).
 With a certificate of your own, name it there and in the new `Caddyfile`.
 
+The new `Caddyfile` starts with an `admin` line, so only root can change what Caddy
+serves. A Caddy started without that line cannot load the file. If yours was, put this
+at the top of the `Caddyfile` it runs now, then run `sudo docker restart caddy` once:
+
+```caddyfile
+{
+	admin unix//run/caddy-admin.sock
+}
+```
+
 Sign in at `https://git.example.com` as `operator`. Then add every other site your
 Caddy serves, HQ first, to the new `Caddyfile` with a pull request, a line each:
 `import private_ca hq.example.com 8000`. Once connected, the server runs that file in

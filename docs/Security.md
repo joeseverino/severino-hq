@@ -67,6 +67,11 @@ on it, a guest's among them, is one that may try to sign in.
   through the proxy on its machine. A proxy that sends no such header has every
   device count as the server, and one that passes on a header its client sent lets
   a device choose its address. Caddy sets it itself and ignores the client's.
+- **A program on HQ's server is believed as the proxy is.** Any account there, and
+  any container on the host's network, can open HQ's port and name itself any
+  device. It still needs a password, a session or a token. Give shells and host
+  networking there only to what you trust, or have the server's firewall keep the
+  port to root and the proxy's account (nftables `meta skuid`).
 - **A certificate Caddy signed itself** is trusted because each laptop was told to
   trust that Caddy's authority, whose key is on the server. Whoever holds the server
   can then sign for any site to those laptops. A certificate whose authority's key
@@ -247,9 +252,8 @@ is refused the audit log (`read_audit_log`) and the calendar
   headers change nothing. The server itself reads none (`proxy_headers=False` in `hq/config/serve.py`).
 - An `https` address also turns on the redirect that keeps the plain port
   HQ binds from being a second way in: a request a trusted proxy did not
-  forward as HTTPS is sent to the canonical name. Only the healthcheck path is
-  exempt, because it deliberately probes that port from inside the
-  container's own network namespace.
+  forward as HTTPS is sent to the canonical name. Only `/health/` is exempt:
+  the image's healthcheck asks it on a Unix socket, with no proxy in front.
 - Forwarded identity is accepted only from the exact addresses in
   `SEVERINO_TRUSTED_PROXIES`. Keep this list to loopback when the reverse proxy
   is co-located. A Tailnet range belongs in `SEVERINO_TRUSTED_NETWORKS`, not in
@@ -817,8 +821,8 @@ is refused the audit log (`read_audit_log`) and the calendar
     its token's grant. `DEVICE_INTERFACE` is one of `INTERACTIVE_INTERFACES`, so what is
     held for a person (`HELD_ONLY_AT`: approving, pausing agents, uploads,
     adopting playbooks)
-    is in its reach. Nothing it asks for is held for
-    approval, and the capability policy's agent rules do not apply to it.
+    is in its reach, but for a command that asks for a [passkey](#passkey).
+    Nothing it asks for is held for approval, and the capability policy's agent rules do not apply to it.
   - A use case that keeps something of a person's finds them by the token's
     subject, bound at their sign-in.
   - So a device token can approve an agent's request. A stolen one is
@@ -989,8 +993,41 @@ is refused the audit log (`read_audit_log`) and the calendar
   record, its devices and its own rules go; the audit log and the changes it
   asked for stay. Removal grants nothing: a client that signs in again is a
   new agent, each device it calls from is judged again, and its
-  grant is what its next token carries. A blocked agent is not removed, so
-  only allowing it lifts a block.
+  grant is what its next token carries. An agent is not removed while a limit
+  stands on it (its block, a block on one of its devices, or a rule that asks
+  or blocks), so signing in again never lifts one.
+- <a id="passkey"></a>A command that asks for a passkey runs only for a press
+  its person confirmed at the identity provider after pressing, at every door.
+  A session, a cookie, a token, a device or the shell is never enough. A
+  command declares it once (`CapabilitySpec.passkey`), and the runner checks it
+  as the last thing before the handler (`capabilities._run`).
+  - HQ asks before an agent gets more: a permission in its grant, a device
+    approved, a rule loosened, a block lifted from it or its device, or agents
+    resumed. Taking access away never asks, and neither does approving a
+    change, unless the change is such a command.
+  - The browser keeps the press in its session, for ten minutes, and goes to
+    the provider with `prompt=login` and `max_age=0`. The answer proves it only
+    where it carries that press's `state`, reaches the browser that pressed (a
+    cookie of its own), names the same person, and has an `auth_time` no
+    earlier than the press, less `SEVERINO_API_LEEWAY_SECONDS`. The person then
+    sends the press again, and the proof is spent on it: another address,
+    record or value is asked for anew (`hq/platform/application/passkey.py`).
+  - HQ stores no passkey and sees none. It trusts the provider to have used
+    one, so an account the provider lets in another way is confirmed that way.
+    The leeway also counts a passkey used at the provider just before the
+    press.
+  - An agent's call to such a command is always held, whatever its rule says,
+    and the person who approves it is asked. A person's own device, an API
+    client and `hq_call` are refused `insufficient_user_authentication`: it is
+    done in HQ in the browser.
+  - Without single sign-on (`SEVERINO_OIDC_ENABLED` off) HQ has nowhere to ask,
+    so nothing asks and no page says it does. That holds for an install whose
+    agents sign in through an issuer while its people use passwords, and for
+    the demo.
+  - It is no defense against whoever controls the host, an installed extension,
+    the database or the identity provider.
+  - The audit log keeps when the passkey was used on every event of the press
+    (`passkey_used`), and each press sent to confirm as `Denied`.
 - Every agent call is placed on the tailnet device it came from
   (`agent_devices.place`), and does nothing from a device until that device
   is approved for that client and person. Its properties:
@@ -1072,7 +1109,9 @@ is refused the audit log (`read_audit_log`) and the calendar
     words, on the answer and on its denial's audit row, and a retry, both
     stopped where the two doors meet (`agent_admission.admit`) so neither
     door can admit it as the client alone. A token copied off a device and
-    presented from a process on HQ's host therefore runs nothing, and a fresh
+    presented from a process on HQ's host is therefore refused, unless that
+    process names the device's address in `X-Forwarded-For`, which HQ believes
+    from its own machine ([A network let in](#a-network-let-in)). A fresh
     database before its first tailnet reading places and holds a device like
     any other. Each address no device sent a call from shows on the Agents
     page under its agent as refused, with nothing to approve; a call the
@@ -1481,7 +1520,10 @@ URLs, which are public and name the account.
 
 Root runs an image only where its signature says the release's gates passed: Lint,
 Test, Browser, Build and Compose's own, on `main` or on the pull request that
-proved the same tree. Code scanning holds the merge before them. Compose's
+proved the same tree: the one whose run signed each image at a merge commit
+with that tree, which the signature's certificate says and no label on the
+image can. The Build job, which can push an image, installs none of the
+development packages and reads no layer cache. Code scanning holds the merge before them. Compose's
 Sign job on `main` is the one signer of a release, the public image and the
 composition alike. It runs after the gates, and it builds and runs nothing.
 `hq-host` holds an image to that signer and to the names a release has
@@ -1505,6 +1547,14 @@ and a time that does not read refuses. `deploy` judges it before any of the
 image's code runs. The release judges it again under the lock every release
 holds to its end, so an image that waited behind a newer one is refused. A
 release from before that check refuses to start unattended.
+
+The self-hosted runner that hands `hq-host` an image runs in a sandbox the
+host's setup gives it (`deploy/ansible/templates/runner-identity.conf.j2`),
+which `sudo` passes on to `hq-host`. It narrows what a job can reach in the
+kernel, in `/tmp` and of other accounts' processes. It does not hold back the
+runner's one `sudo` rule, where only the signature and GitHub's record of the
+approval stand between a job and a deploy, and it leaves the runner's home
+folder and the host's network within a job's reach.
 
 A pull request's images are signed too, as that pull request's, so a merge can
 promote what it proved. A host accepts none of them.
@@ -1551,11 +1601,10 @@ nothing leaked.
 - [ ] `address` in `host.json` is the `https` address your proxy serves HQ at,
       and `hq-host check` finds the running web at it.
 - [ ] systemd holds `127.0.0.1:8000` (`severino-hq-web.socket`), so port 8000
-      answers only loopback, every caller, browser or MCP client, comes through
-      the reverse proxy, and no other process can bind it while HQ restarts. No
-      process of root's reads a request: `hq-host` hands the socket on, to the
-      one container it finds healthy. Only root can ask it for a handover, in a
-      directory of root's (`controller/host/handover.go`).
+      answers only loopback, every caller on another machine, browser or MCP
+      client, comes through the reverse proxy, and no other process can bind it
+      while HQ restarts. No process of root's reads a request: `hq-host` hands the
+      socket on, to the one container it finds healthy.
 - [ ] Caddy or Tailscale Serve terminates TLS.
 - [ ] A co-located proxy is the only member of `SEVERINO_TRUSTED_PROXIES`
       (`127.0.0.1/32,::1/128`). `SEVERINO_TRUSTED_NETWORKS` is unset,

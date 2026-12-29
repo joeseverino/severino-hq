@@ -141,7 +141,7 @@ def _pocket_id_secrets(client: PocketIDClient, subject: str, owner: str) -> Iter
 def _pocket_id_claims(policy: PocketIDPolicy, subject: str, owner: str) -> Iterator[PocketIDLeft]:
     if not policy.missing:
         return
-    claim = "Agents' access tokens lack the claims their role is read from"
+    claim = "Agents' tokens don't carry their role"
     built_in = policy.name == BUILT_IN_POLICY
     steps = (
         Do(

@@ -91,26 +91,28 @@ class DashboardQueueTests(SignedInTestCase):
         self.assertContains(found, "Check the reading")
         self.assertNotContains(found, "A service needs a person")
 
-    def test_the_dashboard_reads_in_place_what_is_urgent_and_fits_and_counts_the_rest(self):
+    def test_the_dashboard_reads_in_place_what_fits_the_urgent_first_and_counts_the_rest(self):
         page = self.client.get("/")
-        (title,) = select(page, "data-notification-title")
+        title, _calm = select(page, "data-notification-title")
         path, _, anchor = title.attrs["href"].partition("#")
         self.assertEqual(path, "/notifications/")
         self.assertTrue(select(self.client.get(path), "id", anchor), "a card opens its whole card")
-        # The one it leaves out is said under the one it shows, so the two add up to the head's count.
         self.assertEqual(page.context["notification_count"], 2)
-        self.assertIn(("1 more", path), links(page))
 
-        self.holding(serious(4))
-        page = self.client.get("/")
-        self.assertFalse(select(page, "data-notification-row"))
-        self.assertEqual(page.context["notification_count"], 4)
+        # The rows and what the card leaves out add up to the head's count, and one alone is a row, never a count.
+        for count, drawn, more in ((5, 3, "2 more"), (4, 4, "")):
+            self.holding(serious(count))
+            page = self.client.get("/")
+            self.assertEqual(len(select(page, "data-notification-row")), drawn)
+            self.assertEqual(page.context["notification_count"], count)
+            left = [said for said, url in links(page) if url == path and said.endswith(" more")]
+            self.assertEqual(left, [more] if more else [])
 
-        # Set aside, it is counted as that, never as resolved.
+        # Set aside, an item no longer waits.
         items = composed_notifications()
         set_dismissed(self.user, [item["key"] for item in items], dismissed=True, current=items)
         page = self.client.get("/")
-        self.assertEqual((page.context["notification_count"], page.context["dismissed_count"]), (0, 4))
+        self.assertEqual(page.context["notification_count"], 0)
 
     def test_the_dashboard_asks_for_what_its_queue_is_drawn_from_only_when_it_is_due(self):
         ask = f'action="{reverse("control_plane:visit")}"'
@@ -132,11 +134,12 @@ class DashboardQueueTests(SignedInTestCase):
         approve = reverse("control_plane:approval_approve", kwargs={"approval_id": asked["approval"]["id"]})
         waiting = ("example.approvals", "Waiting for approval", queued_rows, ())
 
-        # Beside more findings than fit, it is read in place with its buttons.
+        # Beside more findings than fit, it is read in place with its buttons, before them.
         self.holding(serious(5), waiting)
         crowded = self.client.get("/")
-        self.assertEqual(len(select(crowded, "data-notification-row")), 1)
-        self.assertTrue(select(crowded, "formaction", approve))
+        first, *_others = select(crowded, "data-notification-row")
+        (button,) = select(crowded, "formaction", approve)
+        self.assertTrue(button.inside(first))
         self.assertIn("/notifications/", hrefs(crowded))
 
         # A reader who may not see another caller's held request is not shown it.
@@ -144,12 +147,3 @@ class DashboardQueueTests(SignedInTestCase):
         with patch("hq.platform.core.dashboard_views.web_principal", return_value=stranger):
             hidden = self.client.get("/")
         self.assertFalse(select(hidden, "formaction", approve))
-        self.assertFalse(select(hidden, "data-notification-row"))
-
-        # A short list is read whole, the held request first.
-        self.holding(serious(2), waiting)
-        short = self.client.get("/")
-        rows = select(short, "data-notification-row")
-        self.assertEqual(len(rows), 3)
-        (button,) = select(short, "formaction", approve)
-        self.assertTrue(button.inside(rows[0]))

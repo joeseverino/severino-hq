@@ -94,8 +94,8 @@ def visit_listed(between: Callable[[], bool] = lambda: True) -> int:
     """Ask each listed page but the API reference once, behind every reader's request, while
     ``between``, run before each, says to go on; how many were asked. A starting process does, so
     no reader's visit is its first (ahead.keeping), what it has loaded by the end is left out of
-    later collections (``_keep_loaded``), and a handover and a release's rehearsal wait for what it
-    logs then (controller/host/run.go, webVisited)."""
+    later collections (``_keep_loaded``), and a release's rehearsal waits for what it logs then
+    (controller/host/run.go, webVisited)."""
 
     started, visited = time.monotonic(), 0
     pages = [page for page in listed_pages() if page != reverse(_UNVISITED)]

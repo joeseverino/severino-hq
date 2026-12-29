@@ -48,14 +48,14 @@ lazy from hq.platform.core.audit import say_on_delete, say_on_save
 from . import agent_devices
 from .agent_devices import DeviceStanding
 from .agent_registry import identities, identity_of
-from .capability_policy import SET_POLICY, PolicyCommand, apply_changes
+from .capability_policy import SET_POLICY, PolicyCommand, apply_changes, narrowed, widens
 from .checks import Need, require
 from .command_fields import REGISTERED, Describe
 from .command_target import Target
 from .contracts import Effect
 from .integration_specs import CapabilitySpec
 from .moments import moment
-from .projection import projected
+from .projection import projected, read_once
 from .record_errors import InputError, Refused
 from .records.commands import EDIT
 from .records.saves import held
@@ -65,6 +65,7 @@ from .titled import Titled
 from .tokens import Ungranted
 lazy from .capabilities import capability_registry
 lazy from .derived_inputs import Blocked, blocked as derived_blocked
+lazy from .doors import by_name
 lazy from .infrastructure import ManagedResourceCommand, declaration, save_sourced
 lazy from .tables import Cell, Fact
 
@@ -266,10 +267,11 @@ AGENT = Target(
     noun="agent",
     find=lambda subject: identity_of(str(subject)).first(),
     shared=lambda subject: identities().get(str(subject)),
+    called=lambda row: by_name(str(row), row.client_id),
     named_by="client ID",
 )
 # A client is registered in Pocket ID, so HQ may not have seen the one a grant names.
-CLIENT = Target(noun="client", find=str, sent_as="client_id")
+CLIENT = Target(noun="client", find=str, sent_as="client_id", called=lambda client: by_name(client, client))
 
 
 def _subject(row: AgentIdentity) -> str:
@@ -308,10 +310,18 @@ class AgentRemoved(TypedDict):
     rules: Annotated[int, Describe("How many of its own rules were removed with it.")]
 
 
-UNBLOCKED = Need(
-    "agent-unblocked",
-    lambda agent: agent.blocked_at is None,
-    "Allow this agent before you remove it. A blocked agent stays listed so its block holds",
+def _limited() -> frozenset[str]:
+    """Every agent, by its subject, a person's limit stands on: a block on it
+    or on a device of it, or a rule that asks or blocks."""
+
+    stands = Q(blocked_at__isnull=False) | Q(devices__blocked_at__isnull=False)
+    return frozenset(map(_subject, AgentIdentity.objects.filter(stands))) | narrowed()
+
+
+UNLIMITED = Need(
+    "agent-unlimited",
+    lambda agent: _subject(agent) not in read_once("agents.limited", _limited),
+    "Before you remove it, allow this agent and its devices and set its Ask and Block rules to Default",
 )
 
 
@@ -319,14 +329,14 @@ def remove_agent(_command: AgentRemoveCommand, *, principal: Principal, current:
     """Remove one agent HQ has seen, by its subject, with its devices and its own rules. People only.
 
     Removal grants nothing: a client that signs in again is a new identity
-    whose devices are judged again. It never lifts a block, which only a
-    person's allow ends. The audit log and held changes stay.
+    whose devices are judged again. It never lifts a limit, which only a
+    person's own press does. The audit log and held changes stay.
     """
 
     person(principal)
     with transaction.atomic():
         row = held(current)
-        require((UNBLOCKED,), row)
+        require((UNLIMITED,), row)
         rules, _ = CapabilityRule.objects.filter(subject=_subject(row)).delete()
         devices = row.devices.count()
         say_on_delete(row, f"Removed {row}")
@@ -648,9 +658,7 @@ def _declares() -> bool:
 
 
 # What HQ must hold for a client's grant to be written.
-DECLARES_API = Need(
-    "api-declared", lambda _client: _declares(), "HQ signs in through no Pocket ID, so it declares no API there"
-)
+DECLARES_API = Need("api-declared", lambda _client: _declares(), "HQ does not sign in through Pocket ID")
 
 
 @transaction.atomic
@@ -733,6 +741,15 @@ def set_agent_grant(command: AgentGrantCommand, *, principal: Principal, current
     return {"ok": True, "client_id": current, "delegated": command.delegated, "machine": machine}
 
 
+def _grants_more(command: AgentGrantCommand, client: str) -> bool:
+    """Whether ``command`` gives ``client`` something HQ does not grant it now."""
+
+    held = declared_api().grants.get(client, {})
+    return (command.delegated and not held.get("delegated")) or not set(command.machine) <= set(
+        held.get("machine") or ()
+    )
+
+
 def capabilities() -> tuple[CapabilitySpec, ...]:
     return (
         # Who may act as an agent, decided by a person (security.HELD_ONLY_AT), so
@@ -746,6 +763,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             set_agents_paused,
             execution_notes=("Set the state rather than toggle it, so asking twice changes nothing.",),
             label="Pause or resume agents",
+            passkey=lambda command, _: not command.paused,
             variants=(("on", "Pause all agents"), ("off", "Resume agents")),
             state=agents_paused,
         ),
@@ -762,6 +780,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             variants=(("on", "Block"), ("off", "Allow")),
             reached_from="agent_policy",
             state=lambda agent: agent.blocked_at is not None,
+            passkey=lambda command, _: not command.blocked,
         ),
         CapabilitySpec(
             REMOVE_AGENT,
@@ -771,7 +790,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             AgentRemoveCommand,
             remove_agent,
             replace(AGENT, beside=_kept_in_pocket_id),
-            needs=(UNBLOCKED,),
+            needs=(UNLIMITED,),
             execution_notes=(
                 "Keeps its audit log and requests. A client that signs in again becomes a new agent.",
                 "Withdraw its client's grant on HQ's API once no agent of that client is left.",
@@ -797,6 +816,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             variants=(("on", "Approve"), ("off", "Withdraw")),
             reached_from="agent_policy",
             state=lambda device: device.approved_at is not None,
+            passkey=lambda command, _: command.approved,
             tools=("tailscale",),
         ),
         CapabilitySpec(
@@ -812,6 +832,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             variants=(("on", "Block"), ("off", "Allow")),
             reached_from="agent_policy",
             state=lambda device: device.blocked_at is not None,
+            passkey=lambda command, _: not command.blocked,
             tools=("tailscale",),
         ),
         CapabilitySpec(
@@ -833,6 +854,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             verb="Grant",
             variants=(("change", EDIT),),
             reached_from="agent_policy",
+            passkey=_grants_more,
         ),
         CapabilitySpec(
             SET_POLICY,
@@ -847,6 +869,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
                 "Refuse a rule for an action taken only in the browser, and approval for a read.",
             ),
             label="Set the agent policy",
+            passkey=widens,
         ),
         CapabilitySpec(
             SIGN_OUT,

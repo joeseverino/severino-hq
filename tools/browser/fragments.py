@@ -34,6 +34,8 @@ from tools.browser.fragment_probes import (
     _SEEN,
     _VISIT_DONE,
     _VISIT_LIVE,
+    KEEP_WHAT_IS_SPOKEN,
+    LIST,
     NOTED,
     NOTED_REFUSED,
     _asking_dialog_probe,
@@ -95,6 +97,9 @@ class FragmentBrowserTests(BrowserGate):
         # What the board is drawn after, the addresses answered slowly, and
         # each slow answer held with what it read when it was asked.
         self.board_read = "as drawn"
+        # Whether HQ answers that the session has ended, and the last form token sent it.
+        self.signed_out = False
+        self.token = ""
         self.slow = set()
         self.waiting = []
 
@@ -136,8 +141,8 @@ class FragmentBrowserTests(BrowserGate):
         server's own, or none at all."""
 
         self.posted.append((answer, _posted(route.request)))
-        # The first sending of a write gets no answer; its second, HQ's.
-        if answer == "lost" and sum(each == "lost" for each, _ in self.posted) == 1:
+        # A write's first sending and its first resend get no answer; the next, HQ's.
+        if answer == "lost" and sum(each == "lost" for each, _ in self.posted) < 3:
             return route.abort()
         if answer == "broken":
             return route.fulfill(status=500, body="Example failure")
@@ -187,6 +192,10 @@ class FragmentBrowserTests(BrowserGate):
         address = parts.path + (f"?{parts.query}" if parts.query else "")
         part = request.headers.get("x-fragment", "")
         self.asked.append((address, part))
+        if self.signed_out:
+            return route.fulfill(status=401)
+        if parts.path == LIST and parts.query:
+            return route.abort()
         if parts.path.startswith("/probe-rows/"):
             return self.answer_rows(route, parts)
         if parts.path == "/probe-keyed-form/":
@@ -200,7 +209,8 @@ class FragmentBrowserTests(BrowserGate):
             return self.fulfill(route, noted_page())
         if parts.path == "/probe-noted/save/":
             # Refused with a sentence the first time, saved the next.
-            note = _posted(request)["note"]
+            fields = _posted(request)
+            note, self.token = fields["note"], fields["csrfmiddlewaretoken"]
             self.posted.append((parts.path, note))
             if len(self.posted) > 1:
                 return self.fulfill(route, noted_page(note))
@@ -529,9 +539,56 @@ class FragmentBrowserTests(BrowserGate):
         self.assertTrue(self.page.url.endswith("/probe-push/?turn=2"))
         self.assertFalse(self.page.evaluate("() => window.kept === true"))
 
+    def forgive_lost_loads(self):
+        """Chromium logs a request the route aborted as a failed load: the
+        test's own doing, as a failed status is (gate's _FAILED_ANSWER)."""
+
+        self.refusals = [heard for heard in self.refusals if "Failed to load resource: net::" not in heard]
+
+    def lines(self):
+        """The page's messages, as the reader sees them."""
+
+        return self.page.evaluate(_SAID)
+
+    def test_a_typed_search_that_fails_keeps_the_page_and_what_was_typed(self):
+        self.page.goto(f"{ORIGIN}{LIST}", wait_until="load")
+        self.page.evaluate("() => { window.kept = true; }")
+        search = self.page.locator("[name=q]")
+        search.press_sequentially("example")
+        self.page.get_by_text("Couldn't load results.").wait_for()
+
+        self.assertEqual((self.page.evaluate("() => window.kept"), search.input_value()), (True, "example"))
+        self.forgive_lost_loads()
+
+    def test_a_session_that_ends_keeps_what_was_typed_and_a_save_works_once_signed_in(self):
+        """Reads nobody pressed for are told the session ended: the page says
+        so once and offers a sign-in that leaves it standing. Signed in
+        beside it, the line goes and the form is sent with the new token."""
+
+        self.page.goto(f"{ORIGIN}/probe-noted/", wait_until="load")
+        self.page.evaluate("() => { window.kept = true; }")
+        self.page.locator("[name=note]").fill("example")
+        self.signed_out = True
+        for _ in range(2):
+            self.page.evaluate("() => hqFragment.swap(document.getElementById('noted'), {background: true})")
+        self.assertEqual(self.lines(), ["Signed out. Sign in to continue."])
+        link = self.page.get_by_role("link", name="Sign in to continue.")
+        self.assertEqual(link.evaluate("(link) => [link.href, link.target]"), [f"{ORIGIN}/probe-noted/", "_blank"])
+
+        self.signed_out = False
+        self.page.context.add_cookies([{"name": "csrftoken", "value": "example-after", "url": ORIGIN}])
+        self.page.evaluate("() => document.dispatchEvent(new Event('visibilitychange'))")
+        link.wait_for(state="detached")
+        self.page.get_by_role("button", name="Save").click()
+        self.page.wait_for_function("() => document.querySelector('[data-fragment-status]').textContent")
+
+        self.assertEqual(self.posted, [("/probe-noted/save/", "example")])
+        self.assertEqual((self.token, self.page.evaluate("() => window.kept")), ("example-after", True))
+
     def test_a_write_form_takes_a_new_key_once_hq_has_answered_and_keeps_it_when_none_did(self):
         """A write no answer came back for is sent again with its key, so
-        HQ acts on it once, until HQ answers, and is never said to have failed."""
+        HQ acts on it once, until HQ answers, and is never said to have
+        failed: the page says it is still trying, until it lands."""
 
         for answer, spent in (("ok", True), ("refused", True), ("broken", False), ("lost", True)):
             with self.subTest(answer):
@@ -540,6 +597,8 @@ class FragmentBrowserTests(BrowserGate):
                 key = f'form[action="/probe-keyed/{answer}/"] input[name="__retry_key"]'
                 before = self.page.locator(key).input_value()
                 self.page.locator(f'[data-probe="{answer}"]').click()
+                if answer == "lost":
+                    self.page.get_by_text("No connection. Still trying.").wait_for()
                 if spent:
                     self.page.wait_for_function(
                         "([key, was]) => document.querySelector(key).value !== was", arg=[key, before]
@@ -550,16 +609,13 @@ class FragmentBrowserTests(BrowserGate):
                 after = self.page.locator(key).input_value()
 
                 sent = [fields["__retry_key"] for each, fields in self.posted if each == answer]
-                self.assertEqual(sent, [before] * (2 if answer == "lost" else 1))
+                self.assertEqual(sent, [before] * (3 if answer == "lost" else 1))
+                self.assertEqual(self.lines(), [])
                 if spent:
                     self.assertRegex(after, r"^web:[0-9a-f]{48}$")
                 else:
                     self.assertEqual(after, before)
-                if answer == "lost":
-                    # Chromium logs the post the route aborted as a failed
-                    # load: the test's own doing, as a failed status is
-                    # (gate's _FAILED_ANSWER).
-                    self.refusals = [heard for heard in self.refusals if "Failed to load resource: net::" not in heard]
+                self.forgive_lost_loads()
 
     def board(self):
         return self.page.evaluate(_BOARD)
@@ -643,6 +699,7 @@ class FragmentBrowserTests(BrowserGate):
         reader's words and the keyboard on its button, and sends again when
         pressed again."""
 
+        self.page.add_init_script(KEEP_WHAT_IS_SPOKEN)
         self.page.goto(f"{ORIGIN}/probe-noted/", wait_until="load")
         self.page.locator("[name=note]").fill("example")
         self.slow = {"/probe-noted/save/"}

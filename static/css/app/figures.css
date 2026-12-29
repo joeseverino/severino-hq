@@ -163,17 +163,16 @@ foreignObject > .chart-cats > .chart-category { justify-self: center; inline-siz
 /* A stacked key's name goes under its figure where its column cannot hold both on a line. */
 .chart-legend.stacked > * { flex-wrap: wrap; }
 .chart-legend.stacked b { min-inline-size: 5.5em; }
-/* A mark: a dot for a state or a kind, a key (`swatch-key`, square) for a series
-   or a category, one size wherever it stands, colored by its slot or what its
+/* A mark: a dot for a state or a kind, a key (`swatch-key`, square) for a series,
+   one size wherever it stands, colored by its slot or what its
    part sets. A part that draws one writes the class; one drawn as generated
    content is named here. */
-.swatch, .swatch-key, .toned-dot::before, .month-item::before, .visit-status:not(:empty)::before, .brand::before,
-[data-category] strong[data-cell="name"]::before {
+.swatch, .swatch-key, .toned-dot::before, .month-item::before, .visit-status:not(:empty)::before, .brand::before {
   display: inline-block; flex: none;
   inline-size: var(--mark-size, 8px); block-size: var(--mark-size, 8px);
   border-radius: var(--radius-pill); background: var(--slot, currentColor);
 }
-.swatch-key, .brand::before, [data-category] strong[data-cell="name"]::before { border-radius: var(--radius-sm); }
+.swatch-key, .brand::before { border-radius: var(--radius-sm); }
 /* A mark keying a state takes the color its tone draws a mark in. */
 :is(.swatch, .swatch-key):is(.tone-good, .tone-attention, .tone-serious, .tone-neutral) { --slot: var(--tone-mark); }
 /* `.chart-scroll` has no rule on purpose: a chart has no floor, so there is nothing to scroll, and an end label hangs into the card's padding. */
@@ -303,8 +302,8 @@ foreignObject > .chart-cats > .chart-category { justify-self: center; inline-siz
 .cell-clamp .change > :not(.change-to) { margin-inline-end: var(--change-gap); }
 .cell-clamp .change-to { display: inline-flex; flex-wrap: nowrap; vertical-align: top; max-inline-size: 100%; }
 /* A chip in a cell is a box of its own, which would leave a break after it, so its link lays chip and arrow out as one row: the chip gives way, the arrow stays. */
-td .external-link:has(> code:only-child) { display: inline-flex; align-items: baseline; max-width: 100%; }
-td .external-link:has(> code:only-child) > * { min-width: 0; }
+:is(td, th) .external-link:has(> code:only-child) { display: inline-flex; align-items: baseline; max-width: 100%; }
+:is(td, th) .external-link:has(> code:only-child) > * { min-width: 0; }
 
 /* A band of facts (`{% facts layout="band" %}`): the few figures that sum up a page or a part, each a cell drawn as a figure is: its label, its mark before it, over its value over its detail. `size="large"` sets the values as a page's headline figures. */
 /* Its cells are counted into whole rows (`data-band`, above). A band of facts counts them at a narrower floor than an insight's, headline figures (`is-large`, `is-lead`) at a little less, so a long detail wraps in its cell and never takes a row for the cell alone. Each cell is its own stack, top-aligned, its value right under its label. The band draws no box and no edges of its own: its facts stand apart by gaps, the frame's padding (a card, a section's body) their inset, as a card's figures do. */
@@ -372,7 +371,10 @@ td .external-link:has(> code:only-child) > * { min-width: 0; }
 }
 /* What names a value is sentence case in the muted voice; capitals are for a kicker over a group (`.eyebrow`), never a value's name. Its mark is quieter than its words, and a label too long for its cell wraps beside its mark, never under it. */
 .facts-band dt { display: flex; align-items: flex-start; gap: var(--space-3); min-width: 0; color: var(--muted); font-size: var(--text-xs); }
-.facts-band .fact-label { min-width: 0; }
+.fact-label { min-width: 0; padding-block: 0; }
+/* A target that stands close over the next (a label that opens a tip, a row's title) is a target tall by an area from above it, so nothing moves and it lies over no neighbor. */
+:is(.row-line > a, .fact-label[data-tip]) { position: relative; }
+:is(.row-line > a, .fact-label[data-tip])::before { content: ""; position: absolute; inset: min(0px, calc(1lh - var(--target-min))) 0 0; }
 .facts-band .band-icon { display: contents; }
 .facts-band .band-icon .icon { flex: none; width: 14px; height: 14px; margin-top: 1px; color: var(--muted-2); }
 /* The value's line is a target tall (`--target-min`) whatever it holds, and a link in it is a box of that line's height set by its top, so a linked value is a target and stands on the line an unlinked one does, a zero beside a count of 13 alike. A word longer than its line breaks where it overflows (`break-word`), which leaves the fact's least width at its longest word: `anywhere` would size it to a letter, splitting a count from its noun. */
@@ -484,7 +486,7 @@ td .external-link:has(> code:only-child) > * { min-width: 0; }
 }
 .fact:is(.tone-good, .tone-attention, .tone-serious) .band-icon { background: var(--tone-bg); color: var(--tone-mark); }
 /* A fact whose one target is its value's link is that link whole, its label and detail pressed as its value is; one holding another target (a link in its detail, a drawing's dots, a panel's button) keeps each its own, so none covers another. The fact says so once (`--cover`), and its link draws the cover only where it does: its ::before, since its ::after is the arrow an outside link draws; a standing state's, whose ::before is its dot, is its ::after. */
-.fact:has(> .fact-value > .fact-shown > a:only-child):not(:has(> dd:not(.fact-value) :is(a, button, [tabindex], [data-tip]), > .fact-value > :not(.fact-shown) :is(a, button, [tabindex], [data-tip]))) { position: relative; --cover: ""; }
+.fact:has(> .fact-value > .fact-shown > a:only-child):not(:has(> :not(.fact-value) :is(a, button, [tabindex], [data-tip]), > .fact-value > :not(.fact-shown) :is(a, button, [tabindex], [data-tip]))) { position: relative; --cover: ""; }
 .fact-shown > a:only-child:not(.toned-dot)::before,
 .fact-shown > a.toned-dot:only-child::after { content: var(--cover); position: absolute; inset: 0; }
 
@@ -504,7 +506,7 @@ td .external-link:has(> code:only-child) > * { min-width: 0; }
 .facts-inline .band-icon { order: 0; align-self: center; width: auto; height: auto; background: none; font-size: var(--text-md); }
 .facts-inline .fact-value { order: 1; margin: 0; color: var(--ink); font-weight: 650; font-variant-numeric: tabular-nums; }
 .facts-inline .fact-value a { text-decoration: none; }
-.facts-inline .fact-label { order: 2; min-width: 0; }
+.facts-inline .fact-label { order: 2; }
 .facts-inline .fact:has(> .fact-detail) .fact-label { margin-inline-end: calc(var(--dot-gap) - .3em); }
 .facts-inline .fact-detail { order: 3; min-width: 0; margin: 0; }
 .facts-inline .fact-detail > small { font-size: inherit; }

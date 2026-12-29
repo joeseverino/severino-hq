@@ -31,12 +31,14 @@ register = template.Library()
 ROW_EDIT = "edit"
 
 
-def write_token(context: Context) -> SafeString:
+def write_token(context: Context, form: BaseForm | None = None) -> SafeString:
+    """The CSRF token and the retry key: a new one, or ``form``'s own ``retry_key`` where it sends a kept press on."""
+
     return format_html(
         '<input type="hidden" name="csrfmiddlewaretoken" value="{}"><input type="hidden" name="{}" value="{}">',
         csrf_token(context),
         RETRY_KEY_FIELD,
-        new_key(),
+        getattr(form, "retry_key", "") or new_key(),
     )
 
 

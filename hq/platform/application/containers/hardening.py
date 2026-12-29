@@ -310,9 +310,8 @@ def _network(container, _runtime, unmet):
         ("own-network",),
         "ports",
         _listed("ports", [f"127.0.0.1:{port}:{port}" for port in served]),
-        f"Publishes {get_text_list(served, 'and')}, the ports it answers on, on this machine alone. "
-        "Its program must listen on every address of its own, not 127.0.0.1, and what it trusts as a "
-        "proxy's address becomes the bridge's gateway.",
+        f"Publishes {get_text_list(served, 'and')} on this machine only. "
+        "The app must listen on 0.0.0.0. If it trusts a proxy by address, trust the bridge's gateway instead.",
     )
 
 
@@ -380,8 +379,7 @@ def _health(container, runtime, unmet):
     if not port:
         yield Unwritten(
             "health-checked",
-            "It publishes no port and HQ knows no health endpoint for its image. "
-            "Add a healthcheck: whose test command fails when the service does.",
+            "HQ knows no health check for this image. Add a healthcheck: that fails when the service does.",
         )
         return
     url = f"http://127.0.0.1:{port}{path}"
@@ -468,8 +466,7 @@ def _socket(_container, _runtime, unmet):
     if "no-docker-socket" in unmet:
         yield Unwritten(
             "no-docker-socket",
-            "HQ cannot tell which Docker calls it needs, so it cannot write a socket proxy. "
-            "If it is meant to control Docker, mark it, and HQ stops warning about it.",
+            "HQ can't tell which Docker calls it needs. If it is meant to control Docker, mark it.",
         )
 
 

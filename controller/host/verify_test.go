@@ -73,6 +73,7 @@ func TestEachDriftIsNamed(t *testing.T) {
 		"a listing without commands":                 {func(f *fakeHost, _ string) { f.sudoRules = "User deployer is not allowed to run sudo on example.\n" }, "has no list of commands"},
 		"rules that cannot be listed":                {func(f *fakeHost, _ string) { f.fail, f.failSays = []string{"sudo -n -l"}, "sudo-rs: the flag is set\n" }, "could not list deployer's sudo rules: sudo-rs: the flag is set"},
 		"a runner that runs as root":                 {func(f *fakeHost, _ string) { f.runnerUser = "root" }, "the Actions runner runs as 'root'"},
+		"a runner of another account":                {func(f *fakeHost, _ string) { f.runnerUser = "other" }, "the Actions runner runs as 'other'; it must run as the deploy account, 'deployer'"},
 		"two runners":                                {func(f *fakeHost, _ string) { f.runners = append(f.runners, "actions.runner.other.service") }, "expected one Actions runner unit"},
 		"no runner":                                  {func(f *fakeHost, _ string) { f.runners = nil }, "expected one Actions runner unit, found: none"},
 	} {

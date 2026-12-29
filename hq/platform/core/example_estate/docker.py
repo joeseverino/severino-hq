@@ -86,7 +86,7 @@ def containers():
     store(portainer.RUNTIME_KIND, *(_runtime(name, port) for name, port, _image in CONTAINERS))
     store(portainer.VOLUME_KIND, *_volumes())
     store(portainer.STACK_KIND, *(stack(name) for name, _port, _image in CONTAINERS))
-    store(portainer.NETWORK_KIND, _network())
+    store(portainer.NETWORK_KIND, *_networks())
     store(portainer.ENVIRONMENT_KIND, _environment())
     _registries()
 
@@ -284,15 +284,20 @@ def stack(name):
     )
 
 
-def _network():
-    return on_machine(
-        id=hexed("network", "proxy"),
-        name="proxy",
-        driver="bridge",
-        scope="local",
-        subnets=["172.18.0.0/16"],
-        containers=[name for name, _port, _image in CONTAINERS if name != HOST_NETWORK],
-    )
+def _networks():
+    """The proxy's network, one Compose made for its app, and Docker's own three."""
+
+    apps = [name for name, _port, _image in CONTAINERS if name != HOST_NETWORK]
+    for name, driver, subnets, joined in (
+        ("proxy", "bridge", ["172.18.0.0/16"], apps),
+        (f"{FRONT_DOOR}_default", "bridge", ["172.19.0.0/16"], [FRONT_DOOR]),
+        ("bridge", "bridge", ["172.17.0.0/16"], []),
+        ("host", "host", [], [HOST_NETWORK]),
+        ("none", "null", [], []),
+    ):
+        yield on_machine(
+            id=hexed("network", name), name=name, driver=driver, scope="local", subnets=subnets, containers=joined
+        )
 
 
 # The letters GitHub draws an advisory's id from.

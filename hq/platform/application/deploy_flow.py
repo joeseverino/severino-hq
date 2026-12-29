@@ -1,8 +1,8 @@
 """HQ's deploy, declared as a sequence (``sequences.SequenceSpec``): what is
 on its way to production, the run that composes it, the rehearsal on a copy of
 production's data, the approval GitHub's required reviewer gives, the image's
-signature root's hq-host verifies, the deploy, which rehearses it again whole,
-and the production HQ reads after it. Each step is read from a record HQ already keeps: the
+signature root's hq-host verifies, the deploy and the production HQ reads
+after it. Each step is read from a record HQ already keeps: the
 delivery the controller reports (``github.delivery``, each extension's
 pinned and running commit and its stage), the repository's reading (the
 runs held for a reviewer, production's deployments) and the host's record of
@@ -38,7 +38,7 @@ from .github_estate import WAITING_RULE, WAITING_SERIOUS_AFTER, Repository, repo
 from .github_public import repository_key
 from .labels import lower_first, prose, say, short_commit
 from .moments import Span, moment
-from .rehearsal_words import APART, CHECKS, REFUSAL, found
+from .rehearsal_words import CHECKS, REFUSAL, found
 from .sequence_steps import OPEN, UNLESS_STALLED, Step
 from .sequences import Example, Finds, Read, SequenceSpec, StepSpec
 from .ui import counted, ended
@@ -236,20 +236,17 @@ def _signature(deploy: Deploy) -> Read | None:
     return Read(Standing(DONE, word="Verified") if verified else Standing(FAILED, word="Refused"))
 
 
-def _failed_check(rehearsal: HostRehearsalRecord) -> tuple[str, str]:
-    """The first check that failed ``rehearsal`` and what it found, then what sets that ``APART``."""
+def _failed_check(rehearsal: HostRehearsalRecord) -> str:
+    """The first check that failed ``rehearsal`` and what it found."""
 
-    for each in rehearsal.checks:
-        if not each.held:
-            said = f"{CHECKS[each.name].title}: {lower_first(found(each.outcome))}"
-            return said, APART.get((each.name, each.outcome), "")
-    return "", ""
+    failed = (each for each in rehearsal.checks if not each.held)
+    return next((f"{CHECKS[each.name].title}: {lower_first(found(each.outcome))}" for each in failed), "")
 
 
 def _rehearse(deploy: Deploy) -> Read | None:
-    """The rehearsal of the release: the half before anyone is asked, then the
-    approved deploy's own. A failure of the first refuses nothing, so it is the
-    reviewer's to read and no failed deploy."""
+    """The rehearsal of the release. A failure before anyone is asked refuses
+    nothing, since the approved deploy runs it again: it is the reviewer's to
+    read, and a failed deploy only once the deploy ended on it."""
 
     release = deploy.release
     if release is None:
@@ -268,8 +265,8 @@ def _rehearse(deploy: Deploy) -> Read | None:
     if result == REHEARSAL_RUNNING:
         return Read(Standing(RUNNING, since=release.began or release.created_at), parts)
     if result == REHEARSAL_FAILED:
-        refused, _apart = _failed_check(rehearsal)
-        if not rehearsal.whole:
+        refused = _failed_check(rehearsal)
+        if not release.ended or deploy_outcomes.went_live(release):
             return Read(Standing(DONE, refused), parts)
         return Read(Standing(FAILED, refused, word="Failed", url=release.url), parts)
     return Read(Standing(DONE, word="Passed"), parts)
@@ -385,8 +382,7 @@ def refusal_expected(run: Mapping[str, Any]) -> str:
         if release is None or rehearsal is None or (deploy.held or {}).get("id") != run.get("id"):
             continue
         if release.sha == run.get("sha") and rehearsal.result == REHEARSAL_FAILED:
-            refused, apart = _failed_check(rehearsal)
-            return prose("Its rehearsal failed.", ended(refused), apart, REFUSAL)
+            return prose("Its rehearsal failed.", ended(_failed_check(rehearsal)), REFUSAL)
     return ""
 
 

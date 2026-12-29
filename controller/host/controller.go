@@ -173,8 +173,12 @@ func (c *Controller) Run(ctx context.Context, pass Pass) (err error) {
 			return err
 		}
 	}
-	c.pruneRuns()
-	run, err := os.MkdirTemp(c.SecretDir, "run.")
+	kind := "run."
+	if pass == Listen {
+		kind = "run-listener."
+	}
+	c.pruneRuns(kind)
+	run, err := os.MkdirTemp(c.SecretDir, kind)
 	if err != nil {
 		return err
 	}
@@ -297,7 +301,7 @@ func (c *Controller) docker(ctx context.Context, box container) *hostcore.Cmd {
 	return command
 }
 
-// passLimits bound a pass, a glance and a rehearsal's probe. They leave room
+// passLimits bound a pass and a glance. They leave room
 // for a large first read, a change over SSH, op beside it, and the 64 MB its
 // scratch may hold; what leaks past them ends the container, not the host.
 var passLimits = limits{memory: "256m", processes: 128}
@@ -306,9 +310,8 @@ var passLimits = limits{memory: "256m", processes: 128}
 // a time, and leave room for its scratch.
 var listenerLimits = limits{memory: "128m", processes: 64}
 
-// passContainer is what every container of image's controller is, a
-// rehearsal's probe among them: its connections and their identities, from
-// the directory lent. It reads this host and the tailnet as the host does.
+// passContainer is what every container of image's controller is: its
+// connections and their identities, from the directory lent. It reads this host and the tailnet as the host does.
 func (m *Machine) passContainer(name, image, lent string) container {
 	box := container{name: name, image: image, program: ControllerProgram, hostNetwork: true, limits: passLimits, scratch: "64m"}
 	box.trust(m.Roots)
@@ -432,11 +435,13 @@ func (m *Machine) ownTree(dir string) error {
 	})
 }
 
-// pruneRuns removes what a run killed before its cleanup left behind.
-func (c *Controller) pruneRuns() {
+// pruneRuns removes what a run of this kind killed before its cleanup left
+// behind. The listener runs for as long as the host does, so its directory is
+// a kind of its own, which only the next listener removes.
+func (c *Controller) pruneRuns(kind string) {
 	entries, _ := os.ReadDir(c.SecretDir)
 	for _, entry := range entries {
-		if !entry.IsDir() || !strings.HasPrefix(entry.Name(), "run.") {
+		if !entry.IsDir() || !strings.HasPrefix(entry.Name(), kind) {
 			continue
 		}
 		if info, err := entry.Info(); err == nil && c.Now().Sub(info.ModTime()) > 2*time.Hour {

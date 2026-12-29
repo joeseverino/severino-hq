@@ -453,7 +453,13 @@ def page_sections(
         framed_run = isinstance(run[0], Section) or shares(run[0])
         drawn.append(placed(LAYOUT, context, content=members) if framed_run else members)
     if any(isinstance(each, Filters) and each.asks for each in held):
-        drawn[1:] = [safe("<div data-search-results data-fragment-entries>", *drawn[1:], "</div>")]
+        drawn[1:] = [
+            safe(
+                '<div data-search-results data-fragment-entries data-fragment-failure="Couldn\'t load results.">',
+                *drawn[1:],
+                "</div>",
+            )
+        ]
     # Each dialog a section's press opens, as the head's own are drawn by page.html.
     for dialog in dict.fromkeys(filter(None, map(_dialog, _pressed(held)))):
         with context.push(dialog=dialog):

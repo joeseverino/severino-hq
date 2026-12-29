@@ -26,14 +26,6 @@
       "signature": "verified",
       "description": "Live: passed its health check, and the host is its release"
     },
-    "live-check-failed": {
-      "exit": 3,
-      "state": "success",
-      "production": "release",
-      "check_failed": true,
-      "signature": "verified",
-      "description": "Live; a check after the deploy failed, named in the Deploy job's log"
-    },
     "rollback-failed": {
       "exit": 4,
       "state": "error",

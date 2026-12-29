@@ -1,4 +1,4 @@
-"""The example estate as the demo shows it: two changes carried from their
+"""The example estate as the demo shows it: three changes carried from their
 press to their machine, and what is left to do; ``demo/README.md`` says why."""
 
 from datetime import timedelta
@@ -6,6 +6,7 @@ from datetime import timedelta
 from django.utils import timezone
 
 from hq.domains.control_plane.models import ApprovalRequest, OperationRequest
+from hq.domains.control_plane.observations.cloudflare import WORKER_KIND
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.application.app_releases import PULLED
 from hq.platform.application.cadence import note_automation
@@ -15,45 +16,49 @@ from hq.platform.application.derivation_testing import TICK, frozen
 from hq.platform.application.findings.derived import raised_findings
 from hq.platform.application.findings.model import matter_key
 from hq.platform.application.instance_rows import close_ended
-from hq.platform.application.notification_sources import APPROVALS, INFRASTRUCTURE
+from hq.platform.application.notification_sources import APPROVALS
 from hq.platform.application.notifications import item_key
 from hq.platform.application.projection import projection_scope
 from hq.platform.application.refused_reports import READINGS_ACTION
 from hq.platform.application.report_testing import bridged
 from hq.platform.application.security import cli_principal, web_principal
-from hq.platform.core.example_estate import LEFT_ON_PURPOSE, automation, docker, fix_steps, update_steps, work
+from hq.platform.core.example_estate import automation, docker, fix_steps, update_steps, work
 from hq.platform.core.example_estate.names import MACHINE, stamp
-from hq.platform.core.example_estate.sweep import CONTROLLER as CONTROLLER_ID, read_again
+from hq.platform.core.example_estate.sweep import CONTROLLER as CONTROLLER_ID, amend, read_again
 
 # The sets that are the example estate at rest; the empty one has nothing to settle.
 ESTATES = ("showcase",)
 # How long ago the update was approved, long enough that no page still shows
-# its outcome, and how long after it Fix was pressed.
-_PRESSED, _THEN = timedelta(days=3, hours=2, minutes=11), timedelta(hours=19, minutes=26)
+# its outcome, how long until the next was, and how long after them Fix was pressed.
+_PRESSED, _BETWEEN, _THEN = timedelta(days=3, hours=2, minutes=11), timedelta(minutes=9), timedelta(hours=19)
 
 
 def settle(owner) -> list[str]:
-    """The estate with its two changes told, and the keys of what is left to do on purpose."""
+    """The estate with its three changes told, and the keys of what is left to do on purpose."""
 
     _changes_applied(owner)
+    # The site answers at its own domain alone.
+    amend(WORKER_KIND, change={"on_workers_dev": False, "previews": False}, name="site")
     _swept()
     return _left_on_purpose(web_principal(owner))
 
 
 def _changes_applied(owner) -> None:
-    """The playbook that applies app updates adopted, an app update approved
-    and applied by it, its deployment live on GitHub, and the thumbnailer's
-    Fix merged and applied the day after."""
+    """The playbook that applies app updates adopted, two app updates approved
+    and applied by it, one after the other, each deployment live on GitHub,
+    and the thumbnailer's Fix merged and applied the day after."""
 
     with frozen(timezone.now() - _PRESSED) as clock:
         # Each act after the one before it, as the pages list them.
         clock.step = TICK
         # Read as it stands then: a reading dated after an act would say what became of it.
         read_again()
-        update_steps.opened()
         docker.privileged()
         automation.applies_updates(web_principal(owner), (MACHINE,))
-        update_steps.approval(owner, update_steps.APPLIED)
+        for app in (work.HELD_APP, work.UPDATED_APP):
+            update_steps.opened(app)
+            update_steps.approval(owner, update_steps.APPLIED, app=app)
+            clock.shift(_BETWEEN)
         clock.shift(_THEN)
         _workers_arrive()
         fix_steps.fixing(owner, fix_steps.APPLIED, passes=clock.shift)
@@ -95,10 +100,7 @@ def _left_on_purpose(person) -> list[str]:
     purpose, stops, since a page would then show it live."""
 
     held = ApprovalRequest.objects.filter(state=ApprovalRequest.State.PENDING)
-    kept = [
-        *(item_key(INFRASTRUCTURE, matter_key(*finding)) for finding in LEFT_ON_PURPOSE),
-        *(item_key(APPROVALS, matter_key(CHANGE.name, str(pk))) for pk in held.values_list("pk", flat=True)),
-    ]
+    kept = [item_key(APPROVALS, matter_key(CHANGE.name, str(pk))) for pk in held.values_list("pk", flat=True)]
     with projection_scope():
         keys = [item["key"] for item in readable_notifications(person)]
     if unsettled := sorted(set(keys) ^ set(kept)):

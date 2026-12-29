@@ -30,6 +30,6 @@ class ManifestImportForm(forms.Form):
         try:
             return json.loads(self.cleaned_data["manifest_file"].read().decode("utf-8"))
         except UnicodeDecodeError as exc:
-            raise forms.ValidationError("This file is not UTF-8 text, so it cannot be read as JSON.") from exc
+            raise forms.ValidationError("This file is not UTF-8 text.") from exc
         except json.JSONDecodeError as exc:
             raise forms.ValidationError(f"This file is not valid JSON: {exc}") from exc

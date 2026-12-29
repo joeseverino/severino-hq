@@ -105,7 +105,7 @@ func run(ctx context.Context, args []string, getenv func(string) string, euid in
 	}
 	runner := &secrets.Runner{
 		Config: config, Mounts: install.SystemMounts, PortFloor: portFloor,
-		Web: secrets.UnitWeb{Unit: hostcore.WebUnit, Listener: secrets.ListenerUnit},
+		Web: secrets.UnitWeb{Unit: hostcore.WebUnit, Listener: secrets.ListenerUnit, Release: hostcore.ReleaseFile, Runs: hostcore.RunsDir},
 		Log: log, Now: time.Now, Sleep: clock.Sleep,
 	}
 	if _, err := runner.Run(ctx); err != nil {

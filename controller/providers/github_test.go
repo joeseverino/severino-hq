@@ -470,3 +470,19 @@ func TestFetchPictureKeepsOnlyASmallImageFromTheAddressAsked(t *testing.T) {
 		}
 	}
 }
+
+// A list that never ends is refused, not followed.
+func TestAListThatNeverEndsIsRefused(t *testing.T) {
+	t.Parallel()
+	pages := replies{}
+	for page := range 101 {
+		pages["GET git.example.com/api/v1/repos/operator/servers/branches?limit=50&page="+strconv.Itoa(page+1)] = json.RawMessage(`[{}]`)
+	}
+	f, err := newEstate(t, pages).controller().forgejo("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := forgejoAll[forgejoBranch](t.Context(), f, "/branches?"); err == nil || !strings.Contains(err.Error(), "more than 100 pages") {
+		t.Errorf("answered %v", err)
+	}
+}

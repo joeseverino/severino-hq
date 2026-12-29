@@ -468,11 +468,7 @@ class Delivery:
 
 
 def _clean(deployment: Deployment) -> bool:
-    return (
-        deploy_outcomes.outcome(deployment) is not None
-        and deploy_outcomes.went_live(deployment)
-        and not deployment.check_failed
-    )
+    return deploy_outcomes.outcome(deployment) is not None and deploy_outcomes.went_live(deployment)
 
 
 def delivery(now: datetime) -> Delivery:

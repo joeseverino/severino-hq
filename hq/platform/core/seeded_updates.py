@@ -164,6 +164,8 @@ def site_left(at: str) -> Callable[[Any], None]:
 
     def seed(owner: AbstractBaseUser) -> None:
         steps = site_steps.stands if at in site_steps.STANDS else site_steps.publishing
+        if at in site_steps.SETUPS:
+            steps = site_steps.with_setup
         with frozen(timezone.now() - timedelta(minutes=1)) as clock:
             steps(owner, at, passes=clock.shift)
 

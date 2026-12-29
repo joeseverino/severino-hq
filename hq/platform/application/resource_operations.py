@@ -326,7 +326,8 @@ def enqueue(
         # Work asked with another input is another ask, never answered with this one's.
         if waiting is not None and _carried(waiting.input) != _carried(fields["input"]):
             waiting = None
-        if waiting is None:
+        # A publish waits its turn behind the one before it, which may be HQ's own load of the server.
+        if waiting is None and action not in TAKES_ITS_TURN:
             _supersede(resource.operations.filter(action=action), SUPERSEDED)
     if waiting is not None:
         return waiting, False
@@ -876,7 +877,7 @@ def _live_version(resource: ManagedResource) -> Live:
 
     found = found_live(resource.kind, resource.spec)
     if found is None:
-        raise PolicyError("No live record was last seen for this one, so there is nothing to accept.")
+        raise PolicyError("HQ has found no live record of this one.")
     # Keeping an earlier read would declare the value HQ just undid.
     if not read_since_change(resource):
         raise PolicyError("HQ changed this record after its last read. Keep it once the next read lists it.")

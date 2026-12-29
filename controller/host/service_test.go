@@ -76,7 +76,7 @@ func TestEachServiceIsConfinedButForWhatItIsGiven(t *testing.T) {
 			"LogsDirectory=severino-hq", "LogsDirectoryMode=0700", "StateDirectory=severino-hq/renovate", "StateDirectoryMode=0700", "UMask=0077"),
 		// It reads Connect on this host's loopback, and the port floor.
 		SecretsUnit: {"CapabilityBoundingSet=CAP_CHOWN CAP_FOWNER CAP_DAC_OVERRIDE", owns[1], "PrivateNetwork=no", "RestrictAddressFamilies=AF_UNIX AF_INET",
-			"IPAddressAllow=127.0.0.1", "ProcSubset=all", "ReadWritePaths=" + hostcore.SecretDir,
+			"IPAddressAllow=127.0.0.1", "ProcSubset=all", "ReadWritePaths=" + hostcore.SecretDir + " " + RunsDir,
 			"LimitCORE=0", "MemoryMax=512M", "MemorySwapMax=0", "TasksMax=128", "UMask=0077"},
 		// sudo starts under no no-new-privileges.
 		"severino-hq-script-drift.service": {"NoNewPrivileges=no", "RuntimeDirectory=severino-hq-verify"},
@@ -91,8 +91,6 @@ func TestEachServiceIsConfinedButForWhatItIsGiven(t *testing.T) {
 		// The events watcher holds Docker's socket and the system bus.
 		eventsUnit:                  nil,
 		"severino-hq-unit@.service": nil,
-		// It is asked to hand over there.
-		hostcore.WebUnit: {"RuntimeDirectory=" + filepath.Base(WebAsksDir)},
 	}
 	shipped, err := Shipped(shippedUnits)
 	if err != nil {

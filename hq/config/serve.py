@@ -1,8 +1,8 @@
 """The image's server: HQ on Uvicorn's server, in this one process.
 
 It answers on a probe socket from the start, which the image's HEALTHCHECK
-asks, so Docker's health is this container's own even while another web
-accepts on the same port. It serves HQ on a listener of its own where
+asks, so Docker's health is this container's own before it holds HQ's port.
+It serves HQ on a listener of its own where
 ``LISTENS_AT`` says, or, when ``HANDOFF`` names a socket, on the one
 listener the host's supervisor hands it there.
 """

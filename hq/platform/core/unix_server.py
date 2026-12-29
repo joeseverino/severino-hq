@@ -37,8 +37,8 @@ class SocketRefused(RuntimeError):
 
 
 class Answering:
-    """The one moment this process begins to answer for HQ: at once, or, started beside a web that
-    still does, once it holds HQ's port. What ``serving`` serves is at its path from then on."""
+    """The one moment this process begins to answer for HQ: at once, or, handed HQ's port by its
+    host, once it holds it, so one that fails before then has taken no work. What ``serving`` serves is at its path from then on."""
 
     def __init__(self) -> None:
         self._waiting: list[Callable[[], None]] | None = None

@@ -29,6 +29,12 @@ const (
 	// AppEnvName is the application environment's file name, in the web's
 	// secret directory on the host and in /run/secrets in the container.
 	AppEnvName = "severino_hq_env"
+	// ReleaseFile names the image the web unit runs: one digest-pinned
+	// reference, written by a deploy.
+	ReleaseFile = "/var/lib/severino-hq/release"
+	// RunLabel and RunsDir mark a container as HQ's own work (host/runs.go).
+	RunLabel = "severino-hq.run"
+	RunsDir  = "/run/severino-hq-runs"
 	// RunDir is the doorbell directory HQ and the controller share.
 	RunDir = "/run/severino-hq"
 )

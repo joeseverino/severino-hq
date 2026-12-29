@@ -138,9 +138,9 @@
 .data-table th[scope=row] { font-weight: inherit; }
 .data-table:not(:has(> thead)) th[scope=row] { padding-right: var(--space-10); font-weight: 600; color: var(--muted); }
 /* A field in a cell fills its cell and gives way as its column does, so a table of fields fits as one of words. */
-.data-table > tbody > tr > td :is(select, textarea, input:not([type=checkbox], [type=radio], [type=hidden])) { box-sizing: border-box; inline-size: 100%; min-inline-size: 0; }
+.data-table > tbody > tr > :is(td, th) :is(select, textarea, input:not([type=checkbox], [type=radio], [type=hidden])) { box-sizing: border-box; inline-size: 100%; min-inline-size: 0; }
 /* A choice's words are its value, so its column holds them on one line: a field at a share of its cell asks its column for nothing (Chromium sizes it as CSS Sizing's compressible boxes), and a column of controls is as narrow as what it asks. */
-.data-table > tbody > tr:not(.row-detail) > td select { min-inline-size: max-content; }
+.data-table > tbody > tr:not(.row-detail) > :is(td, th) select { min-inline-size: max-content; }
 
 /* A filter is its button and the panel it opens in the top layer, placed against the button (its anchor, below): the scope keeps each panel to its own button. */
 .table-filter-menu { display: grid; anchor-scope: --filter; }
@@ -239,7 +239,7 @@ a:hover > .scope-chip { color: var(--ink); border-color: var(--muted-2); text-de
 }
 
 /* A pill stands on its line's baseline, its words on the words' beside it, and its padding paints past its place in the line, as an inline box's does, so a row holding one is no taller than one without. */
-.data-table td .pill { margin-block: -1px; }
+.data-table :is(td, th) .pill { margin-block: -1px; }
 
 /* ── Allocation ─────────────────────────────────────────────────── */
 /* Parts of one whole as a single row: a pie needs a legend and a stacked bar brings an axis; a `.series-N` slot paints `background` and `fill` from one property, so the same thing is one color here and in a chart. */
@@ -278,7 +278,7 @@ a:hover > .scope-chip { color: var(--ink); border-color: var(--muted-2); text-de
 @container table-region (width < 20rem) {
   .data-table > * > tr > [data-drop="5"] { display: none; }
   /* The narrowest box wraps a time between its words. */
-  .data-table td time { white-space: normal; }
+  .data-table :is(td, th) time { white-space: normal; }
   .data-table .row-detail :is(.row-columns > [data-drop="5"], .row-columns:has(> [data-drop="5"])) { display: grid; }
   .data-table > tbody > tr:is(:has(> [data-drop="5"]:not([data-blank])), .row-detail:has(> td > .row-columns > [data-drop="5"])) { --holds: line; }
 }
@@ -343,7 +343,7 @@ a:hover > .scope-chip { color: var(--ink); border-color: var(--muted-2); text-de
   /* A link's target stands past its line, so the line that opens on one keeps that room above it, clear of the name's. */
   .data-table > tbody > tr > [data-lined]:has(a[href]:not(.btn)) { padding-block-start: calc((var(--target-min) - 1lh) / 2); }
   .data-table > tbody > tr > [data-lined]::before { float: inline-start; margin-inline-end: var(--space-4); }
-  .data-table[data-apart] > tbody > tr > td:is([data-field], [data-lined]) > * { inline-size: auto; min-inline-size: auto; max-inline-size: 100%; }
+  .data-table[data-apart] > tbody > tr > :is([data-field], [data-lined]) > * { inline-size: auto; min-inline-size: auto; max-inline-size: 100%; }
   .data-table > tbody > tr > :is([data-field], [data-lined])::before { content: attr(data-label) / ""; color: var(--muted); white-space: normal; }
   /* A blank value says nothing on a line of its own, and a state leaves for the open line below every rank's width, as it does from the row. */
   .data-table > tbody > tr > [data-lined][data-blank] { display: none; }
@@ -406,7 +406,7 @@ a:hover > .scope-chip { color: var(--ink); border-color: var(--muted-2); text-de
 /* A column of a row's controls (`actions-col`, a public class) holds them on one line. */
 .actions-col { white-space: nowrap; }
 /* The line the server draws under a row (`table_tags._detail_row`), shown while the row is open: what the row moves there, then an entry for each cell that holds something back, under its column's name. Where a cell stands, for a part drawn in it to ask (`@container style(--cell: line)`) without naming the table: on its row's own line, or on the open line (`open`). */
-.data-table td { --cell: line; }
+.data-table :is(td, th) { --cell: line; }
 /* stylelint-disable-next-line declaration-property-value-disallowed-list -- an open row's entries are flex and grid items, which a value with no word in it would hold wider than the row */
 .data-table > tbody > tr.row-detail { display: none; overflow-wrap: anywhere; }
 .data-table > tbody > tr.is-expanded + tr.row-detail { display: grid; }

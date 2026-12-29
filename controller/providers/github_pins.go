@@ -31,16 +31,14 @@ const githubPinsQuery = `query($owner: String!, $name: String!, $workflows: Stri
     actions: object(expression: $actions) { ... on Tree { entries { object { ...files } } } }
   }
 }
-fragment files on Tree { entries { path object { ... on Blob { text } } } }`
+fragment files on Tree { entries { path object { ` + githubBlob + ` } } }`
 
 // githubTree is a directory as the query answers it: each entry's path, and
 // its text where it is a file.
 type githubTree struct {
 	Entries []struct {
-		Path   string `json:"path"`
-		Object struct {
-			Text *string `json:"text"`
-		} `json:"object"`
+		Path   string  `json:"path"`
+		Object gitBlob `json:"object"`
 	} `json:"entries"`
 }
 
@@ -70,9 +68,14 @@ func (g *githubRepository) usesFiles(ctx context.Context, branch string) ([][2]s
 	files := [][2]string{}
 	for _, tree := range trees {
 		for _, entry := range tree.Entries {
-			if entry.Object.Text != nil && githubUsesFile.MatchString(entry.Path) {
-				files = append(files, [2]string{entry.Path, *entry.Object.Text})
+			if entry.Object.Text == nil || !githubUsesFile.MatchString(entry.Path) {
+				continue
 			}
+			text, err := entry.Object.whole(entry.Path)
+			if err != nil {
+				return nil, err
+			}
+			files = append(files, [2]string{entry.Path, text})
 		}
 	}
 	return files, nil

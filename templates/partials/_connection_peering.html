@@ -53,7 +53,7 @@ internet, a lookup of the address it crosses from.
       </summary>{% url 'tool_public_address' as lookup_url %}
       <div data-fragment="{% with_query lookup_url address=peering.address %}"
            data-fragment-load
-           data-fragment-failure="Lookup failed.">
+           data-fragment-failure="Couldn't load details.">
         {% muted element="p" %}Loading…{% endmuted %}
       </div>
     </details>

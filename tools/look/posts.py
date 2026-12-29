@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 from unittest import mock
 
-from django.test import Client
+from django.test import Client, override_settings
 from django.urls import reverse
 
 from hq.platform.core.example_estate.agents import AGENT
@@ -46,6 +46,9 @@ class Posted:
     status: int = 400
     # What stands in for an outside service the command asks, while it runs.
     within: Callable[[], AbstractContextManager[Any]] = nullcontext
+    # For one that needs a passkey, what its person did at the provider: used
+    # it or cancelled. The page is the one they come back to.
+    used_passkey: bool | None = None
 
     def address(self) -> str:
         return reverse(self.route, args=self.args() if callable(self.args) else self.args)
@@ -55,7 +58,23 @@ class Posted:
         redirect followed, since a browser route cannot answer with one."""
 
         with self.within():
-            return client.post(self.address(), form_keyed(self.data()), secure=True, follow=True, **headers)
+            sent = form_keyed(self.data())
+            if self.used_passkey is None:
+                return client.post(self.address(), sent, secure=True, follow=True, **headers)
+            client.post(self.address(), sent, secure=True, **headers)
+            session = client.session
+            if self.used_passkey:
+                session["passkey_press"]["passkey_at"] = session["passkey_press"]["at"]
+                session.save()
+            return client.get(reverse("passkey"), secure=True, **headers)
+
+
+def _single_sign_on() -> AbstractContextManager[Any]:
+    return override_settings(SEVERINO_OIDC_ENABLED=True)
+
+
+def _an_agent_allowed() -> dict[str, str]:
+    return {"__target": AGENT, "blocked": "false", "next": reverse("agent_policy")}
 
 
 def _resolver_answering() -> AbstractContextManager[Any]:
@@ -175,6 +194,15 @@ POSTS = {
     # granting what was named.
     "agent-grant-answered": Posted(
         "agent_grant", lambda: (AGENT,), lambda: {"machine": ["read"]}, status=200, within=_pocket_id
+    ),
+    # An agent let back in, which its person confirms with their passkey: the
+    # page they come back to, confirmed (as ``--no-script`` leaves it, since
+    # its script sends it on) and cancelled.
+    "agent-allow-confirmed": Posted(
+        "agent_block", (), _an_agent_allowed, status=200, within=_single_sign_on, used_passkey=True
+    ),
+    "agent-allow-cancelled": Posted(
+        "agent_block", (), _an_agent_allowed, status=200, within=_single_sign_on, used_passkey=False
     ),
     # Its grant naming a permission no agent may hold: why, over the page.
     "agent-grant-refused": Posted(

@@ -183,6 +183,10 @@ FILES = "Files changed"
 
 # Each name an apply takes down while a container restarts, and the other apps its pull releases.
 DOWNTIME = "Downtime"
+# The servers that load a Caddyfile an approval lets through.
+LOADED: Final = "Caddyfiles"
+# Each answered by its names alone, whole.
+NAMED_WHOLE: Final = (DOWNTIME, LOADED)
 ALSO = "Also releases"
 # The files of the apps it applies where their default branch moves no image.
 EDITS = "Edits"
@@ -258,7 +262,7 @@ def reach_fact(label: str, answer: Answer) -> Fact:
     interrupts, what an adoption lets a run do over how many playbooks change, and
     any other answer as it is."""
 
-    if label == DOWNTIME and answer.each:
+    if label in NAMED_WHOLE and answer.each:
         return Fact(label, answer.each[0] if len(answer.each) == 1 else Listed(*answer.each))
     if label == THEN_RELEASES:
         return Fact(label, answer.each)
@@ -367,15 +371,27 @@ def release_said(release: Mapping[str, Any]) -> tuple[tuple[str, Answer], ...]:
 
 
 def applies_said(
-    commits: Mapping[str, Any], release: Mapping[str, Any], adopts: Mapping[str, Any]
+    commits: Mapping[str, Any], release: Mapping[str, Any], adopts: Mapping[str, Any], loads: Iterable[str]
 ) -> tuple[tuple[str, Answer], ...]:
     """What applying a head does beside what its preview lists, as its
-    approval binds each: the commits it applies, the release it goes on to and
-    what it adopts, which leads where that lets a run do more."""
+    approval binds each: the commits it applies, the release it goes on to,
+    each Caddyfile a server ``loads`` then (``WithSetup``) and what it
+    adopts, which leads where that lets a run do more."""
 
     adopted = adopts_said(adopts)
-    then = (*carried_said(commits), *release_said(release))
+    servers = [each.partition(" ")[0] for each in loads]
+    files = _named_whole(LOADED, Kind.MACHINE, servers, counted(len(servers), "server"))
+    then = (*carried_said(commits), *release_said(release), *files)
     return (*adopted, *then) if any(answer.tone for _label, answer in adopted) else (*then, *adopted)
+
+
+def _named_whole(label: str, kind: Kind, names: list[str], many: str) -> tuple[tuple[str, Answer], ...]:
+    """``label`` answered by the pages of ``names``, in a line by the only one or how ``many``; nothing for none."""
+
+    if not names:
+        return ()
+    said = Quoted(names[0]) if len(names) == 1 else many
+    return ((label, Answer(said, each=tuple(entity_link(kind, name) for name in names))),)
 
 
 def interrupts(items: Iterable[Container]) -> tuple[tuple[str, Answer], ...]:
@@ -385,10 +401,7 @@ def interrupts(items: Iterable[Container]) -> tuple[tuple[str, Answer], ...]:
     for item in items:
         if held := serving.get((item.machine.name, item.running.name)):
             found.update(held.names, *(names for _does, names in held.through))
-    if not (names := sorted(found)):
-        return ()
-    said = Quoted(names[0]) if len(names) == 1 else counted(len(names), "name")
-    return ((DOWNTIME, Answer(said, each=tuple(entity_link(Kind.SERVICE, name) for name in names))),)
+    return _named_whole(DOWNTIME, Kind.SERVICE, sorted(found), counted(len(found), "name"))
 
 
 def reaching(shown: ChangePreview, held: Any, items: tuple[Container, ...]) -> ChangePreview:
@@ -742,8 +755,8 @@ def release_merged(merge: OperationRequest) -> dict[str, str]:
 RUNS_ITS_PLAYBOOK = "Refuse unless you may run the one adopted playbook that applies app updates."
 # What each that merges first does where the merge changes a setup (``setups_of``).
 WAITS_FOR_SETUP = (
-    "Where the pull request changes a file that the apps' setup playbook reads, that run waits for that setup: applying "
-    "it, which is approved on its own, releases the app, and a preview of it with nothing to change queues the run."
+    "Where the pull request changes a file the apps' setup playbook reads, this waits until that playbook is "
+    "applied, which is approved on its own, or its preview finds nothing to change."
 )
 
 
@@ -767,9 +780,8 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             execution_notes=(
                 RUNS_ITS_PLAYBOOK,
                 (
-                    "Queue the merge at that head; once GitHub makes the merge commit, queue one run of the "
-                    "playbook with the commit as its revision on the machines the app runs on. Each runs as you, "
-                    f"a step of the update. {WAITS_FOR_SETUP}"
+                    "Merge at that head, then run the playbook at the merge commit on the machines the app runs on, "
+                    f"each as you. {WAITS_FOR_SETUP}"
                 ),
             ),
             label="Approve update",
@@ -861,7 +873,9 @@ REFUSED = {
     "not_mergeable": ("Merge refused", "GitHub cannot merge it"),
     "checks_failing": ("Merge refused", "Its checks failed"),
     "checks_pending": ("Merge blocked", "Its checks have not finished"),
+    "not_planned": ("Merge refused", "Its repository is not opted in to dependency updates"),
     "not_installed": ("Merge refused", "HQ's GitHub App is not installed on its repository"),
+    "from_fork": ("Merge refused", "It comes from a fork"),
     "not_default_branch": ("Merge refused", "It does not merge into the default branch"),
 }
 

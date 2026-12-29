@@ -249,19 +249,32 @@ class RefusedSignInTests(CallbackMixin, TestCase):
         # A token HQ refuses is never spent on asking the provider who it names.
         self.userinfo.assert_not_called()
 
-    def test_an_answer_that_names_no_sign_in_of_this_session_ends_nothing(self):
-        user = User.objects.create_user("example-person")
-        self.client.force_login(user, backend=BACKEND)
-        callback = reverse("oidc_authentication_callback")
-        self.client.get(callback)
-        self.assertIn("_auth_user_id", self.client.session)
+    def _answered(self, *held, **answer):
+        """Where an answer lands on a session that asked for /projects/ and holds the states ``held``."""
 
-        # Two sign-ins side by side: the session kept the other one's state.
         session = self.client.session
-        session["oidc_states"] = {"example-other": {"nonce": NONCE, "code_verifier": None}}
+        session["oidc_states"] = {state: {"nonce": NONCE, "code_verifier": None} for state in held}
         session["oidc_login_next"] = "/projects/"
         session.save()
-        response = self.client.get(callback, {"code": "example", "state": self.STATE})
+        return self.client.get(reverse("oidc_authentication_callback"), answer)["Location"]
 
-        self.assertRedirects(response, "/projects/", fetch_redirect_response=False)
+    def test_an_answer_that_names_no_sign_in_of_this_session_is_not_used(self):
+        self.client.force_login(User.objects.create_user("example-person"), backend=BACKEND)
+        for answer in ({}, {"error": "x"}, *({kind: "x", "state": self.STATE} for kind in ("code", "error"))):
+            with self.subTest(answer):
+                # Two sign-ins side by side: the session kept the other one's state.
+                landed = self._answered("example-other", **answer)
+                self.assertIn("_auth_user_id", self.client.session)
+                self.assertEqual(landed, "/projects/")
+                self.assertIn("example-other", self.client.session["oidc_states"])
+
+    def test_a_cancelled_sign_in_spends_its_state_and_ends_no_session(self):
+        cancelled = {"error": "access_denied", "state": self.STATE}
+        self.assertIn("sso_failed", self._answered(self.STATE, "example-other", **cancelled))
+        self.assertEqual(list(self.client.session["oidc_states"]), ["example-other"])
+
+        self.client.force_login(User.objects.create_user("example-person"), backend=BACKEND)
+        landed = self._answered(self.STATE, "example-other", **cancelled)
         self.assertIn("_auth_user_id", self.client.session)
+        self.assertEqual(landed, "/projects/")
+        self.assertEqual(list(self.client.session["oidc_states"]), ["example-other"])

@@ -54,6 +54,13 @@ class EntryLayoutTests(LayoutBrowserTests):
 
 
 class CatalogLayoutTests(EntryLayoutTests):
+    """The one walk on a touch screen, whose larger fields and hit areas
+    (`pointer: coarse`) no other walk draws."""
+
+    @override
+    def start(self, **options):
+        super().start(**{"has_touch": True, **options})
+
     @sweep
     def test_every_entry_keeps_the_layout_rules_without_script(self):
         self.sweep(ENTRY)

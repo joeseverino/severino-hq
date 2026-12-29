@@ -63,15 +63,9 @@ type Web struct {
 	// is always a file (key).
 	ClientKey ClientKey
 	// Handoff is the host directory the web waits for its listener in
-	// (WebHandoffs). Without one, a copy's or a drill's, it serves on a listener
+	// (WebHandoff). Without one, a copy's or a drill's, it serves on a listener
 	// of its own.
 	Handoff string
-	// Name is the web container's, hostcore.Container where it is empty.
-	Name string
-	// Overlaps is that another web serves while this one's release phase
-	// migrates, which keeps no database: what that web writes would be lost
-	// with it.
-	Overlaps bool
 	// Copy, when set, runs the containers on a copy of production rather
 	// than on it: the rehearsal's.
 	Copy *Copy
@@ -170,8 +164,8 @@ const Spool = "/spool"
 // or a tmpfs of its own with the same owner and mode.
 const WebSocketDir = "/run/hq-web"
 
-// ProbeSocket is where a web answers for itself, whichever web holds the
-// port, and readyURL what its health asks there, as the image's HEALTHCHECK
+// ProbeSocket is where a web answers for itself, with the port or before it
+// has it, and readyURL what its health asks there, as the image's HEALTHCHECK
 // does.
 const (
 	ProbeSocket = WebSocketDir + "/ready.sock"
@@ -221,7 +215,7 @@ func (w Web) name() string {
 	if w.Copy != nil {
 		return w.Copy.Name
 	}
-	return cmp.Or(w.Name, hostcore.Container)
+	return hostcore.Container
 }
 
 // Args are the web container's `docker run` arguments, after "docker". It has
@@ -234,7 +228,8 @@ func (w Web) Args() []string {
 	box.detached, box.kept = true, true
 	box.trust(w.Roots)
 	if w.Copy == nil {
-		// The real socket peer reaches HQ, not a bridge gateway address.
+		// HQ reaches its identity provider as the host does, and knows its
+		// machine by the host's addresses.
 		box.hostNetwork = true
 	}
 	if w.Handoff != "" {
@@ -253,7 +248,7 @@ func (w Web) Args() []string {
 func (w Web) ReleaseArgs(command ...string) []string {
 	box := w.container()
 	box.name += ReleaseSuffix
-	if w.Copy == nil && !w.Overlaps {
+	if w.Copy == nil {
 		box.tell("SEVERINO_SCHEMA_SNAPSHOT", "/data/"+SchemaSnapshot)
 	}
 	if box.args = command; len(command) == 0 {
@@ -318,8 +313,9 @@ func (w Web) container() container {
 	}
 	if w.TailscaleRun != "" {
 		// Read-only is enough: connecting to a Unix socket needs no write to
-		// its mount, and the daemon answers whois to any local caller while
-		// only a write to it needs root.
+		// its mount. The daemon takes a change to itself only from root or its
+		// operator, but answers whois and opens connections to the tailnet
+		// for any caller, so a web taken over reaches the tailnet by it.
 		box.lend(readOnly(w.TailscaleRun, TailscaleRunDir))
 		box.tell("SEVERINO_TAILSCALED_SOCKET", TailscaledSocket)
 	}

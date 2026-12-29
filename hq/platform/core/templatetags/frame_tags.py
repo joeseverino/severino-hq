@@ -7,7 +7,7 @@ from typing import Any
 from django import template
 from django.utils.safestring import SafeString, mark_safe
 
-from hq.platform.application.page_parts import html_attributes
+from hq.platform.application.page_parts import html_attributes, tipped
 from hq.platform.core.part_examples import sequence, tags
 from hq.platform.core.template_parts import Option, Part, Purpose, slotted
 from hq.platform.core.templatetags.value_tags import OUTSIDE
@@ -49,14 +49,12 @@ def card_frame(_name: str, given: dict[str, Any]) -> dict[str, Any]:
 def muted_frame(_name: str, given: dict[str, Any]) -> dict[str, Any]:
     """Muted words' opening and closing tags."""
 
-    tip = given.get("tip")
     named = {
         "id": given.get("id"),
         "title": given.get("title"),
         "role": given.get("role"),
         "hidden": True if given.get("hidden") else None,
-        "tabindex": "0" if tip else None,
-        "data-tip": tip,
+        **tipped(given.get("tip"), given.get("css") or ""),
     }
     return framed(given, "muted", named)
 

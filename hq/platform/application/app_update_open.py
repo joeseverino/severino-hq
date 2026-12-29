@@ -395,8 +395,8 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
         ),
         CapabilitySpec(
             FIX,
-            "Fix a container's hardening check: propose the Compose change that meets it as a pull request, then "
-            "merge and apply it once its checks pass.",
+            "Fix a container's hardening check: open a pull request with the Compose change, then merge and apply it "
+            "once its checks pass.",
             Effect.INFRASTRUCTURE_CHANGE,
             Capability.MANAGE_INFRASTRUCTURE,
             ProposeFixCommand,
@@ -410,8 +410,8 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
                 "Commit that file on a branch of HQ's own and open a pull request into the default branch.",
                 "One branch per container and check: asked again, it answers the pull request already open.",
                 (
-                    "After every check on the commit HQ made passes, merge at that commit and apply the merge "
-                    "where the container runs, each as you. A head that moved since stops it. "
+                    "Once every check passes, merge the commit HQ made and apply it where the container runs, each as "
+                    "you. A newer head stops it. "
                     f"{WAITS_FOR_SETUP}"
                 ),
             ),

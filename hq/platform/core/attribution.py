@@ -45,6 +45,8 @@ class OperationContext:
     trace: str = ""
     # The held change whose decision ``approved_by`` took, by its id (``Principal.approval``).
     approval: str = ""
+    # When whoever pressed used their passkey for this act (``Principal.passkey_at``), as an ISO moment.
+    passkey_at: str = ""
 
     @property
     def chain(self) -> str:

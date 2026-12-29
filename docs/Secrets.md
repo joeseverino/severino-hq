@@ -285,10 +285,12 @@ Every installed file, the application environment included, is written under
 the lock the launcher holds shared while it copies them, taken before the
 first write.
 
-A changed application environment is followed by a new web container, which
-takes over from the one that serves once it is healthy and has visited its pages
-([Handing over](Deployment.md#handing-over)). Where none does, HQ goes on as it
-was. That restart is owed from before the file is written until HQ is healthy
+A changed application environment is followed by a restart of HQ, which reads
+it as it starts. Requests wait meanwhile. The installed release first runs its
+settings and system checks on the changed environment, in a container with no
+network and none of HQ's volumes. Where they fail, nothing is replaced, the run
+fails as `content`, and the next one tries again. The first environment after a
+boot replaces none, so it is not tried. The restart is owed from before the file is written until HQ is healthy
 on it. The renderer keeps `web-restart-pending.json` on
 the tmpfs, naming the environment by salted digest.
 
@@ -376,11 +378,12 @@ container's on-disk configuration show none. Docker administrators and host
 root can still read the mount.
 
 The application environment keeps its name, format and place
-(`web/severino_hq_env`, shell-quoted `KEY='value'` lines) and its inode, for
-the existing Docker bind mount. Its update is in place. The install as a whole
-is not a multi-file transaction: an interruption can leave mixed or partial
-files. A destination that is not a regular single-link file owned by the web
-account is refused, and nothing is written through it.
+(`web/severino_hq_env`, shell-quoted `KEY='value'` lines). Every file is
+replaced whole, so an interruption leaves each one old or new, never part of
+one. The install as a whole is not a multi-file transaction: some can be new
+and others old until the next run. A running web keeps the environment it
+started on, since a restart and a reload each make a container that mounts the
+file anew.
 
 SSH identities and signing keys are written beside the document, in `ssh/`:
 `<ref>` and `<ref>.pub`, `<ref>.key` and `<ref>.key.pub`, and `known_hosts`.
@@ -653,11 +656,6 @@ is about to connect to, after resolution.
 
 **The lock keeps one read whole.** Two renderers interleaving their installs is how
 a host ends up holding files from two different reads of the vault.
-
-**Installs keep the inode.** Replacing it breaks single-file bind mounts: the
-running container keeps the old file indefinitely. The cost is that this is
-not an atomic swap, as stated above. A generation-directory layout would make
-it transactional and requires moving the mounts first.
 
 **Each validator has a failure it stops.** Each rejects one way a render could
 succeed and still produce something unusable. Those are an unresolved

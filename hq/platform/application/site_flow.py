@@ -28,6 +28,7 @@ from hq.domains.control_plane.provider_adapters.contracts import GitMerge
 
 from .action_links import ActionLink, Press
 from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing
+from .automation_heads import HEAD, HeadWay, setup_of
 from .change_flow import UNDO, Landed, approval, merged_said, never_started, undone
 from .findings.model import Finding, FindingEstate, FindingRule, Level
 from .findings.steps import ByHand, Do, Yours
@@ -36,6 +37,7 @@ from .moments import moment
 from .references import Kind
 from .sequence_steps import PERSON, Step
 from .sequences import Example, HeldBack, Read, SequenceSpec, StepSpec, Then
+from .setup_sites import SITES
 from .site_publish import (
     AGAIN,
     APPROVE,
@@ -44,6 +46,7 @@ from .site_publish import (
     REMOVE,
     RETRY,
     REVIEW,
+    WITHIN,
     WORKFLOW,
     site_answers,
     waiting,
@@ -65,7 +68,7 @@ from .site_servers import (
 from .tone import Phrase, Tone
 from .ui import counted
 from .work_runs import ACTION_NEEDED, sites_answered
-lazy from .instance_rows import THEN, carried, refusal
+lazy from .instance_rows import THEN, carried, handed, refusal
 lazy from .work_runs import standing
 
 if TYPE_CHECKING:
@@ -109,7 +112,8 @@ class Publishing(Landed):
         load is of whatever git held as it was asked, so the one before tells nothing of it."""
 
         asked = [run for run in self.filed.runs if run.action == OperationRequest.Action.PUBLISH and run != self.undo]
-        return tuple(run for run in asked if self.loads or not never_started(run)) or tuple(asked)
+        asks = tuple(run for run in asked if self.loads or not never_started(run)) or tuple(asked)
+        return asks[1:] if _tells_nothing_yet(*asks[:2]) else asks
 
     @property
     def work(self) -> OperationRequest | None:
@@ -162,6 +166,16 @@ class Publishing(Landed):
         return (
             _ANSWERED if self.status.answered else next((at for at in self.through if not self.reached(at)), _APPLIED)
         )
+
+
+def _tells_nothing_yet(newest: OperationRequest | None = None, before: OperationRequest | None = None) -> bool:
+    """Whether ``newest`` leaves the server's wait as ``before`` left it: HQ asked for the same again
+    without the approval that waits for, and it has yet to load it, wait or be refused."""
+
+    if newest is None or newest.completed_at is not None or not (waits := status_of(before).waits_for):
+        return False
+    said = status_of(newest)
+    return (newest.input or {}).get("approved") != waits and not (said.applied or said.waits_for or said.refused)
 
 
 def _reads(at: str, tells: Callable[[Publishing, Any], Read]) -> Callable[[Publishing], Read | None]:
@@ -242,8 +256,19 @@ def _sites(said: CaddyAnswered) -> Read:
     return _done(said, sites_answered([each.answers for each in said.sites]), parts=parts)
 
 
+def _with_setup(setup: HeadWay) -> Read:
+    """It is approved with the setup its commit brings, whose row has the one press."""
+
+    if (row := setup.row) is None:
+        return Read(Standing(IDLE, word="Waiting for preview"), by=HOST)
+    said = f"Approved with {HEAD.about(setup)}"
+    return Read(Standing(IDLE, said, url=HEAD.url(row)), by=HOST, within=row.name)
+
+
 def _caddyfile(publishing: Publishing) -> Read | None:
     if publishing.waits_for:
+        if (setup := setup_of(publishing.names["repository"])) is not None:
+            return _with_setup(setup)
         # One approval of a server's Caddyfile lets through all that waits for it.
         asked = waiting(publishing.names["server"]) or publishing
         if asked.filed.key != publishing.filed.key:
@@ -253,7 +278,7 @@ def _caddyfile(publishing: Publishing) -> Read | None:
         url = press.reach[0] if press is not None else ""
         return Read(Standing(IDLE, f"Caddyfile changed in {publishing.names['repository']}", url=url), yours=True)
     let = next((each for each in publishing.publishes if (each.input or {}).get("approved")), None)
-    return Read.approved(let) if let is not None else None
+    return replace(Read.approved(let), within=str(handed(let).get(WITHIN, ""))) if let is not None else None
 
 
 def _name(publishing: Publishing) -> Read | None:
@@ -303,7 +328,7 @@ def _undone(publishing: Publishing) -> Read | None:
 def _press(publishing: Publishing) -> Press | None:
     """The one approval of its server's Caddyfile, on the page that shows what changed in it."""
 
-    if not publishing.waits_for:
+    if not publishing.waits_for or setup_of(publishing.names["repository"]) is not None:
         return None
     server = publishing.names["server"]
     asked = waiting(server) or publishing
@@ -399,6 +424,7 @@ SITE = SequenceSpec(
     follows="run",
     once_ended=_once_ended,
     takes_back=lambda row: Publishing.of(row).held_back,
+    with_setup=SITES,
     examples={
         "going": Example("site-going", _MONITOR, SERVED, RUNNING, row="waiting"),
         "waits": Example("site-waits", _MONITOR, CADDYFILE, IDLE, CADDYFILE, row="approve"),
@@ -410,7 +436,11 @@ SITE = SequenceSpec(
         "unwritten": Example("site-unwritten", "monitor.example.org", row="yours"),
         "untrusted": Example("site-untrusted", _MONITOR, row="yours"),
         "load-waits": Example("site-load-waits", _EDGE, CADDYFILE, IDLE, CADDYFILE, row="approve"),
+        "load-again": Example("site-load-again", _EDGE, CADDYFILE, IDLE, CADDYFILE, row="approve"),
         "load-refused": Example("site-load-refused", _EDGE, SERVED, FAILED, row="yours"),
+        # A server's changed Caddyfile whose commit brings a setup, yet to be previewed, then to be approved with it.
+        "with-preview": Example("site-setup-lands", _EDGE, CADDYFILE, IDLE, says="Waiting for preview"),
+        "with-setup": Example("site-setup-waits", _EDGE, CADDYFILE, IDLE, says="Approved with"),
     },
 )
 
@@ -425,7 +455,7 @@ def _behind(_estate: FindingEstate) -> tuple[Finding, ...]:
     found = []
     for server in site_servers().values():
         behind = Behind.of(server)
-        if behind.reason is None:
+        if behind.reason is None or (behind.reason is Reason.WAITS and setup_of(server.repository) is not None):
             continue
         # One item with the workflow its approval is asked in, which offers the press.
         key = asked.filed.key if (asked := waiting(server.name)) is not None else ""

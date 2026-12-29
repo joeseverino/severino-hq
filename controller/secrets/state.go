@@ -143,8 +143,7 @@ func (r *Runner) intact(tree *install.Tree, last state) bool {
 const pendingName = "web-restart-pending.json"
 
 // pendingMark names the environment the restart is owed for, by salted digest:
-// a restart onto a file that is not that one (cut short, or never written) is
-// worse than no restart.
+// where that one was never written, a restart would load the one before.
 type pendingMark struct {
 	Salt   string `json:"salt"`
 	Digest string `json:"digest"`

@@ -359,9 +359,8 @@ class ReleaseTests(SimpleTestCase):
         self.assertRegex(scan, r"--scanners secret .*--exit-code 1 .*\|\| failed=1")
 
 
-# The jobs in ci.yml that gate nothing: the two cache writers, the layout report, the verdict and the release.
+# The jobs in ci.yml that gate nothing: the cache writer, the layout report, the verdict and the release.
 NOT_GATES = {
-    "build-cache",
     "caches",
     "browser-changes",
     "ready",

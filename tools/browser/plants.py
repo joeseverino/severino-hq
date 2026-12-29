@@ -65,10 +65,13 @@ class CheckExampleTests(BrowserGate):
 
         drawn = examples()
         self.assertTrue(drawn, "no check declares an example")
-        for scripted in (False, True):
-            self.start(java_script_enabled=scripted)
+        for scripted, touch in ((False, False), (True, False), (False, True)):
+            self.start(java_script_enabled=scripted, has_touch=touch)
             for page, (check, example, read) in drawn.items():
-                if example.scripted != scripted or example.engine not in ("", browser_engine()):
+                if (example.scripted, example.touch) != (scripted, touch) or example.engine not in (
+                    "",
+                    browser_engine(),
+                ):
                     continue
                 with self.subTest(rule=check, page=page, width=example.width):
                     self.open(page, example.width)

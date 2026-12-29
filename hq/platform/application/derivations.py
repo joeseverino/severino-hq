@@ -40,7 +40,7 @@ lazy from hq.platform.core.revisions import _uncounted
 from . import derived_flight, derived_store, passes
 from .answer_clock import FRAME, Frame, alone, note_asked, reached, within
 from .compared import asked_bare, comparable
-from .projection import answering, projection_scope, read_once, seeded, shared_reads
+from .projection import REVISIONS, answering, projection_scope, read_once, seeded, shared_reads, table_revisions
 from .request import context as request_context
 lazy from .request.identity import signed_in
 lazy from .security import WEB_INTERFACE
@@ -317,7 +317,7 @@ def every_revision() -> str | None:
     "unchanged" only while nothing at all was written.
     """
 
-    found = read_once("derivation.revisions", revisions.read)
+    found = table_revisions()
     if found is None:
         return None
     counts = found.of(sorted(found.counts))
@@ -590,7 +590,7 @@ def _key(declared: Derivation, variant: str) -> derived_store.Key | None:
     """Where this call's answer is stored, and the stamp it stands under at the
     tables' current revisions and the current answers it is keyed on."""
 
-    found = read_once("derivation.revisions", revisions.read)
+    found = table_revisions()
     counts = None if found is None else found.of(sorted(declared.tables))
     if found is None or counts is None:
         return None
@@ -626,12 +626,13 @@ def _apart() -> AbstractContextManager[None]:
     request's own projection reads the page's answers, so the page's questions
     are never taken by a second read. It holds the derivations' current
     answers the one in progress already has, since asking one tells the asker
-    what it reads however it is answered (``_tell``)."""
+    what it reads however it is answered (``_tell``), and the revisions they
+    were read under."""
 
     return projection_scope(
         {name: value for name, value in seeded().items() if name != _PAGE},
         apart=True,
-        shared=shared_reads(lambda key, answer: key.startswith("derivation:") and not answer[2]),
+        shared=shared_reads(lambda key, answer: key == REVISIONS or (key.startswith("derivation:") and not answer[2])),
     )
 
 

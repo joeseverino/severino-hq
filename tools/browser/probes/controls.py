@@ -37,6 +37,24 @@ CHOICES_CUT_SHORT = (
 )
 
 
+# A field a finger presses whose text WebKit on an iPhone zooms the page to
+# read as it takes focus: any under 16px (`--field-least`, base.css). Only a
+# touch screen draws one.
+FIELDS_THAT_ZOOM = (
+    "(vendored) => {"
+    + DESCRIBE
+    + """
+  if (!matchMedia('(pointer: coarse)').matches) return [];
+  const drawn = 'checkbox radio hidden submit button reset file image range color'.split(' ');
+  return [...document.querySelectorAll('input, select, textarea')]
+    .filter((el) => !drawn.includes(el.type) && el.checkVisibility() && !el.closest(vendored))
+    .map((el) => [el, parseFloat(getComputedStyle(el).fontSize)])
+    .filter(([, size]) => size < 16)
+    .map(([el, size]) => `${describe(el)} is drawn at ${size}px`);
+}"""
+)
+
+
 # A link's or a button's name says every word it shows: a letter, a digit
 # or a bracket drawn in it but hidden from assistive technology drops out
 # of what a reader hears ("(done" for "(done)"). The sentence's mark after
@@ -126,6 +144,19 @@ CHECKS = {
             for state in ("in-a-row-refused", "in-the-head-refused")
             for width in (PHONE_SCREEN[0], 1360)
         ),
+    ),
+    "fields that zoom": Check(
+        (FIELDS_THAT_ZOOM, SELECTORS["vendored"]),
+        reader_sees="an iPhone zooming the page as a field is tapped",
+        plants=(
+            Plant(
+                '<input aria-label="Example small" class="example-small" style="font-size: 15px">'
+                '<input aria-label="Example field">',
+                touch=True,
+                finds=("input.example-small is drawn at 15px",),
+            ),
+        ),
+        clear=(Example('<input aria-label="Example small" style="font-size: 15px">'),),
     ),
     "choices cut short": Check(
         (CHOICES_CUT_SHORT, [SELECTORS["choice"], SELECTORS["vendored"]]),

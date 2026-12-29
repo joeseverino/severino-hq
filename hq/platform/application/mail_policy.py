@@ -639,8 +639,7 @@ def mail_overview(zone) -> MailOverview:
                 if dmarc_record
                 else _several(own.dmarc, "DMARC")
                 if own.dmarc
-                else "No DMARC record. Anyone can send mail claiming to be this "
-                "domain and receivers have no instruction to refuse it."
+                else "No DMARC record. Receivers aren't told to refuse mail that fakes this domain."
             ),
             records=own.dmarc,
             add_type="TXT",

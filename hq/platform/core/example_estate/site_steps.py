@@ -11,6 +11,7 @@ from django.utils import timezone
 
 from hq.domains.control_plane.bridge_actions import CONTROLLER
 from hq.domains.control_plane.observations.caddy import SERVER_KIND
+from hq.domains.control_plane.observations.github import INSTALLATION_KIND
 from hq.platform.application.derivation_testing import frozen
 
 from . import automation, doors
@@ -35,9 +36,11 @@ GOING, WAITS, TAKEN_BACK, PUT_BACK, DONE = "going", "waits", "taken-back", "put-
 # Served, but its name led elsewhere, was moved again since, is not HQ's to
 # write, or shows a certificate its server does not trust.
 MOVES, LEFT, UNWRITTEN, UNTRUSTED = "moves", "left", "unwritten", "untrusted"
-# The edge machine's own folder: its load waits or is refused, or its file cannot be read.
-LOAD_WAITS, LOAD_REFUSED, UNREADABLE = "load-waits", "load-refused", "unreadable"
-STANDS = (LOAD_WAITS, LOAD_REFUSED, UNREADABLE)
+# The edge machine's own folder: its load waits, and HQ has it load again meanwhile, or is refused, or its file cannot be read.
+LOAD_WAITS, LOAD_AGAIN, LOAD_REFUSED, UNREADABLE = "load-waits", "load-again", "load-refused", "unreadable"
+# Both machines' Caddyfiles, moved by a commit whose setup waits too, is being applied, or is done and its apps' release runs.
+SETUPS = SETUP_LANDS, SETUP_WAITS, SETUP_RELEASING = "setup-lands", "setup-waits", "setup-releasing"
+STANDS = (LOAD_WAITS, LOAD_AGAIN, LOAD_REFUSED, UNREADABLE)
 SITE, ELSEWHERE = f"monitor.{ZONE}", "monitor.example.org"
 # Where the site's name was moved to, an address of no machine of the estate's.
 MOVED_TO = "198.51.100.77"
@@ -130,9 +133,12 @@ def stands(owner, at: str, *, passes: Passes = lambda _by: None) -> None:
     moved = {**STOOD, "caddyfile": CADDYFILE}
     _edge(lambda folder: {**folder, "files": moved, "fault": _UNREAD if at == UNREADABLE else None})
     said: dict[str, Any] = {}
-    if at == LOAD_WAITS:
+    if at in (LOAD_WAITS, LOAD_AGAIN):
         works = partial(_waits, said, passes)
         _load(owner, EDGE, said, key="example-load-again", works=works, told=_TOLD)
+        if at == LOAD_AGAIN:
+            passes(timedelta(seconds=9))
+            _loads_again({**moved, "sites": WITH_SITE})
     elif at == LOAD_REFUSED:
         said.update(judged=moved, refused=_UNADAPTED)
         works = partial(passes, timedelta(seconds=4))
@@ -144,6 +150,69 @@ def stands(owner, at: str, *, passes: Passes = lambda _by: None) -> None:
             works=works,
             refused=f"{EDGE} refused {MERGED[:7]}: {_UNADAPTED['said']}.",
         )
+
+
+def with_setup(owner, at: str, *, passes: Passes = lambda _by: None) -> None:
+    """A commit that changes both machines' Caddyfiles, the setup they stand
+    on and their apps: HQ is yet to preview its newest, or did, each machine
+    said what its Caddyfile changes, and ``owner`` pressed the one Apply where ``at`` goes on."""
+
+    from hq.domains.projects.models import Project
+    from hq.platform.application.security import internal_principal, web_principal
+    from hq.platform.application.site_publish import folders_moved
+    from hq.platform.application.site_servers import FORGEJO, GITHUB
+
+    for host in (GITHUB, FORGEJO):
+        amend(host.reading, change={"caddy_folders": []})
+    automation.head_changes_sites(web_principal(owner), lands=at == SETUP_LANDS)
+    url = f"https://github.com/{automation.SOURCE_REPOSITORY}"
+    amend(
+        INSTALLATION_KIND,
+        change=lambda each: {**each, "repositories": [*each["repositories"], automation.SOURCE_REPOSITORY]},
+    )
+    Project.objects.create(name="Playbooks", slug="playbooks", repository_url=url, dependency_updates=True)
+    moved = [{**each, "files": {**each["files"], "caddyfile": _changed_on(each["server"])}} for each in CADDY_FOLDERS]
+    read = {"caddy_folders": moved, "read_at": _now()}
+    amend(GITHUB.reading, change=read, repository=automation.SOURCE_REPOSITORY)
+    folders_moved((GITHUB.reading,), principal=internal_principal("controller"))
+    for _ in moved:
+        said: dict[str, Any] = {}
+        doors.settled(_CLAIMS, said, works=partial(_judged, said, passes), told="It loads once it is approved in HQ.")
+    if at == SETUP_RELEASING:
+        automation.head_releases(web_principal(owner))
+
+
+def _changed_on(server: str) -> str:
+    return CADDYFILE if server == EDGE else hexed("caddyfile", server, "changed", length=40)
+
+
+def _judged(said: dict[str, Any], passes: Passes) -> None:
+    """What the load under way says of its server's Caddyfile."""
+
+    from hq.domains.control_plane.models import OperationRequest
+
+    under_way = OperationRequest.objects.get(
+        action=OperationRequest.Action.PUBLISH, state=OperationRequest.State.CLAIMED
+    )
+    server = under_way.input["server"]
+    folder = next(each for each in CADDY_FOLDERS if each["server"] == server)
+    _waits(said, passes)
+    said.update(waits_for=_changed_on(server), judged={**folder["files"], "caddyfile": _changed_on(server)})
+
+
+def _loads_again(files: dict[str, str]) -> None:
+    """The list of sites changed in git too, so HQ has the machine load its folder by itself, and that runs."""
+
+    from hq.platform.application.controller import claim_next_operation
+    from hq.platform.application.security import internal_principal
+    from hq.platform.application.site_publish import folders_moved
+    from hq.platform.application.site_servers import git_host, site_servers
+
+    _edge(lambda folder: {**folder, "files": files}, read_at=_now())
+    reading = git_host(site_servers()[EDGE].repository).reading
+    folders_moved((reading,), principal=internal_principal("controller"))
+    with doors.controller("claim"):
+        claim_next_operation(CONTROLLER, capabilities=(_CLAIMS,))
 
 
 def publishing(owner, at: str, *, passes: Passes = lambda _by: None) -> None:
@@ -201,14 +270,14 @@ def _leads(answer: str) -> None:
     amend("adguard.rewrite", {"connection_ref": ADGUARD, **rewrite}, change=lambda _record: None, domain=SITE)
 
 
-def _edge(change: Callable[[dict[str, Any]], dict[str, Any]]) -> None:
-    """The edge machine's folder in git, as ``change`` makes it."""
+def _edge(change: Callable[[dict[str, Any]], dict[str, Any]], **read: str) -> None:
+    """The edge machine's folder in git, as ``change`` makes it, and what else is ``read`` of its repository."""
 
     from hq.platform.application.site_servers import git_host, site_servers
 
     def changed(record: dict[str, Any]) -> dict[str, Any]:
         held = record["caddy_folders"]
-        return {**record, "caddy_folders": [change(each) if each["server"] == EDGE else each for each in held]}
+        return {**record, **read, "caddy_folders": [change(each) if each["server"] == EDGE else each for each in held]}
 
     repository = site_servers()[EDGE].repository
     amend(git_host(repository).reading, change=changed, repository=repository)

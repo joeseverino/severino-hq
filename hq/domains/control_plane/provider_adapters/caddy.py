@@ -244,10 +244,7 @@ DEFINITION = ProviderSpec(
         ),
     ),
     record=CaddyRouteRecord,
-    adoption_gap=(
-        "This route is in the server's own Caddy files, which HQ reads. "
-        "A server that takes its sites from a repository has one published there."
-    ),
+    adoption_gap="Change this route in the server's own Caddy files.",
 )
 DEFINITIONS = (DEFINITION,)
 

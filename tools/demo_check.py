@@ -32,7 +32,7 @@ _ADDRESS = re.compile(r'(?:href|src|data-[\w-]+-url)="(/[^"#?]*)')
 # Where a form sends a press. A page's own form posts nowhere in the demo,
 # since its scripts answer the press, but they never reach an example's.
 _SENDS = re.compile(r'\s(?:action|formaction)="(/[^"#?]*)')
-# The main pages, including the one with cards to dismiss.
+# The main pages.
 _VISITED = ("/", "/hq/", "/infrastructure/findings/", "/notifications/", "/infrastructure/records/", "/connection/")
 # What a healthy homelab never says on its dashboard.
 _ALARMS = ("No reading yet", "Not configured", "not fully set up", "not answering", " failed", "not confirmed")
@@ -666,7 +666,7 @@ class DemoSiteTests(unittest.TestCase):
         # copy for it before it draws or asks for anything, so no request of
         # its own is cut off as it is left.
         page, waiting = self._visiting(viewport={"width": 1360, "height": 800})
-        for start in ("/reports/", "/notifications/"):
+        for start in ("/reports/", "/"):
             with self.subTest(start=start):
                 waiting.goto(self.origin + start)
                 asked: list[str] = []
@@ -727,10 +727,10 @@ class DemoSiteTests(unittest.TestCase):
         page.wait_for_function(
             "() => { const r = document.querySelector('[data-command-center-results]');"
             " return !r.hasAttribute('aria-busy')"
-            " && (!('shown' in r.dataset) || r.textContent.includes('Could not load results')); }"
+            " && (!('shown' in r.dataset) || r.textContent.includes('load results')); }"
         )
         results = page.locator("[data-command-center-results]")
-        if "Could not load results" in results.inner_text():
+        if "Couldn't load results" in results.inner_text():
             return 0
         return results.locator("[data-command-center-option]").count()
 
@@ -816,35 +816,3 @@ class DemoSiteTests(unittest.TestCase):
         self.assertEqual(len({row["address"] for row in rows}), len(rows), rows)
         if whole:
             self.assertTrue(all(row["lines"] == 1 for row in rows), rows)
-
-    def test_a_dismissal_is_kept_until_the_demo_is_reset(self):
-        page, _ = self._visiting()
-        page.goto(self.origin + "/notifications/", wait_until="load")
-        waiting = int(page.locator("[data-notification-count]").first.text_content())
-        # A notification row's own Dismiss (action_tags.triage), pressed as a
-        # reader finds it; a row HQ is acting on offers none until that ends.
-        dismiss = page.get_by_role("button", name="Dismiss", exact=True)
-        row = page.locator("[data-notifications] [data-notification-row]").filter(has=dismiss).first
-        key = row.get_by_role("button", name="Dismiss", exact=True).get_attribute("value")
-        row.get_by_role("button", name="Dismiss", exact=True).click()
-        # Drawn as HQ draws it, at once and after a reload: under the
-        # Dismissed fold, with Restore.
-        kept = page.locator(f'[data-dismissed] [data-notification-row] button[value="{key}"]')
-        expect(kept).to_have_text("Restore")
-        page.reload(wait_until="load")
-        expect(kept).to_have_text("Restore")
-        expect(page.locator(f'[data-notifications] button[value="{key}"]')).to_have_count(0)
-        expect(page.locator("[data-notification-count]").first).to_have_text(str(waiting - 1))
-        # Every other page counts Notifications less it, the dashboard's line too.
-        page.goto(self.origin + "/", wait_until="load")
-        expect(page.locator("[data-notification-count]").first).to_have_text(str(waiting - 1))
-        expect(page.locator(".page-facts").first).to_contain_text(str(waiting - 1))
-        # Dismiss all dismisses each row it stands over, kept as one row's is.
-        page.goto(self.origin + "/notifications/", wait_until="load")
-        page.get_by_role("button", name="Dismiss all").click()
-        page.reload(wait_until="load")
-        expect(page.locator('[data-notification-row] button[formaction*="dismiss"]')).to_have_count(0)
-        with page.expect_navigation(wait_until="load"):
-            page.evaluate("document.querySelector('.demo-reset').click()")
-        page.goto(self.origin + "/notifications/", wait_until="load")
-        expect(page.locator(f'[data-notification-row] button[value="{key}"]')).to_have_text("Dismiss")

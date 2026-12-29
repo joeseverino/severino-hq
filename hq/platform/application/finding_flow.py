@@ -88,7 +88,7 @@ def _settled(way: FindingRun) -> Read | None:
     # Only a reading taken since the work ended says it did not clear: the
     # controller's next pass, or the machine's next report, may yet.
     read_at = way.seen[0] if way.seen is not None else _read_at(way.key)
-    return Read(_waits_on_a_reading(ended, read_at) or Standing(FAILED, word="Not resolved"))
+    return Read(_waits_on_a_reading(ended, read_at) or Standing(FAILED, word="Not resolved", ended=read_at))
 
 
 def _waits_on_a_reading(ended: datetime, read_at: datetime | None) -> Standing | None:

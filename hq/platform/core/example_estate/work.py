@@ -100,6 +100,7 @@ from .names import (
     SOURCES,
     UPDATER,
     back,
+    container_id,
     digest,
     hexed,
     image_ref,
@@ -569,11 +570,12 @@ def _store_repositories(records: list[dict]) -> None:
     store(WORKFLOW_RUN_KIND, *runs)
 
 
-def app_update(name, app=UPDATED_APP, number=58, newer=OPENED):
+def app_update(name, app=UPDATED_APP, number=None, newer=OPENED):
     """Renovate's update of ``app``'s pin to the release ``newer`` names,
     checks passing, as GitHub lists the pull request and the reading loads
     its Compose file at base and head."""
 
+    number = number or (61 if app == HELD_APP else 58)
     image = next(image for container, _port, image in CONTAINERS if container == app)
     ref = image_ref(image)
     after = f"{ref.name}:{newer[app]}@{digest(ref.name, newer[app])}"
@@ -608,12 +610,12 @@ def app_update(name, app=UPDATED_APP, number=58, newer=OPENED):
     }
 
 
-def update_opened(name: str = APPS, *also: str) -> dict:
-    """Renovate's update of ``UPDATED_APP`` open in the repository ``name``,
+def update_opened(name: str = APPS, *also: str, app: str = UPDATED_APP) -> dict:
+    """Renovate's update of ``app`` open in the repository ``name``,
     which holds the apps, its checks passing: it changes ``also`` in the app's folder. Returns it."""
 
-    update = app_update(name)
-    folder = [{"path": f"compose/{UPDATED_APP}/{each}", "app": UPDATED_APP} for each in also]
+    update = app_update(name, app)
+    folder = [{"path": f"compose/{app}/{each}", "app": app} for each in also]
     update |= {"files": [*update["files"], *folder], "changed_files": 1 + len(also)}
     amend(REPOSITORY_KIND, change={"updater": UPDATER}, repository=f"example/{name}")
     amend(PULL_REQUEST_KIND, {"connection_ref": GITHUB, "repository": f"example/{name}"} | update)
@@ -874,7 +876,7 @@ def awaiting_deploy() -> None:
     waits on production's reviewer to take there (``rehearsals.APPROVED``),
     rehearsed before it asked."""
 
-    rehearsals.passed_next(whole=False)
+    rehearsals.passed_next(asked=False)
     sha = rehearsals.APPROVED.sha
     run = {
         "id": 4100,
@@ -922,6 +924,17 @@ def approved_late() -> None:
         at=timezone.now() - timedelta(minutes=3),
         asking=True,
     )
+
+
+def restarted() -> None:
+    """HQ restarted into its next release (``rehearsals.APPROVED``), main's
+    newest commit, whose deploy GitHub has not recorded as ended: its image was
+    composed of its pull request's head, and the container last read is the
+    one it replaced."""
+
+    approved_late()
+    rehearsals.runs_next()
+    amend(CONTAINER_KIND, change={"id": container_id("hq replaced")}, name="hq")
 
 
 def units(*more: dict):

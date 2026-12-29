@@ -171,6 +171,4 @@ const drawMap = (workspace) => {
   if (focused) showDetail(Boolean(detail?.childElementCount));
 };
 
-// The map loads this with itself, ahead of the scripts every page ends with,
-// so it starts once they have run.
-document.addEventListener("DOMContentLoaded", () => hqFragment.each("[data-topology]", drawMap));
+hqFragment.each("[data-topology]", drawMap);

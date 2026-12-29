@@ -239,7 +239,6 @@ description = "No new near-duplicate pair outside tests"
 hide = true
 usage = '''
 flag "--record" help="Rewrite the baseline from this tree instead of checking it"
-flag "--pairs" help="First print every pair outside tests with the classification that explains it, or unexplained, one per line, sorted"
 '''
 run = "mise x github:DeusData/codebase-memory-mcp -- uv run python -m tools.structural.bar"
 

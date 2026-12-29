@@ -452,7 +452,7 @@ def _faults(facets: tuple[ServiceFacet, ...], origin: Origin | None, hostname: s
         return tuple(faults)
 
     if _without_tls(by_id, hostname):
-        faults.append("Served without TLS. No certificate in HQ covers this name, and its route is served with none.")
+        faults.append("Served without TLS. No certificate in HQ covers this name.")
     if proxy.present and origin is not None and origin.routed and not origin.known:
         faults.append(
             f"The proxy forwards to {origin.address}, which matches no known machine."

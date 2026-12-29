@@ -7,7 +7,8 @@ import each other, so the composition lives above both.
 """
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import nullcontext
 from functools import partial
 from typing import Annotated, Any, NotRequired, Required, TypedDict
 
@@ -32,6 +33,7 @@ from .inventory import (
     retire_departed,
 )
 from .read_requests import askers
+from .security import Principal
 from .zones import RECORD_KIND, adopt_discovered_records
 lazy from . import (
     agent_access,
@@ -56,16 +58,40 @@ ADOPT = "infrastructure.resource.adopt"
 
 # Each step is a transaction of its own that holds SQLite's write lock only
 # from its first write (``database.serialized``), so a person's write waits at
-# most for one step, never for the whole sweep. The stored sweep commits first:
-# every step after it derives from what is stored, and the next sweep derives
-# it again, so one that fails leaves declarations that describe a recorded
-# world, behind by at most one sweep.
+# most for one step, never for the whole sweep. The stored sweep commits first
+# and is all the rest depend on: each derives from what is stored, never from
+# what another step answered, so one that fails stops no other, is kept on
+# Errors with its traceback (``server_errors``), and is tried again by the
+# next sweep.
 def record_sweep(payload: dict[str, Any], *, admitted: Admitted) -> dict[str, Any]:
     """Store a controller sweep, then adopt what it revealed."""
 
     report = admission(admitted)
-    principal = report.principal
-    result = serialized(partial(_store, payload, report.controller_id))
+    answer = {**serialized(partial(_store, payload, report.controller_id)), "adopted": [], "retired": []}
+    for operation, step in _after(payload, report.principal, answer):
+        # HQ's own act inside the controller's report, so its rows say HQ did
+        # it, as the same act a person asks for says who did.
+        with bindings.audit_operation(operation=operation, principal=report.principal) if operation else nullcontext():
+            _settle(step)
+    return answer
+
+
+def _after(
+    payload: dict[str, Any], principal: Principal, answer: dict[str, Any]
+) -> Iterator[tuple[str, Callable[[], object]]]:
+    """Each step after the stored sweep, with the act of HQ's own it is, ""
+    for none. One comes after another only to see now what that one wrote,
+    where the next sweep would."""
+
+    def adopt(discover: Callable[..., dict[str, Any]], *kind: str) -> None:
+        answer["adopted"] += serialized(partial(discover, *kind, principal=principal))["adopted"]
+
+    def retire() -> None:
+        answer["retired"] = serialized(partial(retire_departed, payload))
+
+    def section(swept: str) -> None:
+        serialized(partial(load(swept), payload.keys(), principal=principal))
+
     # After the sweep is stored: adoption reads each spec back out of the
     # records just recorded, so every declaration it writes starts equal to
     # what the controller found and the first reconcile is a no-op.
@@ -73,57 +99,47 @@ def record_sweep(payload: dict[str, Any], *, admitted: Admitted) -> dict[str, An
     # Only what a connection that manages reached. A connection that only
     # observes adopts nothing, and a record an operator stopped managing stays
     # out. See ``application.adoption``.
-    adopted: list[str] = []
-    # HQ's own act inside the controller's report, so its rows say HQ took
-    # the records on, as an adoption a person asks for says who did.
-    with bindings.audit_operation(operation=ADOPT, principal=principal):
-        for kind in _adoptable_kinds():
-            adopted += serialized(partial(adopt_discovered, kind, principal=principal))["adopted"]
-        # Records last, and separately, because they are the one kind whose
-        # adoption is scoped by something other than the credential: a record
-        # belongs to a domain, so `zones` takes the ones inside domains HQ holds.
-        # Run after the loop above so a zone adopted moments ago already counts,
-        # otherwise its records would wait a whole sweep for no reason.
-        adopted += serialized(partial(adopt_discovered_records, principal=principal))["adopted"]
+    for kind in _settle(_adoptable_kinds) or ():
+        yield ADOPT, partial(adopt, adopt_discovered, kind)
+    # Records last, and separately, because they are the one kind whose
+    # adoption is scoped by something other than the credential: a record
+    # belongs to a domain, so `zones` takes the ones inside domains HQ holds,
+    # one adopted moments ago included.
+    yield ADOPT, partial(adopt, adopt_discovered_records)
     # The adopted playbooks' records, as the catalog adopted now says.
-    with bindings.audit_operation(operation=automation_adoption.ADOPT, principal=principal):
-        serialized(partial(automation_adoption.derive_records, principal=principal))
+    derive = partial(automation_adoption.derive_records, principal=principal)
+    yield automation_adoption.ADOPT, partial(serialized, derive)
     # HQ's API in Pocket ID, as the catalog this release composes says.
-    with bindings.audit_operation(operation=agent_access.DECLARE, principal=principal):
-        serialized(partial(agent_access.declare, principal=principal))
+    yield agent_access.DECLARE, partial(serialized, partial(agent_access.declare, principal=principal))
     # What each host section derives from the readings just stored, and a
     # playbook source whose branch moved is scanned again and previewed.
     for descriptor in plugins.composition().sections:
         if descriptor.swept:
-            serialized(partial(load(descriptor.swept), payload.keys(), principal=principal))
+            yield "", partial(section, descriptor.swept)
     if REPOSITORY_KIND in payload:
-        # HQ's own act too, so the scan's rows say HQ asked for it.
-        with bindings.audit_operation(operation=SCAN, principal=principal):
-            serialized(partial(scan_when_due, principal=principal))
+        yield SCAN, partial(serialized, partial(scan_when_due, principal=principal))
         # And a playbook that previews each head is previewed at a new one.
-        serialized(preview_heads)
+        yield "", partial(serialized, preview_heads)
     # A fix whose checks a read of its pull request holds passed is previewed,
     # as the person who pressed it.
     if PULL_REQUEST_KIND in payload:
-        serialized(app_update_open.fixes_due)
+        yield "", partial(serialized, app_update_open.fixes_due)
     # And everything already declared that the sweep just found unchanged, so
     # a declaration nothing touched still reads as observed.
-    confirmed = serialized(partial(confirm_observed, payload))
+    yield "", partial(serialized, partial(confirm_observed, payload))
     # And the containers the sweep no longer lists at all, which were deleted.
-    retired = serialized(partial(retire_departed, payload))
+    yield "", retire
     # Each release's deployment once it ended, and what HQ reads of itself,
     # kept onto the release production just went live with, once the readings
     # are newer than it.
     if {REPOSITORY_KIND, UNIT_KIND, RUNTIME_KIND} & payload.keys():
-        with bindings.audit_operation(operation=release_snapshots.TAKE, principal=principal):
-            serialized(release_snapshots.settle)
-        serialized(sweep_verdict.ask_for_release)
+        yield release_snapshots.TAKE, partial(serialized, release_snapshots.settle)
+        yield "", partial(serialized, sweep_verdict.ask_for_release)
     # What the readings just stored name and HQ has not looked up is due now.
-    list_subjects()
-    _settle("The open problems could not be recorded after a report.", _note_open_problems)
+    yield "", list_subjects
+    yield "", _note_open_problems
     # After them: a fix has cleared its problem once a look since no longer holds it.
-    _settle("The workflows that ended could not be closed after a report.", close_ended)
-    return {**result, "adopted": adopted, "confirmed": confirmed, "retired": retired}
+    yield "", close_ended
 
 
 def _store(payload: dict[str, Any], controller_id: str) -> dict[str, Any]:
@@ -134,13 +150,14 @@ def _store(payload: dict[str, Any], controller_id: str) -> dict[str, Any]:
     return result
 
 
-def _settle(failed: str, work: Callable[[], object]) -> None:
-    """Run ``work`` on what the report stored, which stays stored whether or not this can be done."""
+def _settle[T](work: Callable[[], T]) -> T | None:
+    """What ``work`` answers on what the report stored, which stays stored whether or not this can be done."""
 
     try:
-        work()
+        return work()
     except Exception:
-        logger.exception(failed)
+        logger.exception("A step after a controller's report failed.", extra={"event": "sweep.step.failed"})
+        return None
 
 
 def _note_open_problems() -> None:

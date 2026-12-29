@@ -624,6 +624,18 @@ test, a handler that refuses its record for what the command does not declare
 fails the call (`UndeclaredRefusal`), whichever test makes it. One whose field
 names nothing HQ has raises `RecordNotFound`, answered as 404.
 
+A command whose person confirms with their passkey first declares `passkey`,
+from its command and the record it acts on:
+
+```python
+passkey = lambda command, current: command.public and not current.public
+```
+
+HQ asks at the identity provider after the press, keeps the press meanwhile and
+runs it once. The handler checks nothing, and the command takes no file. An
+agent's call waits for a person, who is asked as they approve it. What it
+defends, and where HQ asks nothing, is in [Security](Security.md#passkey).
+
 A handler refuses with one of the host's error codes, the ones the API
 reference lists on each operation (`Code` in
 `hq/platform/application/refusal_codes.py`); any other code is answered as

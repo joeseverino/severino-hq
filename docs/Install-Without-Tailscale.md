@@ -46,16 +46,22 @@ It ends with `HQ is healthy`. Where it stops, run it again: it goes on from ther
 ## 3. Serve it
 
 Install [Caddy's own package](https://caddyserver.com/docs/install#debian-ubuntu-raspbian).
-Then give it HQ, in place of the sample page a new Caddy serves:
+Then give it HQ, in place of the sample page a new Caddy serves. With the
+`admin` line, only root and Caddy's own account can change what Caddy serves. Without
+it, any program on the server can.
 
 ```sh
 sudo tee /etc/caddy/Caddyfile >/dev/null <<'EOF'
+{
+	admin unix//var/lib/caddy/admin.sock
+}
+
 hq.example.com {
 	tls internal
 	reverse_proxy 127.0.0.1:8000
 }
 EOF
-sudo systemctl reload caddy
+sudo systemctl restart caddy
 ```
 
 - **With a certificate your own authority issued**, or one you make,

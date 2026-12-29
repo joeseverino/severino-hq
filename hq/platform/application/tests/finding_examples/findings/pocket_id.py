@@ -71,8 +71,7 @@ EXAMPLES = (
                 raises=pocket_id_says(
                     "HQ's manager client: Pocket ID has an extra key",
                     "HQ's manager client: Replay protection is off",
-                    "Pocket ID's default claim-mapping policy: Agents' access tokens lack the claims their role is "
-                    "read from",
+                    "Pocket ID's default claim-mapping policy: Agents' tokens don't carry their role",
                 ),
             ),
             # Pocket ID lists a secret it carried over from before it kept

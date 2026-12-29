@@ -53,8 +53,9 @@ key's recipient to `/etc/severino-hq/backup.env` and makes the first archive.
 Keep the identity off the host.
 
 `severino-hq-backup.timer` then runs it nightly as root and keeps 30 days of
-archives. Until that file is there each run is skipped, which fails nothing,
-and Get started offers to back HQ up.
+archives, and of the databases an unfinished deploy set aside
+([Deployment](Deployment.md)). Until that file is there each run is skipped,
+which fails nothing, and Get started offers to back HQ up.
 
 Every archive is encrypted, and only to post-quantum hybrid recipients
 (`age1pq1...`, ML-KEM-768 with X25519). A run with a classic `age1...` X25519

@@ -337,8 +337,8 @@ func (r Receiver) verify(ctx context.Context, commit string) error {
 // notFollowed leaves a redirect as the answer: it is the site answering.
 func notFollowed(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 
-// blob is the name git gives content, "" for no file.
-func blob(content []byte) string {
+// Blob is the name git gives content, "" for no file.
+func Blob(content []byte) string {
 	if content == nil {
 		return ""
 	}
@@ -374,7 +374,7 @@ func (r Receiver) applySites(ctx context.Context, stdin io.Reader, stdout io.Wri
 // pair is a server's two files, nil for one that is not there.
 type pair struct{ Caddyfile, Sites []byte }
 
-func (p pair) blobs() Files { return Files{blob(p.Caddyfile), blob(p.Sites)} }
+func (p pair) blobs() Files { return Files{Blob(p.Caddyfile), Blob(p.Sites)} }
 
 func (r Receiver) files(p pair) []installation {
 	return []installation{r.file(r.Caddyfile, p.Caddyfile), r.file(r.SitesFile, p.Sites)}

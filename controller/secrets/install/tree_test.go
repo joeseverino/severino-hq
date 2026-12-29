@@ -54,15 +54,6 @@ func open(t *testing.T) *Tree {
 	return tree
 }
 
-func read(t *testing.T, path string) string {
-	t.Helper()
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(data)
-}
-
 // Each directory is the renderer's own, private, real and in memory, or
 // nothing is made in it, and nothing a link stands for is changed.
 func TestAnUnsafeDirectoryIsRefusedAsItIsFound(t *testing.T) {
@@ -145,17 +136,10 @@ func TestAnUnsafeDirectoryIsRefusedAsItIsFound(t *testing.T) {
 }
 
 // What else is not the renderer's own file is ownfile's to refuse: here, that
-// nothing is written through it, and that another mode is not its own file.
-func TestAnotherFileAtTheNameIsNeverWrittenThrough(t *testing.T) {
+// another mode is not its own file, and that a linked directory is not its own.
+func TestWhatIsNotTheRenderersOwnIsRefused(t *testing.T) {
 	tree := open(t)
-	system, linked := filepath.Join(tree.Layout.RuntimeDir, "system-file"), filepath.Join(tree.Layout.WebDir, "linked")
-	file(t, system, "system", 0o400)
-	must(t, os.Link(system, linked))
-	changed, err := InPlace(tree.Web(), "linked", []byte("S=1\n"), os.Getuid(), os.Getgid(), 0o400)
-	if data := read(t, system); changed || !errors.Is(err, ErrHost) || data != "system" {
-		t.Errorf("wrote %q through a second name: %v", data, err)
-	}
-	must(t, os.Remove(linked))
+	file(t, filepath.Join(tree.Layout.RuntimeDir, "system-file"), "system", 0o400)
 	if data, ok := Read(tree.Runtime(), "system-file", os.Getuid(), 0o600); ok {
 		t.Errorf("read %q, of another mode", data)
 	}

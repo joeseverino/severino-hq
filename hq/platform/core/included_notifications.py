@@ -101,8 +101,9 @@ NOTIFICATIONS = _part(
     The dashboard reads, under the greeting, as notification rows (`glance`) under no heading of
     their own (`notifications.at_a_glance`): the held requests, everything else that is yours to
     approve and the work you set going, at any length, a row of work staying from the press until its
-    outcome was shown, then what is urgent while the whole is three or fewer. How many more the head
-    counts stands under the rows, a link to their page. There a row is its title, what it
+    outcome was shown, then the rest of what the head counts, the urgent first, while the whole is three
+    or fewer. How many more there are stands under the rows, a link to their page, and is never one:
+    a single row left out is drawn in that place. There a row is its title, what it
     means and its buttons, holding nothing beneath; its title opens the row on the page that shows the
     rest, steps included, or a held request's own page.
 
@@ -114,8 +115,8 @@ NOTIFICATIONS = _part(
     request held for their decision, anything else they can act on, and work that failed. A row of
     work that waits its turn, runs or ended well is drawn and counted nowhere, so a dashboard whose
     rows only follow work says "Nothing to do.", and while that work is under way the counts follow
-    it as its row does. One with only dismissed items says so and links
-    to them, and never claims all is clear. A held request (`Finding.held`) is decided by
+    it as its row does. A dashboard with only dismissed items says
+    "Nothing to do." too. A held request (`Finding.held`) is decided by
     its Approve or Reject, never dismissed: its row has no Dismiss and no mark hides it
     (`notifications.sortable`), as a row whose work is under way has none until that work ends. It is composed with no decision on it: each reader is offered only the
     decisions the rule that refuses them lets that reader take (`approvals.offers`): one the request's

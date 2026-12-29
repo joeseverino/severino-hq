@@ -31,29 +31,14 @@
    kind of control's is. */
 .post-form { display: contents; }
 
-/* A row's category (`data-category`) as its color before its name, which says
-   the category in words too. */
-[data-category] strong[data-cell="name"]::before { content: ""; margin-inline-end: var(--space-4); }
-[data-category="homelab"] { --slot: var(--cat-homelab); }
-[data-category="automation"] { --slot: var(--cat-automation); }
-[data-category="wordpress_security"] { --slot: var(--cat-wordpress-security); }
-[data-category="cloudflare"] { --slot: var(--cat-cloudflare); }
-[data-category="dns_email_security"] { --slot: var(--cat-dns-email-security); }
-[data-category="vps"] { --slot: var(--cat-vps); }
-[data-category="tailscale"] { --slot: var(--cat-tailscale); }
-[data-category="adguard"] { --slot: var(--cat-adguard); }
-[data-category="networking"] { --slot: var(--cat-networking); }
-[data-category="tls_certificates"] { --slot: var(--cat-tls-certificates); }
-[data-category="cybersecurity_labs"] { --slot: var(--cat-cybersecurity-labs); }
-[data-category="other"] { --slot: var(--cat-other); }
-
 /* Words that open a tip are text of their line, a target tall by padding wherever they stand: it leaves the line the words' height. A mark or a pill keeps its own size, and a box as tall as its line adds none (figures.css). */
 :where(span[data-tip][tabindex]:not(.pill, .toned-alone, [data-hit])) { padding-block: calc((var(--target-min) - 1.2em) / 2); }
 /* The tooltip: chart marks, and anything else carrying data-tip. Fixed to the viewport and inert to the pointer, so it can
    never sit between the cursor and the mark it is describing. */
 .chart-tip {
-  position: fixed;
-  z-index: 60;
+  inset: auto;
+  margin: 0;
+  overflow: visible;
   pointer-events: none;
   padding: var(--space-2) var(--space-4);
   border-color: var(--ink);

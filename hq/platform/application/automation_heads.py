@@ -34,7 +34,7 @@ lazy from hq.platform.core.attribution import hqs_own
 
 from . import automation_adoption
 from .app_release_runs import after_setup, carries, named_on, release_of, released_after, released_since
-from .asks import DONE, FAILED, IDLE, RUNNING, Standing, decided
+from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing, decided
 from .automation_manifest import REVISION_INPUT as REVISION, selects
 from .automation_runs import AGAIN, APPLY as APPLY_PRESS
 from .automation_sources import commits_between, entry_url, holds, source_head, subject_of
@@ -47,8 +47,8 @@ from .labels import dotted, say
 from .projection import projected, read_once
 from .quoted import Quoted
 from .security import INTERNAL_INTERFACE, internal_principal
-from .sequence_steps import PERSON, Flow
-from .sequences import Example, Finds, Read, SequenceSpec, StepSpec, Then
+from .sequence_steps import PERSON, Flow, Step
+from .sequences import Example, Finds, Read, SequenceSpec, StepSpec, Then, with_setup
 from .titled import Titled
 lazy from .action_links import Press
 lazy from .app_releases import APPLIES
@@ -58,6 +58,7 @@ lazy from .automation_procedures import AdoptedProcedure
 lazy from .automation_runs import (
     CHECK,
     NEVER_STARTED,
+    applies_all,
     applying,
     capability_name,
     manifest_of,
@@ -68,15 +69,16 @@ lazy from .automation_runs import (
     spent,
 )
 lazy from .automation_verdict import OUTDATED, outdated, told
+lazy from .cadence import ask
 lazy from .doors import NOBODY, Attribution
 lazy from .entity_links import entity_link
 lazy from .github_estate import repositories
 lazy from .history import asking, who_did_each
-lazy from .instance_rows import Carried, Place, Weighed, handed, refusal, replacing
+lazy from .instance_rows import Carried, Place, Weighed, handed, refusal, replacing, started
 lazy from .instances import flow_of
 lazy from .problems import grouped
 lazy from .resource_operations import answering
-lazy from .work_runs import run_url, standings
+lazy from .work_runs import ACTION_NEEDED, run_url, standings
 
 # HQ's own ask for the previews of a new head.
 PREVIEW_HEAD = Titled("automation.head.preview", "Previewed a new head")
@@ -196,6 +198,37 @@ class HeadWay:
         return rejection(self.asked[0]) if self.asked[0] is not None and self.applied is None else None
 
     @cached_property
+    def loads(self) -> tuple[str, ...]:
+        """Each Caddyfile its approval lets through (``WithSetup``): as that named it once applied, else as it waits now."""
+
+        if (apply := self.applied) is not None:
+            return tuple(handed(apply).get("caddyfiles", ()))
+        return tuple(with_setup().waits(self.asked[0])) if self.asked[0] is not None else ()
+
+    @property
+    def behind(self) -> bool:
+        """Whether a newer head is still to be scanned or previewed, before which nobody knows what applying it does."""
+
+        head = source_head()
+        return self.manifest is not None and (scanned_files(head) is None or _due(self.manifest, head))
+
+    @property
+    def waits(self) -> bool:
+        """Whether its head is still to be applied, one whose preview failed too; not one rejected or with nothing to apply."""
+
+        if self.behind:
+            return True
+        if self.rejected is not None or isinstance(self.told, InSync):
+            return False
+        return (apply := self.applied) is None or apply.state != OperationRequest.State.SUCCEEDED
+
+    @property
+    def row(self) -> WorkflowInstance | None:
+        """The workflow its press is on, None while a newer head is to replace it (``behind``)."""
+
+        return self.asked[0].instance if self.asked[0] is not None and not self.behind else None
+
+    @cached_property
     def told(self) -> InSync | Changes | NotTold | None:
         """What its preview says would change, None until one of its playbook as adopted now passed."""
 
@@ -214,8 +247,7 @@ class HeadWay:
             return Press(automation_adoption.ADOPT, scan, sends=scan)
         if (preview := self.asked[0]) is None or spent(preview):
             return None
-        named = {"operation_id": str(preview.pk)}
-        return Press(APPLY_PRESS, named, sends=named)
+        return applies_all(preview)
 
     @property
     def playbook(self) -> str:
@@ -281,6 +313,32 @@ def _release(way: HeadWay) -> Read | None:
     return Read(stands)
 
 
+def _caddyfiles(way: HeadWay) -> Read | None:
+    """How each server's load of the Caddyfile its approval lets through
+    stands. It ends as they do: one that failed is its server's own to say."""
+
+    if not way.loads:
+        return None
+    if (apply := way.applied) is None or (loads := started(apply)) is None:
+        return Read(Standing(IDLE)) if refusal(apply) is None else None
+    runs = list(OperationRequest.objects.filter(pk__in=loads).select_related("resource").order_by("input__server"))
+    if not runs:
+        return None
+    parts = tuple(
+        Step(str(run.input["server"]), stands, by=HOST) for run, stands in zip(runs, standings(runs), strict=True)
+    )
+    moving = min(
+        (each.standing for each in parts if each.standing.state in (RUNNING, QUEUED)),
+        key=lambda stands: stands.state != RUNNING,
+        default=None,
+    )
+    if moving is not None:
+        return Read(Standing(moving.state, since=min(each.created_at for each in runs)), parts)
+    failed = any(each.standing.state == FAILED for each in parts)
+    ended = max(each.completed_at for each in runs if each.completed_at)
+    return Read(Standing(DONE, ended=ended, word=ACTION_NEEDED if failed else ""), parts)
+
+
 def _adopt(way: HeadWay) -> Read | None:
     """How what its head changes of HQ's playbooks stands: adopted, by whom
     ever; with its apply; or a decision of its own. None where it changes none."""
@@ -303,7 +361,8 @@ def _carries(way: HeadWay) -> Carried | None:
     if (applied := way.applied is not None) and way.adopts_alone is None:
         return None
     adopts = way.adoption.bound if way.adoption is not None else {}
-    said = applies_said({} if applied else way.commits, {} if applied else way.release, adopts)
+    commits, release, loads = ({}, {}, ()) if applied else (way.commits, way.release, way.loads)
+    said = applies_said(commits, release, adopts, loads)
     return Carried(on=_acts_on(way), weighed=tuple(Weighed.of(label, answer) for label, answer in said))
 
 
@@ -379,8 +438,9 @@ def head_flow(manifest: AdoptedProcedure, bound: Mapping[str, Any]) -> Flow | No
     playbook's at the revision it runs, so each run of a playbook that
     previews each head stands on that head's way however it was asked, held
     or queued, and a newer one replaces a failed one; none for any other
-    playbook. It hands on the release ``bound`` names (``release_of``), and
-    the scan its approval adopts, by its id and its digest."""
+    playbook. It hands on the release ``bound`` names (``release_of``),
+    the scan its approval adopts, by its id and its digest, and each
+    Caddyfile it lets through (``sequences.WithSetup``)."""
 
     revision = (bound.get("parameters") or {}).get(REVISION)
     if not manifest.previews_head or not revision:
@@ -389,6 +449,8 @@ def head_flow(manifest: AdoptedProcedure, bound: Mapping[str, Any]) -> Flow | No
     hands = release and {**release, "commits": named_on(release["hosts"], str(revision))}
     if adopts := bound.get("adopts"):
         hands = {**hands, "proposal": adopts["proposal"], "digest": adopts["digest"]}
+    if caddyfiles := bound.get("caddyfiles"):
+        hands = {**hands, "caddyfiles": caddyfiles}
     return HEAD.flow(_at(resource_key(manifest.id), str(revision)), hands=hands)
 
 
@@ -640,6 +702,19 @@ def setup_ahead(host: str) -> SetupAhead:
     return _setups_ahead().get(host, SetupAhead())
 
 
+@projected
+def setup_of(repository: str) -> HeadWay | None:
+    """The setup ``repository`` brings that still waits to be applied
+    (``HeadWay.waits``), which what else its commits bring goes with; None for none."""
+
+    scan = automation_adoption.scan_result()
+    if scan is None or scan.repository != repository:
+        return None
+    records = (preview.resource for _key, (preview, *_) in sorted(_previews().items()))
+    ways = (HeadWay(record) for record in records if record is not None and record.enabled)
+    return next((way for way in ways if way.manifest is not None and way.waits), None)
+
+
 @derivation("automation.setups_ahead", reads=SETUP_READS)
 def _setups_ahead() -> dict[str, SetupAhead]:
     """The setup each machine it hands a release to (``released_after``) waits for, derived once per change."""
@@ -650,7 +725,7 @@ def _setups_ahead() -> dict[str, SetupAhead]:
             continue
         preview, *_ = _previews().get(resource_key(manifest.id), (None,))
         way = HeadWay(preview.resource) if preview is not None and preview.resource is not None else None
-        waits = way if way is not None and way.rejected is None else None
+        waits = way if way is not None and way.waits else None
         apply = waits.applied if waits is not None else None
         done = apply is not None and apply.state == OperationRequest.State.SUCCEEDED
         hands = waits.release.get("hosts", ()) if waits is not None and not done else ()
@@ -718,6 +793,13 @@ def _due(manifest: AdoptedProcedure, head: str) -> bool:
     return before is None or _changes(manifest, before, after)
 
 
+def settled() -> None:
+    """Have read again what waits while a setup does, as one may no longer (``WithSetup.reads``)."""
+
+    if reads := with_setup().reads:
+        ask(reads=reads)
+
+
 def preview_heads() -> None:
     """Queue, as HQ, a preview of each adopted playbook that previews each
     head, at the head of its repository's default branch, once for each head
@@ -776,10 +858,11 @@ APPLY = StepSpec(
 # The apply adopts it, and a person where nothing is left to apply.
 ADOPT = StepSpec("Adopt", _adopt, PERSON, takes=automation_adoption.ADOPT, finds=ADOPTION_WAITS)
 RELEASE = StepSpec("Release", _release, HOST, asked=APPLY, retried=True)
+CADDYFILES = StepSpec("Caddyfiles", _caddyfiles, HOST, asked=APPLY)
 
 HEAD = SequenceSpec(
     "head_apply",
-    (PREVIEW, APPROVE, APPLY, ADOPT, RELEASE),
+    (PREVIEW, APPROVE, APPLY, ADOPT, RELEASE, CADDYFILES),
     about=_about,
     record=OPERATION_KIND,
     subject=lambda filed: HeadWay(filed.record),
@@ -794,6 +877,8 @@ HEAD = SequenceSpec(
     ),
     called=_called,
     carries=_carries,
+    # The loads its last step reads are each a site's own work.
+    beside="site",
     # A head is applied once, by whichever command asked, and its preview never once turned down.
     needs=lambda way, capability: way.applied is None and (capability != APPLY_PRESS or way.rejected is None),
     again=did_again,
@@ -857,6 +942,8 @@ HEAD = SequenceSpec(
         "release-unread": Example(
             "head-release-unread", "automation-homelab-host_apply", APPROVE, IDLE, APPROVE, row="approve"
         ),
+        # A head whose approval lets each server's Caddyfile through, each to load once the release is done.
+        "loads": Example("site-setup-releasing", "automation-homelab-host_apply", RELEASE, RUNNING, row="waiting"),
         # That apply failed, so nothing is released: the same press applies it again, with all its approval did.
         "failed": Example("head-apply-failed", "automation-homelab-host_apply", APPLY, FAILED, APPLY, row="approve"),
     },

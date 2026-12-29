@@ -8,7 +8,7 @@ from itertools import pairwise
 from operator import attrgetter
 from urllib.parse import parse_qs, urlsplit
 
-from django.db.models import F
+from django.db.models import F, Q
 
 from hq.domains.control_plane.models import (
     ApprovalRequest,
@@ -39,6 +39,7 @@ from ..security import INTERNAL_INTERFACE, Principal
 from ..sequence_reads import addressed, get_sequence, list_instances, list_sequences
 from ..sequence_steps import INSTANCE, PERSON as BY_PERSON, Sequence
 from ..sequences import named as named_spec, one_at_a_time
+from ..site_publish import APPROVE as CADDYFILE
 from .procedures import HOST_APPLY, MACHINE
 from .test_app_update_approval import APPLY
 from .workflow_orders import DECISIONS, MERGED, PATH, REJECT_PREVIEW, SITE, altered, settled
@@ -249,6 +250,22 @@ class Promises:
                     f"{item['key']} offers {reader.actor} {[link.capability for link in usable]} under {group}"
                 )
 
+    def _a_commit_is_approved_once(self, offered) -> None:
+        """No Caddyfile is a press of its own beside the setup its commit brings,
+        nor once that was approved, unless its server refused it or someone cancelled its load."""
+
+        presses = [self.calls[url] for capability, url in offered if capability == CADDYFILE]
+        assert not presses or APPLY_PREVIEW not in {capability for capability, _url in offered}, (
+            f"a Caddyfile asks to be approved apart from the setup its commit brings: {presses}"
+        )
+        loads = OperationRequest.objects.filter(action="publish")
+        stopped = loads.filter(Q(state="cancelled") | Q(result__status__has_key="refused"))
+        for run in self._setups().filter(Q(completed_at=None) | Q(state="succeeded")):
+            for server, caddyfile in map(str.split, handed(run).get("caddyfiles", ())):
+                if not stopped.filter(input__server=server, created_at__gt=run.created_at).exists():
+                    asked = {"server": server, "caddyfile": caddyfile}
+                    assert not any(asked in call for call in presses), f"{asked} was approved with {run}, and waits"
+
     def _presses_open_their_instance(self, reader: Principal, notified) -> None:
         for item in notified:
             for link in pressable(item):
@@ -395,8 +412,11 @@ class Promises:
 
     def _a_site_is_never_left_locked(self) -> None:
         """A site is free to change once its last work ended, unless its page takes that back, or HQ
-        has yet to start what follows; and one said never to have been applied never was."""
+        has yet to start what follows; and one said never to have been applied never was. Work that
+        waits its turn on its server is work the controller can take."""
 
+        queued = OperationRequest.objects.filter(action="publish", state=OperationRequest.State.QUEUED)
+        assert not queued.filter(resource=None).exists(), "a server's work waits with nothing to act on"
         spec = named_spec("site")
         for row in filter(attrgetter("runs"), every_row().filter(workflow=spec.name, key=SITE)):
             undone = [step for step in way(spec, row, self.test.person).steps if step.standing.note == "Never applied"]

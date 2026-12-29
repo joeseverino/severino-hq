@@ -153,6 +153,8 @@ class _Page(HTMLParser):
         self.trail = False
         # Each element that writes a style the policy refuses.
         self.styled: list[str] = []
+        # Each stop for the keyboard that no reader sees.
+        self.unseen: list[str] = []
         # Each open template, marked when it is a shadow root. What a shadow
         # root holds is a tree of its own (the Design page's examples, each in
         # the frame the component catalog holds it to): its headings, ids,
@@ -177,6 +179,8 @@ class _Page(HTMLParser):
             self.styled.append("<style>")
         elif "style" in attrs:
             self.styled.append(f'<{tag} style="{(attrs["style"] or "")[:80]}">')
+        if "visually-hidden" in classes and attrs.get("tabindex") == "0":
+            self.unseen.append(f'<{tag} class="{attrs["class"]}">')
         if tag == "form":
             self.form_depth += 1
             self.nested_forms += self.form_depth > 1
@@ -436,6 +440,8 @@ class RenderedPageTests(Crawl, SignedInTestCase):
                 problems.append(f"{path}: {page.h1} h1 elements")
             if page.nested_forms:
                 problems.append(f"{path}: a form inside a form")
+            if page.unseen:
+                problems.append(f"{path}: the keyboard stops where nothing shows: {', '.join(page.unseen[:5])}")
             # A table is the one thing allowed to scroll sideways, and only
             # inside its own scroll box: unwrapped, a phone scrolls the page.
             if page.unwrapped_tables:

@@ -815,7 +815,7 @@ def _stopped(resource: ManagedResource) -> Iterator[Body]:
         if names
     )
     if by := supervision(resource):
-        rest = "runs it, so HQ stops the unit and everything else it runs with it."
+        rest = "stops too, with everything else it runs."
         yield Cell(
             "The systemd unit",
             parts=Listed(Cell(by.unit, readout=True, data={"run-by-unit": by.unit}), Cell(rest), join="spaced"),

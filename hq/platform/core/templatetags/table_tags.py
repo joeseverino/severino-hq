@@ -126,7 +126,7 @@ def chart_table(chart: Any) -> DataTable:
         Field("Period" if chart.stacked else "Date", kind="status"),
         *(Field(heading, kind="numeric") for heading in chart.table_headings),
     )
-    rows = tuple(Row((Cell(row.label, header=True), *map(Cell, row.cells))) for row in chart.table_rows)
+    rows = tuple(Row((Cell(row.label), *map(Cell, row.cells))) for row in chart.table_rows)
     return DataTable(chart.title, columns, rows, region={"chart": True})
 
 

@@ -50,13 +50,18 @@ class RenewalTests(KeyedTestCase, TestCase):
         # The test client keeps, empty, the cookie an ended session deleted.
         self.client.cookies.clear()
         Session.objects.all().delete()
-        session = self.client.session
-        session["oidc_states"] = {"example-state": {"nonce": NONCE, "code_verifier": "example-verifier"}}
-        session.save()
-        self.client.get(reverse("oidc_authentication_callback"), {"code": "example", "state": "example-state"})
+        self.answer()
         self.assertTrue(SessionGrant.objects.filter(session_id=self.client.session.session_key).exists())
         self.due()
         self.post.reset_mock()
+
+    def answer(self):
+        """The provider's answer to a sign-in of the session the client holds."""
+
+        session = self.client.session
+        session["oidc_states"] = {"example-state": {"nonce": NONCE, "code_verifier": "example-verifier"}}
+        session.save()
+        return self.client.get(reverse("oidc_authentication_callback"), {"code": "example", "state": "example-state"})
 
     def due(self, **grant) -> None:
         session = self.client.session
@@ -86,6 +91,31 @@ class RenewalTests(KeyedTestCase, TestCase):
                 self.assertNotEqual(grant.refresh_token, spent)
                 self.assertGreater(grant.confirmed_at, timezone.now() - timedelta(minutes=1))
                 self.assertEqual(PersonRole.objects.get().role, Role.VIEWER)
+
+    def test_signing_in_again_renews_with_what_the_later_sign_in_was_granted(self):
+        self.answer()
+
+        grant = SessionGrant.objects.get()
+        self.assertEqual(grant.refresh_token, self.provider.granted)
+        self.assertGreater(grant.renew_at, timezone.now())
+
+    def test_a_logout_beside_signing_in_again_holds(self):
+        def signed_out(answer):
+            def answered(*args, **sent):
+                Session.objects.all().delete()
+                return answer(*args, **sent)
+
+            return answered
+
+        for case, target, name in (
+            ("while the code is exchanged", self, "provider"),
+            ("while the person is read", HQOIDCAuthenticationBackend, "get_userinfo"),
+        ):
+            with self.subTest(case):
+                self.sign_in()
+                with mock.patch.object(target, name, signed_out(getattr(target, name))):
+                    self.assertLess(self.answer().status_code, 500)
+                self.assert_ended()
 
     def test_a_session_the_provider_or_a_check_refuses_ends(self):
         stranger = {**self.claims, "groups": ["strangers"]}

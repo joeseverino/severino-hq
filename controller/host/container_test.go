@@ -73,8 +73,6 @@ func deployed(t *testing.T, args []string) string {
 		return "rehearsal web"
 	case name == rehearsalName+ReleaseSuffix:
 		return "rehearsal release phase"
-	case name == rehearsalProbe:
-		return "rehearsal probe"
 	case name == rehearsalCopy && slices.Contains(args, "ionice"):
 		return "rehearsal copy"
 	case name == rehearsalCopy:
@@ -89,7 +87,7 @@ func deployed(t *testing.T, args []string) string {
 }
 
 // afresh is a directory a run makes under a name of its own.
-var afresh = regexp.MustCompile(`\b(run|automation|dependency|stage|rehearsal|severino-hq-setup)\.[0-9A-Za-z]+`)
+var afresh = regexp.MustCompile(`\b(run|automation|dependency|stage|rehearsal|severino-hq-setup)(?:-listener)?\.[0-9A-Za-z]+`)
 
 // plain is box with each path as a host has it, and none made for one run.
 func (f *fakeHost) plain(box ran) ran {
@@ -141,9 +139,6 @@ func TestEachContainerIsConfinedButForWhatItIsGiven(t *testing.T) {
 		// It faces the internet, and reaches HQ only by the events' bridge.
 		"controller listen": with(lent, "is found as severino-hq.role=listener", "128m, 64 processes", "joins severino-hq-listener", "runs /usr/local/bin/hq-controller listen",
 			"reads /run/hq-events-bridge of severino-hq_severino_events_bridge", "reads /run/secrets/local-events-token of /secrets/run/local-events-token", "writes /local"),
-		"rehearsal probe": {roots, "256m, 128 processes", "joins host", "runs /usr/local/bin/hq-controller", "reads /run/hq-bridge of severino-hq-rehearsal-bridge",
-			"reads /run/secrets/controller-connections.json of /run/severino-hq-rehearsal/probe/connections.json",
-			"reads /run/secrets/controller-ssh of /run/severino-hq-rehearsal/probe/ssh", "writes /var/lib/severino-hq/acme of /run/severino-hq-rehearsal/probe/acme"},
 		"automation worker of " + connections.ReadProfile: worker(connections.ReadProfile),
 		"automation worker of " + change:                  worker(change),
 		"renovate": {"4g, 512 processes", "joins severino-hq-renovate", "runs what it writes to /tmp", "runs as 12021", "env-file /spool/run/0.env",

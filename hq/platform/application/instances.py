@@ -111,13 +111,14 @@ def instances() -> dict[str, Instance]:
 
 def beside(listed: Mapping[str, Instance]) -> list[tuple[str, Step]]:
     """Each of ``listed`` by its name with each step of it that is filed in
-    another. The two end together, so one that ended is beside none that is open: that is a later time through."""
+    another. One that ended is beside none opened since: that is a later time through."""
 
     return [
         (name, step)
         for name, each in listed.items()
         for step in each.sequence.steps
-        if step.within and not (each.row.ended_at and (other := listed.get(step.within)) and other.row.ended_at is None)
+        if step.within
+        and not (each.row.ended_at and (other := listed.get(step.within)) and other.row.opened_at > each.row.ended_at)
     ]
 
 
@@ -247,8 +248,11 @@ def _at_work(found: Stands, finding: Finding, listed: Instance, *, own: bool) ->
     awaited = unread(finding) if not own else None
     if (lines := listed.spec.lines(listed.sequence)) is None:
         return found
-    # Work that waits or runs past its step's stall still moves it.
-    waits = next((work_standing(each) for each in under_way(listed.row)), None) if own else None
+    # Work that waits or runs past its step's stall still moves it, but one that stands at a person's press.
+    way = listed.sequence
+    pressed = way.yours is not None and way.yours is way.at
+    moved = under_way(listed.row) if own and not pressed else ()
+    waits = next(map(work_standing, moved), None)
     moving = lines.under_way or waits or awaited
     found = replace(found, under_way=found.under_way or moving, lead=listed.spec.opens(listed.row) if moving else None)
     if not listed.row.runs:

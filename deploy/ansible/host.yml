@@ -20,14 +20,30 @@
     # may, the renderer, HQ and its port: what HQ's restart and the render
     # before it need.
     first: "{{ shipped | select('search', '/|\\.mount$|-connect-') | list + [secrets_unit, web_socket_unit, web_unit] }}"
-    # The units an earlier release installed and this one dropped, once found.
-    retired: "{{ installed.files | map(attribute='path') | map('basename') | difference(units) }}"
+    # Everything under the tree's units and the host's, read once: a module
+    # call costs most of a second, so what is in place already is never
+    # copied, only what differs, and each such file is an item of its own.
+    held: "{{ found.files | selectattr('path', 'match', systemd_dir ~ '/') | list }}"
+    # What the host holds as root's own, as each task here installs it: its
+    # files by name with their checksum, and its directories.
+    owned: "{{ held | selectattr('uid', 'equalto', 0) | selectattr('gid', 'equalto', 0) | list }}"
+    held_files: "{{ owned | selectattr('isreg') | selectattr('mode', 'equalto', '0644') | list }}"
+    held_sums: "{{ dict(held_files | map(attribute='path') | map('relpath', systemd_dir) | zip(held_files | map(attribute='checksum'))) }}"
+    held_dirs: "{{ owned | selectattr('isdir') | selectattr('mode', 'equalto', '0755') | map(attribute='path') | map('relpath', systemd_dir) | list }}"
+    shipped_files: "{{ found.files | selectattr('path', 'match', tree ~ '/') | selectattr('isreg') | list }}"
+    shipped_sums: >-
+      {{ dict(shipped_files | map(attribute='path') | map('relpath', tree ~ '/deploy/systemd')
+              | zip(shipped_files | map(attribute='checksum'))) }}
+    placed: "{{ shipped_sums | dict2items | intersect(held_sums | dict2items) | map(attribute='key') | list }}"
+    # The units an earlier release installed and this one dropped.
+    retired: >-
+      {{ held | selectattr('isreg') | map(attribute='path') | map('relpath', systemd_dir) | select('match', unit_names)
+         | reject('in', units) | list }}
     # Each file in a prefix drop-in directory this release does not ship, and
-    # each such directory it ships nothing in, once found.
+    # each such directory it ships nothing in.
     retired_drop_ins: >-
-      {{ (prefixed.files | default([]) | map(attribute='path') | map('relpath', systemd_dir) | list
-          + prefixes.files | map(attribute='path') | map('basename') | list)
-         | difference(shipped + shipped | select('search', '/') | map('dirname') | list) }}
+      {{ held | map(attribute='path') | map('relpath', systemd_dir) | select('match', prefix_drop_ins)
+         | reject('in', shipped + shipped | select('search', '/') | map('dirname') | list) | list }}
     # The drop-ins host.json decides: where the renderer reads the host's
     # connections, the runner's account on a host that has one, and the address
     # its events Worker answers.
@@ -43,7 +59,10 @@
     undecided: >-
       {{ ([systemd_dir ~ '/' ~ secrets_unit ~ '.d/10-estate.conf', systemd_dir ~ '/' ~ secrets_unit ~ '.d/20-connect.conf'] if not host.connect
           else [systemd_dir ~ '/' ~ secrets_unit ~ '.d/20-kept.conf', systemd_dir ~ '/severino-hq-backup.service.d/40-kept.conf'])
+         | select('in', held | map(attribute='path') | list) | list
          + ([sudoers_dir ~ '/severino-hq-deploy'] if not host.runner else []) }}
+    # The directories of the drop-ins shipped and decided.
+    drop_in_dirs: "{{ (shipped | select('search', '/') | list + decided | map(attribute='dest') | list) | map('dirname') | unique | list }}"
     # The drop-in directories a check finds missing. Check mode makes none, and
     # copy and template refuse a file whose directory does not exist, so a file
     # into one is skipped: the directory's own change stands for it.
@@ -78,12 +97,25 @@
         argv: "{{ ['systemd-analyze', 'verify'] + verified }}"
       changed_when: false
 
+    - name: Read what the release ships and what the host holds
+      ansible.builtin.find:
+        paths: ["{{ tree }}/deploy/systemd", "{{ systemd_dir }}"]
+        file_type: any
+        recurse: true
+        depth: 2
+        get_checksum: true
+        checksum_algorithm: sha1
+      register: found
+      tags: [web, files]
+
     - name: Make the drop-in directories
       ansible.builtin.file:
         path: "{{ systemd_dir }}/{{ item }}"
         state: directory
+        owner: root
+        group: root
         mode: "0755"
-      loop: "{{ (shipped | select('search', '/') | map('dirname') + decided | map(attribute='dest') | map('dirname')) | unique }}"
+      loop: "{{ drop_in_dirs | reject('in', held_dirs) | list }}"
       loop_control:
         label: "{{ systemd_dir }}/{{ item }}"
       register: directories
@@ -94,8 +126,10 @@
         src: "{{ tree }}/deploy/systemd/{{ item }}"
         dest: "{{ systemd_dir }}/{{ item }}"
         remote_src: true
+        owner: root
+        group: root
         mode: "0644"
-      loop: "{{ first }}"
+      loop: "{{ first | reject('in', placed) | list }}"
       loop_control:
         label: "{{ systemd_dir }}/{{ item }}"
       when: item | dirname not in unmade
@@ -105,11 +139,15 @@
       ansible.builtin.template:
         src: "{{ item.template }}"
         dest: "{{ systemd_dir }}/{{ item.dest }}"
+        owner: root
+        group: root
         mode: "0644"
       loop: "{{ decided }}"
       loop_control:
         label: "{{ systemd_dir }}/{{ item.dest }}"
-      when: item.dest | dirname not in unmade
+      when:
+        - item.dest | dirname not in unmade
+        - lookup('ansible.builtin.template', item.template) | hash('sha1') != held_sums[item.dest] | default('')
       tags: [web, files]
 
     - name: Remove what host.json no longer decides
@@ -192,22 +230,16 @@
         src: "{{ tree }}/deploy/systemd/{{ item }}"
         dest: "{{ systemd_dir }}/{{ item }}"
         remote_src: true
+        owner: root
+        group: root
         mode: "0644"
-      loop: "{{ shipped | difference(first) }}"
+      loop: "{{ shipped | reject('in', first + placed) | list }}"
       loop_control:
         label: "{{ systemd_dir }}/{{ item }}"
       tags: [files]
 
     # A drop-in beside a shipped unit is the host's own, so only units are
-    # looked for here, and drop-ins only in the prefix directories below.
-    - name: Find the units installed
-      ansible.builtin.find:
-        paths: "{{ systemd_dir }}"
-        patterns: "{{ unit_patterns }}"
-        file_type: file
-      register: installed
-      tags: [files]
-
+    # retired here, and drop-ins only in the prefix directories below.
     - name: Disable the units the release no longer ships
       ansible.builtin.systemd_service:
         name: "{{ item }}"
@@ -237,22 +269,6 @@
     # unit with that prefix, so it is the release's alone and holds no drop-in
     # of the host's, unlike one beside a single unit. What an earlier release
     # shipped there and this one does not is removed.
-    - name: Find the prefix drop-in directories
-      ansible.builtin.find:
-        paths: "{{ systemd_dir }}"
-        patterns: "{{ prefix_drop_ins }}"
-        file_type: directory
-      register: prefixes
-      tags: [files]
-
-    - name: Find the drop-ins in them
-      ansible.builtin.find:
-        paths: "{{ prefixes.files | map(attribute='path') | list }}"
-        file_type: any
-      register: prefixed
-      when: prefixes.files | length > 0
-      tags: [files]
-
     - name: Remove the drop-ins the release no longer ships
       ansible.builtin.file:
         path: "{{ systemd_dir }}/{{ item }}"

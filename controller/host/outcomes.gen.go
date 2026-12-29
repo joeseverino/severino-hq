@@ -5,9 +5,6 @@ package host
 // DeployLive is the outcome deploy/outcomes.json names live.
 var DeployLive = DeployOutcome{Name: "live", Exit: 0, State: "success", Production: "release", Description: "Live: passed its health check, and the host is its release"}
 
-// DeployLiveCheckFailed is the outcome deploy/outcomes.json names live-check-failed.
-var DeployLiveCheckFailed = DeployOutcome{Name: "live-check-failed", Exit: 3, State: "success", Production: "release", Description: "Live; a check after the deploy failed, named in the Deploy job's log"}
-
 // DeployRollbackFailed is the outcome deploy/outcomes.json names rollback-failed.
 var DeployRollbackFailed = DeployOutcome{Name: "rollback-failed", Exit: 4, State: "error", Production: "unknown", Description: "Not deployed, and the rollback failed: production's state is unknown; the Deploy job's log names what failed"}
 
@@ -24,7 +21,7 @@ var DeployInterrupted = DeployOutcome{Name: "interrupted", Exit: NeverExited, St
 var DeployNotApproved = DeployOutcome{Name: "not-approved", Exit: NeverExited, State: "inactive", Production: "previous", Description: "Not approved or superseded: production still runs the previous image"}
 
 // DeployOutcomes is every outcome deploy/outcomes.json declares, in its order.
-var DeployOutcomes = []DeployOutcome{DeployLive, DeployLiveCheckFailed, DeployRollbackFailed, DeployRefused, DeployNotDeployed, DeployInterrupted, DeployNotApproved}
+var DeployOutcomes = []DeployOutcome{DeployLive, DeployRollbackFailed, DeployRefused, DeployNotDeployed, DeployInterrupted, DeployNotApproved}
 
 // releaseImages is each name a release is published under, {source} the source
 // repository in lower case.

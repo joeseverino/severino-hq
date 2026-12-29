@@ -20,6 +20,7 @@ lazy from django.conf import settings
 from hq.domains.control_plane.connection_kinds import CONNECTION_CREDENTIALS
 from hq.domains.control_plane.models import (
     OPERATION_LAPSE,
+    UNENDED,
     Applied,
     ManagedResource,
     OperationHost,
@@ -84,7 +85,7 @@ from .run_outcome import (
 )
 from .ui import counted
 lazy from . import reading_due
-lazy from .automation_heads import preview_heads
+lazy from .automation_heads import preview_heads, settled
 lazy from .automation_logins import LoginsInput, record_logins
 lazy from .automation_runs import RunInput, claimant, other_profiles
 lazy from .automation_sources import propose
@@ -839,6 +840,7 @@ def _settle_scan(operation: OperationRequest, report: ControllerReport) -> dict[
         result["proposal"] = propose(operation, dict(report.catalog)).pk
         # The head's files are known now, and so whether it changes what a playbook previews.
         preview_heads()
+        settled()
     _finish(operation, report, result)
     return {"ok": True, "operation": serialize_operation(operation)}
 
@@ -930,11 +932,13 @@ def _next_round(operation: OperationRequest, report: ControllerReport) -> dict[s
 def release_anchor(operation: OperationRequest) -> None:
     """Delete the record ``operation`` was done to, now that it ended, where
     its kind declares the record only so the operation had a target
-    (``ends_with``). The operation stays, filed in its workflow, with its
-    record unset."""
+    (``ends_with``) and no other waits to act on it. The operation stays,
+    filed in its workflow, with its record unset."""
 
     resource = operation.resource
-    if resource is not None and operation.action == PROVIDERS[resource.kind].ends_with:
+    if resource is None or operation.action != PROVIDERS[resource.kind].ends_with:
+        return
+    if not resource.operations.filter(state__in=UNENDED).exists():
         resource.delete()
 
 

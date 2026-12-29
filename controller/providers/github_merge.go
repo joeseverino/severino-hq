@@ -25,7 +25,7 @@ var githubMergeWrite = githubapi.AppPermissions{Contents: githubapi.AppPermissio
 const githubMergeQuery = `query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
     defaultBranchRef { name target { oid } }
-    pullRequest(number: $number) { merged mergeCommit { oid } headRefOid baseRefName ` + githubRollup + ` }
+    pullRequest(number: $number) { isCrossRepository merged mergeCommit { oid } headRefOid baseRefName ` + githubRollup + ` }
   }
 }`
 
@@ -61,6 +61,7 @@ type githubMerging struct {
 		Target githubOid `json:"target"`
 	} `json:"defaultBranchRef"`
 	PullRequest struct {
+		IsCrossRepository bool             `json:"isCrossRepository"`
 		Merged            bool             `json:"merged"`
 		MergeCommit       githubOid        `json:"mergeCommit"`
 		HeadRefOid        string           `json:"headRefOid"`
@@ -70,13 +71,21 @@ type githubMerging struct {
 }
 
 // githubMerge merges the pull request at its approved head, once every check
-// on that head is read and has passed. The security boundary of a merge is
-// here, whatever HQ approved: one it cannot tell of (a query GitHub refused in
+// on that head is read and has passed, from the repository's own branch and
+// only where HQ may propose one (gitHostOf). The security boundary of a merge
+// is here, whatever HQ approved: one it cannot tell of (a query GitHub refused in
 // any part, more checks than one page holds, none at all) merges nothing. One
 // GitHub already merged at that head is the answer.
 func (r *Registry) githubMerge(ctx context.Context, spec runtime.GitHubPullRequestSpec, _ Object) (Result, error) {
 	which := spec.Repository + "#" + strconv.Itoa(spec.Number)
-	of, err := r.githubInstalledOn(ctx, spec.Repository)
+	git, err := r.gitHostOf(ctx, spec.Repository)
+	of, github := git.(*githubRepository)
+	if err == nil && !github {
+		err = notPlanned(spec.Repository) // Another host's is not in the plan.
+	}
+	if _, unnamed := errors.AsType[notPlanned](err); unnamed {
+		return Result{}, mergeRefused(runtime.GitHubMergeRefusalNotPlanned, err.Error())
+	}
 	if _, absent := errors.AsType[notInstalled](err); absent {
 		return Result{}, mergeRefused(runtime.GitHubMergeRefusalNotInstalled, err.Error())
 	}
@@ -92,6 +101,9 @@ func (r *Registry) githubMerge(ctx context.Context, spec runtime.GitHubPullReque
 	pull, head := found.PullRequest, short(spec.HeadSha, 7)
 	if found.DefaultBranchRef.Name == "" || pull.BaseRefName != found.DefaultBranchRef.Name {
 		return Result{}, mergeRefused(runtime.GitHubMergeRefusalNotDefaultBranch, which+" is open against "+pull.BaseRefName+", not "+spec.Repository+"'s default branch.")
+	}
+	if pull.IsCrossRepository {
+		return Result{}, mergeRefused(runtime.GitHubMergeRefusalFromFork, which+" comes from a fork of "+spec.Repository+".")
 	}
 	moved := mergeRefused(runtime.GitHubMergeRefusalHeadMoved, which+" moved past the approved head "+head+".")
 	if pull.HeadRefOid != spec.HeadSha {
@@ -110,9 +122,6 @@ func (r *Registry) githubMerge(ctx context.Context, spec runtime.GitHubPullReque
 	}
 	if !checksEnded(checks) {
 		return Result{}, mergeRefused(runtime.GitHubMergeRefusalChecksPending, which+" has no passing checks at "+head+" yet.")
-	}
-	if err := of.writesAs(ctx, githubMergeWrite); err != nil {
-		return Result{}, err
 	}
 	merged, answer, err := of.squash(ctx, gitProposal{Number: spec.Number, Commit: spec.HeadSha}, "", "")
 	switch answer {

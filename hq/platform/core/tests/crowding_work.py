@@ -23,7 +23,7 @@ from hq.platform.core.example_estate.sweep import amend
 # The repository opted in to updates, and the one whose default branch fails.
 UPDATED, FAILING = "photo-library", "homelab"
 # How each release before the running one ended, newest first; one not named went live.
-ENDED = ("live-check-failed", "not-deployed", UNTRIED)
+ENDED = ("not-deployed", UNTRIED)
 # One failure raised twice while the running release is live, and one posted.
 _MISSING = "def view():\n    return nodes()['nas-01']\n\ndef nodes():\n    return {}\n"
 FAILED = (

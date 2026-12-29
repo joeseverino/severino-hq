@@ -246,7 +246,7 @@ APPLICABLE: Final = (
     Need(
         "preview-changes",
         lambda preview: not isinstance(told(preview), InSync),
-        "This preview found nothing to change, so there is nothing to apply",
+        "This preview found nothing to change",
     ),
 )
 # What it must be to be rejected: what could be applied, and was not.

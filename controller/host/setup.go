@@ -68,8 +68,8 @@ type setupVars struct {
 	Wanted         []string `json:"wanted"`
 	PassStarters   []string `json:"pass_starters"`
 	RunOnce        []string `json:"one_shots"`
-	UnitPatterns   []string `json:"unit_patterns"`
-	PrefixDropIns  []string `json:"prefix_drop_ins"`
+	UnitNames      string   `json:"unit_names"`
+	PrefixDropIns  string   `json:"prefix_drop_ins"`
 	Background     []string `json:"background"`
 	SecretsUnit    string   `json:"secrets_unit"`
 	WebUnit        string   `json:"web_unit"`
@@ -132,14 +132,12 @@ func (m *Machine) SetupVariables(ctx context.Context, tree string) ([]byte, erro
 		return nil, err
 	}
 	// A unit's name, and a drop-in directory named for a prefix of HQ's unit
-	// names cut at a dash, which reaches every unit with that prefix.
-	patterns, prefixes := make([]string, len(unitSuffixes)), make([]string, len(unitSuffixes))
-	for i, suffix := range unitSuffixes {
-		patterns[i], prefixes[i] = "severino-hq*"+suffix, "severino-hq*-"+suffix+".d"
-	}
+	// names cut at a dash, which reaches every unit with that prefix, with what
+	// is in it.
+	suffix := "(" + strings.ReplaceAll(strings.Join(unitSuffixes, "|"), ".", `\.`) + ")"
 	return json.Marshal(setupVars{
 		Tree: tree, SystemdDir: m.Systemd, TmpfilesDir: m.Tmpfiles, SudoersDir: m.Sudoers,
-		Shipped: shipped, Verified: verified, Wanted: wanted, PassStarters: starters, RunOnce: once, UnitPatterns: patterns, PrefixDropIns: prefixes,
+		Shipped: shipped, Verified: verified, Wanted: wanted, PassStarters: starters, RunOnce: once, UnitNames: "severino-hq[^/]*" + suffix + "$", PrefixDropIns: "severino-hq[^/]*-" + suffix + `\.d(/|$)`,
 		Background: background, SecretsUnit: SecretsUnit, WebUnit: hostcore.WebUnit, WebSocketUnit: WebSocketUnit, AutomationUnit: AutomationUnit,
 		HostProgram: HostProgram, KeptLoad: project.KeptLoad, Container: hostcore.Container,
 		Host: hostVars{

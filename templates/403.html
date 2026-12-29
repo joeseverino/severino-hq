@@ -7,7 +7,7 @@ Every refusal of a signed-in page: an account that may not do this, in
 `error_views.csrf_failure`).
 {% endcomment %}
 {% if stale %}
-  {% include "partials/_error_page.html" with code="403" title="Form expired" body="Reload the page and send it again." only %}
+  {% include "partials/_error_page.html" with code="403" title="Form expired" body="Go back, reload the page and send it again." only %}
 {% else %}
   {% include "partials/_error_page.html" with code="403" title=title body=body only %}
 {% endif %}

@@ -109,11 +109,7 @@ func (f *forgejoRepository) files(ctx context.Context, commit, folder string) (s
 		if held, read := known[blob]; read {
 			return held, nil
 		}
-		held, err := f.texts(ctx, blob)
-		found := gitBlob{Oid: blob}
-		if text, whole := held[blob]; whole {
-			found.Text = &text
-		}
+		found, err := f.blob(ctx, blob)
 		known[blob] = found
 		return found, err
 	}
@@ -146,16 +142,13 @@ func (f *forgejoRepository) files(ctx context.Context, commit, folder string) (s
 	return found, nil
 }
 
-// forgejoAll is every page of a list, whose address ends where its page is asked for.
+// forgejoAll is every page of a list, whose address ends where its page is asked
+// for. A server may hold its pages under the limit asked, so only an empty one
+// is the last.
 func forgejoAll[T any](ctx context.Context, f *forgejoRepository, list string) ([]T, error) {
-	var found []T
-	for page := 1; ; page++ {
-		more, err := forgejoAsked[[]T](ctx, f, "GET", fmt.Sprintf("%slimit=50&page=%d", list, page), nil)
-		if err != nil || len(more) == 0 {
-			return found, err
-		}
-		found = append(found, more...)
-	}
+	return paged("Forgejo", 1, func(page int) ([]T, error) {
+		return forgejoAsked[[]T](ctx, f, "GET", fmt.Sprintf("%slimit=50&page=%d", list, page), nil)
+	})
 }
 
 func (p forgejoPull) proposal() *gitProposal {
@@ -281,23 +274,34 @@ func (f *forgejoRepository) drop(ctx context.Context, proposal gitProposal) erro
 	return nil
 }
 
+// blob is the file by that name, without a text where the repository has none
+// or it is none.
+func (f *forgejoRepository) blob(ctx context.Context, blob string) (gitBlob, error) {
+	held, err := forgejoAsked[struct {
+		Content []byte `json:"content"`
+		Size    int    `json:"size"`
+	}](ctx, f, "GET", "/git/blobs/"+escaped(blob), nil)
+	found := gitBlob{Oid: blob}
+	switch httpStatus(err) {
+	case http.StatusBadRequest, http.StatusNotFound:
+		return found, nil
+	}
+	// One too large comes without its content.
+	if err == nil && len(held.Content) == held.Size && utf8.Valid(held.Content) && !bytes.ContainsRune(held.Content, 0) {
+		found.Text = new(string(held.Content))
+	}
+	return found, err
+}
+
 func (f *forgejoRepository) texts(ctx context.Context, blobs ...string) (map[string]string, error) {
 	found := map[string]string{}
 	for _, blob := range blobs {
-		held, err := forgejoAsked[struct {
-			Content []byte `json:"content"`
-			Size    int    `json:"size"`
-		}](ctx, f, "GET", "/git/blobs/"+escaped(blob), nil)
-		switch httpStatus(err) {
-		case http.StatusBadRequest, http.StatusNotFound:
-			continue // The repository has none by that name.
-		}
+		file, err := f.blob(ctx, blob)
 		if err != nil {
 			return found, err
 		}
-		// One too large comes without its content.
-		if len(held.Content) == held.Size && utf8.Valid(held.Content) && !bytes.ContainsRune(held.Content, 0) {
-			found[blob] = string(held.Content)
+		if text, err := file.whole(blob); err == nil {
+			found[blob] = text
 		}
 	}
 	return found, nil

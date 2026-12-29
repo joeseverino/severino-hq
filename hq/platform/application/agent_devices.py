@@ -28,6 +28,7 @@ from .refusal_codes import Code
 from .security import AGENT_SURFACES, AuthorizationError, Capability, Principal, person, person_of
 from .tone import Tone, TonedChoices
 lazy from .agent_registry import TOUCH_INTERVAL
+lazy from .doors import by_name
 lazy from .routes import reverse
 lazy from .site import site_url
 
@@ -258,7 +259,11 @@ class AgentDeviceBlocked(TypedDict):
     blocked: Annotated[bool, Describe("Whether the agent's calls from this device are refused now.")]
 
 
-DEVICE = Target(noun="agent's device", find=stored(AgentDevice))
+DEVICE = Target(
+    noun="agent's device",
+    find=stored(AgentDevice),
+    called=lambda row: by_name(str(row), row.identity.client_id),
+)
 
 
 def stamp(row: AgentIdentity | AgentDevice, act: Literal["approved", "blocked"], user, *, on: bool, said: str) -> None:

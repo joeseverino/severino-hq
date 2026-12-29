@@ -37,7 +37,7 @@ lazy from hq.platform.application.release_measures import (
 )
 lazy from hq.platform.application.release_snapshots import KeptRelease
 
-from .names import HQ_DIGEST, HQ_REVISION, digest, hexed
+from .names import HQ_DIGEST, HQ_PULL_HEAD, HQ_REVISION, digest, hexed
 from .sweep import store
 
 # What a release can change about a page: a query per row more, heavier rows,
@@ -81,7 +81,7 @@ class Release:
 
     @property
     def went_live(self) -> bool:
-        return self.outcome in {"live", "live-check-failed"}
+        return self.outcome == "live"
 
 
 RELEASES = (
@@ -141,7 +141,7 @@ UNSIGNED = Release("unsigned", "Pin the worker's image", 291, 0.02, "refused")
 # The deploy that waits on production's reviewer once one does (``work.awaiting_deploy``).
 APPROVED = Release("approved", "Say who approved each deploy", 288, 0.06, changes=((4, FEWER),))
 # What a check that holds finds, where that is more than "ok".
-_HELD = {"migrate": "ok,12,overlap=yes", "live": "untouched"}
+_HELD = {"migrate": "ok,12", "live": "untouched"}
 # Releases older than any the GitHub reading keeps, newest first, each
 # known by the Mac's report of it alone, which names it by 12 characters.
 MEASURED_ON_THE_MAC = (
@@ -219,11 +219,18 @@ def walked() -> None:
     store(REHEARSAL_KIND, rehearsal(RUNNING))
 
 
-def passed_next(*, whole: bool = True) -> None:
-    """The rehearsal of ``APPROVED``, passed as its deploy goes on, or, not
-    ``whole``, before anyone was asked: the running release's record beside it."""
+def passed_next(*, asked: bool = True) -> None:
+    """The rehearsal of ``APPROVED``, passed as its deploy goes on, or before
+    anyone was ``asked``, without the deploy's own check: the running release's record beside it."""
 
-    store(REHEARSAL_KIND, rehearsal(APPROVED) | {"whole": whole}, rehearsal(RUNNING))
+    checks = [check for check in checked() if asked or check["name"] != "sandbox"]
+    store(REHEARSAL_KIND, rehearsal(APPROVED) | {"checks": checks}, rehearsal(RUNNING))
+
+
+def runs_next() -> None:
+    """``APPROVED``'s rehearsal once HQ runs it, by the commit HQ's own build names, the replaced release's beside it."""
+
+    store(REHEARSAL_KIND, rehearsal(APPROVED) | {"revision": HQ_PULL_HEAD}, rehearsal(RUNNING))
 
 
 def rehearsal(release: Release) -> dict:
@@ -233,7 +240,6 @@ def rehearsal(release: Release) -> dict:
         "revision": release.sha,
         "image": release.image,
         "result": REHEARSAL_PASSED,
-        "whole": True,
         "checks": checked(),
         "pages": [page.model_dump() for page in pages(release)],
         **held(release),
@@ -249,7 +255,6 @@ def refused() -> None:
             "revision": REFUSED.sha,
             "image": REFUSED.image,
             "result": REHEARSAL_FAILED,
-            "whole": True,
             "checks": checked("migrate"),
         },
     )

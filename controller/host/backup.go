@@ -35,6 +35,9 @@ const (
 	archiveSuffix = ".tar.gz.age"
 )
 
+// fileStamp is the moment in the name of a file made then.
+const fileStamp = "20060102T150405Z"
+
 // IsArchive is whether name is an archive's: retention removes, and the
 // off-site copy carries, nothing else.
 func IsArchive(name string) bool {
@@ -47,7 +50,8 @@ type BackupSettings struct {
 	// Recipients are post-quantum age recipients, at least one: an archive is
 	// only ever written encrypted, and to keys a quantum computer cannot break.
 	Recipients []*age.HybridRecipient
-	// Retention is how long an archive stays in the backup directory.
+	// Retention is how long an archive stays in the backup directory, and a
+	// database a deploy set aside (setAside) beside the live one.
 	Retention time.Duration
 }
 
@@ -207,7 +211,7 @@ func (m *Machine) backup(ctx context.Context, settings BackupSettings, database 
 		return err
 	}
 
-	name := ArchivePrefix + now.UTC().Format("20060102T150405Z") + archiveSuffix
+	name := ArchivePrefix + now.UTC().Format(fileStamp) + archiveSuffix
 	target := filepath.Join(m.Backups, name)
 	file, err := atomicfile.Create(target, 0o640)
 	if err != nil {
@@ -225,7 +229,8 @@ func (m *Machine) backup(ctx context.Context, settings BackupSettings, database 
 		return err
 	}
 	fmt.Fprintln(m.Out, "Wrote", target)
-	return prune(m.Backups, settings.Retention, now)
+	setAside := func(name string) bool { return strings.HasPrefix(name, SchemaSnapshot+".") }
+	return errors.Join(prune(m.Backups, IsArchive, settings.Retention, now), prune(filepath.Dir(database), setAside, settings.Retention, now))
 }
 
 // snapshot copies the live database consistently and checks the copy.
@@ -427,16 +432,16 @@ func (zeros) Read(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// prune removes archives older than retention from dir, and nothing else:
-// off-host retention is the bucket's lock and lifecycle.
-func prune(dir string, retention time.Duration, now time.Time) error {
+// prune removes what is ours and older than retention from dir, and nothing
+// else: off-host retention is the bucket's lock and lifecycle.
+func prune(dir string, ours func(name string) bool, retention time.Duration, now time.Time) error {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return err
 	}
 	for _, entry := range entries {
 		name := entry.Name()
-		if !entry.Type().IsRegular() || !IsArchive(name) {
+		if !entry.Type().IsRegular() || !ours(name) {
 			continue
 		}
 		info, err := entry.Info()

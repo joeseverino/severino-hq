@@ -178,8 +178,8 @@ class Cell:
     # It shows nothing at all, not even the empty value's mark: the side of a
     # change its row's record already says.
     blank: bool = False
-    # It heads its row (``th scope="row"``): the row's name under headings,
-    # and in a table with none its label.
+    # It labels its row in a table with no headings (``th scope="row"``). Under
+    # headings the column that names each row heads it, and no table says so (``drawn_tables``).
     header: bool = False
     role: Role = ""
     # Its words as a readout draws them, an identifier in code; or as a line

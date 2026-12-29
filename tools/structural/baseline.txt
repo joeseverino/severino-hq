@@ -1,2 +1,13 @@
-# Structural baseline for `mise run lint:structural`: each near-duplicate
-# pair outside tests. Pairs only leave. Rewrite with --record.
+# The near-duplicate pairs outside tests that a review found to be two
+# functions; `mise run lint:structural` fails on any other. The list only
+# shrinks. Rewrite with --record.
+controller/providers/tls_observe.go::dialFailure <> controller/providers/tls_observe.go::handshakeFailure
+hq/domains/assets/specs.py::resources <> hq/domains/calendars/specs.py::resources
+hq/domains/assets/specs.py::resources <> hq/domains/content/specs.py::resources
+hq/domains/assets/specs.py::resources <> hq/domains/docs_index/specs.py::resources
+hq/domains/assets/specs.py::resources <> hq/domains/expenses/specs.py::resources
+hq/domains/content/specs.py::resources <> hq/domains/docs_index/specs.py::resources
+hq/domains/content/specs.py::resources <> hq/domains/expenses/specs.py::resources
+hq/domains/content/specs.py::resources <> hq/domains/receipts/specs.py::resources
+hq/domains/docs_index/specs.py::resources <> hq/domains/expenses/specs.py::resources
+hq/domains/reports/specs.py::capabilities <> hq/platform/application/section_choice.py::capabilities

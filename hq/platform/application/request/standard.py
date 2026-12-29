@@ -381,13 +381,13 @@ def _owner(facts: RequestFacts) -> Reading:
                 f"single sign-on {identity.provider_principal}",
                 f"signed in as {session_principal}",
             ),
-            detail="You signed in with your Tailscale account, and Tailscale says that account owns this device.",
+            detail="You signed in with the Tailscale account that owns this device.",
         )
     if identity.corroborated:
         return Reading.met(paired, detail="The tailnet account that owns this device is the account signed in to HQ.")
     return Reading.unmet(
         paired,
-        detail="A different tailnet account owns this device. Check who owns the device and who is signed in.",
+        detail="A different tailnet account owns this device. Check who is signed in.",
     )
 
 
@@ -418,10 +418,7 @@ def _observer(facts: RequestFacts) -> Reading:
             detail="HQ could not find its own tailnet machine.",
         )
     if serving.device and observer.key == serving.device.key:
-        return Reading.met(
-            facts.named(observer),
-            detail="The machine that measured this link is the machine HQ runs on.",
-        )
+        return Reading.met(facts.named(observer))
     return Reading.unmet(
         dotted(f"Measured by {facts.named(observer)}", f"HQ runs on {facts.named(serving.device)}"),
         detail="A different machine measured this link.",

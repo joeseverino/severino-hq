@@ -247,7 +247,8 @@ def run_preview(held: ApprovalRequest) -> ChangePreview:
         *leads,
         *changed_words({}, pins),
     )
-    weighed = applies_said(*(held.baseline.get(each) or {} for each in ("commits", "release", "adopts")))
+    commits, release, adopts = (held.baseline.get(each) or {} for each in ("commits", "release", "adopts"))
+    weighed = applies_said(commits, release, adopts, held.baseline.get("caddyfiles") or ())
     facts = tuple(reach_fact(*said) for said in weighed)
     if (previewed := preview_of({"operation_id": held.baseline.get(PREVIEWED)})) is not None:
         facts = (_previewed(previewed), *facts)

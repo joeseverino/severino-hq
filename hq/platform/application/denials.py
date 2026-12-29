@@ -22,6 +22,7 @@ from hq.platform.core.write_bounds import Bound
 from .refusal_codes import Code
 from .ui import ended
 lazy from .capabilities import capability_title
+lazy from .security import WEB_INTERFACE
 
 LABEL = "Access denied"
 COALESCE_WINDOW = timedelta(seconds=60)
@@ -60,13 +61,18 @@ def record_denial(
         **_device(device),
     }
 
+    # A browser is sent on for the passkey, where any other door refuses the call.
+    asked = interface == WEB_INTERFACE and reason == Code.INSUFFICIENT_USER_AUTHENTICATION
+
     def write() -> None:
         if authenticated or not _coalesce(interface, reason, source):
             # Raised to ``best_effort``, whose one savepoint holds the coalesced count's write too.
             record_event(
                 action=AuditLog.Action.DENIED,
-                type_label=LABEL,
-                message=_message(reason, actor=actor, capability=capability, detail=detail),
+                type_label="Passkey asked for" if asked else LABEL,
+                message=f"{actor} was asked for a passkey to “{capability_title(capability)}”"
+                if asked
+                else _message(reason, actor=actor, capability=capability, detail=detail),
                 metadata={**metadata, COUNT: 1},
                 required=True,
             )

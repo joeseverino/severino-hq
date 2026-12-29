@@ -226,8 +226,7 @@ EXAMPLES = (
                         steps=(
                             Do(
                                 "Set TAILSCALE_BOOTSTRAP_CLIENT_ID and TAILSCALE_BOOTSTRAP_CLIENT_SECRET to the "
-                                "credential that makes this one, or add a bootstrap field to the connection's "
-                                "1Password item with the 1Password reference of the item that holds them.",
+                                "credential that makes this one.",
                                 label="Set bootstrap",
                             ),
                             Do(

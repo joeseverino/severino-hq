@@ -511,6 +511,8 @@ class Behind:
     since: datetime | None = None
     # When HQ next asks it to load what git holds, by itself; None for not.
     again: datetime | None = None
+    # Whether its list of sites is all that moved, which it loads with nobody's approval.
+    sites_alone: bool = False
 
     @classmethod
     def of(cls, server: SiteServer) -> Behind:
@@ -540,7 +542,8 @@ class Behind:
         )
         # What waited went as it was taken back, so the server's own load is what waits now.
         if said.applied or (said.judged and said.judged != held) or takes_back(last) or changed.exists():
-            return cls(server, last=last, again=at)
+            sites_alone = holds is not None and holds["caddyfile"] == held["caddyfile"]
+            return cls(server, last=last, again=at, sites_alone=sites_alone)
         if said.waits_for:
             return cls(server, Reason.WAITS, last=last)
         failed = _asks(server).filter(unloaded)

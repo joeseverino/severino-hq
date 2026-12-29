@@ -29,6 +29,7 @@ from .record_errors import PolicyError, Refused
 from .sequence_steps import INSTANCE, OPEN, PERSON, Flow, Lines, Sequence, Step
 from .tone import Tone
 lazy from . import integration_specs
+lazy from .app_update_approval import NAMED_WHOLE
 lazy from .command_routes import command_url
 lazy from .domains import host_specs
 lazy from .entity_links import entity_link
@@ -164,6 +165,24 @@ class HeldBack:
 
     work: OperationRequest
     queued: OperationRequest | None = None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class WithSetup:
+    """What of a workflow's goes with a setup its commit brings: approved by
+    the one press that applies that, and started once it is done. Each is
+    named by its server and the git blob that was read ("edge-01 3f2a…")."""
+
+    # Each that waits for the preview it is handed to be applied, by server.
+    waits: Callable[[OperationRequest], list[str]] = lambda _preview: []
+    # Starts each named, once the run that was to be applied first ended well: the work, by id.
+    starts: Callable[[OperationRequest, Iterable[str]], list[str]] = lambda _run, _named: []
+    # Each file one named changes, and how, as a diff.
+    shows: Callable[[str], list[tuple[str, str]]] = lambda _named: []
+    # The command that approves one by itself, which whoever applies the setup may use too.
+    approved_by: str = ""
+    # What is read again as a setup may no longer wait, so what waited for it starts.
+    reads: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -412,6 +431,8 @@ class SequenceSpec[Subject]:
     beside: str = ""
     # What it has HQ queue as a preview of a head ends, where that waits for no one; {} for nothing.
     on_preview: Callable[[OperationRequest], dict[str, Any]] | None = None
+    # What of its work goes with a setup the same commit brings; None for nothing.
+    with_setup: WithSetup | None = None
     # What an open instance is called once nothing HQ reads says its way but its own work; "" for as that work is.
     called: Callable[[WorkflowInstance], str] | None = None
     # Whether its subjects run on a clock of their own (a timer's unit), so one
@@ -755,8 +776,11 @@ class SequenceSpec[Subject]:
         press = own if own is not None and self._yours(lines.sequence, own.capability) else None
         # The row holds the press, so it says what its reader weighs before it too.
         now = self.carried_now(subject) if press else None
+        weighed = now.weighed if now else ()
+        # What it names (the servers that load a file) is in its detail, each with its page: a phone cuts the line.
+        names = ((each.label, one.line) for each in weighed if each.label in NAMED_WHOLE for one in each.each)
         # What asks to be read leads, since a phone cuts the line.
-        weighs = [(bool(each.tone), each.answer.beside(each.label)) for each in now.weighed] if now else []
+        weighs = [(bool(each.tone), each.answer.beside(each.label)) for each in weighed]
         leads, rest = ([said for toned, said in weighs if toned is first] for first in (True, False))
         lead = self.opens(self.instance(key, subject))
         mends = finds.mends(at) if finds.mends and lines.failed else None
@@ -769,7 +793,7 @@ class SequenceSpec[Subject]:
             claim=lines.claim,
             crossed=finds.levels[1 if lines.failed else 0],
             gist=str(dotted(*leads, at.standing.sentence, *rest)) if weighs else lines.explanation,
-            evidence=lines.facts,
+            evidence=(*lines.facts, *names),
             primary=lead,
             steps=(
                 self.pressing(self.instance(key, subject), press.capability, press.target or key, sends=press.sends),
@@ -916,3 +940,9 @@ def declared() -> tuple[SequenceSpec[Any], ...]:
     """Every workflow the host's domains and the installed extensions declare."""
 
     return (*host_specs("sequences"), *plugin_sequences())
+
+
+def with_setup() -> WithSetup:
+    """What goes with a setup, of the one workflow that declares it."""
+
+    return next((spec.with_setup for spec in declared() if spec.with_setup is not None), WithSetup())

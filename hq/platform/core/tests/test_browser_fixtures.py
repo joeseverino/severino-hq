@@ -292,8 +292,8 @@ def _run(**ended: str) -> str:
     return reverse("jobs:run", args=[runs.latest("created_at").pk])
 
 
-def _release_checked_late() -> str:
-    """The page of the release that went live with a check failed."""
+def _release_not_deployed() -> str:
+    """The page of the release whose deploy failed."""
 
     held = ProviderInventory.objects.get(kind=REPOSITORY_KIND).records
     (sha,) = {
@@ -375,9 +375,9 @@ PAGES = {
     "run-working": (lambda: _run(state="claimed"), ExitStack),
     "run-refused": (lambda: _run(result__outcome__ending="key_refused"), ExitStack),
     # A release waiting on its reviewer among those that ended each way, and
-    # the page of one that went live with a check failed.
+    # the page of one whose deploy failed.
     "releases": (lambda: reverse("releases:list"), ExitStack),
-    "release": (_release_checked_late, ExitStack),
+    "release": (_release_not_deployed, ExitStack),
     # A repository's failing checks, open work and alerts.
     "project-failing": (lambda: reverse("projects:detail", args=["tailnet-hardening"]), ExitStack),
     "project-updated": (lambda: reverse("projects:detail", args=[crowding_work.UPDATED]), ExitStack),

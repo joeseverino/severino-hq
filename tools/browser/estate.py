@@ -190,11 +190,11 @@ _PRESSED_TOGETHER = """(rows) => rows.slice(0, 2).map((row) => {
 })"""
 _RAISED_BY = re.compile(r'\sdata-origin="([^"]+)"')
 _FIRST_ROW = re.compile(r"<tbody\b[^>]*>\s*<tr[^>]*>(.*?)</tr>", re.DOTALL)
-_CELL = re.compile(r"<td[^>]*>(.*?)</td>", re.DOTALL)
+_CELL = re.compile(r"<(t[dh])[^>]*>(.*?)</\1>", re.DOTALL)
 
 
 def _cell_words(row):
-    return (re.sub(r"<[^>]+>", " ", cell).split() for cell in _CELL.findall(row))
+    return (re.sub(r"<[^>]+>", " ", cell).split() for _tag, cell in _CELL.findall(row))
 
 
 # What no record is called, so a search for it empties the list.

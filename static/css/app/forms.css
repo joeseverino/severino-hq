@@ -20,6 +20,9 @@
   text-align: start;
 }
 .form > :not(.field), .form > .field:has(textarea), .form > .field:has(> div > * + *), .form .field:is(.is-wide, .command-confirm) { grid-column: 1 / -1; }
+/* A form's hidden fields come first and take no room, so the first thing seen
+   in it starts at its edge. */
+form > :nth-child(1 of :not([type="hidden"])) { margin-block-start: 0; }
 /* A form that asks one question (`is-question`, partials/_form.html) draws its
    button on the field's line wherever the field keeps 18rem beside it, as a
    search or lookup form does. The field adds no box of its own, so the
@@ -246,7 +249,7 @@ select:not(:has(option[value="other"]:checked)) + .select-other { display: none;
 .command-center-modal .modal-lede { margin-bottom: var(--space-6); }
 .command-center-palette { display: grid; min-height: 0; }
 /* The query is one field, drawn as every field is, at the dialog's width. */
-.command-center-query { inline-size: 100%; block-size: 46px; font-size: var(--text-lg); }
+.command-center-query { inline-size: 100%; block-size: 46px; font-size: max(var(--text-lg), var(--field-least)); }
 .command-center-results {
   min-height: 120px;
   max-height: min(56vh, 520px);

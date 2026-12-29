@@ -65,6 +65,8 @@ from .workflow_contracts import ActionLink
 lazy from . import agent_access, capabilities, resources, roles
 lazy from .action_links import Press, offer, with_lead
 lazy from .approval_review import asked, ends
+lazy from .automation_heads import settled
+lazy from .automation_runs import APPLY as APPLY_PREVIEW
 lazy from .capabilities import execute_approved, validate_command
 lazy from .command_targets import item_name
 lazy from .domains import disabled_with
@@ -593,7 +595,13 @@ def _measured(held: ApprovalRequest, principal: Principal, *, drawn: bool = Fals
     what this answers, and a page draws the press by it (``drawn``)."""
 
     spec, target = capabilities.command_spec(held.capability), held.target or None
-    acting = askers.runs_as(held, principal.capabilities, approved_by=principal.actor, approval=str(held.id))
+    acting = askers.runs_as(
+        held,
+        principal.capabilities,
+        approved_by=principal.actor,
+        approval=str(held.id),
+        passkey_at=principal.passkey_at,
+    )
     try:
         command = validate_command(spec, held.payload, target, drawn=drawn)
         named = capabilities.named_by(spec, command, target)
@@ -799,6 +807,8 @@ def _reject(locked: ApprovalRequest, note: str, *, principal: Principal) -> None
 
     with own_operation(locked, principal=principal):
         _record(locked, ApprovalRequest.State.REJECTED, decision_note=note.strip()[:300])
+    if locked.capability == APPLY_PREVIEW:
+        settled()
 
 
 def for_audit_event(event) -> ApprovalRequest | None:

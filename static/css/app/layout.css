@@ -433,7 +433,7 @@
 .facts-heading { margin: 0; }
 .facts-group > .facts-list { margin-block-start: var(--space-2); }
 /* In a table's row, facts are the row's small print. */
-td .facts-list { font-size: var(--text-xs); gap: var(--space-1) var(--space-6); }
+:is(td, th) .facts-list { font-size: var(--text-xs); gap: var(--space-1) var(--space-6); }
 /* In an opened check rung, facts read at the size of the checks beside them,
    apart from them by the rung's own gap. */
 .ladder-body > .facts-list { font-size: var(--text-xs); }

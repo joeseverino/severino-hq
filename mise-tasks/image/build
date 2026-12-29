@@ -5,9 +5,7 @@
 #MISE depends_post=["image:docker stop"]
 #USAGE flag "--tag <tag>" default="severino-hq:ci-local" help="The name to build it as"
 #USAGE flag "--revision <commit>" help="The commit it is built for, HEAD by default; a pull request builds its head, not the merge it checks out"
-#USAGE flag "--cache <ref>" help="A registry layer cache to read, ghcr.io/OWNER/REPO/build-cache:main in CI, with the worker's beside it as <ref>-runner; a missing or unreadable one warns and builds cold"
-#USAGE flag "--cache-write" help="Also write every stage's layers to --cache, and the worker's to <ref>-runner, as only main's Build cache job does"
-#USAGE flag "--runner-tag <tag>" help="Also build the automation worker's image (the Dockerfile's runner stage) as this name, from the same tree and labeled the same"
+#USAGE flag "--runner-tag <tag>" help="Also build the automation worker's image (the Dockerfile's runner stage) as this name, from the same tree"
 #USAGE flag "--push-runner" help="Push the worker's image to its registry once built, so the host image pins it by digest, as a release does; without it the host image names none"
 
 # IMAGE names the image under test; the pipeline passes the one it built.
@@ -38,37 +36,15 @@ else
 fi
 # The source label is the standard OCI one: GHCR links the package to this
 # repository by it, and the controller reads which repository delivers it from
-# the image it runs. The tree label is what a push to main compares to promote
-# an image proven on its pull request (tools/pipeline/proven-on-pr.sh).
-tree="$(git rev-parse 'HEAD^{tree}')"
-
-# A cache entry maps a step to a layer on its writer's word, so only main's
-# Build cache job writes one; every build may read it. mode=max keeps the
-# intermediate stages (the Go build, the dependency install), which the final
-# image holds only the outputs of.
-if [ -z "${usage_cache:-}" ] && [ "${usage_cache_write:-}" = true ]; then
-    echo "--cache-write needs --cache" >&2
-    exit 2
-fi
+# the image it runs.
 
 # The worker's image is built first, since the host image pins it. It carries
-# the same labels, so GHCR links it to this repository and a push to main
-# promotes it by the same tree. An export replaces whatever its ref held, so
-# the worker's layers go to a ref of their own, a tag beside the host's in the
-# same package, written on the same terms. It reads both: the stages the two
-# share (the lock, the base) are the host cache's.
+# the same labels, so GHCR links it to this repository.
 pinned=""
 if [ -n "${usage_runner_tag:-}" ]; then
-    set --
-    if [ -n "${usage_cache:-}" ]; then
-        runner_cache="${usage_cache}-runner"
-        set -- --cache-from "type=registry,ref=${usage_cache}" --cache-from "type=registry,ref=${runner_cache}"
-        [ "${usage_cache_write:-}" != true ] || set -- "$@" --cache-to "type=registry,ref=${runner_cache},mode=max"
-    fi
-    docker buildx build --load "$@" --target runner \
+    docker buildx build --load --target runner \
         --label "org.opencontainers.image.source=$source" \
         --label "org.opencontainers.image.revision=$revision" \
-        --label "dev.severino.hq.tree=$tree" \
         --build-arg "DEBIAN_SECURITY_RELEASE=$security_release" \
         -t "${usage_runner_tag}" .
     [ "${usage_push_runner:-}" != true ] || pinned="$(tools/pipeline/docker-image.sh push "${usage_runner_tag}")"
@@ -77,15 +53,9 @@ elif [ "${usage_push_runner:-}" = true ]; then
     exit 2
 fi
 
-set --
-if [ -n "${usage_cache:-}" ]; then
-    set -- --cache-from "type=registry,ref=${usage_cache}"
-    [ "${usage_cache_write:-}" != true ] || set -- "$@" --cache-to "type=registry,ref=${usage_cache},mode=max"
-fi
-docker buildx build --load "$@" \
+docker buildx build --load \
     --label "org.opencontainers.image.source=$source" \
     --label "org.opencontainers.image.revision=$revision" \
-    --label "dev.severino.hq.tree=$tree" \
     --build-arg "HQ_SOURCE=$source" \
     --build-arg "HQ_REVISION=$revision" \
     --build-arg "RUNNER_IMAGE=$pinned" \

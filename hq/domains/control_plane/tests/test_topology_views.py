@@ -50,8 +50,7 @@ class MapTests(TestCase):
         options = [option for option in within(page, "name", "lens") if option.tag == "option"]
         chosen = next((option for option in options if "selected" in option.attrs), options[0])
         (shown,) = select(page, "data-filter-bar-shown")
-        # The page's own status, beside the announcer every page carries.
-        (summary,) = (line for line in select(page, "role", "status") if "data-announcer" not in line.attrs)
+        (summary,) = select(page, "role", "status")
         links = elements(page, "a")
         return (
             chosen.attrs["value"],

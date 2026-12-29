@@ -344,17 +344,17 @@ func TestAServerStandsAtTheCommitOrWhereItStood(t *testing.T) {
 		sites    []SiteAnswer
 	}{
 		"a new site":            {func(s *server) { s.sites = photos + notes }, "", SitesApplied, "", both},
-		"an approved Caddyfile": {func(s *server) { s.caddyfile, s.sites = newer, photos+notes }, blob([]byte(newer)), SitesApplied, "", both},
-		"another one approved":  {func(s *server) { s.caddyfile = newer }, blob([]byte(moved)), SitesWait, "", nil},
+		"an approved Caddyfile": {func(s *server) { s.caddyfile, s.sites = newer, photos+notes }, Blob([]byte(newer)), SitesApplied, "", both},
+		"another one approved":  {func(s *server) { s.caddyfile = newer }, Blob([]byte(moved)), SitesWait, "", nil},
 		"no site left":          {func(s *server) { s.sites = "" }, "", SitesApplied, "", []SiteAnswer{{health, true, false}}},
 		"a name twice":          {func(s *server) { s.sites = photos + notes + photos }, "", SitesRefused, "line 3 of sites.caddy names photos.example.com", nil},
 		"what Caddy refuses": {func(s *server) {
 			s.sites, s.breaks["adapt"] = notes, "unrecognized directive: hunter2, at Caddyfile:75 import chain ['/etc/caddy/sites.caddy:1 (import app)']"
 		}, "", SitesRefused, "caddy adapt failed at line 1 of sites.caddy", nil},
-		"an admin endpoint moved": {func(s *server) { s.caddyfile = moved }, blob([]byte(moved)), SitesRefused, "caddy reload failed", nil},
+		"an admin endpoint moved": {func(s *server) { s.caddyfile = moved }, Blob([]byte(moved)), SitesRefused, "caddy reload failed", nil},
 		"another file mounted": {
 			func(s *server) { s.caddyfile, s.mounted = newer, reviewed },
-			blob([]byte(newer)), SitesRefused, "does not read the installed files", nil,
+			Blob([]byte(newer)), SitesRefused, "does not read the installed files", nil,
 		},
 		"the site asked for, down": {
 			func(s *server) { s.sites, s.down, s.must = photos+notes, []string{"8080"}, note },
@@ -372,11 +372,11 @@ func TestAServerStandsAtTheCommitOrWhereItStood(t *testing.T) {
 			func(s *server) {
 				s.caddyfile, s.sites, s.down = newer, "import app photos.example.com 9999\n", []string{"9999"}
 			},
-			blob([]byte(newer)), SitesRefused, "from " + photo, []SiteAnswer{{photo, false, false}, {health, true, false}},
+			Blob([]byte(newer)), SitesRefused, "from " + photo, []SiteAnswer{{photo, false, false}, {health, true, false}},
 		},
 		"a name of the Caddyfile's own that stops": {
 			func(s *server) { s.caddyfile, s.down = broken, []string{"9999"} },
-			blob([]byte(broken)), SitesRefused, "from " + health, []SiteAnswer{{photo, true, false}, {health, false, false}},
+			Blob([]byte(broken)), SitesRefused, "from " + health, []SiteAnswer{{photo, true, false}, {health, false, false}},
 		},
 		"a site that was down already": {
 			func(s *server) { s.sites, s.down = photos+notes, []string{"2342"} },
@@ -481,7 +481,7 @@ func TestFilesNobodyJudgedAreNotServed(t *testing.T) {
 			if c.deploys {
 				code, _, said = s.run(fresh.bundle(), OperationDeploy)
 			} else {
-				code, answer, said = s.apply(t.Context(), sitesRequest(blob([]byte(reviewed)), map[bool]string{false: s.must}[c.outcome == SitesApplied]))
+				code, answer, said = s.apply(t.Context(), sitesRequest(Blob([]byte(reviewed)), map[bool]string{false: s.must}[c.outcome == SitesApplied]))
 			}
 			if code != 0 || answer.Outcome != c.outcome || [2]string{s.read(s.Caddyfile), s.read(s.SitesFile)} != c.holds || c.told != (s.running == c.holds) {
 				t.Errorf("exit %d, answered %+v, holds %v and runs %v: %s", code, answer, s.stands(), s.running, said)
@@ -529,7 +529,7 @@ func TestAStoppedRunLeavesNothingHalfDone(t *testing.T) {
 	want := s.stands()
 	ctx, stop := context.WithCancel(t.Context())
 	s.loaded = stop
-	if code, answer, said := s.apply(ctx, sitesRequest(blob([]byte(newer)), "")); answer.Outcome == SitesApplied || !maps.Equal(s.stands(), want) || s.running != [2]string{reviewed, photos} {
+	if code, answer, said := s.apply(ctx, sitesRequest(Blob([]byte(newer)), "")); answer.Outcome == SitesApplied || !maps.Equal(s.stands(), want) || s.running != [2]string{reviewed, photos} {
 		t.Errorf("exit %d, answered %+v, holds %v and runs %v: %s", code, answer, s.stands(), s.running, said)
 	}
 }

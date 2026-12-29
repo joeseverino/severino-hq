@@ -142,7 +142,7 @@ def said(deployment: Deployment, *, reviewed: bool, replaced: bool = False) -> t
             return REVIEWED, Tone.ATTENTION
         return state_said(deployment.state)
     if declared_outcome["production"] == "release":
-        return ("Live, a check failed", Tone.ATTENTION) if declared_outcome["check_failed"] else ("Live", Tone.GOOD)
+        return "Live", Tone.GOOD
     if declared_outcome["production"] == "previous":
         return "Not deployed", Tone.SERIOUS if declared_outcome["check_failed"] else Tone.NEUTRAL
     return "Production unknown", Tone.SERIOUS

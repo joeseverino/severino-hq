@@ -16,7 +16,7 @@ from hq.platform.core.demo_mode import current_demo, demo_scope, showing_demo, s
 from hq.platform.core.tracing import note, span
 lazy from hq.domains.control_plane.providers import PROVIDERS
 
-from . import compiled_graph, idempotency
+from . import compiled_graph, idempotency, passkey
 from .answer_fields import Permitted, RequiredPermissions, SchemaVersion
 from .approval_subjects import WAITS_FOR_APPROVAL, no_rule_allows
 from .approvals import Approved, Settled, approval, hold_for_approval, overtake
@@ -51,6 +51,7 @@ from .security import (
     API_INTERFACE,
     CLI_INTERFACE,
     Capability,
+    PasskeyNeeded,
     Principal,
     agent_subject,
     cli_principal,
@@ -162,7 +163,7 @@ def would_store_stand_ins(spec: CapabilitySpec, named: Named) -> Refused | None:
         spec.keeps.read(*(() if spec.target is None else (spec.target.record(str(named)),)))
     if demo is None or not demo.told:
         return None
-    return Refused("Demo data is enabled, which hides what this record holds. Disable it to edit it.")
+    return Refused("Demo data is enabled. Disable it to edit this record.")
 
 
 def unmet(
@@ -356,7 +357,11 @@ def describe_capabilities(
             "target_label": spec.target.label if spec.target else "",
             "target_help": spec.target.help if spec.target else "",
             "target_query": dict(spec.target.query) if spec.target else {},
-            "execution_notes": [*spec.execution_notes, *((WAITS_FOR_APPROVAL,) if no_rule_allows(spec) else ())],
+            "execution_notes": [
+                *spec.execution_notes,
+                *((WAITS_FOR_APPROVAL,) if no_rule_allows(spec) else ()),
+                *((passkey.MAY_ASK,) if passkey.may_ask(spec) else ()),
+            ],
             "target_initial_fields": list(spec.target_initial_fields),
             "input_schema": capability_schema(spec),
             "permitted": spec.permitted_to(principal),
@@ -759,6 +764,8 @@ def _run(
     current = acted_on(spec, command, target, principal)
     if (refused := refused_now(spec, named_by(spec, command, target), principal, command)) is not None:
         raise HostRefusal(refused)
+    if principal.passkey_at is None and passkey.asks(spec, command, current):
+        raise PasskeyNeeded("This needs your passkey. Do it in HQ in the browser.")
     given = {
         "principal": principal,
         CONSENT_KEYWORD: consented,

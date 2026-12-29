@@ -26,15 +26,15 @@ from django.core.exceptions import ObjectDoesNotExist
 from django.db.models import Field as ModelField, IntegerField, Model, Q, QuerySet, UUIDField
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, create_model
 
-from .approval_subjects import Declares
-from .command_fields import TAKES, Moment, named_records
+from .approval_subjects import Declares, every_call
+from .command_fields import TAKES, Moment, named_records, upload_of
 from .command_target import Addressed, Target
 from .contracts import IDEMPOTENCY_KEY_LENGTH, IDEMPOTENCY_KEY_PATTERN, Effect
 from .display_words import display
 from .json_schemas import fields, sent_schema
 from .reasons import declared_only
 from .search_contracts import SearchDefinition
-from .security import Capability, Principal, Requires
+from .security import AGENT_SURFACES, Capability, Principal, Requires, could_hold
 from .ui import ended
 lazy from . import stored_columns
 lazy from .answers.page import ResourceCollection
@@ -349,6 +349,10 @@ class CapabilitySpec(Requires):
     # any standing consent covers. Declared, every agent's call waits unless
     # its own rule allows it, and one this holds true of waits all the same.
     waits: Callable[[Any], bool] | None = None
+    # Whether a call asks its person for their passkey first (``passkey``),
+    # from its command and what it acts on. No rule lets an agent make one of
+    # these commands past a person, whose passkey is then asked for.
+    passkey: Callable[[Any, Any], bool] | None = None
     # The flags of its command that each take a permission beside
     # ``required_capability`` when sent true (a sync that also prunes). The
     # runner asks it, and the input schema and the API document state it.
@@ -405,6 +409,16 @@ class CapabilitySpec(Requires):
         for said in (self.label, self.verb, *(words for _, words in self.variants)):
             if next((letter for letter in said if letter.isalpha()), "").islower():
                 raise ValueError(f"Capability {self.name!r} words {said!r} open lowercase; raise the first letter.")
+        if self.passkey is not None:
+            hints = annotationlib.get_annotations(command, format=Format.FORWARDREF).values()
+            if not self.effect.changes or any(map(upload_of, hints)):
+                raise TypeError(
+                    f"Capability {self.name!r} asks for a passkey, so it changes something and takes no file: "
+                    "its press is kept while the person confirms."
+                )
+            # One no agent may hold has none to wait.
+            if self.waits is None and any(could_hold(door, self.required_capabilities) for door in AGENT_SURFACES):
+                object.__setattr__(self, "waits", every_call)
         takes = declared(self.handler, RUNNER_KEYWORDS)
         if (self.asks is not None) != (ASKED_KEYWORD in takes) or (self.asks is not None and self.effect.changes):
             raise TypeError(
@@ -442,12 +456,15 @@ class CapabilitySpec(Requires):
         """What asking for the command wants done, ``{target}`` where its
         record goes: its declared ``wants``, else its words mid-sentence with
         the target after them ("delete the message {target}" from "Delete a
-        message"), or a variant's words for it ("turn off updates for
+        message"), or a variant's words for it: a verb alone acts on it
+        ("block {target}"), more is done for it ("turn off updates for
         {target}")."""
 
         if variant:
             phrase = lower_first(self.words(variant))
-            return f"{phrase} for {TARGET}" if self.target else phrase
+            if not self.target:
+                return phrase
+            return f"{phrase} for {TARGET}" if " " in phrase else f"{phrase} {TARGET}"
         if self.wants:
             return self.wants
         phrase = lower_first(self.title)

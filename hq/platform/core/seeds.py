@@ -25,7 +25,7 @@ lazy from hq.config import sandbox
 lazy from hq.domains.content.models import ContentItem
 lazy from hq.platform.application import automation_adoption, section_choice, switched_on
 lazy from hq.platform.application.dashboard import readable_notifications
-lazy from hq.platform.application.notifications import set_dismissed
+lazy from hq.platform.application.notifications import asking, set_dismissed
 lazy from hq.platform.application.plugins import installed_integrations
 lazy from hq.platform.application.projection import projection_scope
 lazy from hq.platform.application.security import web_principal
@@ -37,8 +37,9 @@ lazy from hq.platform.core.models import SectionChoice
 lazy from hq.platform.core.testing import thrown_away
 
 # Where a site published at the edge machine is left, and where that machine stands to its folder in git.
+_SETUPS = ("setup-lands", "setup-waits", "setup-releasing")
 _SITES = ("going", "waits", "taken-back", "put-back", "done", "moves", "left", "unwritten", "untrusted")
-_SERVERS = ("load-waits", "load-refused", "unreadable")
+_SERVERS = ("load-waits", "load-again", "load-refused", "unreadable")
 _FIREWALLS = (
     *("done", "added", "removed", "agent-asked", "agent-done", "undone", "rejected", "waits", "waiting"),
     *("two-paths", "unapproved", "not-told", "other-machine", "behind", "other-file", "git-moved", "taken-back"),
@@ -528,6 +529,16 @@ def _restarting(stand: str) -> Callable[[Any], None]:
     return seed
 
 
+def _two_wait(owner: AbstractBaseUser) -> None:
+    """The example estate with every item its owner may dismiss dismissed but
+    one, so two wait on them: an agent's held change and that one."""
+
+    with projection_scope():
+        notified = readable_notifications(web_principal(owner))
+    others = [item for item in asking(notified) if not item["held"]][:-1]
+    set_dismissed(owner, [item["key"] for item in others], dismissed=True, current=notified)
+
+
 def _restart_waits(owner: AbstractBaseUser) -> None:
     """The example estate with the machine's restart waiting and none
     scheduled, a playbook that restarts it adopted, and the first item its
@@ -686,6 +697,8 @@ SEEDS: dict[str, Seed] = {
     "glance-unanswered": _on_estate(_glance_unanswered),
     "refreshes-asked": _on_estate(_refreshes_asked),
     "stop-held": _on_estate(_stop_held),
+    # Two notifications, one of them an approval.
+    "two-wait": _on_estate(_two_wait),
     "restart-waits": _on_estate(_restart_waits),
     # A restart from HQ's check before it to HQ's check after it (``restart_flow``).
     **{f"restart-{stand}": _on_estate(_restarting(stand)) for stand in RESTART_STANDS},
@@ -779,6 +792,8 @@ SEEDS: dict[str, Seed] = {
     "deploy-next": _on_estate(seeded_updates.deploying_next),
     # HQ's next release approved after waiting on its reviewer longer than a deploy may run, its deploy just begun.
     "deploy-approved-late": _on_estate(lambda _owner: example_estate.work.approved_late()),
+    # HQ running its next release, main's newest commit, before GitHub records that deploy as ended.
+    "deploy-restarted": _on_estate(lambda _owner: example_estate.work.restarted()),
     **{f"app-update-{at}": _on_estate(seeded_updates.opening(at)) for at in ("asked", "running", "failed", "opened")},
     # The open app update's checks under way.
     "app-update-checks-running": _on_estate(seeded_updates.checks_running),
@@ -801,7 +816,7 @@ SEEDS: dict[str, Seed] = {
     # The thumbnailer's Fix pressed: its checks running, one failed, or passed and applied.
     **{f"fix-{at}": _on_estate(seeded_updates.fixing(at)) for at in ("checking", "checks-failed", "applied")},
     # A site published at the edge machine, and that machine behind its folder in git, in each state either can be in.
-    **{f"site-{at}": _on_estate(seeded_updates.site_left(at)) for at in (*_SITES, *_SERVERS)},
+    **{f"site-{at}": _on_estate(seeded_updates.site_left(at)) for at in (*_SITES, *_SERVERS, *_SETUPS)},
     # A path of the machine's firewall changed from its page: its preview says more than that, or that alone.
     **{f"firewall-{at}": _on_estate(seeded_updates.path_changed(at)) for at in _FIREWALLS},
     # Applied only by a playbook written for another machine.

@@ -116,9 +116,11 @@ func (m *Machine) runnerRules(ctx context.Context) []string {
 	if err != nil {
 		return []string{err.Error()}
 	}
-	if runner, err := m.runner(ctx, config); err != nil {
+	runner, err := m.runner(ctx, config)
+	if err != nil {
 		return []string{err.Error()}
-	} else if runner == nil {
+	}
+	if runner == nil {
 		return nil
 	}
 	runners, err := m.runners(ctx)
@@ -127,14 +129,14 @@ func (m *Machine) runnerRules(ctx context.Context) []string {
 	}
 	if len(runners) != 1 {
 		units := make([]string, len(runners))
-		for i, runner := range runners {
-			units[i] = runner.Unit
+		for i, found := range runners {
+			units[i] = found.Unit
 		}
 		return []string{"expected one Actions runner unit, found: " + cmp.Or(strings.Join(units, " "), "none")}
 	}
 	user := runners[0].User
-	if user == "" || user == "root" {
-		return []string{fmt.Sprintf("the Actions runner runs as '%s'; it must run as the deploy account", cmp.Or(user, "root"))}
+	if user != runner.User {
+		return []string{fmt.Sprintf("the Actions runner runs as '%s'; it must run as the deploy account, '%s'", cmp.Or(user, "root"), runner.User)}
 	}
 	rules, err := m.Command(ctx, "sudo", "-n", "-l", "-U", user).Said()
 	if err != nil {

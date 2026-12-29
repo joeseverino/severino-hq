@@ -582,11 +582,6 @@ handed over needs its worker image handed over beside it. The worker's image is
 built first, and `--push-runner`, which CI passes, pushes it so the host image
 pins its digest. An image built without it pins none, and `hq-host` refuses it.
 
-`--cache <ref>` reads a registry layer cache, and the worker's build reads its
-own beside it at `<ref>-runner` as well as the host's. `--cache-write` writes
-both, the worker's to its own ref, since an export replaces what its ref held.
-Only main's Build cache job passes it.
-
 The same file holds this machine's other values, each written with
 `mise set --file mise.local.toml NAME=value`:
 
@@ -1165,7 +1160,7 @@ hq/
 hq_sdk/                   the supported Python surface for extensions
 hq_runner/                the automation worker, an image of its own
 hq_bridge/                what HQ and the worker share, in both images
-controller/               Go: the controller, hq-host, hq-secrets, hq-edge and the structural gate's inspector
+controller/               Go: the controller, hq-host, hq-secrets and hq-edge
 templates/  static/       shared and domain templates, authored assets
 deploy/                   systemd units, tmpfiles rule, remote targets, host.json shape
 composition/              the composed image
