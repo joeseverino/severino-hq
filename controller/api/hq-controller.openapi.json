@@ -5928,14 +5928,28 @@
             "default": "",
             "description": "The keys it sets under the service, as a YAML mapping; each replaces its key.",
             "maxLength": 4000,
+            "pattern": "^(?:(?:cap_drop:\\n  - \"ALL\"|cap_add:(?: \\[\\]|(?:\\n  - \"[A-Z_]+\")+)|healthcheck:\\n  test: \\[\"CMD-SHELL\", \"wget -q --spider http://127\\.0\\.0\\.1:[0-9]{1,5}/[A-Za-z0-9/_-]* \\|\\| exit 1\"\\]\\n  interval: 30s\\n  timeout: 5s\\n  retries: 3|image: \"[A-Za-z0-9][A-Za-z0-9._:/-]*(?:-alpine|-rootless)\"|mem_limit: [1-9][0-9]*m|ports:(?:\\n  - \"[0-9]{1,3}(?:\\.[0-9]{1,3}){3}:[0-9]{1,5}:[0-9]{1,5}(?:/udp|/sctp)?\")+|privileged: false|security_opt:(?:\\n  - \"[^\"\\\\$\\r\\n]+\")+|user: \"[1-9][0-9]*:[1-9][0-9]*\")(?:\\n|$))*$",
             "type": "string"
           },
           "remove": {
             "description": "The keys it removes from the service.",
             "items": {
+              "enum": [
+                "devices",
+                "network_mode",
+                "pid"
+              ],
               "type": "string"
             },
             "maxItems": 20,
+            "type": "array"
+          },
+          "read_only": {
+            "description": "The mounts of the service it makes read-only, each by its path in the container.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 50,
             "type": "array"
           },
           "title": {
@@ -5958,6 +5972,7 @@
           "service",
           "set",
           "remove",
+          "read_only",
           "title",
           "body"
         ],

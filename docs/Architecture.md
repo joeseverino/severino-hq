@@ -2693,6 +2693,16 @@ Fix, and the apply follows as above. A head that moved since stops
 it, said on the update's Approve step. Its security properties are that
 module's.
 
+The controller commits only an edit HQ could have written, whatever the web
+process asks. `hq/domains/control_plane/compose_keys.py` declares the one text
+each key is set in and the keys that are removed, HQ's declaration and the
+controller both hold a proposal to it through the bridge contract, and a check's
+example whose fix is written any other way fails `test_standards`. A capability,
+a security option or an image must also be one the service's own file holds
+(`controller/providers/compose_powers.go`). A mount is only ever made read-only,
+named by its path in the container, and keeps the source its file gives it
+(`controller/providers/compose_mounts.go`).
+
 HQ opens each change to git as its GitHub App, and the person who decided it merges
 it [as themselves](Single-Sign-On.md#your-github-account).
 Every change HQ makes in git, that proposal, a merge, a site's line or a firewall's

@@ -13,11 +13,10 @@ from typing import TYPE_CHECKING, Any
 
 from django.utils.text import get_text_list
 
+from hq.domains.control_plane.compose_keys import ComposeKey, Flavor, RemovedKey
 from hq.domains.control_plane.observations.portainer import (
     CONTAINER_KIND,
-    UNNAMED_VOLUME,
     PortBinding,
-    RuntimeMount,
     RuntimeRecord,
 )
 
@@ -61,10 +60,10 @@ KNOWN_HEALTH = {
 }
 # Images whose default flavor has no shell, and the tag suffix of the
 # flavor of the same release that has one, which a health check can run in.
-SHELL_FLAVOR = {"quay.io/oauth2-proxy/oauth2-proxy": "-alpine"}
+SHELL_FLAVOR: dict[str, Flavor] = {"quay.io/oauth2-proxy/oauth2-proxy": "-alpine"}
 # Images whose default flavor runs as root, and the tag suffix of the
 # flavor of the same release that runs as an ordinary user, uid 1000.
-ROOTLESS_FLAVOR = {"louislam/uptime-kuma": "-rootless"}
+ROOTLESS_FLAVOR: dict[str, Flavor] = {"louislam/uptime-kuma": "-rootless"}
 # A shell-free image's own probe that says nothing of the service it runs,
 # and why: a health check on it would fail or pass for the wrong reason.
 UNFIT_PROBE = {
@@ -81,7 +80,7 @@ class Change:
     """Compose keys to set under its service, and what they can break."""
 
     checks: tuple[str, ...]
-    key: str
+    key: ComposeKey
     yaml: str
     caution: str = ""
 
@@ -92,19 +91,29 @@ class Removal:
     it, and its lines as the service holds them."""
 
     check: str
-    key: str
+    key: RemovedKey
     lines: tuple[str, ...]
+    caution: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class ReadOnly:
+    """The mounts of its service to make read-only, each by its path in the container."""
+
+    check: str
+    targets: tuple[str, ...]
     caution: str = ""
 
 
 @dataclass(frozen=True, slots=True)
 class Edit:
     """The one edit of a service's keys that meets a check, as a proposal
-    makes it: the keys it sets as one YAML mapping, the keys it removes, and
-    what it can break."""
+    makes it: the keys it sets as one YAML mapping, the keys it removes, the
+    mounts it makes read-only, and what it can break."""
 
     set: str
     remove: tuple[str, ...]
+    read_only: tuple[str, ...]
     cautions: tuple[str, ...]
 
 
@@ -124,6 +133,7 @@ class ComposeFix:
     service: str
     changes: tuple[Change, ...] = ()
     removals: tuple[Removal, ...] = ()
+    read_only: tuple[ReadOnly, ...] = ()
     unwritten: tuple[Unwritten, ...] = ()
 
     @property
@@ -141,6 +151,11 @@ class ComposeFix:
         where = self.compose_file or "its compose file"
         then = f"Then run docker compose up -d {self.service} in its directory."
         if (edit := self.edit(check.id)) is not None:
+            if edit.read_only:
+                mounts = "this mount" if len(edit.read_only) == 1 else "these mounts"
+                value = "\n".join(edit.read_only)
+                said = f"Add read_only: true to {mounts} in {where}"
+                return replace(fix, text=said, value=value, notes=(*edit.cautions, then))
             removed = [line for removal in self.removals if removal.check == check.id for line in removal.lines]
             if not edit.set:
                 return replace(fix, text=f"Remove from {where}", value="\n".join(removed), notes=(*edit.cautions, then))
@@ -157,16 +172,21 @@ class ComposeFix:
 
         changes = [change for change in self.changes if check_id in change.checks]
         removals = [removal for removal in self.removals if removal.check == check_id]
-        if not changes and not removals:
+        read_only = [each for each in self.read_only if each.check == check_id]
+        if not changes and not removals and not read_only:
             return None
-        said = (*(removal.caution for removal in removals), *(change.caution for change in changes))
+        said = (
+            *(removal.caution for removal in removals),
+            *(change.caution for change in changes),
+            *(each.caution for each in read_only),
+        )
         cautions = tuple(caution for caution in said if caution)
-        return Edit("\n".join(change.yaml for change in changes), tuple(each.key for each in removals), cautions)
-
-    def covers(self, check_id: str) -> bool:
-        """Whether HQ wrote a change (or a removal) that meets ``check_id``."""
-
-        return self.edit(check_id) is not None
+        return Edit(
+            "\n".join(change.yaml for change in changes),
+            tuple(each.key for each in removals),
+            tuple(target for each in read_only for target in each.targets),
+            cautions,
+        )
 
 
 def compose_fix_of(container: Any) -> ComposeFix:
@@ -178,6 +198,7 @@ def compose_fix_of(container: Any) -> ComposeFix:
     service = (runtime.service if runtime is not None else "") or container.running.name
     changes: list[Change] = []
     removals: list[Removal] = []
+    read_only: list[ReadOnly] = []
     unwritten: list[Unwritten] = []
     for build in _BUILDERS:
         for found in build(container, runtime, unmet):
@@ -185,9 +206,11 @@ def compose_fix_of(container: Any) -> ComposeFix:
                 changes.append(found)
             elif isinstance(found, Removal):
                 removals.append(found)
+            elif isinstance(found, ReadOnly):
+                read_only.append(found)
             else:
                 unwritten.append(found)
-    return ComposeFix(container, service, tuple(changes), tuple(removals), tuple(unwritten))
+    return ComposeFix(container, service, tuple(changes), tuple(removals), tuple(read_only), tuple(unwritten))
 
 
 def _indent(text: str, width: int) -> str:
@@ -243,28 +266,11 @@ def _system_paths(container, _runtime, unmet):
         return
     mounts = container.mounts or ()
     offending = writable_system_binds(mounts, docker_held=holds_socket(container))
-    yield Change(
-        ("no-system-path-writable",),
-        "volumes",
-        "volumes:\n" + "\n".join(_mount(mount, mount.read_only or mount in offending) for mount in mounts),
+    yield ReadOnly(
+        "no-system-path-writable",
+        tuple(mount.destination for mount in offending),
         "Writes there fail, docker cp included.",
     )
-
-
-def _mount(mount: RuntimeMount, read_only: bool) -> str:
-    """One mount in Compose's long form, since a missing source of a bind in
-    the short form is made as an empty folder."""
-
-    lines = [f"type: {mount.type}"]
-    # Docker makes up an unnamed volume's name again, so Compose is given only where it mounts.
-    if mount.source and mount.called != UNNAMED_VOLUME:
-        lines.append(f'source: "{mount.source}"')
-    lines.append(f'target: "{mount.destination}"')
-    if read_only:
-        lines.append("read_only: true")
-    if mount.type == "bind":
-        lines += ["bind:", "  create_host_path: false"]
-    return "  - " + _indent("\n".join(lines), 4).lstrip()
 
 
 def _capabilities(container, runtime, unmet):

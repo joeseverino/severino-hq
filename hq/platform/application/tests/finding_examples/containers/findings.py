@@ -37,27 +37,8 @@ MOUNTED = [
     {"type": "volume", "source": "web_data", "destination": "/data", "read_only": True},
 ]
 READ_ONLY = Do(
-    "Set in its compose file",
-    value="""services:
-  web:
-    volumes:
-      - type: bind
-        source: "/etc"
-        target: "/host/etc"
-        read_only: true
-        bind:
-          create_host_path: false
-      - type: bind
-        source: "/srv/web/site"
-        target: "/site"
-        bind:
-          create_host_path: false
-      - type: volume
-        target: "/cache"
-      - type: volume
-        source: "web_data"
-        target: "/data"
-        read_only: true""",
+    "Add read_only: true to this mount in its compose file",
+    value="/host/etc",
     notes=(
         "Writes there fail, docker cp included.",
         "Then run docker compose up -d web in its directory.",
@@ -824,7 +805,7 @@ EXAMPLES = (
                     ),
                 ),
             ),
-            # Its other mounts are kept, and no bind makes the folder it is missing.
+            # The mount that writes it is named by its path in the container, and no other is.
             box(
                 runtimes=(runtime("web", **{**KEPT, "mounts": MOUNTED}),),
                 declared={"web": {}},

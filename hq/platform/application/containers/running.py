@@ -14,6 +14,7 @@ from datetime import datetime
 from functools import partial
 from typing import Any, override
 
+from hq.domains.control_plane.compose_keys import WRITTEN
 from hq.domains.control_plane.observations.portainer import (
     CONTAINER_KIND,
     RUNTIME_KIND,
@@ -803,7 +804,10 @@ def example(runtime: Mapping[str, Any] | None = None, **standing: Any) -> Any:
 
 def _fixed(container: Any, check: Check) -> bool:
     fix = compose_fix_of(container)
-    return fix.covers(check.id) or any(gap.check == check.id and gap.reason for gap in fix.unwritten)
+    # An edit is a fix only where the controller commits it as it is written.
+    if (edit := fix.edit(check.id)) is not None:
+        return re.fullmatch(WRITTEN, edit.set) is not None
+    return any(gap.check == check.id and gap.reason for gap in fix.unwritten)
 
 
 # How a well-run container reads: a user, no-new-privileges, a limit, a check.

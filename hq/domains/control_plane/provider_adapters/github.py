@@ -25,6 +25,7 @@ lazy from hq.platform.application.dependency_updates import ring_pushed
 lazy from hq.platform.application.deploy_flow import deploys_from
 lazy from hq.platform.application.linked_accounts import access_revoked
 
+from ..compose_keys import WRITTEN, RemovedKey
 from ..connection_shapes import GITHUB_APP
 from ..credential_spec import Granted, Grants
 from ..inbound_spec import EventFact, InboundSpec, SignatureScheme, Text
@@ -244,10 +245,13 @@ class GitHubProposalSpec(ProviderModel):
     )
     set: Annotated[
         str, Describe(api="The keys it sets under the service, as a YAML mapping; each replaces its key.")
-    ] = Field(default="", max_length=4000, title="Keys set")
-    remove: Annotated[list[str], Describe(api="The keys it removes from the service.")] = Field(
+    ] = Field(default="", max_length=4000, pattern=WRITTEN, title="Keys set")
+    remove: Annotated[list[RemovedKey], Describe(api="The keys it removes from the service.")] = Field(
         default_factory=list, max_length=20, title="Keys removed"
     )
+    read_only: Annotated[
+        list[str], Describe(api="The mounts of the service it makes read-only, each by its path in the container.")
+    ] = Field(default_factory=list, max_length=50, title="Mounts made read-only")
     title: Annotated[str, Describe(api="The pull request's title, and its commit's message.")] = Field(
         min_length=1, max_length=200, title="Title"
     )

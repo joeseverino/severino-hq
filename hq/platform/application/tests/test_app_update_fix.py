@@ -22,6 +22,7 @@ from ..decisions import decision
 from ..github_estate_testing import check_runs
 from ..instance_rows import REFUSED, THEN
 from ..instances import instances
+from ..landings import landing_body
 from ..machines import Machine
 from ..report_testing import bridged
 from ..roles import Role, assign
@@ -105,6 +106,17 @@ class ProposedFixTests(TestCase):
         (update,) = app_updates()
         state = update_state(update.containers[0])
         return next(step for step in state.flow.steps if step.title == title)
+
+    def test_a_mount_is_made_read_only_by_its_target_and_the_change_says_so(self):
+        """What HQ read of its source is Docker's, which its file may write another way."""
+
+        self.arrange(mounts=[{"type": "bind", "source": "/etc", "destination": "/host/etc", "read_only": False}])
+        self.propose("no-system-path-writable")
+        proposal = self.proposals().get()
+
+        spec = proposal.resource.spec
+        self.assertEqual((spec["set"], spec["remove"], spec["read_only"]), ("", [], ["/host/etc"]))
+        self.assertIn("Makes read-only", landing_body(proposal))
 
     def test_fix_asks_for_one_pull_request_of_the_one_compose_file(self):
         answer = self.propose()

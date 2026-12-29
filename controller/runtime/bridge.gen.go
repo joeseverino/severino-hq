@@ -506,6 +506,27 @@ func (e GitHubProposalRefusal) Valid() bool {
 	}
 }
 
+// Defines values for GitHubProposalSpecRemove.
+const (
+	Devices     GitHubProposalSpecRemove = "devices"
+	NetworkMode GitHubProposalSpecRemove = "network_mode"
+	Pid         GitHubProposalSpecRemove = "pid"
+)
+
+// Valid indicates whether the value is a known member of the GitHubProposalSpecRemove enum.
+func (e GitHubProposalSpecRemove) Valid() bool {
+	switch e {
+	case Devices:
+		return true
+	case NetworkMode:
+		return true
+	case Pid:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GitHubPullBranch.
 const (
 	GitHubPullBranchProposal GitHubPullBranch = "hq/harden/"
@@ -3454,8 +3475,11 @@ type GitHubProposalSpec struct {
 	// Path The Compose file it edits, from the repository's root.
 	Path string `json:"path"`
 
+	// ReadOnly The mounts of the service it makes read-only, each by its path in the container.
+	ReadOnly []string `json:"read_only"`
+
 	// Remove The keys it removes from the service.
-	Remove []string `json:"remove"`
+	Remove []GitHubProposalSpecRemove `json:"remove"`
 
 	// Repository The repository, as owner/name.
 	Repository Repository `json:"repository"`
@@ -3469,6 +3493,9 @@ type GitHubProposalSpec struct {
 	// Title The pull request's title, and its commit's message.
 	Title string `json:"title"`
 }
+
+// GitHubProposalSpecRemove defines model for GitHubProposalSpec.Remove.
+type GitHubProposalSpecRemove string
 
 // GitHubProposalStatus What a proposal reports: the pull request it opened or found open, or why none.
 type GitHubProposalStatus struct {

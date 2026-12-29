@@ -158,9 +158,9 @@ class EditTests(TestCase):
         unchecked = {**EXAMPLES.kept, **served, "healthcheck": False}
         shelled, bare = example(unchecked, attested=SHELLED), example(unchecked, attested=DISTROLESS)
 
-        self.assertTrue(shelled.compose_fix.covers("health-checked"))
+        self.assertIsNotNone(shelled.compose_fix.edit("health-checked"))
         for untold in (bare, example(unchecked, attested=UNLISTED), example(unchecked)):
-            self.assertFalse(untold.compose_fix.covers("health-checked"))
+            self.assertIsNone(untold.compose_fix.edit("health-checked"))
             self.assertTrue(untold.compose_fix.step(CHECKS["health-checked"]).notes)
 
         sync = replace(bare, called=None, running=bare.running.model_copy(update={"stack": "example"}))

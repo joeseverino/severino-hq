@@ -8,6 +8,8 @@ import (
 	"strings"
 
 	"go.yaml.in/yaml/v4"
+
+	"github.com/joeseverino/severino-hq/controller/runtime"
 )
 
 // A Compose file edited for one service, line by line, so every line the
@@ -22,8 +24,13 @@ var (
 )
 
 // composeEdit is file with service's keys in set (a YAML mapping) put in
-// place of its own, or added after them, and the keys in remove taken out.
-func composeEdit(file []byte, service, set string, remove []string) ([]byte, error) {
+// place of its own, or added after them, the keys in remove taken out, and
+// its mount at each of readOnly made read-only (compose_mounts.go). An edit HQ
+// never proposes is refused (compose_powers.go).
+func composeEdit(file []byte, service, set string, remove []runtime.GitHubProposalSpecRemove, readOnly []string) ([]byte, error) {
+	if err := composeProposed(set, remove); err != nil {
+		return nil, err
+	}
 	var doc yaml.Node
 	if err := yaml.Unmarshal(file, &doc); err != nil {
 		return nil, err
@@ -47,9 +54,6 @@ func composeEdit(file []byte, service, set string, remove []string) ([]byte, err
 	edits := []lineEdit{}
 	added := []string{}
 	for _, key := range sortedKeys(pieces) {
-		if slices.Contains(remove, key) {
-			return nil, errors.New("a key is both set and removed: " + key)
-		}
 		if at, ok := extents[key]; ok {
 			edits = append(edits, lineEdit{at[0], at[1], pieces[key]})
 		} else {
@@ -57,9 +61,16 @@ func composeEdit(file []byte, service, set string, remove []string) ([]byte, err
 		}
 	}
 	for _, key := range remove {
-		if at, ok := extents[key]; ok {
+		if at, ok := extents[string(key)]; ok {
 			edits = append(edits, lineEdit{at[0], at[1], nil})
 		}
+	}
+	if len(readOnly) > 0 {
+		mounts, volumes, err := readOnlyMounts(lines, block, readOnly)
+		if err != nil {
+			return nil, err
+		}
+		edits, wanted["volumes"] = append(edits, mounts...), volumes
 	}
 	if len(added) > 0 {
 		end := 0
@@ -187,7 +198,7 @@ func setPieces(set string, indent int) (map[string][]string, map[string]any, err
 
 // checkedEdit is edited, once it reads as before with service's keys in
 // wanted set and those in remove gone, and nothing else changed.
-func checkedEdit(before, edited []byte, service string, wanted map[string]any, remove []string) ([]byte, error) {
+func checkedEdit(before, edited []byte, service string, wanted map[string]any, remove []runtime.GitHubProposalSpecRemove) ([]byte, error) {
 	var was, now, want map[string]any
 	if err := yaml.Unmarshal(before, &was); err != nil {
 		return nil, err
@@ -202,9 +213,12 @@ func checkedEdit(before, edited []byte, service string, wanted map[string]any, r
 	if !ok {
 		return nil, errNoService
 	}
+	if err := composePowers(block, wanted, remove); err != nil {
+		return nil, err
+	}
 	maps.Copy(block, wanted)
 	for _, key := range remove {
-		delete(block, key)
+		delete(block, string(key))
 	}
 	if !reflect.DeepEqual(now, want) {
 		return nil, errors.New("the edited file does not read as the edit asked")
