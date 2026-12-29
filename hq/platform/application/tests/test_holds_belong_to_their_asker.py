@@ -176,7 +176,8 @@ class AFindingsAskTests(TestCase):
             Supply(self, manifest(id="example.update", inputs={}, fixes=fixes, hosts=hosts)).know(*map(Machine, hosts))
             for machine in hosts:
                 read(machine, 3)
-            ((_none,), (press,)) = rows()
+            said, (press,) = rows()
+            self.assertEqual(said, [None])
             instance = parse_qs(urlsplit(press.url).query)[INSTANCE][0]
             payload = {**opened(instance, update, person), IDEMPOTENCY_FIELD: "example-both"}
             with doors.page("command", name=update):
