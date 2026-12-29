@@ -1,3 +1,20 @@
-# Rendered by hq-host install from /etc/severino-hq/host.json.
+# Rendered by hq-host install from /etc/severino-hq/host.json: the account a
+# job runs as, and as much of a sandbox as its deploy leaves room for. sudo's
+# child keeps this sandbox, so each setting here is one hq-host works under as
+# root, and NoNewPrivileges=, which stops sudo itself, stays off.
 [Service]
 User={{ host.runner.user }}
+
+# A job's /tmp is the runner's alone, and it sees no other account's processes
+# or their arguments.
+PrivateTmp=yes
+ProtectProc=invisible
+
+# The parts of the kernel no deploy uses and any account can call: user
+# namespaces, socket families beyond the network's and the host's own, the
+# 32-bit calls, tracing and bpf.
+RestrictNamespaces=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM

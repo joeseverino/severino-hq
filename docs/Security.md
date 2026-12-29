@@ -1548,6 +1548,14 @@ image's code runs. The release judges it again under the lock every release
 holds to its end, so an image that waited behind a newer one is refused. A
 release from before that check refuses to start unattended.
 
+The self-hosted runner that hands `hq-host` an image runs in a sandbox the
+host's setup gives it (`deploy/ansible/templates/runner-identity.conf.j2`),
+which `sudo` passes on to `hq-host`. It narrows what a job can reach in the
+kernel, in `/tmp` and of other accounts' processes. It does not hold back the
+runner's one `sudo` rule, where only the signature and GitHub's record of the
+approval stand between a job and a deploy, and it leaves the runner's home
+folder and the host's network within a job's reach.
+
 A pull request's images are signed too, as that pull request's, so a merge can
 promote what it proved. A host accepts none of them.
 

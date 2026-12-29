@@ -29,6 +29,18 @@
       ansible.builtin.assert:
         that: rule.stat.exists == (setup.host.runner is not none)
 
+    # systemd reads the unit's own drop-ins for a unit made here under its
+    # name. hq-host refuses this image itself, which only a run that sudo let
+    # through and that starts under the sandbox gets to.
+    - name: The runner reaches hq-host through sudo in its sandbox
+      ansible.builtin.command:
+        argv: [systemd-run, --pipe, --wait, --collect, "--unit={{ setup.host.runner.unit }}",
+               sudo, -n, "{{ setup.host_program }}", rehearse, example]
+      when: setup.host.runner is not none
+      register: job
+      changed_when: false
+      failed_when: "'refusing \"example\"' not in job.stderr"
+
     - name: Look for what a host that names no connect is given
       ansible.builtin.stat:
         path: "{{ setup.systemd_dir }}/{{ item }}"

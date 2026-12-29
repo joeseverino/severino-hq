@@ -1600,8 +1600,7 @@ has to be worded around a credential:
 HQ runs. It drops every capability and sets `no-new-privileges`, with a
 read-only root, a `noexec` scratch tmpfs, caps on its memory and processes,
 and `--pull never`. Every container `hq-host` makes is one declaration
-(`controller/host/container.go`) whose zero value is that confinement, and a
-rehearsal's probe pass runs under the pass's own. Its
+(`controller/host/container.go`) whose zero value is that confinement. Its
 entrypoint is `/usr/local/bin/hq-controller`, the static Go binary the image's
 `controller` stage built, so the host needs no toolchain and cannot drift from
 the deployed application. It runs as the web process's unprivileged UID, which
