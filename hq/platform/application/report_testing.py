@@ -50,8 +50,7 @@ def certificate_served(
     *, consumers: Iterable[dict[str, Any]] = (), unreachable: Iterable[dict[str, str]] = (), **members: Any
 ) -> dict[str, Any]:
     """What an apply reports of a certificate HQ issues, with ``members`` set
-    and each consumer it read of ``consumers`` and could not of ``unreachable``:
-    due 30 days before it expires, as a 90-day one is, unless ``renewal`` says."""
+    and each consumer it read of ``consumers`` and could not of ``unreachable``."""
 
     read = dict.fromkeys(("domain", "not_after", "fingerprint_sha256", "issuer", "consumer", "consumer_kind"), "")
     missed = {"consumer": "", "domain": "", "endpoint": "", "port": "", "reason": ""}
@@ -60,10 +59,15 @@ def certificate_served(
         "verified_domains": [],
         "consumers": [{**read, "sans": [], **each} for each in consumers],
     }
-    if expires := members.get("not_after"):
-        due = datetime.fromisoformat(expires) - timedelta(days=30)
-        quiet["renewal"] = {"fingerprint_sha256": "", "due": due.isoformat(), "ask_again": ""}
     return {**quiet, "unreachable_consumers": [missed | each for each in unreachable], **members}
+
+
+def certificate_until(expires: datetime, **members: Any) -> dict[str, Any]:
+    """What a record keeps of a certificate HQ issues that ``expires`` then,
+    due 30 days before as a 90-day one is, with ``members`` of its status set."""
+
+    due = {"fingerprint_sha256": "", "due": (expires - timedelta(days=30)).isoformat(), "ask_again": ""}
+    return {"status": certificate_served(not_after=expires.isoformat(), **members), "renewal": due}
 
 
 def refused_part(part: str, **members: Any) -> dict[str, Any]:

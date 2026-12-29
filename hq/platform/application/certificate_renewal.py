@@ -28,7 +28,7 @@ from .labels import capfirst, dotted, lower_first
 from .moments import expiry_words, moment
 from .projection import projected
 from .sequences import Example, Finds, Read, SequenceSpec, StepSpec
-lazy from .certificates import certificate_expires, served
+lazy from .certificates import certificate_expires, decided_renewal, served
 lazy from .work_runs import of_run, standings
 
 # The authority HQ issues each certificate through, which renews it.
@@ -57,8 +57,8 @@ class Certificate:
     def opens(self) -> datetime | None:
         """When its renewal is due, as the controller decided it."""
 
-        held = served(self.record)
-        return moment(held.renewal.due) if held and held.renewal else None
+        decided = decided_renewal(self.record)
+        return moment(decided.due) if decided else None
 
     @property
     def asked(self) -> tuple[OperationRequest, Standing] | None:

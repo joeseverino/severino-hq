@@ -2579,7 +2579,7 @@ type Capability struct {
 	Kind ResourceKind `json:"kind"`
 }
 
-// CertificateRenewal When the certificate HQ holds is due, as the controller decided it: from its authority's window, else a share of its own life.
+// CertificateRenewal When the certificate HQ holds is due, as the controller decided it: from its authority's window, else a share of its own life. It is kept beside the status (“ManagedResource.renewal“), whose shape the release before refuses with it.
 type CertificateRenewal struct {
 	AskAgain          string `json:"ask_again"`
 	Due               string `json:"due"`
@@ -3050,6 +3050,9 @@ type ControllerReport struct {
 
 	// Preview What a run's playbook wrote of what it changes on each machine; an operation other than a run reports none.
 	Preview *RunPreview `json:"preview,omitempty"`
+
+	// Renewal When the certificate it is about is due, whether or not the work succeeded; other work reports none.
+	Renewal *CertificateRenewal `json:"renewal,omitempty"`
 
 	// Stated What a run's playbook stated beside its result; an operation other than a run reports none.
 	Stated *RunStated `json:"stated,omitempty"`
@@ -4236,11 +4239,14 @@ type Pending struct {
 	Author *GitHubAuthor `json:"author,omitempty"`
 
 	// Input What a claimed run, try of the logins, approval of routes, publish of a route, save of a firewall's path, proposal, merge or person's GitHub account binds to; a claim of any other work carries none.
-	Input         *Pending_Input `json:"input,omitempty"`
-	OK            bool           `json:"ok"`
-	Operation     *Operation     `json:"operation"`
-	Resource      Resource       `json:"resource,omitempty"`
-	SchemaVersion int            `json:"schema_version,omitempty"`
+	Input     *Pending_Input `json:"input,omitempty"`
+	OK        bool           `json:"ok"`
+	Operation *Operation     `json:"operation"`
+
+	// Renewal When the certificate the work is on was last decided to be due; absent before that and for any other.
+	Renewal       *CertificateRenewal `json:"renewal,omitempty"`
+	Resource      Resource            `json:"resource,omitempty"`
+	SchemaVersion int                 `json:"schema_version,omitempty"`
 
 	// Verification The operation's action's verification policy, when it declares one.
 	Verification *Verification `json:"verification,omitempty"`
@@ -5350,7 +5356,6 @@ type TLSCertificateStatus struct {
 	NotBefore                 string              `json:"not_before,omitempty"`
 	NotRunning                []string            `json:"not_running,omitempty"`
 	PublishedFacts            []PublishedFact     `json:"published_facts,omitempty"`
-	Renewal                   *CertificateRenewal `json:"renewal,omitempty"`
 	RenewedFingerprintSha256  string              `json:"renewed_fingerprint_sha256,omitempty"`
 	UnreachableConsumers      []TLSUnreachable    `json:"unreachable_consumers"`
 	VerifiedDomains           []string            `json:"verified_domains"`

@@ -2488,7 +2488,7 @@
       },
       "CertificateRenewal": {
         "additionalProperties": false,
-        "description": "When the certificate HQ holds is due, as the controller decided it: from its authority's window, else a share of its own life.",
+        "description": "When the certificate HQ holds is due, as the controller decided it: from its authority's window, else a share of its own life. It is kept beside the status (``ManagedResource.renewal``), whose shape the release before refuses with it.",
         "properties": {
           "fingerprint_sha256": {
             "type": "string"
@@ -4138,6 +4138,11 @@
           "made_as": {
             "$ref": "#/components/schemas/GitHubMadeAs",
             "description": "Whom a change to git was merged on GitHub as; work that merged nothing there reports none.",
+            "x-go-type-skip-optional-pointer": false
+          },
+          "renewal": {
+            "$ref": "#/components/schemas/CertificateRenewal",
+            "description": "When the certificate it is about is due, whether or not the work succeeded; other work reports none.",
             "x-go-type-skip-optional-pointer": false
           },
           "limited": {
@@ -8454,6 +8459,11 @@
             "description": "What a claimed run, try of the logins, approval of routes, publish of a route, save of a firewall's path, proposal, merge or person's GitHub account binds to; a claim of any other work carries none.",
             "x-go-type-skip-optional-pointer": false
           },
+          "renewal": {
+            "$ref": "#/components/schemas/CertificateRenewal",
+            "description": "When the certificate the work is on was last decided to be due; absent before that and for any other.",
+            "x-go-type-skip-optional-pointer": false
+          },
           "author": {
             "$ref": "#/components/schemas/GitHubAuthor",
             "description": "Whose decision a claimed change to git is; absent where nobody's own is, so HQ's App merges it.",
@@ -12540,18 +12550,6 @@
           "not_before": {
             "default": "",
             "type": "string"
-          },
-          "renewal": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/CertificateRenewal"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "x-go-type-skip-optional-pointer": false,
-            "default": null
           },
           "expected_fingerprint_sha256": {
             "default": "",

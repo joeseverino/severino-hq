@@ -28,9 +28,7 @@ from hq.domains.control_plane.models import (
 )
 from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.domains.control_plane.observations.automation import AutomationLoginRecord
-from hq.domains.control_plane.provider_adapters.tls import (
-    CERTIFICATE_KIND,
-)
+from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE_KIND, CertificateRenewal
 from hq.domains.control_plane.providers import (
     LOGGING_IN,
     PROVIDERS,
@@ -138,6 +136,8 @@ class ControllerReport:
     """
     made_as: Annotated[GitHubMadeAs | MISSING, POINTER] = MISSING
     """Whom a change to git was merged on GitHub as; work that merged nothing there reports none."""
+    renewal: Annotated[CertificateRenewal | MISSING, POINTER] = MISSING
+    """When the certificate it is about is due, whether or not the work succeeded; other work reports none."""
     limited: bool = False
     """Refused only because an allowance is spent, the provider's or HQ's own: the work is queued again for the next
     round of reads instead of ending.
@@ -216,6 +216,8 @@ def _contract(operation: OperationRequest) -> dict[str, Any]:
     verification = _verification(operation)
     if verification is not None:
         pending["verification"] = verification
+    if operation.resource is not None and operation.resource.renewal is not None:
+        pending["renewal"] = operation.resource.renewal
     # A worker learns what to do from its claim alone: its declared input
     # (the bridge's ``Pending.input``) and nothing else of the row, a run's
     # the parameters and hosts it was asked and approved for, a try of the
@@ -250,7 +252,7 @@ def _automatic_reconcile(resource: ManagedResource, rechecks: Rechecks) -> tuple
     again = f"recheck-{iso(row.tried_at)}" if row and row.tried_at else ""
     if (held := served(resource)) and held.not_after and certificate_expires(resource) is None:
         return True, "Automatic: the certificate's expiry could not be read.", again or "invalid-expiry"
-    if held and held.renewal is None:
+    if held and resource.renewal is None:
         return True, "Automatic: when it renews is not known.", again or "renewal-unknown"
     if resource.applied is Applied.BEHIND:
         return True, "Automatic: HQ's config for it changed.", again or "generation"
@@ -902,6 +904,9 @@ def _settle_report(operation: OperationRequest, report: ControllerReport) -> dic
             reading_due.failed(row, began, Clock(every), soonest=every)
     resource.conditions = stamped(resource.conditions, report.conditions)
     resource_fields: tuple[str, ...] = ("conditions",)
+    if report.renewal is not MISSING:
+        resource.renewal = report.renewal.model_dump()
+        resource_fields += ("renewal",)
     if report.success:
         resource.last_observed_at = timezone.now()
         resource.observed_generation = report.observed_generation

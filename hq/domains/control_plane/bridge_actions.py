@@ -38,6 +38,7 @@ from hq.domains.control_plane.provider_adapters.github_account import (
     GitHubGrantAnswer,
     GitHubGrantKept,
 )
+from hq.domains.control_plane.provider_adapters.tls import CertificateRenewal
 from hq.domains.control_plane.provider_spec import ControllerVerification
 from hq.domains.control_plane.secret_shapes import struck, verified_tokens
 from hq.platform.application import refused_reports
@@ -460,6 +461,8 @@ class Pending(TypedDict, total=False):
     """What a claimed run, try of the logins, approval of routes, publish of a route, save of a firewall's path,
     proposal, merge or person's GitHub account binds to; a claim of any other work carries none.
     """
+    renewal: Annotated[CertificateRenewal, POINTER]
+    """When the certificate the work is on was last decided to be due; absent before that and for any other."""
     author: Annotated[GitHubAuthor, POINTER]
     """Whose decision a claimed change to git is; absent where nobody's own is, so HQ's App merges it."""
 

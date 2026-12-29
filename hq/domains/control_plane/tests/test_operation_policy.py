@@ -12,7 +12,7 @@ from hq.platform.application.controller import claim_next_operation, schedule_au
 from hq.platform.application.derivation_testing import frozen
 from hq.platform.application.infrastructure import ManagedResourceCommand, managed, save_managed_resource
 from hq.platform.application.inventory_testing import nothing_asked, store
-from hq.platform.application.report_testing import certificate_served
+from hq.platform.application.report_testing import certificate_until
 from hq.platform.application.resource_operations import OperationCommand, end, request_lifecycle
 from hq.platform.application.security import cli_principal
 from hq.platform.application.tests.consent import consented
@@ -33,11 +33,12 @@ class QueueTests(TestCase):
         self.resource = declare("example-wildcard", "tls.certificate", certificate_spec())
 
     def served(self, *, days: int, behind: int = 0, read_at=None, **said) -> None:
-        """The certificate as it stands: ``days`` from its expiry, ``behind`` its settings, last read ``read_at``, with ``said`` over its report."""
+        """The certificate as it stands: ``days`` from its expiry, ``behind`` its settings, last read ``read_at``, with ``said`` over what HQ keeps of it."""
 
         now = timezone.now()
         self.resource.conditions = [{"type": "Ready", "status": True, "reason": "Verified"}]
-        self.resource.status = certificate_served(not_after=(now + timedelta(days=days)).isoformat(), **said)
+        for column, held in {**certificate_until(now + timedelta(days=days)), **said}.items():
+            setattr(self.resource, column, held)
         self.resource.observed_generation = self.resource.generation - behind
         self.resource.last_observed_at = read_at or now
         self.resource.save()
@@ -131,6 +132,21 @@ class QueueTests(TestCase):
             clock.shift(timedelta(hours=1))
             bridge_client.call("claim", **claim)
         self.assertEqual(OperationRequest.objects.get().state, OperationRequest.State.QUEUED)
+
+    def test_when_a_certificate_is_due_is_kept_and_handed_back_whether_or_not_its_work_succeeded(self):
+        now = timezone.now()
+        self.served(days=89, behind=1)
+        worker = {"controller_id": "example-controller"}
+        claim = {**worker, "capability": ["tls.certificate:reconcile", "tls.certificate:renew"]}
+        due = {"fingerprint_sha256": "", "due": now.isoformat(), "ask_again": now.isoformat()}
+        schedule_automatic_operations("example-controller")
+        failed = {"success": False, "observed_generation": 1, "renewal": due}
+        bridge_client.call(
+            "report", failed, **worker, operation=bridge_client.call("claim", **claim)["operation"]["id"]
+        )
+        schedule_automatic_operations("example-controller")
+        claimed = bridge_client.call("claim", **claim)
+        self.assertEqual((claimed["operation"]["action"], claimed["renewal"]), ("renew", due))
 
     def test_a_renewal_asked_twice_is_queued_once(self):
         asked = [

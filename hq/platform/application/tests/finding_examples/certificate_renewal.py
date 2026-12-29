@@ -4,7 +4,7 @@ from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE_KIND
 from hq.platform.core.testing import declare
 
 from ...decisions import Doing
-from ...report_testing import certificate_served
+from ...report_testing import certificate_until
 from ...tone import Tone
 from . import AT, Example, Examples, Raised, managed, on
 
@@ -20,7 +20,7 @@ def expiring(days: float, *faults: tuple[str, str], **row) -> Example:
     before it does, holding a ``Degraded`` condition for each of ``faults``,
     its reason and message, with ``row`` over its record."""
 
-    expires = (AT + timedelta(days=days, hours=12)).isoformat()
+    until = certificate_until(AT + timedelta(days=days, hours=12))
     spec = {
         "certificate_name": NAMED,
         "domains": ["*.example.com"],
@@ -30,8 +30,7 @@ def expiring(days: float, *faults: tuple[str, str], **row) -> Example:
 
     def given() -> None:
         managed(CERTIFICATE_KIND)
-        status = certificate_served(not_after=expires)
-        declare(CERTIFICATE, CERTIFICATE_KIND, spec, **{"status": status, "conditions": conditions, **row})
+        declare(CERTIFICATE, CERTIFICATE_KIND, spec, **{**until, "conditions": conditions, **row})
 
     return Example(given=given)
 

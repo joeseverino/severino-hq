@@ -41,7 +41,7 @@ from hq.domains.receipts.models import Receipt
 from hq.platform.application.conditions import READY
 from hq.platform.application.github_estate_testing import check_runs
 from hq.platform.application.references import Kind
-from hq.platform.application.report_testing import certificate_served
+from hq.platform.application.report_testing import certificate_until
 from hq.platform.application.security import (
     API_INTERFACE,
     CONTROLLER_INTERFACE,
@@ -716,7 +716,7 @@ def _infrastructure(scale: float, hosts: list[ManagedResource]) -> list[ManagedR
                 f"certificate-{index}",
                 {"certificate_name": f"example-cert-{index}", "domains": [f"*.{zone}"], "install_on": ["example-edge"]},
                 now,
-                status=certificate_served(not_after=(now + timedelta(days=20 + 30 * index)).isoformat()),
+                **certificate_until(now + timedelta(days=20 + 30 * index)),
             )
         )
     ManagedResource.objects.bulk_create(resources, batch_size=500)

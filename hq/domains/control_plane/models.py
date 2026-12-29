@@ -94,6 +94,10 @@ class ManagedResource(TimestampedModel):
     status = StoredJSONField(
         default=dict, blank=True, load="hq.domains.control_plane.providers.stored_status", editable=False
     )
+    # When a certificate HQ issues is due, as the controller last decided it.
+    renewal = StoredJSONField(
+        null=True, blank=True, load="hq.platform.application.certificates.decided_renewal", editable=False
+    )
     conditions = models.JSONField(default=list, blank=True, editable=False)
     last_observed_at = models.DateTimeField(null=True, blank=True, editable=False)
     # What this declaration points at, derived by the database from ``spec``

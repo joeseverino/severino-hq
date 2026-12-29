@@ -187,7 +187,9 @@ class PublishedFact(ProviderModel):
 
 class CertificateRenewal(ProviderModel):
     """When the certificate HQ holds is due, as the controller decided it: from
-    its authority's window, else a share of its own life."""
+    its authority's window, else a share of its own life. It is kept beside
+    the status (``ManagedResource.renewal``), whose shape the release before
+    refuses with it."""
 
     fingerprint_sha256: str
     due: str
@@ -207,8 +209,6 @@ class TLSCertificateStatus(ProviderModel):
     unreachable_consumers: list[TLSUnreachable]
     # When its authority issued the newest one served.
     not_before: str = ""
-    # None until the controller has decided it.
-    renewal: CertificateRenewal | None = None
     expected_fingerprint_sha256: str = ""
     artifact_source: str = ""
     renewed_fingerprint_sha256: str = ""

@@ -3,7 +3,7 @@
 from datetime import datetime
 from typing import Any
 
-from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE_KIND, TLSCertificateStatus
+from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE_KIND, CertificateRenewal, TLSCertificateStatus
 from hq.domains.control_plane.providers import reported
 
 from .moments import moment
@@ -14,6 +14,12 @@ def served(resource: Any) -> TLSCertificateStatus | None:
     None before that and for a record of any other kind."""
 
     return reported(resource, TLSCertificateStatus) if resource.kind == CERTIFICATE_KIND and resource.status else None
+
+
+def decided_renewal(resource: Any) -> CertificateRenewal | None:
+    """When a certificate HQ issues is due, None until the controller has decided it."""
+
+    return CertificateRenewal.model_validate(resource.renewal) if resource.renewal else None
 
 
 def served_right(held: TLSCertificateStatus) -> bool:

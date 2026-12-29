@@ -159,7 +159,7 @@ func TestASavedCertificateThatLacksANameIsNotInstalledAgain(t *testing.T) {
 	}
 	for _, names := range [][]string{{"app.example.com"}, {"app.example.com", "b.example.com"}} {
 		spec.Domains = names
-		if pair, err := c.resumableLineage(t.Context(), spec, nil, []placement{{}}); err != nil || (pair != nil) != (len(names) == 1) {
+		if pair, err := c.resumableLineage(t.Context(), spec, []placement{{}}); err != nil || (pair != nil) != (len(names) == 1) {
 			t.Errorf("%v: %v, %v", names, pair, err)
 		}
 	}

@@ -146,7 +146,7 @@ func (r *Registry) lineageMaterial(spec runtime.TLSCertificateSpec) func() ([]by
 // and that is not itself due, instead of issuing again: what a
 // failed renewal left, or what a consumer added since has still to be given.
 // Nil where there is none, or where it no longer covers the spec's names.
-func (r *Registry) resumableLineage(ctx context.Context, spec runtime.TLSCertificateSpec, held *runtime.CertificateRenewal, placed []placement) (*heldPair, error) {
+func (r *Registry) resumableLineage(ctx context.Context, spec runtime.TLSCertificateSpec, placed []placement) (*heldPair, error) {
 	dir, err := r.lineagePath(spec)
 	if err != nil {
 		return nil, err
@@ -163,7 +163,7 @@ func (r *Registry) resumableLineage(ctx context.Context, spec runtime.TLSCertifi
 	if err != nil {
 		return nil, &ProviderError{Message: "the saved certificate is unreadable", Err: err}
 	}
-	if due, err := time.Parse(time.RFC3339, r.renewal(ctx, leaf, held).Due); err != nil || !r.Now().Before(due) {
+	if due, err := time.Parse(time.RFC3339, r.renewal(ctx, leaf, runtime.RenewalFrom(ctx)).Due); err != nil || !r.Now().Before(due) {
 		return nil, nil
 	}
 	return &heldPair{fullchain, privateKey}, nil

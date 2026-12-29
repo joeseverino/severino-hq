@@ -107,15 +107,13 @@ func savedLeaf(lineage string) *x509.Certificate {
 	return leaf
 }
 
-// sayRenewal puts in an action's report when the certificate it left saved is due.
-func (r *Registry) sayRenewal(ctx context.Context, spec runtime.TLSCertificateSpec, held *runtime.CertificateRenewal, result Result) {
-	status, ok := result.Status.(*runtime.TLSCertificateStatus)
+// sayRenewal has the action's report say when the certificate it left saved is due.
+func (r *Registry) sayRenewal(ctx context.Context, spec runtime.TLSCertificateSpec) {
 	dir, err := r.lineagePath(spec)
-	if !ok || err != nil {
+	if err != nil {
 		return
 	}
-	status.Renewal = held
 	if leaf := savedLeaf(dir); leaf != nil {
-		status.Renewal = r.renewal(ctx, leaf, held)
+		runtime.RenewalDue(ctx, r.renewal(ctx, leaf, runtime.RenewalFrom(ctx)))
 	}
 }

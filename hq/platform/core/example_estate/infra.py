@@ -22,6 +22,7 @@ from hq.domains.control_plane.observations.portainer import RUNTIME_KIND
 from hq.domains.control_plane.observations.r2 import BACKUP_KIND
 from hq.domains.control_plane.observations.tailscale import EXIT_ROUTES
 from hq.domains.control_plane.provider_adapters.contracts import NETWORK_FAILURE
+from hq.domains.control_plane.provider_adapters.tls import CertificateRenewal
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.control_plane.reading_parts import WHOLE, clean_refused_parts
 from hq.platform.application import cadence, reading_due, readings
@@ -29,7 +30,7 @@ from hq.platform.application.conditions import READY, Condition
 from hq.platform.application.inbound_events import channel
 from hq.platform.application.inventory import keep, keep_stated
 from hq.platform.application.outbound_work import reader_of
-from hq.platform.application.report_testing import certificate_served, report_connections
+from hq.platform.application.report_testing import certificate_until, report_connections
 from hq.platform.core.models import Arrival, UpstreamReading
 lazy from hq.platform.application.capabilities import run_capability
 lazy from hq.platform.application.connections.credential_sight import fed_kinds
@@ -146,32 +147,31 @@ def observe(declared):
         ManagedResource.objects.filter(pk=record.pk).update(
             last_observed_at=now(),
             observed_generation=1,
-            status=_certificate_until(now() + CERTIFICATE_EXPIRES)
-            if record.key == CERTIFICATE
-            else record.spec | ({"connection_ref": CLOUDFLARE} if record.key == network.ZONE_KEY else {}),
             conditions=[{"type": READY, "status": True, "reason": "Reconciled", "message": ""}],
+            **_certificate_until(now() + CERTIFICATE_EXPIRES)
+            if record.key == CERTIFICATE
+            else {"status": record.spec | ({"connection_ref": CLOUDFLARE} if record.key == network.ZONE_KEY else {})},
         )
 
 
 def _certificate_until(expires: datetime) -> dict[str, Any]:
-    """What an apply reports of a 90-day certificate served until ``expires``."""
+    """What HQ keeps of a 90-day certificate served until ``expires``."""
 
     issued = expires - timedelta(days=90)
-    return certificate_served(issuer="Let's Encrypt", not_after=expires.isoformat(), not_before=issued.isoformat())
+    return certificate_until(expires, issuer="Let's Encrypt", not_before=issued.isoformat())
 
 
 def certificate_expires_in(days: int) -> None:
     """The certificate HQ issues, as its last issue reported it, ``days`` from expiring."""
 
-    status = _certificate_until(now() + timedelta(days=days))
-    ManagedResource.objects.filter(key=CERTIFICATE).update(status=status)
+    ManagedResource.objects.filter(key=CERTIFICATE).update(**_certificate_until(now() + timedelta(days=days)))
 
 
 def connections_unused() -> None:
     """The ACME account and the events socket before HQ used either: the
     certificate it issues not issued yet, and the event listener never heard."""
 
-    ManagedResource.objects.filter(key=CERTIFICATE).update(status={})
+    ManagedResource.objects.filter(key=CERTIFICATE).update(status={}, renewal=None)
     UpstreamReading.objects.filter(key=readings.heartbeat(channel(InboundSource.WORKER))).delete()
 
 
@@ -196,9 +196,15 @@ def certificate_renewal(ended: str) -> None:
         return
     record = ManagedResource.objects.get(key=CERTIFICATE)
     if ended == "renewed":
-        status = _certificate_until(now() + timedelta(days=90))
+        until = _certificate_until(now() + timedelta(days=90))
         ready: list[Condition] = [{"type": READY, "status": True, "reason": "Renewed", "message": ""}]
-        report = ControllerReport(success=True, observed_generation=record.generation, status=status, conditions=ready)
+        report = ControllerReport(
+            success=True,
+            observed_generation=record.generation,
+            status=until["status"],
+            conditions=ready,
+            renewal=CertificateRenewal(**until["renewal"]),
+        )
     else:
         said = "DNS-01 challenge for example.com failed: the TXT record was not found."
         report = ControllerReport(success=False, observed_generation=record.generation, message=said)

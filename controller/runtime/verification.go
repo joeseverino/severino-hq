@@ -47,6 +47,24 @@ func AsApp(ctx context.Context) context.Context {
 	return WithPending(ctx, pending)
 }
 
+// RenewalFrom is when HQ was last told the claimed certificate is due, nil
+// before that and for any other work.
+func RenewalFrom(ctx context.Context) *CertificateRenewal { return pendingFrom(ctx).Renewal }
+
+type renewalKey struct{}
+
+// WithRenewal carries what hears when the certificate the action is on is due.
+func WithRenewal(ctx context.Context, heard func(*CertificateRenewal)) context.Context {
+	return context.WithValue(ctx, renewalKey{}, heard)
+}
+
+// RenewalDue says when the certificate the action is on is due.
+func RenewalDue(ctx context.Context, due *CertificateRenewal) {
+	if heard, ok := ctx.Value(renewalKey{}).(func(*CertificateRenewal)); ok {
+		heard(due)
+	}
+}
+
 type madeAsKey struct{}
 
 // WithMadeAs carries what hears whom the action merged on GitHub as.

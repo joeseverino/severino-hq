@@ -238,7 +238,9 @@ func (q *queue) applyOne(ctx context.Context) (bool, *ProviderError, error) {
 			madeAs = &as
 		}
 	})
-	result, err := w.execute(WithReached(naming, func(status any) {
+	var renewal *CertificateRenewal
+	deciding := WithRenewal(naming, func(due *CertificateRenewal) { renewal = due })
+	result, err := w.execute(WithReached(deciding, func(status any) {
 		var progress RunProgress
 		if data, err := json.Marshal(status); err == nil && json.Unmarshal(data, &progress.Status) == nil {
 			_ = w.Bridge.Renew(ctx, w.ID, pending.Operation.ID, progress)
@@ -266,6 +268,7 @@ func (q *queue) applyOne(ctx context.Context) (bool, *ProviderError, error) {
 		Changed:            result.Changed,
 		Detail:             detail,
 		MadeAs:             madeAs,
+		Renewal:            renewal,
 		Limited:            refusal != nil && refusal.Limited,
 	}
 	if err := q.report(func() error { return w.report(ctx, pending.Operation.ID, report) }); err != nil {
