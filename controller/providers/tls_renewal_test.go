@@ -64,6 +64,7 @@ func TestARenewalIsDueWhenItsAuthoritySays(t *testing.T) {
 		if err := f.order(t); err != nil {
 			t.Fatal(err)
 		}
+		synctest.Wait() // The authority marks it after it answers.
 		if replaced := must(authority.store.GetOrderByIssuedSerial(hex.EncodeToString(leaf.SerialNumber.Bytes()))); !replaced.IsReplaced {
 			t.Error("the order did not name the certificate it replaces")
 		}
