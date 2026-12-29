@@ -5,7 +5,7 @@ is open (``first_seen``), which settles whether the run cleared it. A run
 pressed from a finding (``press_url``) is filed under its finding's key, so
 each step is read from a record HQ already keeps: the run, and the look."""
 
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from contextlib import suppress
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
@@ -32,7 +32,8 @@ lazy from .action_links import Press
 lazy from .capabilities import command_spec
 lazy from .facts import kinds_read, readings
 lazy from .findings.derived import finding_key, raised_findings
-lazy from .findings.model import machine_of, rule_of
+lazy from .findings.fold import one_per_cause
+lazy from .findings.model import machine_of, matters_of, rule_of
 lazy from .findings.rules import COULD_NOT_RUN, rule_for
 lazy from .machines import machine_index
 lazy from .work_runs import standing
@@ -40,6 +41,7 @@ lazy from .work_runs import standing
 if TYPE_CHECKING:
     from .automation_procedures import AdoptedProcedure
     from .findings.model import Finding, LookInto
+    from .machines import Machine
 
 
 @dataclass(frozen=True)
@@ -80,7 +82,7 @@ def _settled(way: FindingRun) -> Read | None:
     look = read_once("finding_flow.look", lambda: stored(FIRST_SEEN))
     if look is None or look.observed_at < ended:
         return Read(Standing(RUNNING, since=ended, word="Checking…"))
-    if way.key not in (look.value or {}):
+    if (look.value or {}).keys().isdisjoint(matters_of(way.key)):
         # Gone because its reading failed is no answer: only one taken since says it cleared.
         rule = rule_for(rule_of(way.key))
         read = _last_read(rule.reads, way.key) if rule is not None and rule.reads else None
@@ -101,43 +103,65 @@ def _waits_on_a_reading(ended: datetime, read_at: datetime | None) -> Standing |
 
 
 def _last_read(kind: str, key: str) -> datetime | None:
-    """When ``kind`` was last read of the machine the finding ``key`` is on, by
-    what HQ holds of it there; else when the kind was, for one that names no
+    """When ``kind`` was last read of every machine the finding ``key`` is on, by
+    what HQ holds of each there; else when the kind was, for one that names no
     machine, as a controller's reading of its own."""
 
-    machine = machine_index().of(machine_of(key))
-    held = readings().about(machine.subject, kinds=(kind,)) if machine else ()
-    return max((each.observed_at for each in held if each.observed_at), default=kinds_read().get(kind))
+    def of(machine: Machine | None) -> datetime | None:
+        held = readings().about(machine.subject, kinds=(kind,)) if machine else ()
+        return max((each.observed_at for each in held if each.observed_at), default=kinds_read().get(kind))
+
+    return _since_all(of(machine_index().of(machine_of(matter))) for matter in matters_of(key))
 
 
 def _read_at(key: str) -> datetime | None:
-    """When what the finding ``key`` names was last read, None where it is
-    not found or says no time."""
+    """When everything the finding ``key`` names that still stands was last
+    read, None where none does or one says no time."""
 
-    return found.observed_at if (found := _found(key)) is not None else None
+    return _since_all(finding.observed_at for finding in _among(_raised(key), key))
+
+
+def _since_all(read: Iterable[datetime | None]) -> datetime | None:
+    """The moment every one of ``read`` was read since, None where one never was."""
+
+    every = tuple(read)
+    known = [at for at in every if at is not None]
+    return min(known) if known and len(known) == len(every) else None
 
 
 def said_of(key: str) -> str:
     """The finding ``key`` as every row says it, which work started from it
     is titled by; "" where it stands no more, and for no key."""
 
-    return found.said if key and (found := _found(key)) is not None else ""
+    return found.said if key and (found := _said_whole(_raised(key), key)) is not None else ""
 
 
-def _found(key: str) -> Finding | None:
-    every = raised_findings(principal=cli_principal(), rule=rule_of(key))
-    return next((finding for finding in every if finding_key(finding) == key), None)
+def _raised(key: str) -> tuple[Finding, ...]:
+    return raised_findings(principal=cli_principal(), rule=rule_of(key))
+
+
+def _among(every: Iterable[Finding], key: str) -> tuple[Finding, ...]:
+    """Those of ``every`` the finding ``key`` names (``matters_of``)."""
+
+    named = matters_of(key)
+    return tuple(finding for finding in every if finding_key(finding) in named)
+
+
+def _said_whole(every: Iterable[Finding], key: str) -> Finding | None:
+    """The finding ``key`` as a row says it, where all it names stand and are still one (``one_per_cause``)."""
+
+    return next((finding for finding in one_per_cause(_among(every, key)) if finding_key(finding) == key), None)
 
 
 def _asks_still(way: FindingRun, _capability: str) -> bool:
     """Whether a run asked from a finding is still wanted: the finding
     stands, or its check could not run and so says nothing of it."""
 
-    rule = rule_of(way.key)
+    rule, names = rule_of(way.key), matters_of(way.key)
     # A finding another folds or stands for is told only where its rule is asked alone, and the reverse.
     for asked in (rule, ""):
         for finding in raised_findings(principal=cli_principal(), rule=asked):
-            if finding_key(finding) == way.key or (finding.rule == COULD_NOT_RUN.name and finding.part == rule):
+            if finding_key(finding) in names or (finding.rule == COULD_NOT_RUN.name and finding.part == rule):
                 return True
     return False
 
@@ -149,8 +173,9 @@ def _read_again(run: OperationRequest) -> dict[str, Any]:
     key = run.instance.key if run.instance is not None else ""
     if run.completed_at is None or not FindingRun(key, run).fixes:
         return {}
-    if (found := _found(key)) is not None and (read := found.read_now) is not None:
-        cadence.ask(reads=read.kinds, connections=read.connection_refs, every=read.every_connection)
+    for read in dict.fromkeys(finding.read_now for finding in _among(_raised(key), key)):
+        if read is not None:
+            cadence.ask(reads=read.kinds, connections=read.connection_refs, every=read.every_connection)
     return {}
 
 
@@ -169,37 +194,49 @@ def _carried() -> dict[str, WorkflowInstance]:
     update a fix HQ proposed is), by the finding's key, while it is open and
     until a reading should have said since whether it cleared."""
 
-    return {row.finding: row for row in recent_rows() if row.finding}
+    return _by_matter((row.finding, row) for row in recent_rows() if row.finding)
+
+
+def _by_matter(rows: Iterable[tuple[str, WorkflowInstance]]) -> dict[str, WorkflowInstance]:
+    """The last of ``rows``, each by the finding it was started from, for each
+    finding that names: work started from several at once is each one's."""
+
+    return {matter: row for key, row in rows for matter in matters_of(key)}
+
+
+def _started_for(finding: Finding, rows: Mapping[str, WorkflowInstance]) -> tuple[WorkflowInstance, ...]:
+    return tuple(dict.fromkeys(rows[each] for each in matters_of(finding_key(finding)) if each in rows))
 
 
 def opened_from(finding: Finding) -> tuple[WorkflowInstance, ...]:
     """The instance of each workflow work was started in from ``finding``: its own run's, then the other's."""
 
-    key = finding_key(finding)
-    return tuple(rows[key] for rows in (_started(), _carried()) if key in rows)
+    return (*_started_for(finding, _started()), *_started_for(finding, _carried()))
 
 
 def unread(finding: Finding) -> Standing | None:
     """How work another workflow carried on for ``finding`` stands once it
     ended well there, until a reading of the finding since says whether it cleared."""
 
-    row = _carried().get(finding_key(finding))
+    row = next(iter(_started_for(finding, _carried())), None)
     if row is None or row.ended_at is None or any(step.state != DONE for step in steps_said(row)):
         return None
     return _waits_on_a_reading(row.ended_at, finding.observed_at)
 
 
-def at_work(finding: Finding) -> bool:
-    """Whether work started from ``finding`` moves its way now
+def at_work(finding: Finding) -> WorkflowInstance | None:
+    """The instance whose work, started from ``finding``, moves its way now
     (``Sequence.at_work``), so its press waits as a step's does, read from the
-    finding itself rather than derived again."""
+    finding itself rather than derived again; None while none does."""
 
-    key = finding_key(finding)
-    if (row := _carried().get(key)) is not None and (spec := named(row.workflow)) is not None:
-        sequence = spec.live(row) if row.ended_at is None else None
-        return sequence.at_work if sequence is not None else unread(finding) is not None
-    way = FINDING_RUN.being(own) if (own := FINDING_RUN.open().get(key)) is not None else None
-    return way is not None and FINDING_RUN.of(replace(way, seen=(finding.observed_at,)), key).at_work
+    row = next(iter(_started_for(finding, _carried())), None)
+    if row is not None and (spec := named(row.workflow)) is not None:
+        moves = spec.live(row).at_work if row.ended_at is None else unread(finding) is not None
+        return row if moves else None
+    row = next((each for each in _started_for(finding, _started()) if each.ended_at is None), None)
+    if row is None or (way := FINDING_RUN.being(row)) is None:
+        return None
+    return row if FINDING_RUN.of(replace(way, seen=(finding.observed_at,)), row.key).at_work else None
 
 
 def finding_offers(capability: str, principal: Principal, key: str = "") -> dict[str, tuple[Offer, ...]]:
@@ -215,10 +252,19 @@ def finding_offers(capability: str, principal: Principal, key: str = "") -> dict
     return {
         found: offers
         for rule in dict.fromkeys((rule_of(key),) if key else every)
-        for finding in (raised_findings(principal=principal, rule=rule) if rule_for(rule) is not None else ())
+        for finding in (_rows(raised_findings(principal=principal, rule=rule), key) if rule_for(rule) else ())
         if key in ("", found := finding_key(finding))
         if (offers := tuple(_offered(finding, capability, manifest)))
     }
+
+
+def _rows(every: tuple[Finding, ...], key: str) -> tuple[Finding, ...]:
+    """``every`` finding a row may be of: each alone and those one row says
+    at once, or the one ``key`` names, whichever of those its reader's row says."""
+
+    if key:
+        return (whole,) if (whole := _said_whole(every, key)) is not None else ()
+    return (*every, *(finding for finding in one_per_cause(every) if finding.grouped))
 
 
 def _offered(finding: Finding, capability: str, manifest: AdoptedProcedure | None) -> Iterator[Offer]:
@@ -262,9 +308,11 @@ def _filled(manifest: AdoptedProcedure, look_into: LookInto) -> dict[str, Any]:
 
 @projected
 def _started() -> dict[str, WorkflowInstance]:
-    """The newest instance work was started in from each finding, by its key, as ``recent_rows`` keeps them."""
+    """The newest instance work was started in from each finding, by its key, as
+    ``recent_rows`` keeps them: one that is open before any that ended."""
 
-    return {row.key: row for row in recent_rows() if row.workflow == NAME}
+    rows = sorted(recent_rows(), key=lambda row: row.ended_at is None)
+    return _by_matter((row.key, row) for row in rows if row.workflow == NAME)
 
 
 def _subject(filed: Filed) -> FindingRun | None:

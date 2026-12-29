@@ -8,6 +8,7 @@ own held requests, wherever they are listed to it; a person reads every one.
 
 from datetime import timedelta
 from unittest.mock import patch
+from urllib.parse import parse_qs, urlsplit
 
 from django.db import transaction
 from django.test import TestCase
@@ -31,13 +32,22 @@ from ..asks import DONE, RUNNING
 from ..automation_runs import capability_name
 from ..capabilities import IDEMPOTENCY_FIELD, enveloped, run_capability
 from ..dashboard import readable_notifications
+from ..decisions import decision
+from ..derivation_testing import frozen
 from ..finding_flow import FINDING_RUN, FindingRun
+from ..findings.derived import finding_key, raised_findings
+from ..first_seen import note_open
+from ..instances import opened
 from ..inventory import keep
 from ..inventory_testing import asked_kinds, nothing_asked
+from ..machines import Machine
+from ..projection import projection_scope
 from ..resource_operations import follow
 from ..resources import list_resource
-from ..security import DEVICE_INTERFACE, MCP_INTERFACE, Capability, Principal, web_principal
+from ..security import DEVICE_INTERFACE, MCP_INTERFACE, Capability, Principal, cli_principal, web_principal
+from ..sequence_steps import INSTANCE
 from ..tokens import token_principal
+from .procedures import Supply, manifest
 from .test_approvals import POLICY_KEY, declare_policy, reconcile_payload
 
 GRANT = frozenset({Capability.READ, Capability.MANAGE_INFRASTRUCTURE})
@@ -141,6 +151,51 @@ class AFindingsAskTests(TestCase):
                 self.assertEqual(
                     FINDING_RUN.of(FindingRun(key, run), key).steps[-1].standing.state, state, (machine, read_at)
                 )
+
+    def test_a_fix_pressed_for_two_machines_is_resolved_once_both_are_however_the_one_left_is_worded(self):
+        """One row says it of both, and its claim counts what waits on each."""
+
+        def read(machine, waiting):
+            said = {**HEALTHY, "machine": machine, "security_upgrades": waiting, "upgrades_waiting": waiting}
+            for at in (timezone.now() - timedelta(days=2), timezone.now()):
+                keep(HEALTH_KIND, "machine", said, read_at=at)
+            with projection_scope():
+                raised = raised_findings(principal=cli_principal())
+            note_open(map(finding_key, raised))
+
+        def rows():
+            items = [each for each in readable_notifications(person) if each["rule"] == "security-upgrades-waiting"]
+            presses = [link for each in items for link in decision(each)["actions"] if link.capability == update]
+            return [(each["standing"] or {}).get("label") for each in items], presses
+
+        update = capability_name("example.update")
+        with self.estate.holding("fix-from-finding") as owner, frozen() as clock:
+            person = web_principal(owner)
+            hosts = (MACHINE, EDGE)
+            fixes = ("security-upgrades-waiting",)
+            Supply(self, manifest(id="example.update", inputs={}, fixes=fixes, hosts=hosts)).know(*map(Machine, hosts))
+            for machine in hosts:
+                read(machine, 3)
+            ((_none,), (press,)) = rows()
+            instance = parse_qs(urlsplit(press.url).query)[INSTANCE][0]
+            payload = {**opened(instance, update, person), IDEMPOTENCY_FIELD: "example-both"}
+            with doors.page("command", name=update):
+                answer = enveloped(run_capability(update, payload, principal=person, instance=instance))
+            self.assertTrue(answer["ok"], answer)
+            self.assertEqual(rows(), (["Queued"], []))
+
+            clock.shift(timedelta(minutes=1))
+            run = OperationRequest.objects.filter(pk=answer["operation"]["id"])
+            run.update(state=OperationRequest.State.SUCCEEDED, completed_at=timezone.now())
+            for machine, waiting, stands in (
+                (MACHINE, 0, "Checking…"),
+                (EDGE, 2, "Not resolved"),
+                (EDGE, 0, "Resolved"),
+            ):
+                clock.shift(timedelta(minutes=1))
+                read(machine, waiting)
+                way = FINDING_RUN.live(run.get().instance)
+                self.assertEqual(way.steps[-1].standing.label, stands, (machine, waiting))
 
     def test_only_a_reading_that_says_it_cleared_settles_it_and_only_its_reader_is_told_where_it_stands(self):
         cleared = (
