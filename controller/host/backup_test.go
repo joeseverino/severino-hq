@@ -149,7 +149,16 @@ func TestABackupThatCannotBeWhatTheUnitAsksLeavesNoArchive(t *testing.T) {
 		"not a recipient":         {recipients("ssh-ed25519 AAAAexample"), "ssh-ed25519 AAAAexample", false},
 		"retention not days":      {func(_ *fakeHost, s map[string]string) { s["SEVERINO_BACKUP_RETENTION_DAYS"] = "-1" }, "SEVERINO_BACKUP_RETENTION_DAYS", false},
 		"no database":             {func(f *fakeHost, _ map[string]string) { os.Remove(filepath.Join(f.data(), Database)) }, "no database", false},
-		"no release":              {func(f *fakeHost, _ map[string]string) { os.Remove(f.machine.ReleasePath()) }, "no release is recorded", true},
+		"a disk too full for a copy": {func(f *fakeHost, _ map[string]string) {
+			killed, old := filepath.Join(f.data(), backupCopy+"EXAMPLE"), time.Now().Add(-2*time.Hour)
+			put(t, killed, "")
+			put(t, filepath.Join(f.data(), Database+"-wal"), "")
+			// Its size alone, which takes nothing of the disk.
+			if err := errors.Join(os.Chtimes(killed, old, old), os.Truncate(filepath.Join(f.data(), Database+"-wal"), 1<<43)); err != nil {
+				t.Fatal(err)
+			}
+		}, "MiB free", false},
+		"no release": {func(f *fakeHost, _ map[string]string) { os.Remove(f.machine.ReleasePath()) }, "no release is recorded", true},
 		"a damaged database": {func(f *fakeHost, _ map[string]string) {
 			sql(t, filepath.Join(f.data(), Database), "CREATE TABLE odd (n INTEGER CHECK (n > 0)); PRAGMA ignore_check_constraints=1; INSERT INTO odd VALUES (0);")
 		}, "the copy is damaged: CHECK constraint failed in odd", true},

@@ -22,6 +22,7 @@ import (
 	"filippo.io/age"
 
 	"github.com/joeseverino/severino-hq/controller/internal/atomicfile"
+	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
 )
 
 // BackupDir is where a host keeps its archives.
@@ -195,6 +196,11 @@ func (m *Machine) carried(ctx context.Context) (map[string][]byte, error) {
 // backup copies database, archives the copy with each directory under its name and
 // what is held, and writes the archive into m.Backups whole or not at all.
 func (m *Machine) backup(ctx context.Context, settings BackupSettings, database string, dirs map[string]string, held map[string][]byte, now time.Time) error {
+	// A backup that was killed left its copy, older than any one under way.
+	left := func(name string) bool { return strings.HasPrefix(name, backupCopy) }
+	if err := errors.Join(prune(filepath.Dir(database), left, time.Hour, now), roomFor(database)); err != nil {
+		return err
+	}
 	if err := os.MkdirAll(m.Backups, 0o700); err != nil {
 		return err
 	}
@@ -224,10 +230,28 @@ func (m *Machine) backup(ctx context.Context, settings BackupSettings, database 
 	}
 	fmt.Fprintln(m.Out, "Wrote", target)
 	setAside := func(name string) bool { return strings.HasPrefix(name, SchemaSnapshot+".") }
-	// A backup that was killed left its copy, older than any one under way.
-	left := func(name string) bool { return strings.HasPrefix(name, backupCopy) }
-	return errors.Join(prune(m.Backups, IsArchive, settings.Retention, now),
-		prune(filepath.Dir(database), setAside, settings.Retention, now), prune(filepath.Dir(database), left, time.Hour, now))
+	return errors.Join(prune(m.Backups, IsArchive, settings.Retention, now), prune(filepath.Dir(database), setAside, settings.Retention, now))
+}
+
+// roomFor refuses a copy of database its disk cannot hold beside it, where
+// HQ's own writes would fail with it.
+func roomFor(database string) error {
+	var takes uint64
+	for _, path := range []string{database, database + "-wal"} {
+		if info, err := os.Stat(path); err == nil {
+			takes += uint64(info.Size()) //nolint:gosec // G115: a file's size is never negative
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+	}
+	free, _, err := hostcore.Statfs(filepath.Dir(database))
+	if err != nil {
+		return err
+	}
+	if free <= takes {
+		return fmt.Errorf("no backup was made: a copy of the database takes %d MiB, and its disk has %d MiB free", takes>>20, free>>20)
+	}
+	return nil
 }
 
 // backupCopy starts the name of the copy a backup archives, beside the database

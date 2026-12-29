@@ -241,6 +241,13 @@ func TestARestoreOverAUsedHostIsExactlyTheArchive(t *testing.T) {
 			_ = file.Close()
 			put(t, f.machine.HostConfig, hostJSON)
 		}
+		// A cut from here on leaves HQ serving what was restored, and taking writes.
+		f.Over(func(c hosttest.Call) (bool, error) {
+			if trades, err := d.readTrades(); isSetup(c.Line) && (err != nil || len(trades) != 0) {
+				t.Errorf("the next restore would take this one back: %v, %v", trades, err)
+			}
+			return false, nil
+		})
 		if err := d.Restore(t.Context(), archive, func(asked string) bool { return strings.Contains(asked, "Dec 23, 2026") }); err != nil {
 			t.Fatal(err)
 		}

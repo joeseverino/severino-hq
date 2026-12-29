@@ -110,7 +110,8 @@ func (d *Deployer) Restore(ctx context.Context, from string, goOn func(asked str
 	if err != nil {
 		return err
 	}
-	err = d.setUp(ctx)
+	// HQ writes to what it serves now, so no later restore may take it back.
+	err = errors.Join(d.writeTrades(nil), d.setUp(ctx))
 	fmt.Fprintf(d.Out, "HQ serves its database, uploads, exports and secrets as of %s.\nIt ended %s the archive held waiting or under way, paused every agent and signed everyone out.\n%s\n", acted, ended, notArchived)
 	if err != nil {
 		return fmt.Errorf("HQ serves what was restored, and its setup failed: %w", err)
