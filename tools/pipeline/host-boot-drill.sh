@@ -91,6 +91,8 @@ fail() {
   sudo docker ps --all --format 'table {{.Names}}\t{{.CreatedAt}}\t{{.Status}}\t{{.Image}}' || true
   sudo systemctl status --no-pager --lines 0 severino-hq-web.service || true
   sudo journalctl --no-pager --unit severino-hq-web.service --since "$since" || true
+  # What a release's setup said, which hq-host keeps out of its own output.
+  sudo sh -c 'tail -n 80 /var/log/severino-hq/setup.log /var/log/severino-hq/put-back.log' || true
   exit 1
 }
 
