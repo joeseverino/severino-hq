@@ -234,7 +234,7 @@ SECURE_CSP: dict[str, list[str]] = {
     "base-uri": [CSP.SELF],
     # GitHub is where Connect sends a person, and form-action governs every
     # redirect a press follows.
-    "form-action": [CSP.SELF, "https://github.com"],
+    "form-action": [CSP.SELF, "https://github.com/login/oauth/authorize"],
     "frame-ancestors": [CSP.NONE],
     "require-trusted-types-for": ["'script'"],
     "trusted-types": ["hq-fragment"],

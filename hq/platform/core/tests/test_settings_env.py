@@ -150,7 +150,7 @@ class StartedSettingsTests(SimpleTestCase):
             with self.subTest(name):
                 self.assertEqual((production[name], development[name]), (told_nothing, told))
         # Connect's press goes on to GitHub, an expired session's form to the provider, and none elsewhere.
-        github = ["'self'", "https://github.com"]
+        github = ["'self'", "https://github.com/login/oauth/authorize"]
         self.assertEqual(production["SECURE_CSP"]["form-action"], github)
         self.assertEqual(development["SECURE_CSP"]["form-action"], [*github, "https://sso.example.com"])
         unread = settings_of("SECURE_CSP", **REQUIRED, SEVERINO_OIDC_ISSUER="sso.example.com")
