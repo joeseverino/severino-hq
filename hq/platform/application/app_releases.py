@@ -367,7 +367,7 @@ def brought_by(
 APPLIES: Final = "Applies"
 UNDOES: Final = "Takes back"
 UNKNOWN: Final = "Commits unknown"
-CARRIED: Mapping[str, str] = {APPLIES: "Adds", UNDOES: "Rolls back", UNKNOWN: "Commits unknown"}
+CARRIED: Mapping[str, str] = {APPLIES: "Adds", UNDOES: "Rolls back", UNKNOWN: "Not compared"}
 
 
 def carried_by(

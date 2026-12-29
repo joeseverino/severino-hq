@@ -244,7 +244,7 @@ class ApproveUpdateTests(TestCase):
         self.assertEqual(shown.more_url, "https://github.com/example/alpha/pull/7/files")
         self.assertEqual([(row.label, row.after) for row in shown.rows], [("app", "v1.2.1")])
         unknown, downtime = shown.facts
-        self.assertEqual((unknown.label, unknown.said.text), ("Commits unknown", "All apps on example-box"))
+        self.assertEqual((unknown.label, unknown.said.text), ("Not compared", "All apps on example-box"))
         named = [name.text for _join, name in downtime.said.parts.joined()]
         self.assertEqual((downtime.label, named), ("Downtime", ["hq.example.com", "wiki.example.com"]))
         # The press says so before it is made.
@@ -328,7 +328,7 @@ class ApproveUpdateTests(TestCase):
         # Last released before the history HQ holds, it says it cannot tell.
         on_main(pulls=opened, since="9" * 40, **others)
         self.press(principal=AGENT, key="example-approve-unknown")
-        self.assertEqual(facts(), {**reached, "Commits unknown": "2 apps"})
+        self.assertEqual(facts(), {**reached, "Not compared": "2 apps"})
 
         # The update's own merged on GitHub too, its apply says the same.
         on_main(app=PINNED, **others)
