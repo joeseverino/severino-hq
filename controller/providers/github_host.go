@@ -159,20 +159,31 @@ func (g *githubRepository) drop(ctx context.Context, proposal gitProposal) error
 }
 
 func (g *githubRepository) texts(ctx context.Context, blobs ...string) (map[string]string, error) {
-	var declares, asks strings.Builder
-	variables, found := map[string]any{}, map[string]string{}
-	for i, blob := range blobs {
-		fmt.Fprintf(&declares, ", $b%d: GitObjectID!", i)
-		fmt.Fprintf(&asks, " b%d: object(oid: $b%d) { "+githubBlob+" }", i, i)
-		variables[fmt.Sprintf("b%d", i)] = blob
-	}
-	held, err := queried[map[string]gitBlob](ctx, g, githubContentsRead, `query($owner: String!, $name: String!`+declares.String()+`) { repository(owner: $owner, name: $name) {`+asks.String()+` } }`, variables, "files a server holds")
-	for i, blob := range blobs {
-		file := held[fmt.Sprintf("b%d", i)]
+	found := map[string]string{}
+	held, err := g.blobs(ctx, githubContentsRead, blobs...)
+	for _, blob := range blobs {
+		file := held[blob]
 		file.Oid = blob // The one asked for, whatever GitHub says it sent.
 		if text, err := file.whole(blob); err == nil {
 			found[blob] = text
 		}
+	}
+	return found, err
+}
+
+// blobs is each file named, by its id or as COMMIT:PATH, from one query, and
+// empty for a path its commit does not hold.
+func (g *githubRepository) blobs(ctx context.Context, permissions githubapi.AppPermissions, names ...string) (map[string]gitBlob, error) {
+	var declares, asks strings.Builder
+	variables, found := map[string]any{}, map[string]gitBlob{}
+	for i, name := range names {
+		fmt.Fprintf(&declares, ", $b%d: String!", i)
+		fmt.Fprintf(&asks, " b%d: object(expression: $b%d) { "+githubBlob+" }", i, i)
+		variables[fmt.Sprintf("b%d", i)] = name
+	}
+	held, err := queried[map[string]gitBlob](ctx, g, permissions, `query($owner: String!, $name: String!`+declares.String()+`) { repository(owner: $owner, name: $name) {`+asks.String()+` } }`, variables, "files")
+	for i, name := range names {
+		found[name] = held[fmt.Sprintf("b%d", i)]
 	}
 	return found, err
 }

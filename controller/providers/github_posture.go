@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -21,33 +20,44 @@ import (
 // the repository cannot answer is that part refused, never zero, and its
 // alerts nil.
 func (g *githubRepository) alerts(ctx context.Context) (map[string]map[string]int, *[]runtime.DependabotAlert) {
+	var code []githubapi.CodeScanningAlertItems
+	var updates []githubapi.DependabotAlert
+	var leaked []githubapi.SecretScanningAlert
+	var codeRead, updatesRead, leakedRead bool
+	_ = together( // Each is a part of its own, refused by itself.
+		func() error {
+			code, codeRead = part(ctx, g, runtime.PartCodeScanning, func() ([]githubapi.CodeScanningAlertItems, error) { return g.codeScanning(ctx, nil) })
+			return nil
+		},
+		func() error {
+			updates, updatesRead = part(ctx, g, runtime.PartDependabot, func() ([]githubapi.DependabotAlert, error) {
+				return json200(g.api.DependabotListAlertsForRepoWithResponse(ctx, g.owner, g.repo, &githubapi.DependabotListAlertsForRepoParams{State: new("open"), PerPage: new(githubListPage)}))
+			})
+			return nil
+		},
+		func() error {
+			leaked, leakedRead = part(ctx, g, runtime.PartLeakedCredentials, func() ([]githubapi.SecretScanningAlert, error) {
+				return json200(g.api.SecretScanningListAlertsForRepoWithResponse(ctx, g.owner, g.repo, &githubapi.SecretScanningListAlertsForRepoParams{State: new(githubapi.SecretScanningListAlertsForRepoParamsStateOpen), PerPage: new(githubListPage)}))
+			})
+			return nil
+		},
+	)
 	var dependabot *[]runtime.DependabotAlert
 	found := map[string]map[string]int{}
-	count := func(name runtime.ReadingPartName, severities []string) {
-		found[string(name)] = severityCounts(severities)
+	if codeRead {
+		found[string(runtime.PartCodeScanning)] = severityCounts(codeScanningSeverities(code))
 	}
-	if alerts, ok := part(ctx, g, runtime.PartCodeScanning, func() ([]githubapi.CodeScanningAlertItems, error) { return g.codeScanning(ctx, nil) }); ok {
-		count(runtime.PartCodeScanning, codeScanningSeverities(alerts))
-	}
-	if alerts, ok := part(ctx, g, runtime.PartDependabot, func() ([]githubapi.DependabotAlert, error) {
-		return json200(g.api.DependabotListAlertsForRepoWithResponse(ctx, g.owner, g.repo, &githubapi.DependabotListAlertsForRepoParams{State: new("open"), PerPage: new(githubListPage)}))
-	}); ok {
+	if updatesRead {
 		severities, read := []string{}, []runtime.DependabotAlert{}
-		for _, alert := range alerts {
+		for _, alert := range updates {
 			severities = append(severities, string(alert.SecurityAdvisory.Severity))
 			read = append(read, dependabotAlert(alert))
 		}
 		dependabot = &read
-		count(runtime.PartDependabot, severities)
+		found[string(runtime.PartDependabot)] = severityCounts(severities)
 	}
-	if alerts, ok := part(ctx, g, runtime.PartLeakedCredentials, func() ([]githubapi.SecretScanningAlert, error) {
-		return json200(g.api.SecretScanningListAlertsForRepoWithResponse(ctx, g.owner, g.repo, &githubapi.SecretScanningListAlertsForRepoParams{State: new(githubapi.SecretScanningListAlertsForRepoParamsStateOpen), PerPage: new(githubListPage)}))
-	}); ok {
-		severities := make([]string, len(alerts))
-		for i := range alerts {
-			severities[i] = "leaked"
-		}
-		count(runtime.PartLeakedCredentials, severities)
+	if leakedRead {
+		found[string(runtime.PartLeakedCredentials)] = severityCounts(slices.Repeat([]string{"leaked"}, len(leaked)))
 	}
 	return found, dependabot
 }
@@ -78,34 +88,32 @@ func severityCounts(severities []string) map[string]int {
 // pullAlerts counts each open pull request's open code scanning alerts on
 // its merge ref by severity, where the repository's own were read: a pull
 // request GitHub holds no merge ref of (one that conflicts, answered 404) is
-// left unread, any other failure refuses the part on that pull request, and a
-// spent allowance ends the reads. One whose head and checks are as HQ holds
+// left unread, and any other failure refuses the part on that pull request.
+// One whose head and checks are as HQ holds
 // them, every check ended, keeps the alerts HQ holds: an analysis is a check.
-func (g *githubRepository) pullAlerts(ctx context.Context, pulls []runtime.GitHubOpenPullRequestRecord, read map[string]map[string]int) error {
+func (g *githubRepository) pullAlerts(ctx context.Context, pulls []runtime.GitHubOpenPullRequestRecord, read map[string]map[string]int) []map[string]map[string]int {
+	counts := make([]map[string]map[string]int, len(pulls))
 	if _, ok := read[string(runtime.PartCodeScanning)]; !ok {
-		return nil
+		return counts
 	}
-	for i := range pulls {
+	_ = eachTogether(len(pulls), func(i int) error {
 		if held, ok := g.alerted[pulls[i].Number]; ok && held.Head == pulls[i].Head && checksEnded(pulls[i].CheckRuns) {
 			if slices.EqualFunc(held.CheckRuns, pulls[i].CheckRuns, sameCheck) {
-				pulls[i].Alerts = map[string]map[string]int{string(runtime.PartCodeScanning): held.CodeScanning}
-				continue
+				counts[i] = map[string]map[string]int{string(runtime.PartCodeScanning): held.CodeScanning}
+				return nil
 			}
 		}
 		alerts, err := g.codeScanning(ctx, new(fmt.Sprintf("refs/pull/%d/merge", pulls[i].Number)))
-		answered, _ := errors.AsType[*ProviderError](err)
-		if answered != nil && answered.Limited {
-			return err
-		}
 		if err != nil {
 			if httpStatus(err) != http.StatusNotFound {
 				refuse(ctx, runtime.PartCodeScanning, g.c.ref, fmt.Sprintf("%s#%d", g.name, pulls[i].Number), err)
 			}
-			continue
+			return nil
 		}
-		pulls[i].Alerts = map[string]map[string]int{string(runtime.PartCodeScanning): severityCounts(codeScanningSeverities(alerts))}
-	}
-	return nil
+		counts[i] = map[string]map[string]int{string(runtime.PartCodeScanning): severityCounts(codeScanningSeverities(alerts))}
+		return nil
+	})
+	return counts
 }
 
 func dependabotAlert(alert githubapi.DependabotAlert) runtime.DependabotAlert {
@@ -229,20 +237,23 @@ func (g *githubRepository) access(ctx context.Context, repo githubapi.FullReposi
 	if err != nil {
 		return runtime.RepositoryAccess{}, err
 	}
-	workflow, err := json200(g.api.ActionsGetGithubActionsDefaultWorkflowPermissionsRepositoryWithResponse(ctx, g.owner, g.repo))
-	if err != nil {
-		return runtime.RepositoryAccess{}, err
-	}
-	alerts, err := g.vulnerabilityAlerts(ctx)
-	if err != nil {
-		return runtime.RepositoryAccess{}, err
-	}
-	collaborators, err := json200(g.api.ReposListCollaboratorsWithResponse(ctx, g.owner, g.repo, &githubapi.ReposListCollaboratorsParams{PerPage: new(githubListPage)}))
-	if err != nil {
-		return runtime.RepositoryAccess{}, err
-	}
-	keys, err := json200(g.api.ReposListDeployKeysWithResponse(ctx, g.owner, g.repo, &githubapi.ReposListDeployKeysParams{PerPage: new(githubListPage)}))
-	if err != nil {
+	// The first alone, since a token refused one of them is refused them all.
+	var workflow githubapi.ActionsGetDefaultWorkflowPermissions
+	var alerts bool
+	var collaborators []githubapi.Collaborator
+	var keys []githubapi.DeployKey
+	if err := together(
+		into(&workflow, func() (githubapi.ActionsGetDefaultWorkflowPermissions, error) {
+			return json200(g.api.ActionsGetGithubActionsDefaultWorkflowPermissionsRepositoryWithResponse(ctx, g.owner, g.repo))
+		}),
+		into(&alerts, func() (bool, error) { return g.vulnerabilityAlerts(ctx) }),
+		into(&collaborators, func() ([]githubapi.Collaborator, error) {
+			return json200(g.api.ReposListCollaboratorsWithResponse(ctx, g.owner, g.repo, &githubapi.ReposListCollaboratorsParams{PerPage: new(githubListPage)}))
+		}),
+		into(&keys, func() ([]githubapi.DeployKey, error) {
+			return json200(g.api.ReposListDeployKeysWithResponse(ctx, g.owner, g.repo, &githubapi.ReposListDeployKeysParams{PerPage: new(githubListPage)}))
+		}),
+	); err != nil {
 		return runtime.RepositoryAccess{}, err
 	}
 	security, err := githubSecurity(raw)

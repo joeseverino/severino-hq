@@ -1,7 +1,6 @@
 package providers
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"slices"
@@ -16,23 +15,76 @@ import (
 // What the GitHub App reads of a repository's deployments: the newest to each
 // environment, and production's releases, each with how it ended.
 
+// githubDeploymentsQuery is every one of them with its newest statuses, each
+// release's commit and the pull requests it came by, and the newest release
+// published: one query, where the REST API spends a request for each
+// deployment's statuses and two for a release's commit. GitHub lists each
+// newest first.
+const githubDeploymentsQuery = `query($owner: String!, $name: String!, $page: Int!, $production: String!, $releases: Int!, $statuses: Int!) {
+  repository(owner: $owner, name: $name) {
+    newest: deployments(first: $page, orderBy: {field: CREATED_AT, direction: DESC}) { nodes { ...deployed } }
+    production: deployments(first: $releases, environments: [$production], orderBy: {field: CREATED_AT, direction: DESC}) { nodes { ...deployed } }
+    releases(first: 1, orderBy: {field: CREATED_AT, direction: DESC}) { nodes { tagName url publishedAt } }
+  }
+}
+fragment deployed on Deployment {
+  environment commitOid createdAt payload
+  statuses(first: $statuses) { nodes { state description logUrl createdAt } }
+  commit { message associatedPullRequests(first: 10) { nodes { number title url mergedAt } } }
+}`
+
+// githubNodes is a connection's page.
+type githubNodes[T any] struct {
+	Nodes []T `json:"nodes"`
+}
+
+// githubDeployment is one deployment as the query answers it. Its payload is
+// the JSON its creator sent, which GraphQL sends as a JSON string of it.
+type githubDeployment struct {
+	Environment string `json:"environment"`
+	CommitOid   string `json:"commitOid"`
+	CreatedAt   string `json:"createdAt"`
+	Payload     string `json:"payload"`
+	Statuses    githubNodes[struct {
+		State       string `json:"state"`
+		Description string `json:"description"`
+		LogURL      string `json:"logUrl"`
+		CreatedAt   string `json:"createdAt"`
+	}] `json:"statuses"`
+	Commit struct {
+		Message                string `json:"message"`
+		AssociatedPullRequests githubNodes[struct {
+			Number   int    `json:"number"`
+			Title    string `json:"title"`
+			URL      string `json:"url"`
+			MergedAt string `json:"mergedAt"`
+		}] `json:"associatedPullRequests"`
+	} `json:"commit"`
+}
+
 // deployments is the newest deployment to each environment, and production's
-// last githubReleasesKept, newest first: GitHub lists them so. A full page may
-// have left a release off for other environments' deployments, so production's
-// are then listed alone. Each carries its latest status, and the outcome its
-// deploy reported.
-func (g *githubRepository) deployments(ctx context.Context) ([]runtime.Deployment, error) {
-	listed, err := json200(g.api.ReposListDeploymentsWithResponse(ctx, g.owner, g.repo, &githubapi.ReposListDeploymentsParams{PerPage: new(githubDeploymentsPage)}))
+// last githubReleasesKept, newest first, and the newest release published, nil
+// for none. A full page may have left a release off for other environments'
+// deployments, so production's are then the ones listed alone.
+func (g *githubRepository) deployments(ctx context.Context) ([]runtime.Deployment, *runtime.PublishedRelease, error) {
+	answer, err := queried[struct {
+		Newest     githubNodes[githubDeployment] `json:"newest"`
+		Production githubNodes[githubDeployment] `json:"production"`
+		Releases   githubNodes[struct {
+			TagName     string `json:"tagName"`
+			URL         string `json:"url"`
+			PublishedAt string `json:"publishedAt"`
+		}] `json:"releases"`
+	}](ctx, g, githubRead, githubDeploymentsQuery, map[string]any{
+		"page": githubDeploymentsPage, "production": githubProduction, "releases": githubReleasesKept, "statuses": githubStatusesPage,
+	}, "deployments")
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
+	listed := answer.Newest.Nodes
 	if len(listed) == githubDeploymentsPage {
-		releases, err := json200(g.api.ReposListDeploymentsWithResponse(ctx, g.owner, g.repo, &githubapi.ReposListDeploymentsParams{Environment: new(githubProduction), PerPage: new(githubReleasesKept)}))
-		if err != nil {
-			return nil, err
-		}
-		others := slices.DeleteFunc(listed, func(each githubapi.Deployment) bool { return each.Environment == githubProduction })
-		listed = slices.Concat(releases, others)
+		others := slices.DeleteFunc(listed, func(each githubDeployment) bool { return each.Environment == githubProduction })
+		listed = slices.Concat(answer.Production.Nodes, others)
 	}
 	kept := map[string]int{}
 	found := []runtime.Deployment{}
@@ -44,32 +96,35 @@ func (g *githubRepository) deployments(ctx context.Context) ([]runtime.Deploymen
 		kept[deployment.Environment]++
 		record, err := g.deployment(ctx, deployment, releases)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		found = append(found, record)
 	}
-	return found, nil
+	var published *runtime.PublishedRelease
+	for _, release := range answer.Releases.Nodes {
+		published = &runtime.PublishedRelease{Tag: release.TagName, URL: release.URL, PublishedAt: release.PublishedAt}
+	}
+	return found, published, nil
 }
 
 // deployment is one deployment with its latest status, the outcome deploy/
 // outcomes.json declares that its newest status naming one reports and, for a
-// release, who approved its run, its commit's subject
-// and the pull request that merged it, taken from HQ's record where it holds
-// them for the same commit, and the approver for the same run. A release keeps its
+// release, its commit's subject, the pull request that merged it and who
+// approved its run, the last taken from HQ's record where it holds one for the
+// same run. A release keeps its
 // outcome once a newer one goes live and GitHub marks it inactive.
-func (g *githubRepository) deployment(ctx context.Context, deployment githubapi.Deployment, release bool) (runtime.Deployment, error) {
-	payload := payloadOf(deployment.Payload)
-	record := runtime.Deployment{Environment: deployment.Environment, Sha: deployment.Sha, CreatedAt: deployment.CreatedAt, Image: payload.Image, Run: payload.Run}
-	statuses, err := json200(g.api.ReposListDeploymentStatusesWithResponse(ctx, g.owner, g.repo, strconv.Itoa(deployment.ID), &githubapi.ReposListDeploymentStatusesParams{PerPage: new(githubStatusesPage)}))
-	if err != nil {
-		return record, err
-	}
+func (g *githubRepository) deployment(ctx context.Context, deployment githubDeployment, release bool) (runtime.Deployment, error) {
+	var sent string
+	_ = json.Unmarshal([]byte(deployment.Payload), &sent)
+	payload := payloadOf(json.RawMessage(sent))
+	record := runtime.Deployment{Environment: deployment.Environment, Sha: deployment.CommitOid, CreatedAt: deployment.CreatedAt, Image: payload.Image, Run: payload.Run}
+	statuses := deployment.Statuses.Nodes
 	if len(statuses) > 0 {
-		record.State, record.StateAt, record.Description = string(statuses[0].State), statuses[0].CreatedAt, statuses[0].Description
-		record.URL = cmp.Or(statuses[0].LogURL, statuses[0].TargetURL)
+		record.State, record.StateAt, record.Description = strings.ToLower(statuses[0].State), statuses[0].CreatedAt, statuses[0].Description
+		record.URL = statuses[0].LogURL
 	}
 	for _, status := range statuses {
-		if outcome, declared := host.ReportedOutcome(string(status.State), status.Description); declared {
+		if outcome, declared := host.ReportedOutcome(strings.ToLower(status.State), status.Description); declared {
 			record.Outcome, record.EndedAt = outcome.Name, status.CreatedAt
 			break
 		}
@@ -77,45 +132,23 @@ func (g *githubRepository) deployment(ctx context.Context, deployment githubapi.
 	if !release {
 		return record, nil
 	}
+	record.Subject = githubSubject(deployment.Commit.Message)
+	for _, pull := range deployment.Commit.AssociatedPullRequests.Nodes {
+		if pull.MergedAt != "" {
+			record.PullRequest = &runtime.ReleasePull{Number: pull.Number, Title: pull.Title, URL: pull.URL}
+			break
+		}
+	}
 	held, holds := g.released[record.Sha]
 	// HQ holds an approver, empty included, only once the release left waiting,
 	// where no approval can change it; a release still waiting is asked again.
 	if holds && held.URL == record.URL && held.ApprovedBy != nil {
 		record.ApprovedBy = *held.ApprovedBy
-	} else if record.ApprovedBy, err = g.approver(ctx, record.URL); err != nil {
-		return record, err
-	}
-	if holds {
-		record.Subject = held.Subject
-		record.PullRequest = held.PullRequest
 		return record, nil
 	}
-	commit, err := json200(g.api.ReposGetCommitWithResponse(ctx, g.owner, g.repo, record.Sha))
-	if err != nil {
-		return record, err
-	}
-	head, err := githubHead(commit)
-	if err != nil {
-		return record, err
-	}
-	record.Subject = head.Message
-	record.PullRequest, err = g.mergedPull(ctx, record.Sha)
+	var err error
+	record.ApprovedBy, err = g.approver(ctx, record.URL)
 	return record, err
-}
-
-// mergedPull is the merged pull request GitHub associates with commit, the
-// first it lists; nil for a commit pushed without one.
-func (g *githubRepository) mergedPull(ctx context.Context, commit string) (*runtime.ReleasePull, error) {
-	pulls, err := json200(g.api.ReposListPullRequestsAssociatedWithCommitWithResponse(ctx, g.owner, g.repo, commit))
-	if err != nil {
-		return nil, err
-	}
-	for _, pull := range pulls {
-		if pull.MergedAt != "" {
-			return &runtime.ReleasePull{Number: pull.Number, Title: pull.Title, URL: pull.HTMLURL}, nil
-		}
-	}
-	return nil, nil
 }
 
 // approver is who approved the workflow run a deployment's log names, as

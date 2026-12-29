@@ -2978,20 +2978,6 @@ type GitRef struct {
 	Ref string `json:"ref"`
 }
 
-// GitTree The hierarchy between files in a Git repository.
-type GitTree struct {
-	// Tree Objects specifying a tree structure
-	Tree []struct {
-		Mode string `json:"mode"`
-		Path string `json:"path"`
-		Sha  string `json:"sha"`
-		Size int    `json:"size,omitempty"`
-		Type string `json:"type"`
-		URL  string `json:"url,omitempty"`
-	} `json:"tree"`
-	Truncated bool `json:"truncated"`
-}
-
 // HookDeliveryItem Delivery made by a webhook, without request and response information.
 type HookDeliveryItem struct {
 	// Action The type of activity for the event that triggered the delivery.
@@ -3550,6 +3536,7 @@ type WaitTimer = int
 type Workflow struct {
 	ID    int           `json:"id"`
 	Name  string        `json:"name"`
+	Path  string        `json:"path"`
 	State WorkflowState `json:"state"`
 }
 
@@ -4078,12 +4065,6 @@ type GitUpdateRefJSONBody struct {
 	Sha string `json:"sha"`
 }
 
-// GitGetTreeParams defines parameters for GitGetTree.
-type GitGetTreeParams struct {
-	// Recursive Setting this parameter to any value returns the objects or subtrees referenced by the tree specified in `:tree_sha`. For example, setting `recursive` to any of the following will enable returning objects or subtrees: `0`, `1`, `"true"`, and `"false"`. Omit this parameter to prevent recursively returning objects or subtrees.
-	Recursive *string `form:"recursive,omitempty" json:"recursive,omitempty"`
-}
-
 // IssuesListForRepoParams defines parameters for IssuesListForRepo.
 type IssuesListForRepoParams struct {
 	// State Indicates the state of the issues to return.
@@ -4247,12 +4228,6 @@ type PullsMergeJSONBody struct {
 
 // PullsMergeJSONBodyMergeMethod defines model for PullsMergeJSONBody.MergeMethod.
 type PullsMergeJSONBodyMergeMethod string
-
-// ReposListReleasesParams defines parameters for ReposListReleases.
-type ReposListReleasesParams struct {
-	// PerPage The number of results per page (max 100). For more information, see "[Using pagination in the REST API](https://docs.github.com/rest/using-the-rest-api/using-pagination-in-the-rest-api)."
-	PerPage *int `form:"per_page,omitempty" json:"per_page,omitempty"`
-}
 
 // SecretScanningListAlertsForRepoParams defines parameters for SecretScanningListAlertsForRepo.
 type SecretScanningListAlertsForRepoParams struct {
@@ -5066,9 +5041,6 @@ type ClientInterface interface {
 	// Takes a body of the `application/json` content type.
 	GitUpdateRef(ctx context.Context, owner string, repo string, ref string, body GitUpdateRefJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// GitGetTree performs a GET /repos/{owner}/{repo}/git/trees/{tree_sha} (the `GitGetTree` operationId) request.
-	GitGetTree(ctx context.Context, owner string, repo string, treeSha string, params *GitGetTreeParams, reqEditors ...RequestEditorFn) (*http.Response, error)
-
 	// AppsGetRepoInstallation performs a GET /repos/{owner}/{repo}/installation (the `AppsGetRepoInstallation` operationId) request.
 	AppsGetRepoInstallation(ctx context.Context, owner string, repo string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -5123,9 +5095,6 @@ type ClientInterface interface {
 	// PullsMerge performs a PUT /repos/{owner}/{repo}/pulls/{pull_number}/merge (the `PullsMerge` operationId) request.
 	// Takes a body of the `application/json` content type.
 	PullsMerge(ctx context.Context, owner string, repo string, pullNumber string, body PullsMergeJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// ReposListReleases performs a GET /repos/{owner}/{repo}/releases (the `ReposListReleases` operationId) request.
-	ReposListReleases(ctx context.Context, owner string, repo string, params *ReposListReleasesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ReposGetLatestRelease performs a GET /repos/{owner}/{repo}/releases/latest (the `ReposGetLatestRelease` operationId) request.
 	ReposGetLatestRelease(ctx context.Context, owner string, repo string, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -5820,19 +5789,6 @@ func (c *Client) GitUpdateRef(ctx context.Context, owner string, repo string, re
 	return c.Client.Do(req)
 }
 
-// GitGetTree performs a GET /repos/{owner}/{repo}/git/trees/{tree_sha} (the `GitGetTree` operationId) request.
-func (c *Client) GitGetTree(ctx context.Context, owner string, repo string, treeSha string, params *GitGetTreeParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewGitGetTreeRequest(c.Server, owner, repo, treeSha, params)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
 // AppsGetRepoInstallation performs a GET /repos/{owner}/{repo}/installation (the `AppsGetRepoInstallation` operationId) request.
 func (c *Client) AppsGetRepoInstallation(ctx context.Context, owner string, repo string, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewAppsGetRepoInstallationRequest(c.Server, owner, repo)
@@ -6028,19 +5984,6 @@ func (c *Client) PullsMergeWithBody(ctx context.Context, owner string, repo stri
 // Takes a body of the `application/json` content type.
 func (c *Client) PullsMerge(ctx context.Context, owner string, repo string, pullNumber string, body PullsMergeJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewPullsMergeRequest(c.Server, owner, repo, pullNumber, body)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-// ReposListReleases performs a GET /repos/{owner}/{repo}/releases (the `ReposListReleases` operationId) request.
-func (c *Client) ReposListReleases(ctx context.Context, owner string, repo string, params *ReposListReleasesParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewReposListReleasesRequest(c.Server, owner, repo, params)
 	if err != nil {
 		return nil, err
 	}
@@ -8684,81 +8627,6 @@ func NewGitUpdateRefRequestWithBody(server string, owner string, repo string, re
 	return req, nil
 }
 
-// NewGitGetTreeRequest constructs an http.Request for the GitGetTree method
-func NewGitGetTreeRequest(server string, owner string, repo string, treeSha string, params *GitGetTreeParams) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "owner", owner, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam1 string
-
-	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "repo", repo, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam2 string
-
-	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "tree_sha", treeSha, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := "/repos/" + pathParam0 + "/" + pathParam1 + "/git/trees/" + pathParam2
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	if params != nil {
-		// queryValues collects non-styled parameters (passthrough, JSON)
-		// that are safe to round-trip through url.Values.Encode().
-		queryValues := queryURL.Query()
-		// rawQueryFragments collects pre-encoded query fragments from
-		// styled parameters, preserving literal commas as delimiters
-		// per the OpenAPI spec (e.g. "color=blue,black,brown").
-		var rawQueryFragments []string
-
-		if params.Recursive != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "recursive", *params.Recursive, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
-				return nil, err
-			} else {
-				for _, qp := range strings.Split(queryFrag, "&") {
-					rawQueryFragments = append(rawQueryFragments, qp)
-				}
-			}
-
-		}
-
-		if encoded := queryValues.Encode(); encoded != "" {
-			rawQueryFragments = append(rawQueryFragments, encoded)
-		}
-		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
-	}
-
-	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
-
-	return req, nil
-}
-
 // NewAppsGetRepoInstallationRequest constructs an http.Request for the AppsGetRepoInstallation method
 func NewAppsGetRepoInstallationRequest(server string, owner string, repo string) (*http.Request, error) {
 	var err error
@@ -9421,74 +9289,6 @@ func NewPullsMergeRequestWithBody(server string, owner string, repo string, pull
 	}
 
 	req.Header.Add("Content-Type", contentType)
-
-	return req, nil
-}
-
-// NewReposListReleasesRequest constructs an http.Request for the ReposListReleases method
-func NewReposListReleasesRequest(server string, owner string, repo string, params *ReposListReleasesParams) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "owner", owner, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam1 string
-
-	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "repo", repo, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := "/repos/" + pathParam0 + "/" + pathParam1 + "/releases"
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	if params != nil {
-		// queryValues collects non-styled parameters (passthrough, JSON)
-		// that are safe to round-trip through url.Values.Encode().
-		queryValues := queryURL.Query()
-		// rawQueryFragments collects pre-encoded query fragments from
-		// styled parameters, preserving literal commas as delimiters
-		// per the OpenAPI spec (e.g. "color=blue,black,brown").
-		var rawQueryFragments []string
-
-		if params.PerPage != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "per_page", *params.PerPage, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
-				return nil, err
-			} else {
-				for _, qp := range strings.Split(queryFrag, "&") {
-					rawQueryFragments = append(rawQueryFragments, qp)
-				}
-			}
-
-		}
-
-		if encoded := queryValues.Encode(); encoded != "" {
-			rawQueryFragments = append(rawQueryFragments, encoded)
-		}
-		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
-	}
-
-	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
 
 	return req, nil
 }
@@ -10223,11 +10023,6 @@ type ClientWithResponsesInterface interface {
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	GitUpdateRefWithResponse(ctx context.Context, owner string, repo string, ref string, body GitUpdateRefJSONRequestBody, reqEditors ...RequestEditorFn) (*GitUpdateRefReply, error)
 
-	// GitGetTreeWithResponse performs a GET /repos/{owner}/{repo}/git/trees/{tree_sha} (the `GitGetTree` operationId) request.
-	//
-	// Returns a wrapper object for the known response body format(s).
-	GitGetTreeWithResponse(ctx context.Context, owner string, repo string, treeSha string, params *GitGetTreeParams, reqEditors ...RequestEditorFn) (*GitGetTreeReply, error)
-
 	// AppsGetRepoInstallationWithResponse performs a GET /repos/{owner}/{repo}/installation (the `AppsGetRepoInstallation` operationId) request.
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -10302,11 +10097,6 @@ type ClientWithResponsesInterface interface {
 	// PullsMergeWithResponse performs a PUT /repos/{owner}/{repo}/pulls/{pull_number}/merge (the `PullsMerge` operationId) request.
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	PullsMergeWithResponse(ctx context.Context, owner string, repo string, pullNumber string, body PullsMergeJSONRequestBody, reqEditors ...RequestEditorFn) (*PullsMergeReply, error)
-
-	// ReposListReleasesWithResponse performs a GET /repos/{owner}/{repo}/releases (the `ReposListReleases` operationId) request.
-	//
-	// Returns a wrapper object for the known response body format(s).
-	ReposListReleasesWithResponse(ctx context.Context, owner string, repo string, params *ReposListReleasesParams, reqEditors ...RequestEditorFn) (*ReposListReleasesReply, error)
 
 	// ReposGetLatestReleaseWithResponse performs a GET /repos/{owner}/{repo}/releases/latest (the `ReposGetLatestRelease` operationId) request.
 	//
@@ -12109,47 +11899,6 @@ func (r GitUpdateRefReply) ContentType() string {
 	return ""
 }
 
-type GitGetTreeReply struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	// JSON200 the response for an HTTP 200 `application/json` response
-	JSON200 *GitTree
-}
-
-// GetJSON200 returns the response for an HTTP 200 `application/json` response
-func (r GitGetTreeReply) GetJSON200() *GitTree {
-	return r.JSON200
-}
-
-// GetBody returns the raw response body bytes
-func (r GitGetTreeReply) GetBody() []byte {
-	return r.Body
-}
-
-// Status returns HTTPResponse.Status
-func (r GitGetTreeReply) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r GitGetTreeReply) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
-func (r GitGetTreeReply) ContentType() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Header.Get("Content-Type")
-	}
-	return ""
-}
-
 type AppsGetRepoInstallationReply struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -12698,47 +12447,6 @@ func (r PullsMergeReply) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r PullsMergeReply) ContentType() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Header.Get("Content-Type")
-	}
-	return ""
-}
-
-type ReposListReleasesReply struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	// JSON200 the response for an HTTP 200 `application/json` response
-	JSON200 *[]Release
-}
-
-// GetJSON200 returns the response for an HTTP 200 `application/json` response
-func (r ReposListReleasesReply) GetJSON200() *[]Release {
-	return r.JSON200
-}
-
-// GetBody returns the raw response body bytes
-func (r ReposListReleasesReply) GetBody() []byte {
-	return r.Body
-}
-
-// Status returns HTTPResponse.Status
-func (r ReposListReleasesReply) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r ReposListReleasesReply) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
-func (r ReposListReleasesReply) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -13616,17 +13324,6 @@ func (c *ClientWithResponses) GitUpdateRefWithResponse(ctx context.Context, owne
 	return ParseGitUpdateRefReply(rsp)
 }
 
-// GitGetTreeWithResponse performs a GET /repos/{owner}/{repo}/git/trees/{tree_sha} (the `GitGetTree` operationId) request.
-//
-// Returns a wrapper object for the known response body format(s).
-func (c *ClientWithResponses) GitGetTreeWithResponse(ctx context.Context, owner string, repo string, treeSha string, params *GitGetTreeParams, reqEditors ...RequestEditorFn) (*GitGetTreeReply, error) {
-	rsp, err := c.GitGetTree(ctx, owner, repo, treeSha, params, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseGitGetTreeReply(rsp)
-}
-
 // AppsGetRepoInstallationWithResponse performs a GET /repos/{owner}/{repo}/installation (the `AppsGetRepoInstallation` operationId) request.
 //
 // Returns a wrapper object for the known response body format(s).
@@ -13790,17 +13487,6 @@ func (c *ClientWithResponses) PullsMergeWithResponse(ctx context.Context, owner 
 		return nil, err
 	}
 	return ParsePullsMergeReply(rsp)
-}
-
-// ReposListReleasesWithResponse performs a GET /repos/{owner}/{repo}/releases (the `ReposListReleases` operationId) request.
-//
-// Returns a wrapper object for the known response body format(s).
-func (c *ClientWithResponses) ReposListReleasesWithResponse(ctx context.Context, owner string, repo string, params *ReposListReleasesParams, reqEditors ...RequestEditorFn) (*ReposListReleasesReply, error) {
-	rsp, err := c.ReposListReleases(ctx, owner, repo, params, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseReposListReleasesReply(rsp)
 }
 
 // ReposGetLatestReleaseWithResponse performs a GET /repos/{owner}/{repo}/releases/latest (the `ReposGetLatestRelease` operationId) request.
@@ -14987,32 +14673,6 @@ func ParseGitUpdateRefReply(rsp *http.Response) (*GitUpdateRefReply, error) {
 	return response, nil
 }
 
-// ParseGitGetTreeReply parses an HTTP response from a GitGetTreeWithResponse call
-func ParseGitGetTreeReply(rsp *http.Response) (*GitGetTreeReply, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &GitGetTreeReply{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest GitTree
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON200 = &dest
-
-	}
-
-	return response, nil
-}
-
 // ParseAppsGetRepoInstallationReply parses an HTTP response from a AppsGetRepoInstallationWithResponse call
 func ParseAppsGetRepoInstallationReply(rsp *http.Response) (*AppsGetRepoInstallationReply, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -15335,32 +14995,6 @@ func ParsePullsMergeReply(rsp *http.Response) (*PullsMergeReply, error) {
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest PullRequestMergeResult
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON200 = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParseReposListReleasesReply parses an HTTP response from a ReposListReleasesWithResponse call
-func ParseReposListReleasesReply(rsp *http.Response) (*ReposListReleasesReply, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &ReposListReleasesReply{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest []Release
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}

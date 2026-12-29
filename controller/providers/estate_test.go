@@ -428,11 +428,13 @@ func (e *estate) computed(ask asked) (json.RawMessage, bool) {
 		left := e.left - e.spending()
 		core := fmt.Sprintf(`{"limit":5000,"remaining":%d,"reset":%d,"used":%d}`, left, githubReset, 5000-left)
 		return []byte(`{"resources":{"core":` + core + `},"rate":` + core + `}`), true
+	case strings.HasPrefix(query, "b0=") || strings.HasPrefix(query, "compose="):
+		return e.files(ask), true
 	case at == "POST api.github.com/graphql":
 		asked, _ := url.ParseQuery(query)
 		data := replies{}
 		for name := range asked {
-			if index, repository := strings.CutPrefix(name, "n"); repository {
+			if index, repository := strings.CutPrefix(name, "n"); repository && name != "name" {
 				data["r"+index] = e.answers["state of "+asked.Get("owner")+"/"+asked.Get(name)]
 				if data["r"+index] == nil {
 					data["r"+index] = e.answers["state of a repository"]
@@ -443,6 +445,43 @@ func (e *estate) computed(ask asked) (json.RawMessage, bool) {
 		return body, err == nil && len(data) > 0
 	}
 	return []byte("[]"), strings.HasPrefix(at, "GET api.github.com/") && strings.HasSuffix(at, "/annotations")
+}
+
+// files is what GitHub answers of the files the estate holds, each under
+// "file COMMIT:PATH": the ones a query names, or every one of a folder.
+func (e *estate) files(ask asked) json.RawMessage {
+	var query struct{ Variables map[string]any }
+	_ = json.Unmarshal([]byte(ask.sent), &query)
+	blob := func(name string) Object {
+		var text *string
+		if _ = json.Unmarshal(e.answers["file "+name], &text); text == nil {
+			return nil
+		}
+		return Object{"oid": edge.Blob([]byte(*text)), "text": text, "isTruncated": false}
+	}
+	repository, folders, order := Object{}, map[string][]any{}, []any{}
+	folder, _ := query.Variables["compose"].(string)
+	for _, name := range sortedKeys(e.answers) {
+		if under, held := strings.CutPrefix(name, "file "+folder+"/"); held && folder != "" && string(e.answers[name]) != "null" {
+			app, file, _ := strings.Cut(under, "/")
+			object := any(Object{}) // A folder deeper than the query asks.
+			if file, _, deeper := strings.Cut(file, "/"); !deeper {
+				object = blob(folder + "/" + app + "/" + file)
+			}
+			folders[app] = append(folders[app], Object{"name": path.Base(file), "object": object})
+		}
+	}
+	for _, app := range sortedKeys(folders) {
+		order = append(order, Object{"name": app, "object": Object{"entries": folders[app]}})
+	}
+	repository["compose"] = Object{"entries": order}
+	for variable, name := range query.Variables {
+		if index, asked := strings.CutPrefix(variable, "b"); asked {
+			repository["b"+index] = blob(name.(string))
+		}
+	}
+	body, _ := json.Marshal(Object{"data": Object{"repository": repository}})
+	return body
 }
 
 // spends is whether a request spends of the App's installation: every
@@ -564,6 +603,10 @@ func requestName(req *http.Request, sent []byte) string {
 			return named(name + "?pulls=" + repository)
 		case query.Variables["main_0_0"] != nil:
 			return named(name + "?files=" + repository)
+		case query.Variables["production"] != nil:
+			return named(name + "?deployments=" + repository)
+		case query.Variables["compose"] != nil:
+			return named(name + "?compose=" + repository)
 		case query.Variables["kept"] != nil:
 			return named(name + "?history=" + repository)
 		}

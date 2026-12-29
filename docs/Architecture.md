@@ -1253,14 +1253,18 @@ follow, each held by `controller/providers/github_spend_test.go`:
   read under, or one whose row is due, `observations.github.FULL_READ_EVERY`
   after it was last read. Every
   pass asks the query, so a repository whose event never arrived is read at
-  the next one, as an informer relists. A pass read only in part (an event
-  read of a repository, or any pass while events keep the repositories
-  current) reads in full what it names, what is due and what moved. Any other repository is sent carried,
+  the next one, as an informer relists. A pass a repository was asked for in
+  leaves those merely due to a later one. Any other repository is sent carried,
   and HQ keeps its record
   (`ObservationSpec.from_last`). A conditional request would not do this job:
   GitHub's ETag follows the token's text, and every sweep mints a new token.
 - A full read spends on what moved, not on how many pull requests are open.
-  Every open pull request's head checks come from one GraphQL query. HQ's
+  Every open pull request's head checks come from one GraphQL query, the
+  deployments with their statuses, commits and the latest release from
+  another, and every app's Compose files from a third. The rest are asked
+  beside each other, `githubAtOnce` under way at most, once the head commit is
+  read; the first that is limited, or that the read cannot do without, ends
+  it, and nothing more is asked. HQ's
   plan hands back each job failure it holds by the job's id, and each pull
   request's code scanning counts with the head and checks they were read at,
   so a job's log is read once and a settled head's alerts once. Why a job
@@ -1268,8 +1272,8 @@ follow, each held by `controller/providers/github_spend_test.go`:
   half its ceiling, so no read of one repository nears it.
 - A fuse caps each installation's spend
   (`controller/providers/github_limit.go`). It counts each answer GitHub
-  counts, and stops the sweep's reads under that installation at a ceiling
-  per sweep, and every read, an operation's too, when GitHub says the
+  counts, and stops the sweep's reads under that installation once what it
+  counted and has under way reaches a ceiling per sweep, and every read, an operation's too, when GitHub says the
   installation has fewer requests left than a floor. What is still to read is
   carried where HQ holds it. The repositories' read spends what a round
   leaves (`Registry.leftover`), so it comes after every other kind of its
@@ -1625,7 +1629,9 @@ each fails if a call comes to cost a process again.
 Each pass ends with one line in its unit's journal, `event=host.controller.pass`:
 why it ran (`pass-due`'s reason, or the grant whose token is due) and what each
 of root's phases took, the container's whole run among them. An idle applying
-pass's own output line splits the container's time (`phases`, in milliseconds).
+pass's own output line splits the container's time (`phases`, in milliseconds),
+and each sweep's reads log `event=controller.sweep`: how many kinds, how long
+they took together, and the slowest kind with its own milliseconds.
 
 - **One listener, one application.**
   `hq/domains/control_plane/bridge_application.py` is an ASGI application of its

@@ -857,6 +857,19 @@ a person arriving writes nothing.
 | somebody asks | now, a kind with its own `every` only when the ask names it |
 | an event says it changed | now, or, where its last read failed, once it has waited; a reading only some of its events change (`InboundSpec.where`) by those alone |
 
+A pass reads and reports what was asked for first, by itself
+(`SweepRead.asked`), and then what the clock made due. It takes both in one
+statement and dates both by that moment, so nothing is asked of a provider
+twice. The clock's reads give way once the doorbell rings
+(`controller/runtime/sweep.go`): each provider ends with the kind it is on, and
+one GitHub repository, what is read is reported, and the pass the ring starts
+reads what was asked for first. A kind left out is due again 5 minutes after it
+was taken, and each pass reads at least one of each provider's, so rings never
+starve the clock. The running pass does not serve the ask itself, since the
+plan and the host's files it was given are older than it. controller-runtime's
+[priority queue](https://github.com/kubernetes-sigs/controller-runtime/blob/v0.25.3/pkg/controller/priorityqueue/priorityqueue.go)
+puts a watch's event ahead of a resync the same way, and interrupts neither.
+
 An ask is the row it moved. What waits, since when and for what is read back
 from the rows a read is owed of (`read_requests`), and an ask ends as a read
 that began after it does, whether it was stored or failed. An ask of a

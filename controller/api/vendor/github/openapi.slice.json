@@ -2744,59 +2744,6 @@
     }
    }
   },
-  "/repos/{owner}/{repo}/git/trees/{tree_sha}": {
-   "get": {
-    "operationId": "git/get-tree",
-    "parameters": [
-     {
-      "name": "owner",
-      "in": "path",
-      "required": true,
-      "schema": {
-       "type": "string"
-      }
-     },
-     {
-      "name": "repo",
-      "in": "path",
-      "required": true,
-      "schema": {
-       "type": "string"
-      }
-     },
-     {
-      "name": "tree_sha",
-      "in": "path",
-      "required": true,
-      "schema": {
-       "type": "string"
-      }
-     },
-     {
-      "name": "recursive",
-      "description": "Setting this parameter to any value returns the objects or subtrees referenced by the tree specified in `:tree_sha`. For example, setting `recursive` to any of the following will enable returning objects or subtrees: `0`, `1`, `\"true\"`, and `\"false\"`. Omit this parameter to prevent recursively returning objects or subtrees.",
-      "in": "query",
-      "required": false,
-      "schema": {
-       "type": "string",
-       "x-go-type-skip-optional-pointer": false
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "description": "Response",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/git-tree"
-        }
-       }
-      }
-     }
-    }
-   }
-  },
   "/repos/{owner}/{repo}/installation": {
    "get": {
     "operationId": "apps/get-repo-installation",
@@ -3637,53 +3584,6 @@
            "squash",
            "rebase"
           ]
-         }
-        }
-       }
-      }
-     }
-    }
-   }
-  },
-  "/repos/{owner}/{repo}/releases": {
-   "get": {
-    "operationId": "repos/list-releases",
-    "parameters": [
-     {
-      "name": "owner",
-      "in": "path",
-      "required": true,
-      "schema": {
-       "type": "string"
-      }
-     },
-     {
-      "name": "repo",
-      "in": "path",
-      "required": true,
-      "schema": {
-       "type": "string"
-      }
-     },
-     {
-      "name": "per_page",
-      "description": "The number of results per page (max 100). For more information, see \"[Using pagination in the REST API](https://docs.github.com/rest/using-the-rest-api/using-pagination-in-the-rest-api).\"",
-      "in": "query",
-      "schema": {
-       "type": "integer",
-       "x-go-type-skip-optional-pointer": false
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "description": "Response",
-      "content": {
-       "application/json": {
-        "schema": {
-         "type": "array",
-         "items": {
-          "$ref": "#/components/schemas/release"
          }
         }
        }
@@ -5572,69 +5472,6 @@
      "ref"
     ]
    },
-   "git-tree": {
-    "title": "Git Tree",
-    "description": "The hierarchy between files in a Git repository.",
-    "type": "object",
-    "properties": {
-     "truncated": {
-      "type": "boolean"
-     },
-     "tree": {
-      "description": "Objects specifying a tree structure",
-      "type": "array",
-      "items": {
-       "type": "object",
-       "required": [
-        "path",
-        "mode",
-        "type",
-        "sha"
-       ],
-       "properties": {
-        "path": {
-         "type": "string",
-         "example": "test/file.rb"
-        },
-        "mode": {
-         "type": "string",
-         "example": "040000"
-        },
-        "type": {
-         "type": "string",
-         "example": "tree"
-        },
-        "sha": {
-         "type": "string",
-         "example": "23f6827669e43831def8a7ad935069c8bd418261"
-        },
-        "size": {
-         "type": "integer",
-         "example": 12
-        },
-        "url": {
-         "type": "string",
-         "example": "https://api.github.com/repos/owner-482f3203ecf01f67e9deb18e/BBB_Private_Repo/git/blobs/23f6827669e43831def8a7ad935069c8bd418261"
-        }
-       }
-      },
-      "example": [
-       {
-        "path": "file.rb",
-        "mode": "100644",
-        "type": "blob",
-        "size": 30,
-        "sha": "44b4fc6d56897b048c772eb4087f854f46256132",
-        "url": "https://api.github.com/repos/octocat/Hello-World/git/blobs/44b4fc6d56897b048c772eb4087f854f46256132"
-       }
-      ]
-     }
-    },
-    "required": [
-     "tree",
-     "truncated"
-    ]
-   },
    "hook-delivery-item": {
     "title": "Simple webhook delivery",
     "description": "Delivery made by a webhook, without request and response information.",
@@ -7290,6 +7127,10 @@
       "type": "string",
       "example": "CI"
      },
+     "path": {
+      "type": "string",
+      "example": "ruby.yaml"
+     },
      "state": {
       "type": "string",
       "example": "active",
@@ -7305,6 +7146,7 @@
     "required": [
      "id",
      "name",
+     "path",
      "state"
     ]
    },

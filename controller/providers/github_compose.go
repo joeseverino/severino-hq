@@ -3,11 +3,9 @@ package providers
 import (
 	"cmp"
 	"context"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"net"
-	"net/http"
 	"net/url"
 	"path"
 	"regexp"
@@ -21,7 +19,6 @@ import (
 
 	"github.com/joeseverino/severino-hq/controller/api"
 	"github.com/joeseverino/severino-hq/controller/edge"
-	"github.com/joeseverino/severino-hq/controller/providers/githubapi"
 	"github.com/joeseverino/severino-hq/controller/runtime"
 )
 
@@ -61,8 +58,8 @@ type githubLayout struct {
 
 // apps is the layout at head, with the login of the App's bot, which no
 // commit fixes and so is always read.
-func (g *githubRepository) apps(ctx context.Context, branch, head string) (githubLayout, error) {
-	layout, err := g.laidOutAt(ctx, branch, head)
+func (g *githubRepository) apps(ctx context.Context, head string) (githubLayout, error) {
+	layout, err := g.laidOutAt(ctx, head)
 	if err != nil {
 		return githubLayout{}, err
 	}
@@ -75,14 +72,15 @@ func (g *githubRepository) apps(ctx context.Context, branch, head string) (githu
 // unless each app loaded or failed on its own files, so a layout HQ holds is
 // never one a transient failure cut short.
 // A commit is in its own history, so an empty one was never read.
-func (g *githubRepository) laidOutAt(ctx context.Context, branch, head string) (githubLayout, error) {
+func (g *githubRepository) laidOutAt(ctx context.Context, head string) (githubLayout, error) {
 	if held := g.laidOut; held != nil && held.Head == head && len(held.History) > 0 {
 		return githubLayout{compose: held.Compose, images: held.ComposeImages, folders: held.CaddyFolders, walls: held.Firewalls, history: held.History}, nil
 	}
-	compose, err := g.composeFiles(ctx, branch)
+	at, err := g.appFiles(ctx, head)
 	if err != nil {
 		return githubLayout{}, err
 	}
+	compose := composeFiles(at)
 	files := map[string][]string{}
 	for _, file := range compose {
 		app, _ := composeApp(file)
@@ -91,7 +89,7 @@ func (g *githubRepository) laidOutAt(ctx context.Context, branch, head string) (
 	layout := githubLayout{compose: compose, images: []runtime.ComposeImage{}}
 	for _, app := range sortedKeys(files) {
 		// An app whose files do not load pins nothing HQ can say.
-		services, err := g.composedServices(ctx, app, files[app], head)
+		services, err := composedServices(ctx, app, files[app], at.folder(app))
 		if errors.Is(err, errComposeUnloaded) {
 			continue
 		}
@@ -181,34 +179,53 @@ func composeApp(file string) (string, bool) {
 	return app, found
 }
 
-// composeFiles is every app's Compose files on a branch, sorted: the app
-// directory's tree alone, so a large repository costs two small answers.
-func (g *githubRepository) composeFiles(ctx context.Context, branch string) ([]string, error) {
-	root, err := json200(g.api.GitGetTreeWithResponse(ctx, g.owner, g.repo, branch, nil))
-	if err != nil {
-		return nil, err
-	}
-	found, dir := []string{}, ""
-	for _, entry := range root.Tree {
-		if entry.Path == githubApps && entry.Type == "tree" {
-			dir = entry.Sha
+// appFiles is every app's files at a commit, with their texts.
+func (g *githubRepository) appFiles(ctx context.Context, commit string) (serverFolders, error) {
+	answer, err := queried[struct {
+		Compose gitEntries[gitFolder] `json:"compose"`
+	}](ctx, g, githubRead, `query($owner: String!, $name: String!, $compose: String!) { repository(owner: $owner, name: $name) { compose: `+githubFiles("$compose")+` } }`,
+		map[string]any{"compose": commit + ":" + githubApps}, "Compose files")
+	return serverFolders{answer.Compose}, err
+}
+
+// appSides is the files of each app a pull request's update changes, by
+// commit, at its base and at its head, from one query.
+func (g *githubRepository) appSides(ctx context.Context, pull runtime.GitHubOpenPullRequestRecord, files map[string][]string) (map[string]map[string]serverFolder, error) {
+	sides := map[string]map[string]serverFolder{pull.Base: {}, pull.Head: {}}
+	named := []string{}
+	for _, app := range sortedKeys(files) {
+		for _, commit := range []string{pull.Base, pull.Head} {
+			sides[commit][app] = serverFolder{}
+			for _, file := range files[app] {
+				named = append(named, commit+":"+file)
+			}
 		}
 	}
-	if dir == "" {
-		return found, nil
+	if len(named) == 0 {
+		return sides, nil
 	}
-	apps, err := json200(g.api.GitGetTreeWithResponse(ctx, g.owner, g.repo, dir, &githubapi.GitGetTreeParams{Recursive: new("1")}))
-	if err != nil {
-		return nil, err
+	held, err := g.blobs(ctx, githubRead, named...)
+	for name, blob := range held {
+		commit, file, _ := strings.Cut(name, ":")
+		app, _ := composeApp(file)
+		sides[commit][app][path.Base(file)] = blob
 	}
-	for _, entry := range apps.Tree {
-		file := githubApps + "/" + entry.Path
-		if _, ok := composeApp(file); ok && entry.Type == "blob" {
-			found = append(found, file)
+	return sides, err
+}
+
+// composeFiles is every app's Compose files, sorted.
+func composeFiles(at serverFolders) []string {
+	found := []string{}
+	for _, app := range at.Object.Entries {
+		for _, entry := range app.Object.Entries {
+			file := githubApps + "/" + app.Name + "/" + entry.Name
+			if _, ok := composeApp(file); ok && entry.Object.Oid != "" {
+				found = append(found, file)
+			}
 		}
 	}
 	slices.Sort(found)
-	return found[:min(len(found), githubComposeKept)], nil
+	return found[:min(len(found), githubComposeKept)]
 }
 
 // appDirectory is the app whose directory, compose/<app>/, holds a path at
@@ -242,10 +259,11 @@ func (g *githubRepository) appChanges(ctx context.Context, pull runtime.GitHubOp
 		}
 	}
 	found := []runtime.AppChange{}
+	sides, err := g.appSides(ctx, pull, files)
 	for _, app := range sortedKeys(files) {
-		before, errBefore := g.composedServices(ctx, app, files[app], pull.Base)
-		after, errAfter := g.composedServices(ctx, app, files[app], pull.Head)
-		change := runtime.AppChange{App: app, Read: errBefore == nil && errAfter == nil, Images: []runtime.ImageMove{}}
+		before, errBefore := composedServices(ctx, app, files[app], sides[pull.Base][app])
+		after, errAfter := composedServices(ctx, app, files[app], sides[pull.Head][app])
+		change := runtime.AppChange{App: app, Read: cmp.Or(err, errBefore, errAfter) == nil, Images: []runtime.ImageMove{}}
 		for _, service := range sortedKeys(after) {
 			if change.Read && after[service].image != "" && after[service].image != before[service].image {
 				change.Images = append(change.Images, runtime.ImageMove{Service: service, Before: before[service].image, After: after[service].image})
@@ -345,22 +363,20 @@ func composeUpstreams(declared map[string]any) []string {
 // app's Compose files at a commit, loaded as Docker Compose loads a
 // directory: its first file of the default names, then its first override. A file absent at the commit is
 // left out, and an app with none there has no services.
-func (g *githubRepository) composedServices(ctx context.Context, app string, files []string, ref string) (map[string]composedService, error) {
+func composedServices(ctx context.Context, app string, files []string, at serverFolder) (map[string]composedService, error) {
 	present := map[string]types.ConfigFile{}
 	for _, file := range files {
-		answer, err := json200(g.api.ReposGetContentWithResponse(ctx, g.owner, g.repo, file, &githubapi.ReposGetContentParams{Ref: &ref}))
-		if httpStatus(err) == http.StatusNotFound {
+		name := path.Base(file)
+		held, there := at[name]
+		if !there || held.Oid == "" {
 			continue
 		}
+		content, err := held.whole(file)
 		if err != nil {
 			return nil, err
 		}
-		content, err := base64.StdEncoding.DecodeString(strings.ReplaceAll(answer.Content, "\n", ""))
-		if err != nil || answer.Encoding != "base64" {
-			return nil, errors.Join(errors.New(file+" is not a file GitHub sent whole"), err)
-		}
 		// The name stays the same at every commit: the loader warns once per name.
-		present[path.Base(file)] = types.ConfigFile{Filename: file, Content: content}
+		present[name] = types.ConfigFile{Filename: file, Content: []byte(content)}
 	}
 	chosen := []types.ConfigFile{}
 	for _, names := range [][]string{cli.DefaultFileNames, cli.DefaultOverrideFileNames} {

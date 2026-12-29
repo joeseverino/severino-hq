@@ -12,7 +12,9 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/joeseverino/severino-hq/controller/runtime"
@@ -282,6 +284,49 @@ func TestTheCeilingNeverSendsARepositoryReadInPart(t *testing.T) {
 	}
 }
 
+// A repository's reads run beside each other, never more at once than HQ
+// means GitHub to see, and none is asked once GitHub has said to stop.
+func TestAReadAsksFewAtOnceAndNothingAfterALimit(t *testing.T) {
+	for _, limits := range []bool{false, true} {
+		synctest.Test(t, func(t *testing.T) {
+			e := newEstate(t)
+			if limits {
+				e.say(replies{appAt + "/rules/branches/main": []byte(`{"$status":429,"$headers":{"Retry-After":"60"}}`)})
+			}
+			c := e.controller()
+			var mu sync.Mutex
+			under, most, after, stopped := 0, 0, 0, time.Time{}
+			e.live = func(ask asked) (answered, bool, error) {
+				if !ask.spends() {
+					return answered{}, false, nil
+				}
+				mu.Lock()
+				under++
+				most = max(most, under)
+				if !stopped.IsZero() && time.Now().After(stopped) {
+					after++
+				}
+				mu.Unlock()
+				time.Sleep(time.Second)
+				mu.Lock()
+				defer mu.Unlock()
+				under--
+				if limits && strings.HasPrefix(ask.request, appAt+"/rules/") {
+					stopped = time.Now()
+				}
+				return answered{}, false, nil
+			}
+			report, _ := e.repositories(c)
+			if most < 2 || most > githubAtOnce {
+				t.Errorf("%d requests were under way at once, of the %d HQ means", most, githubAtOnce)
+			}
+			if whole := len(heldAfter(report)) == 1; whole == limits || stopped.IsZero() == limits || after != 0 {
+				t.Errorf("limited %t: read whole %t, and asked %d times after the limit", limits, whole, after)
+			}
+		})
+	}
+}
+
 // A 403 or 429 GitHub gives for its rate limit is the limit, with when it
 // lifts: never a refusal of the request, and never a permission to grant.
 func TestARefusalForTheRateLimitIsNamedAsTheLimit(t *testing.T) {
@@ -464,7 +509,7 @@ func TestARepositoryReadSpendsInProportionToWhatChanged(t *testing.T) {
 // files a commit fixes. Handed back what it reported, a read says the same,
 // with a completed run left for HQ to fill. What changed since is read again.
 func TestARepositoryIsNeverAskedAgainForWhatHQHolds(t *testing.T) {
-	kept := []string{"/check-suites/60/check-runs", "/actions/jobs/61", "/commits/aaaa", "/commits/aaaa/pulls", "/actions/runs/3/approvals", "/commits/9999", "/commits/9999/pulls", "/git/trees/main", "/contents/compose/web/compose.yaml", "/commits"}
+	kept := []string{"/check-suites/60/check-runs", "/actions/jobs/61", "/actions/runs/3/approvals", "/commits"}
 	e := newEstate(t)
 	c := e.controller()
 	first, _ := e.pass(c, nil)
@@ -521,7 +566,7 @@ func TestARepositoryIsNeverAskedAgainForWhatHQHolds(t *testing.T) {
 	}
 
 	// A read GitHub failed one app's file for leaves no layout held.
-	e.say(replies{appAt + "/contents/compose/web/compose.yaml?ref=" + first.repositories[0].Head.Sha: []byte(`{"$status":500}`)})
+	e.say(replies{"POST api.github.com/graphql?compose=example/app": []byte(`{"$status":500}`)})
 	if cut, _ := e.pass(c, nil); len(cut.repositories[0].Compose) != 0 {
 		t.Errorf("a layout a failed read cut short was reported: %v", cut.repositories[0].Compose)
 	}

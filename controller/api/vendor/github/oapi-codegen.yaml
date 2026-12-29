@@ -48,7 +48,6 @@ output-options:
     - dependabot/list-alerts-for-repo
     - git/create-ref
     - git/delete-ref
-    - git/get-tree
     - git/update-ref
     - issues/create-comment
     - issues/list-comments
@@ -75,7 +74,6 @@ output-options:
     - repos/list-deployment-statuses
     - repos/list-deployments
     - repos/list-pull-requests-associated-with-commit
-    - repos/list-releases
     - secret-scanning/list-alerts-for-repo
     - security-advisories/list-repository-advisories
     - users/get-authenticated

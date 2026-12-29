@@ -3,6 +3,7 @@
 package providers
 
 import (
+	"cmp"
 	"context"
 	"crypto/x509"
 	"encoding/json"
@@ -426,6 +427,35 @@ func gather[P, T any](parts []P, all string, read func(P) ([]T, error), refused 
 		refused(part, failures[i])
 	}
 	return found, nil
+}
+
+// together makes each of reads at once and is the first's error, in their
+// order. What bounds GitHub's is their installation's turns (githubAtOnce).
+func together(reads ...func() error) error {
+	failed := make([]error, len(reads))
+	var group sync.WaitGroup
+	for i, read := range reads {
+		group.Go(func() { failed[i] = read() })
+	}
+	group.Wait()
+	return cmp.Or(failed...)
+}
+
+// eachTogether is together for each index of n things.
+func eachTogether(n int, read func(int) error) error {
+	reads := make([]func() error, n)
+	for i := range reads {
+		reads[i] = func() error { return read(i) }
+	}
+	return together(reads...)
+}
+
+// into has a request's answer kept at found.
+func into[T any](found *T, ask func() (T, error)) func() error {
+	return func() (err error) {
+		*found, err = ask()
+		return err
+	}
 }
 
 // eachConnection is one kind read through each connection of refs. A refused
