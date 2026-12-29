@@ -1,6 +1,7 @@
 package host
 
 import (
+	"bufio"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -67,6 +68,21 @@ type Operator struct {
 	// then what stdin holds: the secret alone.
 	Ask   func(ctx context.Context, question string, hidden bool) (string, error)
 	Piped io.Reader
+}
+
+// Restores asks whether to go on with a restore, once out says what it means:
+// the person types the word, or stdin holds it.
+func (o Operator) Restores(ctx context.Context, out io.Writer) func(asked string) bool {
+	return func(asked string) bool {
+		fmt.Fprintln(out, asked)
+		var answer string
+		if o.Ask != nil {
+			answer, _ = o.Ask(ctx, "Type restore to go on: ", false)
+		} else {
+			answer, _ = bufio.NewReader(o.Piped).ReadString('\n')
+		}
+		return strings.TrimSpace(answer) == "restore"
+	}
 }
 
 // What an operator may say of a connection beside its settings: its name in

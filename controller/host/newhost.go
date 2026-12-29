@@ -61,10 +61,14 @@ type Place struct {
 // makes the keys and records the release, then installs it as every install does
 // (Install), has Tailscale serve it and has HQ make its first operator.
 //
+// Given an archive, a new server gets HQ as the archive holds it: no account is
+// asked for, and the archive is restored (Restore) before Tailscale serves HQ
+// or a backup is made.
+//
 // Run again it changes nothing, and goes on from where one was cut off. On a
 // host that runs another release it is a deploy of image that only goes
 // forward.
-func (d *Deployer) InstallImage(ctx context.Context, image string, place Place, person Operator) error {
+func (d *Deployer) InstallImage(ctx context.Context, image, archive string, place Place, person Operator) error {
 	if _, err := d.Source.Deployable(image); err != nil {
 		return err
 	}
@@ -74,6 +78,14 @@ func (d *Deployer) InstallImage(ctx context.Context, image string, place Place, 
 	}
 	// One cut off before HQ first started leaves a record of nothing that ran.
 	first := err != nil || !d.started(ctx)
+	if archive != "" {
+		if !first {
+			return fmt.Errorf("HQ is on this server already, and nothing was changed: sudo hq-host restore %s puts the archive in its place, and sudo hq-host install %s then finishes an install that was cut off", archive, runs)
+		}
+		if _, err := os.Stat(archive); err != nil {
+			return fmt.Errorf("nothing was changed: %w", err)
+		}
+	}
 	if !first && runs != image {
 		d.Forward = true
 		return d.Deploy(ctx, image, "", nil)
@@ -83,7 +95,7 @@ func (d *Deployer) InstallImage(ctx context.Context, image string, place Place, 
 		return err
 	}
 	var who *account
-	if first {
+	if first && archive == "" {
 		if who, err = person.account(ctx, d.Out); err != nil {
 			return err
 		}
@@ -104,7 +116,11 @@ func (d *Deployer) InstallImage(ctx context.Context, image string, place Place, 
 	if err != nil {
 		return err
 	}
-	if err := d.install(ctx, config); err != nil {
+	err = d.install(ctx, config)
+	if err == nil && archive != "" {
+		err = d.Restore(ctx, archive, person.Restores(ctx, d.Out))
+	}
+	if err != nil {
 		// What cancelled the install does not cancel this.
 		if first {
 			err = errors.Join(err, d.withdraw(context.WithoutCancel(ctx)))

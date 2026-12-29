@@ -5,7 +5,6 @@
 package main
 
 import (
-	"bufio"
 	"context"
 	"fmt"
 	"github.com/joeseverino/severino-hq/controller/internal/born"
@@ -101,13 +100,16 @@ var commands = []command{
 		return c.ended(deployer(c.stdout).Replace(ctx, values[0]))
 	}},
 	{usage.Form{Words: "install IMAGE", Does: "make this a host that runs IMAGE: check what HQ needs of it, verify and pull IMAGE, set it up, have Tailscale serve HQ and make its first operator"}, false, func(ctx context.Context, c call, values []string) int {
-		return c.ended(deployer(c.stdout).InstallImage(ctx, values[0], host.Place{}, operator(c)))
+		return c.ended(deployer(c.stdout).InstallImage(ctx, values[0], "", host.Place{}, operator(c)))
 	}},
 	{usage.Form{Words: "install --address ADDRESS IMAGE", Does: "the same, with HQ at ADDRESS, which a proxy of yours on this host serves to the network it asks for"}, false, func(ctx context.Context, c call, values []string) int {
-		return c.ended(deployer(c.stdout).InstallImage(ctx, values[1], host.Place{Address: values[0]}, operator(c)))
+		return c.ended(deployer(c.stdout).InstallImage(ctx, values[1], "", host.Place{Address: values[0]}, operator(c)))
 	}},
 	{usage.Form{Words: "install --address ADDRESS --network NETWORK IMAGE", Does: "the same, to the devices on NETWORK, such as 10.0.0.0/24"}, false, func(ctx context.Context, c call, values []string) int {
-		return c.ended(deployer(c.stdout).InstallImage(ctx, values[2], host.Place{Address: values[0], Networks: values[1]}, operator(c)))
+		return c.ended(deployer(c.stdout).InstallImage(ctx, values[2], "", host.Place{Address: values[0], Networks: values[1]}, operator(c)))
+	}},
+	{usage.Form{Words: "install --restore ARCHIVE IMAGE", Does: "make a new server one that runs IMAGE with HQ as ARCHIVE, a decrypted one, holds it, in place of a first operator"}, false, func(ctx context.Context, c call, values []string) int {
+		return c.ended(deployer(c.stdout).InstallImage(ctx, values[1], values[0], host.Place{}, operator(c)))
 	}},
 	{usage.Form{Words: "install", Does: "set the host up for the release in the root-owned tree"}, false, func(ctx context.Context, c call, _ []string) int {
 		return c.ended(deployer(c.stdout).Install(ctx))
@@ -166,16 +168,7 @@ var commands = []command{
 		return c.ended(machine(c.stdout).SetUpBackup(ctx, host.BackupSettingsFile))
 	}},
 	{usage.Form{Words: "restore ARCHIVE", Does: "put HQ back as ARCHIVE, a decrypted one or the directory it was extracted to, holds it, or change nothing and say why"}, false, func(ctx context.Context, c call, values []string) int {
-		return c.ended(deployer(c.stdout).Restore(ctx, values[0], func(asked string) bool {
-			fmt.Fprintln(c.stdout, asked)
-			person := operator(c)
-			if person.Ask != nil {
-				answer, err := person.Ask(ctx, "Type restore to go on: ", false)
-				return err == nil && strings.TrimSpace(answer) == "restore"
-			}
-			answer, _ := bufio.NewReader(person.Piped).ReadString('\n')
-			return strings.TrimSpace(answer) == "restore"
-		}))
+		return c.ended(deployer(c.stdout).Restore(ctx, values[0], operator(c).Restores(ctx, c.stdout)))
 	}},
 	{usage.Form{Words: "unit --serve", Does: "stop, start or restart the unit a container names, as one request on stdin asks (package unit)"}, true, func(ctx context.Context, c call, _ []string) int {
 		return unit.Main(ctx, c.euid, c.stdin, c.stdout, systemd.Units())
