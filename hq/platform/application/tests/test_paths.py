@@ -499,18 +499,23 @@ class ExposureTests(TestCase):
 
     def test_a_gate_on_one_path_leaves_the_name_open_and_says_where(self):
         estate()
-        app = {"id": "a1", "name": "Shop admin", "domain": "shop.example.com/admin*", "type": "self_hosted"}
-        store("cloudflare.access_app", {"connection_ref": CLOUDFLARE, **app})
+        app = {"connection_ref": CLOUDFLARE, "id": "a1", "name": "Shop admin", "type": "self_hosted"}
+        for named in (
+            {"domain": "shop.example.com/admin*"},
+            {"domain": "example.net", "destinations": ["example.net", "shop.example.com/admin*"]},
+        ):
+            with self.subTest(**named):
+                store("cloudflare.access_app", {**app, **named})
 
-        with projection_scope():
-            exposure = exposure_of_name("shop.example.com")
+                with projection_scope():
+                    exposure = exposure_of_name("shop.example.com")
 
-        self.assertEqual(exposure.level, OPEN)
-        self.assertEqual((exposure.worst.gates, exposure.worst.path_gates), ((), ("/admin*",)))
-        # The path's own step names the part gated, never the site as behind it.
-        with projection_scope():
-            edge = next(hop for hop in path_to("shop.example.com").routes[0].hops if hop.step == "edge")
-        self.assertEqual([link.label for _relation, link in edge.overlays], ["/admin*: Shop admin"])
+                self.assertEqual(exposure.level, OPEN)
+                self.assertEqual((exposure.worst.gates, exposure.worst.path_gates), ((), ("/admin*",)))
+                # The path's own step names the part gated, never the site as behind it.
+                with projection_scope():
+                    edge = next(hop for hop in path_to("shop.example.com").routes[0].hops if hop.step == "edge")
+                self.assertEqual([link.label for _relation, link in edge.overlays], ["/admin*: Shop admin"])
 
     def test_a_name_nothing_routes_is_unreachable_only_once_the_routes_were_read(self):
         with projection_scope():

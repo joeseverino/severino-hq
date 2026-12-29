@@ -90,7 +90,7 @@ func withoutNames(app map[string]any, removed []string) (map[string]any, []strin
 		kind, _ := destination["type"].(string)
 		uri, _ := destination["uri"].(string)
 		name, _ := destination["hostname"].(string)
-		host := accessDestinationHost(kind, uri, name)
+		host, _, _ := strings.Cut(accessDestination(kind, uri, name), "/")
 		if host != "" && gone(host) {
 			changed = true
 			continue

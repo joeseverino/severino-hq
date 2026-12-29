@@ -180,9 +180,9 @@ def path_gates_of(hostname: str) -> tuple[str, ...]:
 
 def _gates(hostname: str) -> tuple[tuple[str, tuple[str, ...]], ...]:
     return tuple(
-        (f"{joined.relation}: {joined.title}".rstrip(": "), joined.record.paths_on(hostname) or ())
+        (f"{joined.relation}: {joined.title}".rstrip(": "), paths)
         for joined in readings().about(Subject.of(hostnames=(hostname,)))
-        if joined.on.hostnames and isinstance(joined.record, AccessAppRecord)
+        if isinstance(joined.record, AccessAppRecord) and (paths := joined.record.paths_on(hostname)) is not None
     )
 
 
