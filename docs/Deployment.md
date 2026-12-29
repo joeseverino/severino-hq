@@ -141,7 +141,10 @@ one only in a later release),
 or that rollback starts from a backup ([Backup](Backup.md)). A column leaves in
 two releases, since Django's every query names each column a model declares:
 undeclared in one, the table keeping it nullable or with a `db_default`, and
-dropped in the next. A release older
+dropped in the next. A closed shape a value is stored in gains no field either,
+since the release before refuses it: the new fact is stored in a column of its
+own, and `image:verify:upgrade` has that release load what this one stores.
+A release older
 than connected GitHub accounts drops each one at its person's next sign-in and
 does not end it at GitHub, so people disconnect before the rollback, or connect
 again once HQ is forward. A release that

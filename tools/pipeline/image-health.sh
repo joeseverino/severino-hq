@@ -19,7 +19,8 @@
 # it declares and the rest of what HQ stores, and IMAGE's release phase
 # migrates it and loads every stored value through its shapes (`manage.py
 # stored_json`), so a shape that tightens refuses here what it would refuse on
-# a host. That release also seeds the database the web serves (`manage.py seed
+# a host. That release then loads what IMAGE stores the same way, as a rollback
+# by hand has it do. It also seeds the database the web serves (`manage.py seed
 # scale`, hq/platform/core/bench.py), which IMAGE's release phase migrates and
 # its web loads the same way.
 set -euo pipefail
@@ -29,6 +30,7 @@ root=$(cd "$(dirname "$0")/../.." && pwd)
 name="severino-hq-health-$$"
 data="$name-data"
 examples="$name-examples"
+back="$name-back"
 volume=$data
 # Under the checkout, which Colima's VM mounts, as it mounts nothing in /tmp.
 mkdir -p "$root/var"
@@ -36,7 +38,7 @@ scratch=$(mktemp -d "$root/var/image-health.XXXXXX")
 # shellcheck disable=SC2329  # invoked by the EXIT trap below
 cleanup() {
   docker rm --force --volumes "$name" "$name-release" >/dev/null 2>&1 || true
-  docker volume rm --force "$data" "$examples" >/dev/null 2>&1 || true
+  docker volume rm --force "$data" "$examples" "$back" >/dev/null 2>&1 || true
   rm -rf "$scratch"
 }
 trap cleanup EXIT
@@ -83,6 +85,15 @@ if [ -n "${UPGRADE_FROM:-}" ]; then
   host_run release "$image" python manage.py stored_json
   docker "${run[@]}" >"$log" 2>&1 ||
     failed "Stored values refused" "A value $UPGRADE_FROM's example estate stored does not load through this release's shapes."
+
+  # And back: a rollback by hand keeps this release's database, so what this
+  # release stores, each certificate's report among it, loads there too.
+  volume=$back
+  host_run release "$image" python manage.py seed standard --owner drill
+  docker "${run[@]}" >"$log" 2>&1 || failed "Not seeded" "This release did not write its example estate."
+  host_run release "$UPGRADE_FROM" python manage.py stored_json
+  docker "${run[@]}" >"$log" 2>&1 ||
+    failed "Not gone back on" "$UPGRADE_FROM refuses a value this release's example estate stored, so HQ would fail after a rollback by hand. Store it where that release does not look."
   volume=$data
 
   # The scale the bench's own tests seed at, which takes seconds.
