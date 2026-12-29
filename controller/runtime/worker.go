@@ -231,7 +231,14 @@ func (q *queue) applyOne(ctx context.Context) (bool, *ProviderError, error) {
 		}
 		return nil
 	})
-	result, err := w.execute(WithReached(keeping, func(status any) {
+	var madeAs *GitHubMadeAs
+	naming := WithMadeAs(keeping, func(as GitHubMadeAs) {
+		// The merge that was asked for comes first; what HQ puts back after it is its own.
+		if madeAs == nil {
+			madeAs = &as
+		}
+	})
+	result, err := w.execute(WithReached(naming, func(status any) {
 		var progress RunProgress
 		if data, err := json.Marshal(status); err == nil && json.Unmarshal(data, &progress.Status) == nil {
 			_ = w.Bridge.Renew(ctx, w.ID, pending.Operation.ID, progress)
@@ -258,6 +265,7 @@ func (q *queue) applyOne(ctx context.Context) (bool, *ProviderError, error) {
 		Message:            result.Message,
 		Changed:            result.Changed,
 		Detail:             detail,
+		MadeAs:             madeAs,
 		Limited:            refusal != nil && refusal.Limited,
 	}
 	if err := q.report(func() error { return w.report(ctx, pending.Operation.ID, report) }); err != nil {

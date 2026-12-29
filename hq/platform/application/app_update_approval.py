@@ -97,6 +97,7 @@ lazy from .images import ImageRef
 lazy from .infrastructure import save_carried
 lazy from .instance_rows import Carried, Move, carried, handed, named_by, rows
 lazy from .labels import Listed, dotted, lower_first, short_commit
+lazy from .landings import Landing
 lazy from .machines import served_by
 lazy from .payload_words import changed_words
 lazy from .playbook_reach import LoginRefused
@@ -517,6 +518,12 @@ def moves_in(row: WorkflowInstance) -> tuple[Move, ...]:
     return tuple(each if each.pin or not made else each.model_copy(update={"after": made}) for each in moves)
 
 
+def landing(work: OperationRequest) -> Landing:
+    """What a merge says in git: what the update it lands moves."""
+
+    return Landing(moves_in(work.instance) if work.instance is not None else ())
+
+
 @transaction.atomic
 def approve_update(
     command: ApproveUpdateCommand, *, consented: Consented, current: tuple[AppUpdate, ...]
@@ -788,6 +795,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             verb="Approve",
             wants="merge and apply an app update",
             tools=("github_app",),
+            lands=True,
         ),
         CapabilitySpec(
             APPLY,

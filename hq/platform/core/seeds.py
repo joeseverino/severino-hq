@@ -396,6 +396,16 @@ def _github_account(state: example_estate.work.GitHubAccountState) -> Callable[[
     return lambda owner: example_estate.work.github_account(owner, state)
 
 
+def _as_app(at: str) -> Callable[[Any], None]:
+    """A firewall's path left as ``at`` says (``seeded_updates.path_changed``) by a person HQ cannot act on GitHub as."""
+
+    def seed(owner: Any) -> None:
+        example_estate.work.github_account(owner, "ended")
+        seeded_updates.path_changed(at)(owner)
+
+    return seed
+
+
 def _retired(owner: AbstractBaseUser) -> None:
     """The example estate with an on-demand container stopped and another
     removed, each still proxied by name, so the machine's page and its
@@ -831,6 +841,8 @@ SEEDS: dict[str, Seed] = {
     **{f"site-{at}": _on_estate(seeded_updates.site_left(at)) for at in (*_SITES, *_SERVERS, *_SETUPS)},
     # A path of the machine's firewall changed from its page: its preview says more than that, or that alone.
     **{f"firewall-{at}": _on_estate(seeded_updates.path_changed(at)) for at in _FIREWALLS},
+    # The same asked by the agent, where its approver's access to GitHub ended: merged as HQ's App.
+    **{f"firewall-{at}-as-app": _on_estate(_as_app(at)) for at in ("agent-asked", "agent-done")},
     # Applied only by a playbook written for another machine.
     "app-updates-elsewhere": _on_estate(seeded_updates.updates_elsewhere),
     # The merged app released on its machine by another playbook than the one that applies updates.

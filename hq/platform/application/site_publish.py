@@ -846,6 +846,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
                 "Undo sends the lines as they were.",
             ),
             tools=("github_app", "forgejo", "ssh", "adguard"),
+            lands=True,
         ),
         CapabilitySpec(
             REMOVE,
@@ -866,6 +867,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
                 "Take its name out of AdGuard Home last, where HQ wrote it and it leads to that server.",
             ),
             tools=("github_app", "forgejo", "ssh", "adguard"),
+            lands=True,
         ),
         CapabilitySpec(
             APPROVE,

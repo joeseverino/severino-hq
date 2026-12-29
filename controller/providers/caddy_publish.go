@@ -269,7 +269,7 @@ func (p *publishing) run(ctx context.Context, asked runtime.PublishInput) (chang
 	answer, err := p.serve(ctx, asked, at)
 	if err != nil {
 		if merged != nil && answer.Outcome == edge.SitesRefused {
-			err = p.putBack(ctx, merged.Commit, title, asked.Body, now, was, err)
+			err = p.putBack(ctx, asked, merged.Commit, title, now, was, err)
 		}
 		return false, "", err
 	}
@@ -426,16 +426,22 @@ func (p *publishing) changes(ctx context.Context, files serverFolder, stood edge
 // putBack undoes in git the change merged as commit, which the server refused,
 // by landing the site as it was before it. A file changed since is left alone:
 // the server's refusal may be of that change. It says what the change it undoes
-// said, whose workflow in HQ holds the refusal.
-func (p *publishing) putBack(ctx context.Context, commit, title, body string, now, was *edge.Site, refusal error) error {
+// said, whose workflow in HQ holds the refusal. Nobody asked for it, so HQ's App
+// merges it whoever merged the change.
+func (p *publishing) putBack(ctx context.Context, asked runtime.PublishInput, commit, title string, now, was *edge.Site, refusal error) error {
 	runtime.Reached(ctx, p.status)
 	var merged *runtime.GitMerge
-	held, err := p.git.head(ctx, edge.ReverseProxy, sitesFile(p.server))
+	var held gitHead
+	git, err := p.r.gitHostOf(runtime.AsApp(ctx), asked.Repository)
+	if err == nil {
+		p.git = git
+		held, err = git.head(ctx, edge.ReverseProxy, sitesFile(p.server))
+	}
 	if err == nil {
 		if held.Changed != commit {
 			err = &ProviderError{Message: sitesFile(p.server) + " changed again since"}
 		} else {
-			merged, _, err = p.landing(sitesBranch+"back/", "Put back: "+title, body, now, was).land(ctx)
+			merged, _, err = p.landing(sitesBranch+"back/", "Put back: "+title, asked.Body, now, was).land(ctx)
 		}
 	}
 	if err != nil {

@@ -34,7 +34,8 @@ from hq.domains.control_plane.observations.portainer import CONTAINER_KIND, RUNT
 from hq.domains.control_plane.observations.public_registry import DIGEST_KIND, IMAGE_KIND, VULNERABILITY_KIND
 from hq.domains.control_plane.provider_adapters import github as delivery
 from hq.domains.control_plane.provider_adapters.contracts import UNOFFERED
-from hq.domains.control_plane.provider_adapters.github import account_key, granting
+from hq.domains.control_plane.provider_adapters.github import granting
+from hq.domains.control_plane.provider_adapters.github_account import account_key
 from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE_KIND
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.control_plane.reading_parts import clean_refused_parts

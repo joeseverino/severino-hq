@@ -448,6 +448,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
                 *_GOES_ON,
             ),
             tools=("github_app",),
+            lands=True,
         ),
         CapabilitySpec(
             REMOVE,
@@ -469,5 +470,6 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
                 *_GOES_ON,
             ),
             tools=("github_app",),
+            lands=True,
         ),
     )

@@ -22,7 +22,7 @@ from pydantic import Field
 from hq.domains.control_plane.desired_state import write_desired
 from hq.domains.control_plane.models import ManagedResource, OperationRequest
 from hq.domains.control_plane.observations.github import PROVIDER, WebhookRecord
-from hq.domains.control_plane.provider_adapters.github import (
+from hq.domains.control_plane.provider_adapters.github_account import (
     ACCOUNT_KIND,
     CODE_SLOT,
     account_key,

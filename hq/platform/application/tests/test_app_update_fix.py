@@ -168,6 +168,19 @@ class ProposedFixTests(TestCase):
         # Every step is the person's who pressed Fix.
         self.assertEqual({each.requested_actor for each in OperationRequest.objects.all()}, {PERSON.actor})
 
+    def test_the_merge_its_checks_let_through_is_the_pressers_and_the_proposal_is_hqs(self):
+        self.propose()
+        with transaction.atomic():
+            opening = claim_next_operation(CONTROLLER, capabilities=(("github.proposal", "propose"),))
+            self.assertNotIn("author", opening)
+            transaction.set_rollback(True)
+        self.opened()
+        self.read(PASSED)
+
+        merge = claim_next_operation(CONTROLLER, capabilities=(("github.pull_request", "merge"),))
+        self.assertEqual(merge["author"]["person"], get_user_model().objects.get(username=PERSON.actor).pk)
+        self.assertIn(f"Requested by `{PERSON.actor}", merge["input"]["body"])
+
     def test_a_finding_is_the_row_of_the_fix_pressed_on_it(self):
         self.arrange(privileged=True)
         self.assertTrue(self.propose(check="not-privileged")["ok"])

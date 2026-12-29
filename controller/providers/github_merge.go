@@ -15,8 +15,9 @@ import (
 // refuses it once the branch moved. A refusal reports why, in the words
 // GitHubMergeRefusal declares.
 
-// githubMergeWrite is what a merge's token holds: Contents write to land the
-// commit, Pull requests write to merge.
+// githubMergeWrite is what the App's token of a change to git holds: Contents
+// write for its branch, its commit and its merge, Pull requests write to open
+// and close its pull request.
 var githubMergeWrite = githubapi.AppPermissions{Contents: githubapi.AppPermissionsContentsWrite, PullRequests: githubapi.AppPermissionsPullRequestsWrite}
 
 // githubMergeQuery asks what the merge is judged by, the checks as the reading
@@ -77,6 +78,13 @@ type githubMerging struct {
 // any part, more checks than one page holds, none at all) merges nothing. One
 // GitHub already merged at that head is the answer.
 func (r *Registry) githubMerge(ctx context.Context, spec runtime.GitHubPullRequestSpec, _ Object) (Result, error) {
+	asked, err := runtime.AskedFrom(ctx, runtime.Pending_Input.AsMergeInput)
+	if err != nil {
+		return Result{}, err
+	}
+	if asked == nil || asked.Body == "" {
+		return Result{}, &ProviderError{Message: "HQ said nothing of this merge, so nothing was merged"}
+	}
 	which := spec.Repository + "#" + strconv.Itoa(spec.Number)
 	git, err := r.gitHostOf(ctx, spec.Repository)
 	of, github := git.(*githubRepository)
@@ -123,7 +131,7 @@ func (r *Registry) githubMerge(ctx context.Context, spec runtime.GitHubPullReque
 	if !checksEnded(checks) {
 		return Result{}, mergeRefused(runtime.GitHubMergeRefusalChecksPending, which+" has no passing checks at "+head+" yet.")
 	}
-	merged, answer, err := of.squash(ctx, gitProposal{Number: spec.Number, Commit: spec.HeadSha}, "", "")
+	merged, answer, err := of.squash(ctx, gitProposal{Number: spec.Number, Commit: spec.HeadSha}, "", asked.Body)
 	switch answer {
 	case squashMoved:
 		return Result{}, moved

@@ -131,6 +131,12 @@ def send(action: str, payload: Any, app: Any) -> Answer:
 # One payload each action takes, conforming to the contract, with a string in
 # every place a provider's words can arrive.
 EXAMPLES: dict[str, Any] = {
+    "keep-grant": {
+        "person": 1,
+        "was": None,
+        "now": "hq2.00000000.Zmlyc3Q",
+        "account": None,
+    },
     "report": {
         "success": True,
         "observed_generation": 1,

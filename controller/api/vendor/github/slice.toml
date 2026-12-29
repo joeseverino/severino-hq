@@ -1,7 +1,7 @@
 # What ../slice.py keeps of GitHub's REST description; the operations are oapi-codegen.yaml's.
 strip = ["readOnly", "writeOnly", "format", "default"]
 drop-examples = true
-sends = ["apps/delete-authorization", "apps/create-installation-access-token", "checks/create", "checks/update", "git/create-ref", "git/update-ref", "issues/create-comment", "pulls/create", "pulls/merge", "pulls/update", "repos/create-deployment", "repos/create-deployment-status"]
+sends = ["apps/delete-authorization", "apps/create-installation-access-token", "apps/scope-token", "checks/create", "checks/update", "git/create-ref", "git/update-ref", "issues/create-comment", "pulls/create", "pulls/merge", "pulls/update", "repos/create-deployment", "repos/create-deployment-status"]
 # GitHub answers each model bare, so the generated client decodes it, and
 # [decodes] names only the variant of a union answer the provider reads.
 answers = true
@@ -48,6 +48,7 @@ encodes = ["issues/update"]
 "actions-repository-permissions" = ["allowed_actions", "sha_pinning_required"]
 "actions-variable" = ["name"]
 "artifact" = ["id", "name", "size_in_bytes", "expired", "expires_at", "workflow_run"]
+"authorization" = ["token"]
 "check-annotation" = ["path", "start_line", "annotation_level", "message"]
 "check-run" = ["id", "status", "conclusion", "started_at", "name", "html_url", "check_suite", "output.title", "output.summary"]
 "code-scanning-alert-items" = ["rule"]
@@ -64,7 +65,7 @@ encodes = ["issues/update"]
 "deployment-status" = ["state", "description", "target_url", "log_url", "created_at"]
 "environment-approvals" = ["state", "user"]
 "environment" = ["name", "protection_rules", "deployment_branch_policy"]
-"full-repository" = ["id", "private", "archived", "html_url", "default_branch", "visibility", "pushed_at"]
+"full-repository" = ["id", "private", "archived", "html_url", "default_branch", "visibility", "pushed_at", "permissions.push"]
 "git-ref" = ["ref"]
 "git-tree" = ["truncated", "tree"]
 "hook-delivery-item" = ["guid", "event", "action", "status", "status_code", "delivered_at"]

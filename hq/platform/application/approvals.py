@@ -57,6 +57,7 @@ from .security import (
     AuthorizationError,
     Capability,
     Principal,
+    decides_as,
     internal_principal,
     is_interactive,
 )
@@ -598,7 +599,7 @@ def _measured(held: ApprovalRequest, principal: Principal, *, drawn: bool = Fals
     acting = askers.runs_as(
         held,
         principal.capabilities,
-        approved_by=principal.actor,
+        approved_by=decides_as(principal),
         approval=str(held.id),
         passkey_at=principal.passkey_at,
     )

@@ -9,7 +9,7 @@ import hashlib
 import logging
 from collections.abc import Iterable, Mapping
 from datetime import datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Final
 
 from django.db import IntegrityError, transaction
 from django.utils import timezone
@@ -18,13 +18,24 @@ lazy from django.contrib.auth.models import User
 
 from hq.platform.core.columns import longest
 from hq.platform.core.models import LinkedAccount
-lazy from hq.domains.control_plane.observations.github import PROFILE_KIND
-lazy from hq.domains.control_plane.provider_adapters.github import ACCOUNT_KIND, CODE_SLOT
+lazy from hq.domains.control_plane.observations.github import PROFILE_KIND, InstallationRecord
+lazy from hq.domains.control_plane.provider_adapters.github_account import (
+    ACCOUNT_KIND,
+    CODE_SLOT,
+    GitHubAuthor,
+    GitHubMadeAs,
+)
 lazy from hq.domains.control_plane.sealed_secret import sealed_slots
 lazy from hq.platform.core.audit import say_on_delete, say_on_save
 
 from .projection import projected
+lazy from .facts import last_held
+lazy from .labels import dotted, say
+lazy from .quoted import Quoted
+lazy from .roles import role_of
+lazy from .security import consenter, is_interactive, person_of
 lazy from .sweep_verdict import asked
+lazy from .tables import Fact, Said
 
 # The claim that carries the tailnet login a person's provider signs as theirs.
 TAILNET_CLAIM = "tailscale_principal"
@@ -34,7 +45,9 @@ SIGNED = "SSO-signed principal link"
 
 if TYPE_CHECKING:
     from hq.domains.control_plane.models import ManagedResource, OperationRequest
-    from hq.domains.control_plane.provider_adapters.github import AccountInput, GitHubGrantKept
+    from hq.domains.control_plane.provider_adapters.github_account import AccountInput, GitHubAsApp, GitHubGrantKept
+
+    from .security import Principal
 
 logger = logging.getLogger("severino.auth")
 
@@ -125,6 +138,66 @@ def linked_login(user, provider: LinkedAccount.Provider) -> str:
 
 def github_account_of(person: int) -> LinkedAccount | None:
     return LinkedAccount.objects.filter(user=person, provider=LinkedAccount.Provider.GITHUB).first()
+
+
+def author(acting: Principal) -> GitHubAuthor | None:
+    """Whom a change to git that ``acting`` asks for is merged on GitHub as: the
+    one rule. The person whose own decision it runs by (``consenter``), with
+    the grant they gave HQ or why it may not be used; None for an agent's or
+    HQ's own, which is the App's."""
+
+    decided = consenter(acting)
+    # An agent has a person too (``person_of``), whose decision its own is not.
+    if not is_interactive(decided) or (person := person_of(decided)) is None:
+        return None
+    linked = github_account_of(person.pk)
+    withheld: GitHubAsApp | None = None
+    if not person.is_active or not role_of(person):
+        withheld = "no_role"
+    elif linked is None:
+        withheld = "not_connected"
+    elif not linked.grant:
+        withheld = "ended"
+    return GitHubAuthor(
+        person=person.pk,
+        login=linked.login if linked else "",
+        grant=linked.grant if linked and withheld is None else None,
+        withheld=withheld,
+    )
+
+
+def would_be(acting: Principal) -> GitHubMadeAs:
+    """Whom a change ``acting`` decides now would be merged as, until the controller finds otherwise."""
+
+    found = author(acting)
+    if found is None:
+        return GitHubMadeAs(login="", because=None)
+    return GitHubMadeAs(login=found["login"] if found["grant"] else "", because=found["withheld"])
+
+
+_BECAUSE: Final[Mapping[str, str]] = {
+    "no_role": "No role in HQ",
+    "not_connected": "No GitHub account connected",
+    "ended": "Access ended on GitHub",
+    "no_access": "Can't write to the repository",
+    "no_secret": "HQ's GitHub App has no working client secret",
+}
+
+
+def merger(made_as: GitHubMadeAs | None, *, label: str = "Merged by") -> Fact:
+    """Who merges a change on GitHub, as each page says it: the person by their
+    login, else HQ's App by its own name there and why; nothing for none."""
+
+    said: Said = None
+    if made_as is not None and made_as["login"]:
+        said = Quoted(f"@{made_as['login']}")
+    elif made_as is not None:
+        app = next((record.app for _read, record in last_held(InstallationRecord) if record.app), "")
+        said = dotted(
+            say(t"{Quoted(app)} app") if app else "HQ's GitHub App",
+            _BECAUSE.get(made_as["because"] or ""),
+        )
+    return Fact(label, said)
 
 
 def handed(resource: ManagedResource) -> AccountInput:

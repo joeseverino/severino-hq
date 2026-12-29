@@ -16,6 +16,7 @@ from .history import ENTRIES, chains_made
 from .host_recap import changed_on, states_recap
 from .instance_rows import Carried, asker, carried, reads
 from .labels import Listed
+from .linked_accounts import merger
 from .page_body import History, Section, Steps
 from .pages import PageAction, offered
 from .playbook_about import change_facts
@@ -101,6 +102,7 @@ def _facts(held: Any, changed: OperationRequest | None, row: Any, asked_by: str)
         *(reach_fact(each.label, each.answer) for each in held.weighed),
         Fact("Target", Listed(*on)),
         Fact("Requested by", Quoted(asked_by)),
+        merger(next(filter(None, ((run.result or {}).get("made_as") for run in row.runs)), None) if row else None),
         Fact("Opened", row.opened_at if row else None),
     )
 

@@ -36,6 +36,31 @@ func AskedFrom[T any](ctx context.Context, as func(Pending_Input) (T, error)) (*
 	return &asked, err
 }
 
+// AuthorFrom is the person whose decision the claimed change to git is, nil
+// where HQ's App merges it.
+func AuthorFrom(ctx context.Context) *GitHubAuthor { return pendingFrom(ctx).Author }
+
+// AsApp has what HQ does alone within a claimed change be its App's.
+func AsApp(ctx context.Context) context.Context {
+	pending := pendingFrom(ctx)
+	pending.Author = nil
+	return WithPending(ctx, pending)
+}
+
+type madeAsKey struct{}
+
+// WithMadeAs carries what hears whom the action merged on GitHub as.
+func WithMadeAs(ctx context.Context, heard func(GitHubMadeAs)) context.Context {
+	return context.WithValue(ctx, madeAsKey{}, heard)
+}
+
+// MadeAs says a change was merged on GitHub as as.
+func MadeAs(ctx context.Context, as GitHubMadeAs) {
+	if heard, ok := ctx.Value(madeAsKey{}).(func(GitHubMadeAs)); ok {
+		heard(as)
+	}
+}
+
 type reachedKey struct{}
 
 // WithReached carries what hears each step the action ends to that action.

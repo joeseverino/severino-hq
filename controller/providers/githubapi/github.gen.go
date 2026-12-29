@@ -2604,6 +2604,11 @@ type Artifact struct {
 	} `json:"workflow_run,omitempty"`
 }
 
+// Authorization The authorization for an OAuth app, GitHub App, or a Personal Access Token.
+type Authorization struct {
+	Token string `json:"token"`
+}
+
 // CheckAnnotation Check Annotation
 type CheckAnnotation struct {
 	AnnotationLevel string `json:"annotation_level"`
@@ -2910,8 +2915,11 @@ type FullRepository struct {
 	DefaultBranch string `json:"default_branch"`
 	HTMLURL       string `json:"html_url"`
 	ID            int    `json:"id"`
-	Private       bool   `json:"private"`
-	PushedAt      string `json:"pushed_at"`
+	Permissions   struct {
+		Push *bool `json:"push,omitempty"`
+	} `json:"permissions,omitempty"`
+	Private  bool   `json:"private"`
+	PushedAt string `json:"pushed_at"`
 
 	// Visibility The repository visibility: public, private, or internal.
 	Visibility string `json:"visibility,omitempty"`
@@ -3558,6 +3566,27 @@ type AppsCreateInstallationAccessTokenJSONBody struct {
 type AppsDeleteAuthorizationJSONBody struct {
 	// AccessToken The OAuth access token used to authenticate to the GitHub API.
 	AccessToken string `json:"access_token"`
+}
+
+// AppsScopeTokenJSONBody defines body for AppsScopeToken for application/json ContentType.
+type AppsScopeTokenJSONBody struct {
+	// AccessToken The access token used to authenticate to the GitHub API.
+	AccessToken string `json:"access_token"`
+
+	// Permissions The permissions granted to the fine-grained access token.
+	Permissions AppPermissions `json:"permissions,omitempty"`
+
+	// Repositories The list of repository names to scope the user access token to. `repositories` may not be specified if `repository_ids` is specified.
+	Repositories []string `json:"repositories,omitempty"`
+
+	// RepositoryIds The list of repository IDs to scope the user access token to. `repository_ids` may not be specified if `repositories` is specified.
+	RepositoryIds []int `json:"repository_ids,omitempty"`
+
+	// Target The name of the user or organization to scope the user access token to. **Required** unless `target_id` is specified.
+	Target string `json:"target,omitempty"`
+
+	// TargetID The ID of the user or organization to scope the user access token to. **Required** unless `target` is specified.
+	TargetID int `json:"target_id,omitempty"`
 }
 
 // AppsListReposAccessibleToInstallationParams defines parameters for AppsListReposAccessibleToInstallation.
@@ -4213,6 +4242,9 @@ type AppsCreateInstallationAccessTokenJSONRequestBody AppsCreateInstallationAcce
 // AppsDeleteAuthorizationJSONRequestBody defines body for AppsDeleteAuthorization for application/json ContentType.
 type AppsDeleteAuthorizationJSONRequestBody AppsDeleteAuthorizationJSONBody
 
+// AppsScopeTokenJSONRequestBody defines body for AppsScopeToken for application/json ContentType.
+type AppsScopeTokenJSONRequestBody AppsScopeTokenJSONBody
+
 // ChecksCreateJSONRequestBody defines body for ChecksCreate for application/json ContentType.
 type ChecksCreateJSONRequestBody ChecksCreateJSONBody
 
@@ -4831,6 +4863,14 @@ type ClientInterface interface {
 	// Takes a body of the `application/json` content type.
 	AppsDeleteAuthorization(ctx context.Context, clientID string, body AppsDeleteAuthorizationJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// AppsScopeTokenWithBody performs a POST /applications/{client_id}/token/scoped (the `AppsScopeToken` operationId) request,
+	// with any type of body and a specified content type.
+	AppsScopeTokenWithBody(ctx context.Context, clientID string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// AppsScopeToken performs a POST /applications/{client_id}/token/scoped (the `AppsScopeToken` operationId) request.
+	// Takes a body of the `application/json` content type.
+	AppsScopeToken(ctx context.Context, clientID string, body AppsScopeTokenJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// AppsListReposAccessibleToInstallation performs a GET /installation/repositories (the `AppsListReposAccessibleToInstallation` operationId) request.
 	AppsListReposAccessibleToInstallation(ctx context.Context, params *AppsListReposAccessibleToInstallationParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -5134,6 +5174,34 @@ func (c *Client) AppsDeleteAuthorizationWithBody(ctx context.Context, clientID s
 // Takes a body of the `application/json` content type.
 func (c *Client) AppsDeleteAuthorization(ctx context.Context, clientID string, body AppsDeleteAuthorizationJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewAppsDeleteAuthorizationRequest(c.Server, clientID, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// AppsScopeTokenWithBody performs a POST /applications/{client_id}/token/scoped (the `AppsScopeToken` operationId) request,
+// with any type of body and a specified content type.
+func (c *Client) AppsScopeTokenWithBody(ctx context.Context, clientID string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewAppsScopeTokenRequestWithBody(c.Server, clientID, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// AppsScopeToken performs a POST /applications/{client_id}/token/scoped (the `AppsScopeToken` operationId) request.
+// Takes a body of the `application/json` content type.
+func (c *Client) AppsScopeToken(ctx context.Context, clientID string, body AppsScopeTokenJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewAppsScopeTokenRequest(c.Server, clientID, body)
 	if err != nil {
 		return nil, err
 	}
@@ -6243,6 +6311,53 @@ func NewAppsDeleteAuthorizationRequestWithBody(server string, clientID string, c
 	}
 
 	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewAppsScopeTokenRequest calls the generic AppsScopeToken builder with application/json body
+func NewAppsScopeTokenRequest(server string, clientID string, body AppsScopeTokenJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewAppsScopeTokenRequestWithBody(server, clientID, "application/json", bodyReader)
+}
+
+// NewAppsScopeTokenRequestWithBody constructs an http.Request for the AppsScopeToken method, with any body, and a specified content type
+func NewAppsScopeTokenRequestWithBody(server string, clientID string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "client_id", clientID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/applications/" + pathParam0 + "/token/scoped"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
 	if err != nil {
 		return nil, err
 	}
@@ -9737,6 +9852,16 @@ type ClientWithResponsesInterface interface {
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	AppsDeleteAuthorizationWithResponse(ctx context.Context, clientID string, body AppsDeleteAuthorizationJSONRequestBody, reqEditors ...RequestEditorFn) (*AppsDeleteAuthorizationReply, error)
 
+	// AppsScopeTokenWithBodyWithResponse performs a POST /applications/{client_id}/token/scoped (the `AppsScopeToken` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	AppsScopeTokenWithBodyWithResponse(ctx context.Context, clientID string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*AppsScopeTokenReply, error)
+
+	// AppsScopeTokenWithResponse performs a POST /applications/{client_id}/token/scoped (the `AppsScopeToken` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	AppsScopeTokenWithResponse(ctx context.Context, clientID string, body AppsScopeTokenJSONRequestBody, reqEditors ...RequestEditorFn) (*AppsScopeTokenReply, error)
+
 	// AppsListReposAccessibleToInstallationWithResponse performs a GET /installation/repositories (the `AppsListReposAccessibleToInstallation` operationId) request.
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -10255,6 +10380,47 @@ func (r AppsDeleteAuthorizationReply) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r AppsDeleteAuthorizationReply) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type AppsScopeTokenReply struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *Authorization
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r AppsScopeTokenReply) GetJSON200() *Authorization {
+	return r.JSON200
+}
+
+// GetBody returns the raw response body bytes
+func (r AppsScopeTokenReply) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r AppsScopeTokenReply) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r AppsScopeTokenReply) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r AppsScopeTokenReply) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -12775,6 +12941,28 @@ func (c *ClientWithResponses) AppsDeleteAuthorizationWithResponse(ctx context.Co
 	return ParseAppsDeleteAuthorizationReply(rsp)
 }
 
+// AppsScopeTokenWithBodyWithResponse performs a POST /applications/{client_id}/token/scoped (the `AppsScopeToken` operationId) request,
+// with any type of body and a specified content type.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) AppsScopeTokenWithBodyWithResponse(ctx context.Context, clientID string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*AppsScopeTokenReply, error) {
+	rsp, err := c.AppsScopeTokenWithBody(ctx, clientID, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseAppsScopeTokenReply(rsp)
+}
+
+// AppsScopeTokenWithResponse performs a POST /applications/{client_id}/token/scoped (the `AppsScopeToken` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) AppsScopeTokenWithResponse(ctx context.Context, clientID string, body AppsScopeTokenJSONRequestBody, reqEditors ...RequestEditorFn) (*AppsScopeTokenReply, error) {
+	rsp, err := c.AppsScopeToken(ctx, clientID, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseAppsScopeTokenReply(rsp)
+}
+
 // AppsListReposAccessibleToInstallationWithResponse performs a GET /installation/repositories (the `AppsListReposAccessibleToInstallation` operationId) request.
 //
 // Returns a wrapper object for the known response body format(s).
@@ -13605,6 +13793,32 @@ func ParseAppsDeleteAuthorizationReply(rsp *http.Response) (*AppsDeleteAuthoriza
 	response := &AppsDeleteAuthorizationReply{
 		Body:         bodyBytes,
 		HTTPResponse: rsp,
+	}
+
+	return response, nil
+}
+
+// ParseAppsScopeTokenReply parses an HTTP response from a AppsScopeTokenWithResponse call
+func ParseAppsScopeTokenReply(rsp *http.Response) (*AppsScopeTokenReply, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &AppsScopeTokenReply{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Authorization
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
 	}
 
 	return response, nil

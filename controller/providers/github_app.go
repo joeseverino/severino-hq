@@ -318,10 +318,20 @@ func (r *Registry) githubInstalledOn(ctx context.Context, name string) (*githubR
 }
 
 // writesAs has every request of an action on the repository, its queries too,
-// carry one token that holds permissions.
-func (g *githubRepository) writesAs(ctx context.Context, permissions githubapi.AppPermissions) (err error) {
-	g.token, err = g.r.githubToken(ctx, g.c, []string{g.name}, permissions)
-	g.grant, g.api = permissions, g.r.githubClient(g.token, true, err)
+// carry one token of the App's that holds permissions, but its merge, which is
+// the person's whose decision the action is. Whose is settled here, before
+// anything is written, so no pull request is opened that then cannot merge.
+func (g *githubRepository) writesAs(ctx context.Context, permissions githubapi.AppPermissions) error {
+	token, err := g.r.githubToken(ctx, g.c, []string{g.name}, permissions)
+	g.token, g.grant, g.api = token, permissions, g.r.githubClient(token, true, err)
+	g.merges = g.api
+	if err != nil {
+		return err
+	}
+	token, g.as, err = g.personal(ctx)
+	if token != "" {
+		g.merges = g.r.githubClient(token, true, err)
+	}
 	return err
 }
 

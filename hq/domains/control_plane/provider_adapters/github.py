@@ -45,6 +45,7 @@ from ..provider_spec import (
 )
 from ..works_with import WorksWith
 from .contracts import GitMerge, Landed
+from .github_account import ACCOUNT_KIND, GitHubAccountSpec, GitHubAsApp, account_key
 
 KIND = "github.delivery"
 # Shared values (``SHARED``): the controller reports a sweep's record with the
@@ -174,6 +175,11 @@ class GitHubPullRequestSpec(ProviderModel):
     )
 
 
+@MESSAGE
+class MergeInput(Landed):
+    """What a claimed merge says of itself in the commit it makes, under GitHub's own title."""
+
+
 class GitHubMergeStatus(ProviderModel):
     """What a merge reports: the commit it made and the one it was made onto,
     "" where GitHub did not say, or why GitHub refused it."""
@@ -201,6 +207,7 @@ PULL_REQUEST = ProviderSpec(
     console_label="Open pull request on GitHub",
     declaration_only=True,
     ends_with=MERGE,
+    lands="hq.platform.application.app_update_approval:landing",
 )
 # The branches HQ's pull requests of an app's Compose files are opened from:
 # Renovate's image updates, and HQ's own proposals of a hardening change.
@@ -394,70 +401,6 @@ DEPLOYMENT = ProviderSpec(
     console_label="Open deployments on GitHub",
     declaration_only=True,
 )
-ACCOUNT_KIND = "github.account"
-# Where a person's grant is kept sealed, and the code GitHub gave their browser for one.
-GRANT_SLOT = "github:grant"
-CODE_SLOT = "github:code"
-# A value sealed to the controller, which alone opens it.
-type SealedText = Annotated[str, Field(pattern=r"^hq2\.")]
-
-
-class GitHubAccountSpec(ProviderModel):
-    """One person's GitHub account being connected to HQ or disconnected,
-    which HQ declares only while the controller does it."""
-
-    person: Annotated[RecordId, Describe(api="The person in HQ, by ID.")] = Field(title="Person")
-    wants: Annotated[Literal["connect", "disconnect"], Describe(api="What is being done.")] = Field(title="Change")
-
-
-def account_key(person: int) -> str:
-    """The key a person's connecting is declared under, to which what they hold is sealed."""
-
-    return f"github-account-{person}"
-
-
-@MESSAGE
-class AccountInput(TypedDict):
-    """What connecting or ending a GitHub account works from, each sealed to the controller under the
-    record's key.
-    """
-
-    code: SealedText | None
-    """GitHub's code for the grant, with what proves who asked for it; null where a grant ends."""
-    grant: SealedText | None
-    """The grant to end; null where one is made."""
-
-
-@MESSAGE
-class GitHubAccount(TypedDict):
-    """Who GitHub says a grant is of."""
-
-    id: RecordId
-    login: str
-
-
-@MESSAGE
-class GitHubGrantKept(TypedDict):
-    """What one person's grant is now, handed to HQ before anything uses it."""
-
-    person: RecordId
-    was: SealedText | None
-    """The grant this takes the place of, as HQ handed it out; null for a new one."""
-    now: SealedText | None
-    """The grant from now on; null where GitHub takes the old one no more."""
-    account: GitHubAccount | None
-    """Whose it is, for a new one."""
-
-
-@MESSAGE
-class GitHubGrantAnswer(TypedDict):
-    """Whether HQ keeps the grant it was handed."""
-
-    ok: bool
-    refused: str
-    """Why HQ did not keep it, in a sentence; empty where it did."""
-
-
 ACCOUNT = ProviderSpec(
     ACCOUNT_KIND,
     "Your own GitHub account, connected to HQ through its GitHub App.",
@@ -499,6 +442,11 @@ SHARED = (
         "GitHubMergeRefusal",
         get_args(GitHubMergeRefusal.__value__),
         "Why GitHub refused a merge, as a refused merge's status says it.",
+    ),
+    SharedValue(
+        "GitHubAsApp",
+        get_args(GitHubAsApp.__value__),
+        "Why a change a person asked for or approved is made on GitHub as HQ's App.",
     ),
     SharedValue(
         "GitHubPullBranch",

@@ -12,6 +12,7 @@ from typing import Any, NamedTuple
 from django.utils import timezone
 
 from hq.domains.control_plane.models import ApprovalRequest, ApprovalState, ManagedResource
+lazy from hq.domains.control_plane.observations.forgejo import ForgejoRepositoryRecord
 lazy from hq.domains.control_plane.provider_adapters.automation import OPERATION_KIND
 lazy from hq.domains.control_plane.provider_spec import ProviderSpec, connection_fields
 lazy from hq.domains.control_plane.providers import PROVIDERS, read_spec
@@ -24,7 +25,7 @@ from .held_answer import stands
 from .labels import dotted
 from .payload_words import UNREAD, ChangeRow, as_written, changed_words, document, path_words
 from .quoted import Quoted
-from .security import Principal
+from .security import Principal, is_interactive
 from .tables import Fact
 from .tone import Phrase, Tone
 lazy from . import capabilities
@@ -37,10 +38,13 @@ lazy from .command_fields import named_records
 lazy from .command_forms import switch_field, switched
 lazy from .command_targets import item_name
 lazy from .entity_links import entity_link, kind_label, record_name
+lazy from .facts import records_of
 lazy from .history import asked_by, asking, who_did_each
 lazy from .infrastructure import managed
+lazy from .instance_rows import carried
 lazy from .integration_specs import ADD, TARGET, CapabilitySpec, capability_fields, capability_schema
 lazy from .labels import capfirst, lower_first, one, say
+lazy from .linked_accounts import merger, would_be
 lazy from .moments import when
 lazy from .pages import PageAction
 lazy from .playbook_about import held_title
@@ -806,10 +810,23 @@ def review(held: ApprovalRequest, principal: Principal) -> dict[str, Any]:
         "ends": ends(held) if state == ApprovalState.PENDING else "",
         "resource_url": url,
         "resource_label": label,
+        "merges_as": _merges_as(held, principal) if state == ApprovalState.PENDING else None,
         # Once approved, it follows its work and cancels it while nothing has taken it.
         **following(shown, standing, cancel),
     }
     return entry | {"facts": approval_facts(entry)}
+
+
+def _merges_as(held: ApprovalRequest, principal: Principal) -> Fact | None:
+    """Whom the change ``held`` is merged on GitHub as once ``principal``, a person, approves it."""
+
+    spec = capabilities.capability_spec(held.capability)
+    if spec is None or not spec.lands or not is_interactive(principal):
+        return None
+    repository = carried(held.instance).names.get("repository", "") if held.instance is not None else ""
+    if any(kept.repository == repository for kept in records_of(ForgejoRepositoryRecord)):
+        return None
+    return merger(would_be(principal), label="Merges as")
 
 
 def approval_facts(entry: Mapping[str, Any]) -> tuple[Fact, ...]:
@@ -833,6 +850,7 @@ def approval_facts(entry: Mapping[str, Any]) -> tuple[Fact, ...]:
         Fact("Note", Quoted(held.decision_note)),
         Fact("Cancelled if", entry["ends"]),
         Fact("Target", entry["resource_label"] if entry["resource_url"] else "", url=entry["resource_url"]),
+        *((entry["merges_as"],) if entry["merges_as"] else ()),
         Fact("Run", ran and dotted(Cell.toned(ran.label, ran.tone, ran.url), ran.note, ran.stated)),
     )
 

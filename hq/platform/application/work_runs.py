@@ -29,7 +29,8 @@ from hq.domains.control_plane.provider_adapters.caddy import publish_title
 from hq.domains.jobs.models import LAPSE as JOB_LAPSE, Job, JobState
 from hq.platform.core.attribution import queued_with
 from hq.platform.core.database import newest
-lazy from hq.domains.control_plane.provider_adapters.github import ACCOUNT_KIND, DEPLOYMENT_KIND
+lazy from hq.domains.control_plane.provider_adapters.github import DEPLOYMENT_KIND
+lazy from hq.domains.control_plane.provider_adapters.github_account import ACCOUNT_KIND
 lazy from hq.domains.jobs.runner import AUDIT_TYPE as JOB_AUDIT_TYPE
 
 from .asks import DONE, FAILED, LIVE, RUNNING, UNSTATED, Standing, read_standing

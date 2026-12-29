@@ -128,16 +128,21 @@ func (g *githubRepository) state(ctx context.Context, proposal gitProposal) (git
 }
 
 func (g *githubRepository) squash(ctx context.Context, proposal gitProposal, title, body string) (string, squashing, error) {
-	merged, err := json200(g.api.PullsMergeWithResponse(ctx, g.owner, g.repo, strconv.Itoa(proposal.Number), githubapi.PullsMergeJSONRequestBody{
+	merged, err := json200(g.merges.PullsMergeWithResponse(ctx, g.owner, g.repo, strconv.Itoa(proposal.Number), githubapi.PullsMergeJSONRequestBody{
 		MergeMethod: githubapi.PullsMergeJSONBodyMergeMethodSquash, Sha: proposal.Commit, CommitTitle: title, CommitMessage: body,
 	}))
 	if err == nil && merged.Merged && merged.Sha != "" {
+		runtime.MadeAs(ctx, g.as)
 		return merged.Sha, squashed, nil
 	}
 	if err == nil {
 		err = &ProviderError{Message: "GitHub did not merge " + g.name + "#" + strconv.Itoa(proposal.Number) + "."}
 	}
-	return "", squashAnswer(err), err
+	answer := squashAnswer(err)
+	if answer == squashUnanswered {
+		runtime.MadeAs(ctx, g.as)
+	}
+	return "", answer, err
 }
 
 func (g *githubRepository) drop(ctx context.Context, proposal gitProposal) error {

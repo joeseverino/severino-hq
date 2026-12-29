@@ -445,3 +445,35 @@ func TestLongWorkStaysLeasedAndItsReportIsSentUntilAnswered(t *testing.T) {
 		})
 	}
 }
+
+type namingProviders struct{ *fakeProviders }
+
+func (p namingProviders) Execute(ctx context.Context, resource Resource, action string) (Result, error) {
+	MadeAs(ctx, GitHubMadeAs{Login: "example-person"})
+	MadeAs(ctx, GitHubMadeAs{})
+	return p.fakeProviders.Execute(ctx, resource, action)
+}
+
+// Work that changed GitHub is reported as whom, the change asked for before
+// what HQ put back after it, though it failed; any other says nobody.
+func TestAReportSaysWhomItsChangeWasMadeAs(t *testing.T) {
+	for _, names := range []bool{true, false} {
+		w, b, p := newWorker()
+		b.Pending = []Pending{pending("first")}
+		p.ExecErr = &ProviderError{Message: "refused, and put back"}
+		if names {
+			w.Providers = namingProviders{p}
+		}
+		if _, err := w.Run(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		for _, call := range b.Calls {
+			if report, ok := call.Payload.(ControllerReport); ok && ((report.MadeAs != nil) != names || names && report.MadeAs.Login != "example-person") {
+				t.Errorf("reported as %+v", report.MadeAs)
+			}
+		}
+		if !slices.Contains(b.actions(), "report") {
+			t.Error("nothing was reported")
+		}
+	}
+}

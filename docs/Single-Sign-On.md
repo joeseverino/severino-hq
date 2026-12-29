@@ -105,13 +105,22 @@ name's menu. Starred repos reads the account you connected.
 Whoever owns HQ's GitHub App sets it up once, on the App's settings page at
 GitHub:
 
-1. Add the callback URL `https://<HQ's address>/github/callback/`.
+1. Under **Identifying and authorizing users**, press **Add redirect URI** and
+   enter `https://<HQ's address>/github/callback/` as the **Redirect URI**.
+   Leave wildcard matching off.
 2. Generate a client secret, and give it to HQ as the
    [GitHub App](Connections.md#github-app) connection's `client_secret`.
 
 HQ must be allowed to make changes through that connection (`manages`). For
 several people to connect, the App is public, or an organization they all belong
 to owns it.
+
+HQ opens each change to a repository as its App, and the person who approves it
+merges it as themselves: an app update, a site or a firewall path you press or
+approve is merged on GitHub by you. The App merges HQ's own work, and yours while
+you are not connected or cannot write to that repository. The approval page says
+who will merge under **Merges as**, and the finished run who did under
+**Merged by**.
 
 **Disconnect** ends HQ's access at GitHub and forgets the account in HQ. You can
 also end it at GitHub, under Settings, Applications, Authorized GitHub Apps.

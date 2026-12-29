@@ -341,6 +341,33 @@ func (e GitHubAccountSpecWants) Valid() bool {
 	}
 }
 
+// Defines values for GitHubAsApp.
+const (
+	GitHubAsAppEnded        GitHubAsApp = "ended"
+	GitHubAsAppNoAccess     GitHubAsApp = "no_access"
+	GitHubAsAppNoRole       GitHubAsApp = "no_role"
+	GitHubAsAppNoSecret     GitHubAsApp = "no_secret"
+	GitHubAsAppNotConnected GitHubAsApp = "not_connected"
+)
+
+// Valid indicates whether the value is a known member of the GitHubAsApp enum.
+func (e GitHubAsApp) Valid() bool {
+	switch e {
+	case GitHubAsAppEnded:
+		return true
+	case GitHubAsAppNoAccess:
+		return true
+	case GitHubAsAppNoRole:
+		return true
+	case GitHubAsAppNoSecret:
+		return true
+	case GitHubAsAppNotConnected:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GitHubDeliveryProduction.
 const (
 	GitHubDeliveryProductionCurrent GitHubDeliveryProduction = "Every extension at the commit main pins, confirmed on GitHub"
@@ -2971,6 +2998,9 @@ type ControllerReport struct {
 	// Logins Whether each login a try of a playbook's logins tried let the worker in, one per machine it names; an operation other than a try reports none.
 	Logins []AutomationLoginRecord `json:"logins,omitempty"`
 
+	// MadeAs Whom a change to git was merged on GitHub as; work that merged nothing there reports none.
+	MadeAs *GitHubMadeAs `json:"made_as,omitempty"`
+
 	// Message How the work ended, in a line; a run says only what its report leaves out, beside its outcome.
 	Message            string `json:"message,omitempty"`
 	ObservedGeneration int64  `json:"observed_generation"`
@@ -3206,6 +3236,20 @@ type GitHubAppsHeld struct {
 	History       []MainCommit   `json:"history"`
 }
 
+// GitHubAsApp Why a change a person asked for or approved is made on GitHub as HQ's App.
+type GitHubAsApp string
+
+// GitHubAuthor The person whose own decision a claimed change to git is, whom the controller merges it on GitHub as.
+type GitHubAuthor struct {
+	// Grant Their grant, sealed to the controller under their record's key; null where withheld says why.
+	Grant *SealedText `json:"grant"`
+
+	// Login Their GitHub login; empty where they have connected none.
+	Login    string       `json:"login"`
+	Person   int          `json:"person"`
+	Withheld *GitHubAsApp `json:"withheld"`
+}
+
 // GitHubDeliveryProduction What a github.delivery record says of production once it runs the commit main pins. Until then it says what stands between.
 type GitHubDeliveryProduction string
 
@@ -3320,6 +3364,15 @@ type GitHubInstallationRecord struct {
 
 // GitHubInstallationRecordSelection defines model for GitHubInstallationRecord.Selection.
 type GitHubInstallationRecordSelection string
+
+// GitHubMadeAs Whom a change to git was merged on GitHub as.
+type GitHubMadeAs struct {
+	// Because Why it was the App though a person decided it; null where it was the person, or nobody decided it.
+	Because *GitHubAsApp `json:"because"`
+
+	// Login The person's login; empty for HQ's App.
+	Login string `json:"login"`
+}
 
 // GitHubMergeRefusal Why GitHub refused a merge, as a refused merge's status says it.
 type GitHubMergeRefusal string
@@ -4080,6 +4133,11 @@ type MainCommit struct {
 	Subject string   `json:"subject"`
 }
 
+// MergeInput What a claimed merge says of itself in the commit it makes, under GitHub's own title.
+type MergeInput struct {
+	Body string `json:"body"`
+}
+
 // MountUser defines model for MountUser.
 type MountUser struct {
 	Container   string `json:"container"`
@@ -4127,7 +4185,10 @@ type PassPhases struct {
 
 // Pending The operation a claim leased, with the contract version and resource it is of. verification is the action's declared verification policy, when it has one; input is what claimed work binds to.
 type Pending struct {
-	// Input What a claimed run, try of the logins, approval of routes, publish of a route, save of a firewall's path, proposal or person's GitHub account binds to; a claim of any other work carries none.
+	// Author Whose decision a claimed change to git is; absent where nobody's own is, so HQ's App merges it.
+	Author *GitHubAuthor `json:"author,omitempty"`
+
+	// Input What a claimed run, try of the logins, approval of routes, publish of a route, save of a firewall's path, proposal, merge or person's GitHub account binds to; a claim of any other work carries none.
 	Input         *Pending_Input `json:"input,omitempty"`
 	OK            bool           `json:"ok"`
 	Operation     *Operation     `json:"operation"`
@@ -4138,7 +4199,7 @@ type Pending struct {
 	Verification *Verification `json:"verification,omitempty"`
 }
 
-// Pending_Input What a claimed run, try of the logins, approval of routes, publish of a route, save of a firewall's path, proposal or person's GitHub account binds to; a claim of any other work carries none.
+// Pending_Input What a claimed run, try of the logins, approval of routes, publish of a route, save of a firewall's path, proposal, merge or person's GitHub account binds to; a claim of any other work carries none.
 type Pending_Input struct {
 	union json.RawMessage
 }
@@ -6032,6 +6093,32 @@ func (t *Pending_Input) FromProposeInput(v ProposeInput) error {
 
 // MergeProposeInput performs a merge with any union data inside the Pending_Input, using the provided ProposeInput
 func (t *Pending_Input) MergeProposeInput(v ProposeInput) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsMergeInput returns the union data inside the Pending_Input as a MergeInput
+func (t Pending_Input) AsMergeInput() (MergeInput, error) {
+	var body MergeInput
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromMergeInput overwrites any union data inside the Pending_Input as the provided MergeInput
+func (t *Pending_Input) FromMergeInput(v MergeInput) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeMergeInput performs a merge with any union data inside the Pending_Input, using the provided MergeInput
+func (t *Pending_Input) MergeMergeInput(v MergeInput) error {
 	b, err := runtime.JSONMarshal(v)
 	if err != nil {
 		return err

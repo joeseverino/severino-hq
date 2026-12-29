@@ -198,6 +198,84 @@
     }
    }
   },
+  "/applications/{client_id}/token/scoped": {
+   "post": {
+    "operationId": "apps/scope-token",
+    "parameters": [
+     {
+      "name": "client_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/authorization"
+        }
+       }
+      }
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "access_token": {
+          "type": "string",
+          "description": "The access token used to authenticate to the GitHub API.",
+          "example": "e72e16c7e42f292c6912e7710c838347ae178b4a"
+         },
+         "target": {
+          "description": "The name of the user or organization to scope the user access token to. **Required** unless `target_id` is specified.",
+          "type": "string",
+          "example": "octocat"
+         },
+         "target_id": {
+          "description": "The ID of the user or organization to scope the user access token to. **Required** unless `target` is specified.",
+          "example": 1,
+          "type": "integer"
+         },
+         "repositories": {
+          "description": "The list of repository names to scope the user access token to. `repositories` may not be specified if `repository_ids` is specified.",
+          "type": "array",
+          "items": {
+           "type": "string",
+           "example": "rails"
+          }
+         },
+         "repository_ids": {
+          "description": "The list of repository IDs to scope the user access token to. `repository_ids` may not be specified if `repositories` is specified.",
+          "example": [
+           1
+          ],
+          "type": "array",
+          "items": {
+           "type": "integer"
+          }
+         },
+         "permissions": {
+          "$ref": "#/components/schemas/app-permissions"
+         }
+        },
+        "required": [
+         "access_token"
+        ]
+       }
+      }
+     }
+    }
+   }
+  },
   "/installation/repositories": {
    "get": {
     "operationId": "apps/list-repos-accessible-to-installation",
@@ -4503,6 +4581,19 @@
      "expires_at"
     ]
    },
+   "authorization": {
+    "title": "Authorization",
+    "description": "The authorization for an OAuth app, GitHub App, or a Personal Access Token.",
+    "type": "object",
+    "properties": {
+     "token": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "token"
+    ]
+   },
    "check-annotation": {
     "title": "Check Annotation",
     "description": "Check Annotation",
@@ -5330,6 +5421,17 @@
      "pushed_at": {
       "type": "string",
       "example": "2011-01-26T19:06:43Z"
+     },
+     "permissions": {
+      "type": "object",
+      "properties": {
+       "push": {
+        "type": "boolean"
+       }
+      },
+      "required": [
+       "push"
+      ]
      }
     },
     "required": [

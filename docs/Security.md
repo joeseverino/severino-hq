@@ -1276,7 +1276,18 @@ application flow with S256 PKCE.
 - **It ends from either side.** Disconnect ends it at GitHub and forgets it
   in HQ, even where GitHub does not answer. A person who revokes it at GitHub
   ends it in HQ by the App's `github_app_authorization` event, or, where that
-  is missed, when it is next renewed.
+  is missed, when it is next used or renewed.
+- **A grant is used only for its person's own decision.** HQ works out whose
+  decision a change to git is from its recorded asker and approver
+  (`linked_accounts.author`), and no browser or agent names anyone. The App
+  merges what an agent did alone, HQ's own work, what puts a failed change
+  back, and a change of someone with no role now.
+- **A person's token only merges.** The App makes every branch, commit and pull
+  request. The controller has GitHub narrow the person's token to the one
+  repository with Contents write, all a merge needs. What a server fetches git
+  with is always the App's own, which only reads.
+- **Who merges is settled before the first write.** Where the grant ended or the
+  person cannot write there, the App merges, and the run says so and why.
 
 ## The inbound-events Worker
 

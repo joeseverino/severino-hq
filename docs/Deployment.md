@@ -1280,7 +1280,8 @@ It is the only way HQ writes a server's Caddy. A server's first load, in order:
    checks a commit by, in files only root may write. It loads a commit only
    when one of these keys signed it. Use the git host's own key, never a
    person's. It proves a commit was made on that host, not who made it: the host
-   also signs edits made on its pages and through its API. Who may change the
+   also signs edits made on its pages and through its API. HQ's commit is by its
+   GitHub App, whoever merged it. Who may change the
    default branch is for the repository's own protection to say.
 
    | Commits signed with | The key's file | It holds | Also installed |
@@ -1367,7 +1368,8 @@ a playbook changes the machine starts as that run ends; a preview or a read
 holds it up for nothing ([turns](Architecture.md#previewing-a-run)).
 
 On GitHub such a merge needs a repository HQ's update plan names, and a ruleset
-that lets the GitHub App merge a pull request of its own. Require a check that
+that lets the GitHub App, and each person who connected their account, merge a pull
+request the App opened. Require a check that
 judges the files (`hq-edge sites:check`) and runs on HQ's own site branches
 (`hq/sites/<id>`) too, since GitHub counts a skipped check as passed. On Forgejo it
 needs a branch HQ's account may merge into and not push to, as `setup.sh` makes. HQ

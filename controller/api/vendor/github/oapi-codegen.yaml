@@ -38,6 +38,7 @@ output-options:
     - apps/list-installations
     - apps/list-webhook-deliveries
     - apps/list-repos-accessible-to-installation
+    - apps/scope-token
     - checks/create
     - checks/list-annotations
     - checks/list-for-ref

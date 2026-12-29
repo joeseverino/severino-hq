@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"time"
 
@@ -42,6 +43,19 @@ type githubGrant struct {
 // errGrantEnded is GitHub taking a grant no more: its person revoked it, or it
 // went unused past its life.
 var errGrantEnded = &ProviderError{Message: "Access ended on GitHub."}
+
+// errAppSecret is GitHub taking HQ's App for no one it knows, without which no
+// person's grant is renewed or narrowed.
+var errAppSecret = &ProviderError{Message: "HQ's GitHub App has no working client secret."}
+
+// asApp is why what a person decided is merged as HQ's App.
+type asApp runtime.GitHubAsApp
+
+func (a asApp) Error() string { return "merged as HQ's GitHub App: " + string(a) }
+
+// githubPersonMerge is what a person's token holds: Contents write alone merges
+// (docs.github.com/en/rest/authentication/permissions-required-for-github-apps).
+var githubPersonMerge = githubapi.AppPermissions{Contents: githubapi.AppPermissionsContentsWrite}
 
 func githubAccountKey(person int) string { return "github-account-" + strconv.Itoa(person) }
 
@@ -118,14 +132,80 @@ func (r *Registry) githubDisconnect(ctx context.Context, c githubConnection, per
 	return ended, nil
 }
 
-// githubEnd ends the whole grant token is of. One GitHub knows nothing of is
-// already ended.
-func (r *Registry) githubEnd(ctx context.Context, c githubConnection, token string) error {
+// personal is the token the person whose decision the claimed change is merges
+// it by, for the repository alone, and whom it is merged as: no token and why
+// where that is HQ's App. Only what ends their standing there, each
+// GitHub's or HQ's own word, is the App's to take over; any other failure is
+// the action's, which has written nothing yet.
+func (g *githubRepository) personal(ctx context.Context) (string, runtime.GitHubMadeAs, error) {
+	author := runtime.AuthorFrom(ctx)
+	if author == nil || author.Grant == nil {
+		as := runtime.GitHubMadeAs{}
+		if author != nil {
+			as.Because = author.Withheld
+		}
+		return "", as, nil
+	}
+	token, err := g.narrowed(ctx, *author)
+	if why, app := errors.AsType[asApp](err); app {
+		return "", runtime.GitHubMadeAs{Because: new(runtime.GitHubAsApp(why))}, nil
+	}
+	return token, runtime.GitHubMadeAs{Login: author.Login}, err
+}
+
+// narrowed is the person's token for the repository alone, or asApp.
+func (g *githubRepository) narrowed(ctx context.Context, author runtime.GitHubAuthor) (string, error) {
+	access, err := g.r.githubPersonToken(ctx, g.c, author.Person, *author.Grant)
+	var repository githubapi.FullRepository
+	if err == nil {
+		repository, err = json200(g.r.githubClient(access, false, nil).ReposGetWithResponse(ctx, g.owner, g.repo))
+		if httpStatus(err) == http.StatusUnauthorized {
+			// Revoked before it was due, and GitHub's word of it never came.
+			err = githubGrantOver(ctx, author.Person, *author.Grant)
+		}
+	}
+	// Only GitHub's own false is a no. Where it does not say, whether it narrows
+	// the token below decides.
+	if push := repository.Permissions.Push; err == nil && push != nil && !*push {
+		err = asApp(runtime.GitHubAsAppNoAccess)
+	}
+	var scoped githubapi.Authorization
+	if err == nil {
+		id, as := g.r.githubAsClient(ctx, g.c)
+		scoped, err = json200(as.AppsScopeTokenWithResponse(ctx, id, githubapi.AppsScopeTokenJSONRequestBody{AccessToken: access, Target: g.owner, Repositories: []string{g.repo}, Permissions: githubPersonMerge}))
+		mask.Learn(scoped.Token)
+		if httpStatus(err) == http.StatusUnauthorized {
+			err = errAppSecret
+		}
+	}
+	refused, _ := errors.AsType[*ProviderError](err)
+	switch {
+	case errors.Is(err, errGrantEnded):
+		return "", asApp(runtime.GitHubAsAppEnded)
+	case errors.Is(err, errAppSecret):
+		return "", asApp(runtime.GitHubAsAppNoSecret)
+	case refused != nil && !refused.Limited && slices.Contains([]int{http.StatusForbidden, http.StatusNotFound, http.StatusUnprocessableEntity}, httpStatus(err)):
+		return "", asApp(runtime.GitHubAsAppNoAccess)
+	case err == nil && scoped.Token == "":
+		err = &ProviderError{Message: "GitHub did not narrow the person's token"}
+	}
+	return scoped.Token, err
+}
+
+// githubAsClient is the client authenticated as the App's client, by its
+// secret, and the client's id.
+func (r *Registry) githubAsClient(ctx context.Context, c githubConnection) (string, *githubapi.ClientWithResponses) {
 	id, err := r.githubClientID(ctx, c)
 	headers := githubHeaders("")
 	headers["Authorization"] = "Basic " + base64.StdEncoding.EncodeToString([]byte(id+":"+c.clientSecret.Reveal()))
-	as := &githubapi.ClientWithResponses{ClientInterface: &githubapi.Client{Server: githubAPI + "/", Client: vendorDoer{r: r, err: err, headers: headers, exchange: r.githubExchange("")}}}
-	_, err = replyBody(as.AppsDeleteAuthorizationWithResponse(ctx, id, githubapi.AppsDeleteAuthorizationJSONRequestBody{AccessToken: token}))
+	return id, &githubapi.ClientWithResponses{ClientInterface: &githubapi.Client{Server: githubAPI + "/", Client: vendorDoer{r: r, err: err, headers: headers, exchange: r.githubExchange("")}}}
+}
+
+// githubEnd ends the whole grant token is of. One GitHub knows nothing of is
+// already ended.
+func (r *Registry) githubEnd(ctx context.Context, c githubConnection, token string) error {
+	id, as := r.githubAsClient(ctx, c)
+	_, err := replyBody(as.AppsDeleteAuthorizationWithResponse(ctx, id, githubapi.AppsDeleteAuthorizationJSONRequestBody{AccessToken: token}))
 	if httpStatus(err) == http.StatusNotFound {
 		return nil
 	}
@@ -149,14 +229,18 @@ func (r *Registry) githubPersonToken(ctx context.Context, c githubConnection, pe
 		return grant.Access, nil
 	}
 	renewed, err := r.githubGranted(ctx, c, url.Values{"grant_type": {"refresh_token"}, "refresh_token": {grant.Refresh}})
-	kept := runtime.GitHubGrantKept{Person: person, Was: &sealed}
 	if errors.Is(err, errGrantEnded) {
-		return "", errors.Join(err, runtime.KeepGrant(ctx, kept))
+		return "", githubGrantOver(ctx, person, sealed)
 	}
 	if err != nil {
 		return "", err
 	}
-	return renewed.Access, r.keepGrant(ctx, kept, sealed, renewed)
+	return renewed.Access, r.keepGrant(ctx, runtime.GitHubGrantKept{Person: person, Was: &sealed}, sealed, renewed)
+}
+
+// githubGrantOver is errGrantEnded once HQ is told GitHub ended the grant.
+func githubGrantOver(ctx context.Context, person int, sealed string) error {
+	return errors.Join(errGrantEnded, runtime.KeepGrant(ctx, runtime.GitHubGrantKept{Person: person, Was: &sealed}))
 }
 
 // keepGrant hands HQ grant as kept's, sealed to the key under was sealed to.
@@ -176,7 +260,7 @@ func (r *Registry) keepGrant(ctx context.Context, kept runtime.GitHubGrantKept, 
 func (r *Registry) githubClientID(ctx context.Context, c githubConnection) (string, error) {
 	app, err := r.githubItself(ctx, c)
 	if err == nil && (app.ClientID == "" || c.clientSecret.IsZero()) {
-		err = &ProviderError{Message: "HQ's GitHub App has no client secret."}
+		err = errAppSecret
 	}
 	return app.ClientID, err
 }
@@ -211,6 +295,8 @@ func (r *Registry) githubGranted(ctx context.Context, c githubConnection, form u
 		return githubGrant{}, err
 	case given.Error == "bad_refresh_token":
 		return githubGrant{}, errGrantEnded
+	case given.Error == "incorrect_client_credentials":
+		return githubGrant{}, errAppSecret
 	case given.Error != "":
 		return githubGrant{}, &ProviderError{Message: "GitHub refused the connection. Try again.", Err: errors.New(given.Error)}
 	case given.Access == "" || given.Refresh == "" || given.Seconds <= 0:

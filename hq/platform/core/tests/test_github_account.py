@@ -1,6 +1,7 @@
 """A person's GitHub account, connected through HQ's App: GitHub's answer, the grant kept, and its end."""
 
 import json
+from dataclasses import replace
 from datetime import timedelta
 from urllib.parse import parse_qs, urlsplit
 
@@ -8,16 +9,25 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 
 from hq.domains.control_plane.models import ManagedResource
-from hq.domains.control_plane.provider_adapters.github import ACCOUNT_KIND, CODE_SLOT, account_key
+from hq.domains.control_plane.provider_adapters.github_account import ACCOUNT_KIND, CODE_SLOT, account_key
 from hq.platform.application.capabilities import run_capability
 from hq.platform.application.controller import ControllerReport, claim_next_operation, report_operation
 from hq.platform.application.findings.derived import finding_key, raised_findings
 from hq.platform.application.github_account import CONNECT, DISCONNECT
 from hq.platform.application.inventory_testing import store
-from hq.platform.application.linked_accounts import bind_sign_in, keep_grant
+from hq.platform.application.linked_accounts import author, bind_sign_in, keep_grant
 from hq.platform.application.report_testing import bridged
 from hq.platform.application.sealed_secrets_testing import SEAL_PUBLIC_KEY, opened
-from hq.platform.application.security import AGENT_SURFACES, Principal, operator_capabilities, person_of, web_principal
+from hq.platform.application.security import (
+    AGENT_SURFACES,
+    CLI_INTERFACE,
+    DEVICE_INTERFACE,
+    Principal,
+    decides_as,
+    operator_capabilities,
+    person_of,
+    web_principal,
+)
 from hq.platform.application.web_writes import RETRY_KEY_FIELD, new_key
 from hq.platform.core.models import AuditLog, LinkedAccount
 from hq.platform.core.testing import connection, operator, person
@@ -160,3 +170,38 @@ class GitHubAccountTests(TestCase):
             for name, sent in ((DISCONNECT, {}), (CONNECT, {"code": "c", "verifier": "v", "redirect_uri": "u"})):
                 refused = run_capability(name, sent, principal=agent, idempotency_key=new_key())
                 self.assertEqual(refused.code, "forbidden")
+
+    def test_a_change_is_the_persons_alone_whose_own_decision_it_is(self):
+        self.connected()
+        bind_sign_in(self.user, "example-key")
+        second = operator(username="second")
+        asks = {
+            each: Principal("example-agent", each, operator_capabilities(), person_key="example-key")
+            for each in (*AGENT_SURFACES, CLI_INTERFACE)
+        }
+        for surface, agent in asks.items():
+            # Its person signed it in, and a standing rule let it run: neither is a decision of theirs.
+            self.assertIsNone(author(agent), surface)
+            self.assertIsNone(author(replace(agent, approved_by=self.user.username)), surface)
+
+        # A device named as another person is still its own person's.
+        device = Principal(second.username, DEVICE_INTERFACE, operator_capabilities(), person_key="example-key")
+        for decider in (web_principal(self.user), device):
+            own = author(decider)
+            approved = author(replace(asks["mcp"], approved_by=decides_as(decider), approval="example"))
+            self.assertEqual((own["login"], own["grant"], own["withheld"]), ("example-person", GRANT, None))
+            self.assertEqual(approved, own)
+        # What the first asked for and the second approved is the second's, who connected nothing.
+        theirs = replace(web_principal(self.user), approved_by=decides_as(web_principal(second)), approval="example")
+        self.assertEqual((author(theirs)["person"], author(theirs)["grant"]), (second.pk, None))
+        self.assertEqual(author(theirs)["withheld"], "not_connected")
+
+    def test_a_person_who_left_or_ended_it_lends_no_name(self):
+        self.connected()
+        deciding = web_principal(self.user)
+        self.kept(was=GRANT, now=None)
+        self.assertEqual((author(deciding)["grant"], author(deciding)["withheld"]), (None, "ended"))
+        LinkedAccount.objects.filter(user=self.user, provider="github").update(grant=GRANT)
+        self.user.is_active = False
+        self.user.save()
+        self.assertEqual((author(deciding)["grant"], author(deciding)["withheld"]), (None, "no_role"))

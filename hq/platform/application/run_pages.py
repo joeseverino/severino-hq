@@ -19,6 +19,7 @@ from .history import ENTRIES, asked_by, chain_url, chains_made
 from .instance_rows import handed, way
 from .labels import Listed
 from .linked import Linked
+from .linked_accounts import merger
 from .moments import moment
 from .page_body import Body, History, Readout, Section
 from .pages import offered
@@ -79,6 +80,7 @@ def run_sections(
         Fact("Workflow", workflow),
         # Who asked, its approval opening the approval's entry: read as the record's ``by`` was.
         Fact("Requested by", who.asker, Linked(who.approved, who.approval_url)),
+        merger(result.get("made_as")),
         Fact("Reason", Quoted(record["reason"])),
         Fact("Requested", moment(record["created_at"])),
         Fact("Finished", moment(record["finished_at"])),

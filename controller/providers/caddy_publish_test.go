@@ -67,6 +67,12 @@ type repository struct {
 	folder string
 	// must is the site the server was told has to answer.
 	must string
+	// author is whose decision it is, and made whom each merge is by.
+	author *runtime.GitHubAuthor
+	made   []runtime.GitHubMadeAs
+	sent   []asked
+	// ended is that HQ was told the person's grant ended.
+	ended bool
 }
 
 // landedWords is what HQ says of each change, which GitHub here takes no pull
@@ -296,10 +302,10 @@ func (g *repository) publishes(was, now *runtime.CaddySite) (status runtime.Cadd
 	if err := input.FromPublishInput(runtime.PublishInput{Repository: "example/app", Server: "edge", Was: was, Now: now, Approved: g.approved, Body: landedWords}); err != nil {
 		g.t.Fatal(err)
 	}
-	pending := runtime.Pending{Operation: &runtime.Operation{ID: g.operation}, Input: &input}
+	pending := runtime.Pending{Operation: &runtime.Operation{ID: g.operation}, Input: &input, Author: g.author}
 	var result Result
 	synctest.Test(g.t, func(t *testing.T) {
-		result, err = g.controller().caddyPublish(runtime.WithPending(t.Context(), pending), spec, nil)
+		result, err = g.controller().caddyPublish(g.named(runtime.WithPending(t.Context(), pending)), spec, nil)
 	})
 	if refusal, ok := errors.AsType[*ProviderError](err); ok {
 		result.Status = refusal.Status

@@ -470,6 +470,17 @@ def person_of(principal: Principal) -> User | None:
     return signed_in_as(principal.person_key)
 
 
+def decides_as(principal: Principal) -> str:
+    """The person whose decision ``principal``'s is, by the name ``consenter``
+    finds them by: never a device's own, which is its client's and may be
+    another person's username."""
+
+    if principal.interface == WEB_INTERFACE:
+        return principal.actor
+    found = person_of(principal)
+    return found.get_username() if found is not None else ""
+
+
 def consenter(acting: Principal) -> Principal:
     """The person whose decision ``acting`` runs by: who approved it, which
     is done only at a person's own interfaces, else whoever asked."""

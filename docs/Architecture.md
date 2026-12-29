@@ -2684,8 +2684,10 @@ Fix, and the apply follows as above. A head that moved since stops
 it, said on the update's Approve step. Its security properties are that
 module's.
 
-Every change HQ makes in git, that proposal, a site's line or a firewall's path,
-says what it changes, why, who asked and approved, and its workflow's address in
+HQ opens each change to git as its GitHub App, and the person who decided it merges
+it [as themselves](Single-Sign-On.md#your-github-account).
+Every change HQ makes in git, that proposal, a merge, a site's line or a firewall's
+path, says what it changes, why, who asked and approved, and its workflow's address in
 HQ. `landings.landing_body` composes it as the work is claimed, from what the
 kind's `ProviderSpec.lands` names, and the controller uses it whole as the pull
 request's description and the commit's message. A value in it is data: it stands

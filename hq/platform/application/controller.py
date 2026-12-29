@@ -45,12 +45,8 @@ from hq.platform.core.lapses import LEASE_SECONDS
 lazy from hq.domains.control_plane.bridge_contract import declared_names
 lazy from hq.domains.control_plane.provider_adapters.caddy import PublishInput
 lazy from hq.domains.control_plane.provider_adapters.declarations import DELIVERY_TARGET_KIND
-lazy from hq.domains.control_plane.provider_adapters.github import (
-    ACCOUNT_KIND,
-    GitHubGrantKept,
-    ProposeInput,
-    SaveInput,
-)
+lazy from hq.domains.control_plane.provider_adapters.github import MergeInput, ProposeInput, SaveInput
+lazy from hq.domains.control_plane.provider_adapters.github_account import ACCOUNT_KIND, GitHubGrantKept, GitHubMadeAs
 lazy from hq.domains.control_plane.secret_shapes import struck
 
 from . import agent_access
@@ -103,11 +99,11 @@ lazy from .findings.derived import auto_remediable
 lazy from .github_profile import plan as github_profiles
 lazy from .github_repositories import plan as github_repositories
 lazy from .landings import landing_body
-lazy from .linked_accounts import handed, keep_grant
+lazy from .linked_accounts import author, handed, keep_grant
 lazy from .moments import today
 lazy from .plugins import composition
 lazy from .reading_due import Clock, Reach, Row
-lazy from .resource_operations import RoutesInput
+lazy from .resource_operations import RoutesInput, acting_for
 lazy from .run_evidence import RUN_EVENTS, RunEvent, run_events
 lazy from .section_declarations import load
 lazy from .security import CONTROLLER_INTERFACE, Principal, cli_principal
@@ -141,6 +137,8 @@ class ControllerReport:
     """Whether each login a try of a playbook's logins tried let the worker in, one per machine it names; an operation
     other than a try reports none.
     """
+    made_as: Annotated[GitHubMadeAs | MISSING, POINTER] = MISSING
+    """Whom a change to git was merged on GitHub as; work that merged nothing there reports none."""
     limited: bool = False
     """Refused only because an allowance is spent, the provider's or HQ's own: the work is queued again for the next
     round of reads instead of ending.
@@ -223,7 +221,7 @@ def _contract(operation: OperationRequest) -> dict[str, Any]:
     # (the bridge's ``Pending.input``) and nothing else of the row, a run's
     # the parameters and hosts it was asked and approved for, a try of the
     # logins the machines it was asked to try, an approval of routes the routes,
-    # a publish, a save and a proposal what each changes in git and says there.
+    # a publish, a save, a proposal and a merge what each changes in git and says there.
     inputs: dict[str, Any] = {
         OperationRequest.Action.RUN: RunInput,
         OperationRequest.Action.TRY_LOGINS: LoginsInput,
@@ -231,6 +229,7 @@ def _contract(operation: OperationRequest) -> dict[str, Any]:
         OperationRequest.Action.PUBLISH: PublishInput,
         OperationRequest.Action.SAVE: SaveInput,
         OperationRequest.Action.PROPOSE: ProposeInput,
+        OperationRequest.Action.MERGE: MergeInput,
     }
     if operation.resource is not None and operation.resource.kind == ACCOUNT_KIND:
         pending["input"] = handed(operation.resource)
@@ -239,6 +238,9 @@ def _contract(operation: OperationRequest) -> dict[str, Any]:
         pending["input"] = {name: value for name, value in (operation.input or {}).items() if name in named}
         if "body" in named:
             pending["input"]["body"] = landing_body(operation)
+            # A proposal merges nothing, so it is handed no one's grant.
+            if operation.action != OperationRequest.Action.PROPOSE and (whose := author(acting_for(operation))):
+                pending["author"] = whose
     return pending
 
 
@@ -888,6 +890,7 @@ def _settle_report(operation: OperationRequest, report: ControllerReport) -> dic
             "status": report.status,
             "conditions": report.conditions,
             "changed": report.changed,
+            **({"made_as": report.made_as} if report.made_as is not MISSING else {}),
         },
     )
     if resource is None:
