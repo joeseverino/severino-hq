@@ -159,7 +159,12 @@ class PanelTests(GlanceCase):
             {(m["unit"], m["value"]) for m in weather["caption"]},
         )
         # Each hour by its time, and a chance of rain said only when there is one.
-        hours = {hour.attrs["title"]: hour.text for hour in with_class(drawn(weather), "fact") if "title" in hour.attrs}
+        hours = {
+            label.attrs["data-tip"]: hour.text
+            for label in select(drawn(weather), "data-tip")
+            for hour in label.ancestors
+            if "fact" in hour.classes
+        }
         self.assertIn("60%", hours["Showers"])
         self.assertIn("4\xa0PM", hours["Showers"])
         self.assertNotIn("%", hours["Cloudy"])
