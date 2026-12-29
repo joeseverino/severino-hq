@@ -17,7 +17,7 @@ from ..card_items import Answer
 from ..describe import Describe, listed
 from ..integration_specs import ListRead, ResourceSpec
 from ..labels import Listed
-from ..projection import page_of, projection_scope
+from ..projection import page_of, projected, projection_scope
 from ..resources import EmptyQuery
 from ..tables import Cell, Fact
 from ..tone import Phrase, Tone
@@ -44,7 +44,7 @@ lazy from ..findings.told import HQS_PROBLEM
 lazy from ..hq_self import hq_hostnames, own_machine, site_label
 lazy from ..notification_sources import notifying_findings
 lazy from ..page_reads import here
-lazy from ..problems import About, grouped, problems_by_part
+lazy from ..problems import About, grouped, problems_by_part, tones_about
 lazy from ..records import commands as records
 lazy from ..request.path import request_path
 lazy from ..security import Capability, Principal
@@ -153,11 +153,11 @@ def hq_context(request: Any = None, *, principal: Principal) -> HQContext:
 def _context(request: Any, principal: Principal) -> HQContext:
     container, machine = _where_it_runs()
     path = request_path(request) if request is not None else None
-    found = _problems(machine, container, principal, reached=path is not None)
+    found = problems_by_part(_about(machine, container, reached=path is not None), principal)
     problems = tuple(item for _, item in found)
     return HQContext(
         label=site_label() or "HQ",
-        status=status(problems),
+        status=status(item["tone"] for item in problems),
         release=release(container),
         machine=machine,
         container=container,
@@ -177,23 +177,24 @@ def _where_it_runs() -> tuple[Any, Any]:
 # ----- Problems ------------------------------------------------------------------
 
 
-def hq_problems(principal: Principal) -> tuple[Mapping[str, Any], ...]:
-    """The open problems about HQ that ``principal`` may read: the ones this
-    record lists, which HQ's own service's health reads too."""
+@projected
+def open_tones() -> tuple[Tone, ...]:
+    """The tone of every open problem about HQ, whoever may read it: what
+    HQ's own service's health is judged from (``status``, ``counts``)."""
 
     container, machine = _where_it_runs()
-    return tuple(item for _, item in _problems(machine, container, principal, reached=False))
+    # As its page finds them for a request, which finds the most.
+    return tones_about(_about(machine, container, reached=True))
 
 
 RELEASE, WHERE, REACH, SIGHT, WORK = "release", "where", "reach", "sight", "work"
 
 
-def _problems(machine: Any, container: Any, principal: Principal, *, reached: bool) -> tuple[tuple[str, Told], ...]:
-    """Notifications' open items about HQ that ``principal`` may read, each with the part of the page it
-    belongs under: the repository under the release, the machine and
-    container under where it runs, its hostnames under how it was reached (or
-    where it runs, when no request says how), the controller under what it
-    can see."""
+def _about(machine: Any, container: Any, *, reached: bool) -> dict[str, About]:
+    """What each part of the page is about: the repository under the release,
+    the machine and container under where it runs, its hostnames under how it
+    was reached (or where it runs, when no request says how), the controller
+    under what it can see."""
 
     urls = [machine.url if machine is not None else ""]
     if container is not None:
@@ -204,22 +205,19 @@ def _problems(machine: Any, container: Any, principal: Principal, *, reached: bo
     # A controller has no page of its own, so its findings are found by key,
     # and so are those about HQ's own work: its playbook workers and its
     # off-site backup. They are Notifications' own findings, which each item
-    # drawn is raised from and narrowed to ``principal`` by.
+    # drawn is raised from.
     found = notifying_findings()
     keys = controller_keys(found)
     work = (automation_findings.RULE, backup_findings.RULE)
     work_keys = [finding_key(finding) for finding in found if finding.rule in work]
     repository = repository_of(container)
-    return problems_by_part(
-        {
-            RELEASE: About(under=(repository.url,) if repository is not None else ()),
-            WHERE: About(urls=urls if reached else urls + names, parts=_parts(container)),
-            REACH: About(urls=names if reached else ()),
-            SIGHT: About(keys=keys),
-            WORK: About(keys=work_keys),
-        },
-        principal,
-    )
+    return {
+        RELEASE: About(under=(repository.url,) if repository is not None else ()),
+        WHERE: About(urls=urls if reached else urls + names, parts=_parts(container)),
+        REACH: About(urls=names if reached else ()),
+        SIGHT: About(keys=keys),
+        WORK: About(keys=work_keys),
+    }
 
 
 def _parts(container: Any) -> tuple[str, ...]:
@@ -234,21 +232,21 @@ def _urgent(item: Told) -> bool:
     return item["tone"] == Tone.SERIOUS and not item["notice"]
 
 
-def status(problems: Iterable[Mapping[str, Any]]) -> tuple[Tone, str]:
-    """How HQ is doing, in the tone of its worst problem someone has to act on,
+def status(tones: Iterable[str]) -> tuple[Tone, str]:
+    """How HQ is doing, from the tone of each open problem: that of the worst someone has to act on,
     with how many of each kind are open: "1 urgent · 1 needs attention"."""
 
-    found = counts(problems)
+    found = counts(tones)
     if not found:
         return Tone.GOOD, "Running"
     return found[0][0], str(dotted(*(words for _, words in found)))
 
 
-def counts(problems: Iterable[Mapping[str, Any]]) -> tuple[tuple[Tone, str], ...]:
+def counts(tones: Iterable[str]) -> tuple[tuple[Tone, str], ...]:
     """How many open problems of each tone someone has to act on, worst first,
     each in its words: ``(Tone.SERIOUS, "1 urgent")``."""
 
-    return tuple((Tone(said.tone), said) for said in urgencies(item["tone"] for item in problems))
+    return tuple((Tone(said.tone), said) for said in urgencies(tones))
 
 
 def _worse(tile: Fact, problems: Iterable[Mapping[str, Any]]) -> Fact:

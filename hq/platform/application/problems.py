@@ -4,7 +4,7 @@ Nothing is detected here, and each answer is the reader's, through
 ``notification_sources.readable_by``.
 """
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from functools import partial
 from typing import Any
@@ -125,25 +125,51 @@ class _Part:
         )
 
 
-def problems_by_part(parts: Mapping[str, About], principal: Principal) -> tuple[tuple[str, Told], ...]:
-    """The open problems ``principal`` may read about any of several parts of
-    a page, each with the first part it is about, in their order in Notifications."""
+def _tests(parts: Mapping[str, About]) -> list[_Part]:
+    return [_Part.of(name, about) for name, about in parts.items()]
 
-    tests = [_Part.of(name, about) for name, about in parts.items()]
+
+def _rows_about(tests: Iterable[_Part]) -> list[Kept]:
+    """Notifications' rows about any of the parts, whoever reads them."""
+
     # A held request is about no part of a page: it is decided on its own.
     kept = [entry for entry in domains.domain_notifications() if not entry["finding"].held]
     # What follows from a cause its reader may not read, or dismissed, stands by itself, so it is asked about too.
-    about = [
+    return [
         row
         for row in gathered_rows(kept, standings())
         if any(test.about(each) for each in every_row(row) for test in tests)
     ]
+
+
+def problems_by_part(parts: Mapping[str, About], principal: Principal) -> tuple[tuple[str, Told], ...]:
+    """The open problems ``principal`` may read about any of several parts of
+    a page, each with the first part it is about, in their order in Notifications."""
+
+    tests = _tests(parts)
     found = []
-    for item in with_dismissals(readable_by(principal, about), principal):
+    for item in with_dismissals(readable_by(principal, _rows_about(tests)), principal):
         name = next((test.name for test in tests if test.holds(item)), None)
         if not item["notice"] and name is not None:
             found.append((name, told_to(item, principal)))
     return tuple(found)
+
+
+def tones_about(parts: Mapping[str, About]) -> tuple[Tone, ...]:
+    """The tone of each open problem about any of ``parts``, whoever may read
+    it: how a thing stands, which names none of what is wrong with it."""
+
+    tests = _tests(parts)
+
+    def held(rows: Iterable[Mapping[str, Any]]) -> Iterator[Tone]:
+        for row in rows:
+            if not any(test.holds(row) for test in tests):
+                # A reader who is not told its cause is told what follows from it by itself.
+                yield from held(row["consequences"])
+            elif not row["notice"]:
+                yield Tone(row["tone"])
+
+    return tuple(held(_rows_about(tests)))
 
 
 def problems_of(about: About, principal: Principal) -> tuple[Told, ...]:
