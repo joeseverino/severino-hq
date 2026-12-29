@@ -29,9 +29,10 @@ UNFOLLOWED = "a call it cannot follow, handed principal="
 DECLARED_SERVICE = "a declared service"
 
 # Rows that record who called, not what they changed: an audit event, a
-# refusal (an audit event, coalesced) and an identity observation (when an
-# agent was last seen). None is a domain write, so a function reaching only
-# these does not write, and anything may reach them.
+# refusal (an audit event, coalesced), an identity observation (when an agent
+# was last seen) and what a sign-in's own session renews with. None is a domain
+# write, so a function reaching only these does not write, and anything may
+# reach them.
 RECORDS_OF_CALLERS = frozenset(
     {
         "hq.platform.core.audit._record",
@@ -40,6 +41,7 @@ RECORDS_OF_CALLERS = frozenset(
         "hq.platform.application.denials.settle",
         "hq.platform.application.agent_registry.observe",
         "hq.platform.application.agent_registry.observe_ungranted",
+        "hq.platform.core.oidc.keep_grant",
     }
 )
 
