@@ -620,8 +620,7 @@ them in memory (`application.passes`), so they start again with the process.
 The same wake settles each of the keeper's duties, work that is no derived
 answer (`core.duties`), before it derives anything, and settles one asked
 meanwhile between two questions, so a ring never waits on deriving. It takes
-them up once its process answers for HQ
-([Handing over](Deployment.md#handing-over)), so no pass is rung for before the
+them up once its process answers for HQ, so no pass is rung for before the
 bridge it asks is there. Whether a controller pass is due is one
 (`cadence.ring_when_due`): asked when a write to queued work, a managed record
 or a reading's next moment commits, when the moment the last ask named comes
@@ -658,8 +657,7 @@ navigation in its order, and never the API reference, which costs the most and
 is opened least. Between two pages it settles its duties. A visit gives way to
 requests (`derived_flight.behind_requests`): before each statement it sends, it
 waits for those in flight, unless it is deriving, which a request may be waiting
-for. A web that takes over from another visits them before it has the port
-([Handing over](Deployment.md#handing-over)). What the pages ask is stored and remembered like any
+for. What the pages ask is stored and remembered like any
 reader's, so the first visit a person makes finds it warm. The walk, the one
 `manage.py page_costs` measures pages with in perf and a release's rehearsal, reads
 through a session of its own because a page reads its session from the store
