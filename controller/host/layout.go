@@ -93,10 +93,8 @@ const (
 	// WebSecretDir holds the application environment the web container binds.
 	WebSecretDir = hostcore.SecretDir + "/web"
 	// StateDir holds what the host records about itself across boots.
-	StateDir = "/var/lib/severino-hq"
-	// ReleaseFile names the image the web unit runs: one digest-pinned
-	// reference, written by a deploy.
-	ReleaseFile = StateDir + "/release"
+	StateDir    = "/var/lib/severino-hq"
+	ReleaseFile = hostcore.ReleaseFile
 	// BridgeSocket is where HQ serves the controller's contract, in the
 	// bridge volume. The web container is told it, and the controller mounts
 	// that volume, from this one declaration.

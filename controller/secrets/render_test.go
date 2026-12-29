@@ -51,7 +51,10 @@ type fakeWeb struct {
 	installed   bool
 	env, loaded string
 	refuses     error
-	restarts    int
+	// untried is what a trial of an environment answers, and trials how many ran.
+	untried  error
+	trials   int
+	restarts int
 	// relistens is how often the listener's restart was queued, and unheard why
 	// none is.
 	relistens int
@@ -63,6 +66,11 @@ func (w *fakeWeb) Relisten(context.Context) error {
 		w.relistens++
 	}
 	return w.unheard
+}
+func (w *fakeWeb) Try(_ context.Context, path string) error {
+	w.trials++
+	_, err := os.ReadFile(path)
+	return errors.Join(w.untried, err)
 }
 func (w *fakeWeb) Installed(context.Context) bool { return w.installed }
 func (w *fakeWeb) Restart(context.Context) error {
@@ -613,6 +621,31 @@ func TestAFailedRefreshPreservesEveryInstalledFile(t *testing.T) {
 				t.Fatalf("the run after the failure: %+v", result)
 			}
 		})
+	}
+}
+
+// An environment HQ does not start on, or that cannot be tried, replaces
+// nothing, and each run tries it again until one passes. A first environment
+// and an unchanged one are not tried.
+func TestAnEnvironmentHQDoesNotStartOnReplacesNothing(t *testing.T) {
+	h := newHost(t)
+	h.web.installed = true
+	h.ok()
+	h.now = h.now.Add(25 * time.Hour)
+	h.ok()
+	before := h.files()
+	h.rotate()
+	for class, untried := range map[Failure]error{RenderFailureContent: errWillNotStart, RenderFailureHost: install.Refuse("docker is away")} {
+		h.web.untried = untried
+		result, err := h.run()
+		if Class(err) != class || result.Changed || h.web.restarts != 1 || h.owed() || len(differing(before, h.files())) != 0 || len(h.staging()) != 0 {
+			t.Fatalf("%v: %+v after %d restarts: %v", untried, result, h.web.restarts, err)
+		}
+	}
+	h.web.untried = nil
+	h.ok()
+	if h.web.trials != 3 || h.web.restarts != 2 || !strings.Contains(h.web.loaded, "rotated-") {
+		t.Fatalf("%d trials, and an environment that passed was loaded after %d restarts", h.web.trials, h.web.restarts)
 	}
 }
 

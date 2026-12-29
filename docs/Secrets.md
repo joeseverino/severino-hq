@@ -286,8 +286,11 @@ the lock the launcher holds shared while it copies them, taken before the
 first write.
 
 A changed application environment is followed by a restart of HQ, which reads
-it as it starts. Requests wait meanwhile, and an environment HQ cannot start on
-keeps it down until the next render of one it can. That restart is owed from before the file is written until HQ is healthy
+it as it starts. Requests wait meanwhile. The installed release first runs its
+settings and system checks on the changed environment, in a container with no
+network and none of HQ's volumes. Where they fail, nothing is replaced, the run
+fails as `content`, and the next one tries again. The first environment after a
+boot replaces none, so it is not tried. The restart is owed from before the file is written until HQ is healthy
 on it. The renderer keeps `web-restart-pending.json` on
 the tmpfs, naming the environment by salted digest.
 

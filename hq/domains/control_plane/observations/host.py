@@ -113,7 +113,7 @@ FAILURE_CLASSES = {
     "connect_unavailable": "1Password Connect did not answer in time, or the vault kept changing",
     "connect_denied": "1Password Connect refused the token",
     "connect_response": "1Password Connect gave an answer HQ could not use",
-    "content": "a connection or setting it read was refused",
+    "content": "a connection or setting it read was refused, so it kept the old ones; fix the last one you changed",
     "web_unhealthy": "the web container did not come back after its settings changed",
     "internal": UNKNOWN_FAILURE,
 }

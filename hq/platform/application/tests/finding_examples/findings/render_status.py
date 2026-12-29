@@ -111,8 +111,11 @@ EXAMPLES = (
                 raises=(
                     Raised(
                         (
-                            HOST + REFUSED + "a connection or setting it read was refused",
-                            REFUSED + "a connection or setting it read was refused",
+                            HOST
+                            + REFUSED
+                            + "a connection or setting it read was refused, so it kept the old ones; fix the last one you changed",
+                            REFUSED
+                            + "a connection or setting it read was refused, so it kept the old ones; fix the last one you changed",
                         ),
                         severity=Tone.ATTENTION,
                     ),
@@ -127,9 +130,9 @@ EXAMPLES = (
                         (
                             HOST
                             + REFUSED
-                            + "a connection or setting it read was refused, another refresh was already running",
+                            + "a connection or setting it read was refused, so it kept the old ones; fix the last one you changed, another refresh was already running",
                             REFUSED
-                            + "a connection or setting it read was refused, another refresh was already running",
+                            + "a connection or setting it read was refused, so it kept the old ones; fix the last one you changed, another refresh was already running",
                         ),
                         severity=Tone.ATTENTION,
                     ),

@@ -233,6 +233,11 @@ func (s *Stage) Close() {
 	s.tree.runtime.RemoveAll(s.name)
 }
 
+// Path is where the host finds a staged file.
+func (s *Stage) Path(name string) string {
+	return filepath.Join(s.tree.Layout.RuntimeDir, s.name, name)
+}
+
 // Mkdir makes a private directory in the stage.
 func (s *Stage) Mkdir(name string) error {
 	if err := s.root.Mkdir(name, 0o700); err != nil {

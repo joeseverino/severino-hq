@@ -446,7 +446,7 @@ jobs:
     name: Worker
     needs: report
     # Only a release now live moves what production runs. Report's own success
-    # is what counts: a deploy live with a failed check fails its job.
+    # is what counts, since it runs whatever became of the deploy's job.
     if: always() && needs.report.result == 'success' && needs.report.outputs.production == 'release'
     uses: ./.github/workflows/deploy-worker.yml
     permissions:
