@@ -1297,8 +1297,10 @@ It is the only way HQ writes a server's Caddy. A server's first load, in order:
    App merge there (below). On Forgejo, [connect it](Forgejo.md#3-connect-it-in-hq).
 3. Install the receiver on the server (above) with `git`, and give it what it
    checks a commit by, in files only root may write. It loads a commit only
-   when one of these keys signed it, so each is the git host's own key, which
-   signs what it merges, and never a person's:
+   when one of these keys signed it. Use the git host's own key, never a
+   person's. It proves a commit was made on that host, not who made it: the host
+   also signs edits made on its pages and through its API. Who may change the
+   default branch is for the repository's own protection to say.
 
    | Commits signed with | The key's file | It holds | Also installed |
    | --- | --- | --- | --- |
