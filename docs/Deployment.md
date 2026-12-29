@@ -245,8 +245,8 @@ commit `main` was at when the run started and succeeds once approved.
 Approve waits on the `production` environment, whose required reviewer is
 you. Rehearse ran first, and its verdict is on the run's page, beside the
 button. A failed one still asks: the installed `hq-host` may not know how to
-start a release that changes how it is started. Approving rehearses it again in
-the release's own code, which refuses a real failure and leaves production as
+start a release that changes how it is started. Approving it then rehearses it
+again in the release's own code, which refuses a real failure and leaves production as
 it was. Approve or reject it on the run's page, in GitHub or GitHub Mobile, which
 notifies you ([Reviewing deployments](https://docs.github.com/en/actions/managing-workflow-runs/reviewing-deployments)).
 HQ shows a waiting run as the deploy's Approval step and the `github-waiting`
@@ -478,7 +478,7 @@ no argument, it prints them. A test holds the first column here to it.
 | `renovate` | runs the spooled handoff: Renovate once per owner, in a container with no capability, a read-only root, caps on its memory and processes, no host path to read but `deploy/renovate/config.json`, and the token in an environment file; it first pulls the pinned image where the host lacks it, and records each owner's outcome for the next pass. The container reaches public IPv4 addresses and nothing else: not the host, the LAN, the tailnet, link-local, multicast or another container. It runs on its own bridge, `severino-hq-renovate` (10.231.0.0/24, interface `hq-renovate0`, no IPv6), made if absent and refused unless it is exactly that, with public resolvers. Before each run root loads the nftables table `inet severino_hq_renovate` (`controller/host/egress.go`) in one transaction. The table drops everything the bridge sends to a private, reserved or IPv6 destination and everything it sends to the host itself. A run that cannot load the table never starts |
 | `automation` | runs the automation worker until no run is queued, when `host.json` has an `automation` entry, and otherwise says so and exits 0. It runs only the image the release pins (`AutomationImage` in `controller/host/layout.go`), which the deploy verified and pulled, with `--pull never`, and refuses when the host does not hold it. It copies into a run directory on the renderer's tmpfs the runner-role SSH connections whose host is an IPv4 address, with their identities and pinned host keys. The grant's token goes beside them, kept current while the worker runs. It names each runner connection it leaves out. It lends the worker its own bridge socket's volume, never the controller's, and refuses to start it unless the journal is a `noexec` mount. Root loads the egress table `inet severino_hq_automation` (`controller/host/egress.go`) before the container starts, and removes the container at `AutomationBound`. What the container is given, and why: [The automation worker on the host](Architecture.md#the-automation-worker-on-the-host) |
 | `deploy IMAGE` | refuses the runner without GitHub's word that an approved run asks ([A deploy](#a-deploy)), verifies the signature, pulls, refuses an image that drops an extension production runs or that nobody named and is older than the one running ([What a host installs](Security.md#what-a-host-installs)), and hands over to the image's own `hq-host release` |
-| `rehearse IMAGE` | verifies the signature and pulls as `deploy` does, then runs the half of the release's rehearsal that needs no approval and changes nothing live ([A rehearsal before approval](#a-rehearsal-before-approval)). Its verdict is all of its standard output |
+| `rehearse IMAGE` | verifies the signature and pulls as `deploy` does, with the worker image the release pins, then rehearses the release and changes nothing live ([A rehearsal before approval](#a-rehearsal-before-approval)). Its verdict is all of its standard output |
 | `release IMAGE`, `release --stage DIR IMAGE`, `release --forward --stage DIR IMAGE` | with `--forward`, which `deploy` passes where no person named the image, first refuses one built before the release running then. It verifies the worker image the release pins against the compose workflow's identity and pulls it, before anything live is held. A pin that is not the source's signed runner image refuses the release. Then it syncs the tree, applies the setup's `web` tag (the web unit, the credential mount, the renderer and every drop-in), restarts HQ on the image ([A deploy](#a-deploy), step 8) and applies the whole setup. Any failure rolls back, the database too when the release migrated it. Once the release stands it starts `severino-hq-script-drift.service` and does not wait for it. Drift is the host's, so it fails that unit and not the deploy: HQ raises it as any failed unit, and `journalctl -u severino-hq-script-drift.service` there names it |
 | `replace IMAGE` | release's second half, from step 7: switches HQ to IMAGE, a digest-pinned image the host already holds, or rolls back, verifying and rehearsing nothing. The boot drill's; the runner's sudo rule does not reach it |
 | `install IMAGE`, `install --address ADDRESS IMAGE`, `install --address ADDRESS --network NETWORK IMAGE` | makes this a host that runs IMAGE ([Install](Install.md)): checks everything HQ needs of the machine and names all it lacks together, verifies and pulls IMAGE, writes `host.json` with HQ's address, makes HQ's keys, records the release and installs it, then has Tailscale serve HQ to the tailnet and asks for HQ's first operator. `--address` names where a proxy of your own on this host serves HQ, and leaves Tailscale's serve alone, and `--network` whose devices HQ answers there, which it asks for where it is left out ([Without Tailscale](Install-Without-Tailscale.md)). With no terminal it reads the operator's name and password from stdin, a line each. Run again it changes nothing. On a host that runs another release it is `deploy IMAGE`, refused where IMAGE was built before that release ([`controller/host/newhost.go`](../controller/host/newhost.go)) |
@@ -497,7 +497,7 @@ no argument, it prints them. A test holds the first column here to it.
 | `events` | tells HQ of each container change and each start job systemd ends on the host (`severino-hq-events.service`, [Security](Security.md#the-worker-on-hqs-host)) |
 | `sign --provision CLIENT`, `sign --renew CLIENT`, `sign --serve CLIENT`, `sign --probe CLIENT` | makes (`--provision`), replaces (`--renew`) and serves (`--serve`) a client's key in the host's TPM, and proves the TPM still signs (`--probe`) ([TPM](Security.md#tpm)) |
 | `mint-keys DIR LIST` | mints once each secret the events Worker on the host shares with its senders and the listener (`severino-hq-workerd-keys.service`) |
-| `rehearse-units IMAGE` | a release's accounts and directories made, then each program a unit of IMAGE runs started once in that unit's sandbox, the release's first rehearsal check run alone; CI runs it on a host first set up and on an upgraded one |
+| `rehearse-units IMAGE` | a release's accounts and directories made, then each program a unit of IMAGE runs started once in that unit's sandbox, a deploy's step 5 and its `sandbox` check alone; CI runs it on a host first set up and on an upgraded one |
 | `dry-run` | reads what a pass reads of the host, as the rehearsal runs it in each unit's sandbox |
 | `verified DIR` | prints each unit path install verifies for DIR, the list `lint:units` checks |
 | `drill --name NAME --data VOLUME --run-dir DIR --app-env FILE web IMAGE`, `drill --name NAME --data VOLUME --run-dir DIR --app-env FILE release IMAGE [COMMAND...]` | prints the docker arguments of the web or its release phase on a copy, which the image check and the upgrade drill run an image through |
@@ -702,8 +702,8 @@ account no name. Anything unattended is then taken for the runner.
 2. Reads the extensions the running release carries, from the lock in its
    image (pulled again by digest if the host no longer has it).
 3. Removes HQ's own old images: of the release, the automation worker and
-   Renovate, each one no container uses, except the image being deployed and
-   those the running release pins, so a deploy that fails later leaves them to
+   Renovate, each one no container uses, except the image being deployed with the
+   worker's it pins, and those the running release pins, so a deploy that fails later leaves them to
    run on. What a rehearsal or a failed deploy pulled goes here too. Another
    app's images are never removed, so on a disk they fill the deploy is refused
    until some are. Then it checks free space, pulls, and refuses the image if
@@ -721,18 +721,12 @@ account no name. Anything unattended is then taken for the runner.
    path the live release holds, mode and owner included, until step 9's
    setup. They stay after a refusal or a rollback, unused by the release
    that runs.
-6. Rehearses the release on a copy of production's data, holding, syncing and
-   restarting nothing live (`Rehearsal` in `controller/host/rehearse.go`,
-   which states its security properties). It renders no secrets. Every
-   container it runs (a `docker exec` into one runs in its cgroup), and each
-   setup's, takes Docker's least CPU share (`--cpu-shares 2`, cgroup weight
-   1), and each dry run and the runner's own unit (a drop-in the setup
-   renders) `CPUWeight=1` and `IOSchedulingClass=idle`, against the live
-   container's default weight of 100 (`background` in
-   `controller/host/deploy.go`). A weight splits only CPU both want: an idle
-   host rehearses on whole cores, and a busy live app keeps nearly all of
-   them. The copy reads production's database in the idle IO class.
-   - Each service that runs a program of the image's tree (`hq-host`,
+6. Goes on from [the rehearsal before the approval](#a-rehearsal-before-approval),
+   and checks only what needs the release's own code on the host (`confirm` in
+   `controller/host/rehearse.go`):
+   - `env`: the release reads `host.json`; `host-config` is one it does not,
+     such as one naming a field it no longer knows.
+   - `sandbox`: each service that runs a program of the image's tree (`hq-host`,
      `hq-secrets`) starts that program once with `dry-run`, through
      `systemd-run --wait`, in the sandbox the image's own unit and drop-ins
      give it, as its own account where it names one, and a template once as
@@ -740,64 +734,15 @@ account no name. Anything unattended is then taken for the runner.
      table, the renderer's tmpfs, the port floor under `/proc/sys` and, as
      root, a unit from systemd on the system bus) and
      nothing else, so a path or a bus the sandbox hides, a system call it filters or a
-     setting this systemd refuses fails the release here.
-   - A `host.json` the release does not read, such as one naming a field it
-     no longer knows, fails it as `env=host-config`, with the reason in the
-     private log.
-   - The database is copied read-only, as HQ's account, into a scratch volume,
-     as `copy=ok`.
-   - The image's release phase migrates the copy, as the live start runs it
-     (`Web` in `controller/host/web.go`, with the rehearsal's differences as
-     its `Copy`), within the same three minutes. The verdict says
-     `migrate=<state>,<seconds>`: `ok`, `failed`, or `timeout` with the stacks
-     in the private log. Nothing past it runs unless it is `ok`.
-   - The image's web process boots on the migrated copy with no network,
-     from the same `Web` as the live one. It is checked
-     for readiness, its bridge socket, the copy's integrity, scheduled work
-     over the socket and memory kills.
-   - Every stored value the migrated copy holds is loaded through the shape
-     its column declares (`manage.py stored_json`, over each
-     `StoredJSONField`), within two minutes. A value the release's code
-     refuses fails it, as `stored=<n>-refused`, and a check that cannot say
-     as `stored=failed`. The private log names each one's table, row, field
-     and the shape's errors, never the value.
-   - The image's controller asks every connection whether it answers, on copies
-     of the connections, identities and certificate state (`plan=ok`).
-   - Once the web process has made its own first visits of the listed pages,
-     its memory is read, so every release's is read with the same pages drawn.
-     The private log says how long they took.
-   - The web process then renders every page the navigation and the header
-     list, as the first operator on the copy (`manage.py page_costs`), within
-     three minutes. The release passes when the walk read at least one page and
-     every one answered 200 or a redirect. A page answering anything else fails
-     it as `pages=<n>-failed`, and a walk that read none as `pages=unread`. The
-     one exception is a copy with no operator to sign in as, such as an HQ not
-     yet set up, which passes as `pages=no-operator`. Each page's status, queries, records
-     and HTML bytes are kept for root in
-     `/var/lib/severino-hq/rehearsal-pages.json`, the rehearsal's record.
-     A page that something kept from settling has no queries kept, only what
-     kept running. No load on the host moves these counts and bytes; the time
-     to ready and the release phase's seconds are wall times, which a busy
-     live app lengthens.
-     The next controller pass is given a copy, as the `host.rehearsal`
-     reading, and the release's page shows what each page cost. No release is
-     judged by them, since the one before it was rehearsed on another day's
-     data: a page's cost is judged before its change merges, on fixed data
-     (`mise run perf`, the page budgets).
-   - The live web unit and container must not have restarted meanwhile.
+     setting this systemd refuses fails the release here. The Molecule upgrade
+     scenario runs steps 5 and this check alone (`hq-host rehearse-units`) on the
+     host the release production runs set up.
 
-   The rehearsal's record names the release's commit and image, its result
-   (`running` from its start, then `pass` or `fail`) and each check it ran,
-   with what it found and whether that held; a check that fails ends the
-   checks after it that need it. The public log gets one verdict line, printed
-   from the record,
-   `Rehearsal: result=pass sandbox=ok env=ok copy=ok migrate=ok,12 ready=ok ...`, and
-   `/var/log/severino-hq/rehearsal.log` each step's output. The deploy's
-   Rehearsal step in HQ reads the same record. A failed check, or
-   too little free space for the copy, refuses the release as not deployed,
-   before anything below runs. The Molecule upgrade scenario runs steps 5 and
-   the dry runs alone (`hq-host rehearse-units`) on the host the release
-   production runs set up, before installing anything of the release.
+   It first runs the whole rehearsal again, and says why, where root's record of
+   the last one is not a pass of this very digest, is over a day old, or is
+   older than the last release to go live. A check that fails refuses the
+   release as not deployed, before anything below runs. The connections are
+   asked by step 9's preflight.
 7. Stops every active timer and path the tree ships and waits up to three
    minutes for a controller run or secret render already in flight.
 8. Replaces the tree with the image's, applies the setup's `web` tag (the web
@@ -829,13 +774,39 @@ production's state is unknown.
 
 ### A rehearsal before approval
 
-`hq-host rehearse IMAGE` is step 6 run by the installed program on a release
-nobody has approved: the same checks in the same order, without the two that
-only an approved release may have. Those are the dry runs in each unit's
-sandbox, which start the release's own programs as root on the host, and the
-controller's probe, which reads every provider credential with a network. It
-verifies the signature and pulls as a deploy does, and makes no account or
-directory.
+`hq-host rehearse IMAGE` verifies and pulls the release as a deploy does, and
+the runner image it pins, then rehearses it on a copy of production's data,
+driven by the installed program (`Rehearsal` in `controller/host/rehearse.go`,
+which states its security properties). Nothing live is held or changed, no
+program of the release starts on the host, and no provider's credential is
+lent. Each check is in its verdict by name:
+
+- `env`: `host.json` reads.
+- `copy`: the database is copied read-only, as HQ's account, in the idle IO
+  class, into a scratch volume. Too little free space for it refuses the release.
+- `migrate`: the image's release phase migrates the copy, as the live start runs
+  it (`Web` in `controller/host/web.go`, with the rehearsal's differences as its
+  `Copy`), within the same three minutes. It says `<state>,<seconds>`: `ok`,
+  `failed`, or `timeout` with the stacks in the private log.
+- `ready`, `socket`, `integrity`, `jobs`, `memory`: the image's web process boots
+  on the migrated copy, has its bridge socket, finds the copy whole, runs
+  scheduled work over the socket and is not killed for memory.
+- `stored`: every stored value loads through the shape its column declares
+  (`manage.py stored_json`, over each `StoredJSONField`), within two minutes:
+  `<n>-refused`, or `failed` where it cannot say. The private log names each
+  one's table, row, field and the shape's errors, never the value.
+- `pages`: every page the navigation and the header list, drawn as the first
+  operator on the copy (`manage.py page_costs`) within three minutes, answers
+  200 or a redirect: `<n>-failed`, `unread` where the walk read none, or
+  `no-operator`, which passes, on a copy with nobody to sign in as.
+- `live`: the live web unit and container did not restart meanwhile.
+
+A check that fails ends those that need it. Every container it runs (a `docker
+exec` into one runs in its cgroup), and each setup's, takes Docker's least CPU
+share, and each dry run and the runner's own unit `CPUWeight=1` and
+`IOSchedulingClass=idle`, against the live container's default weight of 100
+(`background` in `controller/host/deploy.go`): an idle host rehearses on whole
+cores, and a busy live app keeps nearly all of them.
 
 - **What the release's code reaches:** production's data volume, read-only,
   to make the copy; then the copy and the application environment. Each
@@ -846,10 +817,19 @@ directory.
   before the rehearsal go to standard error. It exits 0 for a pass, and
   otherwise as [`deploy/outcomes.json`](../deploy/outcomes.json) says of a
   refused signature or a release not deployed.
-- **Its record** is the one a deploy's rehearsal keeps, without `sandbox` and
-  `plan`, and says it is not the whole. The deploy's own replaces it. The
-  running release's record stays beside either, so a release that is never
-  approved costs it none of the figures HQ has yet to read.
+- **Its record** is `/var/lib/severino-hq/rehearsal-pages.json`, root's alone:
+  the release's commit and image, its result (`running` from its start, then
+  `pass` or `fail`), each check, each page's status, queries, records and HTML
+  bytes, and the web's memory once its first visits end. The deploy adds what
+  step 6 checks. The verdict line is printed from it, and the next controller
+  pass is given a copy, the `host.rehearsal` reading the deploy's Rehearsal step
+  and the release's page show. A page that something kept from settling has no
+  queries kept. No release is judged by the costs, since production's data moves
+  between two: a page's cost is judged before its change merges, on fixed data
+  (`mise run perf`, the page budgets). The running release's record stays beside
+  it, so a release never approved costs it none of the figures HQ has yet to read.
+- **Its log**, each step's output, is `/var/log/severino-hq/rehearsal.log`, and
+  step 6's is `sandbox.log` there.
 - **One at a time:** beside a deploy, or another rehearsal, it is refused. A
   deploy waits for the one under way.
 - **Killed half way,** it leaves the web container on its copy (at the least

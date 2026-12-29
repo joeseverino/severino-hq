@@ -117,16 +117,17 @@ func ReadHeld[T any](dir, name string) ([]T, error) {
 	if dir == "" {
 		return nil, &runtime.ProviderError{Message: what + " was not given to this controller"}
 	}
-	return readDocument[T](what, heldPath(dir, name))
+	return readDocument[T](what, heldPath(dir, name), jsonv2.RejectUnknownMembers(true))
 }
 
-// errShape is a document in any shape but the one this release writes.
+// errShape is a document this release cannot read as the one it writes.
 var errShape = errors.New("it is not in the shape root writes")
 
 // readDocument is the records of the document at path, or root's reason for
-// none. One that is not a plain file, is past the bound or is in any shape but
-// the one root writes is refused whole.
-func readDocument[T any](what, path string) ([]T, error) {
+// none. One that is not a plain file, is past the bound or does not hold what
+// root writes is refused whole. A member it does not name is passed over unless
+// as refuses one, so what the release before kept still reads.
+func readDocument[T any](what, path string, as ...jsonv2.Options) ([]T, error) {
 	refused := func(message string, err error) ([]T, error) {
 		return nil, &runtime.ProviderError{Message: what + " " + message, Err: err}
 	}
@@ -139,7 +140,7 @@ func readDocument[T any](what, path string) ([]T, error) {
 		return refused("could not be read: "+err.Error(), err)
 	}
 	var document held[T]
-	err = jsonv2.Unmarshal(data, &document, jsonv2.RejectUnknownMembers(true))
+	err = jsonv2.Unmarshal(data, &document, as...)
 	if err == nil && document.Records == nil {
 		err = errors.New("it holds no records")
 	}

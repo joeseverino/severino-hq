@@ -1002,7 +1002,6 @@ const (
 	Memory    RehearsedCheckName = "memory"
 	Migrate   RehearsedCheckName = "migrate"
 	Pages     RehearsedCheckName = "pages"
-	Plan      RehearsedCheckName = "plan"
 	Ready     RehearsedCheckName = "ready"
 	Sandbox   RehearsedCheckName = "sandbox"
 	Socket    RehearsedCheckName = "socket"
@@ -1027,8 +1026,6 @@ func (e RehearsedCheckName) Valid() bool {
 	case Migrate:
 		return true
 	case Pages:
-		return true
-	case Plan:
 		return true
 	case Ready:
 		return true
@@ -3685,7 +3682,7 @@ type HostRebootRecord struct {
 	Since string `json:"since"`
 }
 
-// HostRehearsalRecord A release's rehearsal on a copy of production's data: how it stands, each check it ran and what every page cost. Root keeps the last one's for itself (“controller/host/rehearse.go“), beside that of the release production runs, which one that is never approved leaves as it was, and prints the job's verdict line from it. The launcher gives the controller a copy.
+// HostRehearsalRecord A release's rehearsal on a copy of production's data: how it stands, each check it ran and what every page cost. Root keeps the last one's for itself (“controller/host/rehearse.go“), beside that of the release production runs, which one that is never approved leaves as it was, adds what the approved deploy checks to it, and prints each job's verdict line from it. The launcher gives the controller a copy.
 type HostRehearsalRecord struct {
 	// Checks Each check it ran, in the order it ran them.
 	Checks []RehearsedCheck `json:"checks"`
@@ -3722,9 +3719,6 @@ type HostRehearsalRecord struct {
 
 	// Revision The release's commit.
 	Revision string `json:"revision"`
-
-	// Whole Whether it is the approved deploy's, every check of it, which alone refuses the release; otherwise it is the half run before anyone is asked.
-	Whole bool `json:"whole"`
 }
 
 // HostRehearsalRecordResult Whether it is under way, passed or failed.

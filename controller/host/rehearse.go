@@ -12,7 +12,6 @@ import (
 	"io/fs"
 	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -26,26 +25,30 @@ import (
 )
 
 // Rehearsal is where a release rehearses itself before anything live is
-// held, synced or restarted: the image's release phase migrates a copy of production's
-// database and its web process boots on it, both as the web unit runs them
-// (Web, with a Copy), and the image's controller plans on copies of the host's
-// connections, identities and certificate state. Each program a unit runs
-// from the image's tree starts once in the sandbox the image gives that unit,
-// as a dry run (hostcore.DryRun), after the release made the accounts and
-// directories its units name (preinstall), which only add to the host.
+// held, synced or restarted. Before its approval the image's release phase
+// migrates a copy of production's database and its web process boots on it,
+// both as the web unit runs them (Web, with a Copy). After it, a deploy goes on
+// from root's record of that (rehearsed) with the checks that need the
+// approved release's own code on the host (confirm): that it reads host.json,
+// and that each program a unit runs from the image's tree starts once in the
+// sandbox the image gives that unit, as a dry run (hostcore.DryRun), once the
+// release made the accounts and directories its units name (preinstall), which
+// only add to the host.
 //
 // Its security properties:
 //   - It runs as root only through the runner's sudo rule, and only on the
 //     digest admit verified with cosign: every container is run with --pull
 //     never, so nothing else can be fetched in its place.
-//   - It has two halves. Rehearse runs the one that needs no approval: the
-//     program already installed drives it, and the image runs only in
-//     containers with no network. Release runs both. What waits for the
-//     approval is what runs a program of the image as root on the host
-//     (sandboxes), or reads the providers' credentials with a network (probe).
+//   - Before the approval the program already installed drives it, and the
+//     image runs only in containers with no network. No program of the image
+//     starts as root on the host until it is approved (sandboxes).
+//   - What spares a deploy the whole rehearsal is root's alone to write: its
+//     record and the release's, each in a directory only root writes, the
+//     record refused where another account owns it or may write it (ownfile).
+//     The runner may only ask for a rehearsal, whose checks root judges.
 //   - One runs at a time (alone): a deploy waits for the one under way, and
 //     Rehearse beside either is refused before it touches the other's copy.
-//   - The database copy, the secret copies and the doorbell live in a
+//   - The database copy and the doorbell live in a
 //     root-only scratch directory on /run and in volumes of the rehearsal's
 //     own, all removed however it ends, and cleared first in case a killed
 //     rehearsal left them. The release's tree is staged beside it, root's
@@ -55,8 +58,8 @@ import (
 //     capabilities and no new privileges.
 //     It reads the live application environment, and the copy is written as
 //     HQ's account, so nothing it makes beside the live database is root's.
-//   - The controller runs a probe pass, which reads providers and writes to
-//     none, and reaches only the rehearsal's own bridge, never live HQ's.
+//   - It is lent no provider's credential: the setup's preflight asks each
+//     connection, by the release's own controller, and rolls back.
 //   - It never renders secrets: the renderer restarts the live web unit. A
 //     dry run reads the host and writes nothing, under the unit's own
 //     sandbox, as a transient unit of a name no shipped drop-in reaches, so
@@ -68,11 +71,6 @@ import (
 //     reads holds the line's words, page paths and costs, never a step's
 //     output.
 type Rehearsal struct {
-	// SecretDir is the renderer's tmpfs (SecretDir on a host), and ACME the
-	// controller's certificate state (ACMEDir).
-	SecretDir, ACME string
-	// LookPath finds a host program to lend the controller, as a pass has.
-	LookPath func(name string) (string, error)
 	// Poll is how often the web process is asked whether it is ready, Ready
 	// how long it has to answer (RehearsalReady on a host), and Migrate how
 	// long the release phase has (ReleaseBound on a host).
@@ -96,15 +94,16 @@ const (
 	// killed rehearsal left is removed by the next.
 	rehearsalName   = "severino-hq-rehearsal"
 	rehearsalCopy   = rehearsalName + "-copy"
-	rehearsalProbe  = rehearsalName + "-probe"
 	rehearsalData   = rehearsalName + "-data"
 	rehearsalBridge = rehearsalName + "-bridge"
 	// RehearsalReady bounds the wait for the web process to answer ready:
 	// twice what the live start is given, since the copy boots beside it.
 	RehearsalReady = 2 * HealthStartPeriod
-	// rehearsalBound bounds the whole rehearsal, the controller's probe in it;
-	// the Deploy job's timeout allows for it.
+	// rehearsalBound bounds the whole rehearsal; the Deploy job's timeout
+	// allows for it.
 	rehearsalBound = 10 * time.Minute
+	// rehearsalStands is how long a rehearsal speaks for production's data.
+	rehearsalStands = 24 * time.Hour
 	// rehearsalPagesBound bounds the walk of every page, inside the
 	// rehearsal's own bound.
 	rehearsalPagesBound = 3 * time.Minute
@@ -128,12 +127,14 @@ sys.exit(0 if stat.S_ISSOCK(info.st_mode) and info.st_uid == os.getuid() else 1)
 print(sqlite3.connect("file:/data/` + Database + `?mode=ro", uri=True).execute("pragma integrity_check").fetchone()[0])`
 )
 
-// verdict is each check the rehearsal ran, in the order it ran them.
+// verdict is each check the rehearsal ran, in the order it ran them, one run
+// again by what it found last.
 type verdict []runtime.RehearsedCheck
 
 // says keeps what the check name found, and whether that lets the release through.
 func (v *verdict) says(name runtime.RehearsedCheckName, outcome string, held bool) bool {
-	*v = append(*v, runtime.RehearsedCheck{Name: name, Outcome: outcome, Held: held})
+	*v = append(slices.DeleteFunc(*v, func(ran runtime.RehearsedCheck) bool { return ran.Name == name }),
+		runtime.RehearsedCheck{Name: name, Outcome: outcome, Held: held})
 	return held
 }
 
@@ -162,11 +163,12 @@ func (v verdict) result() runtime.HostRehearsalRecordResult {
 	return runtime.Pass
 }
 
-// Rehearse is the half of image's rehearsal that needs no approval, on an
-// image admitted as Deploy admits it. said gets the verdict and nothing
-// before it, for the Deploy run's summary to word; what comes before goes
-// where a deploy's progress does. It prunes nothing, since an image a deploy
-// just pulled is in no container yet; the next deploy runs image or prunes it.
+// Rehearse is image's rehearsal before its approval, on an image admitted as
+// Deploy admits it, with the runner image it pins pulled beside it, so a deploy
+// finds both here. said gets the verdict and nothing before it, for the Deploy
+// run's summary to word; what comes before goes where a deploy's progress does.
+// It prunes nothing, since an image a deploy just pulled is in no container
+// yet; the next deploy runs what this pulled or prunes it.
 func (d *Deployer) Rehearse(ctx context.Context, image string, piped io.Reader, said io.Writer) error {
 	stage, _, err := d.admit(ctx, image, readGiven(piped))
 	defer os.RemoveAll(stage)
@@ -176,6 +178,9 @@ func (d *Deployer) Rehearse(ctx context.Context, image string, piped io.Reader, 
 	if err := d.pull(ctx, image); err != nil {
 		return err
 	}
+	if _, err := d.pullRunner(ctx, image); err != nil {
+		return err
+	}
 	release, err := d.Rehearsal.alone(ctx, 0)
 	if err != nil {
 		return err
@@ -183,50 +188,116 @@ func (d *Deployer) Rehearse(ctx context.Context, image string, piped io.Reader, 
 	defer release()
 	fmt.Fprintln(d.Out, rehearsalBegins)
 	d.Out = said
-	return d.rehearse(ctx, image, "")
+	_, err = d.rehearse(ctx, image)
+	return err
 }
 
-// rehearse refuses image unless it passes its rehearsal. tree is the approved
-// release's tree, staged, or "" for the half that needs no approval.
-func (d *Deployer) rehearse(ctx context.Context, image, tree string) error {
-	mountpoint, err := d.dataDir(ctx)
+// rehearsed is root's record of the last rehearsal and when it ended, where it
+// speaks for a deploy of image now, else why the deploy runs it again.
+func (d *Deployer) rehearsed(image string) (last runtime.HostRehearsalRecord, ended time.Time, again string) {
+	path := d.RehearsalPagesPath()
+	records, unread := readDocument[runtime.HostRehearsalRecord]("the last rehearsal", path)
+	written, err := os.Stat(path)
+	switch {
+	case unread != nil || err != nil || len(records) == 0:
+		return last, ended, "No rehearsal is on record."
+	case records[0].Image != image:
+		return last, ended, "The last one was of another image."
+	case records[0].Result != runtime.Pass:
+		return last, ended, "The last one did not pass."
+	case d.beforeRelease(path):
+		return last, ended, "A release went live since the last one."
+	case time.Since(written.ModTime()).Abs() > rehearsalStands:
+		return last, ended, "The last one is over a day old."
+	}
+	return records[0], written.ModTime(), ""
+}
+
+// confirm refuses the approved image unless it passed its rehearsal, before
+// its approval or here again (rehearsed), and what only its own code on this
+// host can show, from its staged tree, which its record then holds too.
+func (d *Deployer) confirm(ctx context.Context, image, tree string) error {
+	record, ended, again := d.rehearsed(image)
+	if again == "" {
+		fmt.Fprintln(d.Out, "The release passed its rehearsal before its approval.")
+	} else {
+		fmt.Fprintln(d.Out, rehearsalBegins, again)
+		var err error
+		if record, err = d.rehearse(ctx, image); err != nil {
+			return err
+		}
+		ended = time.Now()
+	}
+	log, err := d.privateLog("sandbox")
 	if err != nil {
 		return err
+	}
+	defer log.Discard()
+	r := &rehearsing{Deployer: d, image: image, log: log, record: record}
+	checks := verdict(record.Checks)
+	checks.ok(runtime.Env, r.environment())
+	checks.ok(runtime.Sandbox, r.sandboxes(ctx, tree))
+	err = r.ends(checks)
+	// The record is as old as the copy it speaks of.
+	_ = os.Chtimes(d.RehearsalPagesPath(), ended, ended)
+	_ = log.Replace()
+	return err
+}
+
+// rehearse refuses image unless it passes its rehearsal, and returns its record.
+func (d *Deployer) rehearse(ctx context.Context, image string) (record runtime.HostRehearsalRecord, err error) {
+	mountpoint, err := d.dataDir(ctx)
+	if err != nil {
+		return record, err
 	}
 	// The copy, and room for its migrations to rewrite it, above the floor
 	// the deploy keeps.
 	size := fileSize(filepath.Join(mountpoint, Database)) + fileSize(filepath.Join(mountpoint, Database+"-wal"))
 	if free, _, err := hostcore.Statfs(d.FreeOn); err == nil && free < d.FreeBytes+2*size {
-		return fmt.Errorf("a rehearsal needs %d MiB free for its copy of the database; %d MiB are",
+		return record, fmt.Errorf("a rehearsal needs %d MiB free for its copy of the database; %d MiB are",
 			(d.FreeBytes+2*size)>>20, free>>20)
 	}
 	log, err := d.privateLog("rehearsal")
 	if err != nil {
-		return err
+		return record, err
 	}
 	defer log.Discard()
-	r := &rehearsing{Deployer: d, image: image, tree: tree, data: volumeAt("/data").Name, log: log,
+	r := &rehearsing{Deployer: d, image: image, data: volumeAt("/data").Name, log: log,
 		scratch: filepath.Join(d.Runtime, rehearsalName)}
-	r.record = runtime.HostRehearsalRecord{Revision: r.revision(ctx), Image: image, Result: runtime.Running, Whole: tree != ""}
+	r.record = runtime.HostRehearsalRecord{Revision: r.revision(ctx), Image: image, Result: runtime.Running}
 	r.keep()
-	checks := r.run(ctx)
+	err = r.ends(r.run(ctx))
+	_ = log.Replace()
+	return r.record, err
+}
+
+type rehearsing struct {
+	*Deployer
+	image, data, scratch string
+	log                  io.Writer
+	// own is the run every container of the rehearsal is labeled with.
+	own ownRun
+	// record is what it keeps for the controller to read.
+	record runtime.HostRehearsalRecord
+}
+
+// ends keeps and says what checks found, and refuses the image unless every
+// one held.
+func (r *rehearsing) ends(checks verdict) error {
 	r.record.Checks, r.record.Result = checks, checks.result()
 	r.keep()
-	_ = log.Replace()
-	fmt.Fprintln(d.Out, "Rehearsal: "+verdictLine(r.record))
+	fmt.Fprintln(r.Out, "Rehearsal: "+verdictLine(r.record))
 	if failed := checks.failed(); len(failed) > 0 {
-		fmt.Fprintf(d.Out, "Failed: %s. Nothing live was held, synced or restarted; the private host log says why.\n", strings.Join(failed, ", "))
-	}
-	if r.record.Result != runtime.Pass {
-		return fmt.Errorf("refusing to deploy %s: it failed its rehearsal on a copy of production's data", image)
+		fmt.Fprintf(r.Out, "Failed: %s. Nothing live was held, synced or restarted; the private host log says why.\n", strings.Join(failed, ", "))
+		return fmt.Errorf("refusing to deploy %s: it failed its rehearsal on a copy of production's data", r.image)
 	}
 	return nil
 }
 
-// RehearseUnits is what a release does on the host of the release before
-// ahead of its rehearsal's other checks, run alone: the release's accounts
-// and directories made (preinstall), then each program a unit of image runs
-// from its tree started once in that unit's sandbox (sandboxes). CI's upgrade
+// RehearseUnits is what an approved release does on the host of the release
+// before, ahead of anything live, run alone: the release's accounts and
+// directories made (preinstall), then each program a unit of image runs from
+// its tree started once in that unit's sandbox (sandboxes). CI's upgrade
 // scenario runs it there (deploy/ansible/molecule).
 func (d *Deployer) RehearseUnits(ctx context.Context, image string) error {
 	tree, err := d.stageTree(ctx, image)
@@ -237,23 +308,12 @@ func (d *Deployer) RehearseUnits(ctx context.Context, image string) error {
 	if err := d.preinstall(ctx, tree); err != nil {
 		return err
 	}
-	r := &rehearsing{Deployer: d, image: image, tree: tree, log: d.Out}
-	if outcome := r.sandboxes(ctx); outcome != "ok" {
+	r := &rehearsing{Deployer: d, image: image, log: d.Out}
+	if outcome := r.sandboxes(ctx, tree); outcome != "ok" {
 		return fmt.Errorf("refusing %s: sandbox=%s", image, outcome)
 	}
 	fmt.Fprintln(d.Out, "sandbox=ok")
 	return nil
-}
-
-type rehearsing struct {
-	*Deployer
-	// tree is the release's tree, staged (stageTree), once it is approved.
-	image, tree, data, scratch string
-	log                        io.Writer
-	// own is the run every container of the rehearsal is labeled with.
-	own ownRun
-	// record is what it keeps for the controller to read.
-	record runtime.HostRehearsalRecord
 }
 
 func (r *rehearsing) run(ctx context.Context) (said verdict) {
@@ -273,10 +333,6 @@ func (r *rehearsing) run(ctx context.Context) (said verdict) {
 		}
 	}()
 
-	approved := r.tree != ""
-	if approved {
-		said.ok(runtime.Sandbox, r.sandboxes(ctx))
-	}
 	said.ok(runtime.Env, r.environment())
 	if !said.ok(runtime.Copy, r.copyDatabase(ctx)) {
 		return said
@@ -319,12 +375,8 @@ func (r *rehearsing) run(ctx context.Context) (said verdict) {
 		memory = "ok"
 	}
 	said.ok(runtime.Memory, memory)
-	if approved {
-		// The verdict and every stored record name the probe `plan`.
-		said.ok(runtime.Plan, r.probe(ctx))
-	}
 	// Last, so a second process in the web container's memory cannot trip
-	// the memory check or starve the bridge the probe asks.
+	// the memory check.
 	r.warmed(ctx)
 	pages := r.pages(ctx)
 	said.says(runtime.Pages, pages, pages == "ok" || pages == noOperator)
@@ -417,14 +469,17 @@ func (r *rehearsing) walked(found walk) {
 }
 
 // lastRehearsal is root's record of the last rehearsal and of the running
-// release's, once there is one. A check whose outcome the contract does not admit is left out alone.
+// release's, once there is one. A check whose name or outcome the contract does
+// not admit, as an earlier release's may be, is left out alone.
 func (c *Controller) lastRehearsal(context.Context) ([]runtime.HostRehearsalRecord, error) {
 	records, err := kept[runtime.HostRehearsalRecord](c, "the last rehearsal", c.RehearsalPagesPath())
 	for i, record := range records {
 		if !rehearsalRevision.MatchString(record.Revision) || !rehearsalImage(record.Image) {
 			return nil, errors.New("the last rehearsal names no release")
 		}
-		records[i].Checks = slices.DeleteFunc(record.Checks, func(check runtime.RehearsedCheck) bool { return !rehearsalOutcome(check.Outcome) })
+		records[i].Checks = slices.DeleteFunc(record.Checks, func(check runtime.RehearsedCheck) bool {
+			return !check.Name.Valid() || !rehearsalOutcome(check.Outcome)
+		})
 	}
 	return records, err
 }
@@ -557,13 +612,13 @@ func (r *rehearsing) cgroup(ctx context.Context, file string) map[string]int64 {
 	return read
 }
 
-// sandboxes starts each program a shipped service runs from the image's tree
-// once, as a dry run, in the sandbox the image's units and drop-ins give that
+// sandboxes starts each program a shipped service runs from the image's
+// staged tree once, as a dry run, in the sandbox the image's units and drop-ins give that
 // service (sandboxed), and waits for it to end. One that waits for a file this
 // host does not have is skipped, as systemd skips it. It is "ok" when every one
 // exits 0, else "refused-" and the first service whose dry run failed.
-func (r *rehearsing) sandboxes(ctx context.Context) string {
-	units := filepath.Join(r.tree, "deploy", "systemd")
+func (r *rehearsing) sandboxes(ctx context.Context, tree string) string {
+	units := filepath.Join(tree, "deploy", "systemd")
 	services, err := sandboxed(units)
 	if err != nil {
 		fmt.Fprintln(r.log, err)
@@ -579,7 +634,7 @@ func (r *rehearsing) sandboxes(ctx context.Context) string {
 		for _, setting := range background {
 			args = append(args, "--property="+setting)
 		}
-		args = append(args, "--", filepath.Join(r.tree, "deploy", "bin", service.program), hostcore.DryRun)
+		args = append(args, "--", filepath.Join(tree, "deploy", "bin", service.program), hostcore.DryRun)
 		if _, err := r.exec(ctx, "systemd-run", args...); err != nil {
 			return "refused-" + strings.TrimSuffix(service.name, ".service")
 		}
@@ -698,7 +753,7 @@ func dryRunUnit(unit string) string {
 // the live database is one HQ owns.
 func (r *rehearsing) copyDatabase(ctx context.Context) string {
 	user := fmt.Sprintf("%d:%d", hostcore.WebUID, hostcore.WebGID)
-	for _, dir := range []string{r.scratch, filepath.Join(r.scratch, "bell"), filepath.Join(r.scratch, "probe", "ssh"), filepath.Join(r.scratch, "probe", "acme")} {
+	for _, dir := range []string{r.scratch, filepath.Join(r.scratch, "bell")} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			fmt.Fprintln(r.log, err)
 			return "failed"
@@ -804,44 +859,6 @@ func (r *rehearsing) sinceStart(ctx context.Context, at time.Time) time.Duration
 	return at.Sub(started)
 }
 
-// probe runs a probe pass of the image's controller on copies of what the host
-// rendered for a pass. The host's launcher is not used: it runs the live
-// image.
-func (r *rehearsing) probe(ctx context.Context) string {
-	lent := filepath.Join(r.scratch, "probe")
-	defer os.RemoveAll(lent)
-	copies := [][]string{{"cp", filepath.Join(r.Rehearsal.SecretDir, "controller-connections.json"), filepath.Join(lent, "connections.json")}}
-	for _, dir := range [][2]string{{filepath.Join(r.Rehearsal.SecretDir, "ssh"), "ssh"}, {r.Rehearsal.ACME, "acme"}} {
-		if info, err := os.Stat(dir[0]); err == nil && info.IsDir() {
-			copies = append(copies, []string{"cp", "-R", dir[0] + "/.", filepath.Join(lent, dir[1]) + "/"})
-		}
-	}
-	copies = append(copies, []string{"chown", "-R", fmt.Sprintf("%d:%d", hostcore.WebUID, hostcore.WebGID), lent})
-	for _, step := range copies {
-		if _, err := r.exec(ctx, step[0], step[1:]...); err != nil {
-			return "uncopied"
-		}
-	}
-	// The pass's own container, on copies, yielding to the live app and with
-	// no --apply: a probe reads providers and writes to none.
-	box := r.passContainer(rehearsalProbe, r.image, lent)
-	box.label, box.background = r.own.label(), true
-	box.lendState(filepath.Join(lent, "acme"), r.Rehearsal.LookPath)
-	box.lendSocket("SEVERINO_BRIDGE_SOCKET", rehearsalBridge, BridgeSocket)
-	_, err := r.exec(ctx, "docker", box.arguments()...)
-	var exit *exec.ExitError
-	switch {
-	case err == nil:
-		return "ok"
-	case ctx.Err() != nil:
-		return "timeout"
-	case errors.As(err, &exit):
-		return fmt.Sprintf("exit-%d", exit.ExitCode())
-	default:
-		return "unrun"
-	}
-}
-
 // liveMarks is when the live web unit and its container last started.
 func (r *rehearsing) liveMarks(ctx context.Context) string {
 	unit, err := r.Units.Unit(ctx, hostcore.WebUnit)
@@ -855,7 +872,7 @@ func (r *rehearsing) liveMarks(ctx context.Context) string {
 // clear removes everything the rehearsal makes, whether or not it is there.
 func (r *rehearsing) clear() {
 	ctx := context.Background()
-	_, _ = r.exec(ctx, "docker", removal(rehearsalName, rehearsalName+ReleaseSuffix, rehearsalCopy, rehearsalProbe)...)
+	_, _ = r.exec(ctx, "docker", removal(rehearsalName, rehearsalName+ReleaseSuffix, rehearsalCopy)...)
 	_, _ = r.exec(ctx, "docker", "volume", "rm", "--force", rehearsalData, rehearsalBridge)
 	if err := os.RemoveAll(r.scratch); err != nil {
 		fmt.Fprintln(r.log, err)

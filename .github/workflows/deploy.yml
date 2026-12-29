@@ -156,7 +156,7 @@ jobs:
           python3 -m tools.pipeline.production changes "$COMMIT" >> "$GITHUB_STEP_SUMMARY" \
             || echo "What this release changes was not read: the Resolve job's log says why." >> "$GITHUB_STEP_SUMMARY"
 
-  # The half of a release's rehearsal that needs no approval (Rehearse,
+  # A release's rehearsal on a copy of production's data (Rehearse,
   # controller/host/rehearse.go): root's installed hq-host verifies the
   # signature itself, and runs the image only in containers with no network, on
   # a copy it removes. It holds no id-token, which root would take for a run
@@ -167,7 +167,7 @@ jobs:
     needs: resolve
     # A failure is shown, and the approval is still asked for: the installed
     # hq-host may not start a release that changes how it is started, and the
-    # deploy rehearses again in the release's own code.
+    # deploy then rehearses it again in the release's own code.
     continue-on-error: true
     runs-on: [self-hosted, severino-hq]
     timeout-minutes: 25
@@ -275,7 +275,7 @@ jobs:
     # connects in. Of HQ's workflows only this one's run there, only for main,
     # and there they hold no key of HQ's app.
     runs-on: [self-hosted, severino-hq]
-    # Allows for the release's rehearsal, bounded in controller/host/rehearse.go.
+    # Allows for a rehearsal run again, bounded in controller/host/rehearse.go.
     timeout-minutes: 40
     # Approved in the job before this one, which is what holds the
     # environment's protection. One deploy at a time: a newer one waits for

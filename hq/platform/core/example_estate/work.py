@@ -876,7 +876,7 @@ def awaiting_deploy() -> None:
     waits on production's reviewer to take there (``rehearsals.APPROVED``),
     rehearsed before it asked."""
 
-    rehearsals.passed_next(whole=False)
+    rehearsals.passed_next(asked=False)
     sha = rehearsals.APPROVED.sha
     run = {
         "id": 4100,

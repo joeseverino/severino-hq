@@ -6947,7 +6947,7 @@
       },
       "HostRehearsalRecord": {
         "additionalProperties": false,
-        "description": "A release's rehearsal on a copy of production's data: how it stands, each check it ran and what every page cost. Root keeps the last one's for itself (``controller/host/rehearse.go``), beside that of the release production runs, which one that is never approved leaves as it was, and prints the job's verdict line from it. The launcher gives the controller a copy.",
+        "description": "A release's rehearsal on a copy of production's data: how it stands, each check it ran and what every page cost. Root keeps the last one's for itself (``controller/host/rehearse.go``), beside that of the release production runs, which one that is never approved leaves as it was, adds what the approved deploy checks to it, and prints each job's verdict line from it. The launcher gives the controller a copy.",
         "properties": {
           "revision": {
             "description": "The release's commit.",
@@ -6969,18 +6969,13 @@
             ],
             "type": "string"
           },
-          "whole": {
-            "default": false,
-            "description": "Whether it is the approved deploy's, every check of it, which alone refuses the release; otherwise it is the half run before anyone is asked.",
-            "type": "boolean"
-          },
           "checks": {
             "default": [],
             "description": "Each check it ran, in the order it ran them.",
             "items": {
               "$ref": "#/components/schemas/RehearsedCheck"
             },
-            "maxItems": 13,
+            "maxItems": 12,
             "type": "array"
           },
           "reason": {
@@ -7063,7 +7058,6 @@
           "revision",
           "image",
           "result",
-          "whole",
           "checks",
           "reason",
           "pages",
@@ -10308,7 +10302,6 @@
           "name": {
             "description": "The check, as the Deploy job's log line names it.",
             "enum": [
-              "sandbox",
               "env",
               "copy",
               "migrate",
@@ -10318,9 +10311,9 @@
               "stored",
               "jobs",
               "memory",
-              "plan",
               "pages",
-              "live"
+              "live",
+              "sandbox"
             ],
             "type": "string"
           },

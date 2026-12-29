@@ -79,7 +79,7 @@ var commands = []command{
 		return c.ended(deployer(c.stdout).Deploy(ctx, values[0], c.getenv("SUDO_USER"), piped(c.stdin)))
 	}},
 	// Its progress is on stderr, so stdout is what a run's summary shows.
-	{usage.Form{Words: "rehearse IMAGE", Does: "verify and pull IMAGE, then run the half of its rehearsal that needs no approval, changing nothing live"}, false, func(ctx context.Context, c call, values []string) int {
+	{usage.Form{Words: "rehearse IMAGE", Does: "verify and pull IMAGE and the runner image it pins, then rehearse it on a copy of production's data, changing nothing live"}, false, func(ctx context.Context, c call, values []string) int {
 		return c.ended(deployer(c.stderr).Rehearse(ctx, values[0], piped(c.stdin), c.stdout))
 	}},
 	{usage.Form{Words: "release IMAGE", Does: "switch HQ to IMAGE, install it, or roll back"}, false, func(ctx context.Context, c call, values []string) int {
@@ -197,7 +197,7 @@ var commands = []command{
 	{usage.Form{Words: "mint-keys DIR LIST", Does: "mint once in DIR each secret LIST names, before the events Worker that reads them starts"}, false, func(_ context.Context, c call, values []string) int {
 		return c.ended(host.MintKeys(values[0], values[1]))
 	}},
-	{usage.Form{Words: "rehearse-units IMAGE", Does: "start each program a unit of IMAGE runs once in that unit's sandbox, as a release's rehearsal does"}, false, func(ctx context.Context, c call, values []string) int {
+	{usage.Form{Words: "rehearse-units IMAGE", Does: "start each program a unit of IMAGE runs once in that unit's sandbox, as a deploy does once it is approved"}, false, func(ctx context.Context, c call, values []string) int {
 		return c.ended(deployer(c.stdout).RehearseUnits(ctx, values[0]))
 	}},
 	// Run as the unit's own account, which may be none of root's (a signer's).
@@ -549,8 +549,7 @@ func deployer(stdout io.Writer) *host.Deployer {
 		Local:     host.LocalNetwork,
 		OnTailnet: host.OnTailnet,
 		Rehearsal: host.Rehearsal{
-			SecretDir: hostcore.SecretDir, ACME: host.ACMEDir,
-			LookPath: exec.LookPath, Poll: 250 * time.Millisecond, Ready: host.RehearsalReady, Migrate: host.ReleaseBound,
+			Poll: 250 * time.Millisecond, Ready: host.RehearsalReady, Migrate: host.ReleaseBound,
 			Lock: host.RehearsalLock,
 		},
 		Lock: host.DeployLock, WebLock: host.WebLock, RestoreLock: host.RestoreLock,

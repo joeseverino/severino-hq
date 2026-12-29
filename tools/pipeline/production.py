@@ -130,10 +130,13 @@ def rehearsed(verdict: str, failed: str, guide: str) -> list[str]:
     Markdown, from what hq-host printed: its ``Rehearsal:`` line, and its
     ``Failed:`` line where it printed one. ``guide`` is docs/Deployment.md."""
 
-    again = "The deploy rehearses it again before it touches the live HQ, and refuses it if a check fails."
     outcomes = dict(each.partition("=")[::2] for each in verdict.split()[1:])
     if not outcomes:
-        return ["**Not rehearsed.** The Rehearse job's log says why.", "", again]
+        return [
+            "**Not rehearsed.** The Rehearse job's log says why.",
+            "",
+            "The deploy rehearses it before it touches the live HQ, and refuses it if a check fails.",
+        ]
     passed = outcomes.pop("result", "") == "pass"
     broken, rows = [], []
     for name, outcome in outcomes.items():
@@ -141,7 +144,7 @@ def rehearsed(verdict: str, failed: str, guide: str) -> list[str]:
         title, meaning = rehearsal_words.CHECKS.get(name, (plain(name), ""))
         found = plain(rehearsal_words.found(outcome))
         if f" {name}=" in failed:
-            broken.append(f"- **{title}: {found}.** {rehearsal_words.APART.get((name, outcome), meaning)}")
+            broken.append(f"- **{title}: {found}.** {meaning}")
         else:
             rows.append(f"| {title} | {found} |")
     where = "its rehearsal** on a copy of production's data"
@@ -153,7 +156,7 @@ def rehearsed(verdict: str, failed: str, guide: str) -> list[str]:
     # Open where a failure names no check, so the one that failed is never folded away.
     fold = "<details>" if passed or broken else "<details open>"
     said += ["", f"{fold}<summary>What it checked</summary>", "", "| Check | Found |", "| --- | --- |", *rows, ""]
-    said += [f"{again if passed else ''} [About the rehearsal]({guide}#a-rehearsal-before-approval).".strip()]
+    said += [f"[About the rehearsal]({guide}#a-rehearsal-before-approval)."]
     return [*said, "", "</details>"]
 
 

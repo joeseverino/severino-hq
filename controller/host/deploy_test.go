@@ -7,7 +7,6 @@ import (
 	"io"
 	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -28,18 +27,14 @@ const next = "ghcr.io/joeseverino/severino-hq/composition@sha256:fedcba987654321
 const appEnv = "DJANGO_TIME_ZONE='UTC'\nDJANGO_SECRET_KEY='example-key'\n"
 
 func newDeployer(f *fakeHost) *Deployer {
-	secrets := filepath.Join(f.root, "run", "severino-hq-secrets")
-	put(f.t, filepath.Join(secrets, "controller-connections.json"), `{"connections":[]}`)
-	put(f.t, filepath.Join(secrets, "web", hostcore.AppEnvName), appEnv)
+	put(f.t, f.machine.AppEnv, appEnv)
 	return &Deployer{
 		Machine: f.machine,
 		Source:  source,
 		Cosign:  "/verifier/cosign",
 		Drain:   50 * time.Millisecond, Poll: 10 * time.Millisecond, FreeOn: f.root,
 		Rehearsal: Rehearsal{
-			SecretDir: secrets, ACME: filepath.Join(f.root, "kept", "acme"),
-			LookPath: func(string) (string, error) { return "", exec.ErrNotFound },
-			Poll:     time.Millisecond, Ready: RehearsalReady, Migrate: ReleaseBound,
+			Poll: time.Millisecond, Ready: RehearsalReady, Migrate: ReleaseBound,
 			Lock: filepath.Join(f.root, "rehearsal.lock"),
 		},
 		Lock: filepath.Join(f.root, "deploy.lock"), WebLock: filepath.Join(f.root, "web.lock"), RestoreLock: filepath.Join(f.root, "restore.lock"),
@@ -334,7 +329,15 @@ func (r *release) again(t *testing.T) *release {
 	f.machine.Command = f.command
 	r.d, r.at, r.late, r.unhealthy, r.failed, r.restarts = newDeployer(f), 0, false, false, "", 0
 	put(t, filepath.Join(f.data(), Database), migratesFrom)
+	r.rehearsed()
 	return r
+}
+
+// rehearsed has the host hold what a rehearsal of next leaves before its
+// approval, so a deploy walks the path that does not repeat it.
+func (r *release) rehearsed() {
+	put(r.f.t, r.f.machine.RehearsalPagesPath(), `{"records":[{"revision":"`+rehearsedRevision+`","image":"`+next+`","result":"pass"}],"refused":""}`)
+	r.f.images[runnerImage] = true
 }
 
 // aside is where a database set aside is whole: one that holds what is given,
@@ -426,6 +429,7 @@ func ways(call string) []bool {
 // throughout.
 func TestADeployThatFailsAtAnyStepLeavesOneWholeRelease(t *testing.T) {
 	host := newRelease(t)
+	host.rehearsed()
 	before := host.f.stands()
 	host.unhealthy = true
 	if err := host.deploy(); OutcomeOf(err) != DeployNotDeployed {
@@ -438,6 +442,11 @@ func TestADeployThatFailsAtAnyStepLeavesOneWholeRelease(t *testing.T) {
 	rollback := host.f.Lines()[host.f.index("systemctl restart "+hostcore.WebUnit)+1:]
 	if err := host.again(t).deploy(); err != nil {
 		t.Fatalf("%v\n%s", err, host.f.out.String())
+	}
+	if slices.ContainsFunc(host.f.Lines(), func(call string) bool {
+		return strings.HasPrefix(call, "docker image rm") && strings.Contains(call, runnerImage)
+	}) {
+		t.Error("the deploy removed the runner image its rehearsal pulled")
 	}
 	after := host.f.stands()
 	if after["recorded"] != next+"\n" || after["running"] != next || after["tree/hq/config/synced-release"] != "next's" ||

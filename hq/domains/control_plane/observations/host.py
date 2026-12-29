@@ -541,7 +541,6 @@ REHEARSAL_IMAGE_LENGTH = 255
 # Each check a stored rehearsal names, in the order they run, and what one
 # found: a short word of printable ASCII, as the Deploy job's log line gives it.
 RehearsalCheckName = Literal[
-    "sandbox",
     "env",
     "copy",
     "migrate",
@@ -551,9 +550,9 @@ RehearsalCheckName = Literal[
     "stored",
     "jobs",
     "memory",
-    "plan",
     "pages",
     "live",
+    "sandbox",
 ]
 REHEARSAL_OUTCOME_LENGTH = 200
 # How a rehearsal stands: under way, or ended with every check it ran held or not.
@@ -610,9 +609,9 @@ class HostRehearsalRecord(ObservationRecord):
     """A release's rehearsal on a copy of production's data: how it stands,
     each check it ran and what every page cost. Root keeps the last one's for
     itself (``controller/host/rehearse.go``), beside that of the release
-    production runs, which one that is never approved leaves as it was, and
-    prints the job's verdict line from it. The launcher gives the controller
-    a copy."""
+    production runs, which one that is never approved leaves as it was, adds
+    what the approved deploy checks to it, and prints each job's verdict line
+    from it. The launcher gives the controller a copy."""
 
     model_config = ConfigDict(extra="ignore", frozen=True, json_schema_extra={"additionalProperties": False})
 
@@ -621,11 +620,6 @@ class HostRehearsalRecord(ObservationRecord):
         pattern=REHEARSAL_IMAGE, max_length=REHEARSAL_IMAGE_LENGTH, description="The digest-pinned image it rehearsed."
     )
     result: RehearsalResult = Field(description="Whether it is under way, passed or failed.")
-    whole: bool = Field(
-        default=False,
-        description="Whether it is the approved deploy's, every check of it, which alone refuses the release;"
-        " otherwise it is the half run before anyone is asked.",
-    )
     checks: tuple[RehearsedCheck, ...] = Field(
         default=(),
         max_length=len(get_args(RehearsalCheckName)),

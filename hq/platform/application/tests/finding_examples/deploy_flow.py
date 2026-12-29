@@ -85,7 +85,6 @@ def rehearsed(
         record["check_runs"] = check_runs(Deploy="failure")
     checks = [{"name": "migrate", "outcome": "failed,4", "held": False}] if result == "fail" else []
     rehearsal = {"revision": "c" * 40, "image": image, "result": result, "checks": checks}
-    rehearsal["whole"] = standing == DEPLOYING
     return Example(
         readings={KIND: (), "github.repository": (record,), REHEARSAL_KIND: (rehearsal,)},
         given=lambda: delivered(stage, "" if stage == LIVE_STAGE else "ended"),
@@ -122,7 +121,7 @@ EXAMPLES = (
             ),
             # A rehearsal that refused the release, which leaves the deploy behind it waiting.
             raising(
-                rehearsed("fail"),
+                rehearsed("fail", outcome="not-deployed"),
                 replace(
                     deploy("Rehearsal failed", severity=Tone.SERIOUS),
                     gist="Database migration: failed after 4 seconds.",
@@ -130,9 +129,11 @@ EXAMPLES = (
             ),
             # Its run failing main is what follows from it, said beneath it.
             raising(
-                rehearsed("fail", failing=True),
+                rehearsed("fail", failing=True, outcome="not-deployed"),
                 replace(deploy("Rehearsal failed", severity=Tone.SERIOUS), beneath=("Host: Failing on main",)),
             ),
+            # One approved after its rehearsal failed has not failed: its deploy rehearses it again.
+            raising(rehearsed("fail"), replace(deploy("Deploy running"), notice="c" * 40)),
             # A deploy that ended without going live is its step failing, said once.
             raising(rehearsed("pass", outcome="not-deployed"), deploy("Deploy failed", severity=Tone.SERIOUS)),
         ),

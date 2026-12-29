@@ -219,11 +219,12 @@ def walked() -> None:
     store(REHEARSAL_KIND, rehearsal(RUNNING))
 
 
-def passed_next(*, whole: bool = True) -> None:
-    """The rehearsal of ``APPROVED``, passed as its deploy goes on, or, not
-    ``whole``, before anyone was asked: the running release's record beside it."""
+def passed_next(*, asked: bool = True) -> None:
+    """The rehearsal of ``APPROVED``, passed as its deploy goes on, or before
+    anyone was ``asked``, without the deploy's own check: the running release's record beside it."""
 
-    store(REHEARSAL_KIND, rehearsal(APPROVED) | {"whole": whole}, rehearsal(RUNNING))
+    checks = [check for check in checked() if asked or check["name"] != "sandbox"]
+    store(REHEARSAL_KIND, rehearsal(APPROVED) | {"checks": checks}, rehearsal(RUNNING))
 
 
 def runs_next() -> None:
@@ -239,7 +240,6 @@ def rehearsal(release: Release) -> dict:
         "revision": release.sha,
         "image": release.image,
         "result": REHEARSAL_PASSED,
-        "whole": True,
         "checks": checked(),
         "pages": [page.model_dump() for page in pages(release)],
         **held(release),
@@ -255,7 +255,6 @@ def refused() -> None:
             "revision": REFUSED.sha,
             "image": REFUSED.image,
             "result": REHEARSAL_FAILED,
-            "whole": True,
             "checks": checked("migrate"),
         },
     )

@@ -291,7 +291,7 @@ func (d *Deployer) pull(ctx context.Context, image string) error {
 
 // Release is the second half, run from the image being deployed. It makes
 // the accounts and directories the release's units name (preinstall) and
-// rehearses the release on a copy of production's data (Rehearsal), then
+// holds the release to its rehearsal (Rehearsal, confirm), then
 // replaces the root-owned tree with the image's and installs the image's web
 // unit before HQ serves it, so HQ comes up as the new release defines it;
 // once HQ is healthy it installs the rest. If any of it fails, the previous
@@ -343,8 +343,7 @@ func (d *Deployer) Release(ctx context.Context, image string) error {
 	if err := d.preinstall(ctx, tree); err != nil {
 		return err
 	}
-	fmt.Fprintln(d.Out, rehearsalBegins)
-	if err := d.rehearse(ctx, image, tree); err != nil {
+	if err := d.confirm(ctx, image, tree); err != nil {
 		return err
 	}
 	if err := d.replace(ctx, image, runner); err != nil {
@@ -456,16 +455,22 @@ func (d *Deployer) replace(ctx context.Context, image, runner string) (err error
 }
 
 // prune frees the disk a pull needs: of each repository HQ runs an image of,
-// it removes every image but image, the one being deployed, and those the
-// release on the host pins, so a deploy that fails at any later step leaves
-// that release runnable. No other repository's image is touched: another app
+// it removes every image but image, the one being deployed, the runner its
+// rehearsal pulled for it, and those the release on the host pins, so a deploy
+// that fails at any later step leaves that release runnable. No other repository's image is touched: another app
 // may keep one to roll back to. docker refuses one a container uses, stopped
 // or not, and goes on to the rest.
 func (d *Deployer) prune(ctx context.Context, image string) {
 	repository, deploying, _ := strings.Cut(image, "@")
 	keep := map[string][]string{repository: {deploying}}
+	// Unread where no rehearsal pulled image, and then neither is its runner here.
+	pulled, _ := d.fileOf(ctx, image, "/app/"+AutomationImage)
+	pins := [][]byte{pulled}
 	for _, file := range []string{d.ReleasePath(), filepath.Join(d.Lib, AutomationImage), filepath.Join(d.Lib, RenovateImage)} {
 		pin, _ := os.ReadFile(file)
+		pins = append(pins, pin)
+	}
+	for _, pin := range pins {
 		name, digest, _ := strings.Cut(strings.TrimSpace(string(pin)), "@")
 		// docker lists what was pulled by digest under no tag.
 		if tag := strings.LastIndex(name, ":"); tag > strings.LastIndex(name, "/") {
@@ -490,8 +495,8 @@ func (d *Deployer) prune(ctx context.Context, image string) {
 // pullRunner verifies and pulls the runner image the release pins
 // (AutomationImage), and returns it: it runs the host's setup and the
 // automation worker, and `hq-host automation` runs that digest from the host,
-// never pulling it. It runs in the release's own hq-host, so the release that
-// first pins an image is the one that pulls it.
+// never pulling it. The rehearsal pulls it before the approval, and the
+// release's own hq-host verifies it again.
 func (d *Deployer) pullRunner(ctx context.Context, image string) (string, error) {
 	data, err := d.fileOf(ctx, image, "/app/"+AutomationImage)
 	if err != nil {
