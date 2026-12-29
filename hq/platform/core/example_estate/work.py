@@ -1237,11 +1237,14 @@ def _landed(sha: str, subject: str, parent: str, *apps: str) -> dict:
 OWN_ACCOUNT, APP_ACCOUNT = ("583231", "example"), ("1000001", UPDATER)
 
 
-def landed(each: dict, sha: str, subject: str, *apps: str, by: tuple[str, str] = OWN_ACCOUNT) -> dict:
-    """The apps repository's record ``each`` with a commit landed on its head, by a pull request ``by`` merged."""
+def landed(
+    each: dict, sha: str, subject: str, *apps: str, by: tuple[str, str] = OWN_ACCOUNT, how: str = "pr_merge"
+) -> dict:
+    """The apps repository's record ``each`` with a commit landed on its head, by a pull request ``by`` merged
+    unless ``how`` says otherwise."""
 
     before, (account, login) = each["head"]["sha"], by
-    move = {"before": before, "after": sha, "how": "pr_merge", "account": account, "login": login}
+    move = {"before": before, "after": sha, "how": how, "account": account, "login": login}
     return {
         "head": {"sha": sha},
         "history": [_landed(sha, subject, before, *apps), *each["history"]],

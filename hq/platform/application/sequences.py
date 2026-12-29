@@ -24,7 +24,7 @@ from .answer_clock import reached
 from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing, approval_of
 from .conditions import DEGRADED, holding
 from .findings.steps import Remedy, Yours
-from .labels import dotted
+from .labels import dotted, restates
 from .record_errors import PolicyError, Refused
 from .sequence_steps import INSTANCE, OPEN, PERSON, Flow, Lines, Sequence, Step
 from .tone import Tone
@@ -783,6 +783,9 @@ class SequenceSpec[Subject]:
         # What asks to be read leads, since a phone cuts the line.
         weighs = [(bool(each.tone), each.answer.beside(each.label)) for each in weighed]
         leads, rest = ([said for toned, said in weighs if toned is first] for first in (True, False))
+        why = at.standing.sentence
+        # A reason one of them says already is said once.
+        why = "" if any(restates(said, why, inside=True) for _toned, said in weighs) else why
         lead = self.opens(self.instance(key, subject))
         mends = finds.mends(at) if finds.mends and lines.failed else None
         remedy = mends or finds.remedy
@@ -793,7 +796,7 @@ class SequenceSpec[Subject]:
             **held.placed,
             claim=lines.claim,
             crossed=finds.levels[1 if lines.failed else 0],
-            gist=str(dotted(*leads, at.standing.sentence, *rest)) if weighs else lines.explanation,
+            gist=str(dotted(*leads, why, *rest)) if weighs else lines.explanation,
             evidence=(*lines.facts, *names),
             primary=lead,
             steps=(

@@ -22,6 +22,8 @@ from .test_app_update_approval import AGENT, PERSON
 from .test_head_apply import HEAD, PLAYBOOK, ROOT, HeadTestCase
 
 BETWEEN, APPS_OWN = "b" * 40, "41898282"
+UNREAD = "HQ has not read every merge since its last run"
+NOBODY, BY_THE_APP = "No person in HQ decided this merge", ("Merged by", "@example-app[bot]")
 
 
 class HeadMovesTests(HeadTestCase):
@@ -38,7 +40,7 @@ class HeadMovesTests(HeadTestCase):
         lines = WAY.raised(key, way)
         return lines.finds.rule if lines is not None else None
 
-    def assert_waits(self, said, by=()):
+    def assert_waits(self, said, by=("HQ has not read", "every merge since its last run")):
         """HQ previews nothing, and the head's one step is the person's, who reads who moved the branch."""
 
         from ..automation_heads import HEAD as WAY
@@ -48,7 +50,10 @@ class HeadMovesTests(HeadTestCase):
         self.assertEqual((way.at.title, way.yours.title, way.at.standing.note), (*("Preview approval",) * 2, said))
         self.assertEqual(self.raised(), "head-preview-waits")
         (subject,) = (each for each in WAY.now().values() if each.manifest)
-        self.assertEqual([(each.label, each.said) for each in WAY.carried_now(subject).weighed], [*by])
+        (weighed,) = WAY.carried_now(subject).weighed
+        self.assertEqual((weighed.label, weighed.said), by)
+        # Its page says why as well as its finding does.
+        self.assertIn(said, (weighed.because, f"{weighed.label} {weighed.said}"))
 
     def assert_unread(self):
         """HQ previews nothing yet, and nothing of it is anyone's."""
@@ -84,7 +89,7 @@ class HeadMovesTests(HeadTestCase):
 
     def test_every_move_since_the_last_run_counts_and_none_before_it(self):
         self.landed(move(BETWEEN, HEAD), move(ROOT, BETWEEN, account=APPS_OWN))
-        self.assert_waits("", [("Merged by", "@example-app[bot]")])
+        self.assert_waits(NOBODY, BY_THE_APP)
 
         ran_at(PLAYBOOK, BETWEEN)
         self.assertTrue(self.previewed())
@@ -92,13 +97,18 @@ class HeadMovesTests(HeadTestCase):
     def test_a_run_that_never_started_vouches_for_nothing(self):
         self.landed(move(BETWEEN, HEAD), move(ROOT, BETWEEN, account=APPS_OWN))
         ran_at(PLAYBOOK, BETWEEN, state=OperationRequest.State.CANCELLED, claimed_at=None)
-        self.assert_waits("", [("Merged by", "@example-app[bot]")])
+        self.assert_waits(NOBODY, BY_THE_APP)
 
-    def test_a_push_waits_whoever_made_it(self):
-        for how in ("push", "force_push"):
+    def test_a_move_that_is_no_merge_waits_whoever_made_it(self):
+        for how, said, by in (
+            ("push", "Pushed without a pull request", "Pushed by"),
+            ("force_push", "Pushed without a pull request", "Pushed by"),
+            ("merge_queue_merge", "Merged by GitHub's merge queue", "Merged by"),
+            ("branch_creation", "No pull request merged it", "Moved by"),
+        ):
             with self.subTest(how):
                 self.landed(move(ROOT, HEAD, how=how))
-                self.assert_waits("Pushed without a pull request", [("Pushed by", "@example-person")])
+                self.assert_waits(said, (by, "@example-person"))
 
     def test_a_list_that_does_not_reach_the_last_run_waits(self):
         lists = {
@@ -111,11 +121,11 @@ class HeadMovesTests(HeadTestCase):
         for why, moves in lists.items():
             with self.subTest(why):
                 branch_read(SOURCE, HEAD, moves)
-                self.assert_waits("HQ has not read who merged it")
+                self.assert_waits(UNREAD)
 
     def test_a_playbook_that_never_ran_waits(self):
         OperationRequest.objects.filter(input__parameters__revision=ROOT).delete()
-        self.assert_waits("HQ has not read who merged it")
+        self.assert_waits("This playbook has not run before", ("This playbook", "has not run before"))
 
     def test_a_person_who_may_not_run_it_now_vouches_for_nothing(self):
         def a_viewer():
@@ -127,14 +137,16 @@ class HeadMovesTests(HeadTestCase):
         def disconnected():
             self.person.linked_accounts.all().delete()
 
-        for lost in (a_viewer, inactive, disconnected):
+        barred = f"{self.person.get_username()} may not run this playbook"
+        unknown = "No one in HQ has connected @example-person on the Connection page"
+        for lost, said in ((a_viewer, barred), (inactive, barred), (disconnected, unknown)):
             with self.subTest(lost.__name__):
                 self.person.linked_accounts.all().delete()
                 github_account_of(self.person)
                 PersonRole.objects.update(role="operator")
                 type(self.person).objects.update(is_active=True)
                 lost()
-                self.assert_waits("", [("Merged by", "@example-person")])
+                self.assert_waits(said, ("Merged by", "@example-person"))
 
     def test_a_head_an_event_told_of_is_unread_until_its_read_which_previews_it(self):
         self.told()
@@ -145,7 +157,7 @@ class HeadMovesTests(HeadTestCase):
 
     def test_a_head_told_of_whose_read_failed_waits(self):
         self.told(reachable=False)
-        self.assert_waits("HQ has not read who merged it")
+        self.assert_waits(UNREAD)
 
     def test_hqs_own_merge_is_vouched_for_by_the_person_who_decided_it(self):
         """HQ's App merges what a person with no GitHub account decides, and puts back what a server refuses."""
@@ -167,7 +179,7 @@ class HeadMovesTests(HeadTestCase):
             (action.PUBLISH, PERSON, {"put_back": landed}),
         ):
             with self.subTest(work):
-                self.assert_waits("", [("Merged by", "@example-app[bot]")])
+                self.assert_waits(NOBODY, BY_THE_APP)
                 self.work_of_hqs(work, asked, status)
                 self.assertTrue(self.previewed())
                 self.runs().delete()
@@ -176,7 +188,7 @@ class HeadMovesTests(HeadTestCase):
     def test_hqs_merge_no_person_decided_waits(self):
         self.landed(move(ROOT, HEAD, account=APPS_OWN))
         self.work_of_hqs(OperationRequest.Action.MERGE, AGENT, {"merge_sha": HEAD})
-        self.assert_waits("", [("Merged by", "@example-app[bot]")])
+        self.assert_waits(NOBODY, BY_THE_APP)
 
     def test_a_merge_hq_is_still_at_is_unread(self):
         self.landed(move(ROOT, HEAD, account=APPS_OWN))

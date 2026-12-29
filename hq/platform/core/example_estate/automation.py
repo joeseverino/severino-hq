@@ -101,7 +101,7 @@ from .names import (
 )
 from .preview import PREVIEW
 from .sweep import amend, answered
-from .work import APP_ACCOUNT, OWN_ACCOUNT, landed, late_reading
+from .work import APP_ACCOUNT, landed, late_reading
 
 # The automation worker, as it names itself when it claims.
 WORKER = "playbook-worker"
@@ -681,10 +681,10 @@ def _source_read() -> None:
     _head_read(HOST_REVISION, "Preview host.yml at each head of main (#40)")
 
 
-def _head_read(head: str, subject: str, *apps: str, by: tuple[str, str] = OWN_ACCOUNT) -> None:
+def _head_read(head: str, subject: str, *apps: str, **moved: Any) -> None:
     amend(
         REPOSITORY_KIND,
-        change=lambda each: {**each, **landed(each, head, subject, *apps, by=by)},
+        change=lambda each: {**each, **landed(each, head, subject, *apps, **moved)},
         repository=SOURCE_REPOSITORY,
     )
 
@@ -1048,13 +1048,26 @@ def head_previewing(person: Principal) -> None:
         _carry_out(run, scan.created_at, _working(((HOST_TASK, "started", ""),)))
 
 
-def head_held(person: Principal) -> None:
-    """A head that landed two minutes ago, merged by HQ's GitHub App with
-    nobody's decision in HQ behind it: no preview of it runs until ``person`` asks for one."""
+# How the head of each of ``head_held`` landed, by what holds it.
+HELD: Mapping[str, Mapping[str, Any]] = {
+    # HQ's GitHub App merged it, with nobody's decision in HQ behind it.
+    "": {"by": APP_ACCOUNT},
+    "-unknown": {"by": ("1000002", "example-stranger")},
+    "-pushed": {"how": "push"},
+    # GitHub refused the list of who moved the branch.
+    "-unread": {},
+}
+
+
+def head_held(person: Principal, by: str = "") -> None:
+    """A head that landed two minutes ago as ``HELD`` says of ``by``: no
+    preview of it runs until ``person`` asks for one."""
 
     with numbered(_HELD_HEAD):
         _heads_previewed(person, HOST_IN_SYNC)
-        _head_read(PINNED_HEAD, "Keep the journal for 90 days (#43)", by=APP_ACCOUNT)
+        _head_read(PINNED_HEAD, "Keep the journal for 90 days (#43)", **HELD[by])
+        if by == "-unread":
+            amend(REPOSITORY_KIND, change={"moves": None}, repository=SOURCE_REPOSITORY)
         found = _host_catalog(PINNED_HEAD, **{SETUP_ROLE: "changed again"})
         _scanned("example-scan-held", found, "Read the playbooks.", timedelta(minutes=2))
     if _previews().filter(state=OperationRequest.State.QUEUED).exists():

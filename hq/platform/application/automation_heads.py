@@ -438,9 +438,7 @@ def _carries(way: HeadWay) -> Carried | None:
     as approved once applied but for what is then left to adopt."""
 
     if way.held is not None:
-        by = way.held.by
-        who = (Weighed(label=str(by.label), said=str(by.value)),) if by.value else ()
-        return Carried(on=_acts_on(way), weighed=(*who, *compared(way)))
+        return Carried(on=_acts_on(way), weighed=(way.held.weighed, *compared(way)))
     if (applied := way.applied is not None) and way.adopts_alone is None:
         return None
     adopts = way.adoption.bound if way.adoption is not None else {}
@@ -817,7 +815,7 @@ PREVIEW_WAITS = Finds(
     "Merged changes waiting for a preview",
     remedy=Yours(Do("Read the commit, then preview it.", label="Open")),
     clears="an operator previews it, or a newer head takes its place",
-    under_way="no person who may run the playbook merged the commit",
+    under_way="HQ cannot tell that an operator merged the commit",
     failed="",
 )
 
@@ -866,6 +864,17 @@ HEAD = SequenceSpec(
         ),
         # HQ previews nothing of a head no person it knows merged, until one asks.
         "held": Example("head-held", "automation-homelab-host_apply", VOUCH, IDLE, VOUCH, row="run"),
+        # Each says why: a GitHub account nobody connected, a push, and moves HQ has not read.
+        **{
+            f"held-{why}": Example(
+                f"head-held-{why}", "automation-homelab-host_apply", VOUCH, IDLE, VOUCH, row="run", says=says
+            )
+            for why, says in (
+                ("unknown", "connected @example-stranger"),
+                ("pushed", "without a pull request"),
+                ("unread", "has not read every merge"),
+            )
+        },
         # That preview failed: nothing of it to apply or reject, and a person may ask for it again.
         "preview-failed": Example(
             "head-preview-failed", "automation-homelab-host_apply", PREVIEW, FAILED, PREVIEW, row="run"

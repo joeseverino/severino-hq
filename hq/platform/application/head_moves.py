@@ -12,9 +12,9 @@ told of it. docs/Architecture.md, "Applying each head".
 from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, replace
 from itertools import dropwhile
-from typing import Annotated, Any
+from typing import Annotated, Any, Final
 
-from django.db.models import Q
+from django.db.models import Q, QuerySet
 from pydantic import Field
 
 from hq.domains.control_plane.models import ManagedResource, OperationRequest
@@ -27,13 +27,14 @@ from .command_fields import Describe, RequiredText
 from .command_target import Addressed
 from .effects import Effect
 from .head_rejection import rejection
+from .instance_rows import Place, Weighed
 from .integration_specs import CapabilitySpec
-from .labels import short_commit
+from .labels import say, short_commit
 from .projection import projected
+from .quoted import Quoted
 from .record_errors import PolicyError
 from .roles import holds_now
 from .security import OPERATOR_INTERFACES, Capability, Principal, consenter
-from .tables import Fact
 lazy from .app_update_approval import COMMITS
 lazy from .automation_adoption import operation_registry, scanned_files
 lazy from .automation_heads import HEAD, HeadWay, applied_at, head_flow
@@ -53,17 +54,20 @@ lazy from .automation_runs import (
 )
 lazy from .automation_sources import PLAYBOOKS, source_repository
 lazy from .capabilities import Consented, consent
-lazy from .instance_rows import Place, Weighed
 lazy from .linked_accounts import decided_by, github_person, merger
 lazy from .playbook_about import run_preview, run_said
 lazy from .resource_operations import acting_for
 lazy from .web_addresses import commit_page
 
-# What GitHub's activity list calls a pull request merged.
-_MERGED = "pr_merge"
+# What GitHub's activity list calls a pull request merged, by a person and by its merge queue.
+_MERGED, _QUEUED = "pr_merge", "merge_queue_merge"
+_PUSHED = ("push", "force_push")
 # What of HQ's own work lands a commit on a branch.
 _LANDS = (OperationRequest.Action.MERGE, OperationRequest.Action.SAVE, OperationRequest.Action.PUBLISH)
-_NOT_READ = "HQ has not read who merged it"
+# Why it waits where that is no one move, as a fact's label and value: the list of them was refused, or
+# ends or has a gap before the commit a run last started at; or none ever did.
+_NOT_READ: Final = ("HQ has not read", "every merge since its last run")
+_NEVER_RAN: Final = ("This playbook", "has not run before")
 
 
 @dataclass(frozen=True, slots=True)
@@ -78,30 +82,23 @@ class Unread:
 
 @dataclass(frozen=True, slots=True)
 class Waits:
-    """The newest move HQ cannot vouch for, None where it cannot say which:
-    the commit runs nothing until a person asks for its preview."""
+    """Why the commit runs nothing until a person asks for its preview, in a
+    few words, and as the head's own page says it: beside who made the move
+    HQ cannot vouch for, or alone where it cannot say which that is."""
 
-    move: BranchMove | None = None
+    said: str
+    weighed: Weighed
 
-    @property
-    def merged(self) -> bool:
-        return self.move is not None and self.move["how"] == _MERGED
+    @classmethod
+    def at(cls, move: BranchMove, said: str) -> Waits:
+        login, how = move["login"], move["how"]
+        by = merger(GitHubMadeAs(login=login, because=None)).value if login else "Unknown account"
+        label = "Pushed by" if how in _PUSHED else "Merged by" if how in (_MERGED, _QUEUED) else "Moved by"
+        return cls(said, Weighed(label=label, said=str(by), because=said))
 
-    @property
-    def said(self) -> str:
-        """Why it waits, "" where who merged it says so (``by``)."""
-
-        if self.move is None or not self.move["login"]:
-            return _NOT_READ
-        return "" if self.merged else "Pushed without a pull request"
-
-    @property
-    def by(self) -> Fact:
-        """Who made it, as each page names whoever merges a change."""
-
-        login = self.move["login"] if self.move is not None else ""
-        made = GitHubMadeAs(login=login, because=None) if login else None
-        return merger(made, label="Merged by" if self.merged else "Pushed by")
+    @classmethod
+    def unread(cls, label: str, said: str) -> Waits:
+        return cls(f"{label} {said}", Weighed(label=label, said=said))
 
 
 type Judged = Vouched | Unread | Waits
@@ -113,7 +110,7 @@ def judged(manifest: AdoptedProcedure, commit: str) -> Judged:
     list, its end, and a list that was refused each leave it to wait."""
 
     if (source := source_repository()) is None:
-        return Waits()
+        return Waits.unread(*_NOT_READ)
     read = source.record
     if source.answered and commit == source.head.get("sha") != read.head.get("sha"):
         return Unread()
@@ -122,18 +119,26 @@ def judged(manifest: AdoptedProcedure, commit: str) -> Judged:
     for move in moves:
         if at in ran or move["after"] != at:
             break
-        if not _by_a_person(move, run_authority(manifest.effect)):
-            return Unread() if move["how"] == _MERGED and _landing() else Waits(move)
+        if why := _unvouched(move, run_authority(manifest.effect)):
+            return Unread() if move["how"] == _MERGED and _landing() else Waits.at(move, why)
         at = move["before"]
-    return Vouched() if at in ran else Waits()
+    if at in ran:
+        return Vouched()
+    return Waits.unread(*(_NOT_READ if _started(manifest).exists() else _NEVER_RAN))
+
+
+def _started(manifest: AdoptedProcedure) -> QuerySet[OperationRequest]:
+    """Each run of ``manifest`` a worker began."""
+
+    runs = OperationRequest.objects.filter(resource__key=resource_key(manifest.id), action=OperationRequest.Action.RUN)
+    return runs.exclude(claimed_at=None)
 
 
 def _started_at(manifest: AdoptedProcedure, commits: Iterable[str]) -> frozenset[str]:
     """Those of ``commits`` a worker began a run of ``manifest`` at."""
 
     revision = f"input__parameters__{REVISION}"
-    began = OperationRequest.objects.filter(resource__key=resource_key(manifest.id), action=OperationRequest.Action.RUN)
-    ran = began.exclude(claimed_at=None).filter(**{f"{revision}__in": list(commits)})
+    ran = _started(manifest).filter(**{f"{revision}__in": list(commits)})
     return frozenset(map(str, ran.values_list(revision, flat=True)))
 
 
@@ -161,18 +166,30 @@ def _since(way: HeadWay) -> str:
     return str(started.values_list(at, flat=True).first() or "")
 
 
-def _by_a_person(move: BranchMove, authority: Capability) -> bool:
-    """Whether ``move`` merged a pull request, as the GitHub account of an
-    active person who holds ``authority`` now or as HQ's own work such a
+def _unvouched(move: BranchMove, authority: Capability) -> str:
+    """Why HQ does not vouch for ``move``, "" where it merged a pull request
+    as the GitHub account of an active person who holds ``authority`` now or as HQ's own work such a
     person decided. A push is neither, even back to a commit HQ made: what is beneath it may be anyone's."""
 
+    if move["how"] in _PUSHED:
+        return "Pushed without a pull request"
     if move["how"] != _MERGED:
-        return False
+        return "Merged by GitHub's merge queue" if move["how"] == _QUEUED else "No pull request merged it"
     commit = move["after"]
     landed = Q(result__status__merge_sha=commit) | Q(result__status__merged__commit=commit)
     ours = OperationRequest.objects.filter(landed | Q(result__status__put_back__commit=commit), action__in=_LANDS)
-    people = (github_person(move["account"]), *(decided_by(acting_for(each)) for each in ours))
-    return any(each is not None and holds_now(each, authority) for each in people)
+    people = [github_person(move["account"]), *(decided_by(acting_for(each)) for each in ours)]
+    known = [each for each in people if each is not None]
+    if any(holds_now(each, authority) for each in known):
+        return ""
+    if known:
+        return say(t"{Quoted(known[0].get_username())} may not run this playbook")
+    if not (login := move["login"]):
+        return "GitHub does not say who merged it"
+    # GitHub ends an app's login in brackets, which no person's holds.
+    if login.endswith("[bot]"):
+        return "No person in HQ decided this merge"
+    return say(t"No one in HQ has connected {Quoted(f'@{login}')} on the Connection page")
 
 
 def _landing() -> bool:
@@ -334,7 +351,7 @@ def preview_head(command: PreviewHeadCommand, *, consented: Consented, change: C
 def spec() -> CapabilitySpec:
     return CapabilitySpec(
         PREVIEW,
-        "Preview a merged commit HQ does not preview by itself, since no person who may run its playbook merged it, "
+        "Preview a commit HQ does not preview by itself, since it cannot tell that an operator merged it, "
         "or one whose preview failed. "
         "The preview runs the commit's own code on the playbook's machines.",
         Effect.INFRASTRUCTURE_CHANGE,

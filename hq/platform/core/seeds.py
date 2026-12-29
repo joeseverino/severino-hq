@@ -534,6 +534,15 @@ def _head_applying(stand: str) -> Callable[[Any], None]:
     return seed
 
 
+def _head_held(by: str) -> Callable[[Any], None]:
+    """The example estate with a head that waits for its preview to be asked, held ``by`` (``example_estate.automation.HELD``)."""
+
+    def seed(owner: AbstractBaseUser) -> None:
+        example_estate.automation.head_held(web_principal(owner), by)
+
+    return seed
+
+
 def _restarting(stand: str) -> Callable[[Any], None]:
     """The example estate with the machine's restart waiting and none
     scheduled, the playbooks that check and schedule it adopted, and the
@@ -755,7 +764,7 @@ SEEDS: dict[str, Seed] = {
     # HQ's preview of each head failed, then a person's preview of the newest passed.
     "head-superseded": _on_estate(lambda owner: example_estate.automation.head_superseded(web_principal(owner))),
     # HQ's preview of the newest head runs, failed, or waits for a person to ask.
-    "head-held": _on_estate(lambda owner: example_estate.automation.head_held(web_principal(owner))),
+    **{f"head-held{by}": _on_estate(_head_held(by)) for by in ("", "-unknown", "-pushed", "-unread")},
     "head-previewing": _on_estate(lambda owner: example_estate.automation.head_previewing(web_principal(owner))),
     "head-preview-failed": _on_estate(
         lambda owner: example_estate.automation.head_preview_failed(web_principal(owner))

@@ -2047,8 +2047,9 @@ decided. The moves are GitHub's own activity list, read with the repository
 (`RepositoryRecord.moves`), never what an event told, which only asks for the
 read. Any other head, by a push, an app's or a stranger's merge, or a list with a
 gap, one that ends too soon or one GitHub refused, runs nothing: its way stands
-at Preview approval, says who moved the branch, and takes one press,
-`automation.preview.start`. A head whose read is under way raises nothing and is
+at Preview approval, says who moved the branch and why that waits, and takes one press,
+`automation.preview.start`. That is judged once per change of what it is read from, for every page and
+finding that asks (`automation_heads.judgments`). A head whose read is under way raises nothing and is
 judged as that read is stored. The same press asks again for a preview that
 failed. Beside either press, and an apply's, a link to the git host shows what
 changed (`head_moves.compared`). The rule stands where every run is queued
