@@ -281,77 +281,25 @@ func Read(root *os.Root, name string, uid int, mode fs.FileMode) ([]byte, bool) 
 // errLonger is a file that holds more than is asked of it.
 var errLonger = errors.New("longer")
 
-// InPlace installs data at name beneath root, keeping the inode when the file
-// exists: replacing it would break a single-file bind mount, and the running
-// container would keep the old file indefinitely. The cost is that this is not
-// an atomic swap. Anything at the name that is not a file of uid's own (a link
-// to a system file, a hard link, a directory) is refused rather than written
-// through, followed or re-owned.
-func InPlace(root *os.Root, name string, data []byte, uid, gid int, mode fs.FileMode) (bool, error) {
-	current, info, err := ownfile.Open(root, name, uid, 0)
-	if errors.Is(err, fs.ErrNotExist) {
-		// A fresh destination: written beside it, then renamed into place.
-		file, err := atomicfile.CreateIn(root, name, mode)
-		if err == nil {
-			defer file.Discard()
-			_, err = file.Write(data)
-		}
-		if err == nil {
-			err = file.Chown(uid, gid)
-		}
-		if err == nil {
-			err = file.Replace()
-		}
-		if err != nil {
-			return false, Refuse("Could not create ", name, ".")
-		}
-		return true, nil
-	}
-	if err != nil {
-		return false, Refuse("Refusing to write ", name, ": it is not a file only uid ", strconv.Itoa(uid), " owns.")
-	}
-	defer current.Close()
-	existing, err := bounded.Read(current, len(data), errLonger)
-	if err != nil && !errors.Is(err, errLonger) {
-		return false, Refuse("Could not read ", name, ".")
-	}
-	if err == nil && bytes.Equal(existing, data) {
-		if current.Chown(uid, gid) != nil || current.Chmod(mode) != nil {
-			return false, Refuse("Could not set the owner and mode of ", name, ".")
-		}
-		return false, nil
-	}
-	// Writable by its owner for the write; an unprivileged run needs it, root does not.
-	if info.Mode().Perm()&0o200 == 0 {
-		if err := current.Chmod(0o600); err != nil {
-			return false, Refuse("Could not open ", name, " for writing.")
-		}
-	}
-	writer, err := root.OpenFile(name, os.O_WRONLY, 0)
-	if err != nil {
-		return false, Refuse("Could not open ", name, " for writing.")
-	}
-	defer writer.Close()
-	// The same inode that was checked, not whatever is at the name now.
-	if opened, err := writer.Stat(); err != nil || !os.SameFile(info, opened) {
-		return false, Refuse("Refusing to write ", name, ": it changed while it was being checked.")
-	}
-	if err = writer.Truncate(0); err == nil {
-		_, err = writer.Write(data)
+// WriteAppEnv replaces the application environment whole, as the web account's.
+// A running web keeps the file it was started on: every start, a reload's
+// handover included, makes a container, which mounts the one here then.
+func (t *Tree) WriteAppEnv(data []byte) error {
+	file, err := atomicfile.CreateIn(t.web, AppEnvName, 0o400)
+	if err == nil {
+		defer file.Discard()
+		_, err = file.Write(data)
 	}
 	if err == nil {
-		err = writer.Chown(uid, gid)
+		err = file.Chown(t.Layout.WebUID, t.Layout.WebGID)
 	}
 	if err == nil {
-		err = writer.Chmod(mode)
-	}
-	if err == nil {
-		err = writer.Sync()
+		err = file.Replace()
 	}
 	if err != nil {
-		return false, Refuse("Could not write ", name, ".")
+		return Refuse("Could not write ", AppEnvName, ".")
 	}
-	return true, nil
+	return nil
 }
 
 // Runtime is the opened runtime directory.

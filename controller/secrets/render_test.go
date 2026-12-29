@@ -379,9 +379,8 @@ func (h *machine) hold(item, value string) {
 
 // A run reads the whole vault when anything it is rendered from changed, or an
 // installed file is not as it was left, and replaces only the files that
-// differ: the environment in place, since a running container has that inode,
-// and every other file whole, so no reader sees half of one. The run after it
-// costs two requests and touches nothing.
+// differ, each whole, so no reader sees half of one. The run after it costs two
+// requests and touches nothing.
 func TestARunRendersWhatChangedAndNothingElse(t *testing.T) {
 	key, other := connecttest.Ed25519Key(t), connecttest.Ed25519Key(t)
 	keyItem := func(key connecttest.Key) item {
@@ -480,8 +479,8 @@ func TestARunRendersWhatChangedAndNothingElse(t *testing.T) {
 			t.Fatalf("%s: %+v, or the web container is on another environment", step.why, result)
 		}
 		for _, name := range step.files {
-			if was, is := before[name], after[name]; was.inode != 0 && (was.inode == is.inode) != (name == env) {
-				t.Fatalf("%s: %s was not replaced as its readers need", step.why, name)
+			if was, is := before[name], after[name]; was.inode != 0 && was.inode == is.inode {
+				t.Fatalf("%s: %s was written over what its readers have open", step.why, name)
 			}
 		}
 		if _, err := connections.ReadFile(h.document(), os.Getuid()); err != nil || strings.Contains(read(t, h.document()), connecttest.Token) {
@@ -742,44 +741,23 @@ func TestAHostThatKeepsItsConnectionsRendersThoseAlone(t *testing.T) {
 }
 
 // A host that is not as the renderer needs it is refused before the
-// credential is read or Connect asked, and a destination that is not its own
-// file is never written through. Each way a directory or a file is unsafe is
-// the install package's to refuse.
+// credential is read or Connect asked. Each way a directory is unsafe is the
+// install package's to refuse.
 func TestAnUnsafeHostIsRefused(t *testing.T) {
-	for name, c := range map[string]struct {
-		change func(h *machine, system string) error
-		// reads is a refusal that comes only as the file is installed.
-		reads bool
-	}{
-		"swappable runtime": {change: func(h *machine, _ string) error {
-			h.runner.Mounts = func(dir string) error {
-				return install.CheckMountInfo([]byte("90 25 0:50 / "+dir+" rw - tmpfs tmpfs rw,nosuid,noswapfile\n"), dir)
-			}
-			return nil
-		}},
-		"a hard-linked environment": {func(h *machine, system string) error { return os.Link(system, h.appEnv()) }, true},
-	} {
-		t.Run(name, func(t *testing.T) {
-			h := newHost(t, apiToken(1, "example", "EXAMPLE"))
-			system := filepath.Join(filepath.Dir(h.creds), "system-file")
-			h.put(system, "system", 0o400)
-			if err := errors.Join(os.Mkdir(h.layout().WebDir, 0o700), c.change(h, system)); err != nil {
-				t.Fatal(err)
-			}
-			if !c.reads {
-				// A run that reached for the credential fails as configuration instead.
-				os.Remove(filepath.Join(h.creds, "op_connect_example"))
-			}
-			if _, err := h.runner.Run(context.Background()); Class(err) != "host" {
-				t.Fatalf("wanted a host refusal, got %q: %v", Class(err), err)
-			}
-			if asked := len(h.fake.Requests()); (asked != 0) != c.reads || read(t, system) != "system" {
-				t.Fatalf("Connect was asked %d times, or another file was written through", asked)
-			}
-			if _, err := os.Lstat(h.appEnv()); err == nil && !c.reads {
-				t.Fatal("a refused host was written to")
-			}
-		})
+	h := newHost(t, apiToken(1, "example", "EXAMPLE"))
+	h.runner.Mounts = func(dir string) error {
+		return install.CheckMountInfo([]byte("90 25 0:50 / "+dir+" rw - tmpfs tmpfs rw,nosuid,noswapfile\n"), dir)
+	}
+	// A run that reached for the credential fails as configuration instead.
+	os.Remove(filepath.Join(h.creds, "op_connect_example"))
+	if _, err := h.runner.Run(context.Background()); Class(err) != "host" {
+		t.Fatalf("wanted a host refusal, got %q: %v", Class(err), err)
+	}
+	if asked := len(h.fake.Requests()); asked != 0 {
+		t.Fatalf("Connect was asked %d times", asked)
+	}
+	if _, err := os.Lstat(h.appEnv()); err == nil {
+		t.Fatal("a refused host was written to")
 	}
 }
 
@@ -878,14 +856,13 @@ func (h *machine) owed() bool {
 
 // A rotated application secret reaches the running container. Whatever step
 // stops a run, failed or killed, the restart is made once: in that run if the
-// new environment was written and it can be, otherwise by the next, and never
-// onto a file that was not written whole.
+// new environment was written and it can be, otherwise by the next.
 func TestARotatedSecretReachesTheContainerWhereverARunStops(t *testing.T) {
 	h := newHost(t, apiToken(1, "example", "EXAMPLE"))
 	h.web.installed = true
 	h.ok()
 	for _, step := range []string{"marked", "web-env", "controller", "state"} {
-		for _, how := range []string{"failed", "killed", "failed, its write cut short"} {
+		for _, how := range []string{"failed", "killed"} {
 			before, restarts := h.web.loaded, h.web.restarts
 			h.rotate()
 			ctx, cancel := context.WithCancel(context.Background())
@@ -905,13 +882,6 @@ func TestARotatedSecretReachesTheContainerWhereverARunStops(t *testing.T) {
 			made := how != "killed" && step != "marked"
 			if err == nil || result.Restarted != made || h.owed() == made || (h.web.loaded != before) != made || (read(t, h.appEnv()) == before) != (step == "marked") {
 				t.Fatalf("%s at %s: %v %+v owed=%t", how, step, err, result, h.owed())
-			}
-			if strings.Contains(how, "cut") && step == "marked" {
-				h.put(h.appEnv(), "DJANGO_SECRET_KEY='cut", 0o400)
-				h.runner.fault = func(string) error { return errors.New("injected failure") }
-				if result, _ := h.run(); result.Restarted || h.web.loaded != before {
-					t.Fatal("restarted onto a cut file")
-				}
 			}
 			h.runner.fault = nil
 			next := h.ok()

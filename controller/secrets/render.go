@@ -512,15 +512,14 @@ func (r *Runner) render(ctx context.Context, tree *install.Tree, status *secrets
 
 	result := Result{Outcome: secretstatus.OutcomeRendered}
 	// Every installed file changes under the lock the launcher copies them
-	// with, the application environment included: its in-place write truncates
-	// first. Taken before anything is touched, so a launcher that holds it
+	// with. Taken before anything is touched, so a launcher that holds it
 	// longer than the wait leaves this run with nothing half done.
 	unlock, err := tree.LockSSH(ctx)
 	if err != nil {
 		return result, err
 	}
 	defer unlock()
-	// The restart is owed from before the first byte is written until the
+	// The restart is owed from before the environment is replaced until the
 	// container is healthy on it. A run that dies in between leaves the mark,
 	// and the next run, finding the file already equal, still restarts.
 	_, owed, _ := r.pending(tree)
@@ -534,13 +533,12 @@ func (r *Runner) render(ctx context.Context, tree *install.Tree, status *secrets
 	if err := r.at("marked"); err != nil {
 		return result, err
 	}
-	// The web container binds the file, so it is updated in place.
-	changed, err := install.InPlace(tree.Web(), install.AppEnvName, out.AppEnv, layout.WebUID, layout.WebGID, 0o400)
-	if err != nil {
-		return result, err
+	if differs {
+		if err := tree.WriteAppEnv(out.AppEnv); err != nil {
+			return result, err
+		}
 	}
-	result.WebChanged = changed
-	result.Changed = result.WebChanged
+	result.WebChanged, result.Changed = differs, differs
 	if err := r.at("web-env"); err != nil {
 		return result, err
 	}
