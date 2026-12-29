@@ -35,6 +35,8 @@ WHEN = r"^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}:\d{2}Z?)?$"
 class FeedEventRecord(ObservationRecord):
     """One event of one subscribed feed, or one occurrence of a repeating one."""
 
+    WITHIN = "subscription"
+
     subscription: str = Field(max_length=180, description="The subscription's record key.")
     uid: str = Field(max_length=UID_LENGTH, description="The event's UID in the feed.")
     occurrence: str = Field(

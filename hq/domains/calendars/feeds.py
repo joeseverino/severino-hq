@@ -433,7 +433,9 @@ def standing_of(resource: ManagedResource) -> Mapping[str, Any]:
         (part.said for part in refused_parts(snapshot) if part.scope in ("", resource.key)),
         "" if snapshot.reachable else snapshot.error,
     )
+    # One refused with nothing held of it has no moment to say.
+    held = not failure or not snapshot.answered("", resource.key)
     return {
-        "reading": freshness(FEED_KIND, snapshot.observed_at),
+        "reading": freshness(FEED_KIND, snapshot.read_through("", resource.key) if held else None),
         "failure": Phrase(failure, Tone.SERIOUS) if failure else "",
     }

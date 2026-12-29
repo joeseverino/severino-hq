@@ -30,10 +30,11 @@ from .sequences import Example, Filed, Read, SequenceSpec, StepSpec, Then, named
 lazy from . import cadence
 lazy from .action_links import Press
 lazy from .capabilities import command_spec
-lazy from .facts import kinds_read
+lazy from .facts import kinds_read, readings
 lazy from .findings.derived import finding_key, raised_findings
-lazy from .findings.model import rule_of
+lazy from .findings.model import machine_of, rule_of
 lazy from .findings.rules import COULD_NOT_RUN, rule_for
+lazy from .machines import machine_index
 lazy from .work_runs import standing
 
 if TYPE_CHECKING:
@@ -82,7 +83,7 @@ def _settled(way: FindingRun) -> Read | None:
     if way.key not in (look.value or {}):
         # Gone because its reading failed is no answer: only one taken since says it cleared.
         rule = rule_for(rule_of(way.key))
-        read = kinds_read().get(rule.reads) if rule is not None and rule.reads else None
+        read = _last_read(rule.reads, way.key) if rule is not None and rule.reads else None
         waits = _waits_on_a_reading(ended, read) if read is not None else None
         return Read(waits or Standing(DONE, word="Resolved", ended=look.observed_at))
     # Only a reading taken since the work ended says it did not clear: the
@@ -97,6 +98,16 @@ def _waits_on_a_reading(ended: datetime, read_at: datetime | None) -> Standing |
 
     read_since = read_at is not None and read_at >= ended
     return None if read_since else Standing(RUNNING, since=ended, word=UNREAD)
+
+
+def _last_read(kind: str, key: str) -> datetime | None:
+    """When ``kind`` was last read of the machine the finding ``key`` is on, by
+    what HQ holds of it there; else when the kind was, for one that names no
+    machine, as a controller's reading of its own."""
+
+    machine = machine_index().of(machine_of(key))
+    held = readings().about(machine.subject, kinds=(kind,)) if machine else ()
+    return max((each.observed_at for each in held if each.observed_at), default=kinds_read().get(kind))
 
 
 def _read_at(key: str) -> datetime | None:

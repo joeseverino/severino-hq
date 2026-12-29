@@ -95,6 +95,7 @@ RULES: tuple[FindingRule, ...] = (
         (Level(Tone.ATTENTION, "a package source is disabled, so its packages no longer update"),),
         _sources_disabled,
         gathered=True,
+        reads=HEALTH_KIND,
         remedy=Yours(
             Do("Convert the source to the release's format and enable it again, or delete it.", label="Convert source")
         ),
@@ -105,6 +106,7 @@ RULES: tuple[FindingRule, ...] = (
         (Level(Tone.ATTENTION, "security upgrades still wait a reading after one first stated them"),),
         _security_waiting,
         gathered=True,
+        reads=HEALTH_KIND,
         remedy=Plays(Do("Install the waiting upgrades.", label="Install upgrades")),
     ),
 )

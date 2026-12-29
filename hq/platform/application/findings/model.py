@@ -65,6 +65,13 @@ def rule_of(item_key: str) -> str:
     return rest.split(":", 1)[0] if found else ""
 
 
+def machine_of(item_key: str) -> str:
+    """The machine a finding's key says it is on (``matter_key``); "" for one on anything else."""
+
+    _, _, about = item_key.partition("finding:")[2].partition(":")
+    return references.Kind.MACHINE.identity_in(about).partition(":")[0]
+
+
 @dataclass(frozen=True, slots=True)
 class LookInto:
     """What a read-only playbook that investigates a finding is run with: the

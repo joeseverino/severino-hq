@@ -6,6 +6,7 @@ finds what it was measured against already moved. A credential reads only its
 own held requests, wherever they are listed to it; a person reads every one.
 """
 
+from datetime import timedelta
 from unittest.mock import patch
 
 from django.db import transaction
@@ -13,19 +14,25 @@ from django.test import TestCase
 from django.utils import timezone
 
 from hq.domains.control_plane.models import ApprovalRequest, CapabilityRule, OperationRequest, WorkflowInstance
+from hq.domains.control_plane.observations.host import HEALTH_KIND
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.core import seeds
 from hq.platform.core.example_estate import doors
 from hq.platform.core.example_estate.agents import CLAIMS, ruled
 from hq.platform.core.example_estate.automation import MACHINE
+from hq.platform.core.example_estate.infra import HEALTHY
+from hq.platform.core.example_estate.names import EDGE
 from hq.platform.core.example_estate.testing import throwaway_media
 from hq.platform.core.testing import operator
 
 from ..approval_review import asked
 from ..approvals import lapse_expired
+from ..asks import DONE, RUNNING
 from ..automation_runs import capability_name
 from ..capabilities import IDEMPOTENCY_FIELD, enveloped, run_capability
 from ..dashboard import readable_notifications
+from ..finding_flow import FINDING_RUN, FindingRun
+from ..inventory import keep
 from ..inventory_testing import asked_kinds, nothing_asked
 from ..resource_operations import follow
 from ..resources import list_resource
@@ -121,6 +128,19 @@ class AFindingsAskTests(TestCase):
                 run.completed_at = ended
                 follow(run)
                 self.assertEqual(asked_kinds(), reads)
+
+    def test_another_machines_reading_never_settles_a_finding(self):
+        key = f"finding:security-upgrades-waiting:machine:{MACHINE}"
+        with self.estate.holding("fix-from-finding"):
+            run = OperationRequest.objects.filter(instance__workflow="finding_run").latest("created_at")
+            # A run of no adopted playbook is the finding's own press.
+            run.input = {}
+            before, since = (run.completed_at + timedelta(minutes=minutes) for minutes in (-1, 1))
+            for machine, read_at, state in ((MACHINE, before, RUNNING), (EDGE, since, RUNNING), (MACHINE, since, DONE)):
+                keep(HEALTH_KIND, "machine", {**HEALTHY, "machine": machine}, read_at=read_at)
+                self.assertEqual(
+                    FINDING_RUN.of(FindingRun(key, run), key).steps[-1].standing.state, state, (machine, read_at)
+                )
 
     def test_only_a_reading_that_says_it_cleared_settles_it_and_only_its_reader_is_told_where_it_stands(self):
         cleared = (

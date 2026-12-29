@@ -108,10 +108,15 @@ class StoredEventsTests(TestCase):
         later = FeedEvent.objects.get(uid="later@example.com")
         self.assertEqual((later.title, later.url), ("Essay due", ""))
 
-        read(refused=[{"part": "", "connection_ref": "", "scope": self.key, "refusal": "network", "reason": "x"}])
+        # A read that failed is no read of it, whichever other feed answered then.
+        subscription = ManagedResource.objects.get(key=self.key)
+        read_at = feeds.standing_of(subscription)["reading"].observed_at
+        for _again in range(2):
+            read(refused=[{"part": "", "connection_ref": "", "scope": self.key, "refusal": "network", "reason": "x"}])
 
-        self.assertEqual(self.held(), kept)
-        self.assertEqual(feeds.standing_of(ManagedResource.objects.get(key=self.key))["failure"], "x")
+            self.assertEqual(self.held(), kept)
+            standing = feeds.standing_of(subscription)
+            self.assertEqual((standing["failure"], standing["reading"].observed_at), ("x", read_at))
 
     def test_its_events_are_a_source_named_as_it_is_until_it_is_removed(self):
         def agenda():

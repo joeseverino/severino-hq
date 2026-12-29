@@ -302,7 +302,7 @@ def _with_held(
         return records
 
     def place(record: Mapping[str, Any]) -> tuple[Any, str] | None:
-        ref = record.get("connection_ref")
+        ref = record.get("connection_ref") or ""
         within = str(record.get(shape.WITHIN) or "").lower()
         return next((at for at in ((ref, ""), (ref, within)) if at in refused), None)
 
