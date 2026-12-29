@@ -50,12 +50,8 @@ def answered(*, actor: str, key: str, request_sha256: str = "") -> dict[str, Any
     used for is refused.
     """
 
-    held = IdempotencyRecord.objects.filter(actor_sha256=_actor_sha256(actor), key=key)
+    held = IdempotencyRecord.objects.filter(actor=actor, key=key)
     return _first(held, request_sha256, timezone.now())
-
-
-def _actor_sha256(actor: str) -> str:
-    return hashlib.sha256(actor.encode("utf-8")).hexdigest()
 
 
 def execute_once(
@@ -71,9 +67,8 @@ def execute_once(
     while what it wrote commits, so the same key runs once the cause has gone.
     """
 
-    actor_sha256 = _actor_sha256(actor)
     now = timezone.now()
-    held = IdempotencyRecord.objects.filter(actor_sha256=actor_sha256, key=key)
+    held = IdempotencyRecord.objects.filter(actor=actor, key=key)
     # The answer is kept in the operation's transaction once it ran, so a
     # crash leaves neither a partial write nor a poisoned key. Its caller's
     # transaction is serialized (``database.serialized``), so two retries
@@ -94,10 +89,10 @@ def keep(*, actor: str, key: str, request_sha256: str, response: dict[str, Any])
     now = timezone.now()
     IdempotencyRecord.objects.filter(expires_at__lte=now).delete()
     IdempotencyRecord.objects.get_or_create(
-        actor_sha256=_actor_sha256(actor),
+        actor=actor,
         key=key,
         defaults={
-            "actor": actor,
+            "actor_sha256": hashlib.sha256(actor.encode("utf-8")).hexdigest(),
             "request_sha256": request_sha256,
             "expires_at": now + timedelta(seconds=settings.SEVERINO_API_IDEMPOTENCY_TTL_SECONDS),
             "response": response,

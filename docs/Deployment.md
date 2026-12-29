@@ -138,7 +138,10 @@ release that already stood, keeps the schema the newer release left: nothing una
 migration is one the release before it can run on (add a table, or a column
 that is nullable or has a `db_default`, which `lint:ast-grep` holds, and remove
 one only in a later release),
-or that rollback starts from a backup ([Backup](Backup.md)). A release older
+or that rollback starts from a backup ([Backup](Backup.md)). A column leaves in
+two releases, since Django's every query names each column a model declares:
+undeclared in one, the table keeping it nullable or with a `db_default`, and
+dropped in the next. A release older
 than connected GitHub accounts drops each one at its person's next sign-in and
 does not end it at GitHub, so people disconnect before the rollback, or connect
 again once HQ is forward. A release that

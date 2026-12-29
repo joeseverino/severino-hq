@@ -240,7 +240,6 @@ class Pin(models.Model):
     # matter more than the rest, and which of them matters most is the same
     # kind of preference as pinning them at all.
     position = models.IntegerField(default=0)
-    created_at = models.DateTimeField(default=timezone.now, editable=False)
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=("user", "target_kind", "target_key"), name="unique_pin")]
@@ -259,15 +258,6 @@ class AgentAccess(models.Model):
     """The operator's switch pausing every agent. One row at pk=1; no row means not paused."""
 
     paused = models.BooleanField(default=False)
-    # Read by nothing: both go in the release after this one.
-    changed_by = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="+",
-    )
-    changed_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         constraints = [singleton("agent_access_is_one_row")]
@@ -288,15 +278,6 @@ class SectionChoice(models.Model):
         return f"{self.section} {'on' if self.on else 'off'}"
 
 
-class AgentSignIn(models.TextChoices):
-    """How an agent's token was signed in."""
-
-    # A client-credentials token, its subject the client itself.
-    MACHINE = "machine", "As itself"
-    # A token a person signed in for (an authorization code or device grant).
-    PERSON = "person", "Through an operator's sign-in"
-
-
 class AgentIdentity(models.Model):
     """One client as one person, or a machine's client alone, that has presented
     a verified token, and its grant as of the latest one.
@@ -314,8 +295,6 @@ class AgentIdentity(models.Model):
     granted = models.JSONField(default=list)
     first_seen = models.DateTimeField(default=timezone.now, editable=False)
     last_seen = models.DateTimeField(default=timezone.now)
-    # Read by nothing: it goes, with its rule and ``AgentSignIn``, in the release after this one.
-    signs_in = models.CharField(max_length=16, choices=AgentSignIn.choices, blank=True, default="")
     # A person's stop on this one client, asked on its every call
     # (``agent_access.refusal``): blocked while ``blocked_at`` is set.
     blocked_at = models.DateTimeField(null=True, blank=True)
@@ -347,12 +326,6 @@ class AgentIdentity(models.Model):
                 name="agent_identity_block_is_dated",
                 violation_error_message="A block needs the time it was set.",
                 field="blocked_at",
-            ),
-            Rule(
-                condition=models.Q(signs_in__in=["", *AgentSignIn.values]),
-                name="agent_identity_signs_in_a_known_way",
-                violation_error_message=f"Must be blank or one of: {', '.join(AgentSignIn.values)}.",
-                field="signs_in",
             ),
         ]
 
@@ -592,9 +565,8 @@ class IdempotencyRecord(models.Model):
     """
 
     actor = models.CharField(max_length=255)
-    # The hash of ``actor``, which answers a key kept while ``actor`` was cut
-    # to its first 255 characters. It goes in the release after this one, its
-    # rule moving to ``actor``.
+    # The hash of ``actor``, which the release before this one finds a key by
+    # after a rollback. This one only writes it.
     actor_sha256 = models.CharField(max_length=64)
     key = models.CharField(max_length=128)
     request_sha256 = models.CharField(max_length=64)
@@ -607,7 +579,7 @@ class IdempotencyRecord(models.Model):
         db_table = "hq_api_idempotencyrecord"
         constraints = [
             models.UniqueConstraint(
-                fields=("actor_sha256", "key"),
+                fields=("actor", "key"),
                 name="unique_api_idempotency_key_per_actor",
             )
         ]
@@ -725,8 +697,6 @@ class Appearance(models.Model):
 
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="appearance")
     theme = models.CharField(max_length=8, choices=Theme.choices, default=Theme.SYSTEM)
-    # Read by nothing: it goes in the release after this one.
-    changed_at = models.DateTimeField(default=timezone.now)
 
     @override
     def __str__(self) -> str:
