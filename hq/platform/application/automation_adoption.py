@@ -961,9 +961,9 @@ def capability_specs() -> tuple[CapabilitySpec, ...]:
     return (
         CapabilitySpec(
             ADOPT,
-            "Adopt one playbook's change from a scanned commit, or every waiting change HQ can adopt. "
-            "HQ refuses a commit GitHub did not verify, or one that carries an ansible.cfg or a plugins "
-            "directory. Only an operator adopts, never through an agent.",
+            "Adopt one playbook's change from a scanned commit, or all HQ can adopt. A commit GitHub did not verify, "
+            "or one with an ansible.cfg or a plugins directory, is refused. Only an operator adopts, never through "
+            "an agent.",
             Effect.INFRASTRUCTURE_CHANGE,
             # Held only at the operator's own interfaces (security.HELD_ONLY_AT).
             Capability.ADOPT_PLAYBOOKS,
@@ -988,16 +988,15 @@ def capability_specs() -> tuple[CapabilitySpec, ...]:
         ),
         CapabilitySpec(
             REJECT,
-            "Reject one playbook's change from a scanned commit, which keeps that playbook as adopted, or the "
-            "whole commit, which leaves nothing to adopt until a scan reads another commit. Only an operator "
-            "rejects, never through an agent.",
+            "Reject one playbook's change from a scanned commit, or the whole commit until another is scanned. "
+            "What is adopted stays. Only an operator rejects, never through an agent.",
             Effect.REMOTE_WRITE,
             Capability.ADOPT_PLAYBOOKS,
             RejectProposal,
             reject,
             addressed=SCAN,
             needs=(REJECTS,),
-            execution_notes=("Mark the playbook's change or the scan result rejected, recorded under your name.",),
+            execution_notes=("Mark the change or the commit rejected, under your name.",),
             label="Reject a scanned commit",
             verb="Reject",
             variants=(("all", "Reject all"),),

@@ -52,7 +52,7 @@ const hqRoundTrip = (() => {
           render(slot, runs, frame);
         })
         .catch(() => {
-          slot.textContent = "could not measure";
+          slot.textContent = "Couldn't measure";
           stop();
         });
     };

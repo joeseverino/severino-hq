@@ -755,8 +755,8 @@ def release_merged(merge: OperationRequest) -> dict[str, str]:
 RUNS_ITS_PLAYBOOK = "Refuse unless you may run the one adopted playbook that applies app updates."
 # What each that merges first does where the merge changes a setup (``setups_of``).
 WAITS_FOR_SETUP = (
-    "Where the pull request changes a file that the apps' setup playbook reads, that run waits for that setup: applying "
-    "it, which is approved on its own, releases the app, and a preview of it with nothing to change queues the run."
+    "Where the pull request changes a file the apps' setup playbook reads, this waits until that playbook is "
+    "applied, which is approved on its own, or its preview finds nothing to change."
 )
 
 
@@ -780,9 +780,8 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             execution_notes=(
                 RUNS_ITS_PLAYBOOK,
                 (
-                    "Queue the merge at that head; once GitHub makes the merge commit, queue one run of the "
-                    "playbook with the commit as its revision on the machines the app runs on. Each runs as you, "
-                    f"a step of the update. {WAITS_FOR_SETUP}"
+                    "Merge at that head, then run the playbook at the merge commit on the machines the app runs on, "
+                    f"each as you. {WAITS_FOR_SETUP}"
                 ),
             ),
             label="Approve update",

@@ -495,10 +495,7 @@ CONNECTIONS = {
         "1Password",
         "scoped",
         SERVICE_ACCOUNT,
-        create=(
-            "A 1Password service account that can write only to the vault certificates are published to. "
-            "HQ never reads its own credentials with it."
-        ),
+        create=("A 1Password service account that can write only to the vault HQ publishes certificates to."),
         create_url="https://developer.1password.com/docs/service-accounts/get-started/",
         gives="Renewed certificates published to a vault, for machines that fetch their own.",
     ),
@@ -506,10 +503,7 @@ CONNECTIONS = {
         "SSH",
         "coarse",
         SSH_TRANSPORT,
-        create=(
-            "An SSH key made for HQ alone, its public half in the machine's authorized_keys. "
-            "A server HQ gives certificates or sites takes it as its forced-command line, never as a plain key."
-        ),
+        create="An SSH key made for HQ alone, its public half in the machine's authorized_keys.",
         create_url="https://man.openbsd.org/ssh-keygen",
         gives="Proxy hosts and certificates on your machines, and which of their ports answer.",
         logs_in=True,

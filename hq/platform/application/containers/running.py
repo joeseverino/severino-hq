@@ -523,7 +523,7 @@ def _standing(reference: str, host: str, container: str) -> ImageStanding:
             image=ImageRef("", str(reference or "")[:19]),
             tag="",
             pinned=False,
-            unread="It runs an image by id only, so there is no name to look it up by.",
+            unread="It runs an image by id only, with no name to look up.",
         )
     tag = image.tag or _pulled_as(image, pulled.tags if pulled else (), "tag")
     published = _published().get(image.name)

@@ -149,9 +149,9 @@ In the 1Password vault, as an API Credential item:
 
 Proxy hosts and certificates on your machines, and which of their ports answer.
 
-An SSH key made for HQ alone, its public half in the machine's authorized_keys. A server HQ gives certificates or sites takes it as its forced-command line, never as a plain key. [Setup page](https://man.openbsd.org/ssh-keygen)
+An SSH key made for HQ alone, its public half in the machine's authorized_keys. [Setup page](https://man.openbsd.org/ssh-keygen)
 
-On a server HQ gives certificates or sites, the login is held to the receiver's operations. Anywhere else it reaches the whole account, since SSH offers nothing narrower.
+On a server HQ gives certificates or sites, only what publishing them takes. Full access anywhere else.
 
 [Connecting a Caddy server](Deployment.md#connecting-a-caddy-server)
 
@@ -227,7 +227,7 @@ In the 1Password vault, as a Login item:
 
 HQ's deploys that need your approval, and repo rules on your repositories.
 
-A GitHub App on your account, installed there: its settings page gives its App ID, and generates its private key, a file you download. [Setup page](https://github.com/settings/apps/new)
+A GitHub App installed on your account. Its settings page gives its App ID and a private key to download. [Setup page](https://github.com/settings/apps/new)
 
 Give it these permissions, and no others.
 
@@ -280,7 +280,7 @@ In the 1Password vault, as an item of any type:
 
 Renewed certificates published to a vault, for machines that fetch their own.
 
-A 1Password service account that can write only to the vault certificates are published to. HQ never reads its own credentials with it. [Setup page](https://developer.1password.com/docs/service-accounts/get-started/)
+A 1Password service account that can write only to the vault HQ publishes certificates to. [Setup page](https://developer.1password.com/docs/service-accounts/get-started/)
 
 Kept by the host:
 
@@ -336,7 +336,7 @@ In the 1Password vault, as an item of any type:
 
 ## Cloudflare R2 backups
 
-An off-site copy of each nightly backup, in a bucket whose lock refuses overwrite and delete.
+An off-site copy of each nightly backup, which nothing can change or delete.
 
 An R2 API token in the Cloudflare dashboard, under R2, Manage API tokens, on the backup bucket alone: its Access Key ID, Secret Access Key and the account's S3 endpoint. [Setup page](https://developers.cloudflare.com/r2/api/tokens/)
 
@@ -375,7 +375,7 @@ In the 1Password vault, as an API Credential item:
 
 ## Cloudflare inbound events
 
-Your providers' events as they happen, so what changed is read in seconds.
+Your providers' events as they happen.
 
 A random token, set as the inbound-events Worker's SOCKET_TOKEN secret by its deploy. [Setup page](https://developers.cloudflare.com/workers/configuration/secrets/)
 
@@ -406,7 +406,7 @@ In the 1Password vault, as an API Credential item:
 
 Your servers' sites, kept in a git repository on your own server.
 
-A private repository, HQ's own account and its two tokens, which the setup script HQ carries makes. [Setup page](https://forgejo.org/docs/v15.0/user/authentication/token-scope/)
+A private repository and an account for HQ with two tokens. HQ's setup script makes them. [Setup page](https://forgejo.org/docs/v15.0/user/authentication/token-scope/)
 
 Each token reaches the one repository alone.
 

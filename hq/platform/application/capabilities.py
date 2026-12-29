@@ -163,7 +163,7 @@ def would_store_stand_ins(spec: CapabilitySpec, named: Named) -> Refused | None:
         spec.keeps.read(*(() if spec.target is None else (spec.target.record(str(named)),)))
     if demo is None or not demo.told:
         return None
-    return Refused("Demo data is enabled, which hides what this record holds. Disable it to edit it.")
+    return Refused("Demo data is enabled. Disable it to edit this record.")
 
 
 def unmet(

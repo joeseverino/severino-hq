@@ -321,8 +321,7 @@ def _limited() -> frozenset[str]:
 UNLIMITED = Need(
     "agent-unlimited",
     lambda agent: _subject(agent) not in read_once("agents.limited", _limited),
-    "Allow this agent and its devices, and set its Ask and Block rules to Default, before you remove it. "
-    "It stays listed so they hold",
+    "Before you remove it, allow this agent and its devices and set its Ask and Block rules to Default",
 )
 
 
@@ -659,9 +658,7 @@ def _declares() -> bool:
 
 
 # What HQ must hold for a client's grant to be written.
-DECLARES_API = Need(
-    "api-declared", lambda _client: _declares(), "HQ signs in through no Pocket ID, so it declares no API there"
-)
+DECLARES_API = Need("api-declared", lambda _client: _declares(), "HQ does not sign in through Pocket ID")
 
 
 @transaction.atomic

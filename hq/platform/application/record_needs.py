@@ -154,8 +154,7 @@ SAME_RECORD = Need("same-record", _same_record, "This can't be changed. Add a ne
 OWN_NAMES = Need(
     "own-names",
     _own_names_stay,
-    "Only a signed-in person changes where HQ's own address or its sign-in's goes, or who it lets in. "
-    "The record's other settings are yours to change",
+    "Only a signed-in person can change HQ's own address, its sign-in's, or who they let in",
 )
 
 

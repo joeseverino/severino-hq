@@ -40487,7 +40487,7 @@
     },
     "/api/v2/capabilities/automation.run.cancel/": {
       "post": {
-        "description": "Cancel a run that has not started, a playbook's or work the controller takes, so it holds nothing more, or one that ended and waits for a check, an approval or another try before its next step. An agent may cancel only a run it asked for.",
+        "description": "Cancel a playbook's run or the controller's work before it starts, or while it waits for a check, an approval or another try. An agent may cancel only what it asked for.",
         "operationId": "automationRunCancelV2",
         "parameters": [
           {
@@ -41422,7 +41422,7 @@
     },
     "/api/v2/capabilities/container.hardening.apply/": {
       "post": {
-        "description": "Fix a container's hardening check: propose the Compose change that meets it as a pull request, then merge and apply it once its checks pass.",
+        "description": "Fix a container's hardening check: open a pull request with the Compose change, then merge and apply it once its checks pass.",
         "operationId": "containerHardeningApplyV2",
         "parameters": [
           {

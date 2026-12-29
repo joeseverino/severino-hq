@@ -516,10 +516,7 @@ COMMANDS: dict[str, Callable[[Repository], Runs]] = {
     "actions-pinned": _pinning,
 }
 # Said beside a pinning plan for a repository whose workflows were not read.
-PINS_UNREAD = (
-    "Its workflows are not read yet, so the uses: lines to pin can't be listed. "
-    "Requiring pinning first would stop every run that uses a tag."
-)
+PINS_UNREAD = "Workflows not read yet. Pin their actions before requiring it."
 # Said once on a pinning plan where a repository calls another's workflows.
 # Which workflows is the list of steps under it.
 PINS_CALLED = "It calls another repository's workflow, which is not read, so requiring pinning is not offered."

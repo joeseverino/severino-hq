@@ -197,10 +197,7 @@ def email(zone) -> ZoneInsight | None:
             label="Email",
             url=reverse("zones:mail", kwargs={"zone": zone.zone}),
             value=NOT_SET_UP,
-            detail=(
-                "No MX, SPF or DMARC record. This domain receives no mail, and "
-                "nothing stops anyone sending mail that says it comes from it."
-            ),
+            detail="No MX, SPF or DMARC record. Anyone can send mail as this domain.",
             note="Next: publish v=spf1 -all and a DMARC p=reject record.",
             card=MAIL_CARD,
         )

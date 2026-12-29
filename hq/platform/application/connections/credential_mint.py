@@ -326,10 +326,7 @@ def _bootstrapped(
         ]
         return " ".join([*prefix, "op", "run", "--", line]), ()
     names = " and ".join(name for name, _ in task.bootstrap)
-    step = (
-        f"Set {names} to the credential that makes this one, or add a bootstrap field to the connection's "
-        "1Password item with the 1Password reference of the item that holds them."
-    )
+    step = f"Set {names} to the credential that makes this one."
     return line, (("Set bootstrap", step),)
 
 

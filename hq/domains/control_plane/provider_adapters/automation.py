@@ -138,7 +138,7 @@ SOURCE = ProviderSpec(
     actions={
         # The controller scans nothing: HQ asks for a scan when the
         # repository moves, and HQ's runner, which holds its token, claims it.
-        "reconcile": locked("Nothing to apply. HQ scans it when its default branch moves."),
+        "reconcile": locked("Nothing to apply."),
     },
     label="Playbook repository",
     declaration_only=True,

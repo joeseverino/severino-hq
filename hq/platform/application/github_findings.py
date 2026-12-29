@@ -63,14 +63,11 @@ STEPS = (
         "Compare key fingerprints",
         FINGERPRINT_COMMAND,
         Why.OTHER_MACHINE,
-        notes=(
-            "HQ's GitHub App connection page shows this fingerprint beside the App's name.",
-            "GitHub lists no key through its API, so only its settings page can say how many there are.",
-        ),
+        notes=("HQ's GitHub App connection page shows this fingerprint beside the App's name.",),
     ),
     Do(
-        "Delete every key that is not HQ's. Then rotate HQ's: generate a new key, store it with "
-        "mise run wire-github-app, and delete the old one.",
+        "Delete the other keys, then replace HQ's: generate a new key, store it with mise run wire-github-app, "
+        "and delete the old one.",
         notes=("A token issued under the old key lasts up to an hour after the key is deleted.",),
         label="Delete other keys",
     ),

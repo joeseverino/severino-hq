@@ -740,7 +740,7 @@ def _apply_spec() -> CapabilitySpec:
         ends=run_ends,
         execution_notes=(
             "Refuse one whose playbook you may not run.",
-            "Queue one run of it as you, once for the preview unless that failed, a step of whatever the preview was a step of.",
+            "Queue one run as you, once per preview unless that run failed, in the preview's workflow.",
             "Refuse one that changes HQ's own playbooks where you may not adopt them.",
             "Once it succeeds, adopt what its commit changes of HQ's own playbooks, as you.",
             "Then queue the release of the apps its commit changes, as you.",

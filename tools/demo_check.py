@@ -727,10 +727,10 @@ class DemoSiteTests(unittest.TestCase):
         page.wait_for_function(
             "() => { const r = document.querySelector('[data-command-center-results]');"
             " return !r.hasAttribute('aria-busy')"
-            " && (!('shown' in r.dataset) || r.textContent.includes('Could not load results')); }"
+            " && (!('shown' in r.dataset) || r.textContent.includes('load results')); }"
         )
         results = page.locator("[data-command-center-results]")
-        if "Could not load results" in results.inner_text():
+        if "Couldn't load results" in results.inner_text():
             return 0
         return results.locator("[data-command-center-option]").count()
 

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
 {% block title %}Something went wrong{% endblock %}
 {% block content %}
-{% include "partials/_error_page.html" with code="500" title="Something went wrong" body="The error is in the log." request_id=request_id error_url=error_url only %}
+{% include "partials/_error_page.html" with code="500" title="Something went wrong" body="Try again." request_id=request_id error_url=error_url only %}
 {% endblock %}

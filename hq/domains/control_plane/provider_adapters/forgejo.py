@@ -14,7 +14,7 @@ CONNECTIONS = {
         "Forgejo",
         "coarse",
         GIT_REPOSITORY,
-        create="A private repository, HQ's own account and its two tokens, which the setup script HQ carries makes.",
+        create="A private repository and an account for HQ with two tokens. HQ's setup script makes them.",
         create_url="https://forgejo.org/docs/v15.0/user/authentication/token-scope/",
         address_is="Forgejo's own address, such as https://git.example.com.",
         gives="Your servers' sites, kept in a git repository on your own server.",

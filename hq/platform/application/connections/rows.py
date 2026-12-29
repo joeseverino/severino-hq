@@ -328,7 +328,7 @@ CONNECTION = Target(
 UNREPORTED = Need(
     "connection-gone",
     lambda connection: connection.unreported_at is not None,
-    "A controller still reports this connection. Remove it where its credential is kept, then stop tracking it once HQ no longer reads it",
+    "A controller still reports this connection. Remove its credential first",
 )
 
 

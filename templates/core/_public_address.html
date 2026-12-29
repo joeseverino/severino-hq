@@ -3,7 +3,7 @@ What HQ holds of a public address, and the button that looks it up again, for wh
 button posts the page's one form and is answered in this region, found in
 the answer by its id.
 {% endcomment %}
-<div id="public-address" data-public-address data-fragment="{% url 'tool_public_address' %}" data-fragment-failure="The lookup could not be reached.">
+<div id="public-address" data-public-address data-fragment="{% url 'tool_public_address' %}" data-fragment-failure="Couldn't load your address.">
 {% if reading %}
   {% facts items=facts %}
 {% elif failure %}

@@ -66,19 +66,17 @@ def _edge_reading(hostname: str) -> Reading:
 
 def _judged(admits: tuple[str, ...] | None) -> Reading:
     if admits is None:
-        return Reading.unavailable(
-            "Not read", detail="HQ could not read which addresses the proxy lets in to this name."
-        )
+        return Reading.unavailable("Not read", detail="HQ could not read which addresses the proxy allows.")
     if "0.0.0.0/0" in admits:
         return Reading.unmet("Every address allowed", note="The proxy refuses no address on this name.")
     if admitted_network(admits) != "tailnet":
         return Reading.unmet(
             "Other sources allowed",
-            note="The proxy allows more than the two tailnet address ranges on this name.",
+            note="The proxy allows more than tailnet addresses.",
         )
     return Reading.met(
         "Tailnet only",
-        detail="The proxy allows only tailnet addresses for this name and refuses every other source.",
+        detail="The proxy refuses every other source.",
     )
 
 
@@ -108,7 +106,7 @@ def tailnet_policy_reading() -> Reading:
     if not current(TAILNET_POLICY_KIND):
         return Reading.unavailable(OUT_OF_DATE, detail="The last read of the policy failed or is out of date.")
     if _allows_everyone(policy):
-        return Reading.unmet("An allow-all rule", detail="A rule in the policy lets every device reach every device.")
+        return Reading.unmet("An allow-all rule", detail="Every device can reach every device.")
     return Reading.met(
         dotted(counted(len(policy.grants) + len(policy.acls), "rule"), counted(len(policy.tests), "test")),
         detail="HQ read the tailnet's active policy.",
@@ -132,19 +130,12 @@ def _firewall_reading(snapshot: ProviderInventory | None) -> Reading:
     if not record.accept_requires_interface:
         return Reading.unmet(
             "Address only",
-            detail="The firewall accepts this port by source address alone, so a tailnet address is accepted on any "
-            "interface.",
+            detail="The firewall accepts this port by source address, on any interface.",
         )
     if record.foreign_interface_dropped:
-        detail = (
-            f"The firewall accepts this port only on {interface}, and drops a tailnet address that arrives on any "
-            "other interface."
-        )
+        detail = f"The firewall accepts this port only on {interface} and drops tailnet addresses arriving elsewhere."
     else:
-        detail = (
-            f"The firewall accepts this port only on {ended(interface)} It has no rule that drops a tailnet address "
-            "arriving on another interface."
-        )
+        detail = f"The firewall accepts this port only on {ended(interface)} No rule drops a tailnet address arriving elsewhere."
     return Reading.met(f"Required on {interface}", detail=detail)
 
 

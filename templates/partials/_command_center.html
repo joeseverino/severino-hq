@@ -22,7 +22,7 @@ the fragment `group`. Scripts and tests find each piece by its
 </form>
 
 {% partialdef results %}
-<div class="command-center-results" data-command-center-results data-fragment="{% url 'search' %}" data-fragment-name="results" data-fragment-failure="Could not load results. Press Enter to search.">
+<div class="command-center-results" data-command-center-results data-fragment="{% url 'search' %}" data-fragment-name="results" data-fragment-failure="Couldn't load results.">
   {% if loading %}
     {% muted element="p" css="command-center-loading" %}Loading…{% endmuted %}
   {% elif palette_estate or palette_groups or palette_search_groups %}
@@ -55,7 +55,7 @@ the fragment `group`. Scripts and tests find each piece by its
       {% for group in palette_groups %}{% partial group %}{% endfor %}
     </div>
     {% if match_total > palette_count %}
-      {% muted element="p" css="command-center-more" %}Showing {{ palette_count }} of {{ match_total|counted:"match" }}. Press Enter to search all of HQ.{% endmuted %}
+      {% muted element="p" css="command-center-more" %}Press Enter for all {{ match_total }}.{% endmuted %}
     {% endif %}
   {% elif q %}
     <div class="command-center-empty" data-command-center-empty>

@@ -458,9 +458,7 @@ class AgentPolicyView(PageMixin, CapabilityCommandMixin, FormView):
         _count, changed, defaults = self.rules
         tables: list[Body] = [changed] if changed else []
         if defaults:
-            asked = self.asked(
-                "every_rule", "Show the defaults", "HQ could not load these rules.", counts=defaults.things
-            )
+            asked = self.asked("every_rule", "Show the defaults", "Couldn't load these rules.", counts=defaults.things)
             tables.append(Section("Defaults", asked, folded=True, id="every-action"))
         if not runs_here(capability_policy.SET_POLICY):
             return Section("Rules", tuple(tables))

@@ -56,12 +56,8 @@ logger = logging.getLogger("severino.adoption")
 ADOPT = "infrastructure.resource.adopt"
 ADOPT_SERVICE = "infrastructure.service.adopt"
 
-NO_CONNECTION: Final = (
-    "No connection for this change has reported, so HQ cannot make it. The Connections page says how to set one up."
-)
-ONLY_READS: Final = (
-    "The connection for this change is read-only. Its row on the Connections page has the step that allows changes."
-)
+NO_CONNECTION: Final = "No connection can make this change yet. Set one up on the Connections page."
+ONLY_READS: Final = "The connection for this change is read-only. Allow changes on the Connections page."
 
 
 @dataclass(frozen=True, slots=True)

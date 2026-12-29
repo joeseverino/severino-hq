@@ -176,9 +176,7 @@ class WatchedContainer:
         parts: tuple[Part | None, ...] = (
             Section("Summary", Band(container_band(self, running, standing, machine))),
             Cell(
-                say(
-                    t"The systemd unit {Code(running.unit)} runs it, and Start, Stop and Restart go through that unit."
-                ),
+                say(t"Run by the systemd unit {Code(running.unit)}."),
                 data={"run-by-unit": running.unit},
             )
             if running.unit
