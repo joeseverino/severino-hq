@@ -133,6 +133,15 @@ _FIXED = {
 }
 
 
+# A list's parts, as page.html draws them, under a search that asks as it is typed.
+LIST = "/probe-list/"
+_FIXED[LIST] = part_page(
+    "Probe",
+    f"""<form action="{LIST}" data-fragment-entries><input type="search" name="q"></form>
+<div data-probe="results" data-fragment-entries data-fragment-failure="Couldn't load results."><p>Example row</p></div>""",
+)
+
+
 # What opens a probe's dialog.
 _OPENER = '<button type="button" data-probe="open" command="show-modal" commandfor="modal-probe">Open</button>'
 

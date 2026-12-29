@@ -544,9 +544,21 @@ is `aria-busy` while it waits. A newer question for a region ends the older
 one, and no answer lands over a part answered to a question asked after it.
 A read nobody pressed for (a live refresh, a placeholder) waits for the
 reader's own question on the same part, and one overtaken asks again, so it
-reads the part as the reader left it. A question that fails falls back to the
-link or form it enhanced; a post is never sent twice, and says what went
-wrong beside the form. A session that ended says so and offers the way back in. A hidden tab
+reads the part as the reader left it. A pressed link or question that fails
+falls back to the link or form it enhanced; a search asked as it is typed keeps
+the page and what was typed, and says "Couldn't load results." where they stood.
+A post is never sent twice, and says what went wrong beside the form; one no
+answer came back for is sent again with its key, and the page says
+"No connection. Still trying." until it lands.
+
+A session that ended opens the page again, through sign-in. While a field holds
+an edit the page stays and says "Signed out. Sign in to continue.": the sign-in
+opens beside it, the line goes once the reader is back, and the form is sent
+with the token the new session gave. A plain form sent to sign-in is told "You
+were signed out. Nothing was saved." Each is one line among the page's messages
+(over the dialog the reader is in), said once however often it is found again. A
+key a control declares (`data-hotkey`) is an arrow, Escape or `/`, never a letter,
+and an open menu has it first. A hidden tab
 holds no stream, and one brought back hears what changed while it was away.
 
 Script that needs a part calls `hqFragment.swap(region, {url})`; script that

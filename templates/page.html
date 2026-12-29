@@ -57,7 +57,7 @@ way, when that read set changes.
 {% endcomment %}
 {% include "partials/_problems.html" with problems=problems_here only %}
 {% include "partials/_table_toolbar.html" %}
-<div data-table-results data-fragment-entries{% if table.live %} id="table-results"{% live_region table.live at="" %}{% endif %}>
+<div data-table-results data-fragment-entries data-fragment-failure="Couldn't load results."{% if table.live %} id="table-results"{% live_region table.live at="" %}{% endif %}>
 {% page_sections sections %}
 {% if not object_list %}
 {% if table.active_count %}{% include "partials/_empty_state.html" with message="Nothing matches." remedy=table.clear %}{% elif table.empty_link %}{% include "partials/_empty_state.html" with message=table.empty why=table.empty_why remedy=table.empty_link %}{% elif table.empty_remedy %}{% include "partials/_empty_state.html" with message=table.empty why=table.empty_why remedy=page.remedy %}{% else %}{% include "partials/_empty_state.html" with message=table.empty why=table.empty_why %}{% endif %}

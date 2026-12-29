@@ -3,12 +3,125 @@
 // The session boundary and the one loop, which every script of HQ's crosses
 // and keeps time by: `hqFetch` is the page's one request, `hqEvery` its one
 // timer. fragment.js builds reads on them; no other script fetches or keeps
-// a timer of its own (`lint:js`).
+// a timer of its own (`lint:js`). With them, what a lost connection or session
+// must not cost the reader (their edits), and where the page says so.
+
+const hqWithin = (root, selector) => [...(root.matches?.(selector) ? [root] : []), ...root.querySelectorAll(selector)];
+
+// What the reader has typed or chosen and not sent outlives an answer that
+// draws its field again: each field they changed takes their value back,
+// found by its form's address, its name and its place among fields of that
+// name. The form being sent takes the server's answer.
+const FIELDS = "input:not([type=hidden], [type=submit], [type=button], [type=reset], [type=image], [type=file]), textarea, select";
+const checkable = (field) => field.type === "checkbox" || field.type === "radio";
+const fieldKey = (field) => {
+  const scope = field.form || field.closest("[id]") || document;
+  const same = hqWithin(scope, FIELDS).filter((other) => other.name === field.name);
+  const form = field.form?.id || field.form?.getAttribute("action") || "";
+  return `${form} ${field.name} ${checkable(field) ? field.value : same.indexOf(field)}`;
+};
+// A field's state as it stands, or as the server drew it (`drawn`).
+const stateOf = (field, drawn = false) => {
+  const [checked, selected, value] = drawn
+    ? ["defaultChecked", "defaultSelected", "defaultValue"]
+    : ["checked", "selected", "value"];
+  if (checkable(field)) return field[checked];
+  return field.matches("select") ? [...field.options].map((option) => option[selected]).join() : field[value];
+};
+const hqEdits = (regions, sent) =>
+  new Map(
+    regions
+      .flatMap((region) => hqWithin(region, FIELDS))
+      .filter((field) => field.name && (!sent || field.form !== sent) && stateOf(field) !== stateOf(field, true))
+      .map((field) => [fieldKey(field), stateOf(field)]),
+  );
+const hqReapply = (edits, roots) => {
+  if (!edits.size) return;
+  roots.flatMap((root) => hqWithin(root, FIELDS)).forEach((field) => {
+    const key = field.name && fieldKey(field);
+    if (!edits.has(key)) return;
+    const value = edits.get(key);
+    if (checkable(field)) field.checked = value;
+    else if (field.matches("select")) {
+      const chosen = value.split(",");
+      [...field.options].forEach((option, at) => { option.selected = chosen[at] === "true"; });
+    } else field.value = value;
+  });
+};
+Object.assign(window, { hqWithin, hqEdits, hqReapply });
+
+// Words in a notice, with the link they end in: a clone of the one the server
+// draws among words (scripts/fragment.html#notices).
+const hqWord = (line, text, link) => {
+  line.replaceChildren(text);
+  if (!link) return;
+  const anchor = document.querySelector('template[data-notice-link="warning"]').content.querySelector("a").cloneNode();
+  const { label, ...where } = link;
+  Object.assign(anchor, where).textContent = label;
+  line.append(" ", anchor);
+};
+// A line among the page's messages, where the server says how a post went,
+// cloned from the list the server draws them in (_messages.html).
+const hqSay = (region, text, link) => {
+  const drawn = document.querySelector("template[data-messages]").content.firstElementChild.cloneNode(true);
+  const line = drawn.firstElementChild;
+  hqWord(line.firstElementChild, text, link);
+  const list = region.querySelector(":scope > .messages");
+  if (list) list.append(line);
+  else region.prepend(drawn);
+  return line;
+};
+const hqUnsay = (line) => {
+  const list = line.parentElement;
+  line.remove();
+  if (list && !list.children.length) list.remove();
+};
+Object.assign(window, { hqWord, hqSay, hqUnsay });
+// A line that stands for as long as what it says is so: said once however
+// often that is found again, over the dialog the reader is in, and taken away
+// when it ends.
+const standing = (text, link) => {
+  let line = null;
+  const end = () => {
+    if (line) hqUnsay(line);
+    line = null;
+  };
+  const say = () => {
+    const shown = [...document.querySelectorAll("dialog:modal")].at(-1) ?? document.querySelector("main");
+    if (line?.checkVisibility() && shown.contains(line)) return;
+    end();
+    line = hqSay(shown, text, link?.());
+  };
+  return { say, end, stands: () => line !== null };
+};
+const offline = standing("No connection. Still trying.");
+// Signing in opens beside this page, on its own address, so what was typed
+// here is still here once it is done.
+const signedOut = standing("Signed out.", () => ({
+  label: "Sign in to continue.",
+  href: window.location.href,
+  target: "_blank",
+}));
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && signedOut.stands()) {
+    hqFetch(window.location.href, { method: "HEAD" }).catch(() => {});
+  }
+});
+
+// Signing in again changes the token a write proves itself by, so every form
+// sends the one the browser holds now: `formdata` is told of a plain submit
+// and of a script's `new FormData(form)` alike.
+document.addEventListener("formdata", ({ formData }) => {
+  const [, token] = document.cookie.match(/(?:^|; )(?:__Host-)?csrftoken=([^;]+)/) ?? [];
+  if (token && formData.has("csrfmiddlewaretoken")) formData.set("csrfmiddlewaretoken", token);
+});
 
 // Every enhanced request crosses the session boundary the same way: HQ answers
 // one whose session has ended with a 401 (`LoginRequiredMiddleware`), and the
 // page is opened again, which signs in and comes back, so none is left standing
 // with nobody signed in. It is opened once, however many requests are told to.
+// A page that holds an edit is never opened again: it says how to sign in, and
+// the request ends as one another replaced, which has nothing of its own to say.
 // A write form's retry key (`{% write_token %}`) names one sending of it, so a
 // resend acts once. Once HQ has answered, the form a post came from, if it is
 // still on the page, takes a new key and asks afresh next time. An answer
@@ -33,7 +146,14 @@ const hqFetch = async (input, options = {}) => {
   const send = () => window.fetch(input, { ...options, headers });
   const response = await send().catch((error) => resent(error, options, send));
   spendKey(options.body, response);
-  if (response.status !== 401) return response;
+  if (response.status !== 401) {
+    signedOut.end();
+    return response;
+  }
+  if (!leaving && hqEdits([document]).size) {
+    signedOut.say();
+    throw new DOMException("Signed out", "AbortError");
+  }
   if (!leaving) window.location.reload();
   leaving = true;
   return new Promise(() => {});
@@ -45,9 +165,9 @@ window.hqFetch = hqFetch;
 // stays up until the new one answers. So it is never said to have failed:
 // it is sent again with the same retry key, which HQ acts on once, on the one
 // loop (`hqEvery`), until HQ answers or the hour a follow lasts ends. Its
-// press stays under way meanwhile, and a page that is going away sends it no
-// more. A request without a key, which HQ cannot tell from a second one,
-// fails as it did.
+// press stays under way meanwhile, the page says so from the first resend that
+// fails, and a page that is going away sends it no more. A request without a
+// key, which HQ cannot tell from a second one, fails as it did.
 const resent = (error, { body, signal }, send) => {
   if (error.name === "AbortError" || !(body instanceof FormData) || !body.get(RETRY_KEY)) throw error;
   return new Promise((resolve, reject) => {
@@ -61,14 +181,17 @@ const resent = (error, { body, signal }, send) => {
           resolve(await send());
           return false;
         } catch (again) {
-          if (again.name !== "AbortError") return "failed";
+          if (again.name !== "AbortError") {
+            offline.say();
+            return "failed";
+          }
           reject(again);
           return false;
         }
       },
       { ms: 2000, follows: true, expired: () => reject(error) },
     );
-  });
+  }).finally(offline.end);
 };
 
 // The one loop. Anything that asks again later is a task here: a write sent
