@@ -3,6 +3,7 @@ package providers
 import (
 	"context"
 	"crypto/x509"
+	"errors"
 	"log/slog"
 	"time"
 
@@ -77,10 +78,15 @@ func dueWithin(info *certificate.RenewalInfo, chosen, now time.Time) time.Time {
 	if !chosen.Before(start) && !chosen.After(end) {
 		return chosen
 	}
-	return *info.ShouldRenewAt(now, end.Sub(now))
+	if at := info.ShouldRenewAt(now, end.Sub(now)); at != nil {
+		return *at
+	}
+	return end // Further off than a duration counts.
 }
 
-// renewalInfo asks the certificate authority for one certificate's window.
+// renewalInfo asks the certificate authority for one certificate's window,
+// which ends no later than the certificate does. One that starts once the
+// certificate has expired is no answer.
 func (r *Registry) renewalInfo(ctx context.Context, leaf *x509.Certificate) (*certificate.RenewalInfo, error) {
 	acme, err := r.acmeDir()
 	if err != nil {
@@ -90,7 +96,18 @@ func (r *Registry) renewalInfo(ctx context.Context, leaf *x509.Certificate) (*ce
 	if err != nil {
 		return nil, err
 	}
-	return client.Certificate.GetRenewalInfo(ctx, leaf)
+	info, err := client.Certificate.GetRenewalInfo(ctx, leaf)
+	if err != nil {
+		return nil, err
+	}
+	window := &info.SuggestedWindow
+	if !window.Start.Before(leaf.NotAfter) {
+		return nil, errors.New("the window it named starts after the certificate expires")
+	}
+	if window.End.After(leaf.NotAfter) {
+		window.End = leaf.NotAfter
+	}
+	return info, nil
 }
 
 // savedLeaf is the leaf of the certificate saved in a lineage, nil where none
