@@ -16,12 +16,18 @@ from typing import Any
 lazy from django.contrib.auth import get_user_model
 lazy from django.db.models import Count, Max
 
-lazy from hq.domains.control_plane.models import UNENDED, OperationLease, OperationRequest, WorkflowInstance
+lazy from hq.domains.control_plane.models import (
+    UNENDED,
+    OperationLease,
+    OperationRequest,
+    WorkflowInstance,
+)
 lazy from hq.domains.control_plane.observations.github import DEPENDENCY_RUN_KIND
+lazy from hq.domains.control_plane.provider_adapters.caddy import CaddyAnswered
 
 from .derivations import derivation
 from .projection import iso
-from .readings import HEARD, Heard, judged
+from .readings import HEARD, SITES_ANSWERED, Heard, judged, kept
 lazy from . import agent_access, first_seen, github_estate, github_findings, reading_due
 lazy from .answer_clock import reached
 lazy from .automation_adoption import generation
@@ -186,6 +192,19 @@ def renewals_pending() -> tuple[tuple[str, str, bool], ...]:
     )
 
 
+# A site nothing else reads the health of stands as its server found it (``service_health``).
+@derivation("infrastructure.sites_answered", reads=("core.UpstreamReading",), compared=True)
+def sites_answered() -> tuple[tuple[str, datetime, bool, str], ...]:
+    """Each site by its name, when its server last asked it through its
+    Caddy, which each load ends with, whether it answered, and the address its name led to."""
+
+    return tuple(
+        (site.name, load.observed_at, site.answers or site.untrusted, site.address)
+        for load in kept(SITES_ANSWERED)
+        for site in CaddyAnswered.model_validate(load.value).sites
+    )
+
+
 # A worker's renewal moves its lease's end and its tasks so far, and neither moves an
 # answer: one held to a lease's end reads it again there (``derivations.as_of``),
 # and the tasks under way are said as the answer is read back (``work_runs.Doing``).
@@ -207,6 +226,7 @@ ESTATE_READS: tuple[str | Any, ...] = (
     judgment,
     removals_pending,
     renewals_pending,
+    sites_answered,
 )
 
 

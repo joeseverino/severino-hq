@@ -155,6 +155,41 @@ func TestAConfigurationIsInstalledOnlyOnceThisReleaseReadsIt(t *testing.T) {
 	}
 }
 
+// Settings written in place of the ones there, not among them, name no
+// network. On a machine with no tailnet that shuts every device out, so they
+// are refused with host.json as it was, and what to keep is said.
+func TestAConfigurationThatShutsEveryDeviceOutIsRefused(t *testing.T) {
+	named := strings.Replace(hostJSON, "{", `{"settings": {"SEVERINO_TRUSTED_NETWORKS": "10.0.0.0/24"},`, 1)
+	for name, c := range map[string]struct {
+		live, candidate    string
+		onTailnet, refused bool
+	}{
+		"the network dropped":      {named, hostJSON, false, true},
+		"the tailnet in its place": {named, hostJSON, true, false},
+		"kept":                     {named, named, false, false},
+		"none was named before":    {hostJSON, hostJSON, false, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := synced(t)
+			put(t, f.machine.HostConfig, c.live)
+			f.tell()
+			d := newDeployer(f)
+			d.OnTailnet = func() bool { return c.onTailnet }
+			candidate := filepath.Join(t.TempDir(), "host.json")
+			put(t, candidate, c.candidate)
+
+			err := d.Configure(t.Context(), candidate)
+
+			if (err != nil) != c.refused {
+				t.Fatalf("%v\n%s", err, f.out.String())
+			}
+			if c.refused && (!strings.Contains(err.Error(), "10.0.0.0/24") || text(f.machine.HostConfig) != c.live || slices.ContainsFunc(f.Lines(), isSetup)) {
+				t.Errorf("%v, after %q", err, f.Lines())
+			}
+		})
+	}
+}
+
 // An install waits on each signer's probe and fails with what a failed one
 // said, its units kept: the host is installed, and its signer is not right.
 func TestAnInstallFailsWithWhatAFailedSignerProbeSaid(t *testing.T) {

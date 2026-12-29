@@ -77,7 +77,10 @@ class Registration:
         if (last := self.last) is None:
             return ()
         state = OperationRequest.State(last.state)
-        return (Fact("Last check", str(state.label), when(last.updated_at), run_url(str(last.pk))),)
+        # A check that ended before Pocket ID has the client is done with nothing found.
+        waits = state == OperationRequest.State.SUCCEEDED and not self.registered
+        said = "Not registered yet" if waits else str(state.label)
+        return (Fact("Last check", said, when(last.updated_at), run_url(str(last.pk))),)
 
 
 @dataclass(frozen=True, slots=True)
@@ -199,7 +202,8 @@ class PersonAgent:
         """What adds HQ to it, in order; its document first where Pocket ID has yet to allow it."""
 
         allow = Do(
-            "In Pocket ID, under Administration, Configuration, OIDC, add this to Allowed metadata document URLs.",
+            "In Pocket ID, under Administration, Configuration, enable Client ID metadata documents in Features. "
+            "Then add this to Allowed metadata document URLs in OIDC.",
             value=self.document,
             label="Allow document",
         )

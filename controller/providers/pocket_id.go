@@ -345,7 +345,8 @@ func (r *Registry) pocketIDReconcile(ctx context.Context, spec runtime.PocketIDA
 		// A key Pocket ID never took is a setup step the operator has not taken
 		// yet, never a fault; one it took and refuses now is.
 		if !applied.Registered || applied.KeyID != kid {
-			return result(kid != applied.KeyID, keyed, "Unregistered", "HQ's manager client is not registered in Pocket ID yet.", ""), nil
+			const said = "HQ's manager client is not registered in Pocket ID yet."
+			return result(kid != applied.KeyID, keyed, "Unregistered", said, said), nil
 		}
 		keyed.Registered, keyed.Refused = true, true
 		said := "Pocket ID took HQ's manager key before and refuses it now. Register it again with the values on the Connections page."

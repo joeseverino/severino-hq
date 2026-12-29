@@ -12,6 +12,7 @@ from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.application.inventory_testing import store
 from hq.platform.core.testing import declare
 
+from .. import readings
 from ..projection import projection_scope
 from ..service_context import walked
 from ..service_declarations import _aliases
@@ -103,6 +104,17 @@ class ServiceHealthTests(TestCase):
         with projection_scope():
             service = find_service("git.example.com")
         self.assertEqual((service.origin.container, service.container.name), ("app", "app"))
+
+    def test_a_site_nothing_reads_stands_as_its_server_last_found_it(self):
+        self.proxy()
+        at = timezone.now() - timedelta(minutes=5)
+        for answers, label, state in ((True, "Answered", None), (False, "Did not answer", "attention")):
+            site = {"name": "app.example.com", "answers": answers}
+            readings.record(f"{readings.SITES_ANSWERED}lab-1", {"at": at.isoformat(), "sites": [site]}, observed_at=at)
+            with self.subTest(label), projection_scope():
+                health = find_service("app.example.com").health
+                self.assertEqual((health.label, health.state), (label, state))
+                self.assertIn("5\xa0minutes ago", str(health.detail))
 
     def test_a_health_read_from_an_out_of_date_reading_says_so_and_asserts_nothing_live(self):
         self.proxy(8080)

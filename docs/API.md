@@ -80,8 +80,8 @@ that only the controller holds. Once, in Pocket ID:
 1. Register HQ's manager client, which proves itself with a key the
    controller holds and no secret, with the values and steps the Connections
    page shows.
-2. In **Administration → Configuration → Features**, enable **Claim
-   mappings**. Then in **Administration → Claim mappings**, duplicate the
+2. With the [features for agents](Single-Sign-On.md#features) enabled, in
+   **Administration → Claim mappings**, duplicate the
    built-in policy and, in the copy, mark **Access token** on the `groups`
    mapping, leaving it released with its own scope (`groups`). Make the copy
    the **Default policy**: a client registered by its metadata document, as an

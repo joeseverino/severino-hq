@@ -321,6 +321,9 @@ var (
 func (r Receiver) source() (source, error) {
 	var from source
 	data, err := ownfile.Read(r.SourceFile, r.UID, 0o022, MaxBody)
+	if failed, ok := errors.AsType[*os.PathError](err); ok {
+		err = failed.Err
+	}
 	if err != nil {
 		return from, refuse("This machine names no repository for its Caddy files (%s): %v.", r.SourceFile, err)
 	}

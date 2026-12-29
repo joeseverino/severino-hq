@@ -261,12 +261,10 @@ func (c *Checker) started(ctx context.Context) {
 func (c *Checker) admits(told Settings, unread bool) {
 	const another = "'sudo hq-host install --network NETWORK' lets another in"
 	switch named := told[networksEnv]; {
-	case named != "":
-		c.ok("HQ lets in devices on %s, and refuses every other; %s", named, another)
-	case unread:
+	case named == "" && unread:
 		// Said already.
-	case c.OnTailnet():
-		c.ok("HQ lets in devices on your tailnet, and refuses every other; %s", another)
+	case !told.admitsNone(c.OnTailnet):
+		c.ok("HQ lets in devices on %s, and refuses every other; %s", cmp.Or(named, "your tailnet"), another)
 	default:
 		c.bad("HQ lets in your tailnet alone, and this machine is on none, so every other device is refused; 'sudo hq-host install --network NETWORK' lets in the network yours are on, such as 10.0.0.0/24")
 	}

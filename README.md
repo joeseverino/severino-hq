@@ -67,8 +67,8 @@ repository. This one names none of them: it holds the contract they meet at
 | :--- | :--- | :--- |
 | [Cloudflare API](docs/Connections.md#cloudflare-api) | Domains, DNS, visits, tunnels, Workers, and more | DNS, TLS, and more |
 | [Portainer](docs/Connections.md#portainer) | Containers, images, networks, volumes, load | Start, stop, restart |
-| [Tailscale](docs/Connections.md#tailscale) | Devices, users, access policy, DNS, settings | Devices, access policy |
 | [SSH](docs/Connections.md#ssh) | Caddy sites, open ports, logins, restarts due | Caddy sites, certificates |
+| [Tailscale](docs/Connections.md#tailscale) | Devices, users, access policy, DNS, settings | Devices, access policy |
 | [AdGuard Home](docs/Connections.md#adguard-home) | DNS records, devices, lookups, settings | DNS records |
 | [GitHub App](docs/Connections.md#github-app) | Repositories, pull requests, workflows, and more | Pull requests, deploys, an account someone connected |
 | [1Password](docs/Connections.md#1password) | Credentials kept there | Certificates |

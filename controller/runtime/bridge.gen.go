@@ -2517,8 +2517,9 @@ type CaddySite struct {
 	Upstream string `json:"upstream"`
 }
 
-// CaddySiteAnswer Whether a site's own service answered through Caddy, or its name shows a certificate the server does not trust.
+// CaddySiteAnswer Whether a site's own service answered through Caddy, or its name shows a certificate the server does not trust, and the address its name led to where the controller runs, "" for none.
 type CaddySiteAnswer struct {
+	Address   string `json:"address,omitempty"`
 	Answers   bool   `json:"answers"`
 	Name      string `json:"name"`
 	Untrusted bool   `json:"untrusted,omitempty"`

@@ -137,6 +137,25 @@ func OnTailnet() bool {
 	})
 }
 
+// admitsNone is whether HQ on settings answers no device but this machine: it
+// is left to the tailnet, and this machine is on none.
+func (s Settings) admitsNone(onTailnet func() bool) bool {
+	return s[networksEnv] == "" && !onTailnet()
+}
+
+// admitsStill refuses config where it would let in no device and the one it
+// takes the place of names a network, before anything is written.
+func (d *Deployer) admitsStill(config Config) error {
+	// One that does not read is what config may be here to put right.
+	held, _ := LoadConfig(d.HostConfig)
+	now, _ := held.Settings.told(held, d.AppEnv)
+	next, err := config.Settings.told(config, d.AppEnv)
+	if err != nil || now[networksEnv] == "" || !next.admitsNone(d.OnTailnet) {
+		return err
+	}
+	return fmt.Errorf("not installed, since HQ would refuse every device: keep %q: %q in its settings", networksEnv, now[networksEnv])
+}
+
 // askNetworks asks which networks' devices HQ is to answer, saying on Out why
 // it asks again. Enter leaves HQ to the tailnet, on a machine that is on one.
 func (d *Deployer) askNetworks(ctx context.Context, person Operator) (string, error) {

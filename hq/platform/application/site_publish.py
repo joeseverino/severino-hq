@@ -31,6 +31,7 @@ from hq.domains.control_plane.provider_adapters.github import REPOSITORY
 lazy from hq.domains.control_plane.models import ManagedResource
 lazy from hq.platform.core.attribution import hqs_own, own_operation
 
+from . import readings
 from .approval_subjects import Change, Declaration, every_call
 from .caddy_files import READ, contents, held_to
 from .change_flow import UNDO, call_off, hands, takes_back
@@ -237,10 +238,12 @@ class SiteChange:
 
     def written(self, site: CaddySite | None, leads: str, left: str) -> dict[str, str]:
         """``site`` as the server's file holds it, by that file's name, and
-        where its name ``leads``, as the one it gives up does (``left``)."""
+        where its name ``leads``, as the one it gives up does (``left``).
+        One HQ writes none of is a person's to move (``warnings``)."""
 
-        gives_up = {self._old: left} if self.renames else {}
-        return {self.server.file: f"{text_of(site)}\n" if site else "", "DNS name": leads, **gives_up}
+        named = {} if self.dns.unwritten else {"DNS name": leads}
+        gives_up = {self._old: left} if self.renames and not self.left.unwritten else {}
+        return {self.server.file: f"{text_of(site)}\n" if site else "", **named, **gives_up}
 
     @property
     def _old(self) -> str:
@@ -250,7 +253,7 @@ class SiteChange:
     def warnings(self) -> tuple[str, ...]:
         """What it is known to end in that its lines do not say."""
 
-        found = []
+        found = [ended(way.unwritten) for way in (self.dns, self.left) if way.unwritten]
         if self.now and (self.was is None or self.renames) and not certified(self.name, self.server):
             file = self.server.certificates.get(self.now["snippet"], "")
             if "{args[0]}" in file:
@@ -482,7 +485,7 @@ def changing(command: PublishCommand | RemoveSiteCommand) -> Change:
         kind=Kind.SERVICE,
         key=publish.name,
         before=publish.written(publish.was, publish.dns.was, publish.left.was),
-        after=publish.written(publish.now, publish.dns.said, publish.left.said),
+        after=publish.written(publish.now, publish.dns.now, publish.left.now),
         label=f"{publish.server.repository} · {publish.server.file}",
         declares=(publish.declares,),
         warnings=publish.warnings,
@@ -575,6 +578,9 @@ def site_answers(operation: OperationRequest) -> dict[str, Any]:
         if said.put_back or undoes or operation.state == OperationRequest.State.CANCELLED or rejected(operation):
             return {}
         return {WAITS: NEEDS_APPROVAL if said.waits_for else "Retrying"}
+    if said.answered:
+        answered = said.answered.model_dump(mode="json")
+        readings.record(readings.SITES_ANSWERED + names["server"], answered, observed_at=operation.completed_at)
     if server is None:
         return {}
     if undoes:

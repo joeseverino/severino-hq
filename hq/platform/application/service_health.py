@@ -16,6 +16,7 @@ from .freshness import NOT_READ, OUT_OF_DATE
 from .labels import say
 from .tone import Phrase, Tone
 from .ui import counted, ended
+lazy from .derived_inputs import sites_answered
 lazy from .moments import when
 lazy from .paths import reads_every_route, unserved
 lazy from .whereabouts import nothing_on
@@ -43,6 +44,17 @@ def service_health(service: Any) -> Health:
     if service.declared_claims:
         return _as_last_read(_declared(service), service)
     return Health(Tone.GOOD, "Up") if service.is_hq else _as_routed(service)
+
+
+def _last_answer(name: str) -> Health | None:
+    """How a site nothing reads the health of answered as its server last
+    asked it, None where none did. An answer is of that moment, never a live state."""
+
+    for site, at, answered, _led in sites_answered():
+        if site == name:
+            asked = say(t"Last asked {when(at)}.")
+            return Health(None, "Answered", asked) if answered else Health(Tone.ATTENTION, "Did not answer", asked)
+    return None
 
 
 def _down(running: Any) -> Health | None:
@@ -74,6 +86,15 @@ def _declared(service: Any) -> Health:
 
 
 def _as_routed(service: Any) -> Health:
+    """What the name's path was read leading to, else how its site last answered."""
+
+    found = _as_read(service)
+    # A container that is read says more, the last of it included.
+    silent = found.state is None and service.container is None
+    return (_last_answer(service.hostname) if silent else None) or found
+
+
+def _as_read(service: Any) -> Health:
     """What the name's path leads to, as HQ last read it.
 
     HQ reads records, never a request, so green is only for something read

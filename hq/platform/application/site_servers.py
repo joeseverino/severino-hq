@@ -31,6 +31,8 @@ from hq.domains.control_plane.observations.github import PROVIDER as GITHUB_APP,
 from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
 from hq.domains.control_plane.provider_adapters.adguard import DEFINITION as REWRITE, family
 from hq.domains.control_plane.provider_adapters.caddy import CADDY_ROUTE_KIND, CaddyPublishStatus
+from hq.platform.core.audit import READ_REQUEST_AUDIT_TYPE
+from hq.platform.core.models import AuditLog
 from hq.platform.core.network import host_of
 lazy from hq.domains.control_plane.connection_kinds import LOGS_IN
 
@@ -51,6 +53,7 @@ lazy from .change_flow import takes_back
 lazy from .connections.rows import connection_rows
 lazy from .connections.setup import docs_url
 lazy from .dependency_updates import owners
+lazy from .derived_inputs import sites_answered
 lazy from .facts import last_held, records_of, snapshots_of
 lazy from .github_estate import repositories
 lazy from .github_public import repository_key
@@ -152,6 +155,15 @@ def git_host(repository: str) -> GitHost:
     """The host that keeps ``repository``, GitHub for one HQ reads no more."""
 
     return _kept()[repository][0] if repository in _kept() else GITHUB
+
+
+def _asked_since(server: SiteServer, at: datetime) -> bool:
+    """Whether someone pressed Refresh on ``server``'s connection or its git host's since ``at``."""
+
+    kept = _kept().get(server.repository)
+    refs = {server.connection_ref, kept[1].connection_ref if kept else ""} - {""}
+    asked = AuditLog.objects.filter(object_type=READ_REQUEST_AUDIT_TYPE, connection__in=refs, created_at__gt=at)
+    return asked.exists()
 
 
 def _line(server: SiteServer, fault: CaddyFault | None) -> ActionLink | None:
@@ -431,10 +443,6 @@ class Resolves:
         return self.now if self.now != self.was else ""
 
     @property
-    def said(self) -> str:
-        return self.now or self.unwritten
-
-    @property
     def moves(self) -> str:
         """What becomes of it, in words."""
 
@@ -469,15 +477,17 @@ def resolves(name: str, server: SiteServer) -> Resolves:
     endpoints = {row.connection_ref: host_of(row.endpoint) for row in connection_rows()}
     here = there.most_common(1)[0][0] if there else endpoints.get(server.connection_ref, "")
     if name in live and name not in declared:
-        return Resolves(held, "", f"AdGuard Home has it at {held}, set by hand. Point it to {here} there")
+        return Resolves(held, "", f"AdGuard Home has {name} at {held}, set by hand. Point it to {here} there")
     if not any(each.partition(".")[2] == domain for each in declared):
-        # Another DNS provider HQ reads may lead it there already, by its own record or its domain's wildcard.
+        # Another DNS provider HQ reads may lead it there already, by its own record or its domain's wildcard,
+        # else one it does not read, by where the name led as its server last answered for it.
         seen = observed_answers().get(name) or observed_answers().get(f"*.{domain}", ())
+        seen = seen or tuple(led for site, _at, _answered, led in sites_answered() if site == name and led)
         if seen and not held and all(index.resolve(answer) == server.name for answer in seen):
             return Resolves(seen[0], seen[0])
-        return Resolves(held, "", f"HQ doesn't manage DNS for {domain}, so point it to {here} there")
+        return Resolves(held, "", f"HQ doesn't manage DNS for {domain}, so point {name} to {here} there")
     if apart := next((answer for answer in elsewhere if family(answer) != family(here)), ""):
-        return Resolves(apart, "", f"Its record at {apart} is another type than {here}, so remove it first")
+        return Resolves(apart, "", f"The record of {name} at {apart} is another type than {here}, so remove it first")
     return Resolves(held, here)
 
 
@@ -597,6 +607,7 @@ class Behind:
             failed = failed.filter(completed_at__gt=stood.completed_at)
         since = failed.order_by("completed_at").values_list("completed_at", flat=True).first() or at
         refused = Reason.REJECTED if rejected(last) else Reason.REFUSED if said.refused else Reason.FAILED
+        again = at if _asked_since(server, at) else waited(at, since, RETRY_SOONEST, _LATEST)
         return cls(
             server,
             refused if behind else None,
@@ -604,7 +615,7 @@ class Behind:
             said.refused,
             last,
             since,
-            None if refused is Reason.REJECTED else waited(at, since, RETRY_SOONEST, _LATEST),
+            None if refused is Reason.REJECTED else again,
         )
 
     @property

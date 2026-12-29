@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any, override
 from django.utils.text import get_text_list
 from django.views.generic import TemplateView
 
+from hq.domains.control_plane.observations.caddy import SERVER_KIND
 from hq.platform.application.action_links import Press
 from hq.platform.application.containers.state import ContainerCount, ContainerState
 from hq.platform.application.entity_links import entity_link
@@ -83,7 +84,7 @@ class MachineListView(RecordListMixin, TemplateView):
     """
 
     page_title = "Machines"
-    page_reads = ("tailscale.device", "portainer.environment", "machine")
+    page_reads = ("tailscale.device", "portainer.environment", "machine", SERVER_KIND)
     resource = "machines"
     fields = (
         "name",

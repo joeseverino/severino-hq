@@ -17,7 +17,7 @@ from hq.domains.control_plane.models import (
     WorkflowInstance,
 )
 from hq.domains.control_plane.observations.caddy import SERVER_KIND
-from hq.domains.control_plane.observations.forgejo import REPOSITORY_KIND
+from hq.domains.control_plane.observations.forgejo import REPOSITORY_KIND, ForgejoRepositoryRecord
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.control_plane.site_views import OTHER, SiteForm
 from hq.platform.core import seeds
@@ -30,8 +30,10 @@ from hq.platform.core.testing import connection, declare, thrown_away
 
 from ..action_links import Press
 from ..automation_heads import HEAD
+from ..cadence import ControllerSweepCommand, request_controller_sweep
 from ..checks import require
 from ..dashboard import readable_notifications
+from ..facts import records_of
 from ..history import asked_by
 from ..instance_rows import ref
 from ..instances import instances
@@ -218,12 +220,13 @@ class SitePublishTests(TestCase):
 
     def test_a_change_says_what_it_is_known_to_end_in(self):
         with self.sites.holding("site-done"):
-            for name, says in ((HOME_NAME, 0), ("new.example.com", 0), ("attic", 1), ("attic.example.org", 1)):
+            for name, says in ((HOME_NAME, 0), ("new.example.com", 0), ("attic", 1), ("attic.example.org", 2)):
                 with self.subTest(name=name):
                     self.assertEqual(len(planned(PublishCommand(name, "9000", MACHINE)).warnings), says)
             # Its own `private_ca` asks for no certificate file.
             self.swept(snippets=["private_ca"])
-            self.assertEqual(planned(PublishCommand("attic", "9000", EDGE)).warnings, ())
+            (by_hand,) = planned(PublishCommand("attic.example.org", "9000", EDGE)).warnings
+            self.assertIn("point attic.example.org to ", by_hand)
 
     def test_hqs_own_name_and_its_sign_ins_are_never_given_up(self):
         with self.sites.holding("site-done"):
@@ -325,6 +328,19 @@ class SitePublishTests(TestCase):
                 amend("cloudflare.dns_record", {"zone": zone, "name": record, "record_type": "A", "content": leads})
                 self.change(owner, name)
                 doors.settled(_LOAD, _applied(name))
+                row = self.site(name)
+                page = workflow_page(f"{SITE.name}:{row.key}", SITE.url(row), user=owner)
+                self.assertEqual(page.state.label, says)
+
+    def test_a_name_no_provider_hq_reads_holds_is_done_where_its_server_found_it_led_there(self):
+        name = site_steps.ELSEWHERE
+        here = resolves(site_steps.SITE, site_servers()[EDGE]).now
+        for led, says in ((here, "Done"), ("192.0.2.99", "Done, action needed"), ("", "Done, action needed")):
+            with self.subTest(led=led), self.sites.holding("site-done") as owner:
+                self.change(owner, name)
+                applied = _applied(name)
+                applied["answered"]["sites"][0]["address"] = led
+                doors.settled(_LOAD, applied)
                 row = self.site(name)
                 page = workflow_page(f"{SITE.name}:{row.key}", SITE.url(row), user=owner)
                 self.assertEqual(page.state.label, says)
@@ -478,6 +494,15 @@ class SitePublishTests(TestCase):
                     completed_at=timezone.now() + timedelta(seconds=1),
                 )
                 OperationHost.objects.create(operation=run, host=EDGE)
+                self.assertEqual(self.swept(), [_LOAD])
+
+    def test_a_load_that_failed_is_tried_again_as_someone_refreshes_either_side(self):
+        with self.sites.holding("site-done"):
+            self.assertEqual(self.swept(files=_MOVED), [_LOAD])
+            for connected in (site_servers()[EDGE], *records_of(ForgejoRepositoryRecord)):
+                doors.settled(_LOAD, {"judged": _MOVED}, refused="No route to host")
+                self.assertEqual(self.swept(), [])
+                request_controller_sweep(ControllerSweepCommand((connected.connection_ref,)))
                 self.assertEqual(self.swept(), [_LOAD])
 
     def test_a_failure_asks_for_nothing_once_a_later_run_did_its_work(self):

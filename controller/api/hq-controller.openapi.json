@@ -2348,7 +2348,7 @@
       },
       "CaddySiteAnswer": {
         "additionalProperties": false,
-        "description": "Whether a site's own service answered through Caddy, or its name shows a certificate the server does not trust.",
+        "description": "Whether a site's own service answered through Caddy, or its name shows a certificate the server does not trust, and the address its name led to where the controller runs, \"\" for none.",
         "properties": {
           "name": {
             "type": "string"
@@ -2359,6 +2359,10 @@
           "untrusted": {
             "default": false,
             "type": "boolean"
+          },
+          "address": {
+            "default": "",
+            "type": "string"
           }
         },
         "required": [

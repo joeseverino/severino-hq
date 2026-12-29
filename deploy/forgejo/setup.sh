@@ -14,10 +14,14 @@ if [ "${1-}" = --new-tokens ]; then
     fresh=1
     shift
 fi
-[ $# -eq 2 ] || fail "Usage: sudo ./setup.sh [--new-tokens] SERVER DOMAIN, such as: sudo ./setup.sh box example.com"
+[ $# -ge 2 ] || fail "Usage: sudo ./setup.sh [--new-tokens] SERVER DOMAIN [SITE=PORT...], such as: sudo ./setup.sh box example.com id.example.com=1411"
 server=$1 domain=$2
+shift 2
 case $server in '' | -* | *[!a-z0-9-]*) fail "SERVER is this server's name in HQ: small letters, digits and hyphens." ;; esac
 case $domain in '' | [.-]* | *. | *..* | *[!a-z0-9.-]*) fail "DOMAIN is a domain of yours, such as example.com." ;; esac
+for site; do
+    case $site in -* | .* | *[!a-z0-9.=-]* | *=*=* | *=*[!0-9]* | *= | =*) fail "$site is not a site and its port, such as id.example.com=1411." ;; *=*) ;; *) fail "$site has no port: write it as $site=1411." ;; esac
+done
 [ "$(id -u)" -eq 0 ] || fail "Run it with sudo: it writes files only root may read."
 cd "$(dirname "$0")"
 
@@ -115,6 +119,9 @@ if exists "/repos/$repo/branches/main"; then
         echo "left   $folder is not in it: add it with a pull request"
     fi
 else
+    # HQ, where it is on this server at a name Caddy serves: Tailscale serves its own.
+    hq=$(sed -n 's|.*"address" *: *"https://\([a-z0-9.-]*\)".*|\1|p' /etc/severino-hq/host.json 2>/dev/null || :)
+    case $hq in '' | *.ts.net) ;; *) set -- "$hq=8000" "$@" ;; esac
     caddyfile=$(base64 -w0 <<CADDY
 # With this, only root can change what Caddy serves. Without it, any program
 # on the server can.
@@ -135,13 +142,14 @@ import sites.caddy
 
 # This server reads these files from here, so HQ never removes it.
 import private_ca $host 3000
+$(for site; do echo "import private_ca ${site%=*} ${site#*=}"; done)
 CADDY
     )
     call POST "/repos/$repo/contents" "{\"branch\":\"main\",\"message\":\"Add $server\",\"files\":[
         {\"operation\":\"create\",\"path\":\"$folder/Caddyfile\",\"content\":\"$caddyfile\"},
         {\"operation\":\"create\",\"path\":\"$folder/sites.caddy\",\"content\":\"\"}]}"
     want 201 "the starter files"
-    made "$folder in it, with a Caddyfile and an empty sites.caddy"
+    made "$folder in it, with an empty sites.caddy and a Caddyfile that serves $host$(for site; do printf ', %s' "${site%=*}"; done)"
 fi
 
 if exists "/repos/$repo/collaborators/$bot"; then
@@ -188,6 +196,27 @@ token() {
 token hq-read read
 token hq-write write
 
+# The server takes its files from there once its receiver is told so, and by which key.
+signing=$(docker exec forgejo cut -d' ' -f1,2 /var/lib/gitea/keys/signing.pub)
+receiver=/etc/severino-hq-edge
+# tell FILE TEXT
+tell() {
+    if [ "$(cat "$1" 2>/dev/null)" = "$2" ]; then
+        found "$1"
+    elif [ -e "$1" ]; then
+        echo "left   $1, which says something else. For these files it says: $2"
+    else
+        (umask 022 && echo "$2" >"$1")
+        made "$1"
+    fi
+}
+if [ -x /usr/local/sbin/severino-hq-edge-controller ]; then
+    tell $receiver.allowed_signers "* namespaces=\"git\" $signing"
+    tell $receiver.json "{\"repository\":\"https://$host/$repo\",\"folder\":\"$folder\"}"
+else
+    echo "left   $receiver.json: install HQ's receiver on this server, then run this again"
+fi
+
 # where FILE ELSE says where a secret is, or what to do where its file is gone.
 where() { if [ -e "secrets/$1" ]; then echo "in $PWD/secrets/$1"; else echo "$2"; fi; }
 gone="its file is gone: --new-tokens makes both tokens anew"
@@ -197,7 +226,7 @@ Give HQ:
   Address      https://$host
   Repository   $repo
   Folder       $folder
-  Signing key  $(docker exec forgejo cat /var/lib/gitea/keys/signing.pub)
+  Signing key  $signing
   Read token   $(where hq-read-token "$gone")
   Write token  $(where hq-write-token "$gone")
 

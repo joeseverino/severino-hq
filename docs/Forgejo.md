@@ -10,7 +10,8 @@ container, with no account anywhere else. HQ does not install, run or update it.
 - **HQ installed** on the server ([Install](Install.md)), with Docker Compose.
 - **A Caddy in Docker**, in a container named `caddy` on the host's network
   (`network_mode: host`), [set up for HQ](Deployment.md#connecting-a-caddy-server)
-  and connected under the server's name, here `box`.
+  and connected under the server's name, here `box`. The server has `git` and
+  `openssh-client`, which read the repository and check its signatures.
 - **A name for it**, `git.` and your domain, that the server and your devices find
   the server by.
 
@@ -22,11 +23,12 @@ HQ's image carries the files. Copy them out:
 sudo docker cp severino-hq:/app/deploy/forgejo /opt/forgejo && cd /opt/forgejo
 ```
 
-Then start Forgejo and set it up, with the server's name in HQ and your domain:
+Then have it start Forgejo and set it up. Name the server as HQ does, your domain,
+and every site your Caddy serves with the port it listens on, here Pocket ID. It adds
+HQ and Forgejo by itself:
 
 ```sh
-sudo docker compose up -d
-sudo ./setup.sh box example.com
+sudo ./setup.sh box example.com id.example.com=1411
 ```
 
 It says what it made and what it found there already, then what to give HQ. Where
@@ -37,7 +39,8 @@ it stops, run it again: it goes on from there.
 | `operator`, your account | Forgejo's one administrator |
 | `hq`, HQ's account | reads and writes the one repository, with a token for each |
 | `operator/servers`, a private repository | its `main` changes only by a pull request, squashed, which you or HQ merge |
-| `reverse-proxy/box` in it | the server's `Caddyfile`, and its list of sites, `sites.caddy`, empty at first |
+| `reverse-proxy/box` in it | the server's `Caddyfile`, with those sites, and the list of sites HQ changes, `sites.caddy`, empty at first |
+| `/etc/severino-hq-edge.json` and `.allowed_signers` | what tells the [receiver](Deployment.md#installing-the-receiver) on this server to take its files from there, and whose signature to ask for |
 
 Forgejo signs each commit it makes with a key it alone holds. The passwords and
 tokens are files in `/opt/forgejo/secrets`, which only root may read. Move your
@@ -67,10 +70,10 @@ at the top of the `Caddyfile` it runs now, then run `sudo docker restart caddy` 
 }
 ```
 
-Sign in at `https://git.example.com` as `operator`. Then add every other site your
-Caddy serves, HQ first, to the new `Caddyfile` with a pull request, a line each:
-`import private_ca hq.example.com 8000`. Once connected, the server runs that file in
-place of its own.
+Sign in at `https://git.example.com` as `operator`. Once connected, the server runs
+the new `Caddyfile` in place of its own, so read it first. Where a site of yours is
+missing, add it with a pull request, a line each: `import private_ca id.example.com 1411`.
+One that needs more than a name and a port is written there whole, as your Caddy has it.
 
 ## 3. Connect it in HQ
 
@@ -80,15 +83,6 @@ sudo hq-host connect forgejo repository='operator/servers' url='https://git.exam
 
 It asks for the read token, then the write token: `setup.sh` said where each is.
 It keeps them once Forgejo has answered to both. Then delete both files.
-
-Then have the server take its files from it, as
-[Sites from git](Deployment.md#sites-from-git) says from its third step. The key
-its commits are signed with is the signing key `setup.sh` printed:
-
-```sh
-echo '* namespaces="git" ssh-ed25519 KEY' | sudo tee /etc/severino-hq-edge.allowed_signers >/dev/null
-echo '{"repository":"https://git.example.com/operator/servers","folder":"reverse-proxy/box"}' | sudo tee /etc/severino-hq-edge.json >/dev/null
-```
 
 HQ then asks for the new `Caddyfile` to be approved. A pull request you merge in
 Forgejo waits for HQ's next reading: press **Refresh** beside Forgejo, under

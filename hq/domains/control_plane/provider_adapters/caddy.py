@@ -159,11 +159,13 @@ class CaddyApplied(ProviderModel):
 
 class CaddySiteAnswer(ProviderModel):
     """Whether a site's own service answered through Caddy, or its name shows
-    a certificate the server does not trust."""
+    a certificate the server does not trust, and the address its name led to
+    where the controller runs, "" for none."""
 
     name: str
     answers: bool
     untrusted: bool = False
+    address: str = ""
 
 
 class CaddyAnswered(ProviderModel):

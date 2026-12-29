@@ -15,6 +15,7 @@ from dataclasses import KW_ONLY, dataclass
 from typing import Any
 
 from django.urls import URLResolver, resolve
+lazy from django.utils.text import get_text_list
 
 from hq.platform.application.url_query import with_query
 lazy from hq.domains.control_plane.connection_kinds import CONNECTION_LABELS, connection_kinds
@@ -122,7 +123,7 @@ def remedy(names: Iterable[str]) -> Remedy | None:
     """The connection that would fill a page made of ``names``.
 
     The first that is already connected, at its row, since its state there says
-    why nothing arrived; else how to connect the first that reads them, where
+    why nothing arrived; else how to connect one of those that read them, where
     this HQ can be given a connection.
     """
 
@@ -140,7 +141,10 @@ def remedy(names: Iterable[str]) -> Remedy | None:
             return Remedy(f"{CONNECTION_LABELS[provider]} connection", page(connected[provider]))
     if not controller_possible():
         return None
-    return Remedy(f"Connect {CONNECTION_LABELS[providers[0]]}", setup_url(providers[0]))
+    named = f"Connect {get_text_list([CONNECTION_LABELS[each] for each in providers], 'or')}"
+    if len(providers) == 1:
+        return Remedy(named, setup_url(providers[0]))
+    return Remedy(named, with_query(reverse("control_plane:connections"), {}, fragment="connection-setup-heading"))
 
 
 @kept

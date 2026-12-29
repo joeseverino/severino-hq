@@ -97,6 +97,51 @@ In the 1Password vault, as an API Credential item:
 | `website` | yours | The service's address. |
 | `manages` | `1` | Optional. Lets HQ make changes. |
 
+## SSH
+
+Proxy hosts and certificates on your machines, and which of their ports answer.
+
+An SSH key made for HQ alone, its public half in the machine's authorized_keys. [Setup page](https://man.openbsd.org/ssh-keygen)
+
+On a server HQ gives certificates or sites, only what publishing them takes. Full access anywhere else.
+
+[Connecting a Caddy server](Deployment.md#connecting-a-caddy-server)
+
+Kept by the host:
+
+```sh
+sudo hq-host connect ssh host='HOST' host_key='HOST_KEY' port='PORT' user='USER' < KEY_FILE
+```
+
+| Setting | What it is |
+| --- | --- |
+| `host` | The machine's address, or a name the controller's machine resolves. |
+| `host_key` | The machine's own public key, its type and then the key, as its /etc/ssh/ssh_host_ed25519_key.pub says. |
+| `KEY_FILE` | The file holding the private key, which has no passphrase. |
+| `machine` | The machine a runner transport reaches, by its name in HQ. Optional. |
+| `port` | The port its SSH answers on, such as 22. |
+| `profile` | The privilege profile a runner transport's login is: read, or a procedure's privilege. Optional. |
+| `role` | What HQ does there: caddy on a server whose Caddy HQ manages, or runner for a login playbooks run through. Optional. |
+| `user` | The account to sign in as: hq-controller on a server HQ gives certificates and sites. |
+| `connection_ref` | Optional. Its name in HQ, ssh when not given. A second connection needs a name of its own. |
+| `manages=yes` | Needed with the role caddy, else optional. Lets HQ make changes. |
+
+In the 1Password vault, as an item of any type:
+
+| Field | Value | What it is |
+| --- | --- | --- |
+| `connection_ref` | `ssh` | Unique among connections. |
+| `provider` | `ssh` |  |
+| `host` | yours | The machine's address, or a name the controller's machine resolves. |
+| `host_key` | yours | The machine's own public key, its type and then the key, as its /etc/ssh/ssh_host_ed25519_key.pub says. |
+| `identity` | yours | The ID or title of the SSH key item to sign in with, never the key itself. |
+| `machine` | yours | The machine a runner transport reaches, by its name in HQ. Optional. |
+| `port` | yours | The port its SSH answers on, such as 22. |
+| `profile` | yours | The privilege profile a runner transport's login is: read, or a procedure's privilege. Optional. |
+| `role` | yours | What HQ does there: caddy on a server whose Caddy HQ manages, or runner for a login playbooks run through. Optional. |
+| `user` | yours | The account to sign in as: hq-controller on a server HQ gives certificates and sites. |
+| `manages` | `1` | Needed with the role caddy, else optional. Lets HQ make changes. |
+
 ## Tailscale
 
 Your tailnet's devices, who may reach what, and its DNS.
@@ -144,51 +189,6 @@ In the 1Password vault, as an API Credential item:
 | `manages` | `1` | Optional. Lets HQ make changes. |
 
 `mise run mint:tailscale` issues one to read into that item, and with `--manages` one that also makes changes.
-
-## SSH
-
-Proxy hosts and certificates on your machines, and which of their ports answer.
-
-An SSH key made for HQ alone, its public half in the machine's authorized_keys. [Setup page](https://man.openbsd.org/ssh-keygen)
-
-On a server HQ gives certificates or sites, only what publishing them takes. Full access anywhere else.
-
-[Connecting a Caddy server](Deployment.md#connecting-a-caddy-server)
-
-Kept by the host:
-
-```sh
-sudo hq-host connect ssh host='HOST' host_key='HOST_KEY' port='PORT' user='USER' < KEY_FILE
-```
-
-| Setting | What it is |
-| --- | --- |
-| `host` | The machine's address, or a name the controller's machine resolves. |
-| `host_key` | The machine's own public key, its type and then the key, as its /etc/ssh/ssh_host_ed25519_key.pub says. |
-| `KEY_FILE` | The file holding the private key, which has no passphrase. |
-| `machine` | The machine a runner transport reaches, by its name in HQ. Optional. |
-| `port` | The port its SSH answers on, such as 22. |
-| `profile` | The privilege profile a runner transport's login is: read, or a procedure's privilege. Optional. |
-| `role` | What HQ does there: caddy on a server whose Caddy HQ manages, or runner for a login playbooks run through. Optional. |
-| `user` | The account to sign in as: hq-controller on a server HQ gives certificates and sites. |
-| `connection_ref` | Optional. Its name in HQ, ssh when not given. A second connection needs a name of its own. |
-| `manages=yes` | Needed with the role caddy, else optional. Lets HQ make changes. |
-
-In the 1Password vault, as an item of any type:
-
-| Field | Value | What it is |
-| --- | --- | --- |
-| `connection_ref` | `ssh` | Unique among connections. |
-| `provider` | `ssh` |  |
-| `host` | yours | The machine's address, or a name the controller's machine resolves. |
-| `host_key` | yours | The machine's own public key, its type and then the key, as its /etc/ssh/ssh_host_ed25519_key.pub says. |
-| `identity` | yours | The ID or title of the SSH key item to sign in with, never the key itself. |
-| `machine` | yours | The machine a runner transport reaches, by its name in HQ. Optional. |
-| `port` | yours | The port its SSH answers on, such as 22. |
-| `profile` | yours | The privilege profile a runner transport's login is: read, or a procedure's privilege. Optional. |
-| `role` | yours | What HQ does there: caddy on a server whose Caddy HQ manages, or runner for a login playbooks run through. Optional. |
-| `user` | yours | The account to sign in as: hq-controller on a server HQ gives certificates and sites. |
-| `manages` | `1` | Needed with the role caddy, else optional. Lets HQ make changes. |
 
 ## AdGuard Home
 

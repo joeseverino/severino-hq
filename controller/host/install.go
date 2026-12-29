@@ -101,6 +101,9 @@ func (d *Deployer) Configure(ctx context.Context, candidate string) error {
 	if err := d.unclaimed(config); err != nil {
 		return err
 	}
+	if err := d.admitsStill(config); err != nil {
+		return err
+	}
 	return d.install(ctx, data)
 }
 

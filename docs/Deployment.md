@@ -1307,7 +1307,9 @@ It is the only way HQ writes a server's Caddy. A server's first load, in order:
    curl -fsS https://github.com/web-flow.gpg | sudo tee /etc/severino-hq-edge.asc >/dev/null
    ```
 
-   Then name the repository's https address and the server's folder in it:
+   Forgejo's [`setup.sh`](Forgejo.md#1-start-it) writes its key's file and the one
+   below on the server it runs on. Elsewhere, name the repository's https address
+   and the server's folder in it:
 
    ```sh
    echo '{"repository":"https://github.com/example/apps","folder":"reverse-proxy/example-edge"}' | sudo tee /etc/severino-hq-edge.json >/dev/null

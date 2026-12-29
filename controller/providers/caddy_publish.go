@@ -390,8 +390,14 @@ func (p *publishing) serve(ctx context.Context, asked runtime.PublishInput, at s
 		}
 	}
 	if answer.AnsweredAt != "" {
+		asking, done := context.WithTimeout(ctx, 3*time.Second)
+		defer done()
 		p.status.Answered = &runtime.CaddyAnswered{At: answer.AnsweredAt, Sites: mapped(answer.Sites, func(site edge.SiteAnswer) runtime.CaddySiteAnswer {
-			return runtime.CaddySiteAnswer{Name: site.Name, Answers: site.Answers, Untrusted: site.Untrusted}
+			said := runtime.CaddySiteAnswer{Name: site.Name, Answers: site.Answers, Untrusted: site.Untrusted}
+			if at := p.r.anAddress(asking, site.Name); at != site.Name {
+				said.Address = at
+			}
+			return said
 		})}
 	}
 	if answer.Outcome == edge.SitesRefused {
