@@ -159,11 +159,16 @@ const hqFragment = (() => {
     }
   };
 
+  // A question HQ never answers (a network that went away takes the answer
+  // with it, and nothing says so) ends here, so what waits for its turn at the
+  // address is asked. A write is never ended: it may have acted.
+  const UNANSWERED_MS = 60_000;
   const read = async (url, { name, method, body, signal, validator }) => {
     const headers = {};
     if (name) headers["X-Fragment"] = name;
     if (validator) headers["If-None-Match"] = validator;
-    const response = await hqFetch(url, { method, body, headers, signal, credentials: "same-origin" });
+    const until = method ? signal : AbortSignal.any([signal, AbortSignal.timeout(UNANSWERED_MS)]);
+    const response = await hqFetch(url, { method, body, headers, signal: until, credentials: "same-origin" });
     if (response.status === 304) return { response, page: null };
     if (!response.ok) throw await failed(response);
     return { response, page: parse(await response.text()) };
@@ -377,8 +382,8 @@ const hqFragment = (() => {
   //                      focused one by default
   //   page               the answer is the page, the region found in it by
   //                      its id; anything else is shown as the page
-  //   gone               a region of the page's main, outside a dialog, that
-  //                      the answered page no longer draws has left it:
+  //   gone               a live region of the page's main, outside a dialog,
+  //                      that the answered page no longer draws has left it:
   //                      `hq:gone` is told to it, then it is removed
   //   sent               the form being sent, whose fields take the answer's
   //                      values; every other field the reader changed keeps
@@ -386,7 +391,8 @@ const hqFragment = (() => {
   //
   // Resolves true when the answer was placed, false when it was unchanged or
   // a newer answer stands where it would go.
-  // Rejects when it could not be had, with nothing on the page touched.
+  // Rejects when it could not be had, with nothing on the page touched but,
+  // with `gone`, the parts the answer did hold.
   const swap = async (target, options = {}) => {
     const groups = regionsOf(target);
     const regions = groups.flat();
@@ -427,7 +433,7 @@ const hqFragment = (() => {
     out.add(question);
     busy.forEach((element) => element.setAttribute("aria-busy", "true"));
     try {
-      const held = single && !options.method ? shown.get(single) : null;
+      const held = regions.length === 1 && !options.method ? shown.get(regions[0]) : null;
       // A question a newer one ended is answered by that one: nothing failed.
       const { response, page } = await read(url, {
         name: options.name ?? (names.size === 1 ? [...names][0] : ""),
@@ -439,7 +445,10 @@ const hqFragment = (() => {
         if (error.name === "AbortError") return {};
         throw error;
       });
-      if (!page || question.controller.signal.aborted) return false;
+      // The reader's question that ended one out for several parts answers
+      // only the part they pressed in.
+      if (question.controller.signal.aborted) return rereads && regions.length > 1 ? askAgain() : false;
+      if (!page) return false;
       const landed = response.redirected ? response.url : url;
       let answers;
       try {
@@ -451,13 +460,6 @@ const hqFragment = (() => {
         }
         // A press is answered with the page it was made on, never a bare part.
         if (options.page && !(single?.id && page.getElementById(single.id))) throw new Error("not this page");
-        // Only a part of the page's own main can have left it: one in a
-        // dialog or outside main is drawn from an answer of its own.
-        const ours = single?.closest("main") && !single.closest("dialog");
-        if (options.gone && ours && !page.getElementById(single.id) && page.querySelector("main")) {
-          if (single.dispatchEvent(new CustomEvent("hq:gone", { bubbles: true, cancelable: true }))) single.remove();
-          return true;
-        }
         answers = options.inner ? [[...page.body.childNodes]] : pair(target, page);
         // Matches that differ in number are not the page this one was: nothing
         // is touched.
@@ -487,6 +489,7 @@ const hqFragment = (() => {
       const said = new Set(statusesOf(regions));
       const at = [window.scrollX, window.scrollY];
       let roots = [];
+      let missing = false;
       if (options.inner) {
         single.replaceChildren(...answers[0]);
         roots = [single];
@@ -497,7 +500,11 @@ const hqFragment = (() => {
           group.forEach((region, position) => {
             const fresh = answers[index][position];
             if (fresh) roots.push(...place(region, [fresh]));
-            else region.remove();
+            else if (!options.gone) region.remove();
+            // Only a part of the page's own main can have left it: one in a
+            // dialog or outside main is drawn from an answer of its own.
+            else if (!region.matches("main [data-fragment-live]:not(dialog *)") || !page.querySelector("main")) missing = true;
+            else if (region.dispatchEvent(new CustomEvent("hq:gone", { bubbles: true, cancelable: true }))) region.remove();
           });
         });
       }
@@ -514,6 +521,7 @@ const hqFragment = (() => {
       // technology does not hear: what changed is said for it.
       speak(statusesOf(roots).filter((line) => !said.has(line)).join(" "));
       arrived(roots);
+      if (missing) throw new Error("no region");
       return true;
     } finally {
       out.delete(question);
@@ -544,29 +552,51 @@ const hqFragment = (() => {
     stream = null;
   };
 
-  // The regions a change names, each asked for once: those one address
-  // answers are found in one answer by their ids.
-  const refresh = (names) => {
-    const due = lives().filter((region) => names.has(region.dataset.fragmentLive));
-    const asked = new Map();
-    due
-      .filter((region) => !due.some((other) => other !== region && other.contains(region)))
-      .forEach((region) => {
-        const url = region.dataset.fragment || window.location.href;
-        const key = region.id ? `${url} ${region.dataset.fragmentName || ""}` : region;
-        asked.set(key, [...(asked.get(key) || []), region]);
+  // What is asked again with nobody pressing anything: a change heard, a
+  // moment come, a page's own work ended. An address answers one such
+  // question at a time, so a burst never has the server build one page
+  // several times at once: what asks meanwhile is asked once more, together,
+  // as that answer lands. `target` is a region, which has an id, or a
+  // selector for a part of this page. Settles as its question does.
+  const turns = new Map();
+  const reread = (target) => {
+    const [address, selector] =
+      target instanceof Element ? [target.dataset.fragment || "", `#${CSS.escape(target.id)}`] : ["", target];
+    const turn = turns.get(address) || { ended: Promise.resolve(), next: null };
+    turns.set(address, turn);
+    if (!turn.next) {
+      const due = new Set();
+      const answer = turn.ended.then(() => {
+        turn.next = null;
+        return ask(address, due);
       });
-    asked.forEach((regions) => {
-      const [first] = regions;
-      const asking =
-        regions.length === 1
-          ? swap(first, { background: true, gone: true })
-          : swap(
-              regions.map((region) => `#${CSS.escape(region.id)}`),
-              { url: first.dataset.fragment || window.location.href, background: true, strict: false },
-            );
-      asking.catch(() => {});
-    });
+      turn.next = { due, answer };
+      turn.ended = answer.catch(() => {});
+    }
+    turn.next.due.add(selector);
+    return turn.next.answer;
+  };
+  const outermost = (regions) =>
+    regions.filter((region) => !regions.some((other) => other !== region && other.contains(region)));
+  // One answer holds every part where one of them is asked for with no name,
+  // which the whole page answers. Parts that each have a name are asked for
+  // one after another, since the page is more than they come to.
+  const ask = async (address, due) => {
+    const parts = new Map([...due].map((selector) => [document.querySelector(selector), selector]));
+    parts.delete(null);
+    const outer = outermost([...parts.keys()]);
+    const whole = outer.some((part) => !part.dataset.fragmentName);
+    let failure = null;
+    for (const group of Map.groupBy(outer, (part) => whole || part.dataset.fragmentName).values()) {
+      const options = { url: address, background: true, strict: false, gone: true };
+      await swap(group.map((part) => parts.get(part)), options).catch((error) => { failure = error; });
+    }
+    if (failure) throw failure;
+  };
+
+  const refresh = (names) => {
+    outermost(lives().filter((region) => names.has(region.dataset.fragmentLive)))
+      .forEach((region) => reread(region).catch(() => {}));
   };
 
   const listen = () => {
@@ -606,7 +636,7 @@ const hqFragment = (() => {
       timed.add(region);
       hqEvery(() => {
         if (region.isConnected && region.matches("[data-fragment-live]")) {
-          swap(region, { background: true, gone: true }).catch(() => {});
+          reread(region).catch(() => {});
         }
         return false;
       }, { ms: Number(region.dataset.fragmentUntil) * 1000 });
@@ -947,6 +977,6 @@ const hqFragment = (() => {
   listen();
   send(document.documentElement);
 
-  return { swap, fail, each };
+  return { swap, reread, fail, each };
 })();
 window.hqFragment = hqFragment;

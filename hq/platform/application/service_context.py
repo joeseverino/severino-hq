@@ -14,6 +14,8 @@ from itertools import compress
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse
 
+from django.utils.text import get_text_list
+
 from hq.domains.control_plane.names import normalized_hostname
 from hq.platform.application.labels import capfirst, dotted, lower_first
 lazy from hq.domains.control_plane.models import ApprovalRequest, OperationRequest
@@ -42,7 +44,7 @@ lazy from .github_estate import last_push, repository_for
 lazy from .held_answer import reads_every_hold
 lazy from .infrastructure import ResourceState
 lazy from .pages import PageBadge, page_reader, reads_page
-lazy from .path_model import ANSWERS, Hop, Route
+lazy from .path_model import ANSWERS, CONTAINERS, Hop, Route
 lazy from .reach import network_of
 lazy from .records.timeline import record_timeline, row_timeline
 lazy from .request.path import request_path
@@ -344,7 +346,8 @@ def _where(path) -> Fact:
         said = Quoted(f"{end.label} {end.name}".strip())
         return Fact("Runs on", replace(end.link, label=said) if end.link else said, lines(end.detail))
     if path.machine:
-        detail = _container_detail(path.machine, path.answers.container)
+        apps = lines(f"Containers {get_text_list(list(path.shared), 'and')}") if path.shared else ()
+        detail = apps or _container_detail(path.machine, path.answers.container)
         return Fact("Runs on", entity_link("machine", path.machine), detail)
     return Fact("Runs on", Unreadable("not found"), lines(path.gaps[0] if path.gaps else ""))
 
@@ -356,7 +359,7 @@ def _container_detail(machine: str, container: str) -> tuple[str | Listed[str], 
         return ()
 
     standing = standings_on(machine).get(container)
-    return lines(f"Container {container}", standing.summary if standing else "")
+    return lines(f"Container {container}", standing.known if standing else "")
 
 
 def _certificate(path) -> Fact | None:
@@ -426,7 +429,7 @@ def _stop(hops: tuple[Hop, ...], index: int, claims: Mapping[str, Claim], here: 
     declared = _claim_state(claim) if claim else None
     observed = _observed_health(hops, index)
     # Docker says whether a container runs; its declaration, only that HQ watches it.
-    found = observed or declared if hop.step == "container" else declared or observed
+    found = observed or declared if hop.step in CONTAINERS else declared or observed
     if found is not None and str(found) != NOT_READ and source is not None and source.stale:
         found = Phrase(f"{found} when last read", Tone.NEUTRAL)
     certificate = claims.get(hop.certificate.link.url) if hop.certificate and hop.certificate.link else None
@@ -541,6 +544,7 @@ _HEALTH_READERS: dict[str, Callable[[Any, int], Phrase | None]] = {
     "machine": _machine_health,
     "network": _link_health,
     "ingress": _container_health,
+    "sign_in": _container_health,
     "container": _container_health,
 }
 

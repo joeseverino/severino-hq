@@ -174,6 +174,7 @@ _HOP_ICONS = {
     "machine": "server",
     "origin": "server",
     "ingress": "proxy",
+    "sign_in": "lock",
     "container": "container",
     "edge": "cloud",
     "served": "page",
@@ -214,6 +215,10 @@ class Hop:
     # On a proxy's hop: the network it lets requests in from
     # (``reach.admitted_network``), "" when it narrows nothing HQ read.
     admits: str = ""
+    # What a proxy does with a request it forwards to no one address.
+    does: str = ""
+    # Each app of a site no one of them answers whole: its container, else its address.
+    shared: tuple[str, ...] = ()
     # On a page about the name (``service_context.walked``): what the stop was
     # last read doing, and what may be asked of its record.
     states: tuple[Phrase, ...] = ()
@@ -306,6 +311,8 @@ class Hop:
         return self.name or self.label
 
 
+# The steps that name a container a request meets: the app's, or a sign-in's in front of it.
+CONTAINERS = frozenset({"container", "sign_in"})
 # The steps at which something HQ names answers in place of a machine.
 ANSWERS = frozenset({"served", "external", "redirect"})
 # Those that serve a site at the name itself: a redirect answers, and its site is another name's.
@@ -347,6 +354,17 @@ class Route:
         return lower_first(self.via)
 
     @property
+    def on_machines(self) -> tuple[tuple[str, Hop], ...]:
+        """Each hop, with the machine the request had reached there, "" before any."""
+
+        machine, found = "", []
+        for hop in self.hops:
+            if hop.step == "machine":
+                machine = hop.name
+            found.append((machine, hop))
+        return tuple(found)
+
+    @property
     def step_hops(self) -> tuple[Hop, ...]:
         """The hops a reader is shown, step by step: each machine once, where a
         proxy and what it forwards to share one."""
@@ -385,7 +403,10 @@ class Route:
                 line = str(dotted(*(part for part in parts if part.strip() not in said)))
             elif hop.link is not None and hop.link.url and hop.name and hop.name not in (label, hop.link.identity):
                 line = hop.name
-            said.update(part.strip() for part in (heading, *parts) if part.strip())
+            # How a container runs is said of each, however alike two of them are.
+            said.update(
+                part.strip() for part in (heading, *(parts if hop.step not in CONTAINERS else ())) if part.strip()
+            )
             drawn.append((hop, line))
         return tuple(drawn)
 
@@ -448,8 +469,10 @@ class Route:
         for hop in self.hops:
             if hop.step == "upstream":
                 found.append(Forward(hop.name))
-            elif found and hop.step in ("machine", "container"):
-                found[-1] = replace(found[-1], **{hop.step: hop.name})
+            elif found and hop.step == "machine":
+                found[-1] = replace(found[-1], machine=hop.name)
+            elif found and hop.step in CONTAINERS:
+                found[-1] = replace(found[-1], container=hop.name)
         return tuple(found)
 
     @property
@@ -479,10 +502,7 @@ class ServicePath:
 
         found = set()
         for route in (*self.routes, *self.unled):
-            machine = ""
-            for hop in route.hops:
-                if hop.step == "machine":
-                    machine = hop.name
+            for machine, hop in route.on_machines:
                 if machine and hop.certificate is not None and hop.certificate.record and not hop.certificate.unread:
                     found.add((machine, hop.certificate.record))
         return frozenset(found)
@@ -533,6 +553,21 @@ class ServicePath:
     @property
     def machine(self) -> str:
         return self.answers.machine
+
+    @property
+    def shared(self) -> tuple[str, ...]:
+        """Each app that answers part of the name, where no one answers it whole."""
+
+        walked = (*self.routes, *self.unled)
+        return next((hop.shared for route in walked for hop in route.hops if hop.shared), ())
+
+    @property
+    def proxied(self) -> str:
+        """What the last proxy on its first route does with a request: the
+        address it forwards to, else that in words; "" where none is on it."""
+
+        found = [hop for route in (*self.routes, *self.unled)[:1] for hop in route.hops if hop.step == "ingress"]
+        return self.answers.address or (found[-1].does or found[-1].name if found and found[-1].source else "")
 
     @property
     def ends_at(self) -> Hop | None:

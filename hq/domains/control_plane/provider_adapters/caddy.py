@@ -8,6 +8,7 @@ from pydantic import Field
 from hq.platform.application.command_fields import RequiredText
 from hq.platform.application.describe import Describe
 from hq.platform.application.json_schemas import MESSAGE
+from hq.platform.application.ui import counted
 
 from ..connection_shapes import BlankOrConnectionRef
 from ..names import HOSTNAME_PATTERN, SITE_NAME_PATTERN, normalized_hostname
@@ -36,7 +37,7 @@ def _hands_off_to(upstream: str) -> str:
     """Where a route sends requests, as a sentence fragment for its readout."""
 
     if not upstream:
-        return "nothing, Caddy answers"
+        return "no one address"
     matched = _REQUESTED_HOST.fullmatch(upstream)
     if matched:
         port = matched.group(1)
@@ -44,6 +45,14 @@ def _hands_off_to(upstream: str) -> str:
     if decided_per_request(upstream):
         return f"decided per request ({upstream})"
     return upstream
+
+
+def _handles(record: CaddyRouteRecord) -> str:
+    """What a route with no one address does with a request."""
+
+    if record.several:
+        return f"Splits between {counted(len(record.several), 'app')}"
+    return "Forwards to the host asked for" if record.upstream else "Answers itself"
 
 
 def served_certificate(record: CaddyRouteRecord) -> ServedCertificate | None:
@@ -226,6 +235,9 @@ DEFINITION = ProviderSpec(
     hostnames=lambda spec: (spec["domain"],),
     origin=_origin,
     admits=lambda record: record.admits,
+    sign_ins=lambda record: record.sign_ins,
+    several=lambda record: record.several,
+    handles=_handles,
     served_certificate=served_certificate,
     identity=_identity,
     _from_record=lambda record: {

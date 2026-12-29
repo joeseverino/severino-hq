@@ -536,6 +536,13 @@ def _serving_edges(nodes, edges, estate: _Estate) -> None:
         for does, names in serving.through
         for name in names
     ]
+    # A site several apps answer claims none of them as its own.
+    found += [
+        (Kind.SERVICE.of(name), "runs_in", key)
+        for key, serving in served_by().items()
+        for name in serving.names
+        if path_to(name).shared
+    ]
     for source, kind, key in found:
         container = declared.get(container_key(*key))
         if container and source in nodes:

@@ -68,7 +68,24 @@
     "carry": [
       "example-down",
       "example-up"
-    ]
+    ],
+    "plan": {
+      "opted_in": [],
+      "github_profiles": {
+        "accounts": []
+      },
+      "github_repositories": {
+        "held": []
+      },
+      "dependency_updates": {
+        "owners": [],
+        "due": false,
+        "last_started_at": ""
+      },
+      "calendar_feeds": {
+        "feeds": []
+      }
+    }
   },
   "not due": {
     "ok": true,
@@ -94,7 +111,24 @@
       "subjects": {}
     },
     "steps": [],
-    "carry": []
+    "carry": [],
+    "plan": {
+      "opted_in": [],
+      "github_profiles": {
+        "accounts": []
+      },
+      "github_repositories": {
+        "held": []
+      },
+      "dependency_updates": {
+        "owners": [],
+        "due": false,
+        "last_started_at": ""
+      },
+      "calendar_feeds": {
+        "feeds": []
+      }
+    }
   },
   "asked for a kind": {
     "ok": true,
@@ -110,7 +144,24 @@
       "subjects": {}
     },
     "steps": [],
-    "carry": []
+    "carry": [],
+    "plan": {
+      "opted_in": [],
+      "github_profiles": {
+        "accounts": []
+      },
+      "github_repositories": {
+        "held": []
+      },
+      "dependency_updates": {
+        "owners": [],
+        "due": false,
+        "last_started_at": ""
+      },
+      "calendar_feeds": {
+        "feeds": []
+      }
+    }
   },
   "asked for one repository": {
     "ok": true,
@@ -134,7 +185,24 @@
       }
     },
     "steps": [],
-    "carry": []
+    "carry": [],
+    "plan": {
+      "opted_in": [],
+      "github_profiles": {
+        "accounts": []
+      },
+      "github_repositories": {
+        "held": []
+      },
+      "dependency_updates": {
+        "owners": [],
+        "due": false,
+        "last_started_at": ""
+      },
+      "calendar_feeds": {
+        "feeds": []
+      }
+    }
   },
   "asked for a connection": {
     "ok": true,
@@ -160,7 +228,24 @@
     ],
     "carry": [
       "example-up"
-    ]
+    ],
+    "plan": {
+      "opted_in": [],
+      "github_profiles": {
+        "accounts": []
+      },
+      "github_repositories": {
+        "held": []
+      },
+      "dependency_updates": {
+        "owners": [],
+        "due": false,
+        "last_started_at": ""
+      },
+      "calendar_feeds": {
+        "feeds": []
+      }
+    }
   },
   "one kind due brings each nearly due, beside a repository asked for": {
     "ok": true,
@@ -236,7 +321,24 @@
     "carry": [
       "example-down",
       "example-up"
-    ]
+    ],
+    "plan": {
+      "opted_in": [],
+      "github_profiles": {
+        "accounts": []
+      },
+      "github_repositories": {
+        "held": []
+      },
+      "dependency_updates": {
+        "owners": [],
+        "due": false,
+        "last_started_at": ""
+      },
+      "calendar_feeds": {
+        "feeds": []
+      }
+    }
   },
   "the release's run ended since the events Worker was read": {
     "ok": true,
@@ -252,6 +354,39 @@
       "subjects": {}
     },
     "steps": [],
-    "carry": []
+    "carry": [],
+    "plan": {
+      "opted_in": [],
+      "github_profiles": {
+        "accounts": []
+      },
+      "github_repositories": {
+        "held": [
+          {
+            "repository": "example/hq",
+            "fingerprint": "",
+            "due": false,
+            "failures": [],
+            "pulls": [],
+            "runs": [
+              {
+                "id": 9,
+                "updated_at": "2026-03-02T08:58:07+00:00"
+              }
+            ],
+            "releases": [],
+            "apps": null
+          }
+        ]
+      },
+      "dependency_updates": {
+        "owners": [],
+        "due": false,
+        "last_started_at": ""
+      },
+      "calendar_feeds": {
+        "feeds": []
+      }
+    }
   }
 }

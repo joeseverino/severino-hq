@@ -727,6 +727,25 @@ class AheadOfSetupTests(TestCase):
 
         catch_up()
 
+    def test_apps_that_move_by_one_commit_are_said_together_and_the_commit_once(self):
+        from ..app_releases import APPLIES, UNKNOWN
+        from ..app_update_approval import carried_said, release_said
+
+        moves = {"https://example.com/commit/1": "Move the example network"}
+        first = {APPLIES: {"example-a": moves, "example-b": moves}, UNKNOWN: {"example-c": "App folder not read"}}
+        ((_label, released), *_) = release_said(
+            {"commits": {"host-01": first, "host-02": {APPLIES: {"example-d": moves}}}}
+        )
+        self.assertEqual(
+            [str(line).replace("\N{NO-BREAK SPACE}", " ") for line in released.each],
+            [
+                "example-a and example-b on host-01 and example-d on host-02 · Move the example network",
+                "example-c on host-01 · App folder not read",
+            ],
+        )
+        ((_label, applied), *_) = carried_said(first)
+        self.assertEqual([commit.detail for commit in applied.each], ["example-a and example-b"])
+
     def test_a_commit_is_said_ahead_of_its_setup_only_while_hq_knows_the_machine_lacks_it(self):
         from hq.domains.control_plane.playbook_models import SourceProposal
         from hq.platform.core.example_estate.automation import EARLIER_HEAD, NEWEST_HEAD

@@ -24,7 +24,7 @@ func due(t *testing.T, grants string, owners ...runtime.DependencyUpdatesOwner) 
 		"held github.dependency_run":                               []byte(`null`),
 		"held grants":                                              []byte(grants),
 	})
-	e.declared.DependencyUpdates = runtime.DependencyUpdatesPlan{Due: len(owners) > 0, Owners: owners}
+	e.plan.DependencyUpdates = runtime.DependencyUpdatesPlan{Due: len(owners) > 0, Owners: owners}
 	return e
 }
 
@@ -76,7 +76,7 @@ func TestEachGrantIsMintedForExactlyWhatItDeclares(t *testing.T) {
 		runtime.DependencyUpdatesOwner{Owner: "example-org", Repositories: []string{"example-org/site", "example-org/tool"}})
 	c := e.controller()
 	c.HandOffGrants(t.Context())
-	report := c.readKind(t.Context(), c.readers[string(runtime.ResourceKindGitHubDependencyRun)])
+	report := e.readOn(c, runtime.ResourceKindGitHubDependencyRun)
 	if failed := c.Commands.StepFailures(); len(failed) != 0 || !report.OK || len(report.RefusedParts) != 0 {
 		t.Fatalf("failed %+v, report %+v", failed, report)
 	}
@@ -132,7 +132,7 @@ func TestARefusedHandOffMintsNothing(t *testing.T) {
 	} {
 		c := test.e.controller()
 		c.HandOffGrants(t.Context())
-		report := c.readKind(t.Context(), c.readers[string(runtime.ResourceKindGitHubDependencyRun)])
+		report := test.e.readOn(c, runtime.ResourceKindGitHubDependencyRun)
 		failed := c.Commands.StepFailures()
 		if told := len(failed) == 1 && failed[0].Subject == "hq-app"; told != (test.carried && test.e != nowhere) || report.OK != test.carried || report.Carried != test.carried || (len(report.LeftUnread) == 1) != (test.e == nowhere) {
 			t.Errorf("%s: failed %+v, report %+v", name, failed, report)
@@ -187,7 +187,7 @@ func TestTheRunResultIsReadOnceItIsNews(t *testing.T) {
 		{"one that does not read, beside a due run", `{`, "", true, []any{"handed_off"}, 1},
 	} {
 		e := newEstate(t, replies{"held github.dependency_run": []byte(test.document)})
-		e.declared.DependencyUpdates.Due, e.declared.DependencyUpdates.LastStartedAt = test.due, test.held
+		e.plan.DependencyUpdates.Due, e.plan.DependencyUpdates.LastStartedAt = test.due, test.held
 		report := e.read(runtime.ResourceKindGitHubDependencyRun)
 		outcomes := []any{}
 		for _, record := range report.Records {

@@ -12,7 +12,7 @@ from django.utils import timezone
 from hq.domains.content.models import ContentItem
 from hq.platform.application.markup_testing import elements, select, text
 from hq.platform.application.plugin_testing import form_keyed
-from hq.platform.core.models import DismissedNotification
+from hq.platform.core.models import AuditLog, DismissedNotification
 from hq.platform.core.testing import operator
 from hq_sdk.testing import plain
 
@@ -318,6 +318,23 @@ class PageTests(TestCase):
         self.assertEqual(self.shown(self.page()), [OTHER["title"]])
         self.bring_back(row_value(ITEM))
         self.assertEqual(len(self.shown(self.page())), 2)
+
+    def test_the_log_names_what_was_dismissed_and_what_was_restored(self):
+        def logged():
+            row = AuditLog.objects.filter(object_type="Notifications").latest("pk")
+            return row.message, row.metadata.get("titles")
+
+        self.page()
+        self.aside(row_value(ITEM))
+        self.assertEqual(logged(), (f"Dismissed: {ITEM['title']}", None))
+        self.bring_back(row_value(ITEM))
+        self.assertEqual(logged(), (f"Restored: {ITEM['title']}", None))
+        self.aside(row_value(ITEM), row_value(OTHER))
+        self.assertEqual(logged(), ("Dismissed 2 notifications", [ITEM["title"], OTHER["title"]]))
+
+        # Never drawn for this reader, it is named by the rule its key names.
+        self.bring_back("r1 example:finding:timer-stalled:machine:example-host")
+        self.assertEqual(logged(), (f"Restored: {rule_for('timer-stalled').title}", None))
 
     def test_a_rows_address_says_what_raised_it_and_nothing_of_an_item_its_reader_may_not_be_told_of(self):
         gated = replace(OTHER["finding"], read_capabilities=("example.not_held",))

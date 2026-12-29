@@ -30,7 +30,6 @@ from hq.domains.control_plane.glance_shapes import GlanceObservations, GlancePla
 from hq.domains.control_plane.models import InboundSource, ManagedResource, OperationRequest
 from hq.domains.control_plane.provider_adapters.automation import OPERATION_KIND, SOURCE_KIND
 from hq.domains.control_plane.provider_adapters.caddy import PublishInput
-from hq.domains.control_plane.provider_adapters.calendar import CalendarFeedsPlan
 from hq.domains.control_plane.provider_adapters.github import MergeInput, ProposeInput, SaveInput
 from hq.domains.control_plane.provider_adapters.github_account import (
     AccountInput,
@@ -63,9 +62,6 @@ from hq.platform.application.controller import (
     take_grant,
     waiting_profiles,
 )
-from hq.platform.application.dependency_updates import DependencyUpdatesPlan
-from hq.platform.application.github_profile import GitHubProfilePlan
-from hq.platform.application.github_repositories import GitHubRepositoriesPlan
 from hq.platform.application.glance_refresh import dashboard_refresh_plan, record_dashboard_observations
 from hq.platform.application.inbound import apply_events
 from hq.platform.application.inbound_events import InboundBatch, last_event_id
@@ -465,6 +461,10 @@ class Pending(TypedDict, total=False):
     """When the certificate the work is on was last decided to be due; absent before that and for any other."""
     author: Annotated[GitHubAuthor, POINTER]
     """Whose decision a claimed change to git is; absent where nobody's own is, so HQ's App merges it."""
+    opted_in: list[str]
+    """For a claimed change to git, each repository a project opts in to dependency updates, as owner/name: the ones
+    HQ's App may change. Any other work carries none.
+    """
 
 
 class Renewal(BaseModel):
@@ -520,10 +520,6 @@ class ControllerRegistry(TypedDict):
     """Kinds read by logging in to a machine: the only readers the controller lets open a shell."""
     extensions: list[AdmittedExtension]
     """Each extension the running image composes, which delivery follows."""
-    github_profiles: GitHubProfilePlan
-    github_repositories: GitHubRepositoriesPlan
-    dependency_updates: DependencyUpdatesPlan
-    calendar_feeds: CalendarFeedsPlan
 
 
 # ---------------------------------------------------------------- pass lines

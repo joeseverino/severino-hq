@@ -1132,7 +1132,9 @@ def _composed(record, state: str) -> dict:
 
 def checks_failing() -> None:
     """Two repositories failing on main: one in five jobs, each saying why
-    in a line of its own, as many as a reading keeps, and one in a single job whose cause is a long line."""
+    in a line of its own, as many as a reading keeps, and one in a single job
+    whose cause is a long line; and an open pull request whose scan names an
+    image by its digest."""
 
     said = "the example service answered 503 on /example/health/ and /example/ready/ in 12 of 12 tries"
     failures = {
@@ -1151,6 +1153,9 @@ def checks_failing() -> None:
             "failures": {job: failures[job] for job in jobs[:FAILURES_KEPT]},
         }
         amend(REPOSITORY_KIND, change=change, repository=repository)
+    scan = failures["Scan"] | {"error": f"FATAL: example/app@{digest('example/app', '2')} was refused"}
+    failed = {"check_runs": check_runs(Lint="success", Scan="failure"), "failures": {"Scan": scan}}
+    amend(PULL_REQUEST_KIND, change=failed, number=43)
 
 
 def rehearsal_refused() -> None:

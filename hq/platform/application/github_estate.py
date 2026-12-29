@@ -61,7 +61,7 @@ from .labels import say
 from .moments import Span, when
 from .projection import iso, projected, read_once
 from .sequence_steps import Step
-from .tables import Cell, Said
+from .tables import Below, Cell, Said
 from .thresholds import Threshold
 from .tone import Phrase, Severity, Tone
 from .ui import counted
@@ -187,20 +187,26 @@ def laid[R: (PullRequestRecord, RepositoryRecord, WorkflowRunRecord)](
     return record.model_copy(update={member: list(runs.values()), "failures": failures})
 
 
+def _failed_as(row: Cell, why: str) -> Cell:
+    """``row``, which names what failed, with why behind its fold: a tool's
+    own output (``failing_said``), quoted as it was written."""
+
+    return replace(row, below=(Below("", readout=why),)) if why and why != NO_CAUSE else row
+
+
 def workflow_run(run: WorkflowRunRecord) -> tuple[Said, ...]:
     """One ``github.workflow_run`` record, as a row of a repository's panel:
-    the workflow, its failing jobs and why (``failing_said``), what it came
-    to (or where it is while it has not finished) in its tone, then its
-    branch, commit and age."""
+    the workflow, its failing jobs, what it came to (or where it is while it
+    has not finished) in its tone, then its branch, commit and age, over why
+    they failed (``_failed_as``)."""
 
     said = run.conclusion or run.status
     state = check_state(said) if said else None
     failing = [job.name for job in run.jobs if job.conclusion in FAILING_CONCLUSIONS]
+    failed, why = failing_said(failing, run.failures)
     named = Cell(run.name or "Workflow").leading_to(web_url(run.url))
     return (
-        named.beside(
-            str(dotted(*failing_said(failing, run.failures))), Phrase(state.word, state.tone) if state else None
-        ),
+        _failed_as(named.beside(failed, Phrase(state.word, state.tone) if state else None), why),
         str(dotted(run.branch, short_commit(run.sha), _age(run.created_at))),
     )
 
@@ -214,11 +220,12 @@ def _age(stamp: datetime | None) -> str:
 def _pull_row(pull: PullRequestRecord, *details: str, age: str) -> tuple[Said, ...]:
     """A pull request as a row: its title leading to it on GitHub, its number
     first in the detail, then ``details``, what it waits for, its failing
-    checks and why, and how its checks stand."""
+    checks and how its checks stand, over why they failed (``_failed_as``)."""
 
     checks = pull_checks(pull)
-    said = str(dotted(f"#{pull.number}", *details, *checks.waits, checks.failing, checks.why))
-    return Cell(pull.title).leading_to(web_url(pull.url)).beside(said, Phrase(checks.badge, checks.tone)), age
+    said = str(dotted(f"#{pull.number}", *details, *checks.waits, checks.failing))
+    named = Cell(pull.title).leading_to(web_url(pull.url)).beside(said, Phrase(checks.badge, checks.tone))
+    return _failed_as(named, checks.why), age
 
 
 class PullChecks(NamedTuple):

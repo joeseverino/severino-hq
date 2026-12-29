@@ -23,6 +23,7 @@ from hq.platform.application.table_layout import (
     lay_out,
 )
 from hq.platform.application.tables import Below, Cell, DataTable, Group, Row
+from hq.platform.application.ui import cut_after, measured
 from hq.platform.core.drawn_values import (
     SHOWN,
     Drawing,
@@ -521,9 +522,8 @@ def _cell(cell: Cell, context: Any) -> DrawnCell:
 
     # A run's parts past its lead ask its column for nothing, and it wraps
     # between its parts, so its line is its longest part (``_line_run``).
-    runs = cell.fit and len(cell.parts) > LINE_LEAD
+    lead, rest = cut_after(tuple(cell.parts), LINE_LEAD) if cell.fit else ((), ())
     if cell.fit:
-        lead = tuple(cell.parts)[:LINE_LEAD]
         on_line = _length(cell) + max((_length(part) + 1 for part in lead if part.shows not in _OFF_LINE), default=0)
     else:
         on_line = _line_length(cell)
@@ -546,7 +546,7 @@ def _cell(cell: Cell, context: Any) -> DrawnCell:
             if part.shows in ("more", "narrow-more")
             or (part.shows == "gist" and not part.cut and _line_length(part) > LONG)
         }
-        | ({"line-rest"} if runs else set())
+        | ({"line-rest"} if rest else set())
         | ({SHOWN["more"]} if any(part.piece and part.piece.more for part in (cell, *cell.parts)) else set()),
         names=int(cell.name),
         record=cell.name and bool(cell.url or cell.link),
@@ -622,13 +622,13 @@ def _whole(cell: DrawnCell, drawing: Drawing, presses: SafeString) -> SafeString
 
 def _line_run(drawn: list[SafeString]) -> SafeString:
     """A fitted cell's parts, each drawn already, as a dotted run: the first
-    few on the row's line, the rest only on its open line (table_layout.HELD)."""
+    few on the row's line and how many more there are, the rest only on its open line (table_layout.HELD)."""
 
     if not drawn:
         return safe()
-    css, parts, tail = KINDS["dots"].css, drawn[:LINE_LEAD], drawn[LINE_LEAD:]
-    rest = '<li class="line-rest"><ul class="{} line-run">{}</ul></li>'
-    more = format_html(rest, css, safe(*tail)) if tail else ""
+    css, (parts, tail) = KINDS["dots"].css, cut_after(drawn, LINE_LEAD)
+    rest = '<li class="line-count muted">{}</li><li class="line-rest"><ul class="{} line-run">{}</ul></li>'
+    more = format_html(rest, measured(len(tail), "more"), css, safe(*tail)) if tail else ""
     return format_html('<ul class="{} line-list">{}{}</ul>', css, safe(*parts), more)
 
 

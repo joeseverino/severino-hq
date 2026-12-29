@@ -8,7 +8,7 @@ meaning the two sides read differently fails one of them.
 
 import json
 from collections.abc import Callable
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from django.conf import settings
@@ -24,6 +24,8 @@ from ..inventory_testing import store, whole_sweep
 
 GOLDEN = Path(settings.BASE_DIR) / "controller/runtime/testdata/golden/verdicts.json"
 CONTROLLER = "example-controller"
+# What the verdicts say of when a release ended is the same on every run.
+NOW = datetime(2026, 3, 2, 9, tzinfo=UTC)
 HOUR = timedelta(hours=1)
 SOURCE = "https://github.com/example/hq"
 PROBED = [
@@ -87,7 +89,7 @@ ARRANGEMENTS: dict[str, Callable[[], object]] = {
 )
 class SweepVerdictsGoldenTests(TestCase):
     def setUp(self):
-        self.clock = self.enterContext(frozen())
+        self.clock = self.enterContext(frozen(NOW))
 
     def test_the_golden_file_is_the_verdict_hq_derives_for_each_arrangement(self):
         derived = {}

@@ -5,13 +5,13 @@ answer, asked once and named here for transport: this module imports no
 model and decides no number.
 """
 
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from functools import partial
 from typing import TYPE_CHECKING, Any, TypedDict, cast
 
 from django.utils import timezone
 
-from .derivations import derivation
+from .derivations import derivation, last_kept
 from .derived_inputs import DASHBOARD_READS, MARK_READS, NOTIFICATION_READS, READER_NOTIFICATION_READS, composed_variant
 from .domains import (
     all_domains,
@@ -114,6 +114,18 @@ def _told(principal: Principal) -> list[Kept]:
 
     devices = finding_rows(APPROVALS, _section_label(APPROVALS), devices_awaiting(principal), {})
     return [*readable_by(principal, composed_notifications()), *devices]
+
+
+def titles(principal: Principal) -> dict[str, str]:
+    """The title of each notification ``principal`` was last told, dismissed or
+    not, and of each finding one says or that follows from it, by its key."""
+
+    def each(rows: Iterable[Kept]) -> Iterator[tuple[str, str]]:
+        for row in rows:
+            yield from each(row["consequences"])
+            yield row["key"], row["title"]
+
+    return dict(each(last_kept(_told, principal) or ()))
 
 
 def offered_rows(rows: Iterable[Kept], reader: Principal) -> list[Told]:

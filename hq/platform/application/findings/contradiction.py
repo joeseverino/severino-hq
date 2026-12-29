@@ -45,7 +45,7 @@ lazy from ..facts import readings
 lazy from ..infrastructure import enabled_resources
 lazy from ..inventory import record_token
 lazy from ..machines import running_on
-lazy from ..path_model import Route
+lazy from ..path_model import CONTAINERS, Route
 lazy from ..paths import crossed, path_to, reads_every_route, reads_routes, reads_whole, routed_names, unanswered
 lazy from ..services import find_service
 lazy from ..topology_estate import machine_node
@@ -155,9 +155,10 @@ def _dead_ends(route: Route) -> list[tuple[str, str, str]]:
     port nothing holds on a machine whose ports HQ can say that of."""
 
     found = [
-        (forward.machine, forward.container, state.label)
-        for forward in route.forwards
-        if (running := running_on(forward.machine, forward.container))
+        (machine, hop.name, state.label)
+        for machine, hop in route.on_machines
+        if hop.step in CONTAINERS
+        and (running := running_on(machine, hop.name))
         and not (state := running.state).running
         and state is not ContainerState.NOT_READ
     ]

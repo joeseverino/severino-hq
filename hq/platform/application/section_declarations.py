@@ -62,9 +62,9 @@ class DomainDescriptor:
     # What it draws on the dashboard beside the calendar, a ``module:attribute``
     # taking its reader as ``principal`` and answering a ``page_body.Section``.
     panel: str = ""
-    # What it hands a controller in the registry's answer, each a key of
-    # ``ControllerRegistry`` and the ``module:attribute`` that answers it.
-    registry: tuple[tuple[str, str], ...] = ()
+    # What it hands a pass to read by, each a key of ``sweep_verdict.SweepPlan``
+    # and the ``module:attribute`` that answers it.
+    planned: tuple[tuple[str, str], ...] = ()
     # The host's permissions that are only for it, beside those its ``records``
     # derive: granted while it is there (``security.host_capabilities``).
     permissions: tuple[str, ...] = ()

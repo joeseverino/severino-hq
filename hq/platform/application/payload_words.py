@@ -26,7 +26,7 @@ from .moments import moment
 from .printable import admitted
 from .quoted import Quoted, own_words
 from .tone import Phrase
-from .ui import counted
+from .ui import counted, cut_after
 lazy from .moments import when_exact
 
 # How many plain facts a record may carry and still be said whole. Past this it
@@ -115,8 +115,9 @@ def _list_words(items: list[Any], schema: Mapping[str, Any] | None) -> str:
         return _joined([value_words(item) for item in items])
     names = entry_names(items)
     if items and all(names):
-        said = _joined(names[:NAMED])
-        return said if len(names) <= NAMED else _strung(" and ", (said, counted(len(names) - NAMED, "more", "more")))
+        shown, rest = cut_after(names, NAMED)
+        said = _joined(shown)
+        return _strung(" and ", (said, counted(len(rest), "more", "more"))) if rest else said
     noun = lower_first(_items_title(schema))
     # A title of several words names the list, never one item of it.
     return counted(len(items), noun, plural(noun)) if noun and " " not in noun else counted(len(items), "entry")

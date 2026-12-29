@@ -332,7 +332,7 @@ installed files were last confirmed, and whether Connect is syncing.
 A unit that fails does not wait for the next sweep: `severino-hq-events.service`
 tells HQ its job ended failed ([Deployment](Deployment.md#units)), which makes
 `host.unit` due at once and rings the doorbell, so the next pass reads that
-one kind. A unit a pass read running is told as it ends too, and makes the
+one kind. A unit of HQ's that a pass read running is told as it ends too, and makes the
 reading due where HQ still holds it so.
 
 `host.filesystem` is the space on each real filesystem of the machine, one record per filesystem: where it is mounted,
@@ -859,6 +859,13 @@ a person arriving writes nothing.
 | a repository was left unread for the allowance (`left_unread`) | due in 5 minutes |
 | somebody asks | now, a kind with its own `every` only when the ask names it |
 | an event says it changed | now, or, where its last read failed, once it has waited; a reading only some of its events change (`InboundSpec.where`) by those alone |
+
+What a pass reads by (the accounts, repositories and calendars HQ names to it,
+`sweep_verdict.SweepPlan`) is handed to it as it begins, in the transaction that
+takes what is due. So it holds everything written before the pass began, the
+pass's own work included, and an ask the pass answers is never read by an older
+plan. The bridge's `registry`, which the controller asks for as it starts,
+holds declarations alone.
 
 A pass reads and reports what was asked for first, by itself
 (`SweepRead.asked`), and then what the clock made due. It takes both in one

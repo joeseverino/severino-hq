@@ -91,18 +91,14 @@ lazy from .automation_verdict import BEHIND, behind, next_ahead, run_overtaken, 
 lazy from .cadence import WORKER_WORK, ask, swept
 lazy from .certificate_renewal import Certificate
 lazy from .certificates import certificate_expires, served
-lazy from .dependency_updates import plan as dependency_updates
+lazy from .dependency_updates import covered
 lazy from .findings.derived import auto_remediable
-lazy from .github_profile import plan as github_profiles
-lazy from .github_repositories import plan as github_repositories
 lazy from .landings import landing_body
 lazy from .linked_accounts import author, handed, keep_grant
 lazy from .moments import today
-lazy from .plugins import composition
 lazy from .reading_due import Clock, Reach, Row
 lazy from .resource_operations import RoutesInput, acting_for
 lazy from .run_evidence import RUN_EVENTS, RunEvent, run_events
-lazy from .section_declarations import load
 lazy from .security import CONTROLLER_INTERFACE, Principal, cli_principal
 lazy from .sweep_verdict import rechecked
 
@@ -239,6 +235,7 @@ def _contract(operation: OperationRequest) -> dict[str, Any]:
         pending["input"] = {name: value for name, value in (operation.input or {}).items() if name in named}
         if "body" in named:
             pending["input"]["body"] = landing_body(operation)
+            pending["opted_in"] = covered()
             # A proposal merges nothing, so it is handed no one's grant.
             if operation.action != OperationRequest.Action.PROPOSE and (whose := author(acting_for(operation))):
                 pending["author"] = whose
@@ -973,8 +970,4 @@ def controller_registry() -> dict[str, Any]:
         "connection_credentials": sorted(CONNECTION_CREDENTIALS),
         "logging_in": sorted(LOGGING_IN),
         "extensions": [dict(source) for source in admitted_sources()],
-        "github_profiles": github_profiles(),
-        "github_repositories": github_repositories(),
-        "dependency_updates": dependency_updates(),
-        **{key: load(answer)() for descriptor in composition().sections for key, answer in descriptor.registry},
     }

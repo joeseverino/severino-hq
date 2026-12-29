@@ -54,7 +54,7 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
         apps=("hq.domains.calendars",),
         mounts=(Mount("calendar/", "hq.domains.calendars.urls"),),
         swept="hq.domains.calendars.feeds:swept",
-        registry=(("calendar_feeds", "hq.domains.calendars.feeds:plan"),),
+        planned=(("calendar_feeds", "hq.domains.calendars.feeds:plan"),),
     ),
     DomainDescriptor(
         id="hq.projects",

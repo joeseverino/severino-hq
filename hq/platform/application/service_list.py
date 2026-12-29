@@ -105,13 +105,15 @@ def served_where(hostnames: tuple[str, ...]) -> frozenset[tuple[str, str]]:
 
 def _placed(services: tuple[Service, ...]) -> Iterator[tuple[tuple[str, str], Service]]:
     """Each service that runs on a machine, by where: the machine as the
-    catalog names it, the container "" where none is placed."""
+    catalog names it, the container "" where none is placed; at each app of a
+    site that several answer."""
 
     for service in services:
         answers = service.answers
         if answers.machine:
             found = machines.machine(answers.machine)
-            yield (found.name if found else answers.machine, answers.container), service
+            for container in service.path.shared or (answers.container,):
+                yield (found.name if found else answers.machine, container), service
 
 
 @dataclass(frozen=True, slots=True)
@@ -138,7 +140,7 @@ def certificate_use(key: str, names: Iterable[str]) -> CertificateUse:
 def served_on(machine: str) -> tuple[str, ...]:
     """Every name served from ``machine``, in a container or not."""
 
-    return tuple(sorted(name for (host, _), names in served_from().items() if host == machine for name in names))
+    return tuple(sorted({name for (host, _), names in served_from().items() if host == machine for name in names}))
 
 
 def listed_service(hostname: str) -> Service:

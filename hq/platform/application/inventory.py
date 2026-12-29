@@ -608,7 +608,27 @@ def retire_departed(payload: dict[str, Any]) -> list[str]:
                 continue
             if _forget(resource, "no longer on its machine"):
                 retired.append(resource.key)
-    return [*retired, *_retire_twins(payload)]
+    return [*retired, *_retire_within(payload), *_retire_twins(payload)]
+
+
+def _retire_within(payload: dict[str, Any]) -> Iterator[str]:
+    """Forget what stands in a record this sweep's whole read of its kind no
+    longer lists (``ProviderSpec.stands_in``)."""
+
+    for kind, provider in PROVIDERS.items():
+        if provider.stands_in is None:
+            continue
+        within, field = provider.stands_in
+        report, held = payload.get(within), stored_snapshot(within)
+        if report is None or held is None or not report["ok"] or not held.reachable or held.misfits:
+            continue
+        listed = {str(getattr(record, field)).casefold() for record in held.loaded}
+        if not listed or any(part.part.name == WHOLE for part in refused_parts(held)):
+            continue
+        for resource in ManagedResource.objects.filter(kind=kind):
+            named = str(resource.spec.get(field, ""))
+            if named.casefold() not in listed and _forget(resource, f"{named} is no longer there"):
+                yield resource.key
 
 
 def _retire_twins(payload: dict[str, Any]) -> Iterator[str]:

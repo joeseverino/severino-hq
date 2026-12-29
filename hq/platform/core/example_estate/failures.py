@@ -15,14 +15,15 @@ from .names import back, hexed
 _VIEWS = "/srv/example/views.py"
 # Each failure: the request, how long ago, and the view that raised, compiled
 # under a file of its own so its traceback names no path of the machine building it.
-# One request, on a release since replaced.
-FAILURES = (
+# One cause that failed several requests, each named in its words, on a release since replaced.
+FAILURES = tuple(
     (
         "get",
-        "/calendar/",
-        timedelta(days=7),
-        "def view():\n    raise ValueError('The calendar feed sent no events.')\n",
-    ),
+        path,
+        timedelta(days=7, minutes=ago),
+        f"def view():\n    raise ValueError('GET {path} read a calendar feed that sent no events.')\n",
+    )
+    for path, ago in (("/calendar/", 0), ("/", 2), ("/calendar/", 3))
 )
 
 

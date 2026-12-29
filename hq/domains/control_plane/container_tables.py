@@ -21,7 +21,7 @@ from hq.platform.application.labels import Listed, capfirst, say
 from hq.platform.application.moments import when_day
 from hq.platform.application.tables import Below, Cell, DataTable, Field, Row, quiet
 from hq.platform.application.tone import Phrase, Severity, Tone
-from hq.platform.application.ui import counted, ended, measured
+from hq.platform.application.ui import counted, cut_after, ended, measured
 from hq.platform.application.web_addresses import web_url
 
 from .cells import change
@@ -290,6 +290,7 @@ def _need_lines(standing: Any, plan: Any, update: Any) -> tuple[Cell, ...]:
         )
         for advisory in standing.advisories
     )
+    shown, rest = cut_after(standing.urgent, _URGENT_SHOWN)
     urgent = tuple(
         replace(
             Cell.toned(Severity.of(finding.severity), "serious"),
@@ -300,6 +301,7 @@ def _need_lines(standing: Any, plan: Any, update: Any) -> tuple[Cell, ...]:
                 join="spaced",
             ),
         )
-        for finding in standing.urgent[:_URGENT_SHOWN]
+        for finding in shown
     )
-    return (*((Cell(said, role="prose"),) if said else ()), *moved, *advisories, *urgent)
+    more = quiet(measured(len(rest), "more") if rest else "")
+    return (*((Cell(said, role="prose"),) if said else ()), *moved, *advisories, *urgent, *more)

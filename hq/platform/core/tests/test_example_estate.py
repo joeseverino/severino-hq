@@ -78,7 +78,7 @@ class ExampleEstateTests(TestCase):
         with seeds.built("showcase") as owner:
             cls.user = owner
         # One more request failed, since the running release went live.
-        ((*request, _age, view),) = failures.FAILURES
+        (*request, _age, view) = failures.FAILURES[0]
         failures.raised(owner, ((*request, timedelta(hours=2), view),))
         client = Client()
         sign_in(client, owner)

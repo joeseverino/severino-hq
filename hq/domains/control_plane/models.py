@@ -624,6 +624,8 @@ class OperationRequest(TimestampedModel):
     objects = OperationRequests()
 
     class Meta:
+        # So a refresh, or a row that names one, reads its lease with it too.
+        base_manager_name = "objects"
         ordering = ("-created_at",)
         indexes = [
             models.Index(fields=("state", "created_at")),

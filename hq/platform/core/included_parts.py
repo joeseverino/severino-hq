@@ -794,7 +794,7 @@ PARTS = (
         only where a controller will read what it asks for (`cadence.WorkerStanding.takes_reads`): one
         whose heartbeat says it reports to this HQ, and is not silent. Where none will, the page draws no
         ask and no note, so it never promises a refresh that cannot come. `page.html` draws the ask, and
-        its note ends the head's first line, in the room the trail leaves. Nobody pressed the ask, so its
+        its note ends the head's first line, the trail's or else the title's, in the room its words leave. Nobody pressed the ask, so its
         note says nothing while the readings are under way or once they land, which the page drawn again
         shows: it says only a failure, and the offer of a newer reading it could not draw in place
         (`asks.SHOW_NEWER`). It asks the line for no size, so the trail beside it keeps its words and
@@ -802,7 +802,7 @@ PARTS = (
         title. The dashboard names itself only when a reading its notifications are drawn from is due
         (`visit_refresh.PAGES`), and the connection panel only when the tailnet, container or security check
         readings it shows are due. The panel asks once its dialog is open, and names itself as the part
-        to refresh. A region that carries its own address (`data-fragment`) is fetched from there, so the
+        to refresh; its note ends the title's line of the page or the dialog (`visits=True`) around it. A region that carries its own address (`data-fragment`) is fetched from there, so the
         panel fills in place on whatever page the dialog opened over.
 
         Until the reading lands, a value from an older reading is said as last seen, as of when it was

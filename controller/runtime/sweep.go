@@ -21,10 +21,10 @@ func (w *Worker) sweep(ctx context.Context, q *queue) error {
 		w.logger().Warn("sweep skipped: HQ did not say what is due", slog.Any("error", err))
 		return nil
 	}
-	if !verdict.Due {
+	if !verdict.Due || verdict.Plan == nil {
 		return nil
 	}
-	ctx, closeSnapshot := w.Providers.BeginSnapshot(ctx)
+	ctx, closeSnapshot := w.Providers.BeginSnapshot(ctx, *verdict.Plan)
 	defer closeSnapshot()
 	q.reads()
 	asked := SweepRead{Kinds: verdict.Read.Asked, Subjects: verdict.Read.Subjects}

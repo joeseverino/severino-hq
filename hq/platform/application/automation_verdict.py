@@ -159,15 +159,16 @@ def changes_its_machines() -> Q:
     return Q(action=OperationRequest.Action.PUBLISH) | (changing & ~Q(input__has_key=CHECK))
 
 
-def changes_hqs_machine() -> bool:
-    """Whether a run that changes the machine HQ runs on is under way: as it
+@projected
+def changing_hqs_machine() -> OperationRequest | None:
+    """The run under way that changes the machine HQ runs on, if one is: as it
     ends it asks for all HQ reads there (``automation_runs.read_moved``)."""
 
     changing = OperationRequest.objects.filter(
         changes_its_machines(), action=OperationRequest.Action.RUN, state=OperationState.CLAIMED
     )
-    hosts = OperationHost.objects.filter(operation__in=changing).values_list("host", flat=True)
-    return any((machine := machine_index().of(host)) and machine.runs_hq for host in hosts)
+    on = OperationHost.objects.filter(operation__in=changing).select_related("operation__resource")
+    return next((each.operation for each in on if (machine := machine_index().of(each.host)) and machine.runs_hq), None)
 
 
 def _ahead(stopped: Q) -> QuerySet[OperationRequest]:

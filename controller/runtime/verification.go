@@ -40,6 +40,10 @@ func AskedFrom[T any](ctx context.Context, as func(Pending_Input) (T, error)) (*
 // where HQ's App merges it.
 func AuthorFrom(ctx context.Context) *GitHubAuthor { return pendingFrom(ctx).Author }
 
+// OptedInFrom is the repositories the claimed change to git may be made in,
+// as HQ named them with the claim; none for any other work.
+func OptedInFrom(ctx context.Context) []string { return pendingFrom(ctx).OptedIn }
+
 // AsApp has what HQ does alone within a claimed change be its App's.
 func AsApp(ctx context.Context) context.Context {
 	pending := pendingFrom(ctx)

@@ -140,7 +140,8 @@ FACTS = Part(
     each label stands under the label above it, and a list of fewer pairs than its columns spreads
     them over the row; a column's label is as wide as its longest label and its value takes the
     rest, so the values of a column line up. A value that is a run of several (a `labeled` or `codes`
-    list, addresses) takes the row. Narrower than two pairs it is one pair to a row. A
+    list, addresses) takes the row, and so does one that is several on one record and one on another
+    (`own_row`), so it reads alike on both. Narrower than two pairs it is one pair to a row. A
     label with several values holds them as a list inside one fact. Code in a value is
     a chip on each line it wraps to, so a value's first line stands on its label's line and
     a label longer than its column wraps inside its own row; the value keeps a chip's end padding free at its end,

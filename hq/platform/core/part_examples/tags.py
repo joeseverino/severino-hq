@@ -1147,12 +1147,14 @@ def _long_identifiers() -> DataTable:
 def _short_list() -> DataTable:
     """Records that speak for themselves: one with what is said of it, its
     state and its presses, a thing HQ links with a long name, one leaving HQ,
-    one with no page, and one found by its own words."""
+    one with no page that opens on a tool's own words, and one found by its
+    own words."""
 
     def press(label: str, **given: Any) -> PageAction:
         return PageAction._built(label=label, url="/example/group/", method="post", **given)
 
     document = "An example document with a title long enough to wrap"
+    failed = (tables.Below("", readout="error: the example store refused the connection"),)
     presses = (press("↓", sends={"action": "down"}, title="Move down"), press("Remove", danger=True))
     found = Found((("Runs the nightly ", False), ("backup", True), ("s for example-host-one.", False)))
     return short_list(
@@ -1169,7 +1171,7 @@ def _short_list() -> DataTable:
             ),
             (Cell.of(EntityLink(document, "/example/document/", kind="document")), date(2026, 11, 2)),
             (Cell("Example docs").leading_to("https://example.com/"), "An example note"),
-            (Cell("Example connection").beside("Reads the example store", Cell.chip("Reads accounts")),),
+            (Cell("Example connection", below=failed).beside("Reads the example store", Cell.chip("Reads accounts")),),
             (Cell("Example backup host", "/example/host/", lines=quiet(found)), date(2026, 11, 3)),
         ),
     )

@@ -130,6 +130,16 @@ class RenewTests(LeasedRunTestCase):
         renew(self.operation_id)
         self.assertEqual(self.operation().lease.events, [event()])
 
+    def test_a_run_read_again_keeps_its_lease_though_it_ends_before_that_is_asked(self):
+        self.claim(lease_seconds=60)
+        run = self.operation()
+        run.refresh_from_db()
+
+        self.report()
+
+        self.assertIsNotNone(run.lease.expires_at)
+        self.assertIsNone(self.operation().lease)
+
     def test_a_renewal_derives_no_answer_and_each_one_stored_says_the_task_under_way(self):
         def said(task: str) -> tuple[str, set[str]]:
             renew(self.operation_id, events=[event("started", message=task)])

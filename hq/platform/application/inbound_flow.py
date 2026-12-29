@@ -18,7 +18,7 @@ from django.db.models.expressions import RawSQL
 from django.utils.text import get_text_list
 
 from hq.domains.control_plane.models import InboundEvent
-from hq.domains.control_plane.observations.host import PROVIDER as HOST
+from hq.domains.control_plane.observations.host import CONTAINER_CHANGED, PROVIDER as HOST
 lazy from hq.domains.control_plane.provider_adapters import INBOUND, OBSERVATIONS
 
 from .answer_clock import reached
@@ -29,6 +29,7 @@ from .moments import as_yesterday_began, moment
 from .read_requests import asked_reads, landed, read_request_lifetime
 from .sequence_steps import Step
 from .sequences import Example, Filed, Read, SequenceSpec, StepSpec
+lazy from .automation_verdict import behind, changing_hqs_machine
 
 
 @dataclass(frozen=True, slots=True)
@@ -67,12 +68,13 @@ def _asked(arrived: Arrived) -> Read | None:
 
 def _landed(arrived: Arrived) -> Read | None:
     """Each kind it made due, read since it arrived or not yet; one never read
-    within ``read_request_lifetime`` is not read."""
+    within ``read_request_lifetime`` is not read, unless it waits for a run."""
 
     if not arrived.reads:
         return None
     read = landed()
-    lapsed = reached(arrived.applied_at + read_request_lifetime())
+    ahead = _ahead(arrived)
+    lapsed = not ahead and reached(arrived.applied_at + read_request_lifetime())
     parts = tuple(
         _part(kind, arrived.applied_at, read.get((kind, arrived.subject), read.get((kind, ""))), lapsed)
         for kind in arrived.reads
@@ -82,10 +84,20 @@ def _landed(arrived: Arrived) -> Read | None:
     if done == len(parts):
         last = max((part.ended for part in parts if part.ended), default=None)
         return Read(Standing(DONE, word="Read", url=url, ended=last), parts)
-    note = f"{done} of {len(parts)} read" if len(parts) > 1 else ""
+    note = ahead or (f"{done} of {len(parts)} read" if len(parts) > 1 else "")
     if lapsed:
         return Read(Standing(FAILED, note, word="Not read", url=url), parts)
     return Read(Standing(QUEUED, note, since=arrived.applied_at, url=url), parts)
+
+
+def _ahead(arrived: Arrived) -> str:
+    """The run whose end asks for what ``arrived`` made due, where one holds it (``inbound.apply_events``)."""
+
+    if arrived.by != HOST or not set(arrived.reads) <= set(CONTAINER_CHANGED):
+        return ""
+    run = changing_hqs_machine()
+    held = run is not None and run.claimed_at is not None and run.claimed_at <= arrived.applied_at
+    return behind(run) if run is not None and held else ""
 
 
 def _part(kind: str, asked: datetime, read: datetime | None, lapsed: bool) -> Step:

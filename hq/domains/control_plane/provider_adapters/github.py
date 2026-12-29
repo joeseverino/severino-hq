@@ -404,6 +404,7 @@ DEPLOYMENT = ProviderSpec(
     console=lambda spec: deployments_page(str(spec.get("repository", "")), str(spec.get("environment", ""))),
     console_label="Open deployments on GitHub",
     declaration_only=True,
+    stands_in=(readings.REPOSITORY_KIND, "repository"),
 )
 ACCOUNT = ProviderSpec(
     ACCOUNT_KIND,

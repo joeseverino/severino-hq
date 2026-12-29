@@ -16,13 +16,22 @@ from .ui import counted
 
 @dataclass(frozen=True, slots=True)
 class Alike[T]:
-    """The first of the items that read alike, in the order given, and how
-    many there were, from the earliest moment any holds to the latest."""
+    """The items that read alike, in the order given, from the earliest
+    moment any holds to the latest."""
 
-    item: T
-    count: int
+    items: tuple[T, ...]
     earliest: date | None = None
     latest: date | None = None
+
+    @property
+    def item(self) -> T:
+        """The first, which stands for them all."""
+
+        return self.items[0]
+
+    @property
+    def count(self) -> int:
+        return len(self.items)
 
     @property
     def repeated(self) -> str:
@@ -46,5 +55,5 @@ def alike[T](
     found = []
     for members in runs.values():
         moments = [moment for member in members if (moment := at(member)) is not None]
-        found.append(Alike(members[0], len(members), min(moments, default=None), max(moments, default=None)))
+        found.append(Alike(tuple(members), min(moments, default=None), max(moments, default=None)))
     return found

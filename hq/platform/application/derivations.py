@@ -310,6 +310,16 @@ def stored_for_a_page[**P, T](answer: Callable[P, T], *args: P.args, **kwargs: P
     return (answer if FRAME.get() is None else unwrap(answer))(*args, **kwargs)
 
 
+def last_kept[**P, T](answer: Callable[P, T], *args: P.args, **kwargs: P.kwargs) -> T | None:
+    """What the derivation ``answer`` was last kept as, current or not, None where
+    nothing is kept: for words about what someone was shown, which are never
+    worth deriving it again."""
+
+    declared: Derivation = answer.derivation  # type: ignore[attr-defined]  # a function carries its declaration
+    entry = derived_store.stored(_slot(declared, declared.variant(args, kwargs)), "")
+    return derived_store.opened(entry)[0] if entry is not None else None
+
+
 def every_revision() -> str | None:
     """One key that moves when any counted table is written; None when not kept.
 

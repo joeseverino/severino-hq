@@ -26,13 +26,13 @@ styled before its first frame (js/specimens.js).
 {% endif %}
 {% if built_from %}<p class="section-foot">Built from {% entity built_from %}</p>{% endif %}
 {% for dialog in page.dialogs %}{% partial dialog %}{% endfor %}
-{% if page_visit %}{% include "partials/_visit_refresh.html" with visit=page_visit %}{% endif %}
+{% if page_visit and not view.panel %}{% include "partials/_visit_refresh.html" with visit=page_visit %}{% endif %}
 {% endblock %}
 
 {% block print_footer %}{{ view.printed }}{% endblock %}
 {% partialdef dialog %}{% include "partials/_modal.html" with id=dialog.id title=dialog.title lede=dialog.lede bodies=dialog.body %}{% endpartialdef %}
-{% partialdef panel %}<div data-panel data-fragment="{{ request.path }}" data-fragment-name="{{ view.panel }}">
-{% if panel_visit %}{% include "partials/_visit_refresh.html" with visit=panel_visit refresh="[data-panel]" %}{% endif %}
+{% partialdef panel %}<div id="{{ view.panel }}-panel" data-panel data-fragment="{{ request.path }}" data-fragment-name="{{ view.panel }}">
+{% if page_visit %}{% include "partials/_visit_refresh.html" with visit=page_visit refresh="[data-panel]" %}{% endif %}
 {% page_sections sections problems=problems_here %}
 </div>{% endpartialdef %}
 {% partialdef list %}{% comment %}
@@ -69,7 +69,7 @@ way, when that read set changes.
 {% page_sections below under=True %}
 {% endpartialdef %}
 {% partialdef region %}{% page_sections sections alone=True %}{% endpartialdef %}
-{% partialdef record %}<div{% live_region view.follows view.live at="" %} data-fragment-name="record">
+{% partialdef record %}<div id="record"{% live_region view.follows view.live at="" %} data-fragment-name="record">
 {% include "partials/_page_head.html" %}
 {% page_sections sections problems=problems_here %}
 </div>{% endpartialdef %}

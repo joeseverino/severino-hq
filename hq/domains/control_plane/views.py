@@ -25,7 +25,7 @@ from hq.platform.application.history import asked_by
 from hq.platform.application.infrastructure import serialize_resource
 from hq.platform.application.instances import of_record, record_way, taken_by
 from hq.platform.application.inventory import changed_outside, service_hostnames
-from hq.platform.application.labels import Listed, capfirst, field_label, say
+from hq.platform.application.labels import Listed, field_label, say
 from hq.platform.application.machines import Serving, served_by, supervision
 from hq.platform.application.moments import moment
 from hq.platform.application.outward_links import site_press
@@ -74,6 +74,7 @@ from hq.platform.core.writes import CommandPress, attachment
 lazy from hq.platform.application.certificates import certificate_expires, served
 lazy from hq.platform.application.containers.facts import declared_facts
 lazy from hq.platform.application.page_relations import for_container, press_trail, record_trail, relations
+lazy from hq.platform.application.paths import path_to
 lazy from hq.platform.application.projection import iso
 lazy from hq.platform.application.references import referenced_by
 lazy from hq.platform.application.related import related
@@ -453,7 +454,9 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
         if console:
             actions.insert(0, PageAction(provider.console_label, console, primary=not drifted))
         if self.container:
-            actions.insert(0, site_press(*self.container.serves))
+            # A site several apps answer is opened from its own page.
+            whole = [name for name in self.container.serves if not path_to(name).shared]
+            actions.insert(0, site_press(*whole))
         if edit := capabilities.offered.edit(key, next=self.request.get_full_path()):
             actions.append(edit)
         if remove := capabilities.offered.remove(key):
@@ -810,8 +813,11 @@ def _stopped(resource: ManagedResource) -> Iterator[Body]:
 
     held = served_by().get((resource.spec.get("host", ""), resource.spec.get("name", "")), Serving())
     yield tuple(
-        Fact(capfirst(does), Listed(*(entity_link("service", each) for each in names)))
-        for does, names in (("serves", held.names), *held.through)
+        Fact(does, Listed(*(entity_link("service", each) for each in names)))
+        for does, names in (
+            ("Serves", held.names),
+            *((RELATIONS[through].inverse, names) for through, names in held.through),
+        )
         if names
     )
     if by := supervision(resource):

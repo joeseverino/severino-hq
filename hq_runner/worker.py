@@ -42,6 +42,7 @@ from .events import (
     stated,
     strike,
     struck_all,
+    struck_event,
 )
 from .journal import Journal
 from .preview import Preview, kept
@@ -305,7 +306,7 @@ def run_claimed(
     stopped = Stopped(run.procedure.project_dir)
 
     def on_event(event: Mapping[str, Any]) -> None:
-        event = struck_all(event, secrets)
+        event = struck_event(event, secrets)
         stopped.read(event)
         if (found_stated := stated(event, run.hosts)) is not None:
             said.append(found_stated)

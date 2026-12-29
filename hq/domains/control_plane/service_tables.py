@@ -5,6 +5,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from typing import Any
 
+from django.utils.text import get_text_list
+
 from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE_KIND
 from hq.platform.application.card_items import Answer
 from hq.platform.application.display_words import Code
@@ -82,8 +84,8 @@ def _facet(service: Any, facet: Any) -> Cell:
     a route HQ only reads forwards to, or a line per kind of reading."""
 
     lines = [replace(Cell.of(claim.within_service), readout=not claim.in_front) for claim in facet.claims]
-    if facet.id == "proxy" and not lines and service.forwards_to:
-        lines.append(Cell(service.forwards_to, readout=True))
+    if facet.id == "proxy" and not lines and (does := service.path.proxied):
+        lines.append(Cell(does, readout=bool(service.forwards_to)))
     if facet.id == CERTIFICATE_FACET:
         certificate = service.path.certificate
         if certificate:
@@ -121,6 +123,9 @@ def _runs_on(service: Any) -> Cell:
     if path.ends_at is not None and path.ends_at.step == "origin":
         unread = Cell("redirect not read", muted=True) if path.ends_at.unread else None
         return Cell(path.ends_at.label, parts=Listed(unread))
+    if path.shared:
+        apps = Cell(get_text_list(list(path.shared), "and"))
+        return replace(Cell.of(entity_link("machine", path.machine)), parts=Listed(apps))
     if service.origin:
         runtime = next((facet for facet in service.facets if facet.id == RUNTIME_FACET), None)
         machine = service.origin.host

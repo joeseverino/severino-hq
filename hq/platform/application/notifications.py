@@ -28,16 +28,20 @@ from .asks import DONE, LIVE
 from .command_fields import Describe, RequiredText
 from .derivations import derivation
 from .derived_inputs import MARK_READS
+from .labels import say
 from .moments import moment
 from .projection import projection_scope
+from .quoted import Quoted
 from .routes import reverse
 from .security import Principal, has_a_person, person, person_of
-from .tone import Tone
+from .tone import Phrase, Tone
+from .ui import counted
 from .url_query import with_query
 lazy from . import dashboard
 lazy from .action_links import pressing_each
 lazy from .decisions import Doing, decision, doing
-lazy from .findings.model import Finding
+lazy from .findings.model import Finding, rule_of
+lazy from .findings.rules import rule_for
 lazy from .findings.told import Told, of_those_left, standing_rows
 lazy from .workflow_contracts import ActionLink
 
@@ -466,8 +470,16 @@ def _about(item: Mapping[str, Any], *, quiet: bool = False) -> dict[str, str]:
     return {subject["url"]: subject["label"] for subject in subjects if subject and subject.get("url")}
 
 
-def _audit(user, message: str, count: int) -> None:
-    record_operation(AUDIT_LABEL, message, metadata={"count": count}, user=user)
+def _audit(did: str, keys: Iterable[str], principal: Principal) -> None:
+    """The row saying ``principal`` ``did`` this to the notifications ``keys``
+    names: one by its title, several by how many, each title in the detail. One
+    whose title is no longer kept is said by the rule its key names."""
+
+    told = dashboard.titles(principal)
+    titles = [told.get(key) or getattr(rule_for(rule_of(key)), "title", key) for key in dict.fromkeys(keys)]
+    one = len(titles) == 1
+    said = say(t"{Phrase(did)}: {Quoted(titles[0])}") if one else f"{did} {counted(len(titles), 'notification')}"
+    record_operation(AUDIT_LABEL, said, metadata={} if one else {"titles": titles}, user=person(principal))
 
 
 def dismiss(command: DismissCommand, *, principal: Principal) -> NotificationsActedOn:
@@ -485,7 +497,7 @@ def dismiss(command: DismissCommand, *, principal: Principal) -> NotificationsAc
             with projection_scope():
                 set_dismissed(user, command.keys, dismissed=True, current=dashboard.readable_notifications(principal))
         count = len(command.rows) + len(command.keys)
-        _audit(user, "Dismissed notifications.", count)
+        _audit("Dismissed", (*command.rows, *command.keys), principal)
     return {"ok": True, "count": count}
 
 
@@ -505,5 +517,5 @@ def restore(command: RestoreCommand, *, principal: Principal) -> NotificationsAc
             # A row that says several holds no mark of its own, so Notifications says which it names.
             with projection_scope():
                 set_dismissed(user, command.keys, dismissed=False, current=dashboard.readable_notifications(principal))
-        _audit(user, "Restored notifications.", len(command.keys))
+        _audit("Restored", command.keys, principal)
     return {"ok": True, "count": len(command.keys)}

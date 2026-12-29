@@ -50,6 +50,15 @@ def readers(names: Iterable[str]) -> tuple[str, ...]:
     return tuple(provider for provider in dict.fromkeys(found) if provider in connection_kinds())
 
 
+def _tools(names: Iterable[str]) -> frozenset[str]:
+    """The connection providers any one of which says the install has the tool
+    of these things: those that read them, and the one a reading that takes
+    no key names. None for a thing of HQ's own."""
+
+    named = (OBSERVATIONS[name].tool for name in names if name in OBSERVATIONS)
+    return frozenset((*readers(names), *filter(None, named)))
+
+
 @derivation(
     "page_reads.held",
     reads=("control_plane.ProviderConnection", "control_plane.ProviderInventory"),
@@ -59,8 +68,8 @@ def _held() -> tuple[str, ...]:
     """Each connection provider and each kind there is evidence of. A provider:
     a connection of it that HQ holds, one its controller no longer reports
     included, or a kind only it reads that something on the host answers for.
-    A kind: something answers for it, or no connection reads it and no sweep
-    has said that nothing here does. A read that failed is evidence too
+    A kind: something answers for it, or no connection is its tool and no sweep
+    has said that nothing here answers. A read that failed is evidence too
     (``ProviderInventory.connected``)."""
 
     held = {row.provider for row in connection_rows()}
@@ -72,20 +81,20 @@ def _held() -> tuple[str, ...]:
             # A kind several providers read says only that one of them is here.
             if len(found) == 1:
                 held.update(found)
-        elif not rows and not found:
+        elif not rows and not _tools((kind,)):
             held.add(kind)
     return tuple(sorted(held))
 
 
 def here(names: Iterable[str]) -> bool:
     """Whether the install has one of ``names``, each a connection provider
-    or a kind, here where one that reads it is; true of no names. It decides
+    or a kind, here where one that is its tool is; true of no names. It decides
     what HQ says and never who it lets in: admission stays on its settings."""
 
     asked = frozenset(names)
     if unknown := {name for name in asked - connection_kinds().keys() - OBSERVATIONS.keys() if name not in PROVIDERS}:
         raise LookupError(f"no connection is or reads a {', '.join(sorted(unknown))}")
-    return not asked or not asked.union(readers(asked)).isdisjoint(_held())
+    return not asked or not asked.union(_tools(asked)).isdisjoint(_held())
 
 
 def unconnected(names: Iterable[str]) -> str:
@@ -145,11 +154,13 @@ def _pages(resolver: URLResolver) -> Mapping[str, Any]:
 
 
 def page_here(route: str) -> bool:
-    """Whether the page ``route`` names shows a thing of HQ's own, or one a
-    tool of this install reads; true of one that names nothing it reads."""
+    """Whether the page ``route`` names shows a thing of HQ's own, or one of a
+    tool this install has; true of one that names nothing it reads. What a
+    reading holds takes no page away: one that is empty, refused or not made
+    yet is the page's to say."""
 
     view = _pages(resolver_in_force()).get(route)
-    return view is None or here(view.page_reads)
+    return view is None or not all(_tools((name,)) for name in view.page_reads) or here(view.page_reads)
 
 
 def pages_reading() -> tuple[Any, ...]:

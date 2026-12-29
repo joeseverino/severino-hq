@@ -35,6 +35,9 @@ the whole screen on a phone. Without it the dialog is a form's width.
 `modal_class` names a dialog a sheet styles of its own (Command Center, an
 urgency's origin).
 
+`visits=True` says what it holds asks for its own readings, and draws that
+ask's note at the end of the title's line (partials/_visit_refresh.html).
+
 `popover` draws it as a popover rather than a modal dialog, for a panel a
 script shows beside what opened it (`showPopover()`, partials/_origin_panel.html),
 which a press elsewhere dismisses; its close button hides the popover.
@@ -50,6 +53,7 @@ the keyboard as the dialog opens in place of the panel.
   <div class="modal-panel" tabindex="-1"{% if not body_focus %} autofocus{% endif %}>
     <div class="modal-head">
       <h2 id="modal-{{ id }}-title">{{ title }}</h2>
+      {% if visits %}{% include "partials/_visit_refresh.html#note" with panel=True %}{% endif %}
       {% with dialog="modal-"|add:id %}{% button "×" css="modal-close" command=popover|yesno:"hide-popover,close" commandfor=dialog heard="Close" %}{% endwith %}
     </div>
     {% if lede %}<p class="modal-lede">{{ lede|ended }}</p>{% endif %}

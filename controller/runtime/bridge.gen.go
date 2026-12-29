@@ -2470,6 +2470,8 @@ type CaddyRouteRecord struct {
 	CertificateUnread string            `json:"certificate_unread"`
 	ConnectionRef     string            `json:"connection_ref"`
 	Domain            string            `json:"domain"`
+	Several           []string          `json:"several"`
+	SignIns           []string          `json:"sign_ins"`
 	ToRequestedHost   bool              `json:"to_requested_host"`
 	Upstream          string            `json:"upstream"`
 }
@@ -2981,9 +2983,6 @@ type Contract struct {
 
 // ControllerRegistry What the controller may do and where each kind is read, from HQ's provider declarations.
 type ControllerRegistry struct {
-	// CalendarFeeds The calendars the controller reads.
-	CalendarFeeds CalendarFeedsPlan `json:"calendar_feeds"`
-
 	// Capabilities Actions the controller may apply.
 	Capabilities []Capability `json:"capabilities"`
 
@@ -2996,21 +2995,12 @@ type ControllerRegistry struct {
 	// ControllerMachine Kinds that act on the controller's own machine, through hq-host's socket there, with no connection between.
 	ControllerMachine []ResourceKind `json:"controller_machine"`
 
-	// DependencyUpdates Which repositories HQ's dependency update run covers, by the account that owns them, and whether to run now. HQ holds the clock: due says the repository run longest ago is due again or an operator asked. last_started_at is when the latest run HQ holds started or was handed off, or empty: a result is news only when it started after it.
-	DependencyUpdates DependencyUpdatesPlan `json:"dependency_updates"`
-
 	// Enrolled Kinds that act through a key the controller holds, registered at the provider by hand, with no connection between.
 	Enrolled []ResourceKind `json:"enrolled"`
 
 	// Extensions Each extension the running image composes, which delivery follows.
 	Extensions []AdmittedExtension `json:"extensions"`
-
-	// GithubProfiles Whose public GitHub profile the controller reads: the accounts connected to HQ.
-	GithubProfiles GitHubProfilePlan `json:"github_profiles"`
-
-	// GithubRepositories Each GitHub repository HQ holds a record of, with the fingerprint of what GitHub's change query answered when that record was read, and whether its full read is due on HQ's clock. A repository whose answer still has that fingerprint, and is not due, is carried: the controller sends only its name and HQ keeps the record.
-	GithubRepositories GitHubRepositoriesPlan `json:"github_repositories"`
-	Locked             []LockedAction         `json:"locked"`
+	Locked     []LockedAction      `json:"locked"`
 
 	// LoggingIn Kinds read by logging in to a machine: the only readers the controller lets open a shell.
 	LoggingIn []ResourceKind `json:"logging_in"`
@@ -3823,7 +3813,7 @@ type HostFirewallRecord struct {
 // HostJobResult How a job HQ's host tells it of ended, as systemd says it.
 type HostJobResult string
 
-// HostKeptActive The suffix of a unit that does its work only while active, so each job of it that ended is told.
+// HostKeptActive The suffix of a unit that does its work only while active, so each job of HQ's own that ended is told.
 type HostKeptActive string
 
 // HostPerimeterRecord One host.perimeter record: Open-port test.
@@ -4242,6 +4232,9 @@ type Pending struct {
 	Input     *Pending_Input `json:"input,omitempty"`
 	OK        bool           `json:"ok"`
 	Operation *Operation     `json:"operation"`
+
+	// OptedIn For a claimed change to git, each repository a project opts in to dependency updates, as owner/name: the ones HQ's App may change. Any other work carries none.
+	OptedIn []string `json:"opted_in,omitempty"`
 
 	// Renewal When the certificate the work is on was last decided to be due; absent before that and for any other.
 	Renewal       *CertificateRenewal `json:"renewal,omitempty"`
@@ -5298,6 +5291,24 @@ type StepFailure struct {
 	Subject string `json:"subject"`
 }
 
+// SweepPlan What a pass reads by, as HQ held it when the pass began.
+type SweepPlan struct {
+	// CalendarFeeds The calendars the controller reads.
+	CalendarFeeds CalendarFeedsPlan `json:"calendar_feeds"`
+
+	// DependencyUpdates Which repositories HQ's dependency update run covers, by the account that owns them, and whether to run now. HQ holds the clock: due says the repository run longest ago is due again or an operator asked. last_started_at is when the latest run HQ holds started or was handed off, or empty: a result is news only when it started after it.
+	DependencyUpdates DependencyUpdatesPlan `json:"dependency_updates"`
+
+	// GithubProfiles Whose public GitHub profile the controller reads: the accounts connected to HQ.
+	GithubProfiles GitHubProfilePlan `json:"github_profiles"`
+
+	// GithubRepositories Each GitHub repository HQ holds a record of, with the fingerprint of what GitHub's change query answered when that record was read, and whether its full read is due on HQ's clock. A repository whose answer still has that fingerprint, and is not due, is carried: the controller sends only its name and HQ keeps the record.
+	GithubRepositories GitHubRepositoriesPlan `json:"github_repositories"`
+
+	// OptedIn Each repository a project opts in to dependency updates, as owner/name.
+	OptedIn []string `json:"opted_in"`
+}
+
 // SweepRead What a pass reads of the kinds.
 type SweepRead struct {
 	// Asked Those of ``kinds`` an event or a person asked for, which are read and reported before the rest.
@@ -5318,6 +5329,9 @@ type SweepVerdict struct {
 	Carry []string `json:"carry"`
 	Due   bool     `json:"due"`
 	OK    bool     `json:"ok"`
+
+	// Plan What the pass reads by; absent where nothing is due.
+	Plan *SweepPlan `json:"plan,omitempty"`
 
 	// Read What a pass reads of the kinds.
 	Read   SweepRead `json:"read"`

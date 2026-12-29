@@ -21,7 +21,7 @@ import (
 )
 
 // A person's public GitHub profile and the repositories they star. Whose
-// profile is HQ's to say: the accounts in the registry's plan are the ones a
+// profile is HQ's to say: the accounts in the sweep's plan are the ones a
 // sign-in names.
 //
 // Everything read is public, so the read needs no authority. Where a GitHub
@@ -68,7 +68,7 @@ func githubProfileCost() int { return 3 + 2*githubWatchedLimit }
 func (r *Registry) admitGitHubProfile() {
 	read(r, runtime.ResourceKindGitHubProfile, r.githubProfiles)
 	// Read with or without a connection: the accounts HQ names are the source.
-	r.readsOnlyHeld(runtime.ResourceKindGitHubProfile, func() bool { return len(r.Profiles.Accounts) > 0 })
+	r.readsOnlyHeld(runtime.ResourceKindGitHubProfile, func(ctx context.Context) bool { return len(planOf(ctx).GithubProfiles.Accounts) > 0 })
 }
 
 // githubPublicBearer is the token public reads are made under, or "" where no
@@ -105,7 +105,7 @@ func githubPublic[T any](found T, err error) (T, bool, error) {
 // githubProfiles reads every account the plan names, when the hour's
 // allowance covers all of it.
 func (r *Registry) githubProfiles(ctx context.Context) ([]runtime.GitHubProfileRecord, error) {
-	plan := r.Profiles
+	plan := planOf(ctx).GithubProfiles
 	if len(plan.Accounts) == 0 {
 		return nil, errCarried
 	}

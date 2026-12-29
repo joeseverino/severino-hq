@@ -174,7 +174,7 @@ var commands = []command{
 		return hostChecker(c.stdout, c.euid).Check(ctx)
 	}},
 	{usage.Form{Words: "events", Does: "tell HQ of each change to a container and each failed job here, until stopped"}, false, func(ctx context.Context, c call, _ []string) int {
-		hostevents.New(hostevents.TellHQ, c.log, hostevents.Docker(hostevents.DockerSocket, c.log), hostevents.Systemd()).Run(ctx)
+		hostevents.New(hostevents.TellHQ, c.log, hostevents.Docker(hostevents.DockerSocket, c.log), hostevents.Systemd(machine(c.stdout).UnitDir())).Run(ctx)
 		return 0
 	}},
 	{usage.Form{Words: "sign --provision CLIENT", Does: "make CLIENT's key for Pocket ID, web's or controller's, in this host's TPM (package sign)"}, true, signer("--provision")},

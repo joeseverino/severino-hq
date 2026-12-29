@@ -1637,8 +1637,17 @@ BOTH_CHANGE = replace(
         ]
     },
 )
-# The apply of that head, which states what it changed as its preview did.
-HOST_APPLIED = replace(HOST_CHANGES, events=((HOST_TASK, "changed", ""),))
+# The apply of that head, which states what it changed as its preview did, and the parts alone it played.
+HOST_APPLIED = replace(
+    HOST_CHANGES,
+    events=((HOST_TASK, "changed", ""),),
+    readings={
+        "host.recap": [
+            {**each, "plays": ["Firewall", "Logs", "Metrics", "Reverse proxy"]}
+            for each in (HOST_CHANGES.readings or {})["host.recap"]
+        ]
+    },
+)
 # HQ's preview of the host playbook that passed, what it stated past the bridge's bounds.
 HOST_UNTOLD = Ended(
     Ending.SUCCEEDED,

@@ -455,6 +455,39 @@ class RedactionTests(PassTestCase):
             self.assertNotIn(secret, sent)
         self.assertIn("would write [redacted] to /etc/example.conf", sent)
 
+    def test_a_tasks_own_name_is_said_whole_and_a_value_a_run_filled_it_with_is_not(self):
+        """Ansible writes a role before its task's name, as a value is
+        written after its own, and fills in a name that holds a variable."""
+
+        with tempfile.TemporaryDirectory() as scratch:
+            source = Path(scratch, "main.yml")
+            source.write_text('- name: "Rotate the token: weekly"\n- name: "Set password={{ app_password }}"\n')
+            events = []
+            for task in (
+                "render_secrets : Run the renderer",
+                "render_secrets : Rotate the token: weekly",
+                "render_secrets : Set password=correct-horse-battery",
+                "render_secrets : Pin example-learned-secret",
+            ):
+                event = fakes.recorded("Say hello", "runner_on_ok")
+                event["event_data"] |= {"task": task, "role": "render_secrets", "task_path": f"{source}:1"}
+                event["event_data"]["res"] = {"msg": f"{task}, render_secrets : correct-horse-staple"}
+                events.append(event)
+            bridge = fakes.Bridge(fakes.pending(parameters={"api_token": "example-learned-secret"}))
+            self.work(bridge, fakes.Runner(events, status="successful"))
+
+        said = bridge.progress[-1]["events"]
+        self.assertEqual(
+            [event["task"] for event in said],
+            [
+                "render_secrets : Run the renderer",
+                "render_secrets : Rotate the token: weekly",
+                "render_secrets : Set password=[redacted]",
+                "render_secrets : Pin [redacted]",
+            ],
+        )
+        self.assertNotIn("correct-horse", json.dumps([bridge.progress, bridge.reports]))
+
 
 class RestartTests(PassTestCase):
     def interrupted(self, bridge: fakes.Bridge, runner: fakes.Runner, error: type[BaseException]) -> str:

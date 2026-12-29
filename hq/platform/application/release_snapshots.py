@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from django.conf import settings
+from django.utils.text import get_text_list
 from pydantic import BaseModel, ConfigDict, TypeAdapter
 
 from hq.domains.control_plane.observations.github import Deployment
@@ -33,11 +34,13 @@ from hq.domains.control_plane.observations.host import (
     HostRehearsalRecord,
 )
 from hq.domains.control_plane.observations.portainer import CONTAINER_KIND, RUNTIME_KIND
+from hq.platform.core.audit import SNAPSHOT_AUDIT_TYPE, record_event
 from hq.platform.core.duties import earliest
-from hq.platform.core.models import ReleaseSnapshot
+from hq.platform.core.models import AuditLog, ReleaseSnapshot
 
 from .deploy_outcomes import PRODUCTION
 from .derivations import derivation
+from .labels import short_commit
 from .moments import moment
 from .page_measures import bytes_per_row, page_bytes, page_queries
 from .release_measures import (
@@ -211,7 +214,15 @@ def keep(commit: str, taken: KeptRelease | None = None, ended: Sequence[Deployme
         given["unsettled"] = given["readings"].pop("unsettled", {})
     if ended:
         given["deployments"] = [item.model_dump(mode="json", exclude_defaults=True) for item in ended]
+    figures = "" if taken is None else "production figures" if taken.read_live else "rehearsal figures"
+    kept = get_text_list([each for each in (figures, "deployments" if ended else "") if each], "and")
     snapshot, _ = ReleaseSnapshot.objects.update_or_create(commit=commit, defaults=given)
+    record_event(
+        action=AuditLog.Action.OBSERVED,
+        type_label=SNAPSHOT_AUDIT_TYPE,
+        message=f"Kept release {short_commit(commit)}'s {kept}",
+        obj=snapshot,
+    )
     return snapshot
 
 

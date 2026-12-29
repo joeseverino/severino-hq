@@ -510,8 +510,9 @@ A live region names the read set it is drawn from, one that
 visible and shows a live region. Each event names the sets whose tables the
 keeper of derived answers found written since the change the page was drawn
 after, once it has stored what they change, and nothing else, so each live
-region of those sets is asked for again, those one address answers in one
-question. A stream HQ refused or could not answer is opened again on the one
+region of those sets is asked for again by its id. An address answers one such
+question at a time, for every region that waits on it, and what is heard
+meanwhile is asked once more as the answer lands (`hqFragment.reread`). A stream HQ refused or could not answer is opened again on the one
 loop, less often each time.
 
 A part's root carries `data-fragment` and its name as its placeholder did, so

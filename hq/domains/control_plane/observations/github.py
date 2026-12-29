@@ -827,6 +827,8 @@ OBSERVATIONS = (
         console=lambda record: record.url,
         every=_PROFILE_EVERY,
         credential="none",
+        # An account is connected through the App.
+        tool=PROVIDER,
     ),
     ObservationSpec(
         DEPENDENCY_RUN_KIND,

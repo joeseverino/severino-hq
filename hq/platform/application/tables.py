@@ -672,6 +672,9 @@ class Fact:
     id: str = ""
     # Each ``data-`` attribute a script or a test finds it by.
     data: Mapping[str, str] = frozendict()
+    # Lines that take a list's whole row however many they are, as several
+    # values do: what is one line on one record is ten on another.
+    own_row: bool = False
 
     @property
     def presses(self) -> tuple[PageAction, ...]:

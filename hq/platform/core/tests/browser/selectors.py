@@ -170,10 +170,10 @@ _DECLARED = {
     "decisions": _S("[data-notification-row]", "partials/_notifications.html"),
     # What a page says of the readings it asked for on opening.
     "ask_note": _S("[data-ask-note]", "partials/_ask.html"),
-    # A page's note on its readings, at the end of the head's first line, and
-    # the page it heads.
-    "page_note": _S('.page-trail-row [data-ask-note][form="page-visit"]', optional=True),
-    "page_trail_row": _S(".page-trail-row", "partials/_page_head.html", optional=True),
+    # A page's note on its readings, at the end of the head's first line, the
+    # trail's or the title's, and the page it heads.
+    "page_note": _S('.page-head [data-ask-note]:is([form="page-visit"], [form="panel-visit"])', optional=True),
+    "page_note_line": _S(":is(.page-trail-row, .page-name)", "partials/_page_head.html", optional=True),
     "content": _S("#content", "page_main", optional=True),
     # A family's toggle, and the row toggle, which a list may draw none of.
     "decision_family": _S("[data-notification-family] [data-fold-toggle]", "partials/_notifications.html"),

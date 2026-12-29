@@ -63,7 +63,7 @@ class EveryPageNamesTheOnesBesideItTests(TestCase):
     def setUpTestData(cls):
         # The example estate, so most kinds hold more than one row, and a second error beside its one.
         with throwaway_media(), seeds.built("standard") as owner:
-            ((*request, _age, view),) = failures.FAILURES
+            (*request, _age, view) = failures.FAILURES[0]
             failures.raised(owner, ((*request, timedelta(hours=2), view),))
             # What the estate holds none of: a change found outside HQ, and a run its asker named.
             AuditLog.objects.create(action=AuditLog.Action.OBSERVED, object_type=READING_AUDIT_TYPE)

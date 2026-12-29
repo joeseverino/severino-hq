@@ -109,6 +109,19 @@ class MomentTests(TestCase):
         self.assertIn("app.example.com at 192.0.2.10 removed", reading)
         self.assertIn("new.example.com", reading)
 
+    def test_a_service_of_the_machines_own_that_stops_failing_is_no_moment(self):
+        """It is read only while it fails, so it reads as removed once it is well."""
+
+        unit = {"load": "loaded", "file_state": "static", "sub": "dead", "read_at": "2026-12-01T11:00:00Z"}
+        ours = {**unit, "unit": "severino-hq-glance.service", "active": "inactive", "result": "success"}
+        failed = {**unit, "unit": "example-sync.service", "active": "failed", "result": "exit-code", "foreign": True}
+        for records in ([ours], [ours, failed], [ours]):
+            record_inventory({"host.unit": {"ok": True, "records": records}})
+        self.assertEqual(readings(), [])
+
+        record_inventory({"host.unit": {"ok": True, "records": []}})
+        self.assertEqual(len(readings()), 1)
+
     def test_a_deploy_links_only_a_web_address_its_reading_gave(self):
         now = timezone.now()
         stored(now, url="javascript:alert(1)")

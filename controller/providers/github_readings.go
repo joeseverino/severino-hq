@@ -145,7 +145,7 @@ func (r *Registry) githubRead(ctx context.Context) githubPass {
 	}
 	held := map[string]runtime.GitHubRepositoryHeld{}
 	order := map[string]int{}
-	for i, repository := range r.Repositories.Held {
+	for i, repository := range planOf(ctx).GithubRepositories.Held {
 		held[repository.Repository], order[repository.Repository] = repository, i
 	}
 	// Every pass probes every repository, so one whose event never arrived
@@ -485,7 +485,7 @@ func (g *githubRepository) readAll(ctx context.Context) (githubRepositoryRead, e
 			return nil
 		},
 		func() error {
-			if !g.optedIn() {
+			if !optedIn(ctx, g.name) {
 				return nil
 			}
 			if apps, ok := part(ctx, g, runtime.PartCompose, func() (githubLayout, error) { return g.apps(ctx, commit.Sha) }); ok {

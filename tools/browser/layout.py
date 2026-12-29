@@ -176,7 +176,7 @@ class LayoutBrowserTests(BrowserGate):
         it is with no note at all, and saying something moves nothing."""
 
         notes = self.page.evaluate(
-            _PAGE_NOTE, self.css([SELECTORS["page_note"], SELECTORS["page_trail_row"], SELECTORS["content"]])
+            _PAGE_NOTE, self.css([SELECTORS["page_note"], SELECTORS["page_note_line"], SELECTORS["content"]])
         )
         if 'form="page-visit"' in self.pages[name]:
             self.assertGreater(len(notes), 0, "the probe measured nothing")

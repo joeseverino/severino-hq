@@ -38,11 +38,13 @@ var (
 )
 
 // optedIn is whether a project opts the repository in to dependency updates,
-// as HQ's update plan names it.
-func (g *githubRepository) optedIn() bool {
-	return slices.ContainsFunc(g.r.Updates.Owners, func(owner runtime.DependencyUpdatesOwner) bool {
-		return slices.ContainsFunc(owner.Repositories, func(name string) bool { return strings.EqualFold(name, g.name) })
-	})
+// as HQ says with the sweep or the claimed change that ctx is of.
+func optedIn(ctx context.Context, repository string) bool {
+	named := runtime.OptedInFrom(ctx)
+	if sweeping(ctx) {
+		named = planOf(ctx).OptedIn
+	}
+	return slices.ContainsFunc(named, func(name string) bool { return strings.EqualFold(name, repository) })
 }
 
 // githubLayout is the apps part: the Compose files, the images they pin and

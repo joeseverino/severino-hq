@@ -44,10 +44,10 @@ func TestCalendarFeedYieldsEachEventItLists(t *testing.T) {
 		"sealed-a|feed-school|" + calendarAddressSlot: "https://feeds.example.com/school.ics?token=secret-a",
 		"sealed-b|feed-team|" + calendarAddressSlot:   "https://feeds.example.com/team.ics?token=secret-b",
 	}
-	c = NewController(c.Registry, runtime.ControllerRegistry{CalendarFeeds: runtime.CalendarFeedsPlan{Feeds: []runtime.CalendarFeed{
+	e.plan.CalendarFeeds = runtime.CalendarFeedsPlan{Feeds: []runtime.CalendarFeed{
 		{Key: "feed-school", Address: "sealed-a"}, {Key: "feed-team", Address: "sealed-b"}, {Key: "feed-moved", Address: "sealed-a"},
-	}}})
-	report := c.readKind(t.Context(), c.readers[string(runtime.ResourceKindCalendarFeed)])
+	}}
+	report := e.readOn(c, runtime.ResourceKindCalendarFeed)
 	if !report.OK || report.Carried || len(report.RefusedParts) != 2 || report.RefusedParts[0].Scope != "feed-team" || report.RefusedParts[1].Scope != "feed-moved" {
 		t.Fatalf("report %+v", report)
 	}

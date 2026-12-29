@@ -453,27 +453,19 @@ select:not(:has(option[value="other"]:checked)) + .select-other { display: none;
 
 /* ── Ask ─────────────────────────────────────────────────────────── */
 
-/* What a page says while its own readings are being read, and once they are
-   in: one quiet line, never a banner. A region that fills itself (a dialog's
-   panel) says it at its top, in room held whether or not it says anything,
-   so saying it moves nothing. */
-.ask.ask-quiet {
-  --head-room: calc(var(--stack-gap) + var(--space-4));
-  display: flex; align-items: center; justify-content: flex-start;
-  min-block-size: var(--head-room);
-}
-.ask.ask-quiet[hidden] { display: none; }
-.visit-status { --mark-size: 6px; margin: 0; color: var(--muted); font-size: var(--text-xs); line-height: 1.4; }
-/* A dot before what it says, in the tone its note carries (ask.js): moving
-   while it is read, the way a live reading does (connection.css). A page's
-   note stands apart from its ask, so it reads whether the read is under way
-   off the form it names. */
+/* What a page says of the readings it asked for, once they fail: one quiet
+   line, never a banner, at the end of a line its head or its dialog's
+   already has (cuts.css), so it costs no room and saying it moves nothing. */
+.visit-status { --mark-size: 6px; margin: 0; color: var(--muted); font-size: var(--text-xs); }
+/* A dialog outlives what it holds, so a note whose ask is gone says nothing. */
+.modal-panel:not(:has(.ask-quiet)) > .modal-head > .visit-status { visibility: hidden; }
+.modal-head:has(> .visit-status) h2 { flex: 0 1 auto; }
+/* A dot before what it says, in the tone its note carries (ask.js). */
 .visit-status:not(:empty)::before {
   content: "" / ""; margin-inline-end: var(--space-4); vertical-align: .1em;
   background: var(--muted-2);
 }
 .visit-status:is(.tone-good, .tone-attention, .tone-serious)::before { background: var(--tone-mark); }
-.visit-status:is(.ask[aria-busy="true"] > *, :root:has(.ask[aria-busy="true"] > #page-visit) [form="page-visit"])::before { background: var(--accent); animation: conn-pulse 1.8s ease-in-out infinite; }
 /* An ask: a button and how the work it asked for stands (partials/_ask.html).
    It lays nothing out of its own, so its button stands wherever a button
    does. What it says takes a line under the row the button stands in, as

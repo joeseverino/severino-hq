@@ -725,6 +725,18 @@ FACTS_STATES = {
             Fact("Protocol", Code("2025-06-18"), _CUT),
         ),
     ),
+    # What each of two machines changes, of several lines on one and one on the
+    # other, among short pairs: each on a row of its own.
+    "list-own-rows": Example(
+        _LIST,
+        lambda: _items(
+            Fact("docker-host-01", None, ("Will add example-metrics", "Will remove example-legacy"), own_row=True),
+            Fact("edge-01", None, ("Will remove example-relay",), own_row=True),
+            Fact("Commits", "1 commit"),
+            Fact("Target", "example-01"),
+            Fact("Opened", "3 hours ago"),
+        ),
+    ),
     # Identifiers that wrap in a list held narrow, code, a bare path, an
     # entity's name, one linked outside and a digest the value opens on with
     # words after it, each under a fact of one line: every value stands on

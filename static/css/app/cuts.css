@@ -51,13 +51,14 @@ input:where([type=text], [type=url], [type=email], [type=search], :not([type])) 
 .ask-in-head:not(.is-refused) > .ask-said > .ask-note { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; }
 /* A step of a page's trail is one line, cut where the line leaves it no more room (page.css). */
 .page-trail > span { display: inline-block; max-inline-size: 100%; white-space: nowrap; overflow: clip; text-overflow: ellipsis; vertical-align: top; }
-/* A page's note ends the head's first line (page.css), and a script fills it
-   once the page is drawn. It asks the line for no size (`contain: size`), so
-   what it says moves nothing: it takes the room the trail leaves and the
-   trail's height, and says one line at its end, cut where that room ends. The
-   space before its words is their indent, so a trail as long as the line has
+/* A page's note ends the head's first line (page.css), the trail's or the
+   title's, and a dialog's its title's line; a script fills it once the page
+   is drawn. It asks the line for no size (`contain: size`), so
+   what it says moves nothing: it takes the room the line's words leave and
+   their height, and says one line at its end, cut where that room ends. The
+   space before its words is their indent, so words as long as the line have
    all of it. */
-.page-trail-row > .visit-status {
+.visit-status {
   flex: 1 1 0;
   contain: size;
   align-self: stretch;

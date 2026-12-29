@@ -18,7 +18,7 @@ from .findings.steps import Do, Yours
 from .labels import short_commit
 from .routes import reverse
 from .tone import Tone
-from .ui import counted, ended
+from .ui import counted, cut_after, ended
 lazy from . import releases
 
 SERVER_ERRORS = "release-server-errors"
@@ -50,8 +50,7 @@ def _server_errors(_estate: FindingEstate) -> tuple[Finding, ...]:
         .annotate(errors=Count("pk"), first=Min("occurred_at"))
         .order_by("-errors", "path")
     )
-    named = pages[:MOST_NAMED]
-    others = len(pages) - len(named)
+    named, others = cut_after(pages, MOST_NAMED)
     return (
         Finding(
             part=release.sha,
@@ -60,13 +59,13 @@ def _server_errors(_estate: FindingEstate) -> tuple[Finding, ...]:
             gist=ended(
                 get_text_list(
                     [f"{counted(page['errors'], 'error')} on {page['path'] or 'HQ'}" for page in named]
-                    + ([counted(others, "other page", "other pages")] if others else []),
+                    + ([counted(len(others), "other page", "other pages")] if others else []),
                     "and",
                 )
             ),
             evidence=(
                 *((page["path"] or "HQ", counted(page["errors"], "error")) for page in named),
-                *((("Other pages", counted(others, "page")),) if others else ()),
+                *((("Other pages", counted(len(others), "page")),) if others else ()),
             ),
             since=min(page["first"] for page in pages),
             primary=opens("Open errors", f"{_page(release)}#errors"),

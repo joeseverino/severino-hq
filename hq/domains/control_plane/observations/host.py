@@ -849,7 +849,7 @@ SHARED = (
     SharedValue(
         "HostKeptActive",
         KEPT_ACTIVE,
-        "The suffix of a unit that does its work only while active, so each job of it that ended is told.",
+        "The suffix of a unit that does its work only while active, so each job of HQ's own that ended is told.",
         varnames=("KeptTimer", "KeptPath", "KeptSocket", "KeptMount"),
     ),
     SharedValue(

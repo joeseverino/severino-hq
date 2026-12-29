@@ -87,6 +87,12 @@ def owners() -> dict[str, list[RepositoryKey]]:
     return {owner: sorted(found[owner]) for owner in sorted(found)}
 
 
+def covered() -> list[RepositoryKey]:
+    """Each opted-in repository as ``owner/name``."""
+
+    return [name for names in owners().values() for name in names]
+
+
 class Updater(StrEnum):
     """What keeps a repository's dependencies up to date."""
 

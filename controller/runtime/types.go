@@ -217,9 +217,9 @@ type Providers interface {
 	Analytics(context.Context, []AnalyticsSiteIdentity, []AnalyticsWindow) (AnalyticsReadings, error)
 	Glance(context.Context, GlancePlan) (GlanceObservations, error)
 	StepFailures() []StepFailure
-	// BeginSnapshot starts a sweep's reads: what is read through the context
-	// it returns is read once for the sweep, and the function ends it.
-	BeginSnapshot(context.Context) (context.Context, func())
+	// BeginSnapshot starts a sweep's reads by plan: what is read through the
+	// context it returns is read once for the sweep, and the function ends it.
+	BeginSnapshot(context.Context, SweepPlan) (context.Context, func())
 }
 
 // Unsealer opens a value HQ sealed to this controller, and seals one to it

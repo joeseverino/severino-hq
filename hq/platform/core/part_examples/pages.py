@@ -654,7 +654,7 @@ READING_AGE_STATES = {
 
 VISIT_REFRESH_STATES = {
     # A page that asks for its readings when opened: the note that ends its
-    # head's first line, and a region that fills itself holding its own.
+    # head's first line.
     "states": Example(
         '{% include "partials/_page_head.html" %}{% include "partials/_visit_refresh.html" with visit=page_visit %}'
         '{% section "Example host 2" %}<p>An example line.</p>{% endsection %}',
@@ -675,9 +675,18 @@ VISIT_REFRESH_STATES = {
         },
         heads_the_page=True,
     ),
+    # A region that fills itself, its readings refused: said on the title's line of the page around it.
     "region": Example(
-        '{% card element="div" data_example_region=True %}{% include "partials/_visit_refresh.html" with '
-        'subject="page" name="example" refresh="[data-example-region]" %}<p>An example line.</p>{% endcard %}'
+        '{% include "partials/_page_head.html" %}{% card element="div" data_example_region=True %}'
+        '{% include "partials/_visit_refresh.html" with visit=page_visit refresh="[data-example-region]" %}'
+        "<p>An example line.</p>{% endcard %}",
+        lambda: {
+            "page": Page(title="Example host 4"),
+            "view": {"panel": "example"},
+            "page_visit": PageVisit("page", "example"),
+            "visit_standing": Standing(FAILED, note="The example host can't be read again: this is as it was saved."),
+        },
+        heads_the_page=True,
     ),
 }
 

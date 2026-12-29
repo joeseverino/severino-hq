@@ -67,10 +67,14 @@ class CaddyRouteRecord(ObservationRecord):
     connection_ref: str
     domain: Hostname
     # The one address the route forwards to, a placeholder kept as Caddy holds
-    # it; empty when Caddy answers itself or balances several.
+    # it; empty when Caddy answers itself or forwards to several.
     upstream: str = ""
     # Whether that is the host each request names.
     to_requested_host: bool = False
+    # The addresses it asks who is signed in, before the app.
+    sign_ins: tuple[str, ...] = ()
+    # Each address it forwards to where there is more than one, so none is the app.
+    several: tuple[str, ...] = ()
     # What it is served with, or why that could not be read.
     certificate: ProxyCertificate | None = None
     certificate_unread: str = ""

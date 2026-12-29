@@ -2099,6 +2099,20 @@
             "default": false,
             "type": "boolean"
           },
+          "sign_ins": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "several": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "certificate": {
             "anyOf": [
               {
@@ -2132,6 +2146,8 @@
           "domain",
           "upstream",
           "to_requested_host",
+          "sign_ins",
+          "several",
           "certificate_unread"
         ],
         "type": "object"
@@ -4039,18 +4055,6 @@
               "$ref": "#/components/schemas/AdmittedExtension"
             },
             "type": "array"
-          },
-          "github_profiles": {
-            "$ref": "#/components/schemas/GitHubProfilePlan"
-          },
-          "github_repositories": {
-            "$ref": "#/components/schemas/GitHubRepositoriesPlan"
-          },
-          "dependency_updates": {
-            "$ref": "#/components/schemas/DependencyUpdatesPlan"
-          },
-          "calendar_feeds": {
-            "$ref": "#/components/schemas/CalendarFeedsPlan"
           }
         },
         "required": [
@@ -4063,11 +4067,7 @@
           "observations",
           "connection_credentials",
           "logging_in",
-          "extensions",
-          "github_profiles",
-          "github_repositories",
-          "dependency_updates",
-          "calendar_feeds"
+          "extensions"
         ],
         "type": "object"
       },
@@ -7217,7 +7217,7 @@
       },
       "HostKeptActive": {
         "type": "string",
-        "description": "The suffix of a unit that does its work only while active, so each job of it that ended is told.",
+        "description": "The suffix of a unit that does its work only while active, so each job of HQ's own that ended is told.",
         "enum": [
           ".timer",
           ".path",
@@ -8468,6 +8468,13 @@
             "$ref": "#/components/schemas/GitHubAuthor",
             "description": "Whose decision a claimed change to git is; absent where nobody's own is, so HQ's App merges it.",
             "x-go-type-skip-optional-pointer": false
+          },
+          "opted_in": {
+            "description": "For a claimed change to git, each repository a project opts in to dependency updates, as owner/name: the ones HQ's App may change. Any other work carries none.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -12273,6 +12280,39 @@
         ],
         "type": "object"
       },
+      "SweepPlan": {
+        "additionalProperties": false,
+        "description": "What a pass reads by, as HQ held it when the pass began.",
+        "properties": {
+          "opted_in": {
+            "description": "Each repository a project opts in to dependency updates, as owner/name.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "github_profiles": {
+            "$ref": "#/components/schemas/GitHubProfilePlan"
+          },
+          "github_repositories": {
+            "$ref": "#/components/schemas/GitHubRepositoriesPlan"
+          },
+          "dependency_updates": {
+            "$ref": "#/components/schemas/DependencyUpdatesPlan"
+          },
+          "calendar_feeds": {
+            "$ref": "#/components/schemas/CalendarFeedsPlan"
+          }
+        },
+        "required": [
+          "opted_in",
+          "github_profiles",
+          "github_repositories",
+          "dependency_updates",
+          "calendar_feeds"
+        ],
+        "type": "object"
+      },
       "SweepRead": {
         "additionalProperties": false,
         "description": "What a pass reads of the kinds.",
@@ -12349,6 +12389,11 @@
           },
           "reason": {
             "type": "string"
+          },
+          "plan": {
+            "$ref": "#/components/schemas/SweepPlan",
+            "description": "What the pass reads by; absent where nothing is due.",
+            "x-go-type-skip-optional-pointer": false
           }
         },
         "required": [

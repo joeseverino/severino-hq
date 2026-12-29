@@ -1,9 +1,13 @@
 """The errors HQ kept of the requests it failed, and one of them whole."""
 
-from typing import override
+from collections.abc import Sequence
+from dataclasses import replace
+from typing import cast, override
 
 from django.views.generic import TemplateView
 
+from hq.platform.application.alike import Alike
+from hq.platform.application.display_words import Code
 from hq.platform.application.error_reads import (
     BY,
     MESSAGE,
@@ -13,30 +17,59 @@ from hq.platform.application.error_reads import (
     REQUEST_ID,
     SERVER_ERRORS,
     WHEN,
+    ServerErrorItem,
     ServerErrorRecord,
+    causes,
 )
-from hq.platform.application.list_pages import ListPageMixin
+from hq.platform.application.labels import Listed
+from hq.platform.application.moments import moment
 from hq.platform.application.page_body import Readout, Section
-from hq.platform.application.record_pages import RecordPageMixin
+from hq.platform.application.record_pages import RecordListMixin, RecordPageMixin
 from hq.platform.application.security import Capability
-from hq.platform.application.tables import facts
+from hq.platform.application.tables import Below, Cell, DataTable, Field, facts, quiet
 
-from .models import ServerError, exception_class
+from .models import exception_class
+
+type Cause = Alike[ServerErrorItem]
 
 
-class ServerErrorListView(ListPageMixin, TemplateView):
-    """The errors kept, newest first: the ``server_errors`` list read."""
+def _raised(run: Cause) -> Cell:
+    """The exception, leading to its newest error, and on the row's open line each request it failed."""
+
+    each = tuple(
+        Cell(
+            Code(f"{error['method']} {error['path']}"),
+            error["url"],
+            readout=True,
+            parts=Listed(*quiet(error["by"]), Cell(moment=moment(error["occurred_at"]), muted=True)),
+        )
+        for error in run.items
+    )
+    return replace(RAISED.cell(run.item), below=(Below("Requests", each),))
+
+
+CAUSES = (
+    Field[Cause]("Exception", _raised, kind="prose"),
+    Field[Cause]("Message", lambda run: MESSAGE.cell(run.item), kind="prose"),
+    Field[Cause]("Times", lambda run: str(run.count), kind="numeric"),
+    Field[Cause]("Last seen", lambda run: run.latest),
+    Field[Cause]("First seen", lambda run: run.earliest),
+    Field[Cause]("Release", lambda run: RELEASE.cell(run.item), kind="identifier"),
+)
+
+
+class ServerErrorListView(RecordListMixin, TemplateView):
+    """The errors kept (the ``server_errors`` list read), each cause once, the newest first."""
 
     # A traceback can carry configuration and data: read as the audit log is.
     required_capability = Capability.READ_AUDIT_LOG
     resource = SERVER_ERRORS
-    # The rows are the read's; a kept error is what a derived page fills it with.
-    model = ServerError
     page_title = "Errors"
-    page_size = 50
-    table_empty = "No errors kept."
-    table_empty_remedy = False
-    table_columns = (RAISED, MESSAGE, REQUEST, BY, RELEASE, WHEN)
+
+    @override
+    def body(self) -> tuple[DataTable, ...]:
+        found = causes(cast("Sequence[ServerErrorItem]", self.records))
+        return (DataTable.of(self.page_title, CAUSES, found, region={"empty": "No errors kept."}),)
 
 
 class ServerErrorView(RecordPageMixin, TemplateView):

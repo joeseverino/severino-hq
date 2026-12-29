@@ -72,6 +72,8 @@ type estate struct {
 	held runtime.Connections
 	// declared is what HQ tells the controller at the start of a run.
 	declared runtime.ControllerRegistry
+	// plan is what HQ has a sweep read by.
+	plan runtime.SweepPlan
 	// refuse is which requests are answered 403.
 	refuse func(asked) bool
 	// live answers a request in place of the estate, where it does.
@@ -218,8 +220,11 @@ func newEstate(t *testing.T, over ...replies) *estate {
 		ACMEDir: filepath.Join(out, "acme"), ClientKey: "file", ID: estateMachine, SourceRepository: "example/app", Image: "ghcr.io/example/app:v1"}
 	e.held = e.connections()
 	e.declared = runtime.ControllerRegistry{
-		LoggingIn:         []runtime.ResourceKind{runtime.ResourceKindCaddyRoute, runtime.ResourceKindCaddyServer, runtime.ResourceKindHostPerimeter, runtime.ResourceKindHostEdgeReboot},
-		Extensions:        []runtime.AdmittedExtension{{Plugin: "ext", SourceRepository: "example/ext", SourceCommit: composedCommit}},
+		LoggingIn:  []runtime.ResourceKind{runtime.ResourceKindCaddyRoute, runtime.ResourceKindCaddyServer, runtime.ResourceKindHostPerimeter, runtime.ResourceKindHostEdgeReboot},
+		Extensions: []runtime.AdmittedExtension{{Plugin: "ext", SourceRepository: "example/ext", SourceCommit: composedCommit}},
+	}
+	e.plan = runtime.SweepPlan{
+		OptedIn:           []string{"example/app"},
 		CalendarFeeds:     runtime.CalendarFeedsPlan{Feeds: []runtime.CalendarFeed{{Key: "feed-school", Address: "sealed"}}},
 		GithubProfiles:    runtime.GitHubProfilePlan{Accounts: []string{"example"}},
 		DependencyUpdates: runtime.DependencyUpdatesPlan{Due: true, Owners: []runtime.DependencyUpdatesOwner{{Owner: "example", Repositories: []string{"example/app"}}}},
@@ -314,10 +319,10 @@ func (e *estate) controller() *Controller {
 	return NewController(r, e.declared)
 }
 
-// declare is what HQ declares, over what the estate starts with.
-func (e *estate) declare(plan json.RawMessage) {
+// plans is what HQ plans, over what the estate starts with.
+func (e *estate) plans(plan json.RawMessage) {
 	if plan != nil {
-		if err := json.Unmarshal(plan, &e.declared); err != nil {
+		if err := json.Unmarshal(plan, &e.plan); err != nil {
 			e.t.Fatal(err)
 		}
 	}
@@ -329,7 +334,12 @@ func (e *estate) read(kind runtime.ResourceKind) runtime.KindReport {
 	if c.readers[string(kind)] == nil {
 		e.t.Fatalf("nothing reads %s", kind)
 	}
-	sweep, done := c.BeginSnapshot(e.t.Context())
+	return e.readOn(c, kind)
+}
+
+// readOn is one kind as a sweep of c's reports it.
+func (e *estate) readOn(c *Controller, kind runtime.ResourceKind) runtime.KindReport {
+	sweep, done := c.BeginSnapshot(e.t.Context(), e.plan)
 	defer done()
 	return c.readKind(sweep, c.readers[string(kind)])
 }
@@ -754,7 +764,7 @@ func (e *estate) sweep(group []subject, bad *fault) map[string]reading {
 	e.asked, e.fault = nil, bad
 	e.mu.Unlock()
 	c := e.controller()
-	ctx, done := c.BeginSnapshot(e.t.Context())
+	ctx, done := c.BeginSnapshot(e.t.Context(), e.plan)
 	defer done()
 	found := map[string]reading{}
 	for _, s := range group {
@@ -825,7 +835,7 @@ func answeredBadly(t *testing.T, faults func(request string, answer []byte) []sp
 				t.Run(request, func(t *testing.T) {
 					t.Parallel()
 					own := newEstate(t)
-					own.declared = at.declared
+					own.declared, own.plan = at.declared, at.plan
 					for _, bad := range faults(request, at.given[request]) {
 						bad.fault.request = request
 						own.sweptBadly(at.askers, at.good, bad, alone)

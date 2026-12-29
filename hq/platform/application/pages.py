@@ -641,7 +641,7 @@ class PageMixin(FragmentMixin, ContextMixin):
         if self.alone is not None:
             return {**context, "sections": (self.alone,)}
         context.update(
-            **{"panel_visit" if self.panel else "page_visit": self.visit()},
+            page_visit=self.visit(),
             **page_context(
                 self.get_page_title(),
                 self.get_page_lede(),

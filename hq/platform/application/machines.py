@@ -40,7 +40,7 @@ lazy from .entity_links import entity_link
 lazy from .facts import Subject, emptied_through, kept_by, sightings
 lazy from .infrastructure import enabled_resources
 lazy from .machine_roles import role_context, roles_of
-lazy from .paths import crossed
+lazy from .paths import crossed, signed_in_at
 lazy from .reach import network_of
 lazy from .service_facets import DNS_FACET, connected_kinds
 lazy from .service_list import served_from
@@ -546,16 +546,16 @@ def _resources_by_host() -> dict[str, set[str]]:
 # What a request for a name passes through on its way: the server that
 # resolves it, and each container that hands it on. Each is one more name a
 # restart interrupts.
-RESOLVES, ROUTES = "resolves", "routes"
-PASSES_THROUGH: tuple[str, ...] = (RESOLVES, ROUTES)
+RESOLVES, ROUTES, SIGNS_IN = "resolves", "routes", "signs_in"
+PASSES_THROUGH: tuple[str, ...] = (RESOLVES, ROUTES, SIGNS_IN)
 
 
 @dataclass(frozen=True, slots=True)
 class Serving:
     """What one container answers for: each name it is the origin of
     (``names``), and each name it does something else for (``PASSES_THROUGH``):
-    a DNS server resolves the rewrites a connection inside it holds, and a
-    proxy or a sign-in routes each name whose path crosses it."""
+    a DNS server resolves the rewrites a connection inside it holds, a proxy
+    routes each name whose path crosses it, and a sign-in signs people in to it."""
 
     names: tuple[str, ...] = ()
     through: tuple[tuple[str, tuple[str, ...]], ...] = ()
@@ -570,8 +570,20 @@ def served_by() -> dict[tuple[str, str], Serving]:
 
     names = {key: found for key, found in served_from().items() if key[1]}
     holders = {row.connection_ref: key for key, rows in connections_inside().items() for row in rows}
+    asked = {at: {*found} for at, found in signed_in_at().items()}
     through: dict[tuple[str, str], dict[str, set[str]]] = {
-        at: {ROUTES: routed} for at, met in crossed().items() if (routed := {*met} - {*names.get(at, ())})
+        at: held
+        for at, met in crossed().items()
+        if (
+            held := {
+                does: found
+                for does, found in (
+                    (ROUTES, {*met} - {*names.get(at, ())} - asked.get(at, set())),
+                    (SIGNS_IN, asked.get(at, set())),
+                )
+                if found
+            }
+        )
     }
     # The shared read of every enabled declaration, not a query of its own.
     for resource in enabled_resources():

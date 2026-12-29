@@ -93,7 +93,7 @@ class Landed:
 
 
 def merged_said(merged: GitMerge) -> str:
-    return f"Merged #{merged.number}"
+    return f"Merged pull request {merged.number}"
 
 
 def merged_by(work: OperationRequest) -> Standing:

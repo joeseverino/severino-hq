@@ -327,6 +327,24 @@ class AContainerIsWhatAComposeProjectDeclaresTests(TestCase):
         self.assertIn("a-web", self.names())
 
 
+class ADeploymentGoesWithItsRepositoryTests(TestCase):
+    """HQ declares a deployment under the name its repository had, which a
+    rename leaves behind and no later run writes again."""
+
+    def test_one_of_a_renamed_repository_is_forgotten_by_a_whole_read_alone(self):
+        managing_everything(("github", "example-github"))
+        spec = {"environment": "a-docker-host", "sha": "a" * 40, "run": "0" * 8 + "-0000-0000-0000-" + "0" * 12}
+        for name in ("example/new", "example/old"):
+            declare(name.replace("/", "-"), "github.deployment", {**spec, "repository": name})
+
+        def sweep(**report):
+            records = [{"connection_ref": "example-github", "repository": "example/new"}]
+            return bridged("inventory", {"github.repository": {"ok": True, "records": records, **report}})["retired"]
+
+        self.assertEqual(sweep(refused_parts=[refused_part("")]), [])
+        self.assertEqual(sweep(), ["example-old"])
+
+
 def a_unit(name, **fields):
     return {
         "unit": name,

@@ -39,12 +39,14 @@ from .sweep import amend
 from .work import APPS
 
 LOOPBACK = "127.0.0.1"
-# An app on the port the edge machine's app answers on too.
+# An app on the port the edge machine's app answers on too, whose site its Caddy asks the sign-in about first.
 TWIN, TWIN_NAME = "grafana", f"graphs.{ZONE}"
 # A sign-in in front of the DNS server's own page, both on the machine's
 # network: git alone says where each answers, and that one leads to the other.
 # Its name is a level below the wildcard HQ issues, so Caddy serves its own.
 GATE, GATE_NAME, GATE_PORT = "oauth2-proxy", f"dns.home.{ZONE}", 4180
+# A name whose requests go to one app or the other by their path, so neither is its app.
+SHARED_NAME, SHARED = f"media.{ZONE}", ("immich", "jellyfin")
 # The proxy the machine ran before its Caddy, stopped and kept.
 # Its own page's name still leads to the machine, whose Caddy serves no such site.
 FORMER_PROXY, FORMER_NAME = "nginx-proxy-manager", f"proxy.{ZONE}"
@@ -167,6 +169,7 @@ def _routes():
         DOWN_NAME: (SSH, DOWN_PORT),
         GATE_NAME: (SSH, GATE_PORT),
         ANSWERED_NAME: (EDGE, None),
+        SHARED_NAME: (SSH, None),
     }
     amend(
         "caddy.route",
@@ -179,6 +182,9 @@ def _routes():
             for hostname, (ref, port) in added.items()
         ),
     )
+    amend("caddy.route", change={"sign_ins": [f"{LOOPBACK}:{GATE_PORT}"]}, domain=TWIN_NAME)
+    ports = {container: port for _name, container, port, _image in SERVICES}
+    amend("caddy.route", change={"several": [f"{LOOPBACK}:{ports[each]}" for each in SHARED]}, domain=SHARED_NAME)
     infra.observe([network.declare_rewrite(FORMER_PROXY, network.rewrite(FORMER_NAME))])
     own = {"name": GATE_NAME, "domains": [GATE_NAME]}
     amend("caddy.route", change=lambda held: {**held, "certificate": held["certificate"] | own}, domain=GATE_NAME)

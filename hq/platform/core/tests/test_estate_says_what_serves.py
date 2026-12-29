@@ -159,12 +159,12 @@ class WhatServesWhatTests(TestCase):
         self.assertNotRegex(page, r"\d needs? attention")
 
     def test_a_name_is_routed_by_every_container_its_request_meets_before_the_one_that_answers(self):
-        routed = {
-            (at, name)
+        met = {
+            (does, at, name)
             for at, found in served_by().items()
             for does, names in found.through
             for name in names
-            if does == "routes"
+            if does != "resolves"
         }
 
         for service in listed_services():
@@ -172,6 +172,7 @@ class WhatServesWhatTests(TestCase):
             if route is None or not any(hop.step == "ingress" for hop in route.hops):
                 continue
             on = next(hop.name for hop in route.hops if hop.step == "machine")
-            before = {(each.machine, each.container) for each in route.forwards[:-1]} | {(on, PROXIES[on])}
+            before = {("signs_in", (at, hop.name)) for at, hop in route.on_machines if hop.step == "sign_in"}
+            before.add(("routes", (on, PROXIES[on])))
             with self.subTest(name=service.hostname):
-                self.assertEqual({at for at, name in routed if name == service.hostname}, before)
+                self.assertEqual({(does, at) for does, at, name in met if name == service.hostname}, before)

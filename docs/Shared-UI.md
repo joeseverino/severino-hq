@@ -203,7 +203,7 @@ a record's page name which page they are as `page_visit` (`visit_refresh.page_vi
 only where a controller will read what it asks for (`cadence.WorkerStanding.takes_reads`): one
 whose heartbeat says it reports to this HQ, and is not silent. Where none will, the page draws no
 ask and no note, so it never promises a refresh that cannot come. `page.html` draws the ask, and
-its note ends the head's first line, in the room the trail leaves. Nobody pressed the ask, so its
+its note ends the head's first line, the trail's or else the title's, in the room its words leave. Nobody pressed the ask, so its
 note says nothing while the readings are under way or once they land, which the page drawn again
 shows: it says only a failure, and the offer of a newer reading it could not draw in place
 (`asks.SHOW_NEWER`). It asks the line for no size, so the trail beside it keeps its words and
@@ -211,7 +211,7 @@ never moves whatever the note says; a failure's sentence longer than its room is
 title. The dashboard names itself only when a reading its notifications are drawn from is due
 (`visit_refresh.PAGES`), and the connection panel only when the tailnet, container or security check
 readings it shows are due. The panel asks once its dialog is open, and names itself as the part
-to refresh. A region that carries its own address (`data-fragment`) is fetched from there, so the
+to refresh; its note ends the title's line of the page or the dialog (`visits=True`) around it. A region that carries its own address (`data-fragment`) is fetched from there, so the
 panel fills in place on whatever page the dialog opened over.
 
 Until the reading lands, a value from an older reading is said as last seen, as of when it was
@@ -403,7 +403,8 @@ wide frame rather than stacking down its start. The pairs stand in columns every
 each label stands under the label above it, and a list of fewer pairs than its columns spreads
 them over the row; a column's label is as wide as its longest label and its value takes the
 rest, so the values of a column line up. A value that is a run of several (a `labeled` or `codes`
-list, addresses) takes the row. Narrower than two pairs it is one pair to a row. A
+list, addresses) takes the row, and so does one that is several on one record and one on another
+(`own_row`), so it reads alike on both. Narrower than two pairs it is one pair to a row. A
 label with several values holds them as a list inside one fact. Code in a value is
 a chip on each line it wraps to, so a value's first line stands on its label's line and
 a label longer than its column wraps inside its own row; the value keeps a chip's end padding free at its end,

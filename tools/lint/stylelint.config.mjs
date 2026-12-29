@@ -199,7 +199,7 @@ const primitives = [
     names: String.raw`(?:\.(?:data-table|row-detail|row-columns)(?![-\w])|(?<![-\w.#])(?:table|caption|thead|tbody|tfoot|tr|td|th)(?![-\w]))`,
     sheets: ["base", "cuts", "figures", "tables", "surfaces"],
     parts: [
-      "btn", "cell-clamp", "cell-controls", "cell-detail", "cell-line", "cell-whole", "code-list", "cut", "external-link", "is-expanded", "line-list", "line-rest", "line-run", "muted",
+      "btn", "cell-clamp", "cell-controls", "cell-detail", "cell-line", "cell-whole", "code-list", "cut", "external-link", "is-expanded", "line-count", "line-list", "line-rest", "line-run", "muted",
       "narrow-more", "narrow-only", "pill", "readout", "row-actions", "row-below", "row-gutter",
       "row-editor", "row-expand", "row-fold", "row-gist", "row-more", "select-column", "stack-list", "status-words", "table-clamp", "table-scroll", "table-sort-link", "tag", "visually-hidden",
     ],

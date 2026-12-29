@@ -78,10 +78,14 @@ CONNECTION_AUDIT_TYPE = "Connection"
 # That of an event about work the controller does.
 OPERATION_AUDIT_TYPE = "Infrastructure operation"
 
+# That of an event about what HQ kept of one of its releases.
+SNAPSHOT_AUDIT_TYPE = "Release snapshot"
+
 # Machine records of HQ looking, as (action, object type). The only events
 # `prune_routine` removes, after SEVERINO_AUDIT_ROUTINE_DAYS.
 ROUTINE_EVENTS: frozenset[tuple[str, str]] = frozenset(
-    (AuditLog.Action.OBSERVED, looked) for looked in (CONNECTION_AUDIT_TYPE, OPERATION_AUDIT_TYPE, "Background job")
+    (AuditLog.Action.OBSERVED, looked)
+    for looked in (CONNECTION_AUDIT_TYPE, OPERATION_AUDIT_TYPE, SNAPSHOT_AUDIT_TYPE, "Background job")
 )
 # The security record: people, access and change. Never pruned.
 SECURITY_ACTIONS: frozenset[str] = frozenset(

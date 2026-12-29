@@ -404,7 +404,7 @@ func TestAProfileIsReadWithinItsAllowance(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			e := newEstate(t)
-			e.declared.GithubProfiles = test.plan
+			e.plan.GithubProfiles = test.plan
 			if test.hour != "" {
 				e.say(replies{"GET api.github.com/rate_limit": []byte(test.hour)})
 			}

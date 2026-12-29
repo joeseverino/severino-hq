@@ -15,7 +15,7 @@ from hq.platform.application.absence import NoneHeld
 from hq.platform.application.command_fields import Names, Reason, RequiredText, checked
 from hq.platform.application.describe import Describe
 from hq.platform.application.stored_columns import IPV4, IPV6
-lazy from hq.platform.application.entity_links import entity_link, record_name
+lazy from hq.platform.application.entity_links import record_name
 lazy from hq.platform.application.infrastructure import enabled_resources
 lazy from hq.platform.application.moments import stamp_day
 
@@ -350,12 +350,13 @@ def _machine_readout(spec: dict[str, Any], _status: dict[str, Any]) -> tuple[Rea
 
 def _delivery_target_name(spec: dict[str, Any]) -> str:
     """What a target is called: the certificate it takes, by that record's
-    name, on the connection that reaches it ("*.example.com on Edge")."""
+    name, and where it is kept there ("wildcard-example-com certificate on edge-01")."""
 
     key = str(spec.get("certificate_resource") or "")
     certificate = next((each for each in enabled_resources() if each.key == key), None) if key else None
     named = record_name(certificate.kind, certificate.spec or {}, key) if certificate else str(spec.get("name", ""))
-    return f"{named} on {entity_link('connection', str(spec.get('connection_ref', ''))).label}"
+    kept = "in 1Password" if spec.get("kind") == "onepassword" else f"on {spec.get('connection_ref', '')}"
+    return f"{named} certificate {kept}"
 
 
 def _delivery_target_key_hint(spec: dict[str, Any]) -> str:

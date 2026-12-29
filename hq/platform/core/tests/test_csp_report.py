@@ -98,6 +98,24 @@ class PolicyReportTests(TestCase):
                     self.violations({**refused, "sample": sample}), ("trusted-types", f"trusted-types-policy{kept}")
                 )
 
+    def test_a_violation_traced_to_an_extensions_file_is_not_kept(self):
+        """HQ's own page refused reads as a failure; a password manager's style never does."""
+
+        page, extension = "https://hq.example/static/js/fragment.js", "chrome-extension://abcdefgh/inject.js"
+        inline = {"effectiveDirective": "style-src-elem", "blockedURL": "inline"}
+        policy = {"effectiveDirective": "trusted-types", "blockedURL": "trusted-types-policy", "sample": "example"}
+        for sent, kept in (
+            (inline, True),
+            (policy, True),
+            ({**policy, "sample": "other", "sourceFile": page}, True),
+            ({**inline, "sourceFile": "chrome-extension"}, False),
+            ({**policy, "sourceFile": extension}, False),
+            ({"effectiveDirective": "script-src-elem", "blockedURL": "moz-extension"}, False),
+            ({"effective-directive": "img-src", "blocked-uri": "data", "source-file": "safari-web-extension"}, False),
+        ):
+            with self.subTest(sent=sent):
+                self.assertEqual(self.violations(sent) is not None, kept)
+
     def test_a_stranger_writes_no_more_rows_than_the_cap_and_one_for_a_repeat(self):
         for _ in range(5):
             self.violations({"effectiveDirective": "script-src", "blockedURL": "inline"})

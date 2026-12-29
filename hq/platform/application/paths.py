@@ -31,7 +31,7 @@ from .infrastructure import enabled_resources
 from .labels import Listed, capfirst, dotted, lower_first, short_commit
 from .moments import Span, expiry_words
 from .page_reads import here
-from .path_model import Certificate, Hop, HopSource, Route, ServicePath, dns_label, pointing_at
+from .path_model import CONTAINERS, Certificate, Hop, HopSource, Route, ServicePath, dns_label, pointing_at
 from .projection import projected, read_once
 from .reach import NETWORKS, admitted_network, network_of
 from .record_errors import worded
@@ -46,7 +46,7 @@ lazy from .inventory import record_identity
 lazy from .known_hosts import operator
 lazy from .request import path as request_path
 lazy from .service_declarations import declared_names
-lazy from .whereabouts import front_door, hands_on, holders, locate, machine_link, opened_by
+lazy from .whereabouts import Origin, front_door, hands_on, holders, locate, machine_link, opened_by
 lazy from .zones import zone_names
 
 # How deep an alias chain is followed before the path stops saying more.
@@ -345,27 +345,36 @@ def _unled(name: str) -> tuple[Route, ...]:
     return (Route(row.source.label, (*_machine_hop(at), *_ingress(name, behind_edge=False, on=at))),)
 
 
-@projected
 def crossed() -> dict[tuple[str, str], frozenset[str]]:
     """``{(machine, container): names}``: each container a request for a name
-    meets, a machine's reverse proxy on the way among them.
+    meets, a machine's reverse proxy and a sign-in on the way among them."""
 
-    From the paths themselves, so a route HQ only reads (a line of a
-    server's own files) counts as much as one it declares.
-    """
+    return _met()[0]
+
+
+def signed_in_at() -> dict[tuple[str, str], frozenset[str]]:
+    """Those of ``crossed`` a request meets as the sign-in in front of its app."""
+
+    return _met()[1]
+
+
+@projected
+def _met() -> tuple[dict[tuple[str, str], frozenset[str]], dict[tuple[str, str], frozenset[str]]]:
+    """From the paths themselves, so a route HQ only reads (a line of a
+    server's own files) counts as much as one it declares."""
 
     found: dict[tuple[str, str], set[str]] = {}
+    asked: dict[tuple[str, str], set[str]] = {}
     for name in {*routed_names(), *(name for kind in _kinds("proxy") for name in _rows(kind))}:
         path = path_to(name)
         for route in (*path.routes, *path.unled):
-            machine = ""
-            for hop in route.hops:
-                if hop.step == "machine":
-                    machine = hop.name
-                met = hop.name if hop.step == "container" else front_door(machine) if hop.step == "ingress" else ""
+            for machine, hop in route.on_machines:
+                met = hop.name if hop.step in CONTAINERS else front_door(machine) if hop.step == "ingress" else ""
                 if machine and met:
-                    found.setdefault((machine, met), set()).add(name)
-    return {place: frozenset(names) for place, names in found.items()}
+                    for into in (found, asked) if hop.step == "sign_in" else (found,):
+                        into.setdefault((machine, met), set()).add(name)
+    whole, signs_in = ({place: frozenset(names) for place, names in each.items()} for each in (found, asked))
+    return whole, signs_in
 
 
 def _no_route() -> tuple[str, ...]:
@@ -673,7 +682,7 @@ def _container_reading(name: str, host: str) -> tuple[HopSource | None, Listed[s
     found = container_on(machine, running)
     # The standing says what the deploy verified and more: a newer release
     # out, or an advisory against this version.
-    said = dotted(found.uptime, short_commit(found.commit), found.standing.summary if running.image else "")
+    said = dotted(found.uptime, short_commit(found.commit), found.standing.known if running.image else "")
     return HopSource(CONTAINER_KIND, running.connection_ref, running.observed_at), said
 
 
@@ -690,16 +699,22 @@ def _ingress(name: str, *, behind_edge: bool, on: str = "") -> list[Hop]:
             row.source.label,
             door or row.declaration or row.source.declared or at or row.source.connection or row.source.label,
             _container_page(at, door) if door else pointing_at(row.link, forwards_to),
-            detail=dotted(at, forwards_to) if door else forwards_to,
+            detail=dotted(at, forwards_to or _handles(row)) if door else forwards_to or _handles(row),
             source=row.source,
             certificate=_served_certificate(name, row, "Origin" if behind_edge else "Served"),
             admits=_admits(row),
+            does="" if forwards_to else _handles(row),
         )
         # A route is one proxy's line, so its loopback is one machine's. Where no
         # login says which, it is the one reached only if a container answers there.
-        if not runs_on and locate(forwards_to, on=on).container:
+        asks, several = _asked_first(row), _several(row)
+        if not runs_on and any(locate(each, on=on).container for each in (forwards_to, *asks, *several)):
             runs_on = on
-        return [hop, *_upstream(forwards_to, on=runs_on)]
+        return [
+            hop,
+            *(each for address in asks for each in _sign_in(address, on=runs_on)),
+            *(_shared(several, on=runs_on) if several else _upstream(forwards_to, on=runs_on)),
+        ]
     gap = _reading_gap(_kinds("proxy"))
     if gap:
         return [Hop("ingress", "Ingress", unread=gap)]
@@ -711,6 +726,27 @@ def _admits(row: _Row) -> str:
 
     read = PROVIDERS[row.kind].admits
     return admitted_network(read(row.record)) if read is not None and row.record is not None else ""
+
+
+def _asked_first(row: _Row) -> tuple[str, ...]:
+    """The addresses the proxy asks who is signed in, before it forwards."""
+
+    read = PROVIDERS[row.kind].sign_ins
+    return read(row.record) if read is not None and row.record is not None else ()
+
+
+def _handles(row: _Row) -> str:
+    """What the proxy does with a request it forwards to no one address, in a word or two."""
+
+    read = PROVIDERS[row.kind].handles
+    return read(row.record) if read is not None and row.record is not None else ""
+
+
+def _several(row: _Row) -> tuple[str, ...]:
+    """Each address the proxy forwards to, where no one of them is the app."""
+
+    read = PROVIDERS[row.kind].several
+    return read(row.record) if read is not None and row.record is not None else ()
 
 
 def _served_certificate(name: str, row: _Row, role: str) -> Certificate:
@@ -797,6 +833,37 @@ def _machine_hop(name: str) -> tuple[Hop, ...]:
     return (Hop("machine", "Machine", name, link, source=_machine_source(name)),) if name else ()
 
 
+def _container_hop(origin: Origin, *, signs_in: bool) -> Hop:
+    """A container a request meets: the app, or the sign-in in front of it."""
+
+    source, running = _container_reading(origin.container, origin.host)
+    return Hop(
+        "sign_in" if signs_in else "container",
+        "Sign-in" if signs_in else "Container",
+        origin.container,
+        _container_page(origin.host, origin.container),
+        source=source,
+        detail=running,
+    )
+
+
+def _sign_in(address: str, *, on: str) -> list[Hop]:
+    """The service a proxy on the machine ``on`` asks who is signed in, by its address where HQ places none."""
+
+    origin = locate(address, on=on)
+    if not origin.container:
+        return [Hop("sign_in", "Sign-in", address)]
+    return [*(_machine_hop(origin.host) if origin.host != on else ()), _container_hop(origin, signs_in=True)]
+
+
+def _shared(addresses: tuple[str, ...], *, on: str) -> list[Hop]:
+    """What a proxy forwards a name to where no one address answers all of it."""
+
+    named = [locate(address, on=on).container or address for address in addresses]
+    unread = "Each answers part of this site"
+    return [Hop("container", "Container", detail=get_text_list(named, "and"), unread=unread, shared=tuple(named))]
+
+
 def _upstream(address: str, *, on: str, by: str = "") -> list[Hop]:
     """What a proxy on the machine ``on`` forwards to: through a sign-in, on to
     the app behind it, once (``by`` is the sign-in it came from)."""
@@ -811,19 +878,8 @@ def _upstream(address: str, *, on: str, by: str = "") -> list[Hop]:
             Hop("container", "Container", unread=f"{get_text_list(list(said), 'and')} each answer on port {port}")
         )
     if origin.container:
-        source, running = _container_reading(origin.container, origin.host)
-        hops.append(
-            Hop(
-                "container",
-                "Container",
-                origin.container,
-                _container_page(origin.host, origin.container),
-                source=source,
-                detail=running,
-            )
-        )
-        if not by:
-            hops += _upstream(hands_on(origin.host, origin.container), on=origin.host, by=origin.container)
+        app = "" if by else hands_on(origin.host, origin.container)
+        hops += [_container_hop(origin, signs_in=bool(app)), *_upstream(app, on=origin.host, by=origin.container)]
     return hops
 
 

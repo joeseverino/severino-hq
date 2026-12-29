@@ -235,21 +235,26 @@ def carried_said(
     carried: Mapping[str, Mapping[str, Any]], items: Iterable[Container] = ()
 ) -> tuple[tuple[str, Answer], ...]:
     """What ``carried_by`` found, as facts say it: each commit by its subject,
-    linked, beside its app, said where a release of ``items`` applies it
+    linked, beside the apps it changes, said where a release of ``items`` applies it
     ahead of its setup (``setup_ahead``), and each app HQ cannot tell of, with why."""
 
     ahead = set[str]().union(*(setup_ahead(normalized_hostname(item.machine.name)).commits for item in items))
     said = []
     for label in (APPLIES, UNDOES):
+        changed: dict[tuple[str, str], list[str]] = {}
+        for app, commits in carried.get(label, {}).items():
+            for commit in commits.items():
+                changed.setdefault(commit, []).append(app)
         each = tuple(
-            replace(declared_link(subject, page), detail=str(dotted(app, "setup not applied" if page in ahead else "")))
-            for app, commits in carried.get(label, {}).items()
-            for page, subject in commits.items()
+            replace(
+                declared_link(subject, page),
+                detail=str(dotted(get_text_list(names, "and"), "setup not applied" if page in ahead else "")),
+            )
+            for (page, subject), names in changed.items()
         )
         if each:
-            pages = {commit.url for commit in each}
-            short = counted(len(pages), "commit")
-            if waits := len(pages.intersection(ahead)):
+            short = counted(len(each), "commit")
+            if waits := sum(page in ahead for page, _subject in changed):
                 short = f"{short}, {counted(waits, 'setup not applied', 'setups not applied')}"
             said.append((CARRIED[label], Answer(short, each=each)))
     if untold := carried.get(UNKNOWN):
@@ -261,14 +266,14 @@ def carried_said(
 
 def reach_fact(label: str, answer: Answer) -> Fact:
     """What an approval's card says a release reaches: each commit on a line
-    of its own under their count, each app released next on one, each name it
+    of its own under their count, the apps released next at the same commits on one, each name it
     interrupts, what an adoption lets a run do over how many playbooks change, and
     any other answer as it is."""
 
     if label in NAMED_WHOLE and answer.each:
         return Fact(label, answer.each[0] if len(answer.each) == 1 else Listed(*answer.each))
     if label == THEN_RELEASES:
-        return Fact(label, answer.each)
+        return Fact(label, answer.each, own_row=True)
     if label == ADOPTION and answer.tone:
         return Fact(label, tuple(Phrase(str(gain), answer.tone) for gain in answer.each), answer.short)
     counted_out = label in (CARRIED[APPLIES], CARRIED[UNDOES], EDITS, ADOPTION)
@@ -340,10 +345,16 @@ def reached(
     )
 
 
+def _placed(apps: Mapping[str, list[str]]) -> Quoted:
+    """The apps on each machine, by its name, in words."""
+
+    return Quoted(get_text_list([f"{get_text_list(names, 'and')} on {host}" for host, names in apps.items()], "and"))
+
+
 def release_said(release: Mapping[str, Any]) -> tuple[tuple[str, Answer], ...]:
     """The release after a setup, as ``release_of`` binds it: its apps on each
-    machine, each beside its commits there or why HQ cannot tell, and each
-    name it interrupts."""
+    machine, those it moves by the same commits, or HQ cannot tell of for one
+    reason, on one line beside them, and each name it interrupts."""
 
     commits = release.get("commits") or {}
     if not commits:
@@ -351,26 +362,29 @@ def release_said(release: Mapping[str, Any]) -> tuple[tuple[str, Answer], ...]:
     releases = {
         host: {app for label in (APPLIES, UNKNOWN) for app in each.get(label, ())} for host, each in commits.items()
     }
-    places = [
-        f"{get_text_list(sorted(apps), 'and') if len(apps) <= _NAMED else counted(len(apps), 'app')} on {host}"
-        for host, apps in releases.items()
-    ]
+    places = {
+        host: sorted(apps) if len(apps) <= _NAMED else [counted(len(apps), "app")] for host, apps in releases.items()
+    }
+    alike: dict[tuple[str, Any], dict[str, list[str]]] = {}
+    for host, each in commits.items():
+        for label in CARRIED:
+            for app, found in each.get(label, {}).items():
+                why = found if label == UNKNOWN else tuple(found.items())
+                alike.setdefault((label, why), {}).setdefault(host, []).append(app.removesuffix(f" on {host}"))
     lines = tuple(
         dotted(
-            Quoted(f"{app.removesuffix(f' on {host}')} on {host}"),
+            _placed(apps),
             lower_first(CARRIED[label]) if label == UNDOES else None,
-            *((found,) if label == UNKNOWN else (declared_link(said, page) for page, said in found.items())),
+            *((why,) if label == UNKNOWN else (declared_link(said, page) for page, said in why)),
         )
-        for host, each in commits.items()
-        for label in CARRIED
-        for app, found in each.get(label, {}).items()
+        for (label, why), apps in alike.items()
     )
     moved = [
         item
         for item, managed in managed_containers()
         if managed.app in releases.get(normalized_hostname(item.machine.name), ())
     ]
-    return ((THEN_RELEASES, Answer(Quoted(get_text_list(places, "and")), each=lines)), *interrupts(moved))
+    return ((THEN_RELEASES, Answer(_placed(places), each=lines)), *interrupts(moved))
 
 
 def applies_said(

@@ -5,7 +5,7 @@ what a module returned beside its message and its warnings never leaves the
 worker, and no program's output does. A task that polls with ``until:`` stands as started
 until it ends, and a pass that goes again is an event only where it read a
 systemd unit that says how far it is (``_unit_line``). The worker strikes each
-event whole (``struck_all``) before anything here reads it, of what it alone
+event whole (``struck_event``) before anything here reads it, of what it alone
 knows to be secret; HQ strikes known credential shapes again at the bridge.
 """
 
@@ -13,7 +13,7 @@ import json
 import re
 from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
-from pathlib import PurePath
+from pathlib import Path, PurePath
 from typing import Any
 
 from hq_bridge.secret_words import NAMED, NAMES, PRIVATE_KEY
@@ -131,11 +131,16 @@ def learned(parameters: Mapping[str, Any]) -> frozenset[str]:
     return frozenset(found)
 
 
+def _known_struck(text: str, secrets: Collection[str]) -> str:
+    for secret in sorted(secrets, key=len, reverse=True):
+        text = text.replace(secret, REDACTED)
+    return text
+
+
 def strike(text: str, secrets: Collection[str] = ()) -> str:
     """``text`` with every secret shape and every one of ``secrets`` struck."""
 
-    for secret in sorted(secrets, key=len, reverse=True):
-        text = text.replace(secret, REDACTED)
+    text = _known_struck(text, secrets)
     return _SHAPES.sub(lambda found: (found.group("name") or "") + REDACTED, text)
 
 
@@ -349,6 +354,32 @@ def struck_all(node: Any, secrets: Collection[str]) -> Any:
     if isinstance(node, list):
         return [struck_all(value, secrets) for value in node]
     return node
+
+
+def struck_event(event: Mapping[str, Any], secrets: Collection[str]) -> Mapping[str, Any]:
+    """``event`` struck (``struck_all``). Its task's name keeps what the
+    playbook's own source says of it, where no shape is a value a run gave:
+    the role Ansible writes before it (``role : name``, ``Task.get_name``), and
+    a name its file holds word for word. A name a run filled in, which Ansible
+    templates (``plugins/strategy/linear.py``), is struck as any other text."""
+
+    struck: dict[str, Any] = struck_all(event, secrets)
+    data = event.get("event_data")
+    if not isinstance(data, Mapping) or not isinstance(task := data.get("task"), str) or strike(task) == task:
+        return struck
+    role, of, name = task.partition(" : ") if data.get("role") else ("", "", task)
+    own = _known_struck if name in _source(str(data.get("task_path"))) else strike
+    task = _known_struck(role, secrets) + of + own(name, secrets)
+    return {**struck, "event_data": {**struck["event_data"], "task": task}}
+
+
+def _source(task_path: str) -> str:
+    """The text of the file a task is in, by its ``<file>:<line>``; "" for one not read."""
+
+    try:
+        return Path(task_path.rpartition(":")[0]).read_text(encoding="utf-8")
+    except OSError, UnicodeDecodeError:
+        return ""
 
 
 def stated_bytes(stated: Mapping[str, Any]) -> int:

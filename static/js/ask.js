@@ -58,10 +58,11 @@
 
   const frame = (selector) => document.querySelector(selector).content.cloneNode(true);
   // A note drawn apart from its control (a page's, _visit_refresh.html) is
-  // found through the form it names, so a note drawn again finds it anew.
+  // found through the form it names, so a note drawn again finds it anew: in
+  // the dialog the control is in, since the page under it may hold the same.
   const noteOf = (control) =>
     control.querySelector("[data-ask-note]") ||
-    [...control.querySelectorAll("form")].flatMap((form) => [...form.elements]).find((field) => field.matches("[data-ask-note]"));
+    (control.closest("dialog") ?? document).querySelector(`[data-ask-note][form="${control.querySelector("form")?.id}"]`);
 
   // A note, its control and a label take the state's tone class, as the
   // server draws them (`tone_class`, work_runs.TONES), and no color of their own.
@@ -218,8 +219,7 @@
   // Nobody pressed anything for it, so it never takes the page away.
   const refresh = (control, selector) => {
     const region = control.closest(selector);
-    if (region?.dataset.fragment !== undefined && region !== control) return hqFragment.swap(region, { background: true });
-    return hqFragment.swap([selector], { background: true });
+    return hqFragment.reread(region?.dataset.fragment && region !== control ? region : selector);
   };
 
   // A failure is said where it was asked. A surface that draws the outcome

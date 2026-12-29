@@ -27,7 +27,7 @@ from ..references import Kind
 from ..resource_capabilities import CREATE_CAPABILITY, MAIL_POLICY, UPDATE_CAPABILITY
 from ..thresholds import Threshold
 from ..tone import Tone
-from ..ui import counted, ended
+from ..ui import counted, ended, first_few
 from .model import Finding, FindingEstate, FindingRule, Level, opens, parse_stamp
 from .steps import Do, Fix, Outside, Runs, Yours
 lazy from ..zone_insights import caa_issuers, covering, stronger_settings, tls_named, zone_settings
@@ -75,11 +75,7 @@ def _left_over(estate: FindingEstate) -> tuple[Finding, ...]:
             Finding(
                 subject=Kind.ZONE.of(zone.zone),
                 claim=f"{counted(len(stale), 'left-over ACME challenge', 'left-over ACME challenges')}",
-                gist=ended(
-                    get_text_list(
-                        [*stale[:2], *([counted(len(stale) - 2, "more", "more")] if len(stale) > 2 else [])], "and"
-                    )
-                ),
+                gist=ended(get_text_list(first_few(stale, 2), "and")),
                 evidence=tuple(("Record", Code(name)) for name in stale),
                 offers=zone.adopts,
             )

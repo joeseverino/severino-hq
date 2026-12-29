@@ -94,6 +94,10 @@ UPDATE = {
     "branch": "renovate/example-lib-2.x",
     "labels": ["dependencies", "security"],
     "check_runs": check_runs(build="success", test="failure"),
+    # A tool's own words, an image's digest in them, which no line of HQ's may say.
+    "failures": {
+        "test": {"annotations": [{"level": "failure", "message": f"example/app:2@sha256:{'0' * 64} was refused"}]}
+    },
 }
 BUMP = {
     "number": 5,

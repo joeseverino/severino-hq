@@ -26,7 +26,7 @@ func TestRefusedCredentialIsNotRetriedThisSweep(t *testing.T) {
 	e := newEstate(t, replies{"GET cloudflare.example.com/accounts": cloudflareRefusing(http.StatusForbidden, 9109, "Cannot use the access token from location: 192.0.2.1")})
 	c := e.controller()
 	for asked := range 2 {
-		sweep, done := c.BeginSnapshot(t.Context())
+		sweep, done := c.BeginSnapshot(t.Context(), e.plan)
 		for _, kind := range []string{"cloudflare.d1_database", "cloudflare.tunnel"} {
 			_, err := c.readers[kind](sweep)
 			if failure, _ := runtime.Classify(err); failure != runtime.FailureClassCredential || !strings.Contains(err.Error(), "from location") {

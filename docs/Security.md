@@ -308,7 +308,8 @@ is refused the audit log (`read_audit_log`) and the calendar
   pointing at `/csp-report/`, which records the directive, what was blocked and
   the reporting address to the audit log. A directive is recorded only when
   HQ's policy governs it, what was blocked is kept as an origin or a CSP
-  keyword (`inline`, `eval`, `data`), the same complaint writes one row an
+  keyword (`inline`, `eval`, `data`), one whose source file or blocked address
+  is a browser extension's is not recorded, the same complaint writes one row an
   hour, and every complaint together writes at most `CSP_REPORTS.rows` an hour. It is the only way HQ learns
   that a directive enforced in someone else's browser has stopped holding.
 - HQ keeps Django's default `SIGNED_COOKIE_LEGACY_SALT_FALLBACK = False`, so a
@@ -350,7 +351,7 @@ is refused the audit log (`read_audit_log`) and the calendar
   safe. A sentence another record's row stores is told as written, so one that
   quotes a doc's title says it, as that record itself does.
 - Routine machine events (a connection probed by a sweep, work HQ asked itself
-  for that changed nothing) are deleted after
+  for that changed nothing, the figures it kept of its own release) are deleted after
   30 days (`SEVERINO_AUDIT_ROUTINE_DAYS`) by the daily `audit.prune`
   job. Only the types listed in `hq.platform.core.audit.ROUTINE_EVENTS` are eligible, and
   only when no user is attached. Logins, refusals, settings changes, deletions

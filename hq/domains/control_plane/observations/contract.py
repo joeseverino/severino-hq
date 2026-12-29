@@ -193,6 +193,9 @@ class ObservationSpec[R: ObservationRecord = Any]:
     # it: "none" for a source that takes no key. A reading whose provider has
     # neither is refused as HQ loads.
     credential: Literal["coarse", "none"] | None = None
+    # The connection provider that says the install has what it reads, where
+    # it takes no key: the reading alone, empty, cannot (``page_reads``).
+    tool: str | None = None
     # The parts it is read in, each with the permissions it needs,
     # where one part can be refused while the others read.
     parts: tuple[ReadingPart, ...] = ()

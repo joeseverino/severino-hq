@@ -33,8 +33,8 @@ func (r *Registry) admitGitHubDependencyRun() {
 	read(r, runtime.ResourceKindGitHubDependencyRun, r.githubDependencyRuns)
 	// What HQ planned and what root reported are the sources, not a read of
 	// GitHub: with neither there is nothing to say.
-	r.readsOnlyHeld(runtime.ResourceKindGitHubDependencyRun, func() bool {
-		return len(r.Updates.Owners) > 0 || host.Holds(r.Env.Held, string(runtime.ResourceKindGitHubDependencyRun))
+	r.readsOnlyHeld(runtime.ResourceKindGitHubDependencyRun, func(ctx context.Context) bool {
+		return len(planOf(ctx).DependencyUpdates.Owners) > 0 || host.Holds(r.Env.Held, string(runtime.ResourceKindGitHubDependencyRun))
 	})
 }
 
@@ -43,7 +43,7 @@ func (r *Registry) admitGitHubDependencyRun() {
 // With neither, HQ keeps what it holds. A due run is handed off even past a
 // result refused, since only root's next run replaces that result.
 func (r *Registry) githubDependencyRuns(ctx context.Context) ([]runtime.GitHubDependencyRunRecord, error) {
-	plan := r.Updates
+	plan := planOf(ctx).DependencyUpdates
 	if err := checkDependencyPlan(plan); err != nil {
 		return nil, err
 	}
