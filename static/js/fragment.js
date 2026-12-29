@@ -100,7 +100,7 @@ const hqFragment = (() => {
   const notice = (tone) =>
     document.querySelector(`template[data-notice="${tone}"]`).content.firstElementChild.cloneNode(true);
   // One line, the same everywhere a part could not be had, and the link that
-  // offers where it can (its frame, scripts/fragment.html#notices).
+  // offers where it can (its frame, scripts/requests.html).
   const explain = (region, text, link) => {
     const line = notice("warning");
     hqWord(line, text, link);

@@ -51,7 +51,7 @@ const hqReapply = (edits, roots) => {
 Object.assign(window, { hqWithin, hqEdits, hqReapply });
 
 // Words in a notice, with the link they end in: a clone of the one the server
-// draws among words (scripts/fragment.html#notices).
+// draws among words (scripts/requests.html).
 const hqWord = (line, text, link) => {
   line.replaceChildren(text);
   if (!link) return;

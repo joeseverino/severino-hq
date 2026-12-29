@@ -1,0 +1,7 @@
+{% load static %}{% comment %}
+requests.js with the frames it clones: the messages' list, and the warning
+that ends in a link, whose link any line a script adds takes, where a part is
+offered or a sign-in.
+{% endcomment %}<template data-notice-link="warning">{% notice tone="warning" %}<a href=""></a>{% endnotice %}</template>
+{% include "partials/_messages.html#frame" %}
+<script src="{% static 'js/requests.js' %}" {% csp_nonce_attr %} defer></script>
