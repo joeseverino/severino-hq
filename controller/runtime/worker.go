@@ -307,21 +307,26 @@ func (w *Worker) hold(ctx context.Context, operation string) func() {
 	return func() { cancel(); <-ended }
 }
 
-// report sends how the operation ended until HQ answers.
+// report sends how the operation ended until HQ answers. One HQ refuses after a
+// try whose answer was lost, it took then, which ended the operation.
 func (w *Worker) report(ctx context.Context, operation string, report ControllerReport) error {
-	return untilAnswered(ctx, func() error { return w.Bridge.Report(ctx, w.ID, operation, report) })
+	lost := false
+	return untilAnswered(ctx, func() error {
+		err := w.Bridge.Report(ctx, w.ID, operation, report)
+		if _, refused := errors.AsType[*BridgeRefusal](err); refused && lost {
+			return nil
+		}
+		lost = err != nil
+		return err
+	})
 }
 
 // untilAnswered tells HQ something until it answers, for as long as a lease
-// stands. What HQ refuses after a try whose answer was lost, it took then.
+// stands.
 func untilAnswered(ctx context.Context, tell func() error) error {
-	until := time.Now().Add(time.Duration(ClaimLeaseSeconds) * time.Second)
-	for again := false; ; again = true {
+	for until := time.Now().Add(time.Duration(ClaimLeaseSeconds) * time.Second); ; {
 		err := tell()
 		_, refused := errors.AsType[*BridgeRefusal](err)
-		if refused && again {
-			return nil
-		}
 		if err == nil || refused || time.Now().After(until) || clock.Sleep(ctx, retryEvery) != nil {
 			return err
 		}

@@ -446,6 +446,33 @@ func TestLongWorkStaysLeasedAndItsReportIsSentUntilAnswered(t *testing.T) {
 	}
 }
 
+type keepingProviders struct {
+	*fakeProviders
+	kept error
+}
+
+func (p *keepingProviders) Execute(ctx context.Context, _ Resource, _ string) (Result, error) {
+	p.kept = KeepGrant(ctx, GitHubGrantKept{Person: 7, Now: new("sealed")})
+	return Result{}, p.kept
+}
+
+// A grant HQ refuses is not one it holds, whatever became of the try before.
+func TestAGrantRefusedAfterALostTryIsNotKept(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w, b, p := newWorker()
+		keeps := &keepingProviders{fakeProviders: p}
+		w.Providers, b.Away = keeps, 1
+		b.Pending = []Pending{pending("one")}
+		b.Fail["keep-grant"] = &BridgeRefusal{BridgeError{"not claimed"}}
+		if _, _, _, err := w.queue().applyQueued(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if keeps.kept == nil {
+			t.Error("a grant HQ refused was taken as kept")
+		}
+	})
+}
+
 type namingProviders struct{ *fakeProviders }
 
 func (p namingProviders) Execute(ctx context.Context, resource Resource, action string) (Result, error) {
