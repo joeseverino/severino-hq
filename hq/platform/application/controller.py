@@ -105,6 +105,7 @@ lazy from .resource_operations import RoutesInput
 lazy from .run_evidence import RUN_EVENTS, RunEvent, run_events
 lazy from .section_declarations import load
 lazy from .security import CONTROLLER_INTERFACE, Principal, cli_principal
+lazy from .setup_sites import settled
 lazy from .sweep_verdict import rechecked
 
 logger = logging.getLogger("severino.operations")
@@ -840,6 +841,7 @@ def _settle_scan(operation: OperationRequest, report: ControllerReport) -> dict[
         result["proposal"] = propose(operation, dict(report.catalog)).pk
         # The head's files are known now, and so whether it changes what a playbook previews.
         preview_heads()
+        settled()
     _finish(operation, report, result)
     return {"ok": True, "operation": serialize_operation(operation)}
 

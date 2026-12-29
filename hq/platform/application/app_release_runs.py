@@ -77,6 +77,7 @@ lazy from .run_evidence import CHECK, stated
 lazy from .run_outcome import HEARD_LATE
 lazy from .security import held_now
 lazy from .sequences import declared
+lazy from .setup_sites import load_let_through, settled
 lazy from .site import site_url
 lazy from .work_runs import run_url, standing as run_standing
 
@@ -291,11 +292,14 @@ def after_setup(run: OperationRequest) -> dict[str, Any]:
     """What a run of a playbook that sets machines up starts, once it
     succeeded with its playbook as adopted then: the release its approval
     named, and the adoption it named, which the release is queued within, by
-    the playbook that adopts and before the reads that asks for; and what
+    the playbook that adopts and before the reads that asks for; the load of
+    each Caddyfile it let through, whose turn comes after that release; and what
     that release starts (``after_apply``). A preview of one starts its apply
     where that waits for no one (``SequenceSpec.on_preview``), and where it found
     nothing to change, the releases that waited for it (``_release_unchanged``)."""
 
+    if run.completed_at is not None:
+        settled()
     asked = run.input or {}
     if CHECK in asked:
         _release_unchanged(run)
@@ -324,10 +328,14 @@ def after_setup(run: OperationRequest) -> dict[str, Any]:
         except HostRefusal as refused:
             said[REFUSED] = str(refused)
 
-    if "digest" in named:
-        said["adopted"] = adopt_approved(run, named, first=release)
-    else:
+    def hand_on() -> None:
         release()
+        load_let_through(run)
+
+    if "digest" in named:
+        said["adopted"] = adopt_approved(run, named, first=hand_on)
+    else:
+        hand_on()
     return said
 
 

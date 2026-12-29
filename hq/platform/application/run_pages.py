@@ -33,6 +33,7 @@ from .run_preview import MachinePreview, Play, Step
 from .run_reads import evidence_of
 from .security import web_principal
 from .sequences import named
+from .setup_sites import caddyfiles
 from .tables import Below, Cell, DataTable, Fact, Field, Group, Piece, Row, names
 from .work_runs import ENDED_BADLY, shown_result, worked_for
 lazy from .instances import workflow_of
@@ -99,6 +100,7 @@ def run_sections(
     return (
         Section("Changes", changed),
         Section("Run", asked),
+        *caddyfiles(work),
         *diffs(tuple((each["host"], tuple(each["lines"])) for each in record["preview"])),
         # Why it failed is among its tasks.
         Section("Details", details, folded=True, opened=record["state"] in ENDED_BADLY),

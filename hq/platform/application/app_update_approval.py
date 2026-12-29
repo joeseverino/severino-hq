@@ -367,14 +367,17 @@ def release_said(release: Mapping[str, Any]) -> tuple[tuple[str, Answer], ...]:
 
 
 def applies_said(
-    commits: Mapping[str, Any], release: Mapping[str, Any], adopts: Mapping[str, Any]
+    commits: Mapping[str, Any], release: Mapping[str, Any], adopts: Mapping[str, Any], loads: Iterable[str]
 ) -> tuple[tuple[str, Answer], ...]:
     """What applying a head does beside what its preview lists, as its
-    approval binds each: the commits it applies, the release it goes on to and
-    what it adopts, which leads where that lets a run do more."""
+    approval binds each: the commits it applies, the release it goes on to,
+    each server that ``loads`` its Caddyfile then and what it adopts, which
+    leads where that lets a run do more."""
 
     adopted = adopts_said(adopts)
-    then = (*carried_said(commits), *release_said(release))
+    servers = tuple(entity_link(Kind.MACHINE, name) for name in loads)
+    caddyfiles = (("Caddyfiles", Answer(Quoted(get_text_list([*loads], "and")), each=servers)),) if servers else ()
+    then = (*carried_said(commits), *release_said(release), *caddyfiles)
     return (*adopted, *then) if any(answer.tone for _label, answer in adopted) else (*then, *adopted)
 
 

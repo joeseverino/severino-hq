@@ -74,6 +74,7 @@ from hq.platform.application.security import (
     web_principal,
 )
 from hq.platform.application.sequences import declared
+from hq.platform.application.setup_sites import applies_all
 from hq.platform.application.tokens import token_principal
 from hq.platform.core import bindings
 from hq.platform.core.audit import stamped
@@ -896,8 +897,9 @@ def _applied_from(preview: OperationRequest, person: Principal) -> OperationRequ
 
     at = timezone.now() - timedelta(minutes=4)
     with stamped(lambda *_: {"created_at": at}), doors.request(f"/commands/{APPLY_PREVIEW}/"):
-        asked = {"operation_id": str(preview.pk)}
-        answer = _ran(APPLY_PREVIEW, asked, principal=person, key=f"example-apply-{preview.pk}")
+        answer = _ran(
+            APPLY_PREVIEW, dict(applies_all(preview).sends), principal=person, key=f"example-apply-{preview.pk}"
+        )
     OperationRequest.objects.filter(pk=answer["operation"]["id"]).update(created_at=at, updated_at=at)
     return OperationRequest.objects.get(pk=answer["operation"]["id"])
 
@@ -1045,6 +1047,28 @@ def head_change_waits(person: Principal) -> None:
 
     with numbered(_STALE):
         _heads_previewed(person, HOST_CHANGES, releases=True, adopts=True)
+
+
+def head_changes_sites(person: Principal) -> None:
+    """The newest head changes the machines, their apps and the Caddyfile of
+    both, which the playbooks' repository holds (``site_steps.with_setup``)."""
+
+    with numbered(_STALE):
+        _heads_previewed(person, HOST_CHANGES, releases=True)
+
+
+def head_goes_on(person: Principal, *, releases: bool) -> None:
+    """The newest preview applied by ``person``, which runs, or, given ``releases``, is done and its release runs."""
+
+    run = _applied_from(_previews().latest("created_at"), person)
+    began = _working(((HOST_TASK, "started", ""),))
+    _carry_out(run, run.created_at, _reported(HOST_APPLIED) if releases else began)
+    if releases:
+        release = OperationRequest.objects.get(instance=run.instance, resource__key=resource_key(APPS_APPLY))
+        # Asked before the loads that follow it, which the estate's clock dates alike.
+        at = release.created_at - timedelta(seconds=1)
+        OperationRequest.objects.filter(pk=release.pk).update(created_at=at, updated_at=at)
+        _carry_out(release, at, _working(((PULL_TASK, "started", f"{CHANGED_APPS[0]}: pull (1 of 2)"),)))
 
 
 def head_varies(person: Principal) -> None:

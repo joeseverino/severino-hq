@@ -93,6 +93,7 @@ lazy from .run_evidence import CHECK
 lazy from .run_reads import RUNS
 lazy from .security import consenter, held_now
 lazy from .sequence_steps import Flow
+lazy from .setup_sites import applies_all, approving, may_load
 lazy from .tone import Phrase
 lazy from .ui import ended
 
@@ -380,7 +381,8 @@ def running(
 def _applied(command: ApplyPreviewCommand | None, preview: OperationRequest) -> Change | Refused | None:
     """The run that applies ``preview``, as asked by its own command
     (``running``), the preview its card shows, and what of HQ's own playbooks
-    its head changes, which approving it adopts; why not, once it was rejected."""
+    its head changes, which approving it adopts, and each Caddyfile it lets
+    through (``approving``); why not, once it was rejected."""
 
     if (found := rejection(preview)) is not None:
         return Refused(ended(f"This preview was rejected: {found.why}"))
@@ -392,7 +394,10 @@ def _applied(command: ApplyPreviewCommand | None, preview: OperationRequest) -> 
     parameters = manifest.input_type.model_validate(asked["parameters"])
     run = command_type(manifest)(hosts=hosts, parameters=parameters, correlation=asked.get("correlation", ""))
     change = running(manifest, run, hosts, adopting(str(asked["parameters"].get(REVISION, ""))))
-    return change and replace(change, read={**change.read, PREVIEWED: str(preview.pk)})
+    if change is None:
+        return None
+    bound = approving(replace(change, read={**change.read, PREVIEWED: str(preview.pk)}), preview, command.caddyfiles)
+    return replace(bound, flow=head_flow(manifest, bound.read))
 
 
 def run_ends(held: ApprovalRequest) -> str:
@@ -440,6 +445,8 @@ def queue_run(
         may_run(releases, given.principal)
     if "digest" in hands:
         may_adopt(given.principal)
+    if "caddyfiles" in hands:
+        may_load(given.principal)
     operation, queued = _enqueue_run(manifest, asked, given.principal, reason=reason, once=once, flow=filed)
     return operation_asked(operation, queued=queued)
 
@@ -590,6 +597,14 @@ class ApplyPreviewCommand:
     operation_id: Annotated[
         str, Describe(api="The preview to apply. Its `operation.id`; only one that passed is applied.")
     ]
+    caddyfiles: Annotated[
+        str,
+        Field(pattern=r"^([0-9a-f]{40}( [0-9a-f]{40})*)?$", title="Caddyfiles"),
+        Describe(
+            api="Each changed Caddyfile you read that waits for this, by its git blob, sorted, with a space between "
+            "two. Leave it out where none waits. Any other is refused, naming those that wait."
+        ),
+    ] = ""
 
 
 @transaction.atomic
@@ -684,7 +699,7 @@ def preview_actions(run: Mapping[str, Any], work: OperationRequest) -> tuple[Pag
         return ()
     if isinstance(told(work), InSync) or rejection(work) is not None:
         return ()
-    applies = pages.PageAction.of(Press(APPLY, sends={"operation_id": str(run["id"])}), primary=True)
+    applies = pages.PageAction.of(applies_all(work), primary=True)
     return applies, pages.PageAction.of(rejecting(str(run["id"])))
 
 
@@ -710,6 +725,7 @@ def _apply_spec() -> CapabilitySpec:
             "Refuse one that changes HQ's own playbooks where you may not adopt them.",
             "Once it succeeds, adopt what its commit changes of HQ's own playbooks, as you.",
             "Then queue the release of the apps its commit changes, as you.",
+            "Then have each server load the Caddyfile you named, as you.",
         ),
         label="Apply preview",
         verb="Apply",

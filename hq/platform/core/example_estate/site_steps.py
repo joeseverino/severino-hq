@@ -11,6 +11,7 @@ from django.utils import timezone
 
 from hq.domains.control_plane.bridge_actions import CONTROLLER
 from hq.domains.control_plane.observations.caddy import SERVER_KIND
+from hq.domains.control_plane.observations.github import INSTALLATION_KIND
 from hq.platform.application.derivation_testing import frozen
 
 from . import automation, doors
@@ -37,6 +38,8 @@ GOING, WAITS, TAKEN_BACK, PUT_BACK, DONE = "going", "waits", "taken-back", "put-
 MOVES, LEFT, UNWRITTEN, UNTRUSTED = "moves", "left", "unwritten", "untrusted"
 # The edge machine's own folder: its load waits, and HQ has it load again meanwhile, or is refused, or its file cannot be read.
 LOAD_WAITS, LOAD_AGAIN, LOAD_REFUSED, UNREADABLE = "load-waits", "load-again", "load-refused", "unreadable"
+# Both machines' Caddyfiles, moved by a commit whose setup waits too, is being applied, or is done and its apps' release runs.
+SETUPS = SETUP_WAITS, SETUP_APPLYING, SETUP_RELEASING = "setup-waits", "setup-applying", "setup-releasing"
 STANDS = (LOAD_WAITS, LOAD_AGAIN, LOAD_REFUSED, UNREADABLE)
 SITE, ELSEWHERE = f"monitor.{ZONE}", "monitor.example.org"
 # Where the site's name was moved to, an address of no machine of the estate's.
@@ -147,6 +150,54 @@ def stands(owner, at: str, *, passes: Passes = lambda _by: None) -> None:
             works=works,
             refused=f"{EDGE} refused {MERGED[:7]}: {_UNADAPTED['said']}.",
         )
+
+
+def with_setup(owner, at: str, *, passes: Passes = lambda _by: None) -> None:
+    """A commit that changes both machines' Caddyfiles, the setup they stand
+    on and their apps: HQ previewed that, each machine said what its Caddyfile
+    changes, and ``owner`` pressed the one Apply where ``at`` goes on."""
+
+    from hq.domains.projects.models import Project
+    from hq.platform.application.security import internal_principal, web_principal
+    from hq.platform.application.site_publish import folders_moved
+    from hq.platform.application.site_servers import FORGEJO, GITHUB
+
+    for host in (GITHUB, FORGEJO):
+        amend(host.reading, change={"caddy_folders": []})
+    automation.head_changes_sites(web_principal(owner))
+    url = f"https://github.com/{automation.SOURCE_REPOSITORY}"
+    amend(
+        INSTALLATION_KIND,
+        change=lambda each: {**each, "repositories": [*each["repositories"], automation.SOURCE_REPOSITORY]},
+    )
+    Project.objects.create(name="Playbooks", slug="playbooks", repository_url=url, dependency_updates=True)
+    moved = [{**each, "files": {**each["files"], "caddyfile": _changed_on(each["server"])}} for each in CADDY_FOLDERS]
+    read = {"caddy_folders": moved, "read_at": _now()}
+    amend(GITHUB.reading, change=read, repository=automation.SOURCE_REPOSITORY)
+    folders_moved((GITHUB.reading,), principal=internal_principal("controller"))
+    for _folder in moved:
+        said: dict[str, Any] = {}
+        doors.settled(_CLAIMS, said, works=partial(_judged, said, passes), told="It loads once it is approved in HQ.")
+    if at != SETUP_WAITS:
+        automation.head_goes_on(web_principal(owner), releases=at == SETUP_RELEASING)
+
+
+def _changed_on(server: str) -> str:
+    return CADDYFILE if server == EDGE else hexed("caddyfile", server, "changed", length=40)
+
+
+def _judged(said: dict[str, Any], passes: Passes) -> None:
+    """What the load under way says of its server's Caddyfile."""
+
+    from hq.domains.control_plane.models import OperationRequest
+
+    under_way = OperationRequest.objects.get(
+        action=OperationRequest.Action.PUBLISH, state=OperationRequest.State.CLAIMED
+    )
+    server = under_way.input["server"]
+    folder = next(each for each in CADDY_FOLDERS if each["server"] == server)
+    _waits(said, passes)
+    said.update(waits_for=_changed_on(server), judged={**folder["files"], "caddyfile": _changed_on(server)})
 
 
 def _loads_again(files: dict[str, str]) -> None:

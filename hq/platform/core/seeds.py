@@ -37,6 +37,7 @@ lazy from hq.platform.core.models import SectionChoice
 lazy from hq.platform.core.testing import thrown_away
 
 # Where a site published at the edge machine is left, and where that machine stands to its folder in git.
+_SETUPS = ("setup-waits", "setup-applying", "setup-releasing")
 _SITES = ("going", "waits", "taken-back", "put-back", "done", "moves", "left", "unwritten", "untrusted")
 _SERVERS = ("load-waits", "load-again", "load-refused", "unreadable")
 _FIREWALLS = (
@@ -815,7 +816,7 @@ SEEDS: dict[str, Seed] = {
     # The thumbnailer's Fix pressed: its checks running, one failed, or passed and applied.
     **{f"fix-{at}": _on_estate(seeded_updates.fixing(at)) for at in ("checking", "checks-failed", "applied")},
     # A site published at the edge machine, and that machine behind its folder in git, in each state either can be in.
-    **{f"site-{at}": _on_estate(seeded_updates.site_left(at)) for at in (*_SITES, *_SERVERS)},
+    **{f"site-{at}": _on_estate(seeded_updates.site_left(at)) for at in (*_SITES, *_SERVERS, *_SETUPS)},
     # A path of the machine's firewall changed from its page: its preview says more than that, or that alone.
     **{f"firewall-{at}": _on_estate(seeded_updates.path_changed(at)) for at in _FIREWALLS},
     # Applied only by a playbook written for another machine.

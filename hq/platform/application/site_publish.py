@@ -30,13 +30,14 @@ lazy from hq.platform.core.attribution import hqs_own, own_operation
 
 from .approval_subjects import Change, Declaration, every_call
 from .change_flow import UNDO, call_off, hands, takes_back
+from .checks import Need
 from .command_fields import Checked, Describe
 from .command_target import Addressed
 from .effects import Effect
 from .integration_specs import CapabilitySpec
 from .reading_due import owe, own
 from .reasons import Reason
-from .record_errors import PolicyError, RecordNotFound
+from .record_errors import PolicyError, RecordNotFound, worded
 from .records.commands import EDIT
 from .references import Kind
 from .resource_operations import (
@@ -83,6 +84,7 @@ from .site_servers import (
 )
 from .ui import ended
 lazy from . import sequences
+lazy from .automation_heads import setup_of
 lazy from .cadence import ask
 lazy from .capabilities import Consented, consent
 lazy from .doors import is_hq
@@ -648,6 +650,14 @@ def waits_on(named: Mapping[str, Any]) -> OperationRequest | None:
     return waits.work if waits is not None and waits.waits_for == named.get("caddyfile") else None
 
 
+def _by_itself(work: OperationRequest) -> bool:
+    return setup_of((work.input or {})["repository"]) is None
+
+
+# One that goes with a setup is approved there alone (``setup_sites``).
+BY_ITSELF: Final = Need("caddyfile-by-itself", _by_itself, worded("It is approved with the setup its commit brings"))
+
+
 def _whole(work: OperationRequest, *, approved: str = "") -> tuple[Mapping[str, str], PublishAsked, Flow]:
     """What ``work`` was asked for, to be asked again: what its workflow names, its input and its workflow."""
 
@@ -691,7 +701,9 @@ def folders_moved(kinds: Iterable[str], *, principal: Principal) -> None:
         _settled(server)
         behind = Behind.of(server)
         if behind.due and not _go_on(server):
-            _bring(behind, principal)
+            # A commit goes as one: a list of sites that moved alone waits for its setup, while a Caddyfile is judged at once.
+            if not behind.sites_alone or setup_of(server.repository) is None:
+                _bring(behind, principal)
         elif server.answers and server.caddy is not None and server.caddy.installed == server.files:
             _go_on(server, loaded=True)
         elif behind.again is not None and not behind.due:
@@ -735,16 +747,26 @@ def _bring(behind: Behind, principal: Principal) -> None:
     ask()
 
 
-def approving(command: ApproveCaddyfileCommand | None, current: OperationRequest) -> Change:
-    names, changes = named_by(current), status_of(current).changes
+def files_moved(work: OperationRequest) -> tuple[dict[str, str], dict[str, str], tuple[str, ...]]:
+    """What loading the Caddyfile ``work`` waits for changes: its server's two
+    files as they stand and as they would, and what to know of that."""
+
+    changes = status_of(work).changes
     before: Mapping[str, Any] = (changes.was if changes else None) or {}
-    unknown = () if before else ("The running files aren't in git, so the new ones are shown in full.",)
     after: Mapping[str, Any] = changes.now if changes else {}
+    was, now = (
+        {"Caddyfile": each.get("caddyfile", ""), "sites.caddy": each.get("sites", "")} for each in (before, after)
+    )
+    return was, now, () if before else ("The running files aren't in git, so the new ones are shown in full.",)
+
+
+def approving(command: ApproveCaddyfileCommand | None, current: OperationRequest) -> Change:
+    names, (before, after, unknown) = named_by(current), files_moved(current)
     return Change(
         kind=Kind.MACHINE,
         key=names["server"],
-        before={"Caddyfile": before.get("caddyfile", ""), "sites.caddy": before.get("sites", "")},
-        after={"Caddyfile": after.get("caddyfile", ""), "sites.caddy": after.get("sites", "")},
+        before=before,
+        after=after,
         label=f"{names['repository']} · {folder_of(names['server'])}",
         warnings=unknown,
         again=True,
@@ -841,6 +863,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             ApproveCaddyfileCommand,
             approve_caddyfile,
             addressed=Addressed(find=waits_on, missing=NONE_WAITS, by=("server", "caddyfile")),
+            needs=(BY_ITSELF,),
             change=approving,
             waits=every_call,
             label="Approve a Caddyfile",

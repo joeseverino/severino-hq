@@ -28,6 +28,7 @@ from hq.domains.control_plane.provider_adapters.contracts import GitMerge
 
 from .action_links import ActionLink, Press
 from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing
+from .automation_heads import HEAD, HeadWay, setup_of
 from .change_flow import UNDO, Landed, approval, merged_said, never_started, undone
 from .findings.model import Finding, FindingEstate, FindingRule, Level
 from .findings.steps import ByHand, Do, Yours
@@ -253,8 +254,18 @@ def _sites(said: CaddyAnswered) -> Read:
     return _done(said, sites_answered([each.answers for each in said.sites]), parts=parts)
 
 
+def _with_setup(setup: HeadWay) -> Read:
+    """It is approved with the setup its commit brings, whose row has the one press."""
+
+    if (row := setup.row) is None:
+        return Read(Standing(IDLE, word="Waiting for preview"))
+    return Read(Standing(IDLE, f"Approved with {setup.about}", url=HEAD.url(row)), within=row.name)
+
+
 def _caddyfile(publishing: Publishing) -> Read | None:
     if publishing.waits_for:
+        if (setup := setup_of(publishing.names["repository"])) is not None:
+            return _with_setup(setup)
         # One approval of a server's Caddyfile lets through all that waits for it.
         asked = waiting(publishing.names["server"]) or publishing
         if asked.filed.key != publishing.filed.key:
@@ -314,7 +325,7 @@ def _undone(publishing: Publishing) -> Read | None:
 def _press(publishing: Publishing) -> Press | None:
     """The one approval of its server's Caddyfile, on the page that shows what changed in it."""
 
-    if not publishing.waits_for:
+    if not publishing.waits_for or setup_of(publishing.names["repository"]) is not None:
         return None
     server = publishing.names["server"]
     asked = waiting(server) or publishing
@@ -437,7 +448,7 @@ def _behind(_estate: FindingEstate) -> tuple[Finding, ...]:
     found = []
     for server in site_servers().values():
         behind = Behind.of(server)
-        if behind.reason is None:
+        if behind.reason is None or (behind.reason is Reason.WAITS and setup_of(server.repository) is not None):
             continue
         # One item with the workflow its approval is asked in, which offers the press.
         key = asked.filed.key if (asked := waiting(server.name)) is not None else ""

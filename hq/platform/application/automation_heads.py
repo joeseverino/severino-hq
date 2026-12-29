@@ -76,6 +76,7 @@ lazy from .instance_rows import Carried, Place, Weighed, handed, refusal, replac
 lazy from .instances import flow_of
 lazy from .problems import grouped
 lazy from .resource_operations import answering
+lazy from .setup_sites import applies_all, covered
 lazy from .work_runs import run_url, standings
 
 # HQ's own ask for the previews of a new head.
@@ -195,6 +196,33 @@ class HeadWay:
 
         return rejection(self.asked[0]) if self.asked[0] is not None and self.applied is None else None
 
+    @property
+    def behind(self) -> bool:
+        """Whether a newer head is still to be scanned or previewed, before which nobody knows what applying it does."""
+
+        head = source_head()
+        return self.manifest is not None and (scanned_files(head) is None or _due(self.manifest, head))
+
+    @property
+    def waits(self) -> bool:
+        """Whether its head is still to be applied, one whose preview failed too; not one rejected or with nothing to apply."""
+
+        if self.behind:
+            return True
+        if self.rejected is not None or isinstance(self.told, InSync):
+            return False
+        return (apply := self.applied) is None or apply.state != OperationRequest.State.SUCCEEDED
+
+    @property
+    def row(self) -> WorkflowInstance | None:
+        """The workflow its press is on, None while a newer head is to replace it (``behind``)."""
+
+        return self.asked[0].instance if self.asked[0] is not None and not self.behind else None
+
+    @property
+    def about(self) -> str:
+        return _about(self)
+
     @cached_property
     def told(self) -> InSync | Changes | NotTold | None:
         """What its preview says would change, None until one of its playbook as adopted now passed."""
@@ -214,8 +242,7 @@ class HeadWay:
             return Press(automation_adoption.ADOPT, scan, sends=scan)
         if (preview := self.asked[0]) is None or spent(preview):
             return None
-        named = {"operation_id": str(preview.pk)}
-        return Press(APPLY_PRESS, named, sends=named)
+        return applies_all(preview)
 
     @property
     def playbook(self) -> str:
@@ -303,7 +330,8 @@ def _carries(way: HeadWay) -> Carried | None:
     if (applied := way.applied is not None) and way.adopts_alone is None:
         return None
     adopts = way.adoption.bound if way.adoption is not None else {}
-    said = applies_said({} if applied else way.commits, {} if applied else way.release, adopts)
+    lets_through = covered(way.asked[0]) if way.asked[0] is not None and not applied else {}
+    said = applies_said({} if applied else way.commits, {} if applied else way.release, adopts, lets_through)
     return Carried(on=_acts_on(way), weighed=tuple(Weighed.of(label, answer) for label, answer in said))
 
 
@@ -379,8 +407,9 @@ def head_flow(manifest: AdoptedProcedure, bound: Mapping[str, Any]) -> Flow | No
     playbook's at the revision it runs, so each run of a playbook that
     previews each head stands on that head's way however it was asked, held
     or queued, and a newer one replaces a failed one; none for any other
-    playbook. It hands on the release ``bound`` names (``release_of``), and
-    the scan its approval adopts, by its id and its digest."""
+    playbook. It hands on the release ``bound`` names (``release_of``),
+    the scan its approval adopts, by its id and its digest, and each
+    Caddyfile it lets through (``setup_sites.approving``)."""
 
     revision = (bound.get("parameters") or {}).get(REVISION)
     if not manifest.previews_head or not revision:
@@ -389,6 +418,8 @@ def head_flow(manifest: AdoptedProcedure, bound: Mapping[str, Any]) -> Flow | No
     hands = release and {**release, "commits": named_on(release["hosts"], str(revision))}
     if adopts := bound.get("adopts"):
         hands = {**hands, "proposal": adopts["proposal"], "digest": adopts["digest"]}
+    if caddyfiles := bound.get("caddyfiles"):
+        hands = {**hands, "caddyfiles": caddyfiles}
     return HEAD.flow(_at(resource_key(manifest.id), str(revision)), hands=hands)
 
 
@@ -638,6 +669,19 @@ def setup_ahead(host: str) -> SetupAhead:
     """What the apps of ``host`` wait for, whichever machine the setup's playbook runs on."""
 
     return _setups_ahead().get(host, SetupAhead())
+
+
+@projected
+def setup_of(repository: str) -> HeadWay | None:
+    """The setup ``repository`` brings that still waits to be applied
+    (``HeadWay.waits``), which what else its commits bring goes with; None for none."""
+
+    scan = automation_adoption.scan_result()
+    if scan is None or scan.repository != repository:
+        return None
+    records = (preview.resource for _key, (preview, *_) in sorted(_previews().items()))
+    ways = (HeadWay(record) for record in records if record is not None and record.enabled)
+    return next((way for way in ways if way.manifest is not None and way.waits), None)
 
 
 @derivation("automation.setups_ahead", reads=SETUP_READS)
