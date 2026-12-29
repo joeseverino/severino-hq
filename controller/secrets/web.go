@@ -65,6 +65,8 @@ func (u UnitWeb) Try(ctx context.Context, path string) error {
 		"--mount", "type=bind,source="+path+",target=/run/environment,readonly", "--env", "SEVERINO_APP_ENV_PATH=/run/environment",
 		// Stand-ins for what hq-host gives a web, never the environment's to set.
 		"--env", "DJANGO_SECRET_KEY=trial", "--env", "SEVERINO_CLIENT_KEY=file",
+		// Django's checks open a database, so they get an empty one of their own.
+		"--env", "SEVERINO_DATABASE_PATH=/tmp/trial.sqlite3",
 		strings.TrimSpace(string(image)), "python", "manage.py", "check").Run()
 	// Docker's own failures are 125 and up.
 	if exit, ok := errors.AsType[*exec.ExitError](err); ok && exit.ExitCode() == 1 {
