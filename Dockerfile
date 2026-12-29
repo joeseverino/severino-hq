@@ -74,10 +74,10 @@ RUN find /install/lib/python*/site-packages -mindepth 2 -maxdepth 2 -type d \
         /install/lib/python*/site-packages/pydantic/v1 /install/bin/cffi-gen-src
 
 
-# The controller, the root secret renderer and the host's own program, one static
-# binary each: CGO off, -trimpath, so the runtime image carries no Go toolchain
-# and the binaries no build paths. Their Go is mise's, the release go.mod's
-# toolchain line names.
+# The controller, the root secret renderer, the receiver of a server whose
+# Caddy HQ manages and the host's own program, one static binary each: CGO off,
+# -trimpath, so the runtime image carries no Go toolchain and the binaries no
+# build paths. Their Go is mise's, the release go.mod's toolchain line names.
 FROM tools AS controller
 ENV PATH=/opt/go/bin:$PATH \
     CGO_ENABLED=0 \
@@ -92,6 +92,7 @@ COPY controller/ controller/
 ARG HQ_SOURCE=""
 RUN go build -trimpath -ldflags='-s -w -buildid=' -o /out/hq-controller ./controller/cmd/hq-controller \
     && go build -trimpath -ldflags='-s -w -buildid=' -o /out/hq-secrets ./controller/cmd/hq-secrets \
+    && go build -trimpath -ldflags='-s -w -buildid=' -o /out/hq-edge ./controller/cmd/hq-edge \
     && go build -trimpath -ldflags="-s -w -buildid= -X github.com/joeseverino/severino-hq/controller/host.BuildSource=${HQ_SOURCE#https://github.com/}" \
         -o /out/hq-host ./controller/cmd/hq-host
 
@@ -238,7 +239,8 @@ COPY --exclude=controller --exclude=hq_runner --exclude=tests/test_interrupted_r
 # The renderer root runs on the host. It ships in the root-run tree, beside
 # the units that name it, which hq-host copies out of the signed image: the
 # host's copy is the image's, byte for byte, and checked daily like every script.
-COPY --from=controller /out/hq-secrets /out/hq-host /app/deploy/bin/
+# The receiver is there for an administrator to install on a server from.
+COPY --from=controller /out/hq-secrets /out/hq-edge /out/hq-host /app/deploy/bin/
 # The bundle of the events Worker this host runs for its senders, beside its
 # config, which the root-run tree carries to the host as it carries the units.
 COPY --from=local-worker /out/index.js /app/deploy/workerd/

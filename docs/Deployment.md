@@ -500,7 +500,6 @@ no argument, it prints them. A test holds the first column here to it.
 | `restore ARCHIVE` | puts HQ back as a decrypted archive, or the directory it was extracted to, holds it, or changes nothing and says why ([Backup](Backup.md#restore)) |
 | `unit --serve` | answers one request on the unit socket: stops, starts or restarts the systemd unit a container names in its `severino-hq.unit` label, once that unit's own start commands are found to run the container ([Architecture](Architecture.md#a-container-its-unit-runs)); or starts, restarts, clears or enables a unit the installed release ships, unless a deploy holds the deploy lock ([Architecture](Architecture.md#hqs-own-units)) |
 | `check` | says whether HQ here is well, as any account and read-only: it answers its health check, the renderer's last run did not fail, HQ reaches Pocket ID where it signs people in, and the host is its release. It is also the host's half of `mise run check --release`. It runs `verify`, and with it the runner's sudo rules (or, where sudo asks for a password, the drift unit's run since the release was installed). It checks free disk, and that the program a sudo rule names is root's alone. Where sudo lets it read nftables, it checks that a loaded Renovate egress table is the one `hq-host` renders (an absent one waits for the next run, which loads it). `mise run check:host`, which `check --release` runs, builds it from HEAD for the host's platform and runs it from a temporary directory over SSH on `SEVERINO_HQ_DEPLOY_HOST`, so the release being checked is the one checking. Exits 0 ready, 1 a fault, 3 unverified |
-| `receiver FOLDER` | downloads the receiver this release was built with into a new FOLDER, once cosign finds this repository's main built each file ([Installing the receiver](#installing-the-receiver)) |
 | `events` | tells HQ of each container change and each start job systemd ends on the host (`severino-hq-events.service`, [Security](Security.md#the-worker-on-hqs-host)) |
 | `sign --provision CLIENT`, `sign --renew CLIENT`, `sign --serve CLIENT`, `sign --probe CLIENT` | makes (`--provision`), replaces (`--renew`) and serves (`--serve`) a client's key in the host's TPM, and proves the TPM still signs (`--probe`) ([TPM](Security.md#tpm)) |
 | `mint-keys DIR LIST` | mints once each secret the events Worker on the host shares with its senders and the listener (`severino-hq-workerd-keys.service`) |
@@ -1112,32 +1111,33 @@ a deploy cannot rewrite its own remote authorization.
 
 ### Installing the receiver
 
-`hq-edge` is a release of this repository, tagged `hq-edge-v<n>` by the version
-it prints, which appears when that version moves on main
-([`hq-edge.yml`](../.github/workflows/hq-edge.yml)). A change of the receiver's
-code moves it (`lint:edge-version`). It holds:
+The receiver ships in the signed image, so the root-owned tree on HQ's server
+holds the one this HQ was built with, proven with the rest of the release
+before a deploy installs it:
 
-| File | Installed as |
+| File in `/usr/local/lib/severino-hq/deploy` | Installed as |
 | --- | --- |
-| `hq-edge-linux-amd64` | `/usr/local/sbin/severino-hq-edge-controller`, root's, 0755 |
-| `hq-edge-dispatch` | `/usr/local/sbin/severino-hq-edge-dispatch`, root's, 0755: the forced command |
-| `hq-edge-sudoers` | `/etc/sudoers.d/severino-hq-edge-controller`, root's, 0440 |
-| `hq-edge-darwin-arm64` | nowhere: it checks a folder on a Mac (`sites:check`) |
-| `SHA256SUMS` | nowhere: the digest of each file above |
+| `bin/hq-edge` | `/usr/local/sbin/severino-hq-edge-controller`, root's, 0755 |
+| `targets/severino-hq-edge-dispatch` | `/usr/local/sbin/severino-hq-edge-dispatch`, root's, 0755: the forced command |
+| `targets/severino-hq-edge-sudoers` | `/etc/sudoers.d/severino-hq-edge-controller`, root's, 0440 |
 
-GitHub attests that the workflow built each file from main. The builds are
-reproducible: `mise run edge:build` at the release's commit gives the same
-bytes.
+For a server set up without HQ's tree, such as by an Ansible role, the same
+files are a release of this repository, as `hq-edge-linux-amd64`,
+`hq-edge-dispatch` and `hq-edge-sudoers`. It is tagged `hq-edge-v<n>` by the
+version the receiver prints, and appears when that version moves on main
+([`hq-edge.yml`](../.github/workflows/hq-edge.yml)). A change of the receiver's
+code moves it (`lint:edge-version`). The release adds `hq-edge-darwin-arm64`,
+which checks a folder on a Mac (`sites:check`), and `SHA256SUMS`. GitHub attests
+that the workflow built each file from main, and the builds are reproducible:
+`mise run edge:build` at the release's commit gives the same bytes.
 
 A server needs these, in this order, whether a person or an Ansible role does
 them:
 
-1. The three files, in a folder made on HQ's server once cosign finds that this
-   repository's main built each. It is the release this HQ was built with, and
-   takes no GitHub account:
+1. The three files, in a folder made on HQ's server:
 
    ```sh
-   sudo hq-host receiver hq-edge
+   mkdir -p hq-edge && cp /usr/local/lib/severino-hq/deploy/bin/hq-edge /usr/local/lib/severino-hq/deploy/targets/severino-hq-edge-* hq-edge/
    ```
 
 2. A key for HQ alone, made beside the folder:
@@ -1157,9 +1157,9 @@ them:
 4. The three files installed, the sudo rule last:
 
    ```sh
-   sudo install -o root -g root -m 0755 hq-edge/hq-edge-linux-amd64 /usr/local/sbin/severino-hq-edge-controller &&
-   sudo install -o root -g root -m 0755 hq-edge/hq-edge-dispatch /usr/local/sbin/severino-hq-edge-dispatch &&
-   sudo install -o root -g root -m 0440 hq-edge/hq-edge-sudoers /etc/sudoers.d/severino-hq-edge-controller
+   sudo install -o root -g root -m 0755 hq-edge/hq-edge /usr/local/sbin/severino-hq-edge-controller &&
+   sudo install -o root -g root -m 0755 hq-edge/severino-hq-edge-dispatch /usr/local/sbin/severino-hq-edge-dispatch &&
+   sudo install -o root -g root -m 0440 hq-edge/severino-hq-edge-sudoers /etc/sudoers.d/severino-hq-edge-controller
    ```
 
 5. The key, held to the forced command, in a file only root writes, so the
@@ -1192,9 +1192,9 @@ when it is older than HQ needs, which is version 9 where the sites are in
 Forgejo. Until it is updated HQ offers no change of the server's sites. To
 update one, do steps 1 and 4 again.
 
-What the server trusts is its administrator and this repository's main, as
-GitHub attests it. The controller's key reaches only the receiver's operations,
-so no deploy can replace the receiver.
+What the server trusts is its administrator and this repository's main, whose
+signed image the files came in. The controller's key reaches only the
+receiver's operations, so no deploy can replace the receiver.
 
 ### Connecting a Caddy server
 
