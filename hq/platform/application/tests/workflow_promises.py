@@ -303,7 +303,8 @@ class Promises:
 
     def _a_head_is_applied_once(self) -> None:
         """No request to apply a head waits once that head's apply was
-        asked, by whichever command, nor is one apply of a preview queued over another."""
+        asked on every machine it names, by whichever command, nor is one apply
+        of a preview queued over another."""
 
         waiting = pending(principal=self.test.person, limit=None)
         applies = [held for held in waiting if held.resource_key == resource_key(HOST_APPLY.id)]
@@ -311,7 +312,11 @@ class Promises:
             assert held.instance is not None, f"{held} is a step of no head"
             assert held.instance.workflow == "head_apply", f"{held} is filed on {held.instance}"
             since = held.instance.operations.filter(created_at__gte=held.created_at).exclude(input__has_key="check")
-            assert not since, f"{held} waits though its head's apply was asked"
+            asks = held.payload.get("operation_id")
+            hosts = OperationRequest.objects.get(pk=asks).input["hosts"] if asks else held.payload["hosts"]
+            # One on some of its machines leaves the rest to be applied.
+            whole = [run for run in since if set(hosts) <= set(run.input["hosts"])]
+            assert not whole, f"{held} waits though {whole} was asked to apply its head"
         for release in OperationRequest.objects.filter(instance__workflow="head_apply", input__operation=APPLY):
             setup = release.instance.operations.filter(input__operation=HOST_APPLY.id).exclude(input__has_key="check")
             assert setup.filter(state=OperationRequest.State.SUCCEEDED).exists(), f"{release} follows no setup"
