@@ -166,6 +166,7 @@ class GitHubAccountTests(TestCase):
         self.client.post(reverse("github_disconnect"), {RETRY_KEY_FIELD: new_key()})
         self.assertIsNone(self.claimed()["operation"])
         self.assertFalse(LinkedAccount.objects.filter(provider="github").exists())
+        self.assertContains(self.client.get(reverse("connection")), "Not connected.")
 
     def test_an_answer_that_connects_nothing_says_why_but_for_a_cancel(self):
         for error, said in (

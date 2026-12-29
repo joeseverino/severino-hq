@@ -17,7 +17,7 @@ lazy from django.contrib.auth import get_user_model
 lazy from django.contrib.auth.models import User
 
 from hq.platform.core.columns import longest
-from hq.platform.core.models import LinkedAccount
+from hq.platform.core.models import AuditLog, LinkedAccount
 lazy from hq.domains.control_plane.observations.github import PROFILE_KIND, InstallationRecord
 lazy from hq.domains.control_plane.provider_adapters.github_account import (
     ACCOUNT_KIND,
@@ -26,7 +26,7 @@ lazy from hq.domains.control_plane.provider_adapters.github_account import (
     GitHubMadeAs,
 )
 lazy from hq.domains.control_plane.sealed_secret import sealed_slots
-lazy from hq.platform.core.audit import say_on_delete, say_on_save
+lazy from hq.platform.core.audit import audited_labels, say_on_delete, say_on_save
 
 from .projection import projected
 lazy from .facts import last_held
@@ -303,6 +303,14 @@ def account_ended(operation: OperationRequest) -> None:
 def forget(linked: LinkedAccount) -> None:
     say_on_delete(linked, f"Disconnected {linked.named}")
     linked.delete()
+
+
+def forgotten_since(person: int, at: datetime) -> bool:
+    """Whether ``person`` had HQ forget their GitHub account themselves after ``at``, as its audit event says."""
+
+    gone = AuditLog.objects.filter(object_type=audited_labels()[LinkedAccount], action=AuditLog.Action.DELETED)
+    named = str(LinkedAccount(user_id=person, provider=LinkedAccount.Provider.GITHUB))
+    return gone.filter(user=person, object_repr=named, created_at__gt=at).exists()
 
 
 def sign_in_subject(issuer: str, subject: str) -> str:

@@ -38,7 +38,7 @@ from .connections.rows import offered_rows
 from .effects import Effect
 from .facts import last_held
 from .integration_specs import CapabilitySpec
-from .linked_accounts import forget, github_account_of
+from .linked_accounts import forget, forgotten_since, github_account_of
 from .record_errors import PolicyError, RecordConflict, Sentence, worded
 from .resource_operations import OperationAsked, queue_reconcile
 from .sealed_secrets import SEALS, set_secret
@@ -169,6 +169,9 @@ def connected(person: int) -> Connected:
     mine = f"{account_key(person)}:"
     last = OperationRequest.objects.filter(idempotency_key__gte=mine, idempotency_key__lt=f"{mine[:-1]};")
     newest = last.select_related("resource").order_by("-created_at").first()
+    # What failed before they disconnected is over with it.
+    if linked is None and newest and newest.completed_at and forgotten_since(person, newest.completed_at):
+        newest = None
     return Connected(
         login=linked.login if linked else "",
         since=linked.updated_at if linked else None,
