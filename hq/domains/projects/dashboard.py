@@ -94,8 +94,6 @@ def panel(*, principal: Principal) -> Section:
                 Cell.of(entity_link("project", row["slug"], label=row["name"])).beside(row["category_label"]),
                 Cell(moment=moment(row["last_push_at"])),
             ),
-            # Its category's color stands before its name (``data-category``, cards.css), which says it in words.
-            data={"category": row["category"]},
         )
         for row in active["latest"]
     ]

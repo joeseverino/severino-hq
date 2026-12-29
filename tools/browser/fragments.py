@@ -34,6 +34,7 @@ from tools.browser.fragment_probes import (
     _SEEN,
     _VISIT_DONE,
     _VISIT_LIVE,
+    KEEP_WHAT_IS_SPOKEN,
     LIST,
     NOTED,
     NOTED_REFUSED,
@@ -698,6 +699,7 @@ class FragmentBrowserTests(BrowserGate):
         reader's words and the keyboard on its button, and sends again when
         pressed again."""
 
+        self.page.add_init_script(KEEP_WHAT_IS_SPOKEN)
         self.page.goto(f"{ORIGIN}/probe-noted/", wait_until="load")
         self.page.locator("[name=note]").fill("example")
         self.slow = {"/probe-noted/save/"}

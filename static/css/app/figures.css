@@ -163,17 +163,16 @@ foreignObject > .chart-cats > .chart-category { justify-self: center; inline-siz
 /* A stacked key's name goes under its figure where its column cannot hold both on a line. */
 .chart-legend.stacked > * { flex-wrap: wrap; }
 .chart-legend.stacked b { min-inline-size: 5.5em; }
-/* A mark: a dot for a state or a kind, a key (`swatch-key`, square) for a series
-   or a category, one size wherever it stands, colored by its slot or what its
+/* A mark: a dot for a state or a kind, a key (`swatch-key`, square) for a series,
+   one size wherever it stands, colored by its slot or what its
    part sets. A part that draws one writes the class; one drawn as generated
    content is named here. */
-.swatch, .swatch-key, .toned-dot::before, .month-item::before, .visit-status:not(:empty)::before, .brand::before,
-[data-category] strong[data-cell="name"]::before {
+.swatch, .swatch-key, .toned-dot::before, .month-item::before, .visit-status:not(:empty)::before, .brand::before {
   display: inline-block; flex: none;
   inline-size: var(--mark-size, 8px); block-size: var(--mark-size, 8px);
   border-radius: var(--radius-pill); background: var(--slot, currentColor);
 }
-.swatch-key, .brand::before, [data-category] strong[data-cell="name"]::before { border-radius: var(--radius-sm); }
+.swatch-key, .brand::before { border-radius: var(--radius-sm); }
 /* A mark keying a state takes the color its tone draws a mark in. */
 :is(.swatch, .swatch-key):is(.tone-good, .tone-attention, .tone-serious, .tone-neutral) { --slot: var(--tone-mark); }
 /* `.chart-scroll` has no rule on purpose: a chart has no floor, so there is nothing to scroll, and an end label hangs into the card's padding. */
@@ -372,9 +371,10 @@ foreignObject > .chart-cats > .chart-category { justify-self: center; inline-siz
 }
 /* What names a value is sentence case in the muted voice; capitals are for a kicker over a group (`.eyebrow`), never a value's name. Its mark is quieter than its words, and a label too long for its cell wraps beside its mark, never under it. */
 .facts-band dt { display: flex; align-items: flex-start; gap: var(--space-3); min-width: 0; color: var(--muted); font-size: var(--text-xs); }
-.facts-band .fact-label { min-width: 0; }
-/* A label that opens a tip is a target tall over the space its line leaves, and its line stays as tall as its neighbors'. */
-.fact-label[data-tip] { margin-block: calc((1.2em - var(--target-min)) / 2); }
+.fact-label { min-width: 0; padding-block: 0; }
+/* A target that stands close over the next (a label that opens a tip, a row's title) is a target tall by an area from above it, so nothing moves and it lies over no neighbor. */
+:is(.row-line > a, .fact-label[data-tip]) { position: relative; }
+:is(.row-line > a, .fact-label[data-tip])::before { content: ""; position: absolute; inset: min(0px, calc(1lh - var(--target-min))) 0 0; }
 .facts-band .band-icon { display: contents; }
 .facts-band .band-icon .icon { flex: none; width: 14px; height: 14px; margin-top: 1px; color: var(--muted-2); }
 /* The value's line is a target tall (`--target-min`) whatever it holds, and a link in it is a box of that line's height set by its top, so a linked value is a target and stands on the line an unlinked one does, a zero beside a count of 13 alike. A word longer than its line breaks where it overflows (`break-word`), which leaves the fact's least width at its longest word: `anywhere` would size it to a letter, splitting a count from its noun. */
@@ -506,7 +506,7 @@ foreignObject > .chart-cats > .chart-category { justify-self: center; inline-siz
 .facts-inline .band-icon { order: 0; align-self: center; width: auto; height: auto; background: none; font-size: var(--text-md); }
 .facts-inline .fact-value { order: 1; margin: 0; color: var(--ink); font-weight: 650; font-variant-numeric: tabular-nums; }
 .facts-inline .fact-value a { text-decoration: none; }
-.facts-inline .fact-label { order: 2; min-width: 0; }
+.facts-inline .fact-label { order: 2; }
 .facts-inline .fact:has(> .fact-detail) .fact-label { margin-inline-end: calc(var(--dot-gap) - .3em); }
 .facts-inline .fact-detail { order: 3; min-width: 0; margin: 0; }
 .facts-inline .fact-detail > small { font-size: inherit; }

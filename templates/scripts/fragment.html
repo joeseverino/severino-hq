@@ -1,8 +1,6 @@
 {% load static %}{% comment %}
 fragment.js, after the requests it builds on (scripts/requests.html), with
-every frame it clones; and the page's one announcer, the status through which
-it says what a press is doing, a refusal, and each status an answer changed. A
-page loads the script only through this part (ScriptFrameTests), so no page
+every frame it clones. A page loads the script only through this part (ScriptFrameTests), so no page
 has it without its frames.
 
 The frame is the empty warning notice, so a line the script adds is the part
@@ -11,5 +9,4 @@ leaves out in an info notice, drawn only in the saved copy it runs in.
 {% endcomment %}{% include "scripts/requests.html" %}
 <template data-notice="warning">{% notice tone="warning" %}{% endnotice %}</template>{% if saved_copy %}
 <template data-notice="info">{% notice tone="info" %}{% endnotice %}</template>{% endif %}
-<p class="visually-hidden" role="status" data-announcer></p>
 <script src="{% static 'js/fragment.js' %}" {% csp_nonce_attr %} defer></script>

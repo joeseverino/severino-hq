@@ -116,23 +116,6 @@
      select) is named by its label and wears a button's --line instead. */
   --field-line: light-dark(#84847f, #787a82);
 
-  /* Category identity. Like --series-* these are a set, not a list: they are
-     chosen against each other and against the page for separation under
-     normal and color-deficient vision. Changing one means re-checking all. */
-  --cat-homelab: light-dark(#2e7d8c, #5bb4c4);
-  --cat-automation: light-dark(#6c4ab5, #a18ae6);
-  --cat-wordpress-security: light-dark(#1b6b3f, #4fb47b);
-  --cat-cloudflare: light-dark(#c2691c, #e39150);
-  --cat-dns-email-security: light-dark(#7a3886, #bf82cc);
-  --cat-vps: light-dark(#21525c, #6aa6b4);
-  --cat-tailscale: light-dark(#2a5cb0, #7399e6);
-  --cat-adguard: light-dark(#1e5e3a, #56a87a);
-  --cat-networking: light-dark(#4c4f5c, #9a9fb0);
-  --cat-tls-certificates: light-dark(#8c5a16, #cc9a4c);
-  --cat-cybersecurity-labs: light-dark(#9b2a2a, #e57373);
-  --cat-other: light-dark(#6b6b73, #a4a4ad);
-
-  /* Topology node kinds: the same kind of set as --cat-*, for the graph. */
   --topology-lane-head: 44px;
 
   /* Print is a different medium: its ink is ink, not the screen palette. */

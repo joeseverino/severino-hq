@@ -384,11 +384,15 @@ def noted_page(saved=""):
     return part_page("Probe", region)
 
 
-# What the reader is told and where: the form's own line, the announcer,
+# Every engine keeps what is spoken, which none lets a page read back.
+KEEP_WHAT_IS_SPOKEN = "document.ariaNotify = (text) => { document.spoken = text; }"
+
+
+# What the reader is told and where: the form's own line, what was spoken,
 # the keyboard, the field and whether the form is still sending.
 NOTED = """() => ({
   line: document.querySelector('[data-fragment-status]')?.textContent.trim() ?? null,
-  heard: document.querySelector('[data-announcer]').textContent,
+  heard: document.spoken,
   focus: document.activeElement.textContent.trim(),
   note: document.querySelector('[name=note]').value,
   busy: document.querySelectorAll('[aria-busy]').length,

@@ -106,16 +106,9 @@ const hqFragment = (() => {
     hqWord(line, text, link);
     region.replaceChildren(line);
   };
-  // The page's one announcer (scripts/fragment.html), which says to
-  // assistive technology what a press is doing, why it was refused, and each
-  // status an answer changed. It is emptied first, so a line said again is
-  // heard again.
-  const speak = (text) => {
-    const announcer = document.querySelector("[data-announcer]");
-    if (!announcer || !text) return;
-    announcer.textContent = "";
-    window.requestAnimationFrame(() => { announcer.textContent = text; });
-  };
+  // Says to assistive technology what a press is doing, why it was refused,
+  // and each status an answer changed. Playwright's WebKit is built without it.
+  const speak = (text) => { if (text) document.ariaNotify?.(text); };
   const STATUS = "[role=status]";
   const statusesOf = (roots) =>
     roots.flatMap((root) => hqWithin(root, STATUS)).map((line) => line.textContent.trim()).filter(Boolean);
@@ -797,8 +790,7 @@ const hqFragment = (() => {
 
   // Every submit keeps the button's label, size, focus and posted value.
   // The button's own busy band gives visible feedback (page.css), and the
-  // page's one announcer says the form's words for it. Only undo marks this
-  // press added.
+  // form's words for it are spoken. Only undo marks this press added.
   const sending = (form, submitter) => {
     const controls = [...form.elements].filter((control) =>
       control.type === "submit" && !control.hasAttribute("aria-disabled"));
@@ -883,8 +875,8 @@ const hqFragment = (() => {
       if (submitter && !submitter.dispatchEvent(refusal(said))) return;
       // A press's region is the page's content, which keeps what it shows:
       // each line is said where the server says how a post went, among the
-      // page's messages, whose alert is heard. Anywhere else the announcer
-      // says it too.
+      // page's messages, whose alert is heard. Anywhere else it is
+      // spoken too.
       if (pressed && !status?.isConnected) {
         sayOn(region, said);
         return;
