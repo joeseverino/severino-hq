@@ -519,7 +519,7 @@ COMMANDS: dict[str, Callable[[Repository], Runs]] = {
 PINS_UNREAD = "Workflows not read yet. Pin their actions before requiring it."
 # Said once on a pinning plan where a repository calls another's workflows.
 # Which workflows is the list of steps under it.
-PINS_CALLED = "It calls another repository's workflow, which is not read, so requiring pinning is not offered."
+PINS_CALLED = "It calls a workflow HQ doesn't read, so requiring pinning is not offered."
 
 
 def left_out(check: _Check, missing: list[Repository]) -> str:
@@ -534,12 +534,7 @@ def left_out(check: _Check, missing: list[Repository]) -> str:
     if unread:
         parts.append(f"{', '.join(unread)}: {PINS_UNREAD}")
     if unresolved:
-        parts.append(
-            ended(
-                f"HQ could not resolve these tags to commits, so pinning stays optional until you pin them by hand: "
-                f"{'; '.join(unresolved)}"
-            )
-        )
+        parts.append(ended(f"HQ could not find the commits of these tags. Pin them by hand: {'; '.join(unresolved)}"))
     if called:
         parts.append(PINS_CALLED)
     return prose(*parts)

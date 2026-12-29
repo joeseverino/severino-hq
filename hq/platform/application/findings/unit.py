@@ -351,7 +351,7 @@ def _kept(estate: FindingEstate, node: TopologyNode, unit: UnitState) -> tuple[A
     return (ByHand("Check the connections HQ's machine keeps", "sudo hq-host connect", Why.SUDO, notes=(note,)),)
 
 
-_STAYS_DOWN = Level(Tone.SERIOUS, "a job failed that nothing is known to start again on its own")
+_STAYS_DOWN = Level(Tone.SERIOUS, "a job failed, and nothing is known to start it again")
 _RUNS_AGAIN = Level(
     Tone.ATTENTION, "a scheduled job failed, which its timer runs again, or one run of a template failed"
 )

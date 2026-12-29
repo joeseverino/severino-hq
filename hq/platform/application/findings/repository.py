@@ -68,7 +68,7 @@ def _about(repo: Repository, part: str = "", **fields: Any) -> Finding:
 
 
 # Where a finding of a repository stands once the reading it is drawn from is old.
-LAST_KNOWN = Level(Tone.ATTENTION, "its repository was last read too long ago to know that it still stands")
+LAST_KNOWN = Level(Tone.ATTENTION, "its repository's last read is out of date")
 
 
 def _as_read(repo: Repository, found: Said) -> Finding:

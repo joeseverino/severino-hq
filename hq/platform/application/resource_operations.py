@@ -877,7 +877,7 @@ def _live_version(resource: ManagedResource) -> Live:
 
     found = found_live(resource.kind, resource.spec)
     if found is None:
-        raise PolicyError("No live record was last seen for this one, so there is nothing to accept.")
+        raise PolicyError("HQ has found no live record of this one.")
     # Keeping an earlier read would declare the value HQ just undid.
     if not read_since_change(resource):
         raise PolicyError("HQ changed this record after its last read. Keep it once the next read lists it.")

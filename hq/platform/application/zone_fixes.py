@@ -40,7 +40,7 @@ lazy from .zones import find_zone
 
 RAISE_TLS = "infrastructure.zone.tls.update"
 CLEAR_CHALLENGES = "infrastructure.zone.challenges.delete"
-STRICT_TAKES_DOWN = "Strict encryption takes any site on {zone} down whose origin lacks a valid certificate."
+STRICT_TAKES_DOWN = "Strict encryption takes down any site on {zone} whose origin lacks a valid certificate."
 
 
 def _raised(zone: ManagedResource) -> Change:
