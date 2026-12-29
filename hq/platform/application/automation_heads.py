@@ -33,13 +33,25 @@ lazy from hq.platform.core.attribution import hqs_own
 from . import automation_adoption
 from .app_release_runs import after_setup, carries, named_on, release_of, released_after, released_since
 from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing
-from .automation_manifest import REVISION_INPUT as REVISION, selects
+from .automation_manifest import REVISION_INPUT as REVISION
 from .automation_runs import AGAIN, APPLY as APPLY_PRESS
 from .automation_sources import commits_between, entry_url, holds, source_head, subject_of
 from .derivations import derivation
-from .derived_inputs import SETUP_READS
+from .derived_inputs import HEAD_READS, SETUP_READS
 from .findings.steps import Do, Yours
-from .head_moves import PREVIEW as PREVIEW_PRESS, Waits, compared, judged
+from .head_moves import (
+    PREVIEW as PREVIEW_PRESS,
+    Asked,
+    Waits,
+    began,
+    changes,
+    compared,
+    due,
+    judged,
+    previewed,
+    previews,
+    ran_on,
+)
 from .head_rejection import Rejection, rejection
 from .host_recap import Changes, InSync, NotTold, few_parts, hosts_said, only_moves
 from .instance_rows import did_again
@@ -57,7 +69,6 @@ lazy from .automation_adoption import Adoption, adopting, operation_registry, sc
 lazy from .automation_procedures import AdoptedProcedure
 lazy from .automation_runs import (
     CHECK,
-    NEVER_STARTED,
     applies_all,
     applying,
     capability_name,
@@ -83,6 +94,33 @@ lazy from .work_runs import ACTION_NEEDED, run_url, standings
 PREVIEW_HEAD = Titled("automation.head.preview", "Previewed a new head")
 
 
+@dataclass(frozen=True, slots=True)
+class Judgment:
+    """How the head of the playbooks' branch, as HQ last read it, stands with one playbook."""
+
+    head: str = ""
+    # Whether that is still to be scanned or previewed, before which nobody knows what applying it does.
+    behind: bool = True
+    # Why it runs nothing until a person asks for its preview, None where it waits for nobody.
+    held: Waits | None = None
+
+
+@derivation("automation.heads_judged", reads=HEAD_READS)
+def judgments() -> dict[str, Judgment]:
+    """The judgment of each playbook that previews each head, by its record's key."""
+
+    head = source_head()
+    scanned, found = scanned_files(head) is not None, dict[str, Judgment]()
+    for manifest in operation_registry().values():
+        if manifest.previews_head:
+            owed = bool(head) and due(manifest, head)
+            waits = judged(manifest, head) if owed else None
+            found[resource_key(manifest.id)] = Judgment(
+                head, owed or not scanned, waits if isinstance(waits, Waits) else None
+            )
+    return found
+
+
 @dataclass(frozen=True)
 class HeadWay:
     """A playbook's record, and its way to its machines at the head HQ last read."""
@@ -102,17 +140,19 @@ class HeadWay:
         found = manifest_of(self.record.spec)
         return found if found is not None and found.previews_head else None
 
-    @cached_property
+    @property
+    def judgment(self) -> Judgment:
+        """How its branch's newest head stands with it."""
+
+        return judgments().get(self.record.key, Judgment())
+
+    @property
     def held(self) -> Waits | None:
         """Why its branch's newest head runs nothing until a person asks
         (``head_moves.judged``), None where that waits for nobody."""
 
-        head = read_once("automation_heads.head", source_head)
-        if not head or self.manifest is None or not _due(self.manifest, head):
-            return None
-        if "@" in self.named and self.named != _at(self.record.key, head):
-            return None
-        return found if isinstance(found := judged(self.manifest, head), Waits) else None
+        newest = "@" not in self.named or self.named == _at(self.record.key, self.judgment.head)
+        return self.judgment.held if newest else None
 
     @cached_property
     def head(self) -> str:
@@ -124,15 +164,14 @@ class HeadWay:
 
         if not self.manifest:
             return ""
-        previewed = "" if self.held else _previewed(self.record.key)[0]
-        return previewed or read_once("automation_heads.head", source_head)
+        return ("" if self.held else previewed(self.record.key)[0]) or self.judgment.head
 
     @property
     def asked(self) -> Asked:
         """Its newest preview, the newest run that acted at its head since,
         each however asked, and the release that run went on to."""
 
-        return (None, None, None) if self.held else _previews().get(self.record.key, (None, None, None))
+        return (None, None, None) if self.held else previews().get(self.record.key, (None, None, None))
 
     @cached_property
     def unpreviewed(self) -> bool:
@@ -213,7 +252,7 @@ class HeadWay:
         preview = self.asked[0]
         if preview is None or preview.state != OperationRequest.State.SUCCEEDED or self.rejected is not None:
             return False
-        return outdated(preview.input or {}) and not _began(preview)
+        return outdated(preview.input or {}) and not began(preview)
 
     @cached_property
     def rejected(self) -> Rejection | None:
@@ -233,8 +272,7 @@ class HeadWay:
     def behind(self) -> bool:
         """Whether a newer head is still to be scanned or previewed, before which nobody knows what applying it does."""
 
-        head = source_head()
-        return self.manifest is not None and (scanned_files(head) is None or _due(self.manifest, head))
+        return self.manifest is not None and self.judgment.behind
 
     @property
     def instance(self) -> WorkflowInstance | str:
@@ -511,65 +549,17 @@ def previewing(flow: Flow | None) -> Callable[[], None] | None:
 
     if flow is None:
         return None
-    preview, *_ = _previews().get(flow.key.rpartition("@")[0], (None,))
+    preview, *_ = previews().get(flow.key.rpartition("@")[0], (None,))
     if preview is not None and (way := preview.instance) is not None and way.key != flow.key:
         return replacing(way, HEAD.url(flow.key))
     return None
-
-
-# A head's newest preview, the run that applied it, and the release of its apps after that.
-type Asked = tuple[OperationRequest | None, OperationRequest | None, OperationRequest | None]
-
-
-@projected
-def _previews() -> dict[str, tuple[OperationRequest, OperationRequest | None, OperationRequest | None]]:
-    """The newest preview of each playbook at the head it last went to, the
-    newest run of it that acted at that head since and the release of apps
-    that run went on to, by its record's key: none of the heads before, none on
-    other machines alone, and no apply that ended before it started, which changed nothing."""
-
-    at_heads = OperationRequest.objects.filter(instance__workflow=HEAD.name, **{f"input__{CHECK}": True})
-    # In that order the last of each playbook's is its newest.
-    newest = dict(at_heads.order_by("instance__opened_at", "created_at").values_list("resource", "pk"))
-    runs = OperationRequest.objects.select_related("resource", "approval", "instance")
-    found = {each.instance.key: each for each in runs.filter(pk__in=newest.values()) if each.instance}
-    at_them = runs.filter(instance__workflow=HEAD.name)
-    acted = at_them.filter(instance__key__in=found).exclude(input__has_key=CHECK).order_by("created_at")
-    own = acted.filter(resource__in=[each.resource_id for each in found.values()])
-    applies = {
-        each.instance.key: each
-        for each in own.exclude(NEVER_STARTED)
-        if each.instance
-        and (preview := found[each.instance.key]).created_at < each.created_at
-        and _on(each.input, preview.input["hosts"])
-    }
-    # What follows an apply in its instance is the release: of another playbook, whether or not it started.
-    after = acted.filter(instance__key__in=applies, action=OperationRequest.Action.RUN) if applies else ()
-    releases = {
-        each.instance.key: each
-        for each in after
-        if each.instance
-        and each.resource_id != found[each.instance.key].resource_id
-        and each.created_at > applies[each.instance.key].created_at
-    }
-    return {each.resource.key: (each, applies.get(at), releases.get(at)) for at, each in found.items() if each.resource}
-
-
-def _began(preview: OperationRequest) -> bool:
-    """Whether a run that acts at the head of ``preview``, on its machines, began after it and did not fail."""
-
-    states = (OperationRequest.State.CLAIMED, OperationRequest.State.SUCCEEDED)
-    at = {"instance__workflow": HEAD.name, "instance__key": preview.instance.key} if preview.instance else {}
-    since = OperationRequest.objects.filter(**at, resource=preview.resource_id, created_at__gt=preview.created_at)
-    began = since.filter(state__in=states).exclude(input__has_key=CHECK).values_list("input", flat=True)
-    return any(_on(asked, preview.input["hosts"]) for asked in began)
 
 
 def _way_of(preview: OperationRequest) -> Asked | None:
     """What was last asked on the way ``preview`` ran on, None where it ran at no head."""
 
     flow, record = flow_of(preview), preview.resource
-    return _previews()[record.key] if flow is not None and flow.sequence == HEAD.name and record is not None else None
+    return previews()[record.key] if flow is not None and flow.sequence == HEAD.name and record is not None else None
 
 
 def replaced(preview: OperationRequest) -> bool:
@@ -626,7 +616,9 @@ def commits_applied(
 def applied_at(key: str, hosts: Collection[str], before: datetime | None = None) -> str:
     """The commit the playbook whose record is ``key`` last succeeded at on ``hosts``, by ``before`` where given."""
 
-    settled = (asked for at, asked in _applied().get(key, ()) if (before is None or at < before) and _on(asked, hosts))
+    settled = (
+        asked for at, asked in _applied().get(key, ()) if (before is None or at < before) and ran_on(asked, hosts)
+    )
     return next((str(asked["parameters"].get(REVISION, "")) for asked in settled), "")
 
 
@@ -640,7 +632,7 @@ def settled_at(manifest: AdoptedProcedure, hosts: Collection[str]) -> str:
     settled = (
         str(run.input["parameters"].get(REVISION, ""))
         for run in ran.order_by("-created_at")[:HISTORY_KEPT].iterator(chunk_size=10)
-        if _on(run.input, hosts) and (CHECK not in run.input or isinstance(told(run), InSync))
+        if ran_on(run.input, hosts) and (CHECK not in run.input or isinstance(told(run), InSync))
     )
     return next(settled, "")
 
@@ -651,16 +643,10 @@ def _set_up_on(manifest: AdoptedProcedure, host: str) -> Collection[str]:
     return (host,) if manifest.admits(MACHINE_KIND, host) else manifest.hosts
 
 
-def _on(asked: Mapping[str, Any], hosts: Collection[str]) -> bool:
-    """Whether the run ``asked`` for ran on each of ``hosts``."""
-
-    return set(hosts) <= set(asked["hosts"])
-
-
 def ran_for(run: OperationRequest, host: str) -> bool:
     """Whether ``run`` was asked for where its playbook sets ``host`` up, and not on other machines alone."""
 
-    return (manifest := manifest_of(run.input)) is not None and _on(run.input, _set_up_on(manifest, host))
+    return (manifest := manifest_of(run.input)) is not None and ran_on(run.input, _set_up_on(manifest, host))
 
 
 def set_up_for(setup: str, hosts: Iterable[str], commit: str) -> bool:
@@ -760,42 +746,8 @@ def _set_up_by(manifest: AdoptedProcedure, host: str, head: str) -> frozenset[st
         for page in released & each.keys()
         for sha in [page.rpartition("/")[2]]
         if (before := scanned_files(next(iter(parents[sha] or ()), ""))) and (now := scanned_files(sha))
-        if _changes(manifest, before, now)
+        if changes(manifest, before, now)
     )
-
-
-def _previewed(key: str) -> tuple[str, str]:
-    """The head the newest preview of the playbook whose record is ``key``
-    ran at, and the playbook's revision it ran as; both "" before any."""
-
-    preview, *_ = _previews().get(key, (None,))
-    ran = (preview.input or {}) if preview is not None else {}
-    return str((ran.get("parameters") or {}).get(REVISION, "")), str(ran.get("revision", ""))
-
-
-def _changes(manifest: AdoptedProcedure, before: Mapping[str, str], after: Mapping[str, str]) -> bool:
-    """Whether a path of ``manifest`` differs between two scans' files (``scanned_files``)."""
-
-    changed = {path for path in before.keys() | after.keys() if before.get(path) != after.get(path)}
-    return any(selects(manifest.paths, path) for path in changed)
-
-
-def _due(manifest: AdoptedProcedure, head: str) -> bool:
-    """Whether ``head`` changes a path of ``manifest`` since the head it was
-    last previewed at, as the scans of the two read them, or the playbook
-    was adopted anew since its preview of ``head``, which nothing applied:
-    one preview for each head and each revision of its playbook. A head not
-    yet scanned waits for its scan; one with no preview or scan before it is due."""
-
-    since, revision = _previewed(key := resource_key(manifest.id))
-    if since == head:
-        preview = _previews()[key][0]
-        return revision != manifest.revision and not _began(preview) and rejection(preview) is None
-    after = scanned_files(head)
-    if after is None:
-        return False
-    before = scanned_files(since) if since else None
-    return before is None or _changes(manifest, before, after)
 
 
 def settled() -> None:
@@ -821,7 +773,7 @@ def preview_heads() -> None:
     if not head:
         return
     for manifest in operation_registry().values():
-        if not manifest.previews_head or not _due(manifest, head):
+        if not manifest.previews_head or not due(manifest, head):
             continue
         parameters = manifest.input_type.model_validate({REVISION: head}).model_dump(mode="json")
         bound = {"operation": manifest.id, "revision": manifest.revision, "parameters": parameters}

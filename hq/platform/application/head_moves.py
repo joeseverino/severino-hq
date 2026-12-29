@@ -9,7 +9,7 @@ GitHub's own activity list says as the repository is read, never what an event
 told of it. docs/Architecture.md, "Applying each head".
 """
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, replace
 from itertools import dropwhile
 from typing import Annotated, Any
@@ -22,21 +22,25 @@ from hq.domains.control_plane.observations.github import BranchMove
 lazy from hq.domains.control_plane.provider_adapters.github_account import GitHubMadeAs
 
 from .approval_subjects import Change, every_call
-from .automation_manifest import REVISION_INPUT as REVISION
+from .automation_manifest import REVISION_INPUT as REVISION, selects
 from .command_fields import Describe, RequiredText
 from .command_target import Addressed
 from .effects import Effect
+from .head_rejection import rejection
 from .integration_specs import CapabilitySpec
 from .labels import short_commit
+from .projection import projected
 from .record_errors import PolicyError
 from .roles import holds_now
 from .security import OPERATOR_INTERFACES, Capability, Principal, consenter
 from .tables import Fact
 lazy from .app_update_approval import COMMITS
-lazy from .automation_adoption import operation_registry
-lazy from .automation_heads import HeadWay, applied_at, head_flow
+lazy from .automation_adoption import operation_registry, scanned_files
+lazy from .automation_heads import HEAD, HeadWay, applied_at, head_flow
 lazy from .automation_procedures import AdoptedProcedure
 lazy from .automation_runs import (
+    CHECK,
+    NEVER_STARTED,
     RunAsked,
     RunCommand,
     command_type,
@@ -188,6 +192,96 @@ def vouch(manifest: AdoptedProcedure, commit: str, acting: Principal) -> None:
         raise PolicyError("HQ has yet to read who merged this commit.", settles=True)
     if not isinstance(found, Vouched):
         raise PolicyError("This commit waits for an operator to preview it.")
+
+
+# ----- Which head each playbook was last previewed at, and whether one is due.
+
+# A head's newest preview, the run that applied it, and the release of its apps after that.
+type Asked = tuple[OperationRequest | None, OperationRequest | None, OperationRequest | None]
+
+
+@projected
+def previews() -> dict[str, tuple[OperationRequest, OperationRequest | None, OperationRequest | None]]:
+    """The newest preview of each playbook at the head it last went to, the
+    newest run of it that acted at that head since and the release of apps
+    that run went on to, by its record's key: none of the heads before, none on
+    other machines alone, and no apply that ended before it started, which changed nothing."""
+
+    at_heads = OperationRequest.objects.filter(instance__workflow=HEAD.name, **{f"input__{CHECK}": True})
+    # In that order the last of each playbook's is its newest.
+    newest = dict(at_heads.order_by("instance__opened_at", "created_at").values_list("resource", "pk"))
+    runs = OperationRequest.objects.select_related("resource", "approval", "instance")
+    found = {each.instance.key: each for each in runs.filter(pk__in=newest.values()) if each.instance}
+    at_them = runs.filter(instance__workflow=HEAD.name)
+    acted = at_them.filter(instance__key__in=found).exclude(input__has_key=CHECK).order_by("created_at")
+    own = acted.filter(resource__in=[each.resource_id for each in found.values()])
+    applies = {
+        each.instance.key: each
+        for each in own.exclude(NEVER_STARTED)
+        if each.instance
+        and (preview := found[each.instance.key]).created_at < each.created_at
+        and ran_on(each.input, preview.input["hosts"])
+    }
+    # What follows an apply in its instance is the release: of another playbook, whether or not it started.
+    after = acted.filter(instance__key__in=applies, action=OperationRequest.Action.RUN) if applies else ()
+    releases = {
+        each.instance.key: each
+        for each in after
+        if each.instance
+        and each.resource_id != found[each.instance.key].resource_id
+        and each.created_at > applies[each.instance.key].created_at
+    }
+    return {each.resource.key: (each, applies.get(at), releases.get(at)) for at, each in found.items() if each.resource}
+
+
+def began(preview: OperationRequest) -> bool:
+    """Whether a run that acts at the head of ``preview``, on its machines, began after it and did not fail."""
+
+    states = (OperationRequest.State.CLAIMED, OperationRequest.State.SUCCEEDED)
+    at = {"instance__workflow": HEAD.name, "instance__key": preview.instance.key} if preview.instance else {}
+    since = OperationRequest.objects.filter(**at, resource=preview.resource_id, created_at__gt=preview.created_at)
+    began = since.filter(state__in=states).exclude(input__has_key=CHECK).values_list("input", flat=True)
+    return any(ran_on(asked, preview.input["hosts"]) for asked in began)
+
+
+def ran_on(asked: Mapping[str, Any], hosts: Collection[str]) -> bool:
+    """Whether the run ``asked`` for ran on each of ``hosts``."""
+
+    return set(hosts) <= set(asked["hosts"])
+
+
+def previewed(key: str) -> tuple[str, str]:
+    """The head the newest preview of the playbook whose record is ``key``
+    ran at, and the playbook's revision it ran as; both "" before any."""
+
+    preview, *_ = previews().get(key, (None,))
+    ran = (preview.input or {}) if preview is not None else {}
+    return str((ran.get("parameters") or {}).get(REVISION, "")), str(ran.get("revision", ""))
+
+
+def changes(manifest: AdoptedProcedure, before: Mapping[str, str], after: Mapping[str, str]) -> bool:
+    """Whether a path of ``manifest`` differs between two scans' files (``scanned_files``)."""
+
+    changed = {path for path in before.keys() | after.keys() if before.get(path) != after.get(path)}
+    return any(selects(manifest.paths, path) for path in changed)
+
+
+def due(manifest: AdoptedProcedure, head: str) -> bool:
+    """Whether ``head`` changes a path of ``manifest`` since the head it was
+    last previewed at, as the scans of the two read them, or the playbook
+    was adopted anew since its preview of ``head``, which nothing applied:
+    one preview for each head and each revision of its playbook. A head not
+    yet scanned waits for its scan; one with no preview or scan before it is due."""
+
+    since, revision = previewed(key := resource_key(manifest.id))
+    if since == head:
+        preview = previews()[key][0]
+        return revision != manifest.revision and not began(preview) and rejection(preview) is None
+    after = scanned_files(head)
+    if after is None:
+        return False
+    before = scanned_files(since) if since else None
+    return before is None or changes(manifest, before, after)
 
 
 PREVIEW = "automation.preview.start"
