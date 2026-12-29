@@ -4,8 +4,8 @@
 # COMMIT is the pushed commit, GITHUB_SHA by default. Prints `pr=`, `digest=`,
 # `runner=` and `composition=` when the merged pull request's last CI run passed
 # (every gate and CodeQL are jobs of that run) and its host image, the
-# automation worker's image and its composition were each built from this exact
-# tree and signed by that pull request's run. The tree pins the extensions'
+# automation worker's image and its composition were each signed by that run,
+# at a merge commit whose tree is this one. The tree pins the extensions'
 # commit (composition/extensions.json), so the composition of a tree is one. A
 # leg that run left out is one its change cannot reach (tools/pipeline/legs.py),
 # which main ran before it. Otherwise it prints nothing and says why on stderr
@@ -13,8 +13,10 @@
 # was current with main is that tree; anything else, a main that moved
 # underneath it included, is not.
 #
-# The workflow that built the image is part of the tree compared, so what ran
-# on the pull request is what was merged. Needs GH_TOKEN able to read the
+# The certificate names the commit whose workflow ran, and that commit's tree is
+# the one compared, so what built and signed the image is what was merged. An
+# earlier run of the same pull request, whose workflow may have been another,
+# signs at another commit. What an image says of itself decides nothing. Needs GH_TOKEN able to read the
 # repository's pull requests and runs, a registry login and cosign.
 set -euo pipefail
 
@@ -35,28 +37,33 @@ read -r pr head <<<"$merged" || true
 tree="$(gh api "repos/$repo/git/commits/$commit" --jq .tree.sha 2>/dev/null || true)"
 [[ "$tree" =~ ^[0-9a-f]{40}$ ]] || not_proven "the commit's tree could not be read"
 
-conclusion="$(gh api "repos/$repo/actions/workflows/ci.yml/runs?event=pull_request&head_sha=$head&per_page=1" \
-  --jq '.workflow_runs[0].conclusion // ""' 2>/dev/null || true)"
-[ "$conclusion" = success ] || not_proven "#$pr's CI did not pass on its last commit"
+# GitHub's record of the run names the commit it called Compose at: the merge
+# commit it ran on, which the pull request's head is not.
+run="$(gh api "repos/$repo/actions/workflows/ci.yml/runs?event=pull_request&head_sha=$head&per_page=1" \
+  --jq '.workflow_runs[0] | "\(.conclusion) \([.referenced_workflows[] | select(.path | contains("/compose.yml@"))][0].sha)"' 2>/dev/null || true)"
+read -r conclusion built <<<"$run" || true
+[ "${conclusion:-}" = success ] || not_proven "#$pr's CI did not pass on its last commit"
+[[ "${built:-}" =~ ^[0-9a-f]{40}$ ]] || not_proven "the commit #$pr's CI ran on could not be read"
+[ "$(gh api "repos/$repo/git/commits/$built" --jq .tree.sha 2>/dev/null || true)" = "$tree" ] \
+  || not_proven "#$pr's CI ran on a different tree"
 
-# Sets pinned to the image TAG holds, by digest, once it is proven built from
-# this tree and signed by Compose for this pull request.
+# Sets pinned to the image TAG holds, by digest, once it is proven signed by
+# Compose for this pull request, at the commit whose tree this is.
 prove() {
-  local tag=$1 what=$2 digest built
+  local tag=$1 what=$2 digest
   digest="$(docker buildx imagetools inspect "$tag" --format '{{.Manifest.Digest}}' 2>/dev/null || true)"
   [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || not_proven "#$pr's $what is not in the registry"
   pinned="${tag%:*}@$digest"
-  built="$(docker buildx imagetools inspect "$pinned" --format '{{json .Image}}' 2>/dev/null \
-    | jq -r '.config.Labels["dev.severino.hq.tree"] // ""' || true)"
-  [ "$built" = "$tree" ] || not_proven "#$pr's $what was built from a different tree"
   # The workflow file, and the run that called it: a reusable workflow's
-  # certificate names the ref it was called at, whoever called it.
+  # certificate names the ref and the commit it was called at, whoever called
+  # it. One signature that holds to all of this is enough, among any others.
   cosign verify \
     --certificate-oidc-issuer https://token.actions.githubusercontent.com \
     --certificate-identity "https://github.com/$repo/.github/workflows/compose.yml@refs/pull/$pr/merge" \
     --certificate-github-workflow-repository "$repo" \
     --certificate-github-workflow-ref "refs/pull/$pr/merge" \
-    "$pinned" >/dev/null 2>&1 || not_proven "#$pr's $what was not signed by its own CI run"
+    --certificate-github-workflow-sha "$built" \
+    "$pinned" >/dev/null 2>&1 || not_proven "#$pr's $what was not signed by the CI run on this tree"
 }
 prove "ghcr.io/$repo:sha-${head::12}" image
 image=$pinned

@@ -166,9 +166,11 @@ drill.
 
 When a pull request merges, the push to `main` asks
 `tools/pipeline/proven-on-pr.sh` whether the pull request already proved it.
-That takes three things: its last CI run passed; its host image, worker image
-and composition each carry a `dev.severino.hq.tree` label equal to the pushed
-commit's tree; and Compose signed each in that run. With all three, Build puts
+That takes three things: its last CI run passed; the merge commit that run
+built has the pushed commit's tree; and Compose signed its host image, worker
+image and composition at that commit, as each signature's certificate says. An
+image an earlier run of the pull request signed names another commit, and is
+not promoted. With all three, Build puts
 the first two under the commit's `sha-` tag by digest, Release promotes the
 public image and the composition, and Lint, Test and Browser are skipped. A leg
 that run left out is one its change cannot reach ([What a pull request
