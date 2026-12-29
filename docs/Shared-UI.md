@@ -137,10 +137,6 @@ unless it is an error. The component catalog draws each line in place (`_message
 visible where its entry stands, as it draws Search's results outside their dialog, so the
 toast's corner and its shadow are the page's alone.
 
-Two lines stand for as long as they are true, and `requests.js` alone says them: a write still
-being sent with no connection, and a session that ended under an edit
-([Design](Design.md) says when). Every line a script adds goes through `hqSay`.
-
 #### partials/_modal.html
 
 **About text opens in a dialog.** Long reference text a page explains itself with (a server's
