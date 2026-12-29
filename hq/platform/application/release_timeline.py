@@ -74,11 +74,11 @@ def window(deployments: Sequence[Deployed], index: int) -> tuple[datetime, datet
 
 def standing(deployments: Sequence[Deployed]) -> int:
     """Which of one commit's ``deployments`` says how it stands: the newest,
-    unless it left production as it was and an older one went live."""
+    unless it left production as it was and an older one settled it."""
 
     if deployments[0].production != PREVIOUS:
         return 0
-    return next((at for at, item in enumerate(deployments) if item.went_live), 0)
+    return next((at for at, item in enumerate(deployments) if item.settles), 0)
 
 
 def before(deployments: Sequence[Deployed], sha: str) -> Deployed | None:

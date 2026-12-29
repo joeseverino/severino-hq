@@ -43,6 +43,7 @@ from hq.platform.core.example_estate.names import CONTROLLER, HQ_PULL_HEAD, dige
 from hq.platform.core.example_estate.sweep import amend, store
 from hq.platform.core.example_estate.testing import as_production, throwaway_media
 from hq.platform.core.models import ReleaseSnapshot
+from hq.platform.core.testing import thrown_away
 
 RUNNING = rehearsals.RUNNING.sha
 # The release before it: another commit, on another image.
@@ -278,7 +279,19 @@ class ReleaseTests(TestCase):
         self.assertTrue(said.pop(RUNNING).startswith("Live"))
         self.assertNotIn("Live", {words.split(",")[0] for words in said.values()})
 
-    def test_a_live_release_deployed_again_and_turned_down_stays_live(self):
+    def test_a_release_deployed_again_and_turned_down_stands_as_it_did(self):
+        for case, left in (("live", {}), ("unknown", {"state": "error", "outcome": "interrupted"})):
+            with self.subTest(case), thrown_away():
+                self._turned_down_again(left)
+
+    def _turned_down_again(self, left):
+        def ended(record):
+            return {
+                **record,
+                "deployments": [{**each, **(left if each["sha"] == RUNNING else {})} for each in record["deployments"]],
+            }
+
+        amend(REPOSITORY_KIND, change=ended, repository="example/hq")
         before = releases.get_release(RUNNING)
 
         def again(record):
