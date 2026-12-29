@@ -41,7 +41,7 @@ from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.control_plane.providers import PROVIDERS, validate_spec
 from hq.domains.projects.models import Project
 from hq.platform.core.example_estate import site_steps
-from hq.platform.core.example_estate.names import FIREWALL, MACHINE, SERVERS
+from hq.platform.core.example_estate.names import FIREWALL, MACHINE
 from hq.platform.core.models import AgentIdentity, LinkedAccount, UpstreamReading
 from hq.platform.core.testing import claimed, connection, declare, managing_everything, operator
 
@@ -66,7 +66,7 @@ from ..site_publish import APPROVE, LOAD, PUBLISH, REMOVE
 from ..tailnet import POLICY_KIND
 from ..zone_fixes import CLEAR_CHALLENGES, RAISE_TLS
 from .finding_examples.connections.findings import TAILNET
-from .finding_examples.site_flow import site_server
+from .finding_examples.site_flow import REPOSITORY, site_server
 from .finding_examples.tailnet_findings import PROXY, a_machine, bound, loopback
 from .procedures import (
     APP,
@@ -473,7 +473,7 @@ def caddyfile_waits() -> dict[str, str]:
 
     site_server()
     site_steps.publishing(operator(username="publisher"), site_steps.WAITS)
-    return {"repository": SERVERS, "caddyfiles": site_steps.CADDYFILE}
+    return {"repository": REPOSITORY, "caddyfiles": site_steps.CADDYFILE}
 
 
 def firewall_listed() -> dict[str, Any]:

@@ -15,6 +15,7 @@ from ...site_publish import APPROVE, WORKFLOW
 from ...site_servers import folder_of
 from . import AT, NOW, Example, Examples, Raised, on
 
+REPOSITORY = "example/homelab"
 _HELD, _BEFORE = {"caddyfile": "a" * 40, "sites": "a" * 40}, {"caddyfile": "b" * 40, "sites": "a" * 40}
 _UNREAD = {"file": "sites.caddy", "line": 3, "said": "line 3 of sites.caddy is not a site, a comment or empty"}
 _REFUSED = {"file": "Caddyfile", "line": 12, "said": "caddy adapt failed at line 12 of Caddyfile"}
@@ -32,13 +33,12 @@ def site_server(
     """A server whose Caddy takes its sites from a repository a project has HQ
     update, its ``folder`` as given and what its receiver ``holds`` and ``says``."""
 
-    repository = "example/homelab"
-    url = f"https://github.com/{repository}"
+    url = f"https://github.com/{REPOSITORY}"
     Project.objects.create(name="Example", slug="example", repository_url=url, dependency_updates=True)
     managing_everything()
     connection("ssh", EDGE, manages=True, endpoint=EDGE)
     held = {"server": EDGE, "files": _HELD, "snippets": ["app", "sso"], "sites": [], "fault": None, **folder}
-    record = {"connection_ref": "github", "repository": repository, "url": url, "default_branch": "main"}
+    record = {"connection_ref": "github", "repository": REPOSITORY, "url": url, "default_branch": "main"}
     store(kind, {**record, "caddy_folders": [held]})
     store(SERVER_KIND, {"connection_ref": EDGE, "running": True, "installed": holds, "outdated": "", **says})
     return {"server": EDGE}

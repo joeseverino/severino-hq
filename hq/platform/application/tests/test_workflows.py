@@ -18,6 +18,7 @@ import re
 from contextlib import nullcontext, suppress
 from dataclasses import replace
 from datetime import timedelta
+from hashlib import sha1
 from http import HTTPStatus
 from operator import attrgetter
 from unittest import mock, skipUnless
@@ -836,7 +837,9 @@ if HYPOTHESIS:
             status, before, url = {}, dict(self.git.sites), "https://github.com/example/alpha/pull/9"
             if was != now and self.git.sites.get(SITE) == was:
                 self.git.sites = {SITE: now} if now else {}
-                status["merged"] = {"at": at, "number": 9, "url": url, "commit": f"{self._written()[0]:040x}"}
+                # Of no other's name: the branch's own are counted (``Git.lands``).
+                commit = sha1(self._key().encode(), usedforsecurity=False).hexdigest()
+                status["merged"] = {"at": at, "number": 9, "url": url, "commit": commit}
             folder, held = self.git.folders[server], self.serves[server]
             sites, stood = self.git.sites_of(server), self.stood[server]
             waits_for = self.git.waits_for(server, held["caddyfile"], stood)
