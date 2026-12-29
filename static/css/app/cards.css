@@ -52,8 +52,9 @@
 /* The tooltip: chart marks, and anything else carrying data-tip. Fixed to the viewport and inert to the pointer, so it can
    never sit between the cursor and the mark it is describing. */
 .chart-tip {
-  position: fixed;
-  z-index: 60;
+  inset: auto;
+  margin: 0;
+  overflow: visible;
   pointer-events: none;
   padding: var(--space-2) var(--space-4);
   border-color: var(--ink);

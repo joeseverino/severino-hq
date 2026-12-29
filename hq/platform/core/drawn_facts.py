@@ -11,6 +11,7 @@ from django.utils.safestring import SafeString
 
 from hq.platform.application.drawings import AllocationBar, Trend
 from hq.platform.application.labels import Listed, capfirst, longest_run
+from hq.platform.application.page_parts import html_attributes, tipped
 from hq.platform.application.printable import format_html
 from hq.platform.application.tables import Cell, Fact
 
@@ -42,6 +43,7 @@ def drawn_fact(fact: Fact, context: Any) -> dict[str, Any]:
     return {
         "fact": fact,
         "tone": said.tone,
+        "tip": html_attributes(tipped(fact.tip)),
         "value": _run(replace(_inked(said), lines=said.lines[:own]), drawing),
         "whole": not (said.readout or said.link) and longest_run(words) > _NARROW_RUN,
         "lines": [_line(line, drawing) for line in said.lines[own:] if not line.says_nothing],

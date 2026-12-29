@@ -518,15 +518,15 @@ class ComponentLayoutTests(LayoutBrowserTests):
         self.assertEqual([selector for selector in dropped if not anothers_part_alone(selector)], [])
 
     @with_script
-    def test_a_tap_opens_a_tip_whole_on_the_screen_and_one_elsewhere_closes_it(self):
-        """What a tip says is read on a phone too, however long it is."""
+    def test_a_tap_opens_a_tip_whole_on_the_screen_said_of_its_mark_and_one_elsewhere_or_escape_closes_it(self):
+        """What a tip says is read on a phone too, however long it is, and by a screen reader."""
 
         said = "An example service answered at length. " * 8
         marked = "{% load frame_tags %}<p>{% muted tip=said %}Failed{% endmuted %}</p><p>Example words</p>"
         self.pages = {**self.pages, "tip-probe": probe(marked + '{% include "partials/_tip.html" %}', said=said)}
         self.start(has_touch=True)
         self.open("tip-probe", NARROWEST)
-        tip = self.page.locator("[data-tip-shown]")
+        tip = self.page.get_by_role("tooltip", include_hidden=True)
 
         self.page.get_by_text("Failed").tap()
 
@@ -535,7 +535,17 @@ class ComponentLayoutTests(LayoutBrowserTests):
         self.assertGreaterEqual(box["x"], 0)
         self.assertLessEqual(box["x"] + box["width"], NARROWEST)
 
+        mark = self.page.get_by_text("Failed")
+        self.assertEqual(mark.get_attribute("aria-describedby"), tip.get_attribute("id"))
+
         self.page.get_by_text("Example words").tap()
+
+        self.assertTrue(tip.is_hidden())
+        self.assertIsNone(mark.get_attribute("aria-describedby"))
+        mark.focus()
+        self.assertTrue(tip.is_visible())
+
+        self.page.keyboard.press("Escape")
 
         self.assertTrue(tip.is_hidden())
 

@@ -373,6 +373,8 @@ foreignObject > .chart-cats > .chart-category { justify-self: center; inline-siz
 /* What names a value is sentence case in the muted voice; capitals are for a kicker over a group (`.eyebrow`), never a value's name. Its mark is quieter than its words, and a label too long for its cell wraps beside its mark, never under it. */
 .facts-band dt { display: flex; align-items: flex-start; gap: var(--space-3); min-width: 0; color: var(--muted); font-size: var(--text-xs); }
 .facts-band .fact-label { min-width: 0; }
+/* A label that opens a tip is a target tall over the space its line leaves, and its line stays as tall as its neighbors'. */
+.fact-label[data-tip] { margin-block: calc((1.2em - var(--target-min)) / 2); }
 .facts-band .band-icon { display: contents; }
 .facts-band .band-icon .icon { flex: none; width: 14px; height: 14px; margin-top: 1px; color: var(--muted-2); }
 /* The value's line is a target tall (`--target-min`) whatever it holds, and a link in it is a box of that line's height set by its top, so a linked value is a target and stands on the line an unlinked one does, a zero beside a count of 13 alike. A word longer than its line breaks where it overflows (`break-word`), which leaves the fact's least width at its longest word: `anywhere` would size it to a letter, splitting a count from its noun. */
@@ -484,7 +486,7 @@ foreignObject > .chart-cats > .chart-category { justify-self: center; inline-siz
 }
 .fact:is(.tone-good, .tone-attention, .tone-serious) .band-icon { background: var(--tone-bg); color: var(--tone-mark); }
 /* A fact whose one target is its value's link is that link whole, its label and detail pressed as its value is; one holding another target (a link in its detail, a drawing's dots, a panel's button) keeps each its own, so none covers another. The fact says so once (`--cover`), and its link draws the cover only where it does: its ::before, since its ::after is the arrow an outside link draws; a standing state's, whose ::before is its dot, is its ::after. */
-.fact:has(> .fact-value > .fact-shown > a:only-child):not(:has(> dd:not(.fact-value) :is(a, button, [tabindex], [data-tip]), > .fact-value > :not(.fact-shown) :is(a, button, [tabindex], [data-tip]))) { position: relative; --cover: ""; }
+.fact:has(> .fact-value > .fact-shown > a:only-child):not(:has(> :not(.fact-value) :is(a, button, [tabindex], [data-tip]), > .fact-value > :not(.fact-shown) :is(a, button, [tabindex], [data-tip]))) { position: relative; --cover: ""; }
 .fact-shown > a:only-child:not(.toned-dot)::before,
 .fact-shown > a.toned-dot:only-child::after { content: var(--cover); position: absolute; inset: 0; }
 

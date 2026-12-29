@@ -10,7 +10,7 @@ from django.utils.safestring import SafeString, mark_safe
 from hq.platform.application.printable import format_html, printed
 
 from .labels import capfirst
-from .page_parts import html_attributes
+from .page_parts import html_attributes, tipped
 from .tone import Phrase, Tone, Toned, tone_of
 
 # Whose ink a dotted status's words take: its tone's, or the text around it.
@@ -136,8 +136,7 @@ def status_pill(
         attributes.append(("href", href))
     if title:
         attributes.append(("title", title))
-    if tip:
-        attributes += [("tabindex", "0"), ("data-tip", tip)]
+    attributes += tipped(tip, css).items()
     attributes += [(f"data-{name.removeprefix('data_').replace('_', '-')}", str(value)) for name, value in data.items()]
     element = "a" if href else "span"
     return format_html("<{}{}>{}</{}>", element, html_attributes(dict(attributes)), label, element)

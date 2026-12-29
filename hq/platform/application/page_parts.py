@@ -48,6 +48,14 @@ def html_attributes(named: Mapping[str, object]) -> SafeString:
     return mark_safe(valued + bare)  # noqa: S308 - each name and value escaped
 
 
+def tipped(words: object, css: str = "") -> dict[str, str]:
+    """The attributes of a mark that says ``words`` in the page's one tip
+    (``partials/_tip.html``), a stop for the keyboard: none for a mark its
+    ``css`` hides from sight, where focus would land on nothing."""
+
+    return {"tabindex": "0", "data-tip": str(words)} if words and "visually-hidden" not in css.split() else {}
+
+
 def href(url: object) -> SafeString:
     """The one way a link says where it leads, inside its opening tag
     (``<a{{ url|href }}>``): nothing where its reader may not open it."""

@@ -11,7 +11,7 @@ from tools.browser.probes.settle import FINISH_TRANSITIONS
 # all, and a pass over them costs a run per kind rather than per record.
 POPOVER_KINDS = """() => {
   const tables = [...document.querySelectorAll('table')];
-  return [...document.querySelectorAll('[popover]')].map((popover) => {
+  return [...document.querySelectorAll('[popover]:not([role=tooltip])')].map((popover) => {
     const table = popover.closest('table');
     return [popover.className, tables.indexOf(table), popover.closest('td, th')?.cellIndex ?? -1].join(' ');
   });
@@ -26,7 +26,7 @@ POPOVER_KINDS = """() => {
 # What names it in a finding and its shot, and whether it hangs from an anchor;
 # nothing for one no reader can show, its opener drawn nowhere.
 SHOW_POPOVER = """(place) => {
-  const popover = document.querySelectorAll('[popover]')[place];
+  const popover = document.querySelectorAll('[popover]:not([role=tooltip])')[place];
   const id = popover.id && CSS.escape(popover.id);
   const opener = id && document.querySelector(
     `[popovertarget="${id}"]:not([popovertargetaction=hide]), [commandfor="${id}"]:is([command=show-popover], [command=toggle-popover])`
@@ -67,12 +67,14 @@ SHOW_POPOVER = """(place) => {
 # The popover SHOW_POPOVER showed hidden alone, the view and what was opened
 # to show it left as they stand, so the page beneath reads as it did with the
 # popover shown.
-SET_ASIDE = "() => [...document.querySelectorAll('[popover]')].find((p) => p.lookPutBack)?.hidePopover()"
+SET_ASIDE = (
+    "() => [...document.querySelectorAll('[popover]:not([role=tooltip])')].find((p) => p.lookPutBack)?.hidePopover()"
+)
 
 
 # The popover at a place hidden, and what was opened to show it closed again.
 HIDE_POPOVER = """(place) => {
-  const popover = document.querySelectorAll('[popover]')[place];
+  const popover = document.querySelectorAll('[popover]:not([role=tooltip])')[place];
   if (popover.matches(':popover-open')) popover.hidePopover();
   popover.lookPutBack?.();
   delete popover.lookPutBack;
