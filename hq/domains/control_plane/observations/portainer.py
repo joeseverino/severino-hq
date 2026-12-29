@@ -32,8 +32,12 @@ IMAGE_KIND = "portainer.image"
 STACK_KIND = "portainer.compose_project"
 RUNTIME_KIND = "portainer.runtime"
 
-# Networks every Docker host has; sharing one says nothing about intent.
-DEFAULT_NETWORKS = frozenset({"bridge", "host", "none"})
+# Networks every Docker host has, by what each is; sharing one says nothing about intent.
+DEFAULT_NETWORKS = {
+    "bridge": "Docker's shared network",
+    "host": "The server's own network",
+    "none": "No network",
+}
 
 
 class _OnMachine(ObservationRecord):
