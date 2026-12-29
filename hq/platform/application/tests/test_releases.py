@@ -283,7 +283,13 @@ class ReleaseTests(TestCase):
 
         def again(record):
             live = next(each for each in record["deployments"] if each["sha"] == RUNNING)
-            refused = {**live, "state": "inactive", "outcome": "not-approved", "created_at": stamp(), "ended_at": stamp()}
+            refused = {
+                **live,
+                "state": "inactive",
+                "outcome": "not-approved",
+                "created_at": stamp(),
+                "ended_at": stamp(),
+            }
             return {**record, "deployments": [refused, *record["deployments"]]}
 
         amend(REPOSITORY_KIND, change=again, repository="example/hq")
