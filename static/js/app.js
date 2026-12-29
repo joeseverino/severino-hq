@@ -416,9 +416,9 @@ document.addEventListener("change", (event) => {
 document.addEventListener("keydown", (event) => {
   if (event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented) return;
   if (event.target.closest("input, textarea, select, [contenteditable], dialog[open]")) return;
-  const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
-  // A control may answer several keys: data-hotkey="ArrowRight j n".
-  const control = document.querySelector(`[data-hotkey~="${CSS.escape(key)}"]`);
+  // An open menu has the keyboard first: Escape closes it, not what is behind it.
+  if (document.querySelector(":popover-open")) return;
+  const control = document.querySelector(`[data-hotkey="${CSS.escape(event.key)}"]`);
   if (!control) return;
   event.preventDefault();
   if (!control.matches("input")) return control.click();
