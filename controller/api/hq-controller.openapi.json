@@ -12420,20 +12420,13 @@
               "$ref": "#/components/schemas/OnePasswordPublication"
             },
             "type": "array"
-          },
-          "renewal_window_days": {
-            "default": 30,
-            "maximum": 60,
-            "minimum": 1,
-            "type": "integer"
           }
         },
         "required": [
           "certificate_name",
           "domains",
           "consumers",
-          "publish_to",
-          "renewal_window_days"
+          "publish_to"
         ],
         "type": "object"
       },

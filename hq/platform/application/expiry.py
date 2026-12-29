@@ -11,8 +11,6 @@ from django.utils import timezone
 
 from .answer_clock import reached
 
-DEFAULT_RENEWAL_WINDOW_DAYS = 30
-
 
 def days_until(when: datetime) -> int:
     """Days left to the nearest day; negative only once past.

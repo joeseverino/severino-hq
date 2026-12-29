@@ -113,7 +113,6 @@ def declare():
             "certificate_name": CERTIFICATE,
             "domains": [f"*.{ZONE}"],
             "install_on": [SSH, "onepassword"],
-            "renewal_window_days": 30,
         },
     )
     # The machine's tailnet device, a second record of the one machine.

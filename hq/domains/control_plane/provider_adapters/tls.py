@@ -8,7 +8,6 @@ from pydantic import Field, field_validator, model_validator
 
 from hq.platform.application.command_fields import NonEmpty, Reason, RequiredText, checked
 from hq.platform.application.describe import Describe
-from hq.platform.application.expiry import DEFAULT_RENEWAL_WINDOW_DAYS
 
 from ..connection_shapes import ACME, ConnectionRef
 from ..names import certificate_covers, normalized_hostname
@@ -104,18 +103,6 @@ class TLSCertificateSpec(ProviderModel):
         title="Install it on",
     )
 
-    renewal_window_days: Annotated[
-        int,
-        Describe(
-            api="Days before expiry that renewal starts. HQ also renews at once if a site serves the wrong certificate."
-        ),
-    ] = Field(
-        default=DEFAULT_RENEWAL_WINDOW_DAYS,
-        ge=1,
-        le=60,
-        title="Renew this many days early",
-    )
-
 
 _DNS_NAMES = Reason("domains_dns_names", "must each be a DNS name")
 _DOMAINS_ONCE = Reason("domains_once", "must name each domain once")
@@ -133,7 +120,6 @@ class ResolvedTLSCertificateSpec(ProviderModel):
     # probed for a TLS handshake against a password manager, and a target that
     # cannot answer one would read as a target that failed to.
     publish_to: list[OnePasswordPublication] = Field(default_factory=list)
-    renewal_window_days: int = Field(default=DEFAULT_RENEWAL_WINDOW_DAYS, ge=1, le=60)
 
     @field_validator("domains")
     @classmethod
@@ -345,7 +331,6 @@ def _resolve_tls(authored: dict[str, Any], context: ProviderResolutionContext) -
             for target in targets
             if target["kind"] == "onepassword"
         ],
-        "renewal_window_days": authored["renewal_window_days"],
     }
 
 
@@ -425,7 +410,6 @@ CERTIFICATE = ProviderSpec(
     connection_providers=("cloudflare_api", "ssh"),
     issued_by="acme",
     choices="hq.platform.application.provider_choices:certificate_choices",
-    advanced_fields=("renewal_window_days",),
     change_effects=(
         (
             "domains",

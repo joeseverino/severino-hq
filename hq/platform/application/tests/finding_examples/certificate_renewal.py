@@ -25,7 +25,6 @@ def expiring(days: float, *faults: tuple[str, str], **row) -> Example:
         "certificate_name": NAMED,
         "domains": ["*.example.com"],
         "install_on": ["edge"],
-        "renewal_window_days": 30,
     }
     conditions = [{"type": "Degraded", "status": True, "reason": reason, "message": said} for reason, said in faults]
 

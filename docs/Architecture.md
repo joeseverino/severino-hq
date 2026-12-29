@@ -1706,13 +1706,13 @@ supported kind and action pairs.
 
 The validated capability document declares which actions are automatic. A
 generic scheduler derives reconciliation for generation and health drift, and
-the TLS provider adds expiry-window renewal. Every declared action dispatches
-through one kind-and-action map.
+the TLS provider adds renewal once a certificate is due. Every declared action
+dispatches through one kind-and-action map.
 
 | Provider | In apply mode |
 |---|---|
 | AdGuard | reconciles |
-| TLS reconciliation | installs the saved certificate wherever it is missing, without contacting ACME |
+| TLS reconciliation | installs the saved certificate wherever it is missing, orders none, and asks its authority when it is due |
 | TLS renewal | issues through DNS-01 only when needed, deploys to every consumer that lacks it, and verifies the fingerprint at each |
 | Tailnet policy | writes the approved document over the version it read (`If-Match`); Tailscale runs the document's own tests on that write and refuses one that fails them |
 
@@ -1735,6 +1735,15 @@ the whole order in place of lego's own check, since a resolver on a
 split-horizon network does not answer as the public one does. They are removed
 once the order ends, whether it succeeded or not. The Cloudflare token is
 never written to disk.
+
+A certificate is due when its authority says so (ACME Renewal Information, RFC
+9773), which `controller/providers/tls_renewal.go` alone decides and reports in
+the certificate's status, for HQ's schedule, its page and the calendar to read.
+The authority is asked in the reconcile that checks the certificate anyway, no
+sooner than its Retry-After allows. Where it names no window, the certificate is
+due with a third of its life left, or half where that life is under 10 days. An
+order names the certificate it replaces, which its authority can exempt from
+its rate limits.
 
 The certificate gets a fresh P-256 key, and is saved only after it is checked
 against its names and key. `fullchain.pem` and `privkey.pem` are written beside

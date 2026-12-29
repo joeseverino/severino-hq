@@ -765,9 +765,8 @@ share one.
 - `certificate-expiring`: any certificate-facet reading within 21 days of
   expiry, by `expiry.days_until`, on the connection that read it
   (`hq/platform/application/certificate_expiry.py`).
-- `certificate-renewal`: a certificate HQ renews, inside its declared renewal
-  window, on the certificate, offering the renewal; serious inside a week of
-  expiry (`hq/platform/application/certificate_renewal.py`, a step of its
+- `certificate-renewal`: a certificate HQ renews, once it is due, on the
+  certificate, offering the renewal; serious inside a week of expiry (`hq/platform/application/certificate_renewal.py`, a step of its
   renewal's sequence).
 
 The machine, service, domain and declaration pages render the section, with

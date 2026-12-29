@@ -5284,11 +5284,10 @@ type TLSCertificateName = string
 
 // TLSCertificateSpec defines model for TLSCertificateSpec.
 type TLSCertificateSpec struct {
-	CertificateName   string                   `json:"certificate_name"`
-	Consumers         []TLSConsumer            `json:"consumers"`
-	Domains           []string                 `json:"domains"`
-	PublishTo         []OnePasswordPublication `json:"publish_to"`
-	RenewalWindowDays int                      `json:"renewal_window_days"`
+	CertificateName string                   `json:"certificate_name"`
+	Consumers       []TLSConsumer            `json:"consumers"`
+	Domains         []string                 `json:"domains"`
+	PublishTo       []OnePasswordPublication `json:"publish_to"`
 }
 
 // TLSCertificateStatus What every consumer of a certificate HQ issues served when last read.

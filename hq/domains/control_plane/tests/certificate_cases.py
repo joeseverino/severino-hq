@@ -19,7 +19,6 @@ def certificate_spec():
         "certificate_name": "example",
         "domains": list(DOMAINS),
         "install_on": ["edge", "a-shared-host"],
-        "renewal_window_days": 30,
     }
 
 

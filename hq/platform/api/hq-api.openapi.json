@@ -1848,7 +1848,6 @@
               "awaiting_approval",
               "certificate",
               "certificate.certificate_name",
-              "certificate.renewal_window_days",
               "certificate.domains",
               "checked",
               "resolution_error",
@@ -9765,15 +9764,10 @@
               "type": "string"
             },
             "type": "array"
-          },
-          "renewal_window_days": {
-            "description": "How many days before it expires it renews.",
-            "type": "integer"
           }
         },
         "required": [
           "certificate_name",
-          "renewal_window_days",
           "domains"
         ],
         "type": "object"
@@ -9787,9 +9781,6 @@
           },
           "domains": {
             "$ref": "#/components/schemas/CertificatePart/properties/domains"
-          },
-          "renewal_window_days": {
-            "$ref": "#/components/schemas/CertificatePart/properties/renewal_window_days"
           }
         },
         "type": "object"
@@ -36318,14 +36309,6 @@
             "minItems": 1,
             "title": "Install it on",
             "type": "array"
-          },
-          "renewal_window_days": {
-            "default": 30,
-            "description": "Days before expiry that renewal starts. HQ also renews at once if a site serves the wrong certificate.",
-            "maximum": 60,
-            "minimum": 1,
-            "title": "Renew this many days early",
-            "type": "integer"
           }
         },
         "required": [

@@ -273,7 +273,6 @@ def _routes():
             "certificate_name": "example-wildcard-certificate-with-a-long-name",
             "domains": ["example.com", "*.example.com"],
             "install_on": ["crowded-service-edge"],
-            "renewal_window_days": 30,
         },
     )
 

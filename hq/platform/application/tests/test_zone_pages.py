@@ -101,19 +101,13 @@ class PublicDnsOffTests(TestCase):
 
 
 class CertificateEditFormTests(TestCase):
-    def test_editing_a_certificate_asks_what_it_is_and_folds_a_setting_still_at_its_default(self):
+    def test_editing_a_certificate_asks_what_it_is(self):
         from ..provider_forms import spec_form_class
 
-        def form(**initial):
-            drawn = spec_form_class("tls.certificate", lock_identity=True)(
-                initial={"certificate_name": "wildcard", **initial}
-            )
-            return {field.name for field in drawn.primary}, {field.name for field in drawn.advanced}
-
-        asked, _ = form(domains=["example.com"])
-        self.assertEqual(asked, {"certificate_name", "domains", "install_on"})
-        self.assertIn("renewal_window_days", form(renewal_window_days=45)[0])
-        self.assertIn("renewal_window_days", form(renewal_window_days=30)[1])
+        form = spec_form_class("tls.certificate", lock_identity=True)(
+            initial={"certificate_name": "wildcard", "domains": ["example.com"]}
+        )
+        self.assertEqual({field.name for field in form.primary}, {"certificate_name", "domains", "install_on"})
 
 
 class PendingRemovalTests(TestCase):

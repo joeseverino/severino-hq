@@ -50,13 +50,15 @@ func TestARenewalIsDueWhenItsAuthoritySays(t *testing.T) {
 			t.Errorf("a window that has passed is due %s", revoked.Due)
 		}
 
-		answers("not a window")
 		now = now.Add(7 * time.Hour)
-		if kept := f.c.renewal(t.Context(), leaf, first); kept.Due != first.Due {
-			t.Errorf("no answer moved %s to %s", first.Due, kept.Due)
-		}
-		if alone := f.c.renewal(t.Context(), leaf, nil); alone.Due != stamp(shareOfLife(leaf)) {
-			t.Errorf("no window was ever named, and it is due %s", alone.Due)
+		for _, answer := range []string{"not a window", "{}", window(now.Add(2*time.Hour), now.Add(time.Hour))} {
+			answers(answer)
+			if kept := f.c.renewal(t.Context(), leaf, first); kept.Due != first.Due {
+				t.Errorf("%s moved %s to %s", answer, first.Due, kept.Due)
+			}
+			if alone := f.c.renewal(t.Context(), leaf, nil); alone.Due != stamp(shareOfLife(leaf)) {
+				t.Errorf("%s named no window, and it is due %s", answer, alone.Due)
+			}
 		}
 
 		if err := f.order(t); err != nil {
