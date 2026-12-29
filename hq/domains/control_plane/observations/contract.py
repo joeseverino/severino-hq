@@ -123,6 +123,7 @@ class ProxyCertificate(ObservationRecord):
 
     name: str = ""
     provider: str = ""
+    not_before: Stamp = None
     expires_on: Stamp = None
     domains: tuple[str, ...] = ()
 

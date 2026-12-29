@@ -10273,6 +10273,13 @@
             "default": "",
             "type": "string"
           },
+          "not_before": {
+            "default": "",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "expires_on": {
             "default": "",
             "type": [
@@ -10292,6 +10299,7 @@
         "required": [
           "name",
           "provider",
+          "not_before",
           "expires_on",
           "domains"
         ]

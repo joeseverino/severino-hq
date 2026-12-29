@@ -763,11 +763,13 @@ and is as urgent as that is where it reaches more than attention; an advisory
 is raised only where the release that fixes it is no move to make. Every
 door names a finding by its notification key, so two findings a page tells apart never
 share one.
-- `certificate-expiring`: any certificate-facet reading within 21 days of
-  expiry, by `expiry.days_until`, on the connection that read it
-  (`hq/platform/application/certificate_expiry.py`).
+- `certificate-expiring`: a certificate a connection reads or a proxy serves, within 21
+  days of expiry, serious within 7 where it is in use, on that connection. One
+  known to be valid for under 90 days is held to the same share of its own life
+  (`certificate_expiry.near`, which every reader that judges a certificate
+  asks).
 - `certificate-renewal`: a certificate HQ renews, once it is due, on the
-  certificate, offering the renewal; serious inside a week of expiry (`hq/platform/application/certificate_renewal.py`, a step of its
+  certificate, offering the renewal; serious by the same `near` (`hq/platform/application/certificate_renewal.py`, a step of its
   renewal's sequence).
 
 The machine, service, domain and declaration pages render the section, with

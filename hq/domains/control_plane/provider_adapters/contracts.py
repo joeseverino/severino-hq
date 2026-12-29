@@ -2,7 +2,7 @@
 facts an observed record states about its names."""
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import TypedDict
 
 from hq.platform.application.json_schemas import MESSAGE
@@ -33,7 +33,8 @@ class ServedCertificate:
     """The certificate an observed record serves its names with.
 
     ``issuer`` is who issued it, as the provider's own code means; ``unread``
-    says why the record cannot name it, and ``name`` is then empty.
+    says why the record cannot name it, and ``name`` is then empty. ``life``
+    is how long it is valid in all, where its start was read.
     """
 
     hostnames: tuple[str, ...]
@@ -41,6 +42,7 @@ class ServedCertificate:
     expires_on: datetime | None = None
     unread: str = ""
     issuer: str = ""
+    life: timedelta | None = None
 
 
 @MESSAGE

@@ -18,17 +18,16 @@ lazy from hq.platform.core.database import newest
 
 from .action_links import Press
 from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing
-from .certificate_expiry import RENEW, SERIOUS_DAYS
+from .certificate_expiry import RENEW, SERIOUS_DAYS, SHORTER, near
 from .derivations import as_of
 from .entity_links import record_name
-from .expiry import days_until
 from .findings.steps import Do, Yours
 from .freshness import record_age
 from .labels import capfirst, dotted, lower_first
 from .moments import expiry_words, moment
 from .projection import projected
 from .sequences import Example, Finds, Read, SequenceSpec, StepSpec
-lazy from .certificates import certificate_expires, decided_renewal, served
+lazy from .certificates import certificate_expires, certificate_life, decided_renewal, served
 lazy from .work_runs import of_run, standings
 
 # The authority HQ issues each certificate through, which renews it.
@@ -114,10 +113,9 @@ def _issued(certificate: Certificate) -> Read:
 def _renewal(certificate: Certificate) -> Read | None:
     if certificate.expires is None or certificate.opens is None:
         return None
-    days = days_until(certificate.expires)
-    serious = days <= SERIOUS_DAYS.value
+    serious = near(certificate.expires, SERIOUS_DAYS, certificate_life(certificate.record))
     # A renewal asked inside its window stands as its run does until it ends
-    # well, which moves the window on, or until the serious days are left.
+    # well, which moves the window on, or until too little time is left.
     newest = certificate.asked
     asked = newest[1] if newest and newest[0].created_at >= certificate.opens else None
     if asked is not None and asked.state != DONE and not serious:
@@ -143,7 +141,7 @@ DUE = Finds(
     remedy=Yours(Do("Renew it from its page, or read there why its renewal failed.", label="Renew")),
     clears="the renewal issues a new certificate",
     under_way="a certificate HQ renews is inside its renewal window",
-    failed=f"its renewal failed, or has not run with {SERIOUS_DAYS} left",
+    failed=f"its renewal failed, or has not run with {SERIOUS_DAYS} left, {SHORTER}",
     waiting=False,
 )
 

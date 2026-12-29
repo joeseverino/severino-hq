@@ -257,7 +257,7 @@ func shownCertificate(domain string, peer tlsPeer) (*runtime.ProxyCertificate, s
 		return nil, caddyAnothersName
 	}
 	domains := distinctNames(leaf.DNSNames, hostname)
-	return &runtime.ProxyCertificate{Name: cmp.Or(leaf.Subject.CommonName, domains[0]), Provider: issuerName(leaf), ExpiresOn: stamp(leaf.NotAfter), Domains: domains}, ""
+	return &runtime.ProxyCertificate{Name: cmp.Or(leaf.Subject.CommonName, domains[0]), Provider: issuerName(leaf), NotBefore: stamp(leaf.NotBefore), ExpiresOn: stamp(leaf.NotAfter), Domains: domains}, ""
 }
 
 // certificateCovers is whether one of names covers domain, as TLS and Caddy's

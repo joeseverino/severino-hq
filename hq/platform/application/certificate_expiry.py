@@ -5,7 +5,7 @@ A certificate a proxy serves counts too, since it may be read nowhere else.
 
 from collections.abc import Callable, Hashable, Iterable, Iterator, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 from django.utils.text import get_text_list
@@ -17,6 +17,7 @@ from hq.domains.control_plane.providers import PROVIDERS
 lazy from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE_KIND
 lazy from hq.domains.control_plane.provider_spec import expiry_phrase
 
+from .answer_clock import reached
 from .entity_links import node_link
 from .expiry import days_until
 from .facts import Joined, readings, stands, stored_snapshots
@@ -39,9 +40,22 @@ if TYPE_CHECKING:
 # certificate still inside three weeks of expiry missed that renewal.
 WARN_DAYS = Threshold(21, "days")
 SERIOUS_DAYS: Threshold = Threshold(7, "days")
+# The life of the certificate those are declared for. One valid for less is held
+# to the same share of its own, since it is renewed that much later.
+LIFE_DAYS = Threshold(90, "days")
+SHORTER: str = f"less for one valid under {LIFE_DAYS}"
 RULE = "certificate-expiring"
-NEAR = Level(Tone.ATTENTION, f"a certificate expires within {WARN_DAYS}")
-IN_USE = Level(Tone.SERIOUS, f"a certificate in use expires within {SERIOUS_DAYS}")
+NEAR = Level(Tone.ATTENTION, f"a certificate expires within {WARN_DAYS}, {SHORTER}")
+IN_USE = Level(Tone.SERIOUS, f"a certificate in use expires within {SERIOUS_DAYS}, {SHORTER}")
+
+
+def near(expires: datetime, bar: Threshold[int], life: timedelta | None = None) -> bool:
+    """Whether a certificate that ``expires`` then has no more left than
+    ``bar``, or than the same share of its own ``life`` where that is less."""
+
+    if life is None:
+        return days_until(expires) <= bar.value
+    return reached(expires - min(timedelta(days=bar.value), life * (bar.value / LIFE_DAYS.value)))
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,6 +67,7 @@ class HeldCertificate:
     expires: datetime
     names: tuple[str, ...] = ()
     issuer: str = ""
+    life: timedelta | None = None
 
 
 def held(nodes: dict[str, TopologyNode]) -> tuple[tuple[str, HeldCertificate], ...]:
@@ -123,16 +138,16 @@ def _served(holders) -> Found:
     the nodes the proxy was read through. No other reading lists one HQ
     neither issued nor manages."""
 
-    found: dict[tuple[str, tuple[str, str, datetime]], tuple[set[str], str]] = {}
+    found: dict[tuple[str, tuple[str, str, datetime]], tuple[set[str], ServedCertificate]] = {}
     for name, proxies in served_by_proxies().items():
         for snapshot, record, served in proxies:
             if not stands(snapshot) or served.unread or served.expires_on is None:
                 continue
             for node_id in holders(PROVIDERS[snapshot.kind], record):
                 key = (snapshot.kind, served.name, served.expires_on)
-                found.setdefault((node_id, key), (set(), served.issuer))[0].add(name)
-    for (node_id, key), (names, issuer) in found.items():
-        yield HeldCertificate(*key, tuple(sorted(names)), issuer), (node_id,)
+                found.setdefault((node_id, key), (set(), served))[0].add(name)
+    for (node_id, key), (names, served) in found.items():
+        yield HeldCertificate(*key, tuple(sorted(names)), served.issuer, served.life), (node_id,)
 
 
 def _held_on(estate: FindingEstate) -> Iterator[tuple[TopologyNode, HeldCertificate]]:
@@ -173,30 +188,29 @@ def serving_of(found: Sequence[Joined]) -> Joined:
 
 def expiring(estate: FindingEstate) -> tuple[Finding, ...]:
     """A certificate a connection serves its names with, or one that serves
-    none, inside three weeks of expiry or past it. One HQ renews is its
+    none, near its expiry (``near``) or past it. One HQ renews is its
     renewal's (``certificate_renewal``)."""
 
     return judged(_held_on(estate))
 
 
 def judged(found: Iterable[tuple[Any, HeldCertificate]]) -> tuple[Finding, ...]:
-    """Each certificate ``found``, by the node that holds it, inside three
-    weeks of expiry or past it."""
+    """Each certificate ``found``, by the node that holds it, near its expiry
+    or past it."""
 
     held_now = serving(
-        (_served_as(node, certificate), certificate.expires, (node, certificate, days_until(certificate.expires)))
-        for node, certificate in found
+        (_served_as(node, certificate), certificate.expires, (node, certificate)) for node, certificate in found
     )
-    alike: dict[tuple[str, str, str], list[tuple[Any, HeldCertificate, int]]] = {}
-    for node, certificate, days in held_now:
-        if days <= WARN_DAYS.value:
-            alike.setdefault(_reads_as(certificate), []).append((node, certificate, days))
+    alike: dict[tuple[str, str, str], list[tuple[Any, HeldCertificate]]] = {}
+    for node, certificate in held_now:
+        if near(certificate.expires, WARN_DAYS, certificate.life):
+            alike.setdefault(_reads_as(certificate), []).append((node, certificate))
     findings = []
     for group in alike.values():
         said = _telling(group) if len(group) > 1 else None
         findings += [
-            _finding(node, certificate, days, apart=said(node, certificate) if said else ("", ""))
-            for node, certificate, days in group
+            _finding(node, certificate, apart=said(node, certificate) if said else ("", ""))
+            for node, certificate in group
         ]
     return tuple(sorted(findings, key=lambda item: item.said))
 
@@ -239,18 +253,18 @@ _TELLINGS: tuple[Telling, ...] = (
 )
 
 
-def _telling(group: list[tuple[Any, HeldCertificate, int]]) -> Telling:
+def _telling(group: list[tuple[Any, HeldCertificate]]) -> Telling:
     """The first telling that says each of ``group`` differently, else the last."""
 
     for telling in _TELLINGS:
-        if len({telling(node, certificate) for node, certificate, _days in group}) == len(group):
+        if len({telling(node, certificate) for node, certificate in group}) == len(group):
             return telling
     return _TELLINGS[-1]
 
 
-def _finding(node, certificate: HeldCertificate, days: int, apart: tuple[str, str] = ("", "")) -> Finding:
-    """The finding for one certificate with ``days`` left, ``apart`` saying
-    what tells it from another whose title would read the same."""
+def _finding(node, certificate: HeldCertificate, apart: tuple[str, str] = ("", "")) -> Finding:
+    """The finding for one certificate, ``apart`` saying what tells it from
+    another whose title would read the same."""
 
     kind, title, expires, issuer = certificate.kind, certificate.title, certificate.expires, certificate.issuer
     names = ",".join(certificate.names)
@@ -267,7 +281,7 @@ def _finding(node, certificate: HeldCertificate, days: int, apart: tuple[str, st
         part="|".join((kind, title, day, issuer, names)),
         # One that serves no name breaks nothing when it lapses: it is left
         # over, and the advice is to remove it, not renew it.
-        crossed=IN_USE if names and days <= SERIOUS_DAYS.value else NEAR,
+        crossed=IN_USE if names and near(expires, SERIOUS_DAYS, certificate.life) else NEAR,
         gist=ended(f"Serves {get_text_list(list(certificate.names), 'and')}") if names else "It serves no name.",
         evidence=(
             ("Certificate", title),
@@ -316,6 +330,6 @@ RULES: tuple[FindingRule, ...] = (
             target_of=_renewed_here,
             otherwise=Yours(Do("Renew it at its provider.", label="Renew certificate")),
         ),
-        clears=f"the certificate runs more than {WARN_DAYS} out",
+        clears=f"the certificate runs more than {WARN_DAYS} out, {SHORTER}",
     ),
 )

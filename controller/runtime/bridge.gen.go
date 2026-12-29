@@ -4752,6 +4752,7 @@ type ProxyCertificate struct {
 	Domains   []string `json:"domains"`
 	ExpiresOn string   `json:"expires_on"`
 	Name      string   `json:"name"`
+	NotBefore string   `json:"not_before"`
 	Provider  string   `json:"provider"`
 }
 

@@ -1,6 +1,6 @@
 """What HQ knows of a certificate it issues, from what its last apply reported."""
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE_KIND, CertificateRenewal, TLSCertificateStatus
@@ -45,3 +45,11 @@ def certificate_expires(resource: Any) -> datetime | None:
 
     found = served(resource)
     return moment(found.not_after) if found else None
+
+
+def certificate_life(resource: Any) -> timedelta | None:
+    """How long the newest certificate served of the one ``resource`` declares is valid in all. None while unknown."""
+
+    found = served(resource)
+    issued, ends = (moment(found.not_before), moment(found.artifact_not_after)) if found else (None, None)
+    return ends - issued if issued and ends else None

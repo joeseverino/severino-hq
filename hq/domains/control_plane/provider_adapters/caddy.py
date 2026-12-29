@@ -51,7 +51,8 @@ def served_certificate(record: CaddyRouteRecord) -> ServedCertificate | None:
 
     names, held = (record.domain,), record.certificate
     if held is not None and held.name:
-        return ServedCertificate(names, held.name, held.expires_on, issuer=held.provider)
+        life = held.expires_on - held.not_before if held.expires_on and held.not_before else None
+        return ServedCertificate(names, held.name, held.expires_on, issuer=held.provider, life=life)
     unread = record.certificate_unread
     return ServedCertificate(names, unread=unread) if unread else None
 
