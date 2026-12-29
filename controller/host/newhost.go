@@ -100,8 +100,7 @@ func (d *Deployer) InstallImage(ctx context.Context, image, archive string, plac
 			return err
 		}
 	}
-	// The verifier the signature is checked with is among them.
-	if err := d.Programs(ctx); err != nil {
+	if err := d.Verifier(ctx); err != nil {
 		return err
 	}
 	stage, _, err := d.admit(ctx, image, given{terminal: true})

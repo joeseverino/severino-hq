@@ -446,6 +446,7 @@ The security properties:
 | :--- | :--- | :--- |
 | `/usr/local/lib/severino-hq/` | the root-owned tree: `hq/config/`, `deploy/` (units, `bin/hq-host`, `bin/hq-secrets`) | `hq-host sync`, from the image |
 | `/usr/local/lib/severino-hq-verifier/cosign` | root's pinned cosign, outside the tree a deploy replaces | `hq-host install` |
+| `/usr/local/lib/severino-hq-workerd/workerd` | the runtime of the events Worker on this host, the runner image's copy, outside the tree since every check reads that whole | the host's setup |
 | `/etc/severino-hq/host.json` | the host's own values ([`deploy/host.example.json`](../deploy/host.example.json)) | the operator |
 | `/etc/systemd/system/` | every unit and drop-in under `deploy/systemd`, plus the drop-ins rendered from `host.json` | the host's setup ([Host setup](#host-setup)) |
 | `/etc/sudoers.d/severino-hq-deploy` | the runner's one rule: `hq-host deploy *` and `hq-host rehearse *`. sudo-rs matches no pattern inside an argument, so root checks the image: exactly one argument, a digest-pinned composition of this repository, signed by its compose workflow | the host's setup |
@@ -502,7 +503,6 @@ no argument, it prints them. A test holds the first column here to it.
 | `check` | says whether HQ here is well, as any account and read-only: it answers its health check, the renderer's last run did not fail, HQ reaches Pocket ID where it signs people in, and the host is its release. It is also the host's half of `mise run check --release`. It runs `verify`, and with it the runner's sudo rules (or, where sudo asks for a password, the drift unit's run since the release was installed). It checks free disk, and that the program a sudo rule names is root's alone. Where sudo lets it read nftables, it checks that a loaded Renovate egress table is the one `hq-host` renders (an absent one waits for the next run, which loads it). `mise run check:host`, which `check --release` runs, builds it from HEAD for the host's platform and runs it from a temporary directory over SSH on `SEVERINO_HQ_DEPLOY_HOST`, so the release being checked is the one checking. Exits 0 ready, 1 a fault, 3 unverified |
 | `events` | tells HQ of each container change and each start job systemd ends on the host (`severino-hq-events.service`, [Security](Security.md#the-worker-on-hqs-host)) |
 | `sign --provision CLIENT`, `sign --renew CLIENT`, `sign --serve CLIENT`, `sign --probe CLIENT` | makes (`--provision`), replaces (`--renew`) and serves (`--serve`) a client's key in the host's TPM, and proves the TPM still signs (`--probe`) ([TPM](Security.md#tpm)) |
-| `mint-keys DIR LIST` | mints once each secret the events Worker on the host shares with its senders and the listener (`severino-hq-workerd-keys.service`) |
 | `rehearse-units IMAGE` | a release's accounts and directories made, then each program a unit of IMAGE runs started once in that unit's sandbox, a deploy's step 5 and its `sandbox` check alone; CI runs it on a host first set up and on an upgraded one |
 | `dry-run` | reads what a pass reads of the host, as the rehearsal runs it in each unit's sandbox |
 | `verified DIR` | prints each unit path install verifies for DIR, the list `lint:units` checks |
@@ -515,7 +515,7 @@ The host's setup is one Ansible playbook the tree carries,
 `ansible-playbook` of the runner image the release pins
 (`AutomationImage`, which the image build writes), which a deploy and `hq-host install` verify
 against the compose workflow's identity before they pull it. It installs the
-release's units and tmpfiles rule, makes HQ's signing key where the host has none, renders the drop-ins and the
+release's units and tmpfiles rule and the events Worker's runtime and keys, makes HQ's signing key where the host has none, renders the drop-ins and the
 runner's sudo rule `host.json` decides, none of either on a host that names
 no Connect and has no runner (the rule passes the host's `visudo` first), makes the
 signer's accounts and groups (`deploy/sysusers/severino-hq.conf`, read in
@@ -527,7 +527,8 @@ installs. `controller/host/setup.go` states its security properties.
 - **An apply** runs in a privileged container with the host's PID namespace,
   no network and a read-only root. Each module reaches the host through
   `community.docker.nsenter` and runs on the host's own `python3`,
-  `systemctl` and `visudo`. Its output goes to
+  `systemctl` and `visudo`. The events Worker's runtime alone is copied by the
+  container itself, into the directory it is lent to write. Its output goes to
   `/var/log/severino-hq/setup.log`, or `put-back.log` where it puts the host
   back after one that failed, since a drop-in names the vault, and ends with the seconds each task took, slowest first (`ansible.posix.profile_tasks`).
 - **What is in place already is never copied.** One read of the tree's units and
@@ -560,10 +561,13 @@ and nsenter), applies the playbook again and requires that to change nothing
 (Molecule's idempotence step), then requires its units running, its deploy
 rule installed, every unit an earlier release shipped and this one does not
 stopped, disabled and removed, and verify to name a unit edited after it and
-no other change the setup would make. The upgraded host's `host.json` names a senders'
+no other change the setup would make. The events Worker's runtime, changed
+alone, must restart the Worker. The upgraded host's `host.json` names a senders'
 address, where a sender trusting the published CA alone is answered over
 HTTPS, plain HTTP is not, and a certificate a day from its end is issued
-again by the renewal unit and served.
+again by the renewal unit and served. An upgrade keeps the Worker's keys, and
+the host then goes back to the release before, by that release's own `hq-host`,
+and its Worker answers a sender.
 
 ### Units
 
@@ -589,7 +593,8 @@ triggers are. The
 digest of what each was last started on is kept under
 `/var/lib/severino-hq/started`. A oneshot reads what it needs at each run, and
 every release moves the web to its own definition, so neither is restarted there. A unit
-that reads a file of the tree at its start names it as its trigger.
+that reads a file of the tree at its start, or runs a program the setup
+replaces, names it as its trigger.
 
 | Unit | Runs |
 | :--- | :--- |
@@ -608,7 +613,6 @@ that reads a file of the tree at its start names it as its trigger.
 | `severino-hq-backup.service` / `.timer` | `hq-host backup`, nightly once it is set up ([Backup](Backup.md)) |
 | `severino-hq-script-drift.service` / `.timer` | `hq-host verify`, daily |
 | `severino-hq-workerd.socket` / `.service` | the inbound-events Worker in workerd for the senders on this host, on the sockets systemd binds: the listener's, and the senders' HTTPS ([The Worker on HQ's host](Security.md#the-worker-on-hqs-host)) |
-| `severino-hq-workerd-keys.service` | `hq-host mint-keys`, before the Worker starts: each key it shares, made once and kept |
 | `severino-hq-workerd-tls.service` / `.timer` | `hq-host setup --tls`, daily: issues the senders' certificate again with three of its nine days left, and the Worker is restarted on it |
 | `severino-hq-unit.socket` / `severino-hq-unit@.service` | `hq-host unit --serve`, one instance per connection from the controller |
 | `severino-hq-sign-web.socket` / `severino-hq-sign-controller.socket` and their `@.service` | `hq-host sign --serve web` or `controller`, as that client's signer account, one instance per request from that client's container, whose group alone may connect ([TPM](Security.md#tpm)) |

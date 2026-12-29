@@ -124,7 +124,7 @@ var commands = []command{
 		drift, err := machine(c.stdout).SetupDrift(ctx, host.Lib)
 		return c.drifted(drift, err, "An install would change nothing.")
 	}},
-	{usage.Form{Words: "setup RUNNER", Does: "install's second half: install the programs the units run, then apply the tree's setup in RUNNER, a digest this host holds, verified by nothing here"}, false, func(ctx context.Context, c call, values []string) int {
+	{usage.Form{Words: "setup RUNNER", Does: "install's second half: apply the tree's setup in RUNNER, a digest this host holds, verified by nothing here"}, false, func(ctx context.Context, c call, values []string) int {
 		runner, err := host.Pinned(values[0])
 		if err != nil {
 			return c.ended(err)
@@ -184,9 +184,6 @@ var commands = []command{
 	{usage.Form{Words: "sign --renew CLIENT", Does: "replace CLIENT's key"}, true, signer("--renew")},
 	{usage.Form{Words: "sign --serve CLIENT", Does: "answer one request on stdin with CLIENT's key"}, true, signer("--serve")},
 	{usage.Form{Words: "sign --probe CLIENT", Does: "prove the TPM still signs with CLIENT's key"}, true, signer("--probe")},
-	{usage.Form{Words: "mint-keys DIR LIST", Does: "mint once in DIR each secret LIST names, before the events Worker that reads them starts"}, false, func(_ context.Context, c call, values []string) int {
-		return c.ended(host.MintKeys(values[0], values[1]))
-	}},
 	{usage.Form{Words: "rehearse-units IMAGE", Does: "start each program a unit of IMAGE runs once in that unit's sandbox, as a deploy does once it is approved"}, false, func(ctx context.Context, c call, values []string) int {
 		return c.ended(deployer(c.stdout).RehearseUnits(ctx, values[0]))
 	}},
@@ -380,7 +377,7 @@ func hostChecker(out io.Writer, euid int) *host.Checker {
 		Command:   hostcore.Command, Units: systemd.Units(), Out: out,
 		SignKeys: host.SignKeyDir, SignSockets: host.SignSocketDir,
 		Account: host.SystemAccount, GroupID: host.SystemGroupID,
-		HostConfig: host.ConfigFile, AppEnv: filepath.Join(host.WebSecretDir, hostcore.AppEnvName), Workerd: host.WorkerdProgram, OnTailnet: host.OnTailnet,
+		HostConfig: host.ConfigFile, AppEnv: filepath.Join(host.WebSecretDir, hostcore.AppEnvName), OnTailnet: host.OnTailnet,
 	}
 }
 
@@ -412,20 +409,14 @@ func machine(stdout io.Writer) *host.Machine {
 		Backups:    host.BackupDir,
 		Runs:       host.RunsDir,
 		Sudoers:    "/etc/sudoers.d",
+		WorkerdDir: host.WorkerdDir,
 		HostConfig: host.ConfigFile,
 		Units:      systemd.Units(),
 		Command:    hostcore.Command,
 		Own:        func(path string) error { return os.Lchown(path, 0, 0) },
 		Owner:      func(root *os.Root, name string) error { return root.Lchown(name, hostcore.WebUID, hostcore.WebGID) },
 		Lend:       func(path string) error { return os.Lchown(path, 0, hostcore.WebGID) },
-		Programs: func(ctx context.Context) error {
-			client := &http.Client{Timeout: 3 * time.Minute}
-			if err := host.InstallVerifier(ctx, client, host.CosignURL, cosign); err != nil {
-				return err
-			}
-			return host.InstallWorkerd(ctx, client, host.WorkerdProgram)
-		},
-		Out: stdout,
+		Out:        stdout,
 	}
 }
 
@@ -528,9 +519,12 @@ func requireConnections() error {
 
 func deployer(stdout io.Writer) *host.Deployer {
 	return &host.Deployer{
-		Machine:   machine(stdout),
-		Source:    host.Source(host.BuildSource),
-		Cosign:    cosign,
+		Machine: machine(stdout),
+		Source:  host.Source(host.BuildSource),
+		Cosign:  cosign,
+		Verifier: func(ctx context.Context) error {
+			return host.InstallVerifier(ctx, &http.Client{Timeout: 3 * time.Minute}, host.CosignURL, cosign)
+		},
 		Drain:     3 * time.Minute,
 		Poll:      5 * time.Second,
 		FreeBytes: host.DeployFreeBytes,

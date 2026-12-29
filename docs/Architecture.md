@@ -1422,11 +1422,10 @@ routing, event naming and delivery have one implementation:
   ID's audit stream and back-channel logout), from
   `deploy/workerd/hq-events.capnp`. workerd is the binary the Worker's tests
   already run in, at the version `worker/package-lock.json` locks, so
-  Renovate moves both together: every setup, an install's and a deploy's,
-  fetches Cloudflare's
-  package at that version and refuses it unless it matches the lock's
-  integrity (`controller/host/workerd.gen.go`, generated from the lock), and
-  the image carries only the Worker's bundle. systemd binds its sockets
+  Renovate moves both together. The image carries the Worker's bundle and the
+  runner image workerd, as npm installs it from that lock, and every setup,
+  an install's and a deploy's, copies it onto the host. A new one alone
+  restarts the Worker. systemd binds its sockets
   (`severino-hq-workerd.socket`), and the same listener process holds a
   socket to it over a Unix socket.
 

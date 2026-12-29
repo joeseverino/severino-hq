@@ -41,9 +41,11 @@ runner="${RUNNER_IMAGE:-severino-hq-runner:ci-local}"
 collections="$(mktemp -d)"
 trap 'local_registry_stop; rm -rf "${collections}"' EXIT
 # The collections the runner image ships, for Molecule's own Ansible and the
-# checks after it (molecule.yml).
+# checks after it (molecule.yml), and the workerd its setup installs, for the
+# playbook run outside that image (converge.yml).
 shipped="$(docker create "${runner}")"
 docker cp --quiet "${shipped}:/usr/local/share/ansible/collections/." "${collections}"
+docker cp --quiet "${shipped}:/opt/workerd/workerd" "${collections}/workerd"
 docker rm "${shipped}" >/dev/null
 export HQ_COLLECTIONS="${collections}"
 local_registry_start

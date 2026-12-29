@@ -30,10 +30,16 @@ import (
 //     identity before it was pulled (pullVerified). Each container runs it by
 //     digest with --pull never, and its own side has no network, so nothing is
 //     fetched.
+//   - The events Worker's runtime and its keys are the setup's too: the
+//     runtime is the runner image's, so it is what that signature covers, and
+//     each key is made in the setup's container, which has no network, and
+//     kept in a directory root's alone (the tmpfiles rule), so no account on
+//     the host reads one but in a container it is mounted into.
 //   - An apply reaches the host through community.docker.nsenter, so each
 //     module runs as root in the host's namespaces on the host's own python3,
 //     systemctl and visudo: the reach of an install, which writes units and
-//     starts them and so is root by its nature.
+//     starts them and so is root by its nature. The one directory it is lent
+//     to write, the events Worker's runtime's, adds nothing to that.
 //   - A check has no capability, no network and a read-only root, and is lent
 //     only the tree and the directories the playbook writes, read-only and at
 //     their own paths. So verify never acts on the host.
@@ -63,6 +69,8 @@ type setupVars struct {
 	SystemdDir     string   `json:"systemd_dir"`
 	TmpfilesDir    string   `json:"tmpfiles_dir"`
 	SudoersDir     string   `json:"sudoers_dir"`
+	WorkerdDir     string   `json:"workerd_dir"`
+	KeysDir        string   `json:"keys_dir"`
 	Shipped        []string `json:"shipped"`
 	Verified       []string `json:"verified"`
 	Wanted         []string `json:"wanted"`
@@ -136,7 +144,7 @@ func (m *Machine) SetupVariables(ctx context.Context, tree string) ([]byte, erro
 	// is in it.
 	suffix := "(" + strings.ReplaceAll(strings.Join(unitSuffixes, "|"), ".", `\.`) + ")"
 	return json.Marshal(setupVars{
-		Tree: tree, SystemdDir: m.Systemd, TmpfilesDir: m.Tmpfiles, SudoersDir: m.Sudoers,
+		Tree: tree, SystemdDir: m.Systemd, TmpfilesDir: m.Tmpfiles, SudoersDir: m.Sudoers, WorkerdDir: m.WorkerdDir, KeysDir: LocalEventsKeys,
 		Shipped: shipped, Verified: verified, Wanted: wanted, PassStarters: starters, RunOnce: once, UnitNames: "severino-hq[^/]*" + suffix + "$", PrefixDropIns: "severino-hq[^/]*-" + suffix + `\.d(/|$)`,
 		Background: background, SecretsUnit: SecretsUnit, WebUnit: hostcore.WebUnit, WebSocketUnit: WebSocketUnit, AutomationUnit: AutomationUnit,
 		HostProgram: HostProgram, KeptLoad: project.KeptLoad, Container: hostcore.Container,
@@ -181,20 +189,20 @@ func pinnedRunner(tree string) (string, error) {
 // in the private log named log. Its container acts on the host as root. A whole apply
 // then starts what starts a controller pass, which the playbook leaves to it.
 // A whole apply restarts each running service whose definition or what it
-// reads at its start changed (restartChanged). It first puts in place the programs the units run from outside the tree
-// (Programs), which the playbook's first check finds, HQ's signing key
-// (prepareSecretKey) and the directory of the connections it keeps, so no way
-// onto a host applies units whose programs, key or directory are missing.
+// reads at its start changed (restartChanged). It first makes HQ's signing key
+// (prepareSecretKey) and the directories of the connections it keeps and of the
+// events Worker's runtime, so no way onto a host applies units whose key or
+// directory is missing.
 func (m *Machine) Setup(ctx context.Context, image, tree, log string, tags ...string) error {
-	if err := m.Programs(ctx); err != nil {
-		return err
-	}
 	if err := m.prepareSecretKey(); err != nil {
 		return err
 	}
 	// The renderer's unit does not start without it on a host that keeps its
 	// connections itself, even while it keeps none.
 	if err := os.MkdirAll(m.KeptDir, 0o700); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(m.WorkerdDir, 0o755); err != nil { //nolint:gosec // G301: the Worker's own account runs the program in it
 		return err
 	}
 	began := time.Now()
@@ -243,6 +251,11 @@ func (m *Machine) apply(ctx context.Context, image, tree, log string, tags ...st
 	box := container{privileged: true, mounts: []mount{readOnly(playbook, playbook)}, env: []string{
 		"ANSIBLE_REMOTE_TMP=" + setupTmp,
 		"ANSIBLE_CALLBACKS_ENABLED=ansible.posix.profile_tasks"}}
+	// Only a whole apply installs the events Worker's runtime, which is too
+	// large for nsenter, whose connection holds a file whole to send it.
+	if len(tags) == 0 {
+		box.lend(writable(m.WorkerdDir, m.WorkerdDir))
+	}
 	return m.setupRun(ctx, image, tree, box, play, func(ctx context.Context, args []string) error {
 		return m.private(ctx, label, log, "docker", args...)
 	})
@@ -269,8 +282,11 @@ func (m *Machine) SetupDrift(ctx context.Context, tree string) ([]string, error)
 	box := container{env: []string{
 		"ANSIBLE_REMOTE_TMP=/tmp/ansible/remote", "ANSIBLE_STDOUT_CALLBACK=ansible.posix.json", "ANSIBLE_JSON_INDENT=0",
 		"ANSIBLE_UNSAFE_WRITES=1"}}
-	for _, dir := range []string{tree, m.Systemd, m.Tmpfiles, m.Sudoers} {
-		box.lend(readOnly(dir, dir))
+	// One this host lacks is a change the check names.
+	for _, dir := range []string{tree, m.Systemd, m.Tmpfiles, m.Sudoers, m.WorkerdDir} {
+		if _, err := os.Stat(dir); err == nil {
+			box.lend(readOnly(dir, dir))
+		}
 	}
 	play := []string{"--connection", "local", "--check", "--diff", "--tags", "files"}
 	var report bytes.Buffer

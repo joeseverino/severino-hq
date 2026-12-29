@@ -98,9 +98,10 @@ RUN go build -trimpath -ldflags='-s -w -buildid=' -o /out/hq-controller ./contro
 
 
 # The inbound-events Worker's bundle as HQ's host runs it (deploy/workerd),
-# as worker:deploy builds it for Cloudflare. The runtime it runs in is the
-# host's own, which hq-host install fetches at the release the lock pins
-# (controller/host/workerd.go), so the image carries the bundle alone.
+# as worker:deploy builds it for Cloudflare, and the runtime it runs in there:
+# the workerd its tests run in, which npm checks against the lock. The bundle
+# ships in this image's tree and workerd in the runner's, which the setup
+# copies it from, since every check of a host reads the tree whole.
 # Its node is mise's, from mise.lock; no install script runs. Node's own
 # build links libatomic, which the slim base leaves out.
 FROM tools AS local-worker
@@ -114,7 +115,8 @@ COPY worker/tsconfig.json worker/wrangler.jsonc ./
 COPY worker/public/ public/
 COPY worker/src/ src/
 RUN mise exec node -- ./node_modules/.bin/wrangler deploy --dry-run --outdir /bundle >/dev/null \
-    && mkdir /out && cp /bundle/index.js /out/index.js
+    && install -D -m 0644 /bundle/index.js /out/index.js \
+    && install -m 0755 node_modules/@cloudflare/workerd-linux-*/bin/workerd /out/workerd
 
 
 # The automation worker's dependencies: the runner group alone, from the same
@@ -144,8 +146,8 @@ RUN purelib=$(python -c 'import sysconfig; print(sysconfig.get_path("purelib", v
 # The automation worker (hq_runner), an image of its own: CI builds this
 # stage beside the web image, and a release pins it (deploy/automation/image).
 # It carries ansible-runner, the ansible-playbook it runs, the collections it
-# ships, and the ssh and git a run's connections and checkout need, none of
-# which the web image holds.
+# ships, the ssh and git a run's connections and checkout need, and the events
+# Worker's workerd, none of which the web image holds.
 # hq-host runs it as the web account, which the bridge's peer check admits,
 # and ssh refuses to run for an account with no passwd entry. Its home is
 # /tmp, the scratch tmpfs and the one place its read-only root lets it write:
@@ -166,6 +168,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PYTHONHASHSEED=random
 COPY --from=runner-build /install /usr/local
+# The events Worker's runtime, which the setup gives the host (deploy/ansible).
+COPY --from=local-worker /out/workerd /opt/workerd/workerd
 WORKDIR /app
 # Its tests ship with it, as the web image's do, so its smoke runs in it.
 COPY hq_runner/ /app/hq_runner/

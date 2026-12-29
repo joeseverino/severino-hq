@@ -163,9 +163,9 @@ func TestEachContainerIsConfinedButForWhatItIsGiven(t *testing.T) {
 			"writes /data of severino-hq-rehearsal-data"},
 		"opened image": {"512m, 512 processes", "runs true"},
 		"setup": {"1g, 512 processes", "is root on the host", "runs as 0", playbook + "community.docker.nsenter /lib/deploy/ansible/host.yml",
-			"reads /lib/deploy/ansible", "reads /run/severino-hq-setup"},
+			"reads /lib/deploy/ansible", "reads /run/severino-hq-setup", "writes /workerd"},
 		"setup check": {"1g, 512 processes", "runs as 0", playbook + "local --check --diff --tags files /lib/deploy/ansible/host.yml",
-			"reads /lib", "reads /run/severino-hq-setup", "reads /sudoers.d", "reads /systemd", "reads /tmpfiles.d"},
+			"reads /lib", "reads /run/severino-hq-setup", "reads /sudoers.d", "reads /systemd", "reads /tmpfiles.d", "reads /workerd"},
 	}
 
 	found := containers(t)

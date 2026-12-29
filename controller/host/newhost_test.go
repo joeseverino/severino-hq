@@ -211,7 +211,7 @@ func TestAPersonInstallsHQWithOneCommand(t *testing.T) {
 		t.Errorf("it ends:\n%s", b.out.String())
 	}
 	// Each step finds what the one before it made, HQ's keys before HQ starts.
-	order := []string{"install-programs", signedBy + next, "docker pull " + next, "systemd-sysusers ", signedBy + runnerImage, "docker pull " + runnerImage, setupCall, "tailscale serve --bg ", "docker exec --interactive "}
+	order := []string{"install-verifier", signedBy + next, "docker pull " + next, "systemd-sysusers ", signedBy + runnerImage, "docker pull " + runnerImage, setupCall, "tailscale serve --bg ", "docker exec --interactive "}
 	for i := range order[1:] {
 		b.before(t, order[i], order[i+1])
 	}

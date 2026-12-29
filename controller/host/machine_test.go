@@ -535,19 +535,19 @@ func newFakeHost(t *testing.T) *fakeHost {
 		Backups:    filepath.Join(root, "backups"),
 		Runs:       filepath.Join(root, "run", "severino-hq-runs"),
 		HostConfig: filepath.Join(root, "host.json"),
+		WorkerdDir: filepath.Join(root, "workerd"),
 		Out:        &f.out,
 		Command:    f.command, Units: f,
-		Programs: func(ctx context.Context) error { return f.command(ctx, "install-programs").Run() },
-		Own:      func(string) error { return nil },
-		Owner:    func(*os.Root, string) error { return nil },
-		Lend:     func(string) error { return nil },
+		Own:   func(string) error { return nil },
+		Owner: func(*os.Root, string) error { return nil },
+		Lend:  func(string) error { return nil },
 	}
 	t.Cleanup(func() {
 		if left, _ := os.ReadDir(f.machine.Runs); len(left) != 0 {
 			t.Errorf("runs outlived the work they registered for: %v", left)
 		}
 	})
-	for _, dir := range []string{"systemd", "tmpfiles.d", "run/severino-hq", "run/severino-hq-secrets", "sudoers.d", "kept/acme", "kept/seal", "state/seal"} {
+	for _, dir := range []string{"systemd", "tmpfiles.d", "run/severino-hq", "run/severino-hq-secrets", "sudoers.d", "workerd", "kept/acme", "kept/seal", "state/seal"} {
 		if err := os.MkdirAll(filepath.Join(root, dir), 0o755); err != nil {
 			t.Fatal(err)
 		}

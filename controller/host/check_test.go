@@ -3,9 +3,6 @@ package host
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -52,8 +49,6 @@ type checkHost struct {
 	// renderer's last run left its unit.
 	health   string
 	renderer Unit
-	// workerd is what the installed workerd says its version is.
-	workerd string
 }
 
 func newCheckHost(t *testing.T) *checkHost {
@@ -63,9 +58,8 @@ func newCheckHost(t *testing.T) *checkHost {
 		groups: []string{"signer", TPMGroup},
 		tables: "table inet host_filter\ntable ip filter\ntable inet " + EgressTable + "\n",
 		// nft lists with a tab per level and wraps a long set.
-		table:   strings.Replace(EgressRules(), "100.64.0.0/10, ", "100.64.0.0/10,\n\t\t\t\t     ", 1),
-		web:     shownAt + ClientKeyEnv + "=" + ClientKeyInTPM + filepath.Join(SignSocketTarget, SignSocketName) + "\nmounted",
-		workerd: WorkerdReports}
+		table: strings.Replace(EgressRules(), "100.64.0.0/10, ", "100.64.0.0/10,\n\t\t\t\t     ", 1),
+		web:   shownAt + ClientKeyEnv + "=" + ClientKeyInTPM + filepath.Join(SignSocketTarget, SignSocketName) + "\nmounted"}
 	lib := filepath.Join(root, "lib")
 	config := filepath.Join(root, "host.json")
 	put(t, config, hostJSON)
@@ -76,9 +70,8 @@ func newCheckHost(t *testing.T) *checkHost {
 		SignKeys: filepath.Join(root, "keys"), SignSockets: filepath.Join(root, "sockets"),
 		Account:    func(string) (uint32, []string, error) { return uint32(os.Getuid()), h.groups, h.account },
 		GroupID:    func(string) (uint32, error) { return uint32(os.Getgid()), nil },
-		HostConfig: config, AppEnv: filepath.Join(root, "app.env"), Workerd: filepath.Join(root, "workerd", "workerd"), OnTailnet: func() bool { return true },
+		HostConfig: config, AppEnv: filepath.Join(root, "app.env"), OnTailnet: func() bool { return true },
 	}
-	h.installWorkerd([]byte("the pinned workerd"))
 	for _, caller := range SignCallers {
 		h.dir(filepath.Join(root, "keys", caller), 0o700)
 		h.dir(filepath.Join(root, "sockets", caller), 0o750)
@@ -87,17 +80,6 @@ func newCheckHost(t *testing.T) *checkHost {
 		h.file(filepath.Join(lib, path), 0o755)
 	}
 	return h
-}
-
-// installWorkerd puts program where the install would, with the record it
-// writes beside it.
-func (h *checkHost) installWorkerd(program []byte) {
-	h.t.Helper()
-	put(h.t, h.checker.Workerd, string(program))
-	h.open(h.checker.Workerd, 0o755)
-	sum := sha256.Sum256(program)
-	record, _ := json.Marshal(WorkerdInstalled{Integrity: WorkerdIntegrity, SHA256: hex.EncodeToString(sum[:])})
-	put(h.t, h.checker.Workerd+".release", string(record))
 }
 
 // file and dir make path with mode, whatever the umask.
@@ -139,8 +121,6 @@ func (h *checkHost) answer(c hosttest.Call) error {
 	switch {
 	case c.Args[0] == "sudo" && c.Args[1] != "-n":
 		h.t.Errorf("a sudo that could prompt: %s", c.Line)
-	case c.Args[0] == h.checker.Workerd:
-		return c.Says(h.workerd + "\n")
 	case c.Is("docker inspect --format ") && h.webGone:
 		return c.Fails("Error: No such object: severino-hq\n")
 	case c.Is("docker inspect --format {{.State.Health.Status}} "):
@@ -201,7 +181,7 @@ func TestACurrentHostIsReady(t *testing.T) {
 
 	for _, line := range []string{"HQ answers its health check", "the host is the release it runs, the runner's sudo rules with it",
 		h.lib("deploy/bin/hq-host") + " is root's alone",
-		h.checker.Workerd + " is workerd " + WorkerdVersion, "the Renovate egress table is the one hq-host renders",
+		"the Renovate egress table is the one hq-host renders",
 		SignerOf(SignWeb) + " is in signer, " + TPMGroup, SignerOf(SignController) + " is in signer, " + TPMGroup,
 		h.signKeys() + " is " + SignerOf(SignWeb) + "'s alone (0700)", h.signSockets() + " is root's, entered by " + SignGroupOf(SignWeb) + " alone (0750)"} {
 		h.says(out, "ok      "+line)
@@ -294,21 +274,20 @@ func TestEachThingFoundOnAHostIsSaidAndCounted(t *testing.T) {
 	for name, c := range map[string]struct {
 		arrange func(*checkHost)
 		exit    int
-		// says is the line it adds, with <lib>, <keys>, <sockets>, <config> and
-		// <workerd> for the host's own paths.
+		// says is the line it adds, with <lib>, <keys>, <sockets> and
+		// <config> for the host's own paths.
 		says string
 	}{
-		"a full disk":                        {func(h *checkHost) { h.checker.FreeBytes = 1 << 62 }, CheckFailed, "MiB free on /; the deploy needs "},
-		"an HQ that does not answer":         {func(h *checkHost) { h.health = "unhealthy" }, CheckFailed, "FAIL    HQ is unhealthy; 'journalctl -u " + hostcore.WebUnit},
-		"a renderer that failed":             {func(h *checkHost) { h.renderer.ActiveState = "failed" }, CheckFailed, "FAIL    the renderer failed"},
-		"a host that is not its release":     {verify("drift: deploy/bin/hq-host differs from the image's\n"), CheckFailed, "FAIL    deploy/bin/hq-host differs from the image's"},
-		"a runner sudo rule verify finds":    {verify("drift: deployer may run any command through sudo\n"), CheckFailed, "FAIL    deployer may run any command through sudo"},
-		"a sudo target others can write":     {open("deploy/bin/hq-host", 0o775), CheckFailed, "hq-host is writable by its group or others"},
-		"a way to it others can write":       {open("deploy/bin", 0o777), CheckFailed, "bin is writable by its group or others; a sudo rule runs <lib>/deploy/bin/hq-host"},
-		"a sudo target that is missing":      {func(h *checkHost) { os.Remove(h.lib("deploy/bin/hq-host")) }, CheckFailed, "hq-host cannot be read"},
-		"a sudo target that is a link":       {func(h *checkHost) { h.link("/bin/sh", h.lib("deploy/bin/hq-host")) }, CheckFailed, "hq-host is a symlink"},
-		"a sudo target that is not root's":   {func(h *checkHost) { h.checker.RootUID++ }, CheckFailed, "hq-host is not owned by root"},
-		"a workerd the install did not make": {func(h *checkHost) { put(h.t, h.checker.Workerd, "another program") }, CheckFailed, "workerd is not the program the install verified"},
+		"a full disk":                      {func(h *checkHost) { h.checker.FreeBytes = 1 << 62 }, CheckFailed, "MiB free on /; the deploy needs "},
+		"an HQ that does not answer":       {func(h *checkHost) { h.health = "unhealthy" }, CheckFailed, "FAIL    HQ is unhealthy; 'journalctl -u " + hostcore.WebUnit},
+		"a renderer that failed":           {func(h *checkHost) { h.renderer.ActiveState = "failed" }, CheckFailed, "FAIL    the renderer failed"},
+		"a host that is not its release":   {verify("drift: deploy/bin/hq-host differs from the image's\n"), CheckFailed, "FAIL    deploy/bin/hq-host differs from the image's"},
+		"a runner sudo rule verify finds":  {verify("drift: deployer may run any command through sudo\n"), CheckFailed, "FAIL    deployer may run any command through sudo"},
+		"a sudo target others can write":   {open("deploy/bin/hq-host", 0o775), CheckFailed, "hq-host is writable by its group or others"},
+		"a way to it others can write":     {open("deploy/bin", 0o777), CheckFailed, "bin is writable by its group or others; a sudo rule runs <lib>/deploy/bin/hq-host"},
+		"a sudo target that is missing":    {func(h *checkHost) { os.Remove(h.lib("deploy/bin/hq-host")) }, CheckFailed, "hq-host cannot be read"},
+		"a sudo target that is a link":     {func(h *checkHost) { h.link("/bin/sh", h.lib("deploy/bin/hq-host")) }, CheckFailed, "hq-host is a symlink"},
+		"a sudo target that is not root's": {func(h *checkHost) { h.checker.RootUID++ }, CheckFailed, "hq-host is not owned by root"},
 
 		"no drift run":                      {sudoless(Unit{}), CheckUnverified, "UNKNOWN hq-host verify needs a password here"},
 		"a drift run since the install":     {sudoless(ranAt(since, true)), CheckReady, "ok      the host is the release it runs, the runner's sudo rules with it (" + DriftUnit},

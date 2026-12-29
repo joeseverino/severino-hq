@@ -284,7 +284,7 @@ const answers :Workerd.Worker = (
 def _keys() -> str:
     """The drop-in that hands the host's Worker each secret its config reads,
     as the credential of its name, from the file ``keys`` names it by, which
-    severino-hq-workerd-keys.service mints."""
+    the host's setup makes."""
 
     _paths, secrets = _served(Sender.HOST)
     files = {**{secret: f"{LOCAL_KEYS}/{secret}" for secret in secrets}, TLS_KEY: TLS["key"], TLS_CHAIN: TLS["chain"]}
@@ -351,7 +351,7 @@ def _host_files() -> dict[Path, str]:
     deploy = Path(settings.BASE_DIR) / "deploy"
     return {
         deploy / "workerd/hq-events.capnp": _capnp(),
-        # Each secret by name, which severino-hq-workerd-keys.service mints.
+        # Each secret by name, which the host's setup makes (deploy/ansible/host.yml).
         deploy / "workerd/keys": "".join(f"{secret}\n" for secret in _served(Sender.HOST)[1]),
         deploy / "systemd/severino-hq-workerd.service.d/10-keys.conf": _keys(),
         deploy / "workerd/senders.json": json.dumps(_senders(), indent=2) + "\n",

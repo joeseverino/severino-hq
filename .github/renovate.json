@@ -92,17 +92,6 @@
       }
     },
     {
-      "description": "The workerd the host installs (controller/host/workerd.gen.go) is generated from worker/package-lock.json's linux-x64 entry, so a move of the Worker's lock generates it again; lint:controller fails a stale one.",
-      "matchManagers": ["npm"],
-      "matchFileNames": ["worker/package.json"],
-      "postUpgradeTasks": {
-        "commands": ["mise trust mise.toml", "mise exec go yq -- go -C controller generate ./host"],
-        "installTools": { "mise": {} },
-        "fileFilters": ["controller/host/workerd.gen.go"],
-        "executionMode": "branch"
-      }
-    },
-    {
       "description": "mise.toml's go is a template that reads go.mod's toolchain line, which the rule above moves, and Renovate would read its text as a version.",
       "matchManagers": ["mise"],
       "matchDepNames": ["go"],

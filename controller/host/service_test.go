@@ -81,8 +81,7 @@ func TestEachServiceIsConfinedButForWhatItIsGiven(t *testing.T) {
 		// sudo starts under no no-new-privileges.
 		"severino-hq-script-drift.service": {"NoNewPrivileges=no", "RuntimeDirectory=severino-hq-verify"},
 		"severino-hq-sign-web@.service":    signs(SignerOf(SignWeb)), "severino-hq-sign-controller@.service": signs(SignerOf(SignController)),
-		SignProbeUnit:                      signs(SignerOf("%i")),
-		"severino-hq-workerd-keys.service": {"ReadWritePaths=" + LocalEventsKeys},
+		SignProbeUnit: signs(SignerOf("%i")),
 		"severino-hq-workerd-tls.service": {"LogsDirectory=severino-hq", "LogsDirectoryMode=0700", "RuntimeDirectory=severino-hq-workerd-tls",
 			"ReadWritePaths=" + RunsDir + " /var/lib/severino-hq/started"},
 		"severino-hq-workerd.service": {"User=severino-hq-workerd", "IPAddressDeny=", "MemoryDenyWriteExecute=no", "StateDirectory=severino-hq-workerd", "StateDirectoryMode=0700",

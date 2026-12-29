@@ -1457,11 +1457,10 @@ Setting it up is [Senders on this host](Provider-Events.md#senders-on-this-host)
   given, so a host route is never answered from the internet, and Cloudflare's
   Worker holds none of a host sender's secrets.
 - Every setup, an install's and a deploy's, puts workerd at
-  `/usr/local/lib/severino-hq-workerd`, root's, before it applies the units:
-  it fetches Cloudflare's npm package at the version the lock pins and
-  refuses one whose sha512 is not the lock's integrity, which
-  `controller/host/workerd.gen.go` carries into the signed `hq-host`.
-  `hq-host check` fails a program there that is not the one it verified.
+  `/usr/local/lib/severino-hq-workerd`, root's, before it applies the units.
+  It copies it from the runner image, whose signature covers it and which npm
+  built it into from the lock, refusing a package that is not the lock's
+  integrity. `hq-host verify` names a program there that is not that one.
 - workerd runs as an account of its own, with no capability, and writes only
   its state directory, where its Hub keeps its log. It has no network: its
   two sockets are bound by systemd (`severino-hq-workerd.socket`) and handed
@@ -1496,9 +1495,8 @@ Setting it up is [Senders on this host](Provider-Events.md#senders-on-this-host)
 - The sockets require no client certificate: Pocket ID cannot present one,
   and workerd would not tell the Worker which was presented. Each route
   checks its sender's key, as on Cloudflare.
-- Each secret, the senders' keys and the listener's bearer, is minted on the
-  host once (`severino-hq-workerd-keys.service`, `hq-host mint-keys`), in a
-  directory root's alone, and kept: never in a vault, at Cloudflare or in a
+- Each secret, the senders' keys and the listener's bearer, is made by the
+  setup once, 256 random bits, in a directory root's alone, and kept: never in a vault, at Cloudflare or in a
   workflow. A sender is bind-mounted its own key and the CA's certificate,
   as `senders.json` there names them, and the listener lent a copy of its
   bearer; workerd reads each as a systemd credential.

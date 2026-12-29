@@ -97,6 +97,8 @@ type Deployer struct {
 	OnTailnet func() bool
 	// Cosign is root's own verifier, outside the tree a deploy replaces.
 	Cosign string
+	// Verifier installs it at its pinned release, unless it is there already.
+	Verifier func(context.Context) error
 	// Drain bounds the wait for a run that started before the deploy.
 	Drain, Poll time.Duration
 	// FreeBytes is the floor of free space a deploy needs on FreeOn, the
@@ -324,11 +326,8 @@ func (d *Deployer) Release(ctx context.Context, image string) error {
 		}
 	}
 	// Before anything live is held: a release refused here leaves production
-	// running as it was, with only what preinstall adds beside it. The
-	// programs its units run come first, at this release's pins and the
-	// verifier among them, so each setup after, a rollback's included, finds
-	// them in place without the network.
-	if err := d.Programs(ctx); err != nil {
+	// running as it was, with only what preinstall adds beside it.
+	if err := d.Verifier(ctx); err != nil {
 		return err
 	}
 	runner, err := d.pullRunner(ctx, image)

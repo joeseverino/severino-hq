@@ -29,10 +29,11 @@ const appEnv = "DJANGO_TIME_ZONE='UTC'\nDJANGO_SECRET_KEY='example-key'\n"
 func newDeployer(f *fakeHost) *Deployer {
 	put(f.t, f.machine.AppEnv, appEnv)
 	return &Deployer{
-		Machine: f.machine,
-		Source:  source,
-		Cosign:  "/verifier/cosign",
-		Drain:   50 * time.Millisecond, Poll: 10 * time.Millisecond, FreeOn: f.root,
+		Machine:  f.machine,
+		Source:   source,
+		Cosign:   "/verifier/cosign",
+		Verifier: func(ctx context.Context) error { return f.command(ctx, "install-verifier").Run() },
+		Drain:    50 * time.Millisecond, Poll: 10 * time.Millisecond, FreeOn: f.root,
 		Rehearsal: Rehearsal{
 			Poll: time.Millisecond, Ready: RehearsalReady, Migrate: ReleaseBound,
 			Lock: filepath.Join(f.root, "rehearsal.lock"),
