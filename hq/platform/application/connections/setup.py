@@ -258,7 +258,7 @@ def _field(setting: Setting, kind: ConnectionKind) -> ItemField:
 
 # What each half of a credential's permissions is for, as the page and the reference head it.
 READS = "Only to read:"
-CHANGES = f"To make changes, with {MANAGES_FIELD} on (without it, the read level of each that has one):"
+CHANGES = f"To let HQ make changes ({MANAGES_FIELD}=yes). Without that, read access is enough:"
 
 
 REFERENCE_HEADER = """# Connections

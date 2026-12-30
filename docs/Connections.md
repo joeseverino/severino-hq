@@ -34,7 +34,7 @@ Only to read:
 - `Single Redirect Read (zone; API: Dynamic URL Redirects Read)`
 - `Zone Read (zone)`
 
-To make changes, with manages on (without it, the read level of each that has one):
+To let HQ make changes (manages=yes). Without that, read access is enough:
 
 - `Access: Apps and Policies Write (account)`
 - `D1 Edit (account; API: D1 Write)` for Web; without it, `D1 Read (account)`
@@ -159,7 +159,7 @@ Only to read:
 - `services:read`
 - `users:read`
 
-To make changes, with manages on (without it, the read level of each that has one):
+To let HQ make changes (manages=yes). Without that, read access is enough:
 
 - `devices:core`
 - `devices:routes`
@@ -240,7 +240,7 @@ Only to read:
 - `Secret scanning alerts: Read-only`
 - `Variables: Read-only (API: actions_variables)`
 
-To make changes, with manages on (without it, the read level of each that has one):
+To let HQ make changes (manages=yes). Without that, read access is enough:
 
 - `Actions: Read & write`
 - `Checks: Read & write`
@@ -344,7 +344,7 @@ An R2 API token in the Cloudflare dashboard, under R2, Manage API tokens, on the
 
 Give it these permissions, and no others.
 
-To make changes, with manages on (without it, the read level of each that has one):
+To let HQ make changes (manages=yes). Without that, read access is enough:
 
 - `Object Read & Write (bucket; API: Workers R2 Storage Bucket Item Write)`
 
@@ -412,7 +412,7 @@ A private repository and an account for HQ with two tokens. HQ's setup script ma
 
 Give it these permissions, and no others.
 
-To make changes, with manages on (without it, the read level of each that has one):
+To let HQ make changes (manages=yes). Without that, read access is enough:
 
 - `write:repository`
 

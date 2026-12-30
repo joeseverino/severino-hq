@@ -196,9 +196,10 @@ def _hardening(hardening: Any) -> Cell:
         return Cell.toned("Can control its machine", "serious", tip=hardening.serious_unmet)
     if hardening.measured:
         passing = measured(hardening.measured, "pass")
-        said = f"All {passing}" if hardening.met == hardening.measured else f"{hardening.met} of {passing}"
+        every = hardening.met == hardening.measured
+        said = f"All {passing}" if every else f"{hardening.met} of {passing}"
         if hardening.unread:
-            said = f"{said}, {hardening.unread} not read"
+            said = f"{passing if every else said}, {hardening.unread} not read"
         tip = "\n".join(result.check.unmet for result in hardening.unmet)
         return Cell(said, muted=True, tip=tip, sort=str(hardening.met))
     return Cell()
