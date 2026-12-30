@@ -125,7 +125,7 @@ input:where([type=text], [type=url], [type=email], [type=search], :not([type])) 
 }
 @container style(--held: lines) or style(--held: open) {
   /* A link, or a word that opens a tip, is a target by its padding, which a cut would cut: a line held that holds one is a target tall. */
-  [data-held] > :is(.cell-clamp, .dot-list, .stack-list > li):has(a[href], [tabindex]),
+  :is([data-held] > .cell-clamp, [data-held] > .dot-list, [data-held] > .stack-list > li):has(a[href], [tabindex]),
   [data-lined][data-held]:has(> * :is(a[href], [tabindex]))::before { line-height: var(--target-min); }
   .data-table [data-held] > .stack-list > li { margin-block: 0; }
   /* Each of its lines is one of its own line-heights tall, so its lines fill the box. */

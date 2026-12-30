@@ -772,7 +772,7 @@ one that may take more (`data-held`, cuts.css).
 
 - Each line beneath a held cell's first is one line, and its first wraps to as many as they leave.
   A line past the third waits for the row's open line whole, so a cell of several lines leads with
-  what a person needs first.
+  what you need first.
 - An ellipsis stands only inside words that were cut. A run of parts (`Cell(fit=True)`) shows as
   many as the lines hold and how many more there are, each whole on its line.
 - A row that may be cut offers its toggle, which releases it in place. In a wide box, a row whose
