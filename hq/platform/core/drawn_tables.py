@@ -13,9 +13,11 @@ from django.utils.text import get_text_list, slugify
 from hq.platform.application.column_kinds import column_kind
 from hq.platform.application.printable import format_html
 from hq.platform.application.table_layout import (
+    LINES,
     LONG,
     SAYS_NOTHING,
     SHORT,
+    TIGHT,
     CellFacts,
     Moved,
     RowFacts,
@@ -53,8 +55,10 @@ lazy from hq.platform.application.run_pages import pieces
 # The classes of a column its cells carry too: a moment keeps its line (tables.css).
 _CELL_CLASSES = frozenset({"date-col"})
 # What the row's line never measures of a value: one drawn only once it opens
-# or in a narrow box, and a gist, wrapped in the room its line leaves.
+# or in a narrow box, and a gist, wrapped in the room its line leaves; and
+# what a narrow box's never does.
 _OFF_LINE = frozenset({"more", "narrow", "gist"})
+_OFF_NARROW = frozenset({"more", "narrow-more", "gist"})
 # The characters a join before a value adds to its line: a no-break space
 # and the dot, or a space.
 _JOINS = {"dots": 2, "spaced": 1}
@@ -316,7 +320,7 @@ def _shape(cell: Cell) -> tuple[Any, ...]:
     which it is, whether it says anything, and how long a line it is."""
 
     length = _length(cell)
-    said = (length > SHORT) + (length > LONG) if length else cell.text
+    said = (length > SHORT, *(min(-(-length // width), LINES + 1) for width in (SHORT, TIGHT))) if length else cell.text
     return cell.header, cell.name, cell.role, type(cell.text), said
 
 
@@ -390,7 +394,7 @@ def _row(table: DataTable, row: Row, context: Any, width: int) -> DrawnRow:
         ]
         # In line, what its controls say beneath the row is its line's cell's to hold.
         if table.controls_per_row:
-            drawn_row.in_line = True
+            drawn_row.in_line = cells[0].facts.line = True
             cells[0].facts.moved += actions.facts.moved
         else:
             drawn_row.actions = actions
@@ -520,9 +524,25 @@ def _attributes(facts: CellFacts, role: str, own: str = "", sort: str = "") -> S
     )
 
 
+def _held(cell: Cell) -> Cell:
+    """The cell with each line beneath it past the last its closed row draws
+    (``LINES``, its own value the first) kept for the row's open line."""
+
+    wide = narrow = int(not bare(cell) or bool(cell.parts))
+    lines = []
+    for line in cell.lines:
+        if not line.says_nothing:
+            wide += line.shows not in _OFF_LINE
+            narrow += line.shows not in _OFF_NARROW
+        lines.append(replace(line, shows="more") if max(wide, narrow) > LINES else line)
+    return replace(cell, lines=tuple(lines))
+
+
 def _cell(cell: Cell, context: Any) -> DrawnCell:
     """A cell's facts, read off its declaration."""
 
+    # A fold's head opens its rows, never a line of its own.
+    cell = _held(cell) if len(cell.lines) >= LINES and not cell.fold else cell
     # A run's parts past its lead ask its column for nothing, and it wraps
     # between its parts, so its line is its longest part (``_line_run``).
     lead, rest = cut_after(tuple(cell.parts), LINE_LEAD) if cell.fit else ((), ())
@@ -531,14 +551,21 @@ def _cell(cell: Cell, context: Any) -> DrawnCell:
     else:
         on_line = _line_length(cell)
     line = on_line + (len(str(cell.count)) if cell.count is not None else 0) + cell.fold
-    lines = [_line_length(each) for each in cell.lines if each.shows not in _OFF_LINE]
+    # Its parts may each stand on a line of their own, and so may how many more there are.
+    own = (*map(_length, lead), *([len("99 more")] if rest else [])) if lead else (line,)
+    wide, narrow = (
+        (*own, *(_line_length(each) for each in cell.lines if each.shows not in off))
+        for off in (_OFF_LINE, _OFF_NARROW)
+    )
     fields = cell.field is not None or bool(cell.piece and cell.piece.field)
     tops = [bool(cell.status and cell.status.pill)] + [False] * (
         (bool(cell.parts) if cell.fit else len(cell.parts)) + bool(cell.lines) + (cell.count is not None) + cell.fold
     )
     facts = CellFacts(
         says_nothing=cell.says_nothing,
-        longest=max([line, *lines]),
+        wide=wide,
+        narrow=narrow,
+        longest=max((line, *wide[len(own) :])),
         controls=bool(cell.url or (cell.link and cell.link.url) or cell.fold or fields),
         fields=fields,
         # A block with nothing in it would open a line that draws nothing.
@@ -552,10 +579,11 @@ def _cell(cell: Cell, context: Any) -> DrawnCell:
         | ({"line-rest"} if rest else set())
         | ({SHOWN["more"]} if any(part.piece and part.piece.more for part in (cell, *cell.parts)) else set()),
         names=int(cell.name),
-        record=cell.name and bool(cell.url or cell.link),
+        # A name that links its own row here has no page that shows the row whole.
+        record=cell.name and bool(address := cell.url or (cell.link.url if cell.link else "")) and "#" not in address,
         chip=any(in_code(part) and not part.link for part in (cell, *cell.parts, *cell.lines)),
         row_header=cell.header,
-        parted=any(part.role for part in (*cell.parts, *cell.lines)),
+        line=cell.lead or any(part.shows == "gist" for part in cell.parts),
         folds=cell.fold,
         tops=tops,
         said=[not cell.says_nothing] + [True] * (len(tops) - 1),
@@ -640,7 +668,7 @@ def _content(cell: DrawnCell, drawing: Drawing, presses: SafeString) -> SafeStri
     dot; or, a row's title, its line whole (`_line`). Its lines stand beneath."""
 
     value = cell.cell
-    if value.lead or presses or any(part.shows == "gist" for part in value.parts):
+    if cell.facts.line:
         line = _line(cell, drawing, presses)
         return safe(line, block(value.lines, cell, drawing)) if value.lines else line
     drawn = [value_html(value, cell, drawing, beside=() if value.fit else tuple(value.parts))]

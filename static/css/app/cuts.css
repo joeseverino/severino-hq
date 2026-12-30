@@ -78,53 +78,56 @@ input:where([type=text], [type=url], [type=email], [type=search], :not([type])) 
 .menu-identity-who strong { color: var(--ink); font-size: var(--text-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* What a row's status says in a word, after its mark, and light. */
 .menu-item-note { color: var(--muted); font-size: var(--text-2xs); font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-/* A long value in a table's cell (`cell-clamp`, table_layout) wraps and, in
-   a narrow box, is held to its third line, with its mark; its row offers its
-   toggle there (tables.css), and opening it releases the clamp in place. A
-   wide box holds it whole, so its row owes no toggle for it. Only words are
-   held: each part of words in it (`data-cell`) is clamped on its own, so a
-   mark or a toggle beside them stays whole, and a cell of no such part is
-   clamped whole. An identifier the row is read by (`cell-whole`) is never
-   held. WebKit lays a value's boxes out past the clamp, so
-   the box holds three lines too. A column's copy on the open line is whole,
-   so nothing there is clamped. What a row means (`row-gist`), where it is
-   longer than a line of words (`data-clamped`), is held the same way at
-   every width, to its second line: on its own in a wide box, and in a narrow
-   one with the mark its words run on from. With no script no row opens, so
-   there it stands whole. */
+/* A closed row takes three lines at most, at every width. A cell that may
+   take more (`cell-clamp`, reckoned by table_layout from what it says) is held
+   whole to them (`--held: lines`), its value and the lines beneath it one run
+   cut at the last with its mark: in a narrow box, and in a wide one where the
+   row says so (`data-clamped`), which offers its toggle there (tables.css) or
+   names a page that shows the value whole (`page`). Opening the row releases
+   it in place, its lines as tall as they were (`--held: open`). In a narrow
+   box a column on a line of its own beneath the name (`data-lined`) takes one
+   of the three. What a row means (`row-gist`), where it is longer than a line
+   of words, is held to its second line: on its own in a wide box, and in a
+   narrow one with the mark its words run on from. WebKit lays a value's boxes
+   out past the clamp, so the box holds its lines too. A column's copy on the
+   open line is whole, and with no script no row opens, so there all is. */
 /* A value that names several links has lines a target tall, and its links no padding, which would meet the line above or below where a name wraps. */
 .cell-clamp:not(.row-detail *):has(:is(a[href], strong) ~ a[href]) { line-height: var(--target-min); }
+.data-table > tbody > tr { --held: none; --lines: 3; }
 @media (scripting: enabled) {
+  .data-table > tbody > tr[data-clamped] { --held: lines; }
+  @container table-region (width < 36rem) {
+    .data-table > tbody > tr:not(.row-detail) { --held: lines; }
+    .data-table > tbody > tr:has(> [data-lined]:not([data-blank])) { --lines: 2; }
+    .data-table > tbody > tr:has(> [data-lined]:not([data-blank]) ~ [data-lined]:not([data-blank])), .data-table > tbody > tr > [data-lined] { --lines: 1; }
+    .data-table > tbody > tr[data-clamped]:not(.is-expanded) .row-said {
+      display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; max-block-size: 2lh; overflow: hidden;
+    }
+  }
   @container table-region (width >= 36rem) {
     .data-table > tbody > tr[data-clamped]:not(.is-expanded) .row-gist {
       display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; max-block-size: 2lh; overflow: hidden;
     }
   }
-  @container table-region (width < 36rem) {
-    .data-table > tbody > tr[data-clamped]:not(.is-expanded) .row-said {
-      display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; max-block-size: 2lh; overflow: hidden;
-    }
-  }
+  .data-table > tbody > tr.is-expanded { --held: open; }
 }
-@container table-region (width < 36rem) {
+@container style(--held: lines) or style(--held: open) {
   /* A link, or a word that opens a tip, is a target by its padding, which a clamp would cut: words held that hold one have lines a target tall. */
-  :is(.cell-clamp:not(:has([data-cell]), .row-detail *), .cell-clamp:not(.row-detail *) [data-cell]:not([data-cell] *, .cell-whole)):has(a[href], [tabindex]) { line-height: var(--target-min); }
-  .cell-clamp:not(:has([data-cell]), .row-detail *) { display: -webkit-box; }
-  .cell-clamp:not(.row-detail *) [data-cell]:not([data-cell] *, .cell-whole) { display: -webkit-inline-box; vertical-align: top; }
-  .cell-clamp:not(:has([data-cell]), .row-detail *), .cell-clamp:not(.row-detail *) [data-cell]:not([data-cell] *, .cell-whole) {
-    -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; max-block-size: 3lh; overflow: hidden;
-  }
-  /* Each of its lines is one of its own line-heights tall, so three of them
-     fill the box. */
-  :is(.cell-clamp:not(:has([data-cell]), .row-detail *), .cell-clamp:not(.row-detail *) [data-cell]:not([data-cell] *, .cell-whole)) * { line-height: inherit; }
-  :is(.cell-clamp:not(:has([data-cell]), .row-detail *), .cell-clamp:not(.row-detail *) [data-cell]:not([data-cell] *, .cell-whole)):is(.is-expanded *) { -webkit-line-clamp: none; line-clamp: none; max-block-size: none; }
-  .cell-clamp:not(.row-detail *) .pill { max-inline-size: 100%; }
-  /* A pill or a chip in a held value is one line, cut at its end; its open row shows it whole. */
-  .cell-clamp:not(.row-detail *) :is(.pill, .tag):not(.is-expanded *) > .status-words { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  /* A list inside a clamp uses its inline line boxes. A flex item's padded
-     rows can cross the clamp's last line and leave half a glyph visible. */
-  .cell-clamp:not(.row-detail *) .line-list { display: inline; }
-  .cell-clamp .tag { padding-block: 0; }
+  .cell-clamp:has(a[href], [tabindex]) { line-height: var(--target-min); }
+  /* Its lines are the box's own, so three of them fill it: a box inside it with lines of its own would be counted as one. */
+  .cell-clamp :is(*, .stack-list > li) { line-height: inherit; margin-block: 0; }
+  .cell-clamp .stack-list { display: block; }
+  .cell-clamp :is(.line-list, .line-list > li:not(.line-rest)) { display: inline; }
+  .cell-clamp .line-list > li + li::before { content: " · " / ""; display: inline; margin: 0; }
+  .data-table [data-lined]:has(.cell-clamp :is(a[href], [tabindex]))::before { line-height: var(--target-min); }
+  .cell-clamp :is(.pill, .tag) { max-inline-size: 100%; padding-block: 0; }
+}
+@container style(--held: lines) {
+  .cell-clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: var(--lines); line-clamp: var(--lines); max-block-size: calc(var(--lines) * 1lh); overflow: hidden; }
+  /* A pill, a chip or an identifier in code in a held value is one line, cut at its end; its open row shows it whole. */
+  .cell-clamp code:has(> .status-words) { display: inline-flex; max-inline-size: calc(100% - 2 * var(--space-2) - 1em); line-height: normal; }
+  .cell-clamp :is(.pill, .tag, code) > .status-words { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cell-clamp code > .status-words > wbr { display: none; }
 }
 /* An identifier's code in a row that links its record (`data-chip`,
    table_layout) is one line, cut at its end, whole on the record's page and on
@@ -165,7 +168,7 @@ input:where([type=text], [type=url], [type=email], [type=search], :not([type])) 
    since that page has it whole, and so is a cut line (`Cell(cut=True)`) whose
    tip has it, or whose row opens in a narrow box, where one beneath the name
    takes one. An open row holds nothing back. */
-.data-table > tbody > tr:not(.is-expanded, .row-detail) > :is(td, th) :is(a > strong[data-cell="name"], a[data-notification-title], [data-tip] > .cell-line) {
+.data-table > tbody > tr:not(.is-expanded, .row-detail) > :is(td, th) :is(a > strong[data-cell="name"], a[data-notification-title], [data-tip] > .cell-line):not(.cell-clamp *) {
   --lines: 2;
   display: -webkit-inline-box; vertical-align: top; max-inline-size: 100%;
   -webkit-box-orient: vertical; -webkit-line-clamp: var(--lines); line-clamp: var(--lines); max-block-size: calc(var(--lines) * 1lh); overflow: hidden;

@@ -389,8 +389,8 @@ a:hover > .scope-chip { color: var(--ink); border-color: var(--muted-2); text-de
 /* A row and the line beneath it say whether they hold something back at this width (`--holds`): always (`data-below`, table_layout: a part the row never shows, a block or buttons moved to its open line; or its editor, open), or where a column of it has left (above). There the row offers its toggle and, open, joins its line with no rule between them, so a row opened narrow and widened offers no toggle that opens nothing. */
 .data-table > tbody > tr:is([data-below], .is-expanded:has(+ .row-detail > td > .row-editor), .row-detail:has(> td > :not(.row-columns), > td > .row-columns > :not([data-drop]:not([data-holds])))) { --holds: line; }
 .data-table .row-expand { display: none; }
-/* A row whose words are held at every width (`data-clamped`, cuts.css) opens to release them in place, its presses staying on its first line. */
-.data-table > tbody > tr[data-clamped] .row-expand { display: grid; }
+/* A row held at every width (`data-clamped`, cuts.css) opens to release its words in place, its presses staying on its first line; one whose name links the page that shows them whole owes no toggle in a wide box. */
+.data-table > tbody > tr[data-clamped=""] .row-expand { display: grid; }
 .data-table > tbody > tr[data-clamped] .row-rest > .row-actions { align-self: start; }
 @container style(--holds: line) {
   .data-table .row-expand { display: grid; }
