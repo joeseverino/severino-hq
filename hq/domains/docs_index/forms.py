@@ -16,7 +16,7 @@ class ManifestImportForm(forms.Form):
         # shape. Both spellings, because a vault export written by a script is
         # as likely to arrive typed `application/json` as named `.json`.
         widget=forms.ClearableFileInput(attrs={"accept": ".json,application/json"}),
-        help_text="A JSON list of vault documents.",
+        help_text="A JSON list of the documents in your Obsidian vault.",
     )
     update_existing = forms.BooleanField(
         required=False,

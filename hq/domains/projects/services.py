@@ -236,6 +236,8 @@ def _updates_refusal(project: Project) -> str:
     """Why the switch cannot be turned on; "" when it can."""
 
     repository = repository_for(project.repository_url)
+    if repository is not None and repository.archived:
+        return "This repository is archived on GitHub, so nothing can update it."
     if (updater := updated_by(False, repository)) is None and repository is not None:
         return "This repository's workflows are not read yet. Enable it after they are."
     if updater not in {Updater.NONE, None}:
@@ -244,7 +246,7 @@ def _updates_refusal(project: Project) -> str:
     if rules is not None and rules.state_of(UPDATES_NEED) == Standing.MET:
         return ""
     check = next(check for check in STANDARD if check.id == UPDATES_NEED)
-    return f'Dependency updates need the repository check "{check.label}" ({check.id}) to pass first. {check.fix.text if check.fix else ""}'
+    return f'Enable updates once "{check.label}" passes in Repo rules. {check.fix.text if check.fix else ""}'
 
 
 def swept(kinds: Collection[str], *, principal: Principal) -> None:

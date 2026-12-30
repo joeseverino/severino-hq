@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from django.core.exceptions import ObjectDoesNotExist, ValidationError
-from django.db.models import FETCH_PEERS, BigIntegerField, Model
+from django.db.models import FETCH_PEERS, BigIntegerField, Model, QuerySet
 
 from .command_fields import REGISTERED_CLIENT_ID
 from .labels import capfirst
@@ -75,6 +75,8 @@ class Target[Record]:
     beside: Callable[[Record], tuple[Fact, ...]] | None = None
     # What a person calls one, where that is not its ``str``.
     called: Callable[[Record], str] | None = None
+    # What tells one from another of its name in a list; what a call names it by, where it says none.
+    apart: Callable[[Record], str] | None = None
     # ``find`` from a read the answer shares, for one that is not ``stored``'s and reads each name alone.
     shared: Callable[[Any], Record | None] | None = None
 
@@ -166,6 +168,11 @@ class Stored[Row: Model]:
         except ObjectDoesNotExist, ValidationError, ValueError:
             return None
 
+    def rows(self) -> QuerySet[Row]:
+        """Every row it may name."""
+
+        return self.model._default_manager.filter(**self.only)
+
     def among(self, name: str | int) -> Row | None:
         """The row ``name`` names, from the one read of them all."""
 
@@ -174,7 +181,7 @@ class Stored[Row: Model]:
 
 @projected
 def _rows[Row: Model](found_by: Stored[Row]) -> dict[str, Row]:
-    rows = found_by.model._default_manager.filter(**found_by.only).fetch_mode(FETCH_PEERS)
+    rows = found_by.rows().fetch_mode(FETCH_PEERS)
     return {str(getattr(row, found_by.lookup)): row for row in rows}
 
 

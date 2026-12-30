@@ -42,7 +42,7 @@ from hq.platform.application.web_addresses import web_url
 from hq.platform.core.writes import CapabilityCommandMixin, CommandPress
 
 from . import inbox
-from .specs import MARKS
+from .specs import MARKS, NOT_SPAM
 
 if TYPE_CHECKING:
     from hq.platform.application.command_routes import Runs
@@ -86,23 +86,28 @@ def _row_actions(submission: Mapping[str, Any]) -> tuple[PageAction, ...]:
     """What a message's row offers: the reviews it is not already in, and its
     deletion, which asks first on a page of its own."""
 
-    status = submission.get("status")
-    return _offered(
-        submission, [mark for mark, shown in (("read", status == "unread"), ("spam", status != "spam")) if shown]
-    )
+    unread = [mark for mark in ("read",) if submission.get("status") == "unread"]
+    return _offered(submission, [*unread, NOT_SPAM, "spam"])
 
 
 def _page_actions(submission: Mapping[str, Any]) -> tuple[PageAction, ...]:
     """What a message's page offers: every review it is not already in, and
     its deletion."""
 
-    return _offered(submission, [mark for mark, _words in MARKS if mark != submission.get("status")])
+    return _offered(submission, [mark for mark, _words in MARKS])
 
 
 def _offered(submission: Mapping[str, Any], marks: list[str]) -> tuple[PageAction, ...]:
-    pk = submission["id"]
+    """The presses of ``marks`` that change the message: one that is spam is
+    marked read as "Not spam", and no other is."""
+
+    pk, status = submission["id"], submission.get("status")
+    kept = [mark for mark in marks if mark not in (status, "read" if status == "spam" else NOT_SPAM)]
     offered = (
-        *(PageAction.of(Press(REVIEW, str(pk), sends={"status": mark}, variant=mark)) for mark in marks),
+        *(
+            PageAction.of(Press(REVIEW, str(pk), sends={"status": "read" if mark == NOT_SPAM else mark}, variant=mark))
+            for mark in kept
+        ),
         PageAction.of(Press(DELETE, str(pk))),
     )
     return tuple(action for action in offered if action is not None)
@@ -297,7 +302,7 @@ class ContactDetailView(RecordPageMixin, CapabilityCommandMixin, FormView):
                 ),
             ),
             Section(
-                "Your notes",
+                "Review",
                 Form(self.review, SAVE_CHANGES),
             )
             if runs_here(REVIEW)

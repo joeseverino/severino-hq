@@ -206,7 +206,7 @@ class Check:
     # install has none of them it is no check of that install (``security_checks.asked``).
     tools: tuple[str, ...] = field(default=(), kw_only=True)
     # What is wrong when it fails, in a clause a list of failures reads as
-    # ("vulnerability alerts are off"); the label says what passing is.
+    # ("Dependabot alerts are off"); the label says what passing is.
     unmet: Sentence = field(kw_only=True)
     # The step of a request's path it is decided at (``path_model.Hop.step``),
     # for a check a request is measured against; HQ's own hop when the path

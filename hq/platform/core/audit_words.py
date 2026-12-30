@@ -10,6 +10,7 @@ and one about a record that holds a private field (``private_fields``) tells a
 demo what was done, to what kind of thing, and none of that field's values.
 """
 
+from collections.abc import Mapping
 from typing import Any
 
 from django.core.exceptions import ValidationError
@@ -37,7 +38,14 @@ lazy from hq.platform.application.release_snapshots import TAKE
 lazy from hq.platform.application.security import MCP_OPERATION, is_agent
 lazy from hq.platform.core.demo_mode import showing_demo
 
-lazy from .audit import audited_labels, audited_subjects, derived_fields, private_fields, subject_of
+lazy from .audit import (
+    audited_labels,
+    audited_subjects,
+    derived_fields,
+    field_titles,
+    private_fields,
+    subject_of,
+)
 lazy from .models import AuditLog
 
 # What a value whose words never reach the log is stored as.
@@ -64,13 +72,14 @@ def change_rows(object_type: str, changes: Any) -> tuple[ChangeRow, ...]:
     if not isinstance(changes, dict):
         return ()
     derived = derived_fields(object_type)
-    return _rows({field: change for field, change in changes.items() if field not in derived})
+    titles = field_titles(object_type)
+    return _rows({field: change for field, change in changes.items() if field not in derived}, titles)
 
 
-def _rows(changes: dict[str, Any]) -> tuple[ChangeRow, ...]:
+def _rows(changes: dict[str, Any], titles: Mapping[str, str]) -> tuple[ChangeRow, ...]:
     rows: list[ChangeRow] = []
     for field, change in changes.items():
-        named = path_words((str(field),))
+        named = titles.get(field) or path_words((str(field),))
         if isinstance(change, dict):
             rows.extend(
                 _row(path_words((str(field), Entry(0, inner))) if inner else named, pair)
@@ -237,8 +246,8 @@ def message_of(row: AuditLog) -> str:
     if not isinstance(changes, dict):
         return said
     if said and derived_fields(row.object_type) & changes.keys():
-        # A list of changes opens with the first one's name.
-        said = "" if any(said.startswith(each.named) for each in _rows(changes)[:1]) else said
+        # A list of changes opens with the first one's name, as rows that hold HQ's own fields stored it.
+        said = "" if any(said.startswith(each.named) for each in _rows(changes, {})[:1]) else said
     return said or changes_said(row.object_type, changes)
 
 

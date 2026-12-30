@@ -52,7 +52,8 @@ class DependencyUpdatesTests(TestCase):
         project = Project.objects.create(name="Alpha", slug="alpha", repository_url=URL)
         for case, read, named in (
             ("the App does not read it", None, ""),
-            ("alerts are off", {"access": kept(vulnerability_alerts=False), **WORKFLOWS}, "vulnerability-alerts"),
+            ("alerts are off", {"access": kept(vulnerability_alerts=False), **WORKFLOWS}, "Dependabot alerts"),
+            ("it is archived", {"access": kept(), "archived": True, **WORKFLOWS}, "archived"),
             ("its workflows were not read", {"access": kept()}, ""),
             ("its own workflow updates it", {"access": kept(), "runs": [RENOVATE_RUN]}, "Renovate"),
         ):
@@ -111,6 +112,8 @@ class UpdatesSurfaceTests(SignedInTestCase):
             (False, {"pull_requests": [github.UPDATE]}, "renovate", False),
             (False, {"pull_requests": [DEPENDABOT_PULL]}, "dependabot", False),
             (False, {"pull_requests": [github.BUMP], "access": kept(), **WORKFLOWS}, "none", True),
+            # One archived takes no pull request.
+            (False, {"access": kept(), "archived": True, **WORKFLOWS}, "none", False),
             # Workflows not read are not said to hold no updater.
             (False, {}, None, False),
         ):

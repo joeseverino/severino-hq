@@ -51,7 +51,7 @@ OPEN_LINE = register.tags["open_line"].__wrapped__ = Part(  # type: ignore[attr-
     the region draws, so it is the same part: a frame the script clones for a row that comes to hold
     something beneath it once drawn (ask.js), setting the label and width.
     """,
-    about="The line a row opens to, holding one entry, as a frame a script clones for a row.",
+    about="The template a script copies to open an entry under a row.",
     # The frame an ask clones for the row it stands in, as `_ask.html` draws it.
     example=(
         '<template data-example>{% open_line %}<span class="row-below" data-label="Example">An example note.</span>'
@@ -172,7 +172,7 @@ TABLE_HEADING = Part(
     On a list, selection follows those keys across searches, page turns and live reads. Even an
     empty result keeps the count and the controls to copy or clear the selection.
     """,
-    about="One column heading of a table: its kind, the rank it leaves by and its sort control.",
+    about="One column heading: its type, when it drops out on a narrow screen, and its sort control.",
     partial="partials/_table_heading.html",
     function=table_heading,
     refuses=(_one_sort,),

@@ -12,7 +12,7 @@ from django.urls import reverse_lazy
 from django.views.generic import FormView, TemplateView
 
 from hq.platform.application.adoption import ADOPT_SERVICE
-from hq.platform.application.asks import APPLIES_SHORTLY
+from hq.platform.application.asks import APPLIES_ONCE_SAVED
 from hq.platform.application.entity_links import kind_label, page_url, record_name
 from hq.platform.application.infrastructure import AUTHORED_KINDS, resolved_spec, suggest_key
 from hq.platform.application.labels import SAVE_CHANGES, adding, lower_first
@@ -222,7 +222,7 @@ def _apply_note(kind: str) -> str:
 
     applies, explanation = controller_action_policy(kind, OperationRequest.Action.RECONCILE)
     if applies:
-        return APPLIES_SHORTLY
+        return APPLIES_ONCE_SAVED
     return explanation
 
 

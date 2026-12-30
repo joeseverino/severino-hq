@@ -30,7 +30,7 @@ can be linked to directly and works without JavaScript.
               <td class="calendar-day is-{{ day.state }}"{% if day.detail %} data-tip="{{ day.when|when_text:"day" }} · {{ day.detail }}"{% endif %}>
                 <span class="calendar-date" aria-hidden="true">{{ day.when|when:"numeral" }}</span>
                 {% comment %}Without this a screen reader gets a grid of bare numbers.{% endcomment %}
-                <span class="visually-hidden">{{ day.when|when_text:"day" }}: {{ day.detail|default:"nothing logged" }}</span>
+                <span class="visually-hidden">{{ day.when|when_text:"day" }}: {{ day.said }}</span>
                 <span class="calendar-marks" aria-hidden="true">
                   {% for slot in day.slots %}<i class="swatch calendar-dot series-{{ slot }}"></i>{% endfor %}
                   {% if day.ring %}<i class="swatch calendar-dot is-{{ day.ring }}"></i>{% endif %}

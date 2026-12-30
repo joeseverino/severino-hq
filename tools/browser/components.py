@@ -256,7 +256,7 @@ class ComponentLayoutTests(LayoutBrowserTests):
                 self.open("event-form", width)
                 day, until, start, end = (
                     self.page.get_by_label(re.compile(label)).bounding_box()["y"]
-                    for label in (r"^Day\b", r"^Until day\b", r"^From\b", r"^To\b")
+                    for label in (r"^Day\b", r"^Last day\b", r"^From\b", r"^To\b")
                 )
                 self.assertLess(day, start)
                 if width == WIDE:

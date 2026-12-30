@@ -7028,7 +7028,7 @@
                 "$ref": "#/components/schemas/AssetInfrastructure",
                 "default": "",
                 "maxLength": 300,
-                "title": "This is"
+                "title": "Tracked in HQ as"
               },
               "item_name": {
                 "$ref": "#/components/schemas/AssetName",
@@ -7676,7 +7676,7 @@
               "infrastructure": {
                 "$ref": "#/components/schemas/AssetInfrastructure",
                 "maxLength": 300,
-                "title": "This is"
+                "title": "Tracked in HQ as"
               },
               "item_name": {
                 "$ref": "#/components/schemas/AssetName",
@@ -8548,7 +8548,7 @@
               "ends_on": {
                 "$ref": "#/components/schemas/CalendarEntryEndsOn",
                 "default": null,
-                "title": "Until day",
+                "title": "Last day",
                 "x-hq-rules": [
                   "It cannot end before it starts."
                 ]
@@ -8662,7 +8662,7 @@
         "title": "Calendar entry ends on"
       },
       "CalendarEntryInterval": {
-        "description": "2 with weekly is every other week. The gap between repeats.",
+        "description": "For every other week, choose Every week and 2. The gap between repeats.",
         "maximum": 366,
         "minimum": 1,
         "type": "integer"
@@ -8747,7 +8747,7 @@
               },
               "ends_on": {
                 "$ref": "#/components/schemas/CalendarEntryEndsOn",
-                "title": "Until day",
+                "title": "Last day",
                 "x-hq-rules": [
                   "It cannot end before it starts."
                 ]
@@ -8825,7 +8825,7 @@
         "type": "string"
       },
       "CalendarEntryWeekdays": {
-        "description": "Weekly only. The days of the week it falls on, Monday as 0. Empty otherwise.",
+        "description": "Used only with Every week. The days of the week it falls on, Monday as 0. Empty otherwise.",
         "items": {
           "enum": [
             0,
@@ -11925,7 +11925,8 @@
             "description": "A field left out keeps its value.",
             "properties": {
               "admin_notes": {
-                "$ref": "#/components/schemas/AdminNotes"
+                "$ref": "#/components/schemas/AdminNotes",
+                "title": "Notes"
               },
               "assigned_to": {
                 "$ref": "#/components/schemas/Assignee"
@@ -13156,7 +13157,7 @@
       },
       "ContentSaved": {
         "additionalProperties": false,
-        "description": "The content item as saved, and whether the call created it.",
+        "description": "The writeup or page as saved, and whether the call created it.",
         "properties": {
           "content": {
             "$ref": "#/components/schemas/ContentRecord"
@@ -13367,7 +13368,7 @@
         "type": "object"
       },
       "ContentUpdateTarget": {
-        "description": "The content item, by its slug.",
+        "description": "The writeup or page, by its slug.",
         "examples": [
           "example-slug"
         ],
@@ -14697,11 +14698,11 @@
         "type": "string"
       },
       "DocNotes": {
-        "description": "No runbook text or secrets. Notes for the index only.",
+        "description": "Keep runbook text and secrets out of these notes. Notes for the index only.",
         "type": "string"
       },
       "DocSensitivity": {
-        "description": "Restricted docs never reach an agent. Who may read it.",
+        "description": "Agents see only public and internal docs. Who may read it.",
         "enum": [
           "public",
           "internal",
@@ -14910,6 +14911,7 @@
                 "default": "",
                 "description": "The system or service it is about.",
                 "maxLength": 120,
+                "title": "System",
                 "type": "string"
               },
               "title": {
@@ -15622,6 +15624,7 @@
               "system_service": {
                 "description": "The system or service it is about.",
                 "maxLength": 120,
+                "title": "System",
                 "type": "string"
               },
               "title": {
@@ -16348,7 +16351,7 @@
         "type": "string"
       },
       "ExpenseAbout": {
-        "description": "If no related record says. The record it was for, as a `type:key` reference; empty for none.",
+        "description": "Only if no record above covers it. The record it was for, as a `type:key` reference; empty for none.",
         "type": "string",
         "x-hq-reference": {
           "field": "about",
@@ -16422,7 +16425,7 @@
                 "$ref": "#/components/schemas/ExpenseAbout",
                 "default": "",
                 "maxLength": 300,
-                "title": "Also for"
+                "title": "For"
               },
               "business_purpose": {
                 "$ref": "#/components/schemas/BusinessPurpose",
@@ -17104,7 +17107,7 @@
               "about": {
                 "$ref": "#/components/schemas/ExpenseAbout",
                 "maxLength": 300,
-                "title": "Also for"
+                "title": "For"
               },
               "business_purpose": {
                 "$ref": "#/components/schemas/BusinessPurpose",
@@ -19701,7 +19704,7 @@
           "infrastructure": {
             "$ref": "#/components/schemas/AssetInfrastructure",
             "maxLength": 300,
-            "title": "This is"
+            "title": "Tracked in HQ as"
           },
           "item_name": {
             "$ref": "#/components/schemas/AssetName",
@@ -24072,7 +24075,7 @@
         "type": "string"
       },
       "ManifestTopic": {
-        "description": "For site content, its topic in a line.",
+        "description": "For site content, its description in a line.",
         "type": "string"
       },
       "ManifestVaultDocId": {
@@ -41242,7 +41245,7 @@
             ]
           }
         ],
-        "summary": "Remove a calendar",
+        "summary": "Unsubscribe from a calendar",
         "tags": [
           "hq.calendar"
         ],
@@ -41689,7 +41692,7 @@
             ]
           }
         ],
-        "summary": "Add a content item",
+        "summary": "Add a writeup or page",
         "tags": [
           "hq.content"
         ],
@@ -41763,7 +41766,7 @@
             ]
           }
         ],
-        "summary": "Delete a content item",
+        "summary": "Delete a writeup or page",
         "tags": [
           "hq.content"
         ],
@@ -41837,7 +41840,7 @@
             ]
           }
         ],
-        "summary": "Edit a content item",
+        "summary": "Edit a writeup or page",
         "tags": [
           "hq.content"
         ],
@@ -44664,7 +44667,7 @@
             ]
           }
         ],
-        "summary": "Choose pins",
+        "summary": "Choose pinned items",
         "tags": [
           "hq.dashboard"
         ],
@@ -46155,7 +46158,7 @@
             ]
           }
         ],
-        "summary": "Read a page again",
+        "summary": "Refresh a page",
         "tags": [
           "hq.connections"
         ],
@@ -47117,7 +47120,7 @@
             "required": false,
             "schema": {
               "default": false,
-              "title": "No date or cost",
+              "title": "Missing a date or cost",
               "type": "boolean"
             },
             "style": "form"
@@ -48444,7 +48447,7 @@
             "required": false,
             "schema": {
               "default": false,
-              "title": "No source document",
+              "title": "No documents",
               "type": "boolean"
             },
             "style": "form"
@@ -50732,7 +50735,7 @@
             "required": false,
             "schema": {
               "default": false,
-              "title": "Active, nothing written yet",
+              "title": "Active, missing a writeup or document",
               "type": "boolean"
             },
             "style": "form"
@@ -50771,7 +50774,7 @@
             "required": false,
             "schema": {
               "default": false,
-              "title": "Updated by HQ's run",
+              "title": "Updated by HQ",
               "type": "boolean"
             },
             "style": "form"

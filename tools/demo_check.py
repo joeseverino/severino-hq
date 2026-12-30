@@ -28,7 +28,9 @@ OUT = Path(os.environ.get("HQ_DEMO_OUT") or Path(__file__).resolve().parents[1] 
 # The policy a saved page carries, and each script tag it holds.
 _POLICY = re.compile(r'<meta http-equiv="Content-Security-Policy" content="([^"]*)">')
 _SCRIPT = re.compile(r"<script\b[^>]*>", re.IGNORECASE)
-_ADDRESS = re.compile(r'(?:href|src|data-(?!fragment)[\w-]+)="(/[^"#?]*)')
+_ADDRESS = re.compile(r'(?:href|src)="(/[^"#?]*)')
+# What a script reads, in whatever attribute holds it. An example's names a record there is none of.
+_READS = re.compile(r'\sdata-(?!fragment)[\w-]+="(/[^"#?]*)')
 # Where a form sends a press. A page's own form posts nowhere in the demo,
 # since its scripts answer the press, but they never reach an example's.
 _SENDS = re.compile(r'\s(?:action|formaction)="(/[^"#?]*)')
@@ -194,7 +196,7 @@ class DemoSiteTests(unittest.TestCase):
         missing = set()
         for page in OUT.rglob("*.html"):
             text = page.read_text(encoding="utf-8")
-            for address in [*_ADDRESS.findall(text), *_SENDS.findall(examples(text))]:
+            for address in [*_ADDRESS.findall(text), *_READS.findall(own(text)), *_SENDS.findall(examples(text))]:
                 if not _exists(unescape(address)):
                     missing.add(f"{page.relative_to(OUT)} -> {address}")
         self.assertEqual(sorted(missing)[:20], [])

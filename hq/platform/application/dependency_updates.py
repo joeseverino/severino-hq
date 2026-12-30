@@ -112,7 +112,7 @@ class Updater(StrEnum):
 
 
 _UPDATER_WORDS = {
-    Updater.HQ: "HQ's run",
+    Updater.HQ: "HQ",
     Updater.RENOVATE: "Renovate",
     Updater.DEPENDABOT: "Dependabot",
     Updater.NONE: "Off",

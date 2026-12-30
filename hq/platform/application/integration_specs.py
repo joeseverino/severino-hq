@@ -960,17 +960,23 @@ class ResourceSpec(Requires):
             object.__setattr__(self, "identifier", stored.key)
             object.__setattr__(self, "identifier_type", stored.key_type)
         if self.listing:
-            # A search finds records by their identifier: a list derived of
-            # items that hold none lists something else, which it cannot narrow.
-            searched = self.search is not None and (
-                isinstance(self.listing.reader, StoredRead) or self.identifier in (None, *typed_keys(self.listing.item))
-            )
+            # A search finds records by their identifier, so it cannot narrow a list of something else.
+            searched = self.search is not None and self.lists_its_records
             object.__setattr__(self, "query", _asked_by(self.listing, searched=searched))
         # A search declared through ``SearchDefinition.of`` is this resource's
         # by name and label.
         if isinstance(self.search, SearchDefinition):
             found = replace(self.search, scope=self.search.scope or self.name, label=self.search.label or self.label)
             object.__setattr__(self, "search", found)
+
+    @property
+    def lists_its_records(self) -> bool:
+        """Whether its list holds the records its identifier names: a list
+        derived of items that hold none lists something else."""
+
+        return self.listing is not None and (
+            isinstance(self.listing.reader, StoredRead) or self.identifier in (None, *typed_keys(self.listing.item))
+        )
 
     @property
     def read_around(self) -> frozenset[str]:

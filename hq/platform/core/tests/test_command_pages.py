@@ -15,12 +15,19 @@ from django.test import TestCase, override_settings, tag
 from django.urls import reverse
 from django.utils import timezone
 
-from hq.domains.control_plane.models import ApprovalRequest, DashboardMachine
+from hq.domains.control_plane.models import ApprovalRequest, DashboardMachine, ProviderConnection
 from hq.domains.projects.models import Project
 from hq.platform.application.agent_access import SET_AGENT_ACCESS
 from hq.platform.application.capabilities import capability_registry, command_spec
 from hq.platform.application.capability_policy import agents_may_hold
-from hq.platform.application.command_forms import CONFIRMATION, SWITCH_VARIANTS, is_switch, own_fields, switch_field
+from hq.platform.application.command_forms import (
+    CONFIRMATION,
+    NOTHING_TO_CHOOSE,
+    SWITCH_VARIANTS,
+    is_switch,
+    own_fields,
+    switch_field,
+)
 from hq.platform.application.command_routes import command_url
 from hq.platform.application.dependency_updates import DEPENDENCY_UPDATES
 from hq.platform.application.effects import Effect
@@ -34,9 +41,11 @@ from hq.platform.application.notification_sources import rows as queued_rows
 from hq.platform.application.passkey import MAY_ASK
 from hq.platform.application.plugins import plugin_capability_specs
 from hq.platform.application.security import Capability, could_hold
+from hq.platform.application.tests.test_approvals import declare_policy
 from hq.platform.application.tests.test_github_estate import kept, store
 from hq.platform.application.tests.writers import drawn_key
 from hq.platform.application.web_writes import RETRY_KEY_FIELD
+from hq.platform.core import seeds
 from hq.platform.core.bindings import operation_context
 from hq.platform.core.command_views import SAVES_BLANKS
 from hq.platform.core.models import AgentAccess
@@ -87,8 +96,11 @@ HOMES = {
 class EveryCommandPageTests(TestCase):
     @classmethod
     def setUpTestData(cls):
-        cls.user = operator(email="operator@example.test")
-        managing_everything()
+        with seeds.built("showcase") as cls.user:
+            managing_everything(("cloudflare_api", "example-gone"))
+        # The two kinds of record a command acts on that the example estate has none of.
+        declare_policy()
+        ProviderConnection.objects.filter(connection_ref="example-gone").update(unreported_at=timezone.now())
 
     def setUp(self):
         self.client.force_login(self.user)
@@ -107,6 +119,8 @@ class EveryCommandPageTests(TestCase):
                     continue
                 self.assertEqual(page.status_code, 200)
                 self.assertTrue(stated(page, spec.effect), f"{spec.effect} is not said on the page")
+                # A record of every kind a command acts on is stored, so each picker offers one.
+                self.assertNotIn(NOTHING_TO_CHOOSE, text(page))
                 trail = [
                     (link.words, link.attrs["href"]) for link in within(page, "class", "page-trail") if link.tag == "a"
                 ]

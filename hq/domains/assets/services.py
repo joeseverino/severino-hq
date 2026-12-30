@@ -98,7 +98,7 @@ class AssetCommand:
     status: AssetStatus = Asset.Status.ACTIVE
     notes: Notes = ""
     related_projects: AssetProjects = ()
-    infrastructure: Annotated[AssetInfrastructure, Field(title="This is")] = ""
+    infrastructure: Annotated[AssetInfrastructure, Field(title="Tracked in HQ as")] = ""
 
 
 def _row(asset: Asset) -> AssetRow:

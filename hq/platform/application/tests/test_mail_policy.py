@@ -56,16 +56,20 @@ class DmarcTests(SimpleTestCase):
             with self.subTest(said):
                 self.assertIn(said, " ".join(describe_dmarc(record)))
         self.assertEqual(describe_dmarc("v=spf1 include:example.com -all"), ())
+        # Reports to a domain that takes no mail are not said to be sent.
+        reported = "v=DMARC1; p=reject; rua=mailto:box@example.com!10m"
+        self.assertIn("do not arrive", " ".join(describe_dmarc(reported, ["example.com"])))
+        self.assertNotIn("do not arrive", " ".join(describe_dmarc(reported, ["example.net"])))
 
 
 class SpfTests(SimpleTestCase):
     def test_a_policy_is_written_back_as_read_and_its_last_word_decides_everyone_else(self):
         for record, said in (
-            ("v=spf1 include:a.example -all", "rejected"),
+            ("v=spf1 include:a.example -all", "fails SPF"),
             ("v=spf1 include:a.example ~all", "soft"),
-            ("v=spf1 all", "forgeries get through"),
+            ("v=spf1 all", "passes SPF"),
             ("v=spf1 include:a.example", "says nothing"),
-            ("v=spf1 -all", "any sender is rejected"),
+            ("v=spf1 -all", "any sender fails"),
             # What the record does not decide, the one it redirects to does.
             ("v=spf1 +A/24 Include:a.example redirect=b.example", "record of b.example"),
         ):
@@ -75,8 +79,8 @@ class SpfTests(SimpleTestCase):
                 self.assertIn(said, policy.default_result)
                 self.assertEqual(compose_spf(policy.terms), record)
         self.assertFalse(parse_spf("v=DMARC1; p=reject").valid)
-        # The senders form draws it as published: no record stops nobody, and one with no all term leaves them neutral.
-        for record, chosen in (("", "+"), ("v=spf1 include:example.net", "?"), ("v=spf1 ~all", "~")):
+        # The senders form draws it as published: no record, and one with no all term, leave them neutral.
+        for record, chosen in (("", "?"), ("v=spf1 include:example.net", "?"), ("v=spf1 ~all", "~")):
             self.assertEqual(MailSendersForm(policy=parse_spf(record))["default"].initial, chosen)
 
     def test_only_terms_that_cost_a_lookup_count_toward_the_limit_past_which_all_fail(self):

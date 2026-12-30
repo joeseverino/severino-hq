@@ -8,9 +8,11 @@ from django.db import models
 from hq.platform.application.display_words import QuotedCharField
 from hq.platform.application.labels import dotted
 from hq.platform.application.private_fields import AMOUNT, NAME, SENTENCE, private
-from hq.platform.application.references import Kind
+from hq.platform.application.references import Kind, Referable
 from hq.platform.core.timestamped import TimestampedModel
 lazy from hq.platform.application.entity_links import page_url
+lazy from hq.platform.application.moments import when_day
+lazy from hq.platform.application.money import money
 
 from .storage import PrivateReceiptStorage, receipt_upload_path
 lazy from .validation import FILE_TYPE_LABELS
@@ -48,6 +50,14 @@ class Receipt(TimestampedModel):
 
     uploaded_at = models.DateTimeField(auto_now_add=True)
 
+    referable = Referable(
+        kind="receipt",
+        shows=("vendor", "original_filename", "date", "amount"),
+        name="label",
+        note="paid_note",
+        pickable=False,
+    )
+
     class Meta:
         ordering = ("-uploaded_at",)
         indexes = [
@@ -66,6 +76,12 @@ class Receipt(TimestampedModel):
         """What the receipt is called wherever it is named: who it is from, else its file."""
 
         return self.vendor or self.original_filename or "Receipt"
+
+    @property
+    def paid_note(self) -> str:
+        """When and how much, beside its name where something else lists it."""
+
+        return str(dotted(self.date and when_day(self.date), money(self.amount)))
 
     @property
     def file_type(self) -> str:

@@ -163,9 +163,19 @@ issuer Pocket ID's metadata names, with a new `jti` each time and an `exp` a min
 HQ's metadata offers every permission, and Pocket ID refuses a request for one
 the client does not hold, so ask for the row's **Scope** and no more.
 
-With the [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk),
-the first is `OAuthClientProvider` and the second `PrivateKeyJWTOAuthProvider`,
-whose `select_scopes` returns the row's **Scope**. Both read every other address from HQ.
+With the [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk), from 2.4 on:
+
+- the first is `BrowserAuth`, set up as [a pre-registered client](https://py.sdk.modelcontextprotocol.io/client/oauth/#a-pre-registered-client),
+  which says what callback address to give Pocket ID;
+- the second is `ClientCredentialsAuth`, with Pocket ID's address as `issuer`, the row's
+  **Scope** as `scopes` and an [`assertion_provider`](https://py.sdk.modelcontextprotocol.io/client/oauth-migration/#with-a-private-key)
+  that signs with the key.
+
+Each takes HQ's address with `/api` after it as `resource`.
+
+Where your own authority signed HQ's certificate, a program trusts it only once told. For Python set
+`SSL_CERT_FILE`, and for Node `NODE_EXTRA_CA_CERTS`, to the authority's certificate,
+the [`hq-root.crt`](Install-Without-Tailscale.md#4-trust-it) your devices trust.
 
 **For a model with a small context,** give it each tool's name, description and
 input schema, about 3,000 tokens in all. The output schemas are six times that, and HQ's

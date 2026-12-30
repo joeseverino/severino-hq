@@ -24,7 +24,7 @@ from hq.domains.control_plane.models import ManagedResource
 from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.domains.control_plane.observations.adguard import QUERY_KIND
 from hq.platform.application.action_links import Press
-from hq.platform.application.asks import APPLIES_SHORTLY
+from hq.platform.application.asks import APPLIES_ONCE_SAVED
 from hq.platform.application.card_items import Answer
 from hq.platform.application.display_words import Code
 from hq.platform.application.entity_links import EntityLink, entity_link, page_url
@@ -320,7 +320,7 @@ class ZoneMailView(PageMixin, CapabilityCommandMixin, FormView):
 
     def _form(self, policy: type[MailPolicyForm]) -> Form:
         form = self.policies[policy.SECTION].form
-        return Form(form, form.verb, note=APPLIES_SHORTLY)
+        return Form(form, form.verb, note=APPLIES_ONCE_SAVED)
 
     def _records(self, heading: str, records: tuple[ZoneRecord, ...], *, typed: bool = False) -> DataTable:
         """The records themselves, each its name and what it says, edited from its row."""

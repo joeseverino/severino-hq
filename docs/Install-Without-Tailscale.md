@@ -181,8 +181,9 @@ sudo docker run -d --name adguard --restart unless-stopped \
    sudo hq-host connect adguard url=http://127.0.0.1:3080 username=ana manages=yes
    ```
 
-3. In HQ, open **Infrastructure**, **All records**, and add an internal DNS record for HQ's
-   own name. With the next site you publish, HQ writes the others its Caddy serves.
+3. In HQ, open **Infrastructure**, **All records**, press **Add a record**, and add an internal
+   DNS record for each name the server serves already, HQ's own among them. HQ writes the
+   record of each site you publish from here on.
 4. Have your router hand out `10.0.0.5` as the network's DNS server.
 
 Where the server's address changes, start the container again with the new one.

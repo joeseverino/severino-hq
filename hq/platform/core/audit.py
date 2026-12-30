@@ -181,6 +181,20 @@ def derived_fields(object_type: str) -> frozenset[str]:
     )
 
 
+@cache
+def field_titles(object_type: str) -> dict[str, str]:
+    """What the models whose rows are stored as ``object_type`` call each
+    field they name in words of their own, as its form and page do."""
+
+    return {
+        field.name: capfirst(str(field.verbose_name))
+        for model, label in _AUDITED_MODELS.items()
+        if label == object_type
+        for field in model._meta.fields
+        if field.verbose_name != field.name.replace("_", " ")
+    }
+
+
 def private_fields(object_type: str) -> frozenset[str]:
     """The private fields of the models whose rows are stored as ``object_type``."""
 

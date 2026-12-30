@@ -49,7 +49,7 @@ def _unpriced() -> tuple[tuple[str, ...], tuple[str, ...]]:
 
 UNPRICED = ListToggle(
     "missing_purchase",
-    "No date or cost",
+    "Missing a date or cost",
     "True for only the active assets with no purchase date or no cost recorded.",
     Q(status=Asset.Status.ACTIVE) & (Q(purchase_date__isnull=True) | Q(total_cost__isnull=True)),
     _unpriced,

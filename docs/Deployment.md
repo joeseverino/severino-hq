@@ -1241,8 +1241,8 @@ receiver's operations, so no deploy can replace the receiver.
    ```
 
 2. [Install the receiver](#installing-the-receiver), its login with it.
-3. Connect it, on HQ's server beside the key. `SERVER` is the server's name in
-   HQ, which its [folder in git](#sites-from-git) has too, `HOST` its address,
+3. Connect it, on HQ's server beside the key. `SERVER` is a name you
+   choose for it, which HQ shows and its [folder in git](#sites-from-git) has too, `HOST` its address,
    and `HOST_KEY` what `cut -d' ' -f1,2 /etc/ssh/ssh_host_ed25519_key.pub`
    prints on it. [Connections](Connections.md#ssh) says what each setting is.
 
@@ -1267,7 +1267,9 @@ started, **Apply HQ's config** on that page checks it at once.
 It moves into the container HQ needs and keeps its authority, so every device
 goes on trusting it. Its sites stop for the few seconds of step 4.
 
-1. Copy what it keeps into the volume `caddy`, its authority among it. `DATA` is
+1. Copy what it keeps into the volume `caddy`, its authority among it. The
+   authority's week-long signing certificate stays behind, so Caddy makes one that
+   lasts the year the block above asks for. `DATA` is
    `/var/lib/caddy/.local/share` for Caddy's own package. For a container named
    `NAME` it is what the first command prints:
 
@@ -1276,7 +1278,8 @@ goes on trusting it. Its sites stop for the few seconds of step 4.
    ```
 
    ```sh
-   sudo docker run --rm --volume DATA:/from:ro --volume caddy:/to caddy:2 cp -a /from/. /to
+   sudo docker run --rm --volume DATA:/from:ro --volume caddy:/to caddy:2 \
+     sh -c 'cp -a /from/. /to && rm -f /to/caddy/pki/authorities/*/intermediate.*'
    ```
 
 2. Copy its `Caddyfile`, and each file that one names, to `/opt/apps/caddy/conf`,

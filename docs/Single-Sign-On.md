@@ -26,7 +26,7 @@ Features. Enable the ones you need now, since each shows screens the steps name:
 | :--- | :--- |
 | Federated client credentials | signing in |
 | APIs, Claim mappings | [agents](AI.md#let-an-agent-in) alone |
-| Client ID metadata documents | agents a person signs in, such as Claude Code |
+| Client ID metadata documents | Claude Code and Codex. An agent you register yourself needs none |
 
 <a id="client"></a>Then make a group `admins` with yourself in it, and a client
 for HQ: type Public, a custom client ID, here `example-sign-in`, the callback URL
@@ -111,8 +111,10 @@ reaches Pocket ID. To sign in with a password while it does not, add
 `"SEVERINO_PASSWORD_LOGIN_ENABLED": "1"` to those settings and install them again.
 
 The account you installed HQ with holds no email address, so your first sign-in
-makes a new one beside it. An account made by `createsuperuser` with your address
-is the one you sign in to, where Pocket ID has verified that address.
+makes a new one, `ana-2` beside `ana`. Keep the first for a day when Pocket ID is
+down: it signs in with its password once that setting is on. An account made by
+`createsuperuser` with your address is the one you sign in to, where Pocket ID has
+verified that address.
 
 ## Another person
 

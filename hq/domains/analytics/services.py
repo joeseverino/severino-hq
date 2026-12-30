@@ -532,7 +532,7 @@ def vitals_summary(*, days: int = DEFAULT_WINDOW_DAYS) -> dict[str, Any]:
         }
         if total:
             share = Phrase(measured(good * 100 / total, "%", -1), Tone.GOOD if good / total >= 0.75 else Tone.ATTENTION)
-            summary[metric]["said"] = Answer(share, (f"{good} of {measured(total, 'good')}",))
+            summary[metric]["said"] = Answer(share, (f"{measured(good, '')} of {measured(total, 'good')}",))
     return summary
 
 

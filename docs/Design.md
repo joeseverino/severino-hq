@@ -445,8 +445,8 @@ and read from there, so a page and the button it describes cannot disagree.
 
 A press answers "Refresh requested." (`integration_specs.requested`).
 Asked-for work waiting its turn says `asks.WAITING`. A saved change says when
-it goes live with `asks.APPLIES_SHORTLY`, beside the
-save button, so a field's note says only what the change does.
+it goes live with `asks.APPLIES_SHORTLY`, and the form it is saved from with
+`asks.APPLIES_ONCE_SAVED`, beside the save button, so a field's note says only what the change does.
 
 A link to a command (an `ActionLink`) is drawn by
 `partials/_action_links.html` through `_page_action.html`. One whose command

@@ -144,7 +144,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             DeleteCommand,
             feeds.remove_subscription,
             feeds.SUBSCRIPTION,
-            label="Remove a calendar",
+            label="Unsubscribe from a calendar",
         ),
         CapabilitySpec(
             CHOOSE_SOURCE,

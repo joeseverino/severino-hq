@@ -687,7 +687,7 @@ slotted(
     Part(
         purpose=Purpose.VALUES,
         name="words",
-        about="What a button for a command says, from its declaration, for prose that names the one to press.",
+        about="A command button's label, for prose that names the button to press.",
         function=words,
         example='Press {% words "agent.access.set" %}.',
     ),
@@ -697,7 +697,7 @@ slotted(
     Part(
         purpose=Purpose.FRAME,
         name="live_region",
-        about="The hooks of a part of a page that is drawn again as what it is drawn from commits.",
+        about="Lets one part of a page refresh itself when the records it shows change.",
         rules="""
         The one writer of `data-fragment-live`, through `page_parts.html_attributes` as a part's
         `data_fragment_live` is; its set is one `derived_inputs` declares (`hand_drawn`'s live-region shape).

@@ -431,7 +431,7 @@ PARTS = (
     ),
     _part(
         "connection_peering",
-        "The connection page's peering of you, the link and HQ.",
+        "Your device, HQ, and the link between them.",
         purpose=Purpose.FIGURES,
         rules="""
         **A connection is its two ends and the link between them.** It draws You, the link and HQ side by
@@ -519,7 +519,7 @@ PARTS = (
     ),
     _part(
         "example_connection",
-        "The mark of a saved copy's example connection.",
+        "The label on a saved demo's made-up connection.",
         purpose=Purpose.FRAME,
         rules="""
         **A saved copy never says "you" about another reader.** Anything that describes the reader's own

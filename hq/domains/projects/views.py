@@ -325,8 +325,11 @@ class ProjectDetailView(RecordPageMixin, TemplateView):
     def get_page_actions(self):
         record = self.record
         actions: list[PageAction | Ask | None] = []
-        # Off is offered where HQ's run updates it, on only where nothing does.
-        if (found := self.updated_by) is not None and (switch := {Updater.HQ: "off", Updater.NONE: "on"}.get(found)):
+        # Off is offered where HQ's run updates it, on only where nothing does and something can.
+        offered = {Updater.HQ: "off"}
+        if self.repository is not None and not self.repository.archived:
+            offered[Updater.NONE] = "on"
+        if (found := self.updated_by) is not None and (switch := offered.get(found)):
             actions.append(PageAction.of(Press(DEPENDENCY_UPDATES, record["slug"], variant=switch)))
         if record["dependency_updates"] and self.repository is not None:
             actions.append(run_now_ask(record["slug"], web_principal(self.request.user), self.run_asked))

@@ -94,8 +94,8 @@ Forgejo waits for HQ's next reading: press **Refresh** beside Forgejo, under
 
 ## 4. Publish a site
 
-Have the network's DNS answer the site's name with the server's address. Then,
-under Infrastructure, open **Services** and press **Publish a site**: its name,
+Where AdGuard Home is connected, HQ writes the site's DNS record. Otherwise have the
+network's DNS answer the name with the server's address first. Then, under Infrastructure, open **Services** and press **Publish a site**: its name,
 **Another app**, and the port the app listens on, on the server. HQ merges the
 line in Forgejo, the server loads it, and each site is asked whether it still
 answers.

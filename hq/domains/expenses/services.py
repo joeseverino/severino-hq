@@ -61,7 +61,7 @@ type ExpenseAbout = Annotated[
     str,
     Refers(Expense, "about"),
     Describe(
-        "If no related record says.",
+        "Only if no record above covers it.",
         api="The record it was for, as a `type:key` reference; empty for none.",
     ),
 ]
@@ -141,7 +141,7 @@ class ExpenseCommand:
     related_asset: Annotated[ExpenseAsset, Field(title="Asset")] = None
     related_content: Annotated[ExpenseContent, Field(title="Writeup or page")] = None
     related_documentation: Annotated[ExpenseDoc, Field(title="Document")] = None
-    about: Annotated[ExpenseAbout, Field(title="Also for")] = ""
+    about: Annotated[ExpenseAbout, Field(title="For")] = ""
 
 
 # What an expense's row reads of the records it is linked to.

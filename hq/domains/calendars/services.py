@@ -36,7 +36,13 @@ from hq.platform.application.ui import ended
 from hq.platform.application.url_query import with_query
 lazy from hq.platform.application import calendar
 
-ENTRY = Target(noun="event", find=stored(Entry, "uid"), named_by="UID", resource="calendar")
+ENTRY = Target(
+    noun="event",
+    find=stored(Entry, "uid"),
+    named_by="UID",
+    resource="calendar",
+    apart=lambda entry: entry.when_note,
+)
 
 OWN_SOURCE = "calendar.mine"
 # Occurrences a repeating entry may yield into one window, so a daily entry
@@ -205,11 +211,11 @@ type CalendarEntryRepeat = Annotated[
 type CalendarEntryInterval = Annotated[
     int,
     Field(ge=INTERVAL_MINIMUM, le=INTERVAL_MAXIMUM),
-    Describe("2 with weekly is every other week.", api="The gap between repeats."),
+    Describe("For every other week, choose Every week and 2.", api="The gap between repeats."),
 ]
 type CalendarEntryWeekdays = Annotated[
     Sequence[Annotated[int, Choices((int(day), month_lengths.day_abbr[day]) for day in month_lengths.Day)]],
-    Describe("Weekly only.", api="The days of the week it falls on, Monday as 0. Empty otherwise."),
+    Describe("Used only with Every week.", api="The days of the week it falls on, Monday as 0. Empty otherwise."),
 ]
 type CalendarEntryRepeatUntil = Annotated[date | None, Describe(api="The last day it repeats. Null for no last day.")]
 
@@ -246,7 +252,7 @@ class EntryCommand:
 
     title: CalendarEntryTitle
     starts_on: Annotated[CalendarEntryStartsOn, Field(title="Day")]
-    ends_on: Annotated[CalendarEntryEndsOn, Field(title="Until day")] = None
+    ends_on: Annotated[CalendarEntryEndsOn, Field(title="Last day")] = None
     starts_at: Annotated[
         ClockTime | None, Field(title="From"), Describe("Blank for all day.", api="The time it starts.")
     ] = None

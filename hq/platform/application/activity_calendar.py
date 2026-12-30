@@ -21,6 +21,8 @@ if TYPE_CHECKING:
 # source does not reach, so nothing says what happened on it.
 RINGED = ("planned", "missed")
 CALENDAR_STATES = frozenset({"done", "empty", "no-data", *RINGED})
+# The states whose names are no words a screen reader could say of a day.
+_STATE_WORDS = {"empty": "nothing logged", "no-data": "no data"}
 
 
 @display
@@ -58,6 +60,12 @@ class CalendarDay:
         """The state the day draws as a ring, or blank."""
 
         return self.state if self.state in RINGED else ""
+
+    @property
+    def said(self) -> str:
+        """What a screen reader says of the day: its detail, else its state."""
+
+        return self.detail or _STATE_WORDS.get(self.state, self.state)
 
 
 @display

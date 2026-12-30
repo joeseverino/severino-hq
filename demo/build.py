@@ -51,8 +51,9 @@ _SKIPPED = ("/accounts/", "/oidc/", "/api/v2/", "/static/", "/csp-report/", "/ad
 # fewer.
 _MOST_PAGES = 5000
 # Links, and addresses a script reads from the page, in whatever attribute
-# holds one. A region's own (data-fragment) is saved as its part.
-_HREF = re.compile(r'(?:href|data-(?!fragment)[\w-]+)="(/[^"#?]*)')
+# holds one. A region's own (data-fragment) is saved as its part, and the
+# stream of live changes (data-live) never ends.
+_HREF = re.compile(r'(?:href|data-(?!fragment|live)[\w-]+)="(/[^"#?]*)')
 # A workflow step's press opens its form only from the link of an instance
 # (``sequences.taken_by``), so its page is saved from the first one named.
 _PRESS = re.compile(r'href="(/commands/[^"#?]*\?[^"#]*\bflow=[^"#]*)"')

@@ -624,7 +624,7 @@ slotted(
     part=Part(
         purpose=Purpose.VALUES,
         name="empty_value",
-        about="The mark for a value that is not there, where there is no value to test; `|or_empty` tests one.",
+        about="The dash for a value known to be missing. Use `|or_empty` where it may be there.",
         function=empty_value,
         example="{% empty_value %}",
     ),
@@ -663,7 +663,7 @@ slotted(
     part=Part(
         purpose=Purpose.VALUES,
         name="entity",
-        about="One thing named, as the link builder answered for it: a link to its page, or its name.",
+        about="One named thing: a link to its page, or its name where it has none.",
         function=entity,
         example=tags.ENTITY,
         states=tags.ENTITY_STATES,

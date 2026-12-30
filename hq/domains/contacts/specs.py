@@ -27,8 +27,16 @@ ContactSubmissionQuery = create_model(
 )
 
 
-# A message's page and row mark it as one review state in one press.
-MARKS = (("read", "Mark read"), ("replied", "Mark replied"), ("archived", "Archive"), ("spam", "Spam"))
+# A message's page and row mark it as one review state in one press, in words of
+# its own where the message is spam.
+NOT_SPAM = "not_spam"
+MARKS = (
+    ("read", "Mark read"),
+    (NOT_SPAM, "Not spam"),
+    ("replied", "Mark replied"),
+    ("archived", "Archive"),
+    ("spam", "Spam"),
+)
 
 
 def capabilities() -> tuple[CapabilitySpec, ...]:

@@ -105,12 +105,12 @@ class DocsDetailView(RecordPageMixin, TemplateView):
     def body(self):
         found, record = self.stored, self.record
         said = (
-            Fact("System / service", Quoted(record["system"])),
+            Fact("System", Quoted(record["system"])),
             Fact("Obsidian path", Code(record["obsidian_path"])),
             Fact("GitHub path", Code(record["github_path"])),
             Fact("External URL", Quoted(record["external_url"]), url=web_url(record["external_url"])),
             LAST_CHANGED.fact(record),
-            Fact("Safe for AI export", "Yes" if found.is_safe_for_ai_export else Cell("No", name=True)),
+            Fact("Agents see it", "Yes" if found.is_safe_for_ai_export else Cell("No", name=True)),
         )
         return (
             Section("Document", said),
@@ -176,7 +176,7 @@ class DocsDeleteView(DocsPage, RecordDeleteMixin, DeleteView):
                 parts=Listed(
                     Cell(self.object.title, name=True),
                     Cell(self.object.doc_id, readout=True),
-                    Cell("from HQ. The vault file stays."),
+                    Cell("from HQ. The file in Obsidian stays."),
                     join="spaced",
                 ),
             ),

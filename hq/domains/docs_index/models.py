@@ -68,7 +68,7 @@ class DocumentationRecord(TimestampedModel):
     doc_id = models.SlugField("doc ID", max_length=80, unique=True)
     title = QuotedCharField(max_length=200)
     doc_type = models.CharField(max_length=32, choices=DocType.choices, default=DocType.RUNBOOK)
-    system_service = models.CharField(max_length=120, blank=True)
+    system_service = models.CharField("system", max_length=120, blank=True)
     environment = models.CharField(
         max_length=20,
         choices=Environment.choices,

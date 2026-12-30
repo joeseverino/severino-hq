@@ -536,8 +536,8 @@ class Repository:
         unread = [part.label for part in missing if part.name not in self.unoffered]
         return str(
             dotted(
-                f"{', '.join(unread)} not read" if unread else "",
-                f"{', '.join(unoffered)} not offered" if unoffered else "",
+                f"Not read: {', '.join(unread)}" if unread else "",
+                f"Not offered: {', '.join(unoffered)}" if unoffered else "",
             )
         )
 

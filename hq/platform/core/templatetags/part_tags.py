@@ -307,7 +307,7 @@ def compile_headed(parser: Parser, token: Token) -> HeadedNode:
 compile_headed.__wrapped__ = Part(  # type: ignore[attr-defined]  # a function's attribute, which typeshed does not declare
     purpose=Purpose.FRAME,
     name="headed",
-    about="A body under a heading its part draws itself, so a section in it heads itself a level below.",
+    about="Wraps a body that already has a heading, so headings inside it start one level lower.",
     rules="""
     A part that draws its own title (a dialog's, an insight's) wraps what it holds in `{% headed %}`, so
     a section in it heads itself a level under the one a section where the part stands would take.

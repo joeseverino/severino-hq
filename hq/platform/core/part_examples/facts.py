@@ -91,7 +91,7 @@ def _short(*values: str) -> tuple[dict[str, str], ...]:
 def _hours() -> tuple[Fact, ...]:
     return tuple(
         Fact(f"{hour} PM", f"{80 - hour}°", "40%" if hour % 3 == 0 else "", tip="Example showers")
-        for hour in range(1, 13)
+        for hour in range(1, 12)
     )
 
 
@@ -896,7 +896,7 @@ FACTS_STATES = {
                     "Example weather",
                     "71°",
                     icon="weather",
-                    caption=_short("Example Mostly Cloudy", "71–86°"),
+                    caption=_short("Example Mostly Cloudy", "69–79°"),
                     payload={"refresh_failed": "ExampleError"},
                     standing=Standing(FAILED, "An example reading failed."),
                     hours=_hours(),
@@ -923,7 +923,7 @@ FACTS_STATES = {
                     "71°",
                     icon="weather",
                     caption=_short(
-                        "Example Mostly Cloudy with an example chance of showers later", "71–86°", "Example wind 12 mph"
+                        "Example Mostly Cloudy with an example chance of showers later", "69–79°", "Example wind 12 mph"
                     ),
                 ),
             ),

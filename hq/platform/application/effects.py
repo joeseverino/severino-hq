@@ -23,7 +23,7 @@ class Effect(StrEnum):
     # Its act is filed as a read request, which the audit log leaves out until asked.
     READ_REQUEST = (
         "read_request",
-        "Asks for a reading",
+        "Refreshes data",
         "Asks for a fresh reading, which the controller takes with its own credentials; changes nothing it reads.",
         Tone.NEUTRAL,
     )

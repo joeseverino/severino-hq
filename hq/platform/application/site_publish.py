@@ -599,7 +599,7 @@ def site_answers(operation: OperationRequest) -> dict[str, Any]:
     if (row := operation.instance) is not None and not resolves(names["hostname"], server).unwritten:
         # What was a person's to point leads there now.
         held = carried(row)
-        weighed = [each for each in held.weighed if each.label != DNS_NAME or not each.because]
+        weighed = tuple(each for each in held.weighed if each.label != DNS_NAME or not each.because)
         row.carries = held.model_copy(update={"weighed": weighed}).stored
         row.save(update_fields=["carries"])
     moved = _moved_since(names, server)

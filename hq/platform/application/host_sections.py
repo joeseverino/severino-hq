@@ -164,7 +164,7 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
             lookup="slug",
             command="hq.domains.content.services:ContentCommand",
             save="hq.domains.content.services:save_content",
-            title="content item",
+            title="writeup or page",
             variants=(
                 ("create", "writeup_or_page", "Add a writeup or page"),
                 ("create", "writeup", "Add a writeup"),

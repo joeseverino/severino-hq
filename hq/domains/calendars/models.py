@@ -60,6 +60,7 @@ class Entry(TimestampedModel):
     # What the event is about, when that is something HQ has a page for.
     about = ReferenceField(
         "about",
+        but=("receipt",),
         heading="On the calendar",
         shows=("uid", "title", "starts_on", "ends_on", "repeat", "interval", "weekdays", "repeat_until"),
         note="when_note",
@@ -186,6 +187,7 @@ class FeedEvent(models.Model):
     # The row it is about, as a referable kind's ``in_feeds`` read it.
     about = ReferenceField(
         "about",
+        but=("receipt",),
         heading="On the calendar",
         shows=("title", "starts_on"),
         note="when_note",
