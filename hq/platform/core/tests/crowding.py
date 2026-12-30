@@ -555,7 +555,8 @@ def _connections():
 
 def _operations():
     now = timezone.now()
-    operated = _rewrite(OPERATED, f"{OPERATED}.example.com")
+    # A wildcard names no one service, so its record keeps a page of its own.
+    operated = _rewrite(OPERATED, f"*.{OPERATED}.example.com")
     queued = _rewrite(REMOVED, f"{REMOVED}.example.com")
 
     def asked(resource, action, state, message, interface="web", **fields):

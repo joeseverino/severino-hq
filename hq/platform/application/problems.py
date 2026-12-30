@@ -8,17 +8,20 @@ from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from functools import partial
 from typing import Any, NamedTuple
+from urllib.parse import urlsplit
 
 from hq.platform.core.database import serialized
 
 from .first_seen import look_due, note_open
 lazy from . import domains
+lazy from .asks import Ask
 lazy from .dashboard import told
 lazy from .findings.derived import finding_key
 lazy from .findings.rules import rule_for
 lazy from .findings.told import Told, told_to
 lazy from .labels import dotted
 lazy from .notifications import about_urls, count_waiting, with_dismissals
+lazy from .pages import PageAction
 lazy from .projection import projection_scope
 lazy from .routes import reverse
 lazy from .security import Principal
@@ -190,6 +193,24 @@ def beside(rows: Iterable[Mapping[str, Any]], parts: Iterable[Mapping[str, Any]]
 
     offered = {at(press) for row in parts for press in row["presses"]}
     return tuple({**row, "presses": kept(row)} for row in rows)
+
+
+def headed(
+    actions: Iterable[PageAction | Ask | None], rows: Iterable[Mapping[str, Any]]
+) -> tuple[PageAction | Ask | None, ...]:
+    """A page's head ``actions`` less each that acts at once and a row of the
+    page offers, which keeps it beside why it is needed. A link to a form
+    stays: the head is where it is looked for."""
+
+    def at(url: str, sends: Mapping[str, str]) -> tuple[str, frozenset[tuple[str, str]]]:
+        return urlsplit(url).path, frozenset(sends.items())
+
+    acts = {at(each["url"], each["sends"]) for row in rows for each in row["presses"] if each["method"] == "POST"}
+    return tuple(
+        each
+        for each in actions
+        if not isinstance(each, PageAction) or each.method != "post" or at(each.url, each.sends) not in acts
+    )
 
 
 def problem_counts(principal: Principal) -> dict[str, int]:

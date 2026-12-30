@@ -51,9 +51,9 @@ SHOTS = (
     Shot("ai/audit.png", "/audit/", frame=("main .page-head", "main tr:has-text('was refused')"), below=0),
     Shot(
         "ai/approvals.png",
-        "/audit/?awaiting=1",
-        follow="main tbody a",
-        frame=("main .page-head", "main [data-approval]"),
+        "/notifications/",
+        follow="main tr[data-notification-row]:has-text('photos.example.com') a[data-notification-title]",
+        frame=("main .page-head", "main #details"),
     ),
 )
 

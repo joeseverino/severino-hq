@@ -54,9 +54,22 @@ class _Ends:
     def leading(self, end: PathEndPart, path: FirewallPathPart) -> Cell:
         """The end a path's row is told by: that HQ needs it beside, its name and reason in the opened row."""
 
-        needed = Cell("Required by HQ", muted=True) if path["fixed"] else None
         reason = Cell(Code(path["name"]), readout=True, parts=Listed(Cell(Quoted(path["reason"]))))
-        return replace(Cell.saying(Listed(self.of(end), needed)), below=(Below("", (reason,)),))
+        said = Cell.saying(self._needed(end, path))
+        return replace(said, role="prose" if path["fixed"] else "", below=(Below("", (reason,)),))
+
+    def _needed(self, end: PathEndPart, path: FirewallPathPart) -> Listed[Said]:
+        return Listed(self.of(end), Cell("Required by HQ", muted=True) if path["fixed"] else None)
+
+    def held(self, port: PortPart) -> Cell:
+        """``holding``, over whom its one rule lets in where the box has no room for that column."""
+
+        holder = Cell.saying(self.holding(port))
+        if len(port["paths"]) != 1:
+            return holder
+        (path,) = port["paths"]
+        opened = Cell.saying(Listed(Cell("From"), self._needed(path["source"], path), join="spaced"))
+        return replace(holder, lines=(replace(opened, muted=True, role="prose", shows="narrow"),))
 
     def holding(self, port: PortPart) -> Said:
         if port["containers"]:
@@ -140,8 +153,12 @@ def _columns(ends: _Ends, machine: Machine, *, listed: bool, app: bool = False) 
 
     return (
         Field("Port", kind="identifier", value=_port),
-        *(() if app else (Field("Used by", kind="identifier", css="key-col", value=ends.holding),)),
-        *((Field("Allowed from", css="key-col", value=opens),) if listed else ()),
+        *(
+            ()
+            if app
+            else (Field("Used by", kind="identifier", css="key-col", value=ends.held if listed else ends.holding),)
+        ),
+        *((Field("Allowed from", css="key-col" if app else "", value=opens),) if listed else ()),
         *(
             (Field("Tailscale", kind="identifier", drop=1, value=lambda port: names_said(names.of(port["tailnet"]))),)
             if machine.presence is not None

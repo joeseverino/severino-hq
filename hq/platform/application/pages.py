@@ -36,6 +36,7 @@ lazy from .domains import domain_navigation
 lazy from .entity_links import EntityLink
 lazy from .page_reads import page_here, remedy
 lazy from .plugins import NavigationItem
+lazy from .problems import headed
 lazy from .record_errors import Refused
 lazy from .refusal_status import refusal_of
 lazy from .request.context import current as current_request
@@ -621,18 +622,18 @@ class PageMixin(FragmentMixin, ContextMixin):
         if self.alone is not None:
             return {**context, "sections": (self.alone,)}
         context["page_visit"] = self.visit()
-        context["page"] = Page(
-            title=self.get_page_title(),
-            lede=self.get_page_lede(),
-            actions=self.get_page_actions(),
-            navigation=self.get_page_navigation(),
-            trail=self.get_page_trail() or self.hangs_from(),
-            reads=self.page_reads,
-        )
         here = self.problems()
         parts = self.parts
         # The rows the head's Refresh reads again (action_tags.page_refresh), every part's.
         rows = (*here, *(row for each in parts for row in getattr(each, "problems", None) or ()))
+        context["page"] = Page(
+            title=self.get_page_title(),
+            lede=self.get_page_lede(),
+            actions=headed(self.get_page_actions(), rows),
+            navigation=self.get_page_navigation(),
+            trail=self.get_page_trail() or self.hangs_from(),
+            reads=self.page_reads,
+        )
         context.update(sections=parts, problems_here=here, problems=rows, page_status=self.status())
         return context
 

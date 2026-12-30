@@ -181,7 +181,8 @@ class SectionPart:
                 )
             ),
             "id": self.id,
-            "aria-labelledby": heading_id,
+            # Named, a section is a landmark: only a page's own are, never one inside another.
+            "aria-labelledby": heading_id if element != "section" or self.level == TOP_LEVEL else "",
             # A flag, whatever a template passes for it (a form's errors).
             "open": bool(self.fold and self.open),
         }

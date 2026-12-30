@@ -427,7 +427,7 @@ class PageTests(SignedInTestCase):
         found = (restart, key, image, urgent)
         entries = gather_notifications((("hq.records", "Records", lambda: found, ()),))
         record = {"url": machine.url, "containers": [{"name": "kuma", "watcher": ""}], "presence": {}}
-        with mock.patch("hq.platform.application.domains.domain_notifications", return_value=entries):
+        with mock.patch("hq.platform.application.dashboard.domain_notifications", return_value=entries):
             drawn = grouped(problems_by_part(problem_parts(record), cli_principal()))
 
         self.assertEqual(
