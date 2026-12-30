@@ -765,11 +765,13 @@ func walkCallbacks(t *testing.T, admin walkAdmin, r *Registry, spec, held Object
 	if again, err := apply(walkSites, first, second); err != nil || again.Changed {
 		t.Errorf("the same callback URLs again answered %+v, %v", again, err)
 	}
-	// A client that may use Pocket ID's own API is an administrator's alone to change.
-	if _, err := apply(pocketIDManager, first); err == nil {
-		t.Error("HQ wrote a client that may use Pocket ID's own API")
+	// A client that is no sign-in proxy's: HQ's sign-in, and one that signs nobody in.
+	for _, id := range []string{walkSignIn, pocketIDManager} {
+		if applied, err := apply(id, first); err != nil || applied.Changed {
+			t.Errorf("a callback URL declared for %s answered %+v, %v", id, applied, err)
+		}
 	}
 	if after := clients(); !reflect.DeepEqual(after, stood) {
-		t.Errorf("the refused write left the clients %v", after)
+		t.Errorf("clients that are no sign-in proxy's are %v, want %v", after, stood)
 	}
 }

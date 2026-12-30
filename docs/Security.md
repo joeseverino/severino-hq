@@ -888,7 +888,10 @@ is refused the audit log (`read_audit_log`) and the calendar
       other field.
     - That list is each guarded site's `https://<site>/oauth2/callback`,
       whole, on the client the proxy's Compose file in git names
-      (`sign_in_addresses.callbacks`), never one of HQ's own. HQ derives none
+      (`sign_in_addresses.callbacks`), never one of HQ's own. The controller
+      holds that on its own: it writes only a client whose addresses are all
+      `/oauth2/callback` already (`pocketIDCallbacks`), so a break-in in the
+      web process moves no other client's sign-in. HQ derives none
       while a server's routes, the containers or the repository are unread,
       a guarded site's proxy is one it cannot place, or that file leaves the
       client to the host. The list declared before then stands, and an empty

@@ -107,7 +107,7 @@ class HealthDetailTests(SimpleTestCase):
     def test_each_part_is_a_line_of_its_own_and_said_once(self):
         passing = "Health check passing when last read."
         for check, detail, said in (
-            (HealthCheck.UNHEALTHY, "Nothing answers.", ("health check failing", "Nothing answers.")),
+            (HealthCheck.UNHEALTHY, "Nothing answers.", ("Health check failing", "Nothing answers.")),
             (None, "Nothing answers.", ("Nothing answers.",)),
             (HealthCheck.HEALTHY, passing, (passing,)),
         ):

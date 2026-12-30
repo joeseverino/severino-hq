@@ -150,11 +150,13 @@ func (r *Registry) pocketIDToken(ctx context.Context, key pocketIDManagerKey, ma
 // pocketIDCallbacks makes each client's callback URLs the declared list where
 // they differ, with a token that may write clients and nothing else, and is
 // the clients it wrote. Without that permission it writes nothing, which it
-// says only where a declared address is missing.
+// says only where a declared address is missing. Only a client that holds a
+// sign-in proxy's addresses and no other is written, whatever was declared, so
+// the web process can move no other client's sign-in.
 func (r *Registry) pocketIDCallbacks(ctx context.Context, key pocketIDManagerKey, spec runtime.PocketIDAPISpec, clients map[string]pocketidapi.ClientWithAllowedGroupsDto) (wrote []string, unpermitted bool, err error) {
 	for _, id := range slices.Sorted(maps.Keys(spec.Callbacks)) {
 		want, held := slices.Sorted(slices.Values(spec.Callbacks[id])), slices.Sorted(slices.Values(deref(clients[id].CallbackURLs)))
-		if _, ok := clients[id]; !ok || slices.Equal(held, want) {
+		if len(held) == 0 || slices.Equal(held, want) || slices.ContainsFunc(slices.Concat(held, want), otherSignIn) {
 			continue
 		}
 		token, err := r.pocketIDToken(ctx, key, spec.Manager, spec.Issuer, runtime.PocketIDClientScope)
@@ -171,6 +173,12 @@ func (r *Registry) pocketIDCallbacks(ctx context.Context, key pocketIDManagerKey
 		wrote = append(wrote, id)
 	}
 	return wrote, unpermitted, nil
+}
+
+// otherSignIn is whether a callback URL is any but a sign-in proxy's own.
+func otherSignIn(address string) bool {
+	at, err := url.Parse(address)
+	return err != nil || at.Scheme != "https" || at.Host == "" || at.RequestURI() != "/oauth2/callback"
 }
 
 // pocketIDFind is the one API whose resource is HQ's, or none.

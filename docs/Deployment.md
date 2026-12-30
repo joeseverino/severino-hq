@@ -1338,7 +1338,8 @@ keeps it through every change, and no other site is offered it.
 The form asks this as one box, Require SSO, ticked for a new site. Where the
 sign-in is OAuth2 Proxy with a Pocket ID client, and its Compose file in git holds
 `OAUTH2_PROXY_CLIENT_ID` as plain text, HQ keeps the client's callback URLs as
-the list of the sites that ask for it. It replaces the whole list, so an address
+the list of the sites that ask for it, once the client holds the first site's
+`https://<site>/oauth2/callback`. It replaces the whole list, so an address
 added there by hand for any other name goes. The first site that needs it has the
 Connections page name the permission HQ's manager client takes for this.
 

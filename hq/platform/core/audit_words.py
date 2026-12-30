@@ -211,8 +211,9 @@ def _agents_named(row: AuditLog, text: str, *clients: str) -> str:
         clients += (first,)
     elif row.object_type == labels[CapabilityRule]:
         clients += (last,)
-    elif row.subject == API_RECORD:
-        # Each grant of HQ's API is filed under its client's id.
+    elif isinstance(row.metadata, dict) and row.metadata.get("subject") == API_RECORD:
+        # Each grant of HQ's API is filed under its client's id. The metadata is
+        # read, since every row that is named holds it (``AuditLog.subject``).
         clients += (*text.split(),)
     said = by_name(text, *clients)
     return said.replace(last, entity_link(Kind.DEVICE, last).label) if device else said

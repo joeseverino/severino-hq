@@ -337,7 +337,7 @@ def _health_detail(service) -> tuple[str | Listed[str], ...]:
     # Not twice: a health check the verdict or its sentence already says.
     said = f"{service.health.label} {service.health.detail}".lower()
     found = running.check if running else None
-    check = found.said if found is not None and found.said not in said else ""
+    check = capfirst(found.said) if found is not None and found.said not in said else ""
     return lines(check, service.health.detail)
 
 
