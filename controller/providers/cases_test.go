@@ -26,6 +26,8 @@ type actionCase struct {
 	With replies `json:"with"`
 	// Input is what the operation binds to, where its action is held to one.
 	Input *runtime.Pending_Input `json:"input"`
+	// Callbacks is what HQ hands an apply of its API in Pocket ID beside its spec.
+	Callbacks map[string][]string `json:"callbacks"`
 	// Plan is what HQ plans, where the case is about it.
 	Plan json.RawMessage `json:"plan"`
 	// Sends is each write in order: its request, its body, and what holds it,
@@ -104,7 +106,7 @@ func (c actionCase) holds(t *testing.T, key actionKey) {
 	// The bubble's clock passes whatever an action waits for.
 	run := func(e *estate, controller *Controller, seen Object) (result Result, err error) {
 		synctest.Test(t, func(t *testing.T) {
-			ctx := runtime.WithPending(t.Context(), runtime.Pending{Operation: &runtime.Operation{ID: "asked"}, OptedIn: e.plan.OptedIn, Input: c.Input, Verification: &runtime.Verification{TimeoutSeconds: 30, IntervalSeconds: 5}})
+			ctx := runtime.WithPending(t.Context(), runtime.Pending{Operation: &runtime.Operation{ID: "asked"}, OptedIn: e.plan.OptedIn, Input: c.Input, Callbacks: c.Callbacks, Verification: &runtime.Verification{TimeoutSeconds: 30, IntervalSeconds: 5}})
 			result, err = controller.runAction(ctx, key.kind, key.action, c.Spec, seen)
 		})
 		return result, err

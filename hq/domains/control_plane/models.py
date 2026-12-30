@@ -32,7 +32,7 @@ lazy from hq.platform.application.security import subject_parts
 lazy from hq.platform.application.work_runs import operation_name
 
 lazy from .observations.contract import ObservationRecord
-lazy from .providers import registry_label, resource_home
+lazy from .providers import PROVIDERS, registry_label, resource_home
 
 
 # Choices as callables, which Django reads on first use: the contracts live in
@@ -69,6 +69,16 @@ class Applied(Toned):
     BEHIND = "Your last change is not applied yet", Tone.ATTENTION
 
 
+class DeclaredRecords(models.Manager["ManagedResource"]):
+    """Every record of a kind this release declares. A newer one's, held by its
+    database after a rollback by hand, is no part of what anything here reads;
+    ``inventory.retire_departed`` finds those."""
+
+    @override
+    def get_queryset(self) -> models.QuerySet[ManagedResource]:
+        return super().get_queryset().filter(kind__in=tuple(PROVIDERS))
+
+
 class ManagedResource(TimestampedModel):
     """Desired state HQ authors, and the last thing a controller observed of it.
 
@@ -76,6 +86,8 @@ class ManagedResource(TimestampedModel):
     column with one reachable value is a question the model appears to answer
     and does not.
     """
+
+    objects = DeclaredRecords()
 
     id = models.UUIDField("ID", primary_key=True, default=uuid.uuid4, editable=False)
     key = models.SlugField(max_length=180, unique=True)
@@ -97,6 +109,13 @@ class ManagedResource(TimestampedModel):
     # When a certificate HQ issues is due, as the controller last decided it.
     renewal = StoredJSONField(
         null=True, blank=True, load="hq.platform.application.certificates.decided_renewal", editable=False
+    )
+    # The callback URLs HQ's API in Pocket ID has the controller keep on each sign-in proxy's client.
+    callbacks = StoredJSONField(
+        "sign-in addresses",
+        null=True,
+        blank=True,
+        load="hq.domains.control_plane.provider_adapters.pocket_id.declared_callbacks",
     )
     conditions = models.JSONField(default=list, blank=True, editable=False)
     last_observed_at = models.DateTimeField(null=True, blank=True, editable=False)

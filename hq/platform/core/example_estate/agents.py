@@ -23,7 +23,13 @@ from django.test import override_settings
 from hq.domains.assets.models import Asset
 from hq.domains.control_plane.models import CapabilityRule, ManagedResource
 from hq.domains.control_plane.observations.tailscale import EXIT_ROUTES
-from hq.domains.control_plane.provider_adapters.pocket_id import API_RECORD, BUILT_IN_POLICY, MANAGER_ID, ROLE_CLAIMS
+from hq.domains.control_plane.provider_adapters.pocket_id import (
+    API_RECORD,
+    BUILT_IN_POLICY,
+    CALLBACKS_UNPERMITTED,
+    MANAGER_ID,
+    ROLE_CLAIMS,
+)
 from hq.platform.application import (
     agent_admission,
     agent_limits,
@@ -576,7 +582,6 @@ def _pocket_id_reading(state: PocketIDState, grants: dict) -> dict:
         "sign_in_client": client(settings.OIDC_RP_CLIENT_ID or "severino-hq", sign_in, EXAMPLE_CARRIED_SECRET)
         | ({"keys": [EXAMPLE_OTHER_THUMBPRINT]} if state == "unset" else {}),
         "manager_client": client(MANAGER_ID, EXAMPLE_KEY_ID, EXAMPLE_SECRET),
-        "callbacks_unpermitted": not right,
         "policy": {"name": "Agents" if right else BUILT_IN_POLICY, "missing": missing, "held": right},
         "agents": [agent(client_id) for client_id in sorted(grants)],
         "settings": [
@@ -607,7 +612,7 @@ def pocket_id_manager(state: PocketIDState) -> None:
         else {
             "type": READY,
             "status": True,
-            "reason": "Registered" if registered else state.capitalize(),
+            "reason": {"registered": "Registered", "unset": CALLBACKS_UNPERMITTED}.get(state, state.capitalize()),
             "message": "" if registered else "HQ's manager client is not registered in Pocket ID yet.",
         }
     )
@@ -632,5 +637,9 @@ def pocket_id_manager(state: PocketIDState) -> None:
         **(_pocket_id_reading(state, record.spec["grants"]) if registered else {}),
     }
     ManagedResource.objects.filter(pk=record.pk).update(
-        last_observed_at=now(), observed_generation=record.generation, status=status, conditions=[condition]
+        last_observed_at=now(),
+        observed_generation=record.generation,
+        status=status,
+        conditions=[condition],
+        callbacks={"example-sites": ["https://dash.example.com/oauth2/callback"]},
     )

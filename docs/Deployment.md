@@ -143,7 +143,9 @@ two releases, since Django's every query names each column a model declares:
 undeclared in one, the table keeping it nullable or with a `db_default`, and
 dropped in the next. A closed shape a value is stored in gains no field either,
 since the release before refuses it: the new fact is stored in a column of its
-own, and `image:verify:upgrade` has that release load what this one stores.
+own, and `image:verify:upgrade` has that release load what this one stores. A
+record of a kind the older release lacks is left out of what it reads
+(`DeclaredRecords`), and its first sweep forgets it.
 A release older
 than connected GitHub accounts drops each one at its person's next sign-in and
 does not end it at GitHub, so people disconnect before the rollback, or connect

@@ -1,8 +1,10 @@
 """The callback URLs HQ declares for a sign-in proxy's client: each guarded
 site's, and the ones declared before while any of what says them is unread."""
 
+from django.db.models import F
 from django.test import TestCase, override_settings
 
+from hq.domains.control_plane.models import ManagedResource, OperationRequest
 from hq.domains.control_plane.provider_adapters.pocket_id import API_KIND, API_RECORD
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.core import seeds
@@ -14,6 +16,7 @@ from hq.platform.core.example_estate.work import APPS
 from hq.platform.core.testing import OPERATOR, declare, thrown_away
 
 from .. import agent_access
+from ..controller import claim_next_operation, schedule_automatic_operations
 from ..report_testing import refused_part
 from ..sign_in_addresses import declare_api
 
@@ -36,11 +39,11 @@ class SignInAddressTests(TestCase):
         """What HQ declares now, over a declaration that held one address since gone."""
 
         record = agent_access.declared() or declare(API_RECORD, API_KIND, {})
-        record.spec = {**record.spec, "callbacks": {CLIENT: [LEFT]}}
+        record.callbacks = {CLIENT: [LEFT]}
         record.save()
         with audit_operation(operation=agent_access.DECLARE, principal=OPERATOR):
             declare_api((), principal=OPERATOR)
-        return agent_access.declared().spec["callbacks"]
+        return agent_access.declared().callbacks
 
     def test_each_guarded_site_is_declared_and_one_no_longer_served_is_not(self):
         both = {CLIENT: sorted(map(_callback, (loopback.TWIN_NAME, loopback.GATE_NAME)))}
@@ -52,6 +55,21 @@ class SignInAddressTests(TestCase):
         # A name that leads to the proxy itself signs in there too.
         amend("caddy.route", change={"upstream": f"127.0.0.1:{loopback.GATE_PORT}"}, domain=loopback.DOWN_NAME)
         self.assertIn(_callback(loopback.DOWN_NAME), self.declared()[CLIENT])
+
+    def test_a_changed_list_is_applied_with_nothing_else_of_the_api_changed(self):
+        """The controller is handed it beside the spec, on its next pass and no clock."""
+
+        both = self.declared()
+        ManagedResource.objects.filter(kind=API_KIND).update(observed_generation=F("generation"))
+        schedule_automatic_operations("example")
+        self.assertFalse(OperationRequest.objects.filter(resource__kind=API_KIND).exists())
+        amend("caddy.route", change=lambda _record: None, domain=loopback.TWIN_NAME)
+        with audit_operation(operation=agent_access.DECLARE, principal=OPERATOR):
+            declare_api((), principal=OPERATOR)
+        schedule_automatic_operations("example")
+        claim = claim_next_operation("example", capabilities=((API_KIND, "reconcile"),))
+        self.assertEqual(claim["callbacks"], {CLIENT: [_callback(loopback.GATE_NAME)]})
+        self.assertNotEqual(claim["callbacks"], both)
 
     def test_what_was_declared_stands_while_any_of_it_is_unread(self):
         def refused(kind, ref):

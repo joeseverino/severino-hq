@@ -730,22 +730,24 @@ func walkCallbacks(t *testing.T, admin walkAdmin, r *Registry, spec, held Object
 		}
 		return found
 	}
-	apply := func(id string, urls ...any) (Result, error) {
-		declared := maps.Clone(spec)
-		declared["callbacks"] = map[string]any{id: urls}
-		return r.runAction(t.Context(), runtime.ResourceKindPocketIDAPI, "reconcile", declared, held)
+	apply := func(id string, urls ...string) (Result, error) {
+		ctx := runtime.WithPending(t.Context(), runtime.Pending{Callbacks: map[string][]string{id: urls}})
+		return r.runAction(ctx, runtime.ResourceKindPocketIDAPI, "reconcile", spec, held)
+	}
+	unpermitted := func(applied Result) bool {
+		return applied.Conditions[0].Reason == string(runtime.PocketIDCallbacksUnpermitted)
 	}
 	stood := clients()
 	for _, test := range []struct {
-		urls    []any
+		urls    []string
 		missing bool
-	}{{[]any{first, second}, true}, {[]any{first}, false}} {
+	}{{[]string{first, second}, true}, {[]string{first}, false}} {
 		applied, err := apply(walkSites, test.urls...)
 		if err != nil {
 			t.Fatalf("a manager that may not write clients: %v", err)
 		}
 		status := applied.Status.(runtime.PocketIDAPIStatus)
-		if applied.Changed || !status.Registered || !status.Read || applied.Conditions[0].Type != runtime.ConditionReady || status.CallbacksUnpermitted != test.missing {
+		if applied.Changed || !status.Registered || !status.Read || applied.Conditions[0].Type != runtime.ConditionReady || unpermitted(applied) != test.missing {
 			t.Errorf("a manager that may not write clients, asked for %v, answered %+v", test.urls, applied)
 		}
 	}
@@ -755,7 +757,7 @@ func walkCallbacks(t *testing.T, admin walkAdmin, r *Registry, spec, held Object
 
 	permit(string(runtime.PocketIDManagerScopes) + " " + string(runtime.PocketIDClientScope))
 	applied, err := apply(walkSites, second, first)
-	if err != nil || !applied.Changed || applied.Status.(runtime.PocketIDAPIStatus).CallbacksUnpermitted {
+	if err != nil || !applied.Changed || unpermitted(applied) {
 		t.Fatalf("the callback URLs written answered %+v, %v", applied, err)
 	}
 	stood[walkSites].(map[string]any)["callbackURLs"] = []any{first, second}

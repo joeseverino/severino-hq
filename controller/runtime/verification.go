@@ -55,6 +55,10 @@ func AsApp(ctx context.Context) context.Context {
 // before that and for any other work.
 func RenewalFrom(ctx context.Context) *CertificateRenewal { return pendingFrom(ctx).Renewal }
 
+// CallbacksFrom is the callback URLs the claimed apply of HQ's API in Pocket ID
+// keeps on each sign-in proxy's client, by its id; none for any other work.
+func CallbacksFrom(ctx context.Context) map[string][]string { return pendingFrom(ctx).Callbacks }
+
 type renewalKey struct{}
 
 // WithRenewal carries what hears when the certificate the action is on is due.

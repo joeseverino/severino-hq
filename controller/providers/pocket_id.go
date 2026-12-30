@@ -154,8 +154,9 @@ func (r *Registry) pocketIDToken(ctx context.Context, key pocketIDManagerKey, ma
 // sign-in proxy's addresses and no other is written, whatever was declared, so
 // the web process can move no other client's sign-in.
 func (r *Registry) pocketIDCallbacks(ctx context.Context, key pocketIDManagerKey, spec runtime.PocketIDAPISpec, clients map[string]pocketidapi.ClientWithAllowedGroupsDto) (wrote []string, unpermitted bool, err error) {
-	for _, id := range slices.Sorted(maps.Keys(spec.Callbacks)) {
-		want, held := slices.Sorted(slices.Values(spec.Callbacks[id])), slices.Sorted(slices.Values(deref(clients[id].CallbackURLs)))
+	declared := runtime.CallbacksFrom(ctx)
+	for _, id := range slices.Sorted(maps.Keys(declared)) {
+		want, held := slices.Sorted(slices.Values(declared[id])), slices.Sorted(slices.Values(deref(clients[id].CallbackURLs)))
 		if len(held) == 0 || slices.Equal(held, want) || slices.ContainsFunc(slices.Concat(held, want), otherSignIn) {
 			continue
 		}
@@ -364,7 +365,8 @@ func pocketIDUnusable(applied runtime.PocketIDAPIStatus, unusable *errPocketIDSi
 // its permission list replaced when it differs, and each grant written where
 // it differs, a client the last apply granted and the declaration no longer
 // names keeping only own_device. A sign-in proxy's client takes the callback
-// URLs declared for it (pocketIDCallbacks).
+// URLs declared for it last (pocketIDCallbacks), so one that fails leaves the
+// rest applied.
 // It signs as the manager with the manager's key (pocketIDManagerKeyOf), and
 // reports that key's public half and what holds it, which the operator
 // registers; until Pocket ID takes it, it writes nothing and says so. A key
@@ -511,18 +513,21 @@ func (r *Registry) pocketIDReconcile(ctx context.Context, spec runtime.PocketIDA
 	}
 	status = reading.into(status)
 	wrote, unpermitted, err := r.pocketIDCallbacks(ctx, key, spec, clients)
-	if err != nil {
-		return Result{}, err
-	}
 	for _, id := range wrote {
 		changes = append(changes, "wrote the callback URLs of "+id)
 	}
-	status.CallbacksUnpermitted = unpermitted
 	if took {
 		changes = append(changes, "took HQ's key")
 	}
-	if len(changes) == 0 {
-		return result(false, status, "Reconciled", "Up to date.", "Up to date."), nil
+	if err != nil {
+		return degraded(len(changes) > 0, status, "CallbacksUnwritten", "HQ couldn't update the callback URLs of your SSO sites: "+err.Error()), nil
 	}
-	return result(true, status, "Reconciled", "Pocket ID "+strings.Join(changes, "; ")+".", "Pocket ID updated."), nil
+	reason := "Reconciled"
+	if unpermitted {
+		reason = string(runtime.PocketIDCallbacksUnpermitted)
+	}
+	if len(changes) == 0 {
+		return result(false, status, reason, "Up to date.", "Up to date."), nil
+	}
+	return result(true, status, reason, "Pocket ID "+strings.Join(changes, "; ")+".", "Pocket ID updated."), nil
 }

@@ -49,7 +49,7 @@ def _fingerprint(record: ManagedResource) -> str:
 
 
 def _authored(record: ManagedResource) -> tuple[Any, ...]:
-    return record.key, record.kind, record.spec, record.enabled
+    return record.key, record.kind, record.spec, record.enabled, record.callbacks
 
 
 def write_desired(
@@ -59,6 +59,7 @@ def write_desired(
     key: str | None = None,
     kind: str | None = None,
     enabled: bool | None = None,
+    callbacks: dict[str, list[str]] | None = None,
 ) -> bool:
     """Save ``record``, new or as locked, holding what is given, and say
     whether that is new work.
@@ -74,6 +75,7 @@ def write_desired(
     record.key = record.key if key is None else key
     record.kind = record.kind if kind is None else kind
     record.enabled = record.enabled if enabled is None else enabled
+    record.callbacks = record.callbacks if callbacks is None else callbacks
     if spec is not None:
         record.spec = validate_spec(record.kind, spec)
     record.desired_fingerprint = _fingerprint(record)

@@ -584,7 +584,7 @@ def retire_departed(payload: dict[str, Any]) -> list[str]:
     # declarations go with the adapter that retired it.
     retired = [
         resource.key
-        for resource in ManagedResource.objects.exclude(kind__in=tuple(PROVIDERS))
+        for resource in ManagedResource._base_manager.exclude(kind__in=tuple(PROVIDERS))
         if _forget(resource, f"no admitted provider declares {resource.kind}")
     ]
     for kind, provider in PROVIDERS.items():

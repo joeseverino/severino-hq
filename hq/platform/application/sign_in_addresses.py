@@ -1,13 +1,19 @@
 """The callback URLs of the sites a sign-in proxy guards, which HQ declares
-for its Pocket ID client (``agent_access.declare``)."""
+beside its API in Pocket ID (``ManagedResource.callbacks``)."""
 
 from collections import defaultdict
 from collections.abc import Iterable
 
+from django.db import transaction
+
+from hq.domains.control_plane.desired_state import write_desired
+from hq.domains.control_plane.models import ManagedResource
 from hq.domains.control_plane.names import normalized_hostname
 from hq.domains.control_plane.observations.caddy import SERVER_KIND, CaddyRouteRecord, CaddyServerRecord
 from hq.domains.control_plane.observations.github import REPOSITORY_KIND
 from hq.domains.control_plane.observations.portainer import CONTAINER_KIND, RUNTIME_KIND
+from hq.domains.control_plane.provider_adapters.pocket_id import API_RECORD, Callbacks
+from hq.domains.control_plane.provider_spec import adapter
 
 from . import agent_access
 from .command_fields import REGISTERED
@@ -19,10 +25,21 @@ from .site_servers import ROUTE_KIND, folders, reached_through
 from .whereabouts import locate, signs_in_as
 
 
+@transaction.atomic
 def declare_api(_kinds: Iterable[str], *, principal: Principal) -> None:
-    """HQ's API in Pocket ID, as the catalog this release composes and the readings a sweep stored say."""
+    """HQ's API in Pocket ID, as the catalog this release composes says, and
+    each sign-in proxy's callback URLs, as the readings a sweep stored say:
+    those declared before stand while ``callbacks`` cannot tell."""
 
-    agent_access.declare(principal=principal, callbacks=callbacks())
+    if not agent_access.declare(principal=principal) or (found := callbacks()) is None:
+        return
+    api = ManagedResource.objects.select_for_update().get(key=API_RECORD)
+    # HQ's own clients hold addresses of their own.
+    guarded = {
+        client: urls for client, urls in found.items() if client not in (api.spec["sign_in"], api.spec["manager"])
+    }
+    if guarded != (api.callbacks or {}):
+        write_desired(api, callbacks=adapter(Callbacks).validate_python(guarded))
 
 
 def callbacks() -> dict[str, list[str]] | None:

@@ -44,6 +44,7 @@ lazy from hq.domains.control_plane.provider_adapters.caddy import PublishInput
 lazy from hq.domains.control_plane.provider_adapters.declarations import DELIVERY_TARGET_KIND
 lazy from hq.domains.control_plane.provider_adapters.github import MergeInput, ProposeInput, SaveInput, WriteInput
 lazy from hq.domains.control_plane.provider_adapters.github_account import ACCOUNT_KIND, GitHubGrantKept, GitHubMadeAs
+lazy from hq.domains.control_plane.provider_adapters.pocket_id import declared_callbacks
 lazy from hq.domains.control_plane.provider_adapters.portainer import StopInput
 lazy from hq.domains.control_plane.secret_shapes import struck
 
@@ -218,6 +219,8 @@ def _contract(operation: OperationRequest) -> dict[str, Any]:
         pending["verification"] = verification
     if operation.resource is not None and operation.resource.renewal is not None:
         pending["renewal"] = operation.resource.renewal
+    if operation.resource is not None and operation.resource.callbacks is not None:
+        pending["callbacks"] = declared_callbacks(operation.resource)
     # A worker learns what to do from its claim alone: its declared input
     # (the bridge's ``Pending.input``) and nothing else of the row, a run's
     # the parameters and hosts it was asked and approved for, a try of the

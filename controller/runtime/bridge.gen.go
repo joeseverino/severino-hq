@@ -923,6 +923,21 @@ func (e PocketIDDevice) Valid() bool {
 	}
 }
 
+// Defines values for PocketIDReason.
+const (
+	PocketIDCallbacksUnpermitted PocketIDReason = "CallbacksUnpermitted"
+)
+
+// Valid indicates whether the value is a known member of the PocketIDReason enum.
+func (e PocketIDReason) Valid() bool {
+	switch e {
+	case PocketIDCallbacksUnpermitted:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PocketIDScope.
 const (
 	PocketIDClientScope   PocketIDScope = "clients:write"
@@ -2621,6 +2636,9 @@ type CalendarFeedsPlan struct {
 	Feeds []CalendarFeed `json:"feeds"`
 }
 
+// Callbacks defines model for Callbacks.
+type Callbacks map[string][]string
+
 // Capability defines model for Capability.
 type Capability struct {
 	Action string `json:"action"`
@@ -4308,6 +4326,9 @@ type Pending struct {
 	// Author Whose decision a claimed change to git is; absent where nobody's own is, so HQ's App merges it.
 	Author *GitHubAuthor `json:"author,omitempty"`
 
+	// Callbacks The callback URLs an apply of HQ's API in Pocket ID keeps on each sign-in proxy's client, by its client id; absent before a site signs in through one and for any other work.
+	Callbacks Callbacks `json:"callbacks,omitempty"`
+
 	// Input What a claimed run, try of the logins, approval of routes, publish of a route, save of a firewall's path, proposal, write of a workflow, merge, stop or person's GitHub account binds to; a claim of any other work carries none.
 	Input     *Pending_Input `json:"input,omitempty"`
 	OK        bool           `json:"ok"`
@@ -4332,9 +4353,6 @@ type Pending_Input struct {
 
 // PocketIDAPISpec HQ's API in Pocket ID: where, its permissions, and its agents' grants.
 type PocketIDAPISpec struct {
-	// Callbacks The callback URLs a sign-in proxy's client is to hold, one for each site, by its client id.
-	Callbacks map[string][]string `json:"callbacks"`
-
 	// Device The own_device permission, listed beside the rest, which no grant HQ writes gives or takes.
 	Device PocketIDPermission `json:"device"`
 
@@ -4382,9 +4400,6 @@ type PocketIDAPIStatus struct {
 
 	// Allowlisted The metadata documents Pocket ID's allowlist names, each a URL or a pattern of them.
 	Allowlisted []string `json:"allowlisted"`
-
-	// CallbacksUnpermitted Whether a site's callback URL is missing in Pocket ID because the manager client may not write clients.
-	CallbacksUnpermitted bool `json:"callbacks_unpermitted"`
 
 	// Documents Whether Pocket ID admits agents named by a Client ID Metadata Document, at every permission but own_device.
 	Documents bool `json:"documents"`
@@ -4539,6 +4554,9 @@ type PocketIDReads struct {
 	// Settings Pocket ID's settings HQ shows, by their API names.
 	Settings []string `json:"settings"`
 }
+
+// PocketIDReason Why an apply of HQ's API left a site's callback URL out of Pocket ID.
+type PocketIDReason string
 
 // PocketIDScope The scope a token of the manager client's asks Pocket ID's own API for, and nothing else.
 type PocketIDScope string

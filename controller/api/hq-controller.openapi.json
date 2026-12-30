@@ -2516,6 +2516,25 @@
         ],
         "type": "object"
       },
+      "Callbacks": {
+        "additionalProperties": {
+          "items": {
+            "maxLength": 350,
+            "pattern": "^https://[^/\\s]+/oauth2/callback$",
+            "type": "string"
+          },
+          "maxItems": 1000,
+          "minItems": 1,
+          "type": "array"
+        },
+        "maxProperties": 200,
+        "propertyNames": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9._-]+$"
+        },
+        "type": "object"
+      },
       "Capability": {
         "additionalProperties": false,
         "properties": {
@@ -8588,6 +8607,10 @@
             "description": "When the certificate the work is on was last decided to be due; absent before that and for any other.",
             "x-go-type-skip-optional-pointer": false
           },
+          "callbacks": {
+            "$ref": "#/components/schemas/Callbacks",
+            "description": "The callback URLs an apply of HQ's API in Pocket ID keeps on each sign-in proxy's client, by its client id; absent before a site signs in through one and for any other work."
+          },
           "author": {
             "$ref": "#/components/schemas/GitHubAuthor",
             "description": "Whose decision a claimed change to git is; absent where nobody's own is, so HQ's App merges it.",
@@ -8711,26 +8734,6 @@
             },
             "type": "object"
           },
-          "callbacks": {
-            "additionalProperties": {
-              "items": {
-                "maxLength": 350,
-                "pattern": "^https://[^/\\s]+/oauth2/callback$",
-                "type": "string"
-              },
-              "maxItems": 1000,
-              "minItems": 1,
-              "type": "array"
-            },
-            "description": "The callback URLs a sign-in proxy's client is to hold, one for each site, by its client id.",
-            "maxProperties": 200,
-            "propertyNames": {
-              "maxLength": 128,
-              "minLength": 1,
-              "pattern": "^[A-Za-z0-9._-]+$"
-            },
-            "type": "object"
-          },
           "signing": {
             "enum": [
               "RS256",
@@ -8754,7 +8757,6 @@
           "reads",
           "permissions",
           "grants",
-          "callbacks",
           "signing"
         ],
         "type": "object"
@@ -8853,11 +8855,6 @@
             "description": "When an apply changed it, as an RFC 3339 instant; empty while none has.",
             "type": "string"
           },
-          "callbacks_unpermitted": {
-            "default": false,
-            "description": "Whether a site's callback URL is missing in Pocket ID because the manager client may not write clients.",
-            "type": "boolean"
-          },
           "key_command": {
             "default": "",
             "description": "The command on the host that makes the manager's key usable again, when it is not.",
@@ -8914,7 +8911,6 @@
           "signing",
           "signed_before",
           "signing_since",
-          "callbacks_unpermitted",
           "key_command",
           "read",
           "sign_in_client",
@@ -9186,6 +9182,16 @@
           "claims",
           "scopes",
           "settings"
+        ]
+      },
+      "PocketIDReason": {
+        "type": "string",
+        "description": "Why an apply of HQ's API left a site's callback URL out of Pocket ID.",
+        "enum": [
+          "CallbacksUnpermitted"
+        ],
+        "x-enum-varnames": [
+          "PocketIDCallbacksUnpermitted"
         ]
       },
       "PocketIDScope": {

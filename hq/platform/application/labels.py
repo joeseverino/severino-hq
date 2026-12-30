@@ -21,7 +21,7 @@ if TYPE_CHECKING:
     from .absence import Absent
     from .record_errors import Sentence
 
-_ACRONYMS = frozenset({"acl", "api", "dns", "hq", "id", "mcp", "npm", "nws", "ssh", "tls", "url", "vin", "vm"})
+_ACRONYMS = frozenset({"acl", "api", "dns", "hq", "id", "mcp", "npm", "nws", "ssh", "sso", "tls", "url", "vin", "vm"})
 
 
 def human_label(name: str) -> str:

@@ -37,6 +37,7 @@ from hq.domains.control_plane.provider_adapters.github_account import (
     GitHubGrantAnswer,
     GitHubGrantKept,
 )
+from hq.domains.control_plane.provider_adapters.pocket_id import Callbacks
 from hq.domains.control_plane.provider_adapters.portainer import StopInput
 from hq.domains.control_plane.provider_adapters.tls import CertificateRenewal
 from hq.domains.control_plane.provider_spec import ControllerVerification
@@ -469,6 +470,10 @@ class Pending(TypedDict, total=False):
     """
     renewal: Annotated[CertificateRenewal, POINTER]
     """When the certificate the work is on was last decided to be due; absent before that and for any other."""
+    callbacks: Callbacks
+    """The callback URLs an apply of HQ's API in Pocket ID keeps on each sign-in proxy's client, by its client id;
+    absent before a site signs in through one and for any other work.
+    """
     author: Annotated[GitHubAuthor, POINTER]
     """Whose decision a claimed change to git is; absent where nobody's own is, so HQ's App merges it."""
     opted_in: list[str]
