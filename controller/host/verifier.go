@@ -42,10 +42,10 @@ func installVerifier(ctx context.Context, client *http.Client, from, path, pinne
 	}
 	defer staged.Discard()
 	if err := download(ctx, client, from, staged.File); err != nil {
-		return fmt.Errorf("could not download cosign %s: %w", CosignVersion, err)
+		return fmt.Errorf("couldn't download cosign %s: %w", CosignVersion, err)
 	}
 	if digest, err := fileDigest(staged.Temporary()); err != nil || digest != pinned {
-		return fmt.Errorf("refusing cosign %s: its digest is not the pinned one", CosignVersion)
+		return fmt.Errorf("refusing cosign %s: the download doesn't match its expected checksum", CosignVersion)
 	}
 	return staged.Replace()
 }

@@ -44,10 +44,10 @@ func (s Settings) names() []string { return slices.Sorted(maps.Keys(s)) }
 func checkSettings(settings Settings) error {
 	for _, name := range settings.names() {
 		if !slices.Contains(installers, name) {
-			return fmt.Errorf("settings.%s is not one host.json takes: docs/Deployment.md lists each an installer sets, and a secret is never one", name)
+			return fmt.Errorf("settings.%s isn't a host.json setting: docs/Deployment.md lists them, and a secret is never one", name)
 		}
 		if value := settings[name]; value == "" || strings.ContainsAny(value, "\x00\r\n") {
-			return fmt.Errorf("settings.%s must be a value on one line; leave it out for HQ's default", name)
+			return fmt.Errorf("settings.%s must be one line, and not empty; leave it out to use HQ's default", name)
 		}
 		if name == networksEnv || name == agentNetworksEnv {
 			if _, err := networks(settings[name]); err != nil {

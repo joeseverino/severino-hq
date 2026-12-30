@@ -212,7 +212,7 @@ def drawn(table: DataTable, context: Any, *, empty: str = "") -> dict[str, Any]:
         "rows": rows,
         "shared": [(named, value_html(cell, None, drawing, own=False)) for named, cell in table.shared],
         # Two rows are seen whole, so what they share is said with no count.
-        "every": f"for all {len(table.things):,}" if len(table.things) > 2 else "",
+        "every": f"All {len(table.things):,}" if len(table.things) > 2 else "",
         # The open line a table whose rows hold cells back draws once, which tables.js clones.
         "frame": mark_safe(LINE_FRAME) if laid.held else "",  # noqa: S308 - the table's own literal markup
     }

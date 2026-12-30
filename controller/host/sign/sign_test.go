@@ -334,7 +334,7 @@ func TestProvisioningRetiresTheKeyFilesItReplaces(t *testing.T) {
 
 	configured := signer.Config
 	signer.Config = nil
-	if code, said := ran(signer, "--provision", SignIn); code != 1 || !strings.Contains(said, "names no signer") || len(steps) != 0 {
+	if code, said := ran(signer, "--provision", SignIn); code != 1 || !strings.Contains(said, "signer is missing") || len(steps) != 0 {
 		t.Errorf("a host that names no signer provisions %d, %v: %s", code, steps, said)
 	}
 	if _, err := os.Stat(web); err != nil {
@@ -354,7 +354,7 @@ func TestProvisioningRetiresTheKeyFilesItReplaces(t *testing.T) {
 		if _, err := os.Stat(retired.path); !errors.Is(err, fs.ErrNotExist) {
 			t.Errorf("%s's former key file is still there: %v", client, err)
 		}
-		if said := "Removed " + retired.path + ", which held the key " + retired.kid + ": remove that key from HQ's " + string(client) + " client"; !strings.Contains(out, said) {
+		if said := "Removed " + retired.path + ", the old key " + retired.kid + ". Now remove that key from HQ's " + string(client) + " client"; !strings.Contains(out, said) {
 			t.Errorf("%s's provisioning lacks %q:\n%s", client, said, out)
 		}
 	}
@@ -400,7 +400,7 @@ func TestAKeyIsMadeOnlyAsItsSignersAccount(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, _, _, err := ownerOf(t.TempDir(), others.Name); err == nil || !strings.Contains(err.Error(), "is not in "+others.Name) || !strings.Contains(err.Error(), install) {
+		if _, _, _, err := ownerOf(t.TempDir(), others.Name); err == nil || !strings.Contains(err.Error(), "isn't in "+others.Name) || !strings.Contains(err.Error(), install) {
 			t.Errorf("an account outside the TPM's group is become: %v", err)
 		}
 		if err := Become(t.TempDir()); err == nil || !strings.Contains(err.Error(), "sudo") {
@@ -497,7 +497,7 @@ func TestAKeyThatIsNotAsItWasMadeIsUsedThroughNoDoor(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { _ = os.Chmod(signer.Keys, 0o700) })
-		}, fix: "sudo " + host.HostProgram + " install", probe: "cannot enter ", everyones: true},
+		}, fix: "sudo " + host.HostProgram + " install", probe: "can't open ", everyones: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			sim, signer, journal := tpm(t)
@@ -622,17 +622,17 @@ func TestTheProbeSaysWhatHoldsAHostsKeys(t *testing.T) {
 		exit   int
 		says   []string
 	}{
-		"a TPM with its key": {func(*Signer) {}, 0, []string{"the TPM signs and loads HQ's web key (kid "}},
+		"a TPM with its key": {func(*Signer) {}, 0, []string{"the TPM can use HQ's web key (kid "}},
 		"a TPM and its keys in files": {func(s *Signer) { s.Config = nil }, host.SignProbeInFile,
-			[]string{"keeps HQ's web key in a file: add signer to " + host.ConfigFile}},
+			[]string{"HQ's web key is in a file: add signer to " + host.ConfigFile}},
 		"neither a TPM nor a signer": {func(s *Signer) { s.Config, s.Device = nil, filepath.Join(s.Keys, "tpmrm0") }, 0, nil},
 		"a signer with no TPM": {func(s *Signer) { s.Device = filepath.Join(s.Keys, "tpmrm0") }, 1,
-			[]string{"names a signer, and this host has no TPM"}},
+			[]string{"sets a signer, but this server has no TPM"}},
 		"a TPM its account may not open": {func(s *Signer) {
 			s.Open = func() (transport.TPMCloser, error) {
 				return nil, &fs.PathError{Op: "open", Path: s.Device, Err: fs.ErrPermission}
 			}
-		}, 1, []string{"may not open " + os.DevNull, "mode 0660", "sudo " + host.HostProgram + " install"}},
+		}, 1, []string{"can't open " + os.DevNull, "mode 0660", "sudo " + host.HostProgram + " install"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, signer, journal := tpm(t)

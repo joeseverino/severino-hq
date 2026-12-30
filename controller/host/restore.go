@@ -27,7 +27,7 @@ import (
 const restoreName = "severino-hq-restore"
 
 // notArchived is what an archive leaves out, and why.
-const notArchived = "An archive leaves out what is uploaded again (the exports an extension reads, beside the database) and what the host holds or makes itself (host.json, the vault's secrets, HQ's sign-in key)."
+const notArchived = "A backup leaves out files you upload again for an extension, and what this server has of its own: host.json, the vault's secrets and HQ's sign-in key."
 
 // staged is where a restore readies what takes the place of live, beside it,
 // out of reach of the image that readies the database.
@@ -55,7 +55,7 @@ var restoredSaid = regexp.MustCompile(`(?m)^restored=(.+)\|(.+)\|(.*)$`)
 func (d *Deployer) Restore(ctx context.Context, from string, goOn func(asked string) bool) (err error) {
 	release, err := flock.Lock{Path: d.RestoreLock}.Exclusive(ctx)
 	if err != nil {
-		return fmt.Errorf("another restore may be under way: %w", err)
+		return fmt.Errorf("another restore may be running: %w", err)
 	}
 	defer release()
 	image, err := d.recorded()
@@ -78,15 +78,15 @@ func (d *Deployer) Restore(ctx context.Context, from string, goOn func(asked str
 	if err := d.unarchive(ctx, from, stage); err != nil {
 		return fmt.Errorf("nothing was changed: %w", err)
 	}
-	fmt.Fprintln(d.Out, "[1/2] Checking the archive and readying its database.")
+	fmt.Fprintln(d.Out, "[1/2] Checking the archive and preparing its database.")
 	acted, ended, err := d.ready(ctx, image, stage)
 	if err != nil {
 		return fmt.Errorf("nothing was changed: %w", err)
 	}
-	if !goOn("HQ goes back to its last act of " + acted + ", and then applies what it declared there over anything changed since.") {
+	if !goOn("HQ will go back to how it was at " + acted + ", then undo changes made since to what it manages.") {
 		return errors.New("nothing was changed: the restore was not confirmed")
 	}
-	fmt.Fprintln(d.Out, "[2/2] Putting it in HQ's place.")
+	fmt.Fprintln(d.Out, "[2/2] Restoring it.")
 	trades, err := d.trades(ctx, stage)
 	if err != nil {
 		return err
@@ -103,18 +103,18 @@ func (d *Deployer) Restore(ctx context.Context, from string, goOn func(asked str
 			return false, nil
 		}
 		if failed := d.putBack(context.WithoutCancel(ctx), trades); failed != nil {
-			return true, fmt.Errorf("%w; and what it replaced was not put back, so HQ is stopped: restore again, which puts it back first from the docker volume %s and %s: %w", err, restoreName, staged(d.Seal), failed)
+			return true, fmt.Errorf("%w; the old data couldn't be put back either, so HQ is stopped. It is safe in the docker volume %s and %s: run the restore again to put it back first: %w", err, restoreName, staged(d.Seal), failed)
 		}
-		return false, fmt.Errorf("HQ did not serve what was restored, so it is as it was: %w", err)
+		return false, fmt.Errorf("HQ couldn't run on the restored data, so it is back as it was: %w", err)
 	})
 	if err != nil {
 		return err
 	}
 	// HQ writes to what it serves now, so no later restore may take it back.
 	err = errors.Join(d.writeTrades(nil), d.setUp(ctx))
-	fmt.Fprintf(d.Out, "HQ serves its database, uploads, exports and secrets as of %s.\nIt ended %s the archive held waiting or under way, paused every agent and signed everyone out.\n%s\n", acted, ended, notArchived)
+	fmt.Fprintf(d.Out, "HQ's database, uploads, exports and secrets are restored to %s.\nIt cancelled %s that hadn't finished, paused every agent and signed everyone out.\n%s\n", acted, ended, notArchived)
 	if err != nil {
-		return fmt.Errorf("HQ serves what was restored, and its setup failed: %w", err)
+		return fmt.Errorf("HQ is restored, but its setup failed: %w", err)
 	}
 	return nil
 }
@@ -136,12 +136,12 @@ func (d *Deployer) finishCut(ctx context.Context, image string, goOn func(asked 
 		return err
 	}
 	if len(trades) > 0 {
-		if !goOn("A restore before this one was cut short. HQ first goes back to what it held before that one, and loses what it wrote since.") {
+		if !goOn("An earlier restore was cut short. HQ will first go back to how it was before that one, and lose anything saved since.") {
 			return errors.New("nothing was changed: the restore was not confirmed")
 		}
 		if _, err := d.quieted(ctx, image, func() (stopped bool, err error) {
 			if err := d.putBack(ctx, trades); err != nil {
-				return true, fmt.Errorf("the restore before this one was not put back, so HQ is stopped, and the docker volume %s and %s hold the rest: %w", restoreName, staged(d.Seal), err)
+				return true, fmt.Errorf("couldn't undo the earlier restore, so HQ is stopped. The rest of its data is in the docker volume %s and %s: %w", restoreName, staged(d.Seal), err)
 			}
 			return false, d.run(ctx, "systemctl", "start", hostcore.WebUnit)
 		}); err != nil {
@@ -151,7 +151,7 @@ func (d *Deployer) finishCut(ctx context.Context, image string, goOn func(asked 
 		if err := d.setUp(ctx); err != nil {
 			return err
 		}
-		fmt.Fprintln(d.Out, "HQ is as it was before the restore that was cut short.")
+		fmt.Fprintln(d.Out, "HQ is back to how it was before the restore that was cut short.")
 	}
 	return d.clearRestore(ctx)
 }
@@ -225,7 +225,7 @@ func (d *Deployer) ready(ctx context.Context, image, stage string) (acted, ended
 	}
 	found := restoredSaid.FindStringSubmatch(said.String())
 	if state != "ok" || found == nil {
-		return "", "", fmt.Errorf("this release could not take the archive's database (%s); %s says why", state, filepath.Join(d.LogDir, "restore.log"))
+		return "", "", fmt.Errorf("couldn't prepare the archive's database (%s); %s says why", state, filepath.Join(d.LogDir, "restore.log"))
 	}
 	key, held, err := heldSeed(staged(d.Seal))
 	if err == nil && !held {
@@ -235,7 +235,7 @@ func (d *Deployer) ready(ctx context.Context, image, stage string) (acted, ended
 		return "", "", err
 	}
 	if sealedTo := found[3]; sealedTo != "" && sealedTo != key.ID {
-		return "", "", errors.New("the archive's database holds a secret that neither its sealing seed nor this host's opens")
+		return "", "", errors.New("the archive has a secret that neither its own key nor this server's can open")
 	}
 	return found[1], found[2], nil
 }
@@ -432,7 +432,7 @@ func tradeDatabase(staged, live string) error {
 // another image than the one that readied the archive would serve it.
 func (d *Deployer) idle(ctx context.Context, image string) error {
 	if now, err := d.recorded(); err != nil || now != image {
-		return errors.Join(err, errors.New("a deploy replaced the release meanwhile: restore again"))
+		return errors.Join(err, errors.New("HQ was updated in the meantime: run the restore again"))
 	}
 	for _, unit := range []string{AutomationUnit, ControllerUnit, BackupUnit} {
 		state, err := d.unit(ctx, unit)
@@ -440,7 +440,7 @@ func (d *Deployer) idle(ctx context.Context, image string) error {
 			return err
 		}
 		if state.up() || state.ActiveState == "activating" {
-			return fmt.Errorf("%s is running: restore once it ends", unit)
+			return fmt.Errorf("%s is running: try again when it finishes", unit)
 		}
 	}
 	return nil
@@ -457,7 +457,7 @@ func (d *Deployer) unarchive(ctx context.Context, from, stage string) error {
 	if info.IsDir() {
 		err = d.run(ctx, "cp", "-a", from+"/.", stage)
 	} else if err = d.run(ctx, "tar", "--no-same-owner", "-xzf", from, "-C", stage); err != nil {
-		err = fmt.Errorf("%w: it is not a whole, decrypted archive (age -d -i KEY -o restore.tar.gz ARCHIVE decrypts one, where its key is)", err)
+		err = fmt.Errorf("%w: the archive isn't complete and decrypted; to decrypt it, where its key is: age -d -i KEY -o restore.tar.gz ARCHIVE", err)
 	}
 	if err != nil {
 		return err
@@ -471,14 +471,14 @@ func (d *Deployer) unarchive(ctx context.Context, from, stage string) error {
 		name := entry.Name()
 		// A link would name what the archive does not hold.
 		if ours := (name == Database || name == archivedKey) && entry.Type().IsRegular() || (slices.Contains(archived, name) || name == archivedKept) && entry.IsDir(); !ours {
-			return fmt.Errorf("it holds a %s no backup of HQ's does", name)
+			return fmt.Errorf("it isn't a backup of HQ: it has a %s", name)
 		}
 		if slices.Contains([]string{Database, "media", "exports"}, name) {
 			parts++
 		}
 	}
 	if parts != 3 {
-		return fmt.Errorf("it lacks %s, media or exports, which every backup of HQ's holds", Database)
+		return fmt.Errorf("it isn't a backup of HQ: %s, media or exports is missing", Database)
 	}
 	for name, live := range map[string]string{"seal": d.Seal, "acme": d.ACME} {
 		from := filepath.Join(stage, name)
@@ -525,7 +525,7 @@ func (d *Deployer) unarchiveKept(ctx context.Context, from string) error {
 	}
 	if config.Connect != nil {
 		if len(entries) > 0 {
-			fmt.Fprintf(d.Out, "The archive's connections (%d) are left out: this host reads its own from its 1Password vault.\n", len(entries))
+			fmt.Fprintf(d.Out, "The archive's connections (%d) are skipped: this server reads its own from 1Password.\n", len(entries))
 		}
 		return os.RemoveAll(from)
 	}
@@ -535,7 +535,7 @@ func (d *Deployer) unarchiveKept(ctx context.Context, from string) error {
 	for _, entry := range entries {
 		ref := entry.Name()
 		if !entry.Type().IsRegular() || !connections.ValidRef(ref) {
-			return errors.New("it holds a connection no backup of HQ's does")
+			return errors.New("it has a connection that HQ didn't save")
 		}
 		data, err := os.ReadFile(filepath.Join(from, ref))
 		if err != nil {
@@ -567,7 +567,7 @@ func (d *Deployer) halted(ctx context.Context, do func() error, units ...string)
 		release()
 	}()
 	if err := d.run(ctx, "systemctl", append([]string{"stop"}, units...)...); err != nil {
-		return fmt.Errorf("could not stop HQ to replace its database: %w", err)
+		return fmt.Errorf("couldn't stop HQ to replace its database: %w", err)
 	}
 	return do()
 }

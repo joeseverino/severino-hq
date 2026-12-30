@@ -234,16 +234,16 @@ def _settings(provider: str, kind: ConnectionKind) -> tuple[ItemField, ...]:
             continue
         if setting.secret:
             how = (
-                "Optional. Asked for when the command is run again without < KEY_FILE."
+                "Optional. To add it, run the command again without < KEY_FILE."
                 if setting.optional
-                else "Asked for, and not shown."
+                else "Typed when asked. Not shown."
             )
             found.append(ItemField(name, "", prose(said, how), True))
             continue
         if setting.optional:
             said = prose(said, "Optional.")
         found.append(ItemField(name, "" if setting.optional else setting.name, said))
-    named = f"Optional. Its name in HQ, {provider} when not given. A second connection needs a name of its own."
+    named = f"Optional. Its name in HQ, {provider} by default. Give a second one its own name."
     return (*found, ItemField(CONNECTION_REF, "", named), ItemField(f"{MANAGES_FIELD}=yes", "", _changes(kind)))
 
 

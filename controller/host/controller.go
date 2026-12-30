@@ -159,7 +159,7 @@ func (c *Controller) Run(ctx context.Context, pass Pass) (err error) {
 		due := c.due(ctx, line)
 		line.took("due")
 		if !due {
-			line.message = "Nothing is due, so no pass runs."
+			line.message = "Nothing is due, so nothing runs."
 			return nil
 		}
 	}
@@ -198,7 +198,7 @@ func (c *Controller) Run(ctx context.Context, pass Pass) (err error) {
 	// runs whether or not the host has an events connection, and the path
 	// unit's restart on a changed connections document starts one that holds.
 	if pass == Listen && lent == 0 && !local {
-		line.message = "No events connection is configured, so there is no socket to hold."
+		line.message = "No events connection is set up, so there's nothing to listen to."
 		<-ctx.Done()
 		return nil
 	}
@@ -349,10 +349,10 @@ func (c *Controller) due(ctx context.Context, line *passLine) bool {
 	var answer runtime.PassDue
 	err := c.askHQ(ctx, &answer, "pass-due")
 	if err == nil && !answer.OK {
-		err = errors.New("HQ answered not ok")
+		err = errors.New("HQ answered with an error")
 	}
 	if err != nil {
-		line.reason = "HQ did not say whether a pass is due: " + err.Error()
+		line.reason = "Couldn't ask HQ whether anything is due: " + err.Error()
 		return true
 	}
 	line.reason = answer.Reason
@@ -582,7 +582,7 @@ func (c *Controller) image(ctx context.Context) (string, string, error) {
 	out, err := c.Command(ctx, "docker", "inspect", "--format",
 		`{{println .Config.Image}}{{index .Config.Labels "org.opencontainers.image.source"}}`, hostcore.Container).Output()
 	if err != nil {
-		return "", "", errors.New("could not resolve the image HQ runs")
+		return "", "", errors.New("couldn't read which image HQ runs")
 	}
 	reference, label, _ := strings.Cut(string(out), "\n")
 	image, err := Pinned(strings.TrimSpace(reference))

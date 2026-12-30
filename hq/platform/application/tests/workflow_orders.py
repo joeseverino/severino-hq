@@ -383,6 +383,13 @@ OPENINGS = {
         ("the_caddyfile_goes_back", False),
         ("site_is_changed", "person", "undo"),
         ("controller_publishes", "loads"),
+        # And again, as HQ's own ask, which serves it, is under way.
+        *_PUBLISHED,
+        ("the_caddyfile_goes_back", True),
+        ("controller_takes_a_publish",),
+        ("site_is_changed", "person", "undo"),
+        ("controller_publishes", "loads"),
+        ("controller_publishes", "loads"),
     ),
     "a site served, taken out while the Caddyfile waits, and put back once that was": (
         ("site_is_changed", "person", "publish"),
@@ -452,6 +459,18 @@ OPENINGS = {
         ("the_folder_is_read_again",),
         ("controller_publishes", "loads"),
         ("every_server_holds_git",),
+    ),
+    "a site whose Caddyfile is approved with a setup, and loaded by that alone": (
+        *_IN_SYNC,
+        ("a_commit_lands", "more"),
+        *_PUBLISHED,
+        *_PREVIEWED,
+        ("person_applies_the_preview",),
+        ("worker_arrives",),
+        ("worker_reports_a_run", "succeeded"),
+        ("worker_arrives",),
+        ("worker_reports_a_run", "succeeded"),
+        ("controller_publishes", "loads"),
     ),
     "a site approved while HQ asks for it again by itself": (
         *_IN_SYNC,

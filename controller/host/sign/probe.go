@@ -37,12 +37,12 @@ func (s *Signer) Probe(client Client) (said string, inFile bool, err error) {
 	device := !errors.Is(missing, fs.ErrNotExist)
 	if s.Config == nil {
 		if device {
-			return fmt.Sprintf("this host has a TPM and keeps HQ's %s key in a file: add signer to %s and reinstall to hold it in the TPM", client, host.ConfigFile), true, nil
+			return fmt.Sprintf("this server has a TPM, but HQ's %s key is in a file: add signer to %s and reinstall to keep it in the TPM", client, host.ConfigFile), true, nil
 		}
 		return "", false, nil
 	}
 	if !device {
-		return "", false, s.stepped("open the TPM", client, fmt.Errorf("%s names a signer, and this host has no TPM (%s): give it one, or take signer out of %s and reinstall", host.ConfigFile, s.Device, host.ConfigFile))
+		return "", false, s.stepped("open the TPM", client, fmt.Errorf("%s sets a signer, but this server has no TPM (%s): add one, or remove signer from %s and reinstall", host.ConfigFile, s.Device, host.ConfigFile))
 	}
 	tpm, err := s.Open()
 	if err != nil {
@@ -77,11 +77,11 @@ func (s *Signer) Probe(client Client) (said string, inFile bool, err error) {
 	if err := s.stepped("load the key", client, err); err != nil {
 		return "", false, err
 	}
-	return fmt.Sprintf("the TPM signs and loads HQ's %s key (kid %s), whose file is its signer's alone", client, public.KeyID), false, nil
+	return fmt.Sprintf("the TPM can use HQ's %s key (kid %s), and only its signer can read the file", client, public.KeyID), false, nil
 }
 
 // errAsMade is a key file whose owner or mode is not what provisioning made.
-var errAsMade = errors.New("the key file is not its signer's alone")
+var errAsMade = errors.New("the key file isn't private to its signer")
 
 // held is client's key, read as its signer's account, which must own its
 // file and alone be able to read it.
@@ -93,7 +93,7 @@ func (s *Signer) held(client Client) (key, error) {
 	}
 	owner := int(info.Sys().(*syscall.Stat_t).Uid)
 	if owner != os.Getuid() || info.Mode().Perm()&0o077 != 0 {
-		return key{}, fmt.Errorf("%w: %s is %d's, mode %04o: run `%s`", errAsMade, path, owner, info.Mode().Perm(), command("--renew", client))
+		return key{}, fmt.Errorf("%w: %s belongs to %d, mode %04o: run `%s`", errAsMade, path, owner, info.Mode().Perm(), command("--renew", client))
 	}
 	return readKey(path)
 }
@@ -111,10 +111,10 @@ func (s *Signer) unopened(err error) error {
 	}
 	held := ""
 	if info, err := os.Stat(s.Device); err == nil {
-		held = fmt.Sprintf(", which is group %s's, mode %04o", groupName(strconv.FormatUint(uint64(info.Sys().(*syscall.Stat_t).Gid), 10)), info.Mode().Perm())
+		held = fmt.Sprintf(", which belongs to group %s, mode %04o", groupName(strconv.FormatUint(uint64(info.Sys().(*syscall.Stat_t).Gid), 10)), info.Mode().Perm())
 	}
-	return fmt.Errorf("%w: %s (groups %s) may not open %s%s: the device must be group %s's, mode 0660, as Ubuntu's tpm-udev package makes it (sudo apt install tpm-udev), and the account in %s, as `sudo %s install` makes it",
-		errUnopened, me(), strings.Join(in, ", "), s.Device, held, host.TPMGroup, host.TPMGroup, host.HostProgram)
+	return fmt.Errorf("%w: %s (groups %s) can't open %s%s: run `sudo apt install tpm-udev`, which gives the device to group %s, mode 0660, then `sudo %s install`, which adds the account to it",
+		errUnopened, me(), strings.Join(in, ", "), s.Device, held, host.TPMGroup, host.HostProgram)
 }
 
 // groupName is the name of the group numbered id, or id where the group

@@ -517,7 +517,7 @@ func TestADeployThatFailsAtAnyStepLeavesOneWholeRelease(t *testing.T) {
 						t.Error("the database a killed deploy kept is gone")
 					}
 					// What was written to a release that answered for HQ is kept.
-					if served := strings.Contains(r.f.out.String(), "HQ is healthy on the new image."); served && image == running && r.f.aside(migratesTo+nextLog) == "" {
+					if served := strings.Contains(r.f.out.String(), "HQ is healthy on the new release."); served && image == running && r.f.aside(migratesTo+nextLog) == "" {
 						t.Error("what the failed release wrote while it served is gone")
 					}
 					delete(stood, "data/"+Database)
@@ -680,7 +680,7 @@ func TestTheHoldWaitsOutEveryPassAndKeepsTheDeployLock(t *testing.T) {
 			held := shared()
 			release()
 
-			if !strings.Contains(f.out.String(), "still going") {
+			if !strings.Contains(f.out.String(), "still running") {
 				t.Errorf("the hold did not wait for %s", unit)
 			}
 			if after := shared(); held == nil || after != nil {

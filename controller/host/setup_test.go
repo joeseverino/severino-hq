@@ -195,7 +195,7 @@ func TestAConfigurationThatShutsEveryDeviceOutIsRefused(t *testing.T) {
 func TestAnInstallFailsWithWhatAFailedSignerProbeSaid(t *testing.T) {
 	f := synced(t)
 	f.fail = []string{"systemctl start severino-hq-sign-probe@web.service"}
-	f.failSays, f.failExit = "load the key: example-signer cannot enter /var/lib/example", 1
+	f.failSays, f.failExit = "load the key: example-signer can't open /var/lib/example", 1
 	d := newDeployer(f)
 
 	err := d.Install(context.Background())

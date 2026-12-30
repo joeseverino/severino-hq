@@ -50,7 +50,7 @@ where Enter takes the name Tailscale gives this server, and for the name and
 password you will sign in with, 12 characters or more. The rest takes a few minutes:
 
 ```text
-This machine: systemd 257, Docker 29.10.2, 41 GB free, Tailscale up. Ready.
+This server is ready: systemd 257, Docker 29.10.2, 41 GB free, Tailscale running.
 HQ's address [https://box.example.ts.net]:
 Your name in HQ: ana
 Password:
@@ -112,7 +112,7 @@ refused.
 
 | What you see | What to do |
 | :--- | :--- |
-| `this machine is not ready for HQ` | each line under it says what is missing and what puts it right; nothing was changed |
+| `this server isn't ready for HQ` | each line under it says what is missing and what puts it right; nothing was changed |
 | `is not signed by this repository's compose workflow` | copy the digest again from the release |
 | `Host setup failed` | `sudo less /var/log/severino-hq/setup.log` names the task, also once the server is put back as it was; run the install again once it is put right |
 | HQ answers 400 | open it at the name in `/etc/severino-hq/host.json`. To change that, edit a copy and `sudo hq-host install --config COPY` |

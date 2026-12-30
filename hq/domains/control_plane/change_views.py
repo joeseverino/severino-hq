@@ -132,7 +132,7 @@ class AskedPress(PageMixin, QueuedPress):
             raise RecordNotFound(spec.addressed.missing)
         change = spec.change(None, about) if spec.change is not None else None
         if not isinstance(change, AskedChange):
-            raise RecordNotFound("Nothing is named to change.")
+            raise RecordNotFound("Nothing was chosen to change.")
         return change
 
     @cached_property

@@ -76,10 +76,10 @@ func networks(value string) ([]netip.Prefix, error) {
 			network, err = one.Prefix(one.BitLen())
 		}
 		if err != nil {
-			return nil, fmt.Errorf("%q is not a network: write one as 10.0.0.0/24", each)
+			return nil, fmt.Errorf("%q isn't a network: write it like 10.0.0.0/24", each)
 		}
 		if network = network.Masked(); !holds(private(), network) {
-			return nil, fmt.Errorf("%s has addresses outside the private ranges, so it could let the internet in: name the private network your devices are on, such as 10.0.0.0/24", network)
+			return nil, fmt.Errorf("%s isn't a private network, so it could let in the internet: use the one your devices are on, such as 10.0.0.0/24", network)
 		}
 		found = append(found, network)
 	}
@@ -153,14 +153,14 @@ func (d *Deployer) admitsStill(config Config) error {
 	if err != nil || now[networksEnv] == "" || !next.admitsNone(d.OnTailnet) {
 		return err
 	}
-	return fmt.Errorf("not installed, since HQ would refuse every device: keep %q: %q in its settings", networksEnv, now[networksEnv])
+	return fmt.Errorf("nothing was changed, because HQ would refuse every device: keep %q: %q in its settings", networksEnv, now[networksEnv])
 }
 
 // askNetworks asks which networks' devices HQ is to answer, saying on Out why
 // it asks again. Enter leaves HQ to the tailnet, on a machine that is on one.
 func (d *Deployer) askNetworks(ctx context.Context, person Operator) (string, error) {
 	onTailnet := d.OnTailnet()
-	fmt.Fprint(d.Out, "HQ's sign-in page opens to every device on the network you let in, and to no other.")
+	fmt.Fprint(d.Out, "Only devices on the network you choose can open HQ's sign-in page.")
 	if here := d.Local(ctx); here != "" {
 		fmt.Fprintf(d.Out, " This server is on %s.", here)
 	}
@@ -191,7 +191,7 @@ func (d *Deployer) Admit(ctx context.Context, network string) error {
 	}
 	data, err := os.ReadFile(d.HostConfig)
 	if errors.Is(err, fs.ErrNotExist) {
-		return errors.New("HQ is not installed here: name its image too, as its install page does")
+		return errors.New("HQ isn't installed here yet: use the full command from the install page")
 	}
 	if err != nil {
 		return err
@@ -224,12 +224,12 @@ func (d *Deployer) Admit(ctx context.Context, network string) error {
 		}
 		data = append(data, '\n')
 	} else if web, err := startedOn(ctx, d.Command); err == nil && cmp.Or(web.settings[networksEnv], tailnetNetworks()) == now {
-		fmt.Fprintf(d.Out, "HQ lets %s in already.\n", network)
+		fmt.Fprintf(d.Out, "HQ already lets in %s.\n", network)
 		return nil
 	}
 	if err := d.install(ctx, data); err != nil {
 		return err
 	}
-	fmt.Fprintf(d.Out, "HQ lets in %s.\n", now)
+	fmt.Fprintf(d.Out, "HQ now lets in %s.\n", now)
 	return nil
 }

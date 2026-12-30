@@ -622,7 +622,7 @@ def pocket_id_manager(state: PocketIDState) -> None:
         "allowlisted": [ASSISTANT, PERSON_AGENTS[0].document] if registered else [],
         "names": CLIENT_NAMES if registered else {},
         "held_by": "TPM 2.0 STM" if state != "unusable" else "",
-        "unusable": "the host's TPM signer refused: this host's TPM no longer loads HQ's controller key"
+        "unusable": "the host's TPM signer refused: this server's TPM can no longer load HQ's controller key"
         if state == "unusable"
         else "",
         "key_command": EXAMPLE_RENEW if state == "unusable" else "",

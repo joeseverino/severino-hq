@@ -9,14 +9,8 @@ from hq.platform.application.change_flow import UNDO
 from hq.platform.application.firewall_change import REMOVE as REMOVE_PATH
 from hq.platform.application.integration_specs import ADD as ADD_PATH
 from hq.platform.application.resource_capabilities import CREATE_CAPABILITY, UPDATE_CAPABILITY
-from hq.platform.application.site_publish import (
-    AGAIN,
-    APPROVE as APPROVE_CADDYFILE,
-    LOAD,
-    PUBLISH,
-    REMOVE,
-    REVIEW,
-)
+from hq.platform.application.site_loads import APPROVE as APPROVE_CADDYFILE, LOAD
+from hq.platform.application.site_publish import AGAIN, PUBLISH, REMOVE, REVIEW
 from hq.platform.core.writes import CommandPress
 
 from . import (

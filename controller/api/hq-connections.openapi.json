@@ -190,7 +190,7 @@
           },
           "failure_log_identity": {
             "default": "",
-            "description": "The age identity that opens a failed run's sealed failure logs, and nothing else.",
+            "description": "An age key that opens the logs of failed runs.",
             "type": "string",
             "x-go-name": "FailureLogIdentity",
             "x-go-type": "secret.Value",
@@ -221,7 +221,7 @@
         "description": "The settings a connection of the git_repository shape arrives with.",
         "properties": {
           "read_token": {
-            "description": "HQ's token that only reads, which a server is handed to fetch its files with.",
+            "description": "The read-only token, which servers use to fetch their files.",
             "type": "string",
             "x-go-name": "ReadToken",
             "x-go-type": "secret.Value",
@@ -248,7 +248,7 @@
             }
           },
           "write_token": {
-            "description": "HQ's token that also writes, which no server is given.",
+            "description": "The token that can also write. No server gets it.",
             "type": "string",
             "x-go-name": "WriteToken",
             "x-go-type": "secret.Value",
@@ -396,7 +396,7 @@
             }
           },
           "host_key": {
-            "description": "The machine's own public key, its type and then the key, as its /etc/ssh/ssh_host_ed25519_key.pub says.",
+            "description": "The machine's host key, from its /etc/ssh/ssh_host_ed25519_key.pub.",
             "type": "string",
             "x-go-name": "HostKey",
             "x-oapi-codegen-extra-tags": {
@@ -439,7 +439,7 @@
           },
           "role": {
             "default": "",
-            "description": "What HQ does there: caddy on a server whose Caddy HQ manages, or runner for a login playbooks run through.",
+            "description": "caddy where HQ manages Caddy, or runner for playbooks.",
             "type": "string",
             "x-go-name": "Role",
             "x-oapi-codegen-extra-tags": {
@@ -447,7 +447,7 @@
             }
           },
           "user": {
-            "description": "The account to sign in as: hq-controller on a server HQ gives certificates and sites.",
+            "description": "The account to sign in as: hq-controller where HQ manages Caddy.",
             "type": "string",
             "x-go-name": "User",
             "x-oapi-codegen-extra-tags": {

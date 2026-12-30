@@ -11,7 +11,8 @@ from hq.platform.core.testing import connection, managing_everything
 
 from ...inventory_testing import store
 from ...site_flow import BEHIND
-from ...site_publish import APPROVE, WORKFLOW
+from ...site_loads import APPROVE
+from ...site_publish import WORKFLOW
 from ...site_servers import folder_of
 from . import AT, NOW, Example, Examples, Raised, on
 

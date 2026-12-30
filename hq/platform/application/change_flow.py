@@ -41,8 +41,10 @@ def never_started(work: OperationRequest) -> bool:
     return work.completed_at is not None and work.claimed_at is None
 
 
-def takes_back(work: OperationRequest) -> bool:
-    return _TAKES_BACK in handed(work)
+def takes_back(work: OperationRequest) -> str:
+    """The work ``work`` takes back, by its id, "" for none."""
+
+    return str(handed(work).get(_TAKES_BACK, ""))
 
 
 def hands(back: HeldBack) -> dict[str, str]:

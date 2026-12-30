@@ -74,7 +74,7 @@ func ReadBackupSettings(getenv func(string) string) (BackupSettings, error) {
 		settings.Recipients = append(settings.Recipients, parsed)
 	}
 	if len(settings.Recipients) == 0 {
-		return BackupSettings{}, errors.New("SEVERINO_BACKUP_AGE_RECIPIENTS names no recipient, and a backup is only written encrypted: set an age1pq1 key made with age-keygen -pq")
+		return BackupSettings{}, errors.New("SEVERINO_BACKUP_AGE_RECIPIENTS is empty, and backups are always encrypted: set it to an age1pq1 key made with age-keygen -pq")
 	}
 	days := getenv("SEVERINO_BACKUP_RETENTION_DAYS")
 	if days == "" {
@@ -82,7 +82,7 @@ func ReadBackupSettings(getenv func(string) string) (BackupSettings, error) {
 	}
 	count, err := strconv.ParseUint(days, 10, 16)
 	if err != nil {
-		return BackupSettings{}, errors.New("SEVERINO_BACKUP_RETENTION_DAYS must be a non-negative whole number of days")
+		return BackupSettings{}, errors.New("SEVERINO_BACKUP_RETENTION_DAYS must be a whole number of days, 0 or more")
 	}
 	settings.Retention = time.Duration(count) * 24 * time.Hour
 	return settings, nil
@@ -93,18 +93,18 @@ func ReadBackupSettings(getenv func(string) string) (BackupSettings, error) {
 // them is printed once and kept nowhere here: it opens every secret HQ holds.
 func (m *Machine) SetUpBackup(ctx context.Context, file string) error {
 	if _, err := os.Lstat(file); !errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("backups are set up here already, by %s", file)
+		return fmt.Errorf("backups are already set up here, in %s", file)
 	}
 	identity, err := age.GenerateHybridIdentity()
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(m.Out, "Keep this key somewhere other than this server, as in your password manager. It alone opens HQ's backups, and it is not shown again:\n\n%s\n\n", identity)
+	fmt.Fprintf(m.Out, "Save this key somewhere other than this server, such as your password manager. Nothing else opens HQ's backups, and it won't be shown again:\n\n%s\n\n", identity)
 	if err := atomicfile.WriteFile(file, fmt.Appendf(nil, "SEVERINO_BACKUP_AGE_RECIPIENTS=%s\n", identity.Recipient()), 0o600); err != nil {
 		return err
 	}
 	if err := m.run(ctx, "systemctl", "start", BackupUnit); err != nil {
-		return fmt.Errorf("the key is made, and the first backup failed; 'journalctl -u %s' says why: %w", BackupUnit, err)
+		return fmt.Errorf("the key was made, but the first backup failed; 'journalctl -u %s' says why: %w", BackupUnit, err)
 	}
 	fmt.Fprintf(m.Out, "HQ is backed up in %s, and will be every night.\n", m.Backups)
 	return nil
@@ -114,7 +114,7 @@ func (m *Machine) SetUpBackup(ctx context.Context, file string) error {
 // X25519), naming any other so the unit's setting can be corrected.
 func parseRecipient(recipient string) (*age.HybridRecipient, error) {
 	if !strings.HasPrefix(recipient, "age1pq1") {
-		return nil, fmt.Errorf("SEVERINO_BACKUP_AGE_RECIPIENTS names %q, which is not a post-quantum age1pq1 recipient: a backup is encrypted only to keys made with age-keygen -pq", recipient)
+		return nil, fmt.Errorf("SEVERINO_BACKUP_AGE_RECIPIENTS has %q, which isn't an age1pq1 key: make one with age-keygen -pq", recipient)
 	}
 	parsed, err := age.ParseHybridRecipient(recipient)
 	if err != nil {
@@ -150,7 +150,7 @@ func (m *Machine) Backup(ctx context.Context, getenv func(string) string) error 
 		return errors.Join(err, unread)
 	}
 	if unread != nil {
-		return fmt.Errorf("the archive is written, and does not hold everything:\n%w", unread)
+		return fmt.Errorf("the backup was made, but some of it couldn't be read:\n%w", unread)
 	}
 	return nil
 }
@@ -249,7 +249,7 @@ func roomFor(database string) error {
 		return err
 	}
 	if free <= takes {
-		return fmt.Errorf("no backup was made: a copy of the database takes %d MiB, and its disk has %d MiB free", takes>>20, free>>20)
+		return fmt.Errorf("no backup was made: a copy of the database needs %d MiB, but its disk has %d MiB free", takes>>20, free>>20)
 	}
 	return nil
 }
@@ -290,7 +290,7 @@ func (m *Machine) snapshot(ctx context.Context, name string) error {
 	step.lend(volume(volumeAt("/data").Name, "/data"))
 	var said bytes.Buffer
 	if err := m.launch(ctx, step.copies("/data/"+Database, "/data/"+name), &said, &said); err != nil {
-		return fmt.Errorf("the database could not be copied: %w: %s", err, bytes.TrimSpace(said.Bytes()))
+		return fmt.Errorf("couldn't copy the database: %w: %s", err, bytes.TrimSpace(said.Bytes()))
 	}
 	return nil
 }
@@ -298,14 +298,14 @@ func (m *Machine) snapshot(ctx context.Context, name string) error {
 // writeArchive encrypts the tarball to recipients as it is assembled, so no
 // plaintext archive touches the disk.
 func (m *Machine) writeArchive(file io.Writer, recipients []*age.HybridRecipient, snapshot string, dirs map[string]string, held map[string][]byte) error {
-	fmt.Fprintf(m.Out, "[2/2] Assembling the archive, encrypted with age to %d post-quantum recipients.\n", len(recipients))
+	fmt.Fprintln(m.Out, "[2/2] Writing the encrypted archive.")
 	to := make([]age.Recipient, len(recipients))
 	for i, recipient := range recipients {
 		to[i] = recipient
 	}
 	encrypted, err := age.Encrypt(file, to...)
 	if err != nil {
-		return fmt.Errorf("the archive could not be encrypted: %w", err)
+		return fmt.Errorf("couldn't encrypt the archive: %w", err)
 	}
 	err = assemble(encrypted, m.Out, snapshot, dirs, held)
 	if closeErr := encrypted.Close(); err == nil {

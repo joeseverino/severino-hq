@@ -23,7 +23,7 @@ import (
 // meant to stops before the TPM is touched.
 func Become(dir string) error {
 	if os.Geteuid() != 0 {
-		return errors.New("run it with sudo: it makes the key as its signer's account, which only root can become")
+		return errors.New("run this with sudo: only root can make the key")
 	}
 	uid, gid, groups, err := ownerOf(dir, host.TPMGroup)
 	if err != nil {
@@ -51,7 +51,7 @@ func Become(dir string) error {
 }
 
 // install is what makes a signer's accounts and directories right.
-var install = fmt.Sprintf("`sudo %s install` makes it", host.HostProgram)
+var install = fmt.Sprintf("run `sudo %s install`", host.HostProgram)
 
 // ownerOf is the account that owns dir: its uid, its primary group and every
 // group the host's database puts it in, which must hold needs. Root is no
@@ -59,15 +59,15 @@ var install = fmt.Sprintf("`sudo %s install` makes it", host.HostProgram)
 func ownerOf(dir, needs string) (uid, gid int, groups []int, err error) {
 	info, err := os.Stat(dir)
 	if err != nil {
-		return 0, 0, nil, fmt.Errorf("%s cannot be read (%w): %s", dir, err, install)
+		return 0, 0, nil, fmt.Errorf("couldn't read %s (%w): %s", dir, err, install)
 	}
 	owner := int(info.Sys().(*syscall.Stat_t).Uid)
 	if owner == 0 {
-		return 0, 0, nil, fmt.Errorf("%s is root's, not its signer's account: %s that account's", dir, install)
+		return 0, 0, nil, fmt.Errorf("%s belongs to root, not to its signer's account: %s", dir, install)
 	}
 	account, err := user.LookupId(strconv.Itoa(owner))
 	if err != nil {
-		return 0, 0, nil, fmt.Errorf("%s's owner %d is no account (%w): %s", dir, owner, err, install)
+		return 0, 0, nil, fmt.Errorf("%s belongs to %d, which isn't an account (%w): %s", dir, owner, err, install)
 	}
 	gid, err = strconv.Atoi(account.Gid)
 	if err != nil {
@@ -79,10 +79,10 @@ func ownerOf(dir, needs string) (uid, gid int, groups []int, err error) {
 	}
 	required, err := user.LookupGroup(needs)
 	if err != nil {
-		return 0, 0, nil, fmt.Errorf("this host has no group %s, which opens its TPM (%w)", needs, err)
+		return 0, 0, nil, fmt.Errorf("this server has no %s group, which can open the TPM (%w)", needs, err)
 	}
 	if !slices.Contains(listed, required.Gid) {
-		return 0, 0, nil, fmt.Errorf("%s is not in %s, so it cannot open the TPM: %s so", account.Username, needs, install)
+		return 0, 0, nil, fmt.Errorf("%s isn't in %s, so it can't open the TPM: %s", account.Username, needs, install)
 	}
 	for _, each := range listed {
 		group, err := strconv.Atoi(each)

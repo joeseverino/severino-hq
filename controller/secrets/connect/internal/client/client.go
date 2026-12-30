@@ -61,12 +61,12 @@ func NewToken(raw []byte) (Token, error) {
 
 // Failure classes; match with errors.Is.
 var (
-	ErrEndpoint    = errors.New("1Password Connect requires an explicit IPv4 loopback endpoint")
+	ErrEndpoint    = errors.New("1Password Connect's address must be http://127.0.0.1:PORT")
 	ErrNotLoopback = errors.New("refusing to dial an address that is not IPv4 loopback")
 	ErrRedirect    = errors.New("1Password Connect answered with a redirect")
-	ErrUnavailable = errors.New("1Password Connect is unavailable")
+	ErrUnavailable = errors.New("1Password Connect isn't answering")
 	ErrDenied      = errors.New("1Password Connect refused the token")
-	ErrResponse    = errors.New("1Password Connect returned an unusable response")
+	ErrResponse    = errors.New("1Password Connect sent an answer HQ can't use")
 	ErrIdentifier  = errors.New("not a 1Password identifier")
 	ErrPort        = errors.New("1Password Connect must listen on a port below 1024: only root can listen there, so only root's Connect can answer")
 )
@@ -334,7 +334,7 @@ func (c *Client) Items(ctx context.Context, vault string) ([]connectapi.Item, er
 		return nil, err
 	}
 	if len(items) > MaxItems {
-		return nil, &Error{Op: "list items", Class: ErrResponse, Detail: "more items than a host's vault holds"}
+		return nil, &Error{Op: "list items", Class: ErrResponse, Detail: "the vault has too many items"}
 	}
 	seen := map[string]bool{}
 	for _, item := range items {

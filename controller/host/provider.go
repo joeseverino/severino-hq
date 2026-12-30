@@ -60,10 +60,10 @@ func providerFault(said []byte, then string) (string, error) {
 		Untrusted bool   `json:"untrusted"`
 	}
 	if err := json.Unmarshal(said, &answer); err != nil {
-		return "", errors.New("HQ did not say whether it reaches Pocket ID")
+		return "", errors.New("couldn't tell whether HQ can reach Pocket ID")
 	}
 	if answer.Untrusted {
-		answer.Failed += "; put its authority's certificate in /usr/local/share/ca-certificates as a .crt file, then 'sudo update-ca-certificates' and " + then
+		answer.Failed += "; put its CA certificate in /usr/local/share/ca-certificates as a .crt file, then run 'sudo update-ca-certificates' and " + then
 	}
 	return answer.Failed, nil
 }
@@ -103,14 +103,14 @@ func (d *Deployer) signsIn(ctx context.Context, config Config) error {
 	defer cancel()
 	var said, failed bytes.Buffer
 	if err := d.launch(ctx, box, &said, &failed); err != nil {
-		return fmt.Errorf("not installed: HQ could not ask Pocket ID whether it answers: %w: %s", err, bytes.TrimSpace(failed.Bytes()))
+		return fmt.Errorf("not installed: couldn't check that Pocket ID works: %w: %s", err, bytes.TrimSpace(failed.Bytes()))
 	}
 	fault, err := providerFault(said.Bytes(), "this again")
 	if err == nil && fault != "" {
 		err = errors.New(fault)
 	}
 	if err != nil {
-		return fmt.Errorf("not installed, since HQ would close its password sign-in and nobody could sign in through Pocket ID: %w", err)
+		return fmt.Errorf("not installed, because password sign-in would be off and nobody could sign in through Pocket ID: %w", err)
 	}
 	return nil
 }
@@ -122,7 +122,7 @@ func (c *Checker) provider(ctx context.Context, told Settings) {
 	}
 	said, err := c.Command(ctx, "docker", append([]string{"exec", hostcore.Container}, asksProvider(told[issuerEnv])...)...).Output()
 	if err != nil {
-		c.skip("the running web cannot be asked whether it reaches Pocket ID")
+		c.skip("couldn't ask HQ whether it can reach Pocket ID")
 		return
 	}
 	switch fault, err := providerFault(said, "'sudo systemctl restart "+hostcore.WebUnit+"'"); {

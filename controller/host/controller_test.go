@@ -185,8 +185,8 @@ func TestAPassRunsForWhatIsDueAndSaysWhy(t *testing.T) {
 		"HQ holds work":           {`{"ok":true,"due":true,"reason":"Work is queued."}`, `reason="Work is queued."`, false, true},
 		"nothing is due":          {idle, "", false, false},
 		"a grant's token is":      {idle, `reason="The example grant's token is due."`, true, true},
-		"HQ does not answer":      {"", `reason="HQ did not say whether a pass is due: `, false, true},
-		"HQ answers it is not ok": {`{"ok":false}`, `reason="HQ did not say whether a pass is due: `, false, true},
+		"HQ does not answer":      {"", `reason="Couldn't ask HQ whether anything is due: `, false, true},
+		"HQ answers it is not ok": {`{"ok":false}`, `reason="Couldn't ask HQ whether anything is due: `, false, true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			l := newLaunch(t)

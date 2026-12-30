@@ -21,17 +21,17 @@ import (
 func (s *Signer) retire(client Client, out io.Writer) error {
 	paths, err := s.Former(client)
 	if err != nil {
-		return fmt.Errorf("the files that held HQ's %s key before the TPM cannot be found: %w", client, err)
+		return fmt.Errorf("couldn't look for HQ's old %s key files: %w", client, err)
 	}
 	for _, path := range paths {
 		kid, err := kidOf(path)
 		if err != nil {
-			return fmt.Errorf("%s held HQ's %s key before the TPM, and is no key this host can name (%w): remove it by hand once its key is off the provider", path, client, err)
+			return fmt.Errorf("%s should have HQ's old %s key, but couldn't be read (%w): remove that key at the identity provider, then delete the file", path, client, err)
 		}
 		if err := os.Remove(path); err != nil {
 			return err
 		}
-		fmt.Fprintf(out, "Removed %s, which held the key %s: remove that key from HQ's %s client at the identity provider.\n", path, kid, client)
+		fmt.Fprintf(out, "Removed %s, the old key %s. Now remove that key from HQ's %s client at the identity provider.\n", path, kid, client)
 	}
 	return nil
 }

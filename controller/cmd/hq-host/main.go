@@ -74,7 +74,7 @@ var commands = []command{
 	{usage.Form{Words: "automation", Does: "run the automation worker until no run is queued"}, false, func(ctx context.Context, c call, _ []string) int {
 		return c.ended(automation(c.stdout, c.stderr).Run(ctx))
 	}},
-	{usage.Form{Words: "deploy IMAGE", Does: "verify and pull IMAGE, then hand over to its hq-host"}, false, func(ctx context.Context, c call, values []string) int {
+	{usage.Form{Words: "deploy IMAGE", Does: "check IMAGE's signature, download it and switch HQ to it, or go back if it fails"}, false, func(ctx context.Context, c call, values []string) int {
 		return c.ended(deployer(c.stdout).Deploy(ctx, values[0], c.getenv("SUDO_USER"), piped(c.stdin)))
 	}},
 	// Its progress is on stderr, so stdout is what a run's summary shows.
@@ -96,28 +96,28 @@ var commands = []command{
 	{usage.Form{Words: "replace IMAGE", Does: "release's second half: switch HQ to IMAGE, a digest this host holds, verified by nothing here, install it, or roll back"}, false, func(ctx context.Context, c call, values []string) int {
 		return c.ended(deployer(c.stdout).Replace(ctx, values[0]))
 	}},
-	{usage.Form{Words: "install IMAGE", Does: "make this a host that runs IMAGE: check what HQ needs of it, verify and pull IMAGE, set it up, have Tailscale serve HQ and make its first operator"}, false, func(ctx context.Context, c call, values []string) int {
+	{usage.Form{Words: "install IMAGE", Does: "install HQ on this server: check the server is ready, check and download IMAGE, set it up, serve it with Tailscale and make your account"}, false, func(ctx context.Context, c call, values []string) int {
 		return c.ended(deployer(c.stdout).InstallImage(ctx, values[0], "", host.Place{}, operator(c)))
 	}},
-	{usage.Form{Words: "install --address ADDRESS IMAGE", Does: "the same, with HQ at ADDRESS, which a proxy of yours on this host serves to the network it asks for"}, false, func(ctx context.Context, c call, values []string) int {
+	{usage.Form{Words: "install --address ADDRESS IMAGE", Does: "the same, with HQ at ADDRESS, served by your own proxy on this server to the network you choose"}, false, func(ctx context.Context, c call, values []string) int {
 		return c.ended(deployer(c.stdout).InstallImage(ctx, values[1], "", host.Place{Address: values[0]}, operator(c)))
 	}},
-	{usage.Form{Words: "install --address ADDRESS --network NETWORK IMAGE", Does: "the same, to the devices on NETWORK, such as 10.0.0.0/24"}, false, func(ctx context.Context, c call, values []string) int {
+	{usage.Form{Words: "install --address ADDRESS --network NETWORK IMAGE", Does: "the same, letting in devices on NETWORK, such as 10.0.0.0/24"}, false, func(ctx context.Context, c call, values []string) int {
 		return c.ended(deployer(c.stdout).InstallImage(ctx, values[2], "", host.Place{Address: values[0], Networks: values[1]}, operator(c)))
 	}},
-	{usage.Form{Words: "install --restore ARCHIVE IMAGE", Does: "make a new server one that runs IMAGE with HQ as ARCHIVE, a decrypted one, holds it, in place of a first operator"}, false, func(ctx context.Context, c call, values []string) int {
+	{usage.Form{Words: "install --restore ARCHIVE IMAGE", Does: "install HQ on a new server from ARCHIVE, a decrypted backup, instead of making an account"}, false, func(ctx context.Context, c call, values []string) int {
 		return c.ended(deployer(c.stdout).InstallImage(ctx, values[1], values[0], host.Place{}, operator(c)))
 	}},
-	{usage.Form{Words: "install", Does: "set the host up for the release in the root-owned tree"}, false, func(ctx context.Context, c call, _ []string) int {
+	{usage.Form{Words: "install", Does: "set this server up again for the release it has"}, false, func(ctx context.Context, c call, _ []string) int {
 		return c.ended(deployer(c.stdout).Install(ctx))
 	}},
-	{usage.Form{Words: "install --config FILE", Does: "the same, with FILE made host.json first, once this release reads it"}, false, func(ctx context.Context, c call, values []string) int {
+	{usage.Form{Words: "install --config FILE", Does: "the same, with FILE as the new host.json"}, false, func(ctx context.Context, c call, values []string) int {
 		return c.ended(deployer(c.stdout).Configure(ctx, values[0]))
 	}},
-	{usage.Form{Words: "install --network NETWORK", Does: "let the devices on NETWORK reach the HQ installed here too, and restart it on that"}, false, func(ctx context.Context, c call, values []string) int {
+	{usage.Form{Words: "install --network NETWORK", Does: "let in the devices on NETWORK too, and restart HQ"}, false, func(ctx context.Context, c call, values []string) int {
 		return c.ended(deployer(c.stdout).Admit(ctx, values[0]))
 	}},
-	{usage.Form{Words: "install --check", Does: "print what an install would change, changing nothing"}, false, func(ctx context.Context, c call, _ []string) int {
+	{usage.Form{Words: "install --check", Does: "show what an install would change, without changing anything"}, false, func(ctx context.Context, c call, _ []string) int {
 		drift, err := machine(c.stdout).SetupDrift(ctx, host.Lib)
 		return c.drifted(drift, err, "An install would change nothing.")
 	}},
@@ -138,49 +138,49 @@ var commands = []command{
 	{usage.Form{Words: "setup --tls", Does: "renew the certificate the events Worker answers its senders with (severino-hq-workerd-tls.service)"}, false, func(ctx context.Context, c call, _ []string) int {
 		return c.ended(machine(c.stdout).RenewTLS(ctx, host.Lib))
 	}},
-	{usage.Form{Words: "connect PROVIDER [NAME=VALUE...]", Does: "have HQ use a credential of PROVIDER's, which is asked for or read from stdin, tried, and kept encrypted on this host"}, false, func(ctx context.Context, c call, values []string) int {
+	{usage.Form{Words: "connect PROVIDER [NAME=VALUE...]", Does: "connect HQ to PROVIDER: ask for its credential or read it from stdin, test it and keep it encrypted on this server"}, false, func(ctx context.Context, c call, values []string) int {
 		return c.ended(controller(c.stdout, c.stderr, c.log).Connect(ctx, operator(c), values[0], values[1:]))
 	}},
-	{usage.Form{Words: "connect", Does: "print each connection this host keeps, and fail naming one that does not open"}, false, func(ctx context.Context, c call, _ []string) int {
+	{usage.Form{Words: "connect", Does: "list this server's connections, and fail naming any that can't be read"}, false, func(ctx context.Context, c call, _ []string) int {
 		// The renderer's unit runs it as it stops, with how it ended.
 		if c.getenv("SERVICE_RESULT") == "success" {
 			return 0
 		}
 		return c.ended(controller(c.stdout, c.stderr, c.log).Kept(ctx))
 	}},
-	{usage.Form{Words: "disconnect NAME", Does: "forget the connection NAME this host keeps, whose credential works at its provider until it is revoked there"}, false, func(ctx context.Context, c call, values []string) int {
+	{usage.Form{Words: "disconnect NAME", Does: "remove the connection NAME; its credential still works until you revoke it at its provider"}, false, func(ctx context.Context, c call, values []string) int {
 		return c.ended(controller(c.stdout, c.stderr, c.log).Disconnect(ctx, values[0]))
 	}},
 	{usage.Form{Words: "sync IMAGE", Does: "replace the root-owned tree with IMAGE's"}, false, func(ctx context.Context, c call, values []string) int {
 		return c.ended(machine(c.stdout).Sync(ctx, values[0]))
 	}},
-	{usage.Form{Words: "verify", Does: "report where the host differs from its release, which check asks too (severino-hq-script-drift.service)"}, false, func(ctx context.Context, c call, _ []string) int {
+	{usage.Form{Words: "verify", Does: "show where this server differs from its release, which check does too (severino-hq-script-drift.service)"}, false, func(ctx context.Context, c call, _ []string) int {
 		drift, err := machine(c.stdout).Verify(ctx)
-		return c.drifted(drift, err, "The host is its release: the tree, its setup, the runner's sudo rules and nothing else.")
+		return c.drifted(drift, err, "This server matches its release: its files, its setup and the runner's sudo rules.")
 	}},
-	{usage.Form{Words: "backup", Does: "back up HQ: its volumes (database, uploads and exports) and its secrets"}, false, func(ctx context.Context, c call, _ []string) int {
+	{usage.Form{Words: "backup", Does: "back up HQ's database, uploads, exports and secrets"}, false, func(ctx context.Context, c call, _ []string) int {
 		return c.ended(machine(c.stdout).Backup(ctx, c.getenv))
 	}},
-	{usage.Form{Words: "backup --key", Does: "back HQ up every night from now on: make the key that opens its backups, print it once, and make the first"}, false, func(ctx context.Context, c call, _ []string) int {
+	{usage.Form{Words: "backup --key", Does: "back HQ up every night from now on: make the key that opens the backups, show it once and make the first one"}, false, func(ctx context.Context, c call, _ []string) int {
 		return c.ended(machine(c.stdout).SetUpBackup(ctx, host.BackupSettingsFile))
 	}},
-	{usage.Form{Words: "restore ARCHIVE", Does: "put HQ back as ARCHIVE, a decrypted one or the directory it was extracted to, holds it, or change nothing and say why"}, false, func(ctx context.Context, c call, values []string) int {
+	{usage.Form{Words: "restore ARCHIVE", Does: "restore HQ from ARCHIVE, a decrypted backup or the directory it was extracted to, or change nothing and say why"}, false, func(ctx context.Context, c call, values []string) int {
 		return c.ended(deployer(c.stdout).Restore(ctx, values[0], operator(c).Restores(ctx, c.stdout)))
 	}},
 	{usage.Form{Words: "unit --serve", Does: "stop, start or restart the unit a container names, as one request on stdin asks (package unit)"}, true, func(ctx context.Context, c call, _ []string) int {
 		return unit.Main(ctx, c.euid, c.stdin, c.stdout, systemd.Units())
 	}},
-	{usage.Form{Words: "check", Does: "say whether HQ here is well: it answers, its secrets were rendered, and the host is its release"}, true, func(ctx context.Context, c call, _ []string) int {
+	{usage.Form{Words: "check", Does: "say whether HQ is working: it answers, its secrets are loaded and this server matches its release"}, true, func(ctx context.Context, c call, _ []string) int {
 		return hostChecker(c.stdout, c.euid).Check(ctx)
 	}},
 	{usage.Form{Words: "events", Does: "tell HQ of each change to a container and each failed job here, until stopped"}, false, func(ctx context.Context, c call, _ []string) int {
 		hostevents.New(hostevents.TellHQ, c.log, hostevents.Docker(hostevents.DockerSocket, c.log), hostevents.Systemd(machine(c.stdout).UnitDir())).Run(ctx)
 		return 0
 	}},
-	{usage.Form{Words: "sign --provision CLIENT", Does: "make CLIENT's key for Pocket ID, web's or controller's, in this host's TPM (package sign)"}, true, signer("--provision")},
+	{usage.Form{Words: "sign --provision CLIENT", Does: "make CLIENT's key for Pocket ID in this server's TPM; CLIENT is web or controller"}, true, signer("--provision")},
 	{usage.Form{Words: "sign --renew CLIENT", Does: "replace CLIENT's key"}, true, signer("--renew")},
 	{usage.Form{Words: "sign --serve CLIENT", Does: "answer one request on stdin with CLIENT's key"}, true, signer("--serve")},
-	{usage.Form{Words: "sign --probe CLIENT", Does: "prove the TPM still signs with CLIENT's key"}, true, signer("--probe")},
+	{usage.Form{Words: "sign --probe CLIENT", Does: "check that the TPM still signs with CLIENT's key"}, true, signer("--probe")},
 	{usage.Form{Words: "rehearse-units IMAGE", Does: "start each program a unit of IMAGE runs once in that unit's sandbox, as a deploy does once it is approved"}, false, func(ctx context.Context, c call, values []string) int {
 		return c.ended(deployer(c.stdout).RehearseUnits(ctx, values[0]))
 	}},
@@ -235,7 +235,7 @@ func run(ctx context.Context, args []string, getenv func(string) string, euid in
 		return 2
 	}
 	if euid != 0 && !commands[at].anyone {
-		fmt.Fprintln(stderr, "hq-host must run as root.")
+		fmt.Fprintln(stderr, "hq-host must run as root: use sudo.")
 		return 1
 	}
 	return commands[at].run(ctx, call{getenv: getenv, euid: euid, stdin: stdin, stdout: stdout, stderr: stderr, log: mask.Logger(stderr)}, values)
@@ -459,7 +459,7 @@ func controller(stdout, stderr io.Writer, log *slog.Logger) *host.Controller {
 func hostConfiguration(stderr io.Writer) (host.Config, error) {
 	config, err := host.LoadConfig(host.ConfigFile)
 	if err != nil {
-		fmt.Fprintf(stderr, "The host's own configuration was not read: %v\n", err)
+		fmt.Fprintf(stderr, "Couldn't read this server's settings: %v\n", err)
 	}
 	return config, err
 }
@@ -501,7 +501,7 @@ func renovator(stdout io.Writer) *host.Renovator {
 func dryRun(ctx context.Context, euid int) error {
 	if euid == 0 {
 		if _, err := systemd.Units().Unit(ctx, hostcore.WebUnit); err != nil {
-			return fmt.Errorf("systemd could not be asked for %s: %w", hostcore.WebUnit, err)
+			return fmt.Errorf("couldn't ask systemd about %s: %w", hostcore.WebUnit, err)
 		}
 	}
 	if _, err := os.ReadFile(hostcore.MountTable); err != nil {
@@ -554,7 +554,7 @@ func operator(c call) host.Operator {
 		command.Stdin, command.Stderr = c.stdin, c.stderr
 		answer, err := command.Output()
 		if err != nil {
-			return "", fmt.Errorf("%q was not answered: %w", question, err)
+			return "", fmt.Errorf("%q wasn't answered: %w", question, err)
 		}
 		return string(answer), nil
 	}}

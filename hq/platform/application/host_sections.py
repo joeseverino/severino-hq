@@ -347,11 +347,11 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
         label="Sites",
         description="The names a machine's Caddy serves from a repository, put there and taken out.",
         integration=PluginIntegration(
-            capabilities=_provider("hq.platform.application.site_publish:capabilities"),
+            capabilities=_provider("hq.platform.application.site_loads:capabilities"),
             sequences=_provider("hq.platform.application.site_flow:sequences"),
             findings=_declared("hq.platform.application.site_flow:RULES"),
         ),
-        swept="hq.platform.application.site_publish:folders_moved",
+        swept="hq.platform.application.site_loads:folders_moved",
     ),
     DomainDescriptor(
         id="hq.firewalls",

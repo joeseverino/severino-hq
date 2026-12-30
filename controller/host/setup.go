@@ -180,7 +180,7 @@ func (m *Machine) setupVars(ctx context.Context, tree string) (string, error) {
 func pinnedRunner(tree string) (string, error) {
 	pin, err := os.ReadFile(filepath.Join(tree, AutomationImage))
 	if err != nil {
-		return "", fmt.Errorf("the tree pins no runner image, which runs its setup: %w", err)
+		return "", fmt.Errorf("couldn't find the image that runs setup: %w", err)
 	}
 	return Pinned(strings.TrimSpace(string(pin)))
 }

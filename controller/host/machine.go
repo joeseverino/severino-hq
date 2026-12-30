@@ -98,7 +98,7 @@ func (m *Machine) feed(ctx context.Context, input []byte, name string, args ...s
 func (m *Machine) inspect(ctx context.Context, kind, format, name string) (string, error) {
 	shown, err := m.Command(ctx, "docker", kind, "inspect", "--format", format, name).Said()
 	if err != nil {
-		return "", fmt.Errorf("docker shows no %s %s: %w", kind, name, err)
+		return "", fmt.Errorf("couldn't look up Docker's %s %s: %w", kind, name, err)
 	}
 	return shown, nil
 }
@@ -130,7 +130,7 @@ func (m *Machine) private(ctx context.Context, label, log, name string, args ...
 		fmt.Fprintf(m.Out, "%s failed; 'sudo less %s' says why.\n", label, filepath.Join(m.LogDir, log+".log"))
 		return fmt.Errorf("%s failed: %w", label, runErr)
 	}
-	fmt.Fprintf(m.Out, "%s passed.\n", label)
+	fmt.Fprintf(m.Out, "%s done.\n", label)
 	return nil
 }
 
@@ -138,7 +138,7 @@ func (m *Machine) private(ctx context.Context, label, log, name string, args ...
 func (m *Machine) unit(ctx context.Context, name string) (Unit, error) {
 	state, err := m.Units.Unit(ctx, name)
 	if err != nil {
-		return state, fmt.Errorf("systemd could not be asked for %s: %w", name, err)
+		return state, fmt.Errorf("couldn't ask systemd about %s: %w", name, err)
 	}
 	return state, nil
 }

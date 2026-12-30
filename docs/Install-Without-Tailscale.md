@@ -34,8 +34,8 @@ it asks which network to let in, which is your laptop's and may not be the
 server's, and for the name and password you will sign in with:
 
 ```text
-This machine: systemd 257, Docker 29.10.2, 41 GB free. Ready.
-HQ's sign-in page opens to every device on the network you let in, and to no other. This server is on 10.0.0.0/24.
+This server is ready: systemd 257, Docker 29.10.2, 41 GB free.
+Only devices on the network you choose can open HQ's sign-in page. This server is on 10.0.0.0/24.
 Network to let in: 10.0.0.0/24
 Your name in HQ: ana
 Password:

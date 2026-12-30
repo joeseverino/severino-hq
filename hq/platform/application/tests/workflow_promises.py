@@ -41,7 +41,7 @@ from ..security import INTERNAL_INTERFACE, Principal
 from ..sequence_reads import addressed, get_sequence, list_instances, list_sequences
 from ..sequence_steps import INSTANCE, PERSON as BY_PERSON, Sequence
 from ..sequences import named as named_spec, one_at_a_time
-from ..site_publish import APPROVE as CADDYFILE, waiting, waits_of
+from ..site_loads import APPROVE as CADDYFILE, waiting, waits_of
 from .procedures import HOST_APPLY, MACHINE
 from .test_app_update_approval import APPLY
 from .workflow_orders import DECISIONS, MERGED, PATH, REJECT_PREVIEW, SITE, altered, settled

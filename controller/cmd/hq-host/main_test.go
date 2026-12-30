@@ -44,7 +44,7 @@ func TestADeployThroughSudoIsHeldToItsApproval(t *testing.T) {
 
 		code := run(context.Background(), []string{"deploy", "example"}, asker, 0, stdin, io.Discard, &stderr)
 
-		if code != host.DeployNotDeployed.Exit || !strings.Contains(stderr.String(), "brought no statement") {
+		if code != host.DeployNotDeployed.Exit || !strings.Contains(stderr.String(), "sent no proof") {
 			t.Errorf("exited %d: %s", code, stderr.String())
 		}
 	}
@@ -123,7 +123,7 @@ func TestADeployExitsWithItsOutcomesStatus(t *testing.T) {
 			t.Errorf("%s exited %d, want a status of its own", outcome.Name, got)
 		}
 	}
-	if got := quiet.ended(errors.New("the new image did not become healthy")); got != 1 {
+	if got := quiet.ended(errors.New("the new release did not become healthy")); got != 1 {
 		t.Errorf("a release that did not go live exited %d, want 1", got)
 	}
 }
@@ -157,7 +157,7 @@ func TestAFailedRunTellsSystemdWhy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if said := string(buffer[:n]); said != `STATUS="example" is not a digest-pinned image reference` {
+	if said := string(buffer[:n]); said != `STATUS="example" must be an image with its digest: NAME@sha256:DIGEST` {
 		t.Errorf("told systemd %q", said)
 	}
 }

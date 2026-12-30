@@ -94,7 +94,7 @@ func stopping(containers ...string) []string {
 }
 
 // ErrNotRendered is a start that found no environment to run on.
-var ErrNotRendered = errors.New("the application environment was not rendered")
+var ErrNotRendered = errors.New("HQ's settings aren't ready")
 
 // serving is the web's container, by its id.
 type serving struct {
@@ -189,7 +189,7 @@ func (r *WebRunner) web(ctx context.Context) (Web, error) {
 	if err := r.sealPublic(); err == nil {
 		web.SealPublic = r.SealPublic
 	} else if !errors.Is(err, fs.ErrNotExist) {
-		r.Log.Warn("HQ is given no public sealing key, so it stores no secret.",
+		r.Log.Warn("HQ has no sealing key, so it can't store secrets.",
 			slog.String("event", "host.web.unsealed"), slog.Any("error", err))
 	}
 	if r.tailnet() {
@@ -220,7 +220,7 @@ func (r *WebRunner) migrate(ctx context.Context, web Web) error {
 	r.Log.Info("The release phase ended.", slog.String("event", "host.web.migrated"),
 		slog.String("state", state), slog.Duration("took", took))
 	if state != "ok" {
-		return fmt.Errorf("the release phase did not migrate: %s after %s", state, took.Round(time.Second))
+		return fmt.Errorf("couldn't update the database: %s after %s", state, took.Round(time.Second))
 	}
 	return nil
 }
@@ -234,7 +234,7 @@ func (r *WebRunner) start(web Web) (*serving, error) {
 	id, err := r.Docker(ctx, web.Args()...).Said()
 	if err != nil {
 		_ = r.Docker(ctx, removal(web.name())...).Run()
-		return nil, fmt.Errorf("the container did not start: %w", err)
+		return nil, fmt.Errorf("HQ's container didn't start: %w", err)
 	}
 	return r.follow(id), nil
 }
@@ -460,7 +460,7 @@ func (r *WebRunner) tailnet() bool {
 func (r *WebRunner) image() (string, error) {
 	data, err := os.ReadFile(r.Release)
 	if err != nil {
-		return "", fmt.Errorf("no release is recorded at %s; a deploy writes it", r.Release)
+		return "", fmt.Errorf("HQ isn't installed here: %s is missing", r.Release)
 	}
 	return Pinned(strings.TrimSpace(string(data)))
 }
@@ -475,8 +475,8 @@ func (r *WebRunner) awaitRendered(ctx context.Context) error {
 		}
 		if !said {
 			said = true
-			_ = r.Notify("STATUS=Waiting for the application environment.")
-			r.Log.Info("Waiting for the application environment.", slog.String("event", "host.web.awaiting"), slog.String("reason", err.Error()))
+			_ = r.Notify("STATUS=Waiting for HQ's settings.")
+			r.Log.Info("Waiting for HQ's settings.", slog.String("event", "host.web.awaiting"), slog.String("reason", err.Error()))
 		}
 		if time.Now().After(deadline) {
 			return fmt.Errorf("%w: %w", ErrNotRendered, err)

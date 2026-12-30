@@ -179,11 +179,11 @@ func TestACurrentHostIsReady(t *testing.T) {
 
 	out := h.check(CheckReady)
 
-	for _, line := range []string{"HQ answers its health check", "the host is the release it runs, the runner's sudo rules with it",
-		h.lib("deploy/bin/hq-host") + " is root's alone",
-		"the Renovate egress table is the one hq-host renders",
+	for _, line := range []string{"HQ answers its health check", "this server matches its release, including the runner's sudo rules",
+		"only root can change " + h.lib("deploy/bin/hq-host"),
+		"Renovate's firewall rules are the ones HQ made",
 		SignerOf(SignWeb) + " is in signer, " + TPMGroup, SignerOf(SignController) + " is in signer, " + TPMGroup,
-		h.signKeys() + " is " + SignerOf(SignWeb) + "'s alone (0700)", h.signSockets() + " is root's, entered by " + SignGroupOf(SignWeb) + " alone (0750)"} {
+		h.signKeys() + " is open to " + SignerOf(SignWeb) + " only (0700)", h.signSockets() + " is root's, and open to group " + SignGroupOf(SignWeb) + " only (0750)"} {
 		h.says(out, "ok      "+line)
 	}
 	if strings.Contains(out, "severino-hq-sign-probe") {
@@ -221,7 +221,7 @@ func TestTheNetworksLetInAreSaid(t *testing.T) {
 		"the tailnet":         {"", "", "", true, CheckReady, "ok      HQ lets in devices on your tailnet"},
 		"a network":           {named, "SEVERINO_TRUSTED_NETWORKS=10.0.0.0/24\n", "", false, CheckReady, "ok      HQ lets in devices on 10.0.0.0/24"},
 		"the item's network":  {"", "", "SEVERINO_TRUSTED_NETWORKS='10.0.0.0/24'\n", false, CheckReady, "ok      HQ lets in devices on 10.0.0.0/24"},
-		"a tailnet not there": {"", "", "", false, CheckFailed, "FAIL    HQ lets in your tailnet alone, and this machine is on none"},
+		"a tailnet not there": {"", "", "", false, CheckFailed, "FAIL    HQ only lets in your tailnet, but this server isn't on one"},
 		// A run cut off before the restart it owed.
 		"a network HQ was not started on": {named, "", "", true, CheckFailed, "ok      HQ lets in devices on your tailnet"},
 	} {
@@ -278,56 +278,56 @@ func TestEachThingFoundOnAHostIsSaidAndCounted(t *testing.T) {
 		// <config> for the host's own paths.
 		says string
 	}{
-		"a full disk":                      {func(h *checkHost) { h.checker.FreeBytes = 1 << 62 }, CheckFailed, "MiB free on /; the deploy needs "},
+		"a full disk":                      {func(h *checkHost) { h.checker.FreeBytes = 1 << 62 }, CheckFailed, "MiB free on /; a deploy needs "},
 		"an HQ that does not answer":       {func(h *checkHost) { h.health = "unhealthy" }, CheckFailed, "FAIL    HQ is unhealthy; 'journalctl -u " + hostcore.WebUnit},
-		"a renderer that failed":           {func(h *checkHost) { h.renderer.ActiveState = "failed" }, CheckFailed, "FAIL    the renderer failed"},
+		"a renderer that failed":           {func(h *checkHost) { h.renderer.ActiveState = "failed" }, CheckFailed, "FAIL    HQ couldn't load its secrets"},
 		"a host that is not its release":   {verify("drift: deploy/bin/hq-host differs from the image's\n"), CheckFailed, "FAIL    deploy/bin/hq-host differs from the image's"},
 		"a runner sudo rule verify finds":  {verify("drift: deployer may run any command through sudo\n"), CheckFailed, "FAIL    deployer may run any command through sudo"},
 		"a sudo target others can write":   {open("deploy/bin/hq-host", 0o775), CheckFailed, "hq-host is writable by its group or others"},
 		"a way to it others can write":     {open("deploy/bin", 0o777), CheckFailed, "bin is writable by its group or others; a sudo rule runs <lib>/deploy/bin/hq-host"},
-		"a sudo target that is missing":    {func(h *checkHost) { os.Remove(h.lib("deploy/bin/hq-host")) }, CheckFailed, "hq-host cannot be read"},
+		"a sudo target that is missing":    {func(h *checkHost) { os.Remove(h.lib("deploy/bin/hq-host")) }, CheckFailed, "couldn't read <lib>"},
 		"a sudo target that is a link":     {func(h *checkHost) { h.link("/bin/sh", h.lib("deploy/bin/hq-host")) }, CheckFailed, "hq-host is a symlink"},
 		"a sudo target that is not root's": {func(h *checkHost) { h.checker.RootUID++ }, CheckFailed, "hq-host is not owned by root"},
 
 		"no drift run":                      {sudoless(Unit{}), CheckUnverified, "UNKNOWN hq-host verify needs a password here"},
-		"a drift run since the install":     {sudoless(ranAt(since, true)), CheckReady, "ok      the host is the release it runs, the runner's sudo rules with it (" + DriftUnit},
+		"a drift run since the install":     {sudoless(ranAt(since, true)), CheckReady, "ok      this server matches its release, including the runner's sudo rules (" + DriftUnit},
 		"a drift run before the install":    {sudoless(ranAt(earlier, true)), CheckUnverified, "UNKNOWN"},
 		"a drift run still going":           {sudoless(running), CheckUnverified, "UNKNOWN"},
 		"a drift run that failed":           {sudoless(ranAt(since, false)), CheckFailed, DriftUnit + " failed since this release was installed"},
-		"a release with no install to date": {func(h *checkHost) { h.password = true; os.Remove(h.lib(".source")) }, CheckUnverified, "when this release was installed cannot be read"},
+		"a release with no install to date": {func(h *checkHost) { h.password = true; os.Remove(h.lib(".source")) }, CheckUnverified, "run 'sudo hq-host verify'"},
 
 		"another egress table": {func(h *checkHost) {
 			h.table = strings.Replace(EgressRules(), "\t\tiifname \"hq-renovate0\" drop\n", "", 1)
-		}, CheckFailed, "FAIL    the Renovate egress table " + EgressTable + " is not the one hq-host renders"},
-		"no egress table yet":                {func(h *checkHost) { h.tables = "table inet host_filter\n" }, CheckReady, "ok      the Renovate egress table is not loaded; each run loads it before it starts"},
-		"an egress table root alone can see": {func(h *checkHost) { h.nftDenied = true }, CheckReady, "skip    the Renovate egress table cannot be read without root here"},
+		}, CheckFailed, "FAIL    Renovate's firewall rules (" + EgressTable + ") aren't the ones HQ made"},
+		"no egress table yet":                {func(h *checkHost) { h.tables = "table inet host_filter\n" }, CheckReady, "ok      Renovate's firewall rules aren't loaded; each run loads them before it starts"},
+		"an egress table root alone can see": {func(h *checkHost) { h.nftDenied = true }, CheckReady, "skip    couldn't read Renovate's firewall rules without root"},
 
 		"a probe that says what signs":    {probe(ranAt(since, true), "the TPM signs"), CheckReady, "ok      " + web + ": the TPM signs"},
 		"a probe that says what is wrong": {probe(ranAt(since, false), "load the key: run `x`"), CheckFailed, "FAIL    " + web + ": load the key: run `x`"},
-		"a probe that failed in silence":  {probe(ranAt(since, false), ""), CheckFailed, "FAIL    " + web + " failed before it could say why; 'journalctl -u " + web + "' there"},
+		"a probe that failed in silence":  {probe(ranAt(since, false), ""), CheckFailed, "FAIL    " + web + " failed before it could say why; 'journalctl -u " + web + "'"},
 		"a probe from before the install": {probe(ranAt(earlier, true), ""), CheckFailed, web + " has not run since this release was installed; run 'sudo systemctl start " + web + "'"},
 		"a probe never run since boot":    {probe(Unit{ActiveState: "inactive", Result: "success"}, ""), CheckFailed, web + " has not run since this release was installed"},
 		"a host without the probe":        {func(h *checkHost) { h.probe = Unit{LoadState: "not-found"} }, CheckFailed, web + " has not run since this release was installed"},
 
 		"a signer outside the TPM's group": {func(h *checkHost) { h.groups = []string{"signer"} }, CheckFailed,
-			"FAIL    " + SignerOf(SignWeb) + " is in signer and not " + TPMGroup + ", so it cannot open " + TPMDevice + "; 'sudo " + HostProgram + " install' makes it"},
-		"no signer account":                {func(h *checkHost) { h.account = errors.New("unknown user") }, CheckFailed, "FAIL    web's signer account " + SignerOf(SignWeb) + " cannot be read (unknown user)"},
+			"FAIL    " + SignerOf(SignWeb) + " is in signer but not " + TPMGroup + ", so it can't open " + TPMDevice + "; run 'sudo " + HostProgram + " install'"},
+		"no signer account":                {func(h *checkHost) { h.account = errors.New("unknown user") }, CheckFailed, "FAIL    couldn't read web's signer account " + SignerOf(SignWeb) + " (unknown user)"},
 		"a key's directory others enter":   {func(h *checkHost) { h.open(h.signKeys(), 0o750) }, CheckFailed, "FAIL    <keys> is drwxr-x---"},
-		"a socket's directory that is not": {func(h *checkHost) { os.Remove(h.signSockets()) }, CheckFailed, "FAIL    <sockets> cannot be read"},
+		"a socket's directory that is not": {func(h *checkHost) { os.Remove(h.signSockets()) }, CheckFailed, "FAIL    couldn't read <sockets>"},
 
 		// run-web decides once, as the web starts, what holds its sign-in key,
 		// so one that differs from host.json is told its restart.
-		"a web on its key's file":           {holds(inFile), CheckFailed, "FAIL    the running web holds its sign-in key as file, and <config> names tpm:"},
-		"a web told where to restart":       {holds(inFile), CheckFailed, "'sudo systemctl restart " + hostcore.WebUnit + "' there starts it so"},
+		"a web on its key's file":           {holds(inFile), CheckFailed, "FAIL    HQ's sign-in key is kept as file, but <config> says tpm:"},
+		"a web told where to restart":       {holds(inFile), CheckFailed, "run 'sudo systemctl restart " + hostcore.WebUnit + "'"},
 		"a web without the signer's socket": {holds(shownAt + ClientKeyEnv + "=" + ClientKeyInTPM + filepath.Join(SignSocketTarget, SignSocketName)), CheckFailed, "without the signer's socket"},
 		"a signer no longer named": {config(func(live string) string {
 			before, _, _ := strings.Cut(live, ",\n  \"signer\"")
 			return before + ",\n  \"address\": \"https://hq.example.com\"\n}\n"
-		}), CheckFailed, "names file; 'sudo systemctl restart " + hostcore.WebUnit},
-		"a web at another address":       {holds(strings.Replace(inFile, "hq.example.com", "old.example.com", 1)), CheckFailed, "FAIL    the running web was not started on the address and settings <config> names (https://hq.example.com)"},
-		"a host that names no address":   {config(func(string) string { return "{}" }), CheckFailed, "FAIL    <config>: it names no address"},
+		}), CheckFailed, "says file; run 'sudo systemctl restart " + hostcore.WebUnit},
+		"a web at another address":       {holds(strings.Replace(inFile, "hq.example.com", "old.example.com", 1)), CheckFailed, "FAIL    HQ isn't running with the address and settings in <config> (https://hq.example.com)"},
+		"a host that names no address":   {config(func(string) string { return "{}" }), CheckFailed, "FAIL    <config>: HQ's address is missing"},
 		"a host with no host.json":       {func(h *checkHost) { os.Remove(h.checker.HostConfig) }, CheckFailed, "FAIL    open <config>: no such file or directory; 'sudo hq-host install --config FILE'"},
-		"a web that cannot be inspected": {func(h *checkHost) { h.webGone = true }, CheckReady, "skip    the running web cannot be inspected here"},
+		"a web that cannot be inspected": {func(h *checkHost) { h.webGone = true }, CheckReady, "skip    couldn't inspect HQ here"},
 		// Every reader of host.json is this release's.
 		"a host.json of a later release": {config(func(live string) string {
 			return strings.Replace(live, "{", `{"a_later_release": {},`, 1)

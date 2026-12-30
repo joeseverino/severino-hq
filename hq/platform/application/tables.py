@@ -962,7 +962,7 @@ class DataTable:
         the table. Only a headed column past the one naming the row, of states
         or pills and never figures, whose value is one plain word or pill. A
         mark says what it is a state of; words alone need their heading
-        ("TTL: 1 hour for all 13")."""
+        ("All 13 · TTL: 1 hour")."""
 
         things = self.things
         width = len(self.columns)

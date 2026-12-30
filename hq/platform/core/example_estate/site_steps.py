@@ -123,7 +123,7 @@ def holds(server: str, files: dict[str, str] | None, **said: Any) -> None:
 
 
 def _load(owner, server: str, said: dict[str, Any], *, key: str = "example-load", **ends: Any) -> None:
-    from hq.platform.application.site_publish import LOAD
+    from hq.platform.application.site_loads import LOAD
 
     person, _agent, _approver = automation.askers(owner)
     automation.pressed(LOAD, {"server": server}, person=person, key=f"{key}-{server}")
@@ -175,7 +175,7 @@ def _retried(owner, moved: dict[str, str], passes: Passes) -> None:
 
     from hq.platform.application.caddy_files import contents
     from hq.platform.application.security import internal_principal
-    from hq.platform.application.site_publish import APPROVE, folders_moved, waiting, waits_of
+    from hq.platform.application.site_loads import APPROVE, folders_moved, waiting, waits_of
     from hq.platform.application.site_servers import site_servers
 
     repository = site_servers()[EDGE].repository
@@ -239,7 +239,7 @@ def _both_moved(repository: str, passes: Passes) -> None:
     each, which each machine said it waits to load."""
 
     from hq.platform.application.security import internal_principal
-    from hq.platform.application.site_publish import folders_moved
+    from hq.platform.application.site_loads import folders_moved
     from hq.platform.application.site_servers import FORGEJO, GITHUB
 
     for host in (GITHUB, FORGEJO):
@@ -282,7 +282,7 @@ def _loads_again(files: dict[str, str]) -> None:
 
     from hq.platform.application.controller import claim_next_operation
     from hq.platform.application.security import internal_principal
-    from hq.platform.application.site_publish import folders_moved
+    from hq.platform.application.site_loads import folders_moved
     from hq.platform.application.site_servers import git_host, site_servers
 
     _edge(lambda folder: {**folder, "files": files}, read_at=_now())

@@ -116,12 +116,12 @@ func (c *Checker) answers(ctx context.Context) {
 	case "healthy":
 		c.ok("HQ answers its health check")
 	case "":
-		c.skip("Docker shows no health of HQ's here; 'systemctl status %s' says whether it runs", hostcore.WebUnit)
+		c.skip("Docker doesn't show HQ's health; 'systemctl status %s' says whether it's running", hostcore.WebUnit)
 	default:
 		c.bad("HQ is %s; 'journalctl -u %s' says why", health, hostcore.WebUnit)
 	}
 	if state, err := c.Units.Unit(ctx, SecretsUnit); err == nil && state.ActiveState == "failed" {
-		c.bad("the renderer failed, so HQ and the controller go on with what it last wrote; 'journalctl -u %s' says why", SecretsUnit)
+		c.bad("HQ couldn't load its secrets, so it keeps using the old ones; 'journalctl -u %s' says why", SecretsUnit)
 	}
 }
 
@@ -137,7 +137,7 @@ var hostRelative = strings.TrimPrefix(HostProgram, Lib+"/")
 func (c *Checker) verified(ctx context.Context) {
 	out, err := c.asRoot(ctx, filepath.Join(c.Lib, hostRelative), "verify").CombinedOutput()
 	if err == nil {
-		c.ok("the host is the release it runs, the runner's sudo rules with it")
+		c.ok("this server matches its release, including the runner's sudo rules")
 		return
 	}
 	drifted := false
@@ -152,16 +152,16 @@ func (c *Checker) verified(ctx context.Context) {
 	}
 	installed, err := os.Stat(filepath.Join(c.Lib, ".source"))
 	if err != nil {
-		c.unknown("hq-host verify needs a password here, and when this release was installed cannot be read")
+		c.unknown("hq-host verify needs a password here; run 'sudo hq-host verify'")
 		return
 	}
 	switch outcome, _ := c.lastRun(ctx, DriftUnit, installed.ModTime()); outcome {
 	case "success":
-		c.ok("the host is the release it runs, the runner's sudo rules with it (%s, since this release was installed)", DriftUnit)
+		c.ok("this server matches its release, including the runner's sudo rules (%s, since this release was installed)", DriftUnit)
 	case "failure":
-		c.bad("%s failed since this release was installed; 'journalctl -u %s' there says why", DriftUnit, DriftUnit)
+		c.bad("%s failed since this release was installed; 'journalctl -u %s' says why", DriftUnit, DriftUnit)
 	default:
-		c.unknown("hq-host verify needs a password here, and %s has not run since this release was installed; run 'sudo systemctl start %s' there", DriftUnit, DriftUnit)
+		c.unknown("hq-host verify needs a password here, and %s has not run since this release was installed; run 'sudo systemctl start %s'", DriftUnit, DriftUnit)
 	}
 }
 
@@ -204,9 +204,9 @@ func (c *Checker) signers(ctx context.Context) {
 		case outcome == "failure" && said != "":
 			c.bad("%s: %s", unit, said)
 		case outcome == "failure":
-			c.bad("%s failed before it could say why; 'journalctl -u %s' there says how it ended", unit, unit)
+			c.bad("%s failed before it could say why; 'journalctl -u %s' says how it ended", unit, unit)
 		default:
-			c.bad("%s has not run since this release was installed; run 'sudo systemctl start %s' there, then 'journalctl -u %s' says how it ended", unit, unit, unit)
+			c.bad("%s has not run since this release was installed; run 'sudo systemctl start %s', then 'journalctl -u %s' says how it ended", unit, unit, unit)
 		}
 	}
 }
@@ -217,41 +217,41 @@ func (c *Checker) signers(ctx context.Context) {
 func (c *Checker) started(ctx context.Context) {
 	config, err := RequiredConfig(c.HostConfig)
 	if errors.Is(err, fs.ErrPermission) {
-		c.skip("%v, so the running web is not compared with it", err)
+		c.skip("%v, so HQ wasn't compared with it", err)
 		return
 	}
 	// Every reader of it is this release's hq-host: each sign-in's signer, a
 	// controller pass, the web's next start. One missing, or that it does
 	// not read, fails them all.
 	if err != nil {
-		c.bad("%v; 'sudo hq-host install --config FILE' installs one this release reads", err)
+		c.bad("%v; 'sudo hq-host install --config FILE' puts a correct one in place", err)
 		return
 	}
 	web, err := startedOn(ctx, c.Command)
 	if err != nil {
-		c.skip("the running web cannot be inspected here, so it is not compared with %s", c.HostConfig)
+		c.skip("couldn't inspect HQ here, so it wasn't compared with %s", c.HostConfig)
 		return
 	}
 	told, unread := web.settings.told(config, c.AppEnv)
 	if unread != nil {
-		c.skip("HQ's settings may be on the 1Password item %q too, which root alone reads here", config.EnvItem)
+		c.skip("HQ's settings may also come from the 1Password item %q, which only root can read here", config.EnvItem)
 	}
 	c.admits(told, unread != nil)
 	c.provider(ctx, told)
 	if web.configured(config) {
-		c.ok("the running web is at %s, on the settings %s names", web.address, c.HostConfig)
+		c.ok("HQ is running at %s, with the settings in %s", web.address, c.HostConfig)
 	} else {
-		c.bad("the running web was not started on the address and settings %s names (%s); 'sudo systemctl restart %s' there starts it so", c.HostConfig, config.Address, hostcore.WebUnit)
+		c.bad("HQ isn't running with the address and settings in %s (%s); run 'sudo systemctl restart %s'", c.HostConfig, config.Address, hostcore.WebUnit)
 	}
 	want, held := ClientKeyOf(config, SignWebDir), cmp.Or(web.clientKey, "unstated")
 	switch {
 	case held == want.mode && (want.dir == "" || web.signer):
-		c.ok("the running web holds its sign-in key as %s names (%s)", c.HostConfig, held)
+		c.ok("HQ's sign-in key is kept as %s says (%s)", c.HostConfig, held)
 	default:
 		if want.dir != "" && held == want.mode {
 			held += ", without the signer's socket"
 		}
-		c.bad("the running web holds its sign-in key as %s, and %s names %s; 'sudo systemctl restart %s' there starts it so",
+		c.bad("HQ's sign-in key is kept as %s, but %s says %s; run 'sudo systemctl restart %s'",
 			held, c.HostConfig, want.mode, hostcore.WebUnit)
 	}
 }
@@ -259,14 +259,14 @@ func (c *Checker) started(ctx context.Context) {
 // admits: the running HQ answers some network a device can be on, and which,
 // since a refused one is told only what its operator runs.
 func (c *Checker) admits(told Settings, unread bool) {
-	const another = "'sudo hq-host install --network NETWORK' lets another in"
+	const another = "'sudo hq-host install --network NETWORK' lets in another"
 	switch named := told[networksEnv]; {
 	case named == "" && unread:
 		// Said already.
 	case !told.admitsNone(c.OnTailnet):
-		c.ok("HQ lets in devices on %s, and refuses every other; %s", cmp.Or(named, "your tailnet"), another)
+		c.ok("HQ lets in devices on %s only; %s", cmp.Or(named, "your tailnet"), another)
 	default:
-		c.bad("HQ lets in your tailnet alone, and this machine is on none, so every other device is refused; 'sudo hq-host install --network NETWORK' lets in the network yours are on, such as 10.0.0.0/24")
+		c.bad("HQ only lets in your tailnet, but this server isn't on one, so every other device is refused; 'sudo hq-host install --network NETWORK' lets in the network yours are on, such as 10.0.0.0/24")
 	}
 }
 
@@ -275,25 +275,25 @@ func (c *Checker) admits(told Settings, unread bool) {
 // caller's group alone.
 func (c *Checker) signer(caller string) {
 	account, group := SignerOf(caller), SignGroupOf(caller)
-	install := fmt.Sprintf("'sudo %s install' makes it", HostProgram)
+	install := fmt.Sprintf("run 'sudo %s install'", HostProgram)
 	uid, groups, err := c.Account(account)
 	if err != nil {
-		c.bad("%s's signer account %s cannot be read (%v); %s", caller, account, err, install)
+		c.bad("couldn't read %s's signer account %s (%v); %s", caller, account, err, install)
 		return
 	}
 	if !slices.Contains(groups, TPMGroup) {
-		c.bad("%s is in %s and not %s, so it cannot open %s; %s", account, strings.Join(groups, ", "), TPMGroup, TPMDevice, install)
+		c.bad("%s is in %s but not %s, so it can't open %s; %s", account, strings.Join(groups, ", "), TPMGroup, TPMDevice, install)
 	} else {
 		c.ok("%s is in %s", account, strings.Join(groups, ", "))
 	}
 	keys := filepath.Join(c.SignKeys, caller)
-	c.held(keys, uid, -1, 0o700, account+"'s alone", install)
+	c.held(keys, uid, -1, 0o700, "open to "+account+" only", install)
 	gid, err := c.GroupID(group)
 	if err != nil {
-		c.bad("the group %s cannot be read (%v); %s", group, err, install)
+		c.bad("couldn't read the group %s (%v); %s", group, err, install)
 		return
 	}
-	c.held(filepath.Join(c.SignSockets, caller), c.RootUID, int64(gid), 0o750, "root's, entered by "+group+" alone", install)
+	c.held(filepath.Join(c.SignSockets, caller), c.RootUID, int64(gid), 0o750, "root's, and open to group "+group+" only", install)
 }
 
 // held: path is a directory owner owns, of group where it is not -1, with
@@ -301,12 +301,12 @@ func (c *Checker) signer(caller string) {
 func (c *Checker) held(path string, owner uint32, group int64, mode os.FileMode, what, fix string) {
 	info, err := os.Lstat(path)
 	if err != nil {
-		c.bad("%s cannot be read (%v); %s", path, err, fix)
+		c.bad("couldn't read %s (%v); %s", path, err, fix)
 		return
 	}
 	stat := info.Sys().(*syscall.Stat_t)
 	if !info.IsDir() || stat.Uid != owner || (group >= 0 && int64(stat.Gid) != group) || info.Mode().Perm() != mode {
-		c.bad("%s is %s, owner %d, group %d, and not %s (%04o); %s", path, info.Mode(), stat.Uid, stat.Gid, what, mode, fix)
+		c.bad("%s is %s, owner %d, group %d, but should be %s (%04o); %s", path, info.Mode(), stat.Uid, stat.Gid, what, mode, fix)
 		return
 	}
 	c.ok("%s is %s (%04o)", path, what, mode)
@@ -319,21 +319,21 @@ func (c *Checker) held(path string, owner uint32, group int64, mode os.FileMode,
 func (c *Checker) egress(ctx context.Context) {
 	tables, err := c.asRoot(ctx, "nft", "list", "tables").Said()
 	if err != nil {
-		c.skip("the Renovate egress table cannot be read without root here; each run refuses to start without it")
+		c.skip("couldn't read Renovate's firewall rules without root; no run starts without them")
 		return
 	}
 	if !slices.Contains(strings.Split(tables, "\n"), "table inet "+EgressTable) {
-		c.ok("the Renovate egress table is not loaded; each run loads it before it starts")
+		c.ok("Renovate's firewall rules aren't loaded; each run loads them before it starts")
 		return
 	}
 	listed, err := c.asRoot(ctx, "nft", "list", "table", "inet", EgressTable).Said()
 	switch {
 	case err != nil:
-		c.bad("the Renovate egress table %s cannot be listed", EgressTable)
+		c.bad("couldn't list Renovate's firewall rules (%s)", EgressTable)
 	case !sameRules(listed, EgressRules()):
-		c.bad("the Renovate egress table %s is not the one hq-host renders; 'sudo nft list table inet %s' there shows it, and the next run replaces it", EgressTable, EgressTable)
+		c.bad("Renovate's firewall rules (%s) aren't the ones HQ made; 'sudo nft list table inet %s' shows them, and the next run replaces them", EgressTable, EgressTable)
 	default:
-		c.ok("the Renovate egress table is the one hq-host renders")
+		c.ok("Renovate's firewall rules are the ones HQ made")
 	}
 }
 
@@ -350,7 +350,7 @@ func (c *Checker) rootsAlone() {
 		info, err := os.Lstat(path)
 		switch {
 		case err != nil:
-			c.bad("%s cannot be read; %s", path, why)
+			c.bad("couldn't read %s; %s", path, why)
 		case info.Mode()&os.ModeSymlink != 0:
 			c.bad("%s is a symlink; %s", path, why)
 		case info.Sys().(*syscall.Stat_t).Uid != c.RootUID:
@@ -363,7 +363,7 @@ func (c *Checker) rootsAlone() {
 		alone = false
 	}
 	if alone {
-		c.ok("%s is root's alone", program)
+		c.ok("only root can change %s", program)
 	}
 }
 
@@ -372,9 +372,9 @@ func (c *Checker) room() {
 	free, _, err := hostcore.Statfs("/")
 	switch {
 	case err != nil:
-		c.bad("the free space on / cannot be read")
+		c.bad("couldn't read the free space on /")
 	case free < c.FreeBytes:
-		c.bad("%d MiB free on /; the deploy needs %d MiB", free>>20, c.FreeBytes>>20)
+		c.bad("only %d MiB free on /; a deploy needs %d MiB", free>>20, c.FreeBytes>>20)
 	default:
 		c.ok("%d MiB free on /", free>>20)
 	}

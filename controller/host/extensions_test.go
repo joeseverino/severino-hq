@@ -66,7 +66,7 @@ func TestNoExtensionIsDroppedUndeclared(t *testing.T) {
 				}
 				return
 			}
-			if err == nil || !strings.Contains(err.Error(), "drops 1 extension(s)") || f.handed != nil {
+			if err == nil || !strings.Contains(err.Error(), "remove 1 installed extension(s)") || f.handed != nil {
 				t.Fatalf("handed over %v: %v", f.handed, err)
 			}
 			if strings.Contains(err.Error()+f.out.String(), "example.beta") {

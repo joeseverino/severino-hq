@@ -64,7 +64,7 @@ func (c Config) connects() bool {
 // under the read.
 var (
 	ErrConfig    = errors.New("the configuration was refused")
-	ErrUnhealthy = errors.New("the web container did not become healthy after secret rotation")
+	ErrUnhealthy = errors.New("HQ didn't come back healthy after its secrets changed")
 	ErrChanging  = errors.New("the vault kept changing while it was read")
 )
 
@@ -80,7 +80,7 @@ func RefuseConfig(message string) error { return &refusal{message} }
 var errNotRenderers = install.Refuse("An installed file could not be read back as the renderer's own.")
 
 // errNotQueued is a connections document left as it was.
-var errNotQueued = install.Refuse("systemd did not take the restart of the event listener, which reads the connections as it starts.")
+var errNotQueued = install.Refuse("Couldn't restart the event listener, so it still uses the old connections.")
 
 // Class is the one word a failure is filed under: in the journal, in the
 // status document, and as the exit code (see cmd/hq-secrets). HQ declares the
@@ -160,14 +160,14 @@ func (r *Runner) privileged() error {
 		return err
 	}
 	if r.PortFloor == nil {
-		return install.Refuse("The host's unprivileged port floor cannot be read, so the Connect port cannot be shown to be root's.")
+		return install.Refuse("Couldn't read net.ipv4.ip_unprivileged_port_start, so HQ can't tell whether only root can use the Connect port.")
 	}
 	floor, err := r.PortFloor()
 	if err != nil {
-		return install.Refuse("The host's unprivileged port floor cannot be read, so the Connect port cannot be shown to be root's.")
+		return install.Refuse("Couldn't read net.ipv4.ip_unprivileged_port_start, so HQ can't tell whether only root can use the Connect port.")
 	}
 	if port >= floor {
-		return install.Refuse("Any account can listen on the Connect port on this host: net.ipv4.ip_unprivileged_port_start is " +
+		return install.Refuse("Any account can listen on the Connect port on this server: net.ipv4.ip_unprivileged_port_start is " +
 			strconv.Itoa(floor) + ", and the port must be below it.")
 	}
 	return nil
@@ -219,7 +219,7 @@ func resolve(vaults []connectapi.Vault, configured string) (connectapi.Vault, er
 		}
 	}
 	if len(found) != 1 || found[0].Id == nil || !connect.ValidID(*found[0].Id) {
-		return connectapi.Vault{}, &connect.Error{Op: "resolve vault", Class: connect.ErrResponse, Detail: "the vault must resolve uniquely"}
+		return connectapi.Vault{}, &connect.Error{Op: "resolve vault", Class: connect.ErrResponse, Detail: "exactly one vault must have that name or ID"}
 	}
 	return found[0], nil
 }

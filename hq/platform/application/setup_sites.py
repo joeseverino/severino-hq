@@ -18,7 +18,7 @@ from .automation_heads import setup_of
 from .labels import capfirst, dotted
 from .record_errors import HostRefusal
 from .sequences import WithSetup
-from .site_publish import APPROVE, files_moved, load_approved, waiting, waits_of
+from .site_loads import APPROVE, files_moved, load_approved, waiting, waits_of
 from .site_servers import NEEDS_COMMIT, pull_url, rejected, site_servers, status_of
 lazy from .approval_review import compare
 

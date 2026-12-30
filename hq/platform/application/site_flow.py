@@ -39,22 +39,8 @@ from .references import Kind
 from .sequence_steps import PERSON, Step
 from .sequences import Example, HeldBack, Read, SequenceSpec, StepSpec, Then
 from .setup_sites import SITES
-from .site_publish import (
-    AGAIN,
-    APPROVE,
-    CHANGE,
-    LET_AT,
-    PUBLISH,
-    REMOVE,
-    RETRY,
-    REVIEW,
-    WITHIN,
-    WORKFLOW,
-    letting,
-    site_answers,
-    waiting,
-    waits_of,
-)
+from .site_loads import APPROVE, LET_AT, WITHIN, letting, waiting, waits_of
+from .site_publish import AGAIN, CHANGE, PUBLISH, REMOVE, RETRY, REVIEW, WORKFLOW, settled_by, site_answers
 from .site_servers import (
     GITHUB,
     NEEDS_COMMIT,
@@ -128,8 +114,15 @@ class Publishing(Landed):
         return next(iter(self.publishes), None)
 
     @cached_property
+    def told(self) -> tuple[OperationRequest, ...]:
+        """``publishes``, after the load that took up what the newest left waiting, whoever asked that."""
+
+        by = settled_by(self.work, self.undo) if self.work is not None else None
+        return self.publishes if by is None or by == self.work else (by, *self.publishes)
+
+    @cached_property
     def status(self) -> CaddyPublishStatus:
-        return status_of(self.work)
+        return status_of(next(iter(self.told), None))
 
     @property
     def waits_for(self) -> str:
@@ -143,7 +136,8 @@ class Publishing(Landed):
 
         queued = self.work if self.work is not None and self.work.state == OperationRequest.State.QUEUED else None
         saved = next(iter(self.publishes[1:] if queued else self.publishes), None)
-        if saved is None or self.undo is not None or self.loads or not (waits := status_of(saved).waits_for):
+        waits = status_of(settled_by(saved)).waits_for if saved is not None else ""
+        if saved is None or self.undo is not None or self.loads or not waits:
             return None
         # One approval loads every change that waits for it.
         loading = list(letting(self.names["server"], waits))
@@ -151,14 +145,14 @@ class Publishing(Landed):
 
     @cached_property
     def never_applied(self) -> bool:
-        """Its server still waits for approval, so it loaded nothing since."""
+        """Its server still waits for approval, and loaded nothing before it was taken back."""
 
-        return bool(status_of(self.undo).waits_for)
+        return bool(status_of(self.undo).waits_for) and not self.status.applied
 
     def reached(self, at: str) -> Said | None:
         """What the newest ask that got to ``at`` said of it."""
 
-        return next((said for each in self.publishes if (said := getattr(status_of(each), at))), None)
+        return next((said for each in self.told if (said := getattr(status_of(each), at))), None)
 
     @cached_property
     def through(self) -> tuple[str, ...]:
@@ -237,7 +231,7 @@ def _timed(read: Read, began: datetime | None) -> Read:
 def _began(publishing: Publishing, at: str) -> datetime | None:
     """When the step ``at`` began: as the one before it ended in the same ask, else as that was taken up."""
 
-    ask = next((each for each in publishing.publishes if getattr(status_of(each), at)), None)
+    ask = next((each for each in publishing.told if getattr(status_of(each), at)), None)
     if ask is None:
         return None
     before = (getattr(status_of(ask), each) for each in takewhile(lambda each: each != at, ORDER))
@@ -291,7 +285,7 @@ def _caddyfile(publishing: Publishing) -> Read | None:
         servers = get_text_list(sorted(each.names["server"] for each in (*others, asked)), "and")
         said = f"{f'{servers}: ' if others else ''}Caddy files changed in {repository}"
         return Read(Standing(IDLE, said, url=url), yours=True)
-    let = next((each for each in publishing.publishes if (each.input or {}).get("approved")), None)
+    let = next((each for each in publishing.told if (each.input or {}).get("approved")), None)
     if let is None:
         return None
     # One HQ asked for again still rests on whoever approved it, whom its own asker no longer names.
@@ -299,7 +293,8 @@ def _caddyfile(publishing: Publishing) -> Read | None:
     read, given = Read.approved(let, by), handed(let)
     if at := moment(given.get(LET_AT)):
         read = replace(read, standing=replace(read.standing, since=at, ended=at))
-    return replace(read, within=str(given.get(WITHIN, "")))
+    # A site has its name to settle still, on a row of its own.
+    return replace(read, within=str(given.get(WITHIN, "")) if publishing.loads else "")
 
 
 def _name(publishing: Publishing) -> Read | None:

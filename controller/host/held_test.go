@@ -69,7 +69,7 @@ func TestAReadingNotTakenSaysWhy(t *testing.T) {
 
 	l.run(t, Probe)
 
-	if found, err := lentHeld[runtime.HostFilesystemRecord](t, l, runtime.ResourceKindHostFilesystem); err == nil || !strings.Contains(err.Error(), "the filesystems' space could not be read") {
+	if found, err := lentHeld[runtime.HostFilesystemRecord](t, l, runtime.ResourceKindHostFilesystem); err == nil || !strings.Contains(err.Error(), "couldn't read the disks' free space") {
 		t.Errorf("filesystems with no mount table: %+v (%v)", found, err)
 	}
 }
@@ -201,7 +201,7 @@ func TestAStoppedToolIsAFailedReadAndNeverAnAbsentOne(t *testing.T) {
 		if data, given := absent.box().files[document]; given {
 			t.Errorf("a host without the tool is given a reading of %s: %s", kind, data)
 		}
-		if _, err := lentHeld[any](t, stopped, kind); err == nil || errors.Is(err, fs.ErrNotExist) || !strings.Contains(err.Error(), "did not say") && !strings.Contains(err.Error(), "could not be read") {
+		if _, err := lentHeld[any](t, stopped, kind); err == nil || errors.Is(err, fs.ErrNotExist) || !strings.Contains(err.Error(), "couldn't read") {
 			t.Errorf("a stopped tool's reading of %s says %v", kind, err)
 		}
 	}
@@ -220,7 +220,7 @@ func TestATailnetNotTakenIsNeverAnEmptyReading(t *testing.T) {
 
 		l.run(t, Probe)
 
-		if found, err := lentHeld[runtime.TailscaleDeviceRecord](t, l, runtime.ResourceKindTailscaleDevice); err == nil || !strings.Contains(err.Error(), "tailnet daemon") {
+		if found, err := lentHeld[runtime.TailscaleDeviceRecord](t, l, runtime.ResourceKindTailscaleDevice); err == nil || !strings.Contains(err.Error(), "Tailscale's status") {
 			t.Errorf("%s reads as %+v (%v)", name, found, err)
 		}
 	}

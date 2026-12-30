@@ -344,7 +344,7 @@ func heldBy(tpm transport.TPM) string {
 
 // errNotProvisioned is a client with no key file: only `hq-host sign
 // --provision` makes one, never a request.
-var errNotProvisioned = errors.New("not provisioned")
+var errNotProvisioned = errors.New("not made yet")
 
 // readKey is the key in path.
 func readKey(path string) (key, error) {

@@ -849,9 +849,9 @@ closes in place.
 What holds for every row (how a figure was reckoned, what a test corrected for) is the table's
 `note`, said once beneath its rows and never repeated in each row's open line. A state every row
 of two or more says alike (a column of states, or of pills, past the one naming the row, each
-cell the same one word or pill) is said once above the rows, for more than two as true of
-every row ("for all 6" after the last of them), led by its column's heading where the value is words with no mark
-("TTL: 1 hour for all 13"), its column gone (`DataTable.shared`), so no column repeats one word down
+cell the same one word or pill) is said once above the rows, for more than two after
+their count, led by its column's heading where the value is words with no mark
+("All 13 · TTL: 1 hour"), its column gone (`DataTable.shared`), so no column repeats one word down
 the table and the line never reads as a state of the table itself.
 
 #### filter_bar

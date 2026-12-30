@@ -68,7 +68,7 @@ func (m *Machine) open(ctx context.Context, image string, read func(container st
 	box.label = own.label()
 	made, err := m.Command(ctx, "docker", box.arguments()...).Said()
 	if err != nil {
-		return fmt.Errorf("could not open the image %s: %w", image, err)
+		return fmt.Errorf("couldn't open the image %s: %w", image, err)
 	}
 	defer m.remove(ctx, made)
 	return read(made)
@@ -83,7 +83,7 @@ func (m *Machine) extract(ctx context.Context, image, dir string) error {
 				return err
 			}
 			if err := m.run(ctx, "docker", "cp", container+":/app/"+item, target); err != nil {
-				return fmt.Errorf("the image ships no /app/%s", item)
+				return fmt.Errorf("the image has no /app/%s", item)
 			}
 		}
 		return nil

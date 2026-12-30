@@ -92,7 +92,7 @@ type logged struct {
 // open for its listener. Nothing else asks before a listener dials it.
 func EventsAddress(given string) error {
 	if address, err := url.Parse(given); err != nil || address.Scheme != "wss" || address.Host == "" || address.Path != "/socket" {
-		return &ProviderError{Message: "The url is not the Worker's socket, wss://NAME/socket", Failure: FailureClassAddress}
+		return &ProviderError{Message: "The address must look like wss://NAME/socket", Failure: FailureClassAddress}
 	}
 	return nil
 }

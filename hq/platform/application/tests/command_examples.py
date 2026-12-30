@@ -63,7 +63,8 @@ from ..inventory_testing import store
 from ..report_testing import certificate_served
 from ..resource_operations import ACTION_CAPABILITY
 from ..security import Capability, Principal, agent_subject, mcp_principal, web_principal
-from ..site_publish import APPROVE, LOAD, PUBLISH, REMOVE
+from ..site_loads import APPROVE, LOAD
+from ..site_publish import PUBLISH, REMOVE
 from ..tailnet import POLICY_KIND
 from ..zone_fixes import CLEAR_CHALLENGES, RAISE_TLS
 from .finding_examples.connections.findings import TAILNET
@@ -466,7 +467,7 @@ def site_served() -> dict[str, str]:
 
 
 # The commit that changed it brings a setup, which waits to be applied (``setup_of``).
-a_setup_waits = partial(mock.patch, "hq.platform.application.site_publish.setup_of")
+a_setup_waits = partial(mock.patch, "hq.platform.application.site_loads.setup_of")
 
 
 def caddyfile_waits() -> dict[str, str]:

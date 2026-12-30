@@ -2144,7 +2144,7 @@ of them. What waits then decides, never the commit's list of files. The names
 of those servers are said beside the press, and the files are in the preview's
 **Diff**. Each server loads its folder after the release, and the way's last
 step, Caddy files, holds it open until every load ended. While a setup waits,
-the files have no press of their own (`site_publish.BY_ITSELF`), and a load HQ
+the files have no press of their own (`site_loads.BY_ITSELF`), and a load HQ
 asks for by itself only compares them (`PublishAsked.compares`), so a site
 that is only added is loaded after the setup as well. Where the setup goes
 unapplied, HQ asks for the load again. An approver needs the capability of

@@ -328,7 +328,7 @@ PAGES = {
     "connections-sign-in-unusable": (
         lambda: reverse("control_plane:connections"),
         lambda: _signing_in_by_tpm(
-            "this host's TPM no longer loads HQ's web key",
+            "this server's TPM can no longer load HQ's web key",
             "sudo /usr/local/lib/severino-hq/deploy/bin/hq-host sign --renew web",
         ),
     ),

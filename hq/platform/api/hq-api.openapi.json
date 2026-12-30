@@ -37920,7 +37920,7 @@
         "type": "object"
       },
       "Undoes": {
-        "description": "The publish to undo. By its `operation.id`. The name then points where it did before that publish. Empty for none.",
+        "description": "The publish to undo, by its `operation.id`. The name then points where it did before that publish. Empty for none.",
         "pattern": "^([0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12})?$",
         "title": "Undoes",
         "type": "string"

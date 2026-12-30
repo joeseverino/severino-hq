@@ -67,7 +67,8 @@ from ..record_errors import HostRefusal, Refused
 from ..resource_operations import follow
 from ..security import AGENT_SURFACES, OPERATOR_INTERFACES, Principal, internal_principal, web_principal
 from ..site_flow import SITE as SITES
-from ..site_publish import PUBLISH, REMOVE as REMOVE_SITE, folders_moved
+from ..site_loads import folders_moved
+from ..site_publish import PUBLISH, REMOVE as REMOVE_SITE
 from ..web_writes import RETRY_KEY_FIELD
 from ..work_runs import CANCEL, run_url
 from .procedures import (
