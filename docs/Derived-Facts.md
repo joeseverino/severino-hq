@@ -1135,7 +1135,7 @@ A machine's firewall is a list in the repository that holds its Caddy folder:
 
 | File | What HQ reads of it |
 | --- | --- |
-| `firewall/<server>/paths.yml` | each path: `name`, `from`, `to`, `reason`, and `port`, `protocol` and `fixed` where given |
+| `firewall/<server>/paths.yml` | each path: `name`, `from`, `to`, `reason`, and `port`, `protocol` and `fixed` where given: HQ requires the path, so its row says so and its change warns |
 | `firewall/<server>/apps.yml` | each app by its Compose folder: its `port` and those `published` |
 | `firewall/<server>/names.yml`, `firewall/names.yml` | what any other name `is`, its `port`, and its `ip` where it is elsewhere |
 

@@ -24,7 +24,6 @@ from hq.platform.application.page_body import Section
 from hq.platform.application.pages import PageAction
 from hq.platform.application.policy_links import PolicyNames, names_said
 from hq.platform.application.quoted import Quoted
-from hq.platform.application.records.commands import EDIT
 from hq.platform.application.tables import Below, Cell, DataTable, Field, Group, Row, Said
 from hq.platform.application.tone import Tone
 lazy from hq.domains.control_plane.observations.firewall import FirewallList
@@ -52,6 +51,13 @@ class _Ends:
             return entity_link("machine", machine)
         return Quoted(capfirst(end["said"])) if end["said"] else Code(end["name"])
 
+    def leading(self, end: PathEndPart, path: FirewallPathPart) -> Cell:
+        """The end a path's row is told by: that HQ needs it beside, its name and reason in the opened row."""
+
+        needed = Cell("Required by HQ", muted=True) if path["fixed"] else None
+        reason = Cell(Code(path["name"]), readout=True, parts=Listed(Cell(Quoted(path["reason"]))))
+        return replace(Cell.saying(Listed(self.of(end), needed)), below=(Below("", (reason,)),))
+
     def holding(self, port: PortPart) -> Said:
         if port["containers"]:
             return _together(map(self.container, port["containers"]))
@@ -66,19 +72,23 @@ def _together(said: Iterable[Said]) -> Said:
     return each[0] if len(each) == 1 else Listed(*each)
 
 
-def _why(paths: Iterable[FirewallPathPart]) -> tuple[Below, ...]:
-    """Each path by its name, with its reason and whether HQ needs it."""
+def _rules(ports: Iterable[PortPart]) -> tuple[PortPart, ...]:
+    """Each rule of each port as a row of its own, one between two programs of
+    the machine last and never the tailnet's. A port no rule opens to anyone
+    outside keeps a row where it says something the rules do not."""
 
-    needed = Cell("Required by HQ", muted=True)
-    lines = tuple(
-        Cell(
-            Code(path["name"]),
-            readout=True,
-            parts=Listed(Listed(Cell(Quoted(path["reason"])), needed if path["fixed"] else None, join="spaced")),
+    rows: list[PortPart] = []
+    for port in ports:
+        between = [path for path in port["paths"] if path["leads"] == "between"]
+        opening = [path for path in port["paths"] if path not in between]
+        if not opening and not (between and port["state"] == PortState.HERE):
+            rows.append({**port, "paths": [], "protocols": []})
+        rows += ({**port, "paths": [path], "protocols": path["protocols"]} for path in opening)
+        rows += (
+            {**port, "paths": [path], "protocols": path["protocols"], "tailnet": [], "state": PortState.HERE}
+            for path in between
         )
-        for path in paths
-    )
-    return (Below("", lines),) if lines else ()
+    return tuple(rows)
 
 
 def _row(
@@ -89,17 +99,9 @@ def _row(
     folded: str = "",
     at: str = "",
 ) -> Row:
-    return Row(tuple(column.cell(thing) for column in columns), id=at, folded=folded, actions=_edits(machine, paths))
-
-
-def _edits(machine: str, paths: Iterable[FirewallPathPart]) -> tuple[PageAction, ...]:
-    """The way to change each path HQ does not need, by its name where the row has several."""
-
-    free = [path["name"] for path in paths if not path["fixed"]]
-    presses = (
-        Press(SET, {"server": machine, "name": name}, intent=f"{EDIT} {name}" if free[1:] else "") for name in free
-    )
-    return tuple(each for each in map(PageAction.of, presses) if each is not None)
+    edits = (PageAction.of(Press(SET, {"server": machine, "name": path["name"]})) for path in paths)
+    actions = tuple(each for each in edits if each is not None)
+    return Row(tuple(column.cell(thing) for column in columns), id=at, folded=folded, actions=actions)
 
 
 def _add(machine: str, held: FirewallList | None, app: str = "") -> PageAction | None:
@@ -133,13 +135,13 @@ def _columns(ends: _Ends, machine: Machine, *, listed: bool, app: bool = False) 
                 return Cell("Opened by the server's setup", muted=True)
             # The port's own mark says that its firewall blocks what the tailnet lets in.
             return Cell(capfirst(state.label), muted=True) if app and state != PortState.FIREWALL_BLOCKS else None
-        who = Cell.saying(_together(ends.of(path["source"]) for path in port["paths"]))
-        return replace(who, below=_why(port["paths"]))
+        (path,) = port["paths"]
+        return ends.leading(path["source"], path)
 
     return (
         Field("Port", kind="identifier", value=_port),
         *(() if app else (Field("Used by", kind="identifier", css="key-col", value=ends.holding),)),
-        *((Field("Allowed from", css="key-col" if app else "", drop=0 if app else 2, value=opens),) if listed else ()),
+        *((Field("Allowed from", css="key-col", value=opens),) if listed else ()),
         *(
             (Field("Tailscale", kind="identifier", drop=1, value=lambda port: names_said(names.of(port["tailnet"]))),)
             if machine.presence is not None
@@ -149,10 +151,11 @@ def _columns(ends: _Ends, machine: Machine, *, listed: bool, app: bool = False) 
 
 
 def _ports_table(machine: str, columns: tuple[Field[PortPart], ...], ports: Sequence[PortPart]) -> DataTable:
-    """Each port, those the firewall blocks and those nothing outside the
-    machine reaches each folded away under what they are."""
+    """Each rule of each port, those the firewall blocks and those nothing outside
+    the machine reaches each folded away under what they are."""
 
-    # A port two programs hold apart has two rows, and the first is the one a link lands on.
+    ports = _rules(ports)
+    # A port of several rows is linked to at its first.
     lands = {port["port"]: port for port in reversed(ports)}
 
     def rows(states: set[PortState], folded: str = "") -> tuple[Row, ...]:
@@ -187,17 +190,18 @@ def _ports_table(machine: str, columns: tuple[Field[PortPart], ...], ports: Sequ
 def _paths_table(label: str, ends: _Ends, paths: Sequence[FirewallPathPart], *, whose: bool) -> DataTable:
     """Each path to another place or program, from which app where ``whose``, at which ports."""
 
-    def leading(end: PathEndPart, path: FirewallPathPart) -> Cell:
-        return replace(Cell.saying(ends.of(end)), below=_why((path,)))
-
     columns = (
         *(
             (
-                Field[FirewallPathPart]("From", kind="identifier", value=lambda path: leading(path["source"], path)),
+                Field[FirewallPathPart](
+                    "From", kind="identifier", value=lambda path: ends.leading(path["source"], path)
+                ),
                 Field[FirewallPathPart]("To", css="key-col", value=lambda path: ends.of(path["target"])),
             )
             if whose
-            else (Field[FirewallPathPart]("To", kind="identifier", value=lambda path: leading(path["target"], path)),)
+            else (
+                Field[FirewallPathPart]("To", kind="identifier", value=lambda path: ends.leading(path["target"], path)),
+            )
         ),
         Field[FirewallPathPart](
             "Port",
@@ -245,7 +249,9 @@ def container_ports(machine: Machine, name: str) -> tuple[Section, ...]:
     return (
         Section(
             "Ports",
-            DataTable("Ports", columns, tuple(_row(machine.name, columns, port, port["paths"]) for port in ports)),
+            DataTable(
+                "Ports", columns, tuple(_row(machine.name, columns, port, port["paths"]) for port in _rules(ports))
+            ),
             presses=(_add(machine.name, held, listed_as(machine, name)),),
         ),
         Section("Outbound", _paths_table("Outbound", ends, ways_out, whose=False)),

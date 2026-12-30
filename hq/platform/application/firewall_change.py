@@ -292,14 +292,12 @@ def the_list(server: str) -> tuple[str, str, FirewallList]:
 
 
 def path_of(held: FirewallList, name: str) -> FirewallPath:
-    """Its path called ``name``, refused where it has none, or where HQ needs it."""
+    """Its path called ``name``, refused where it has none."""
 
     path = next((each for each in held["paths"] if each["name"] == name), None)
     if path is None:
-        listed = {"names": [each["name"] for each in held["paths"] if not each["fixed"]]}
+        listed = {"names": [each["name"] for each in held["paths"]]}
         raise RecordNotFound("No firewall path by that name.", details=listed)
-    if path["fixed"]:
-        raise PolicyError("HQ requires this path. It can't be changed.")
     return path
 
 
@@ -368,6 +366,7 @@ def _entry(command: SetPathCommand, held: FirewallList) -> FirewallEntry:
 def changing(command: SetPathCommand | RemovePathCommand) -> Change:
     change = planned(command)
     record = ManagedResource(kind=FIREWALL_PATH_KIND, spec=change.spec)
+    needed = any(each["fixed"] for each in change.held["paths"] if each["name"] == change.name)
     return Change(
         kind=Kind.MACHINE,
         key=change.machine,
@@ -378,12 +377,12 @@ def changing(command: SetPathCommand | RemovePathCommand) -> Change:
         # The path and the machine its approval is titled by.
         read={"name": change.name, "hosts": [change.machine]},
         flow=change.flow,
+        warnings=("HQ requires this path. A wrong change can take HQ offline.",) if needed else (),
     )
 
 
 def _change(command: SetPathCommand | RemovePathCommand | None, named: object) -> Change | None:
-    """What ``command`` changes. A press not made yet says it of the path it
-    names, so one HQ needs is refused as its removal is drawn."""
+    """What ``command`` changes. A press not made yet says it of the path it names."""
 
     if command is None:
         given = cast(Mapping[str, str], named)
