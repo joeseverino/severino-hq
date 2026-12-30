@@ -9,17 +9,19 @@ the promises below; a broken one prints the shortest list of steps that breaks i
 
 import json
 from datetime import timedelta
-from unittest import skipUnless
+from unittest import mock, skipUnless
 
-from django.test import TestCase, tag
+from django.test import TestCase, override_settings, tag
 from django.utils import timezone
 
 from hq.domains.control_plane.models import ManagedResource, OperationLease, OperationRequest
+from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.control_plane.tests import bridge_client
 from hq.platform.application.tests.consent import consented, pressed
 from hq.platform.core.testing import managing_everything, one_example
 
+from .. import claims
 from ..adoption import ADOPT
 from ..claims import TRIES, release_lapsed
 from ..controller import ControllerReport, claim_next_operation, report_operation
@@ -64,6 +66,7 @@ FAILED = {"ok": False, "records": [], "error": "unreachable"}
 READ_EVERY = timedelta(minutes=20)
 # The record an order made last.
 KEY = object()
+CONTAINER = {"connection_ref": "example-portainer", "host": "edge", "name": "app"}
 APP = DOMAINS[0]
 FIRST, OTHER, BESIDE = ANSWERS
 APPLIED = (("create", APP, FIRST), ("apply", KEY))
@@ -248,6 +251,28 @@ if HYPOTHESIS:
                     return
                 # The read its allowance, or the live record it goes over, waits for.
                 self.sweep()
+
+        @rule(
+            verb=sampled_from(("stop", "restart")), own=sampled_from((False, True)), since=sampled_from((False, True))
+        )
+        def acts_once(self, verb, own, since):
+            """A stop or a restart whose answer never came: of HQ's own container
+            or another, and with HQ started again ``since`` its claim or not."""
+
+            app, _ = ManagedResource.objects.get_or_create(key="app", kind=CONTAINER_KIND, defaults={"spec": CONTAINER})
+            request_lifecycle(
+                OperationCommand(), consented=consented(self.principal), current=managed().record(app.key), action=verb
+            )
+            asked = claim_next_operation(CONTROLLER, capabilities=((CONTAINER_KIND, verb),))["operation"]["id"]
+            started = timezone.now() + timedelta(seconds=1 if since else -1)
+            mine = mock.patch.object(claims, "is_own", lambda *at: own and at == ("edge", "app"))
+            with mine, override_settings(BOOTED_AT=started):
+                self._let_go(None, "lapsed")
+            ended = OperationRequest.objects.get(pk=asked)
+            assert ended.attempt_count == 1 and ended.completed_at, f"a {verb} that lapsed is {ended.state}"
+            assert ended.state == ("succeeded" if own and since else "cancelled"), f"it ended {ended.state}"
+            again = claim_next_operation(CONTROLLER, capabilities=((CONTAINER_KIND, verb),))
+            assert not again["operation"], f"HQ asked for a {verb} again"
 
         @rule(key=declarations)
         def keep_what_is_live(self, key):

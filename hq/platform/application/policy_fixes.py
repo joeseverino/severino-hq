@@ -133,7 +133,7 @@ def without_loopback_ports(document: str, _policy: ManagedResource) -> str:
         if fragment := item.fragment:
             grants.append(fragment)
     if grants == list(parsed.get("grants") or ()):
-        raise PolicyError("No grant in the policy opens a port only loopback listens on.")
+        raise PolicyError("No rule in the policy opens a port that only localhost listens on.")
     parsed["grants"] = grants
     tests = list(parsed.get("tests") or ())
     moved = moved_tests(found, tests)

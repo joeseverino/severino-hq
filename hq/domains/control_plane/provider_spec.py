@@ -476,6 +476,9 @@ class ProviderSpec[R: ObservationRecord = Any]:
     # empty. Required-ness describes the model; this describes the conversation,
     # and only the provider knows which of its own knobs are which.
     advanced_fields: tuple[str, ...] = ()
+    # Those of them a press on the record's page fills in, which its form asks
+    # only where one is held or that press opened it.
+    pressed_fields: tuple[str, ...] = ()
     # Fields that say what a record is, where another value is another record
     # (the domain HQ tracks): a kind whose every field is one offers no edit
     # (``editable``). Its provider keeps no id for it, so a kind that names one

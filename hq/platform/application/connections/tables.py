@@ -7,7 +7,7 @@ from ..action_links import Press
 from ..asks import FAILED
 from ..github_account import CONNECT, DISCONNECT, PROVIDER, Connected
 from ..labels import Listed
-from ..page_body import Body, Checks, Empty, Notice, Part, Section, Way
+from ..page_body import Asked, Body, Checks, Empty, Notice, Part, Section, Way
 from ..page_reads import Remedy, here
 from ..pages import PageAction
 from ..pieces import Partial
@@ -128,8 +128,9 @@ def github(account: Connected) -> Section:
     )
 
 
-def panel(path: Any, checks: Any, account: Connected) -> tuple[Part, ...]:
-    """The connection panel, for its page and the header's dialog."""
+def panel(path: Any, checks: Any, account: Connected, address: Asked) -> tuple[Part, ...]:
+    """The connection panel, for its page and the header's dialog; ``address``
+    is what HQ holds of the public one its link crosses from, asked once opened."""
 
     connection = path.connection
     read_at = connection.tailnet_observed_at
@@ -157,6 +158,9 @@ def panel(path: Any, checks: Any, account: Connected) -> tuple[Part, ...]:
                 if read and not connection.tailnet_current
                 else Cell(),
                 connection.link_facts,
+                Section(f"About {connection.peering.address}", address, folded=True, id="about-address")
+                if connection.peering and connection.peering.public
+                else Cell(),
                 # The keys the rows above rest on, wanted only when the claim is doubted.
                 Section(
                     "Both node keys",

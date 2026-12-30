@@ -449,7 +449,7 @@ def asked_row(held: ApprovalRequest, instance: str, *, among: bool = False) -> F
 
 
 # What a press is refused with when the instance its link names no longer offers it.
-STALE_INSTANCE: Final = "This press is no longer offered where it was opened. Start again from that page."
+STALE_INSTANCE: Final = "This changed since you opened the page. Reload it and try again."
 # What a call is refused with that names a workflow HQ has none of.
 NO_WORKFLOW: Final = "No workflow answers to that name. The `sequences` read names each instance."
 # What a press of a workflow whose instances are its offers is refused with where none offers it.

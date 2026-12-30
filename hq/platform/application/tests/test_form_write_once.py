@@ -221,7 +221,7 @@ def command_page_update() -> Site:
 def command_page_delete() -> Site:
     """A record's delete, whose resend names one its page no longer offers."""
 
-    kept, other = ({"__target": pk, "confirm": pk} for pk in (_expense(item=item).pk for item in ("Kept", "Other")))
+    kept, other = ({"__target": _expense(item=item).pk} for item in ("Kept", "Other"))
     return _command_page("expense.delete", {**kept, CONFIRMATION: "on"}, other)
 
 

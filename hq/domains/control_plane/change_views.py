@@ -11,7 +11,7 @@ from django.urls import reverse_lazy
 from pydantic import ValidationError
 
 from hq.platform.application.action_links import Press
-from hq.platform.application.approval_review import compare
+from hq.platform.application.approval_review import check_first, compare
 from hq.platform.application.approval_subjects import Change as AskedChange
 from hq.platform.application.capabilities import command_spec
 from hq.platform.application.entity_links import page_url
@@ -55,8 +55,7 @@ def _refused(field: forms.Field, error: Mapping[str, Any]) -> str:
 
 
 def _compared(change: AskedChange) -> tuple[Body, ...]:
-    warned = (Notice("Check first", each) for each in change.warnings)
-    return *warned, Change(compare(dict(change.before or {}), dict(change.after or {}), label=""))
+    return *check_first(change.warnings), Change(compare(dict(change.before or {}), dict(change.after or {}), label=""))
 
 
 class QueuedPress(CommandPress):

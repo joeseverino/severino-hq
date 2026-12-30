@@ -105,7 +105,7 @@ const drawMap = (workspace) => {
       search.value = "";
       filter();
     } else if (event.key === "Enter") {
-      // The field is in the view's form, whose Filter Enter would send: here
+      // The field is in the view's form, which Enter would send: here
       // Enter opens the first card the words find instead.
       event.preventDefault();
       const first = nodes.find((node) => !node.hidden);

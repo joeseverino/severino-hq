@@ -1478,7 +1478,10 @@ time to stop and report) or the operation was cancelled. A run whose lease
 lapses, its worker unheard, may have changed machines. So the next claim, or the next ask for a
 run (`claims.release_lapsed`, the one rule for a lapsed lease), ends it
 `cancelled` with `reason: OutcomeUnknown` instead of queuing it again, unless
-its playbook's `retry` is `safe`. Work claimed `claims.TRIES` times without an end
+its playbook's `retry` is `safe`. A stop and a restart never repeat either, on
+any container: a second would undo what a person did since the first. HQ says it
+can't tell how one ended, except its own container's, which succeeded where HQ
+started after the claim. Work claimed `claims.TRIES` times without an end
 ends when its lease lapses again: a run the same way, anything else `failed`. A playbook worker does one thing at a
 time and names its claims, so its claim under a new name also lets go of what it
 claimed before, however long that lease had to run. A report HQ refuses, for its
@@ -2814,9 +2817,9 @@ asked for. Each scan reports every machine and profile the worker has a login
 for, never an address, user or key, and a run is held to the newest scan's
 (`playbook_reach.reached`). Every page and read that offers a run or names
 where one runs asks the same answer (`playbook_reach.reachable`), so nothing
-is offered that the run would refuse. The refusal lists each missing pair in
-`details.missing`, and says that a login added since the last scan is seen
-after the next one. That list is the worker's word, so a worker that lies can
+is offered that the run would refuse. The refusal names the machines, with each missing pair in
+`details.missing`. A login added since the last scan is seen after the next
+one. That list is the worker's word, so a worker that lies can
 only make the early refusal wrong. The worker's own check at the claim still
 holds.
 

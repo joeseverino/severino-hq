@@ -199,13 +199,17 @@ _DECLARED = {
     # line held beneath one, or the empty state that says nothing matches.
     # Never the copy a filter bar's sizer holds, which no one reaches: the
     # search is found by the name it is sent as, which the copy drops.
-    "table_search": _S("[data-table-toolbar] input[name=q]", "partials/_table_toolbar.html"),
-    "table_filter": _S("[data-table-toolbar] .table-filter-menu > [popovertarget]", "partials/_table_toolbar.html"),
+    "table_search": _S("form[data-fragment-entries] input[name=q]", "partials/_table_toolbar.html"),
+    "table_filter": _S(
+        "form[data-fragment-entries] .table-filter-menu > [popovertarget]", "partials/_table_toolbar.html"
+    ),
     "table_filter_panel": _S(
-        "[data-table-toolbar] .table-filter-menu > [popover]:not([inert] *)", "partials/_table_toolbar.html"
+        "form[data-fragment-entries] .table-filter-menu > [popover]:not([inert] *)", "partials/_table_toolbar.html"
     ),
     "table_filter_box": _S("input[type=checkbox][name]"),
-    "table_toggle": _S("[data-table-toolbar] .table-toggle input:not([inert] *)", "partials/_table_toolbar.html"),
+    "table_toggle": _S(
+        "form[data-fragment-entries] .table-toggle input:not([inert] *)", "partials/_table_toolbar.html"
+    ),
     "table_rows": _S("main .data-table > tbody > tr:not(.row-detail)", "data_table"),
     "table_empty": _S("main [data-empty-state]", "partials/_empty_state.html"),
     "sort_link": _S("main a.table-sort-link", "partials/_table_heading.html"),

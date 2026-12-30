@@ -12,6 +12,15 @@ from hq.platform.application.describe import Describe
 from hq.platform.application.json_schemas import LABELS
 from hq.platform.application.routes import reverse_if_there
 from hq.platform.application.tone import Tone, TonedChoices
+from hq.platform.application.ui import ended
+lazy from hq.platform.application.mail_policy import (
+    DKIM_LABEL,
+    DMARC_LABEL,
+    is_null_mx,
+    parse_dmarc,
+    parse_spf,
+    unquote,
+)
 
 from ..connection_shapes import API_TOKEN, ConnectionRef
 from ..consoles import cloudflare_dashboard
@@ -377,7 +386,24 @@ def _dns_record_key_hint(spec: dict[str, Any]) -> str:
 
 
 def _dns_record_removal_note(spec: dict[str, Any]) -> str:
-    record_type = DNS_RECORD_TYPES_BY_ID.get(str(spec.get("record_type", "")).upper())
+    """What this one record does that stops with it, else what one of its type does."""
+
+    record = CloudflareDNSRecordSpec.model_construct(**spec)
+    name, content = normalized_hostname(record.name), unquote(record.content)
+    if record.record_type == "MX" and is_null_mx((record,)):
+        return ended(f"Mail servers will try to deliver to {name}")
+    if record.record_type == "TXT":
+        if parse_spf(content).valid:
+            return f"Mail from {name} may be marked as spam."
+        if name.startswith(DMARC_LABEL):
+            domain = name.removeprefix(DMARC_LABEL)
+            return f"Mail faking {domain} is easier to deliver."
+        # An empty key is one already revoked (RFC 6376), so nothing signed with it passes now.
+        if DKIM_LABEL in name and parse_dmarc(content).get("p"):
+            return "Mail signed with this key fails its check."
+        if "verification" in f"{name} {content.partition('=')[0]}".lower():
+            return f"A service may stop trusting that {name} is yours."
+    record_type = DNS_RECORD_TYPES_BY_ID.get(record.record_type)
     return record_type.removal_impact if record_type else ""
 
 
@@ -451,7 +477,7 @@ class CloudflareDNSRecordRemoval(ProviderModel):
     removed: bool
 
 
-DNS_RECORD = ProviderSpec(
+DNS_RECORD: ProviderSpec[readings.DnsRecordRecord] = ProviderSpec(
     DNS_RECORD_KIND,
     "A DNS record anyone on the internet can look up.",
     CloudflareDNSRecordSpec,

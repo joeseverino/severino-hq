@@ -25,6 +25,7 @@ lazy from hq.platform.application.approval_review import (
     grouped,
     settled,
 )
+lazy from hq.platform.application.approval_subjects import ToRun
 lazy from hq.platform.application.approvals import APPROVE, DECISIONS, MOVED, NO_OFFER, Offer, _decision_link
 lazy from hq.platform.application.asks import DONE, QUEUED, RUNNING, Ask, Standing
 lazy from hq.platform.application.capability_policy import Column, Group, PolicyCell, Row, Rule
@@ -190,7 +191,12 @@ def _approval(
         "decided_by": decided_by,
         "tone": "attention" if pending else "",
         "preview": shown,
-        "warnings": ("The check playbook can read changed files beyond its playbook and roles.",) if pending else (),
+        "warnings": (
+            "The check playbook can read changed files beyond its playbook and roles.",
+            ToRun("To start it again, run:", 'ssh example-host-01 "sudo docker start app"'),
+        )
+        if pending
+        else (),
         "ends": ends,
         **following(shown, work),
         "resource_url": applies_url,

@@ -16,7 +16,7 @@ the view that draws it all. map_id names a map where a page
 draws more than one: the ids of its lanes, its details and its bar's fold are
 drawn from it, and a page of one map takes the topology page's own.
 {% endcomment %}{% url 'control_plane:topology' as main_lanes_url %}{% with map_region=map_id|default:"map" map_parts=map_id|default:"topology" %}
-<div data-topology data-focus="{{ focus_node }}">
+<div data-topology data-fragment-entries data-focus="{{ focus_node }}">
   {% comment %}
   One bar, in the order a reader narrows: a name, then which view (the
   server's question, which its Filter sends), then the kinds. The main lanes

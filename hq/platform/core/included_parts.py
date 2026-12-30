@@ -436,8 +436,7 @@ PARTS = (
         rules="""
         **A connection is its two ends and the link between them.** It draws You, the link and HQ side by
         side, the link in its network's color and the verdict's. It stacks the three in one column when
-        its own box is too narrow for them, wherever it is drawn. Its `#carriage` is a fact's value: which
-        network the link rides over, with a lookup of the address a link across the internet comes from.
+        its own box is too narrow for them, wherever it is drawn.
         The dialog's shell before the panel arrives (`partials/_connection_loading.html`) is the panel's
         own box.
         """,

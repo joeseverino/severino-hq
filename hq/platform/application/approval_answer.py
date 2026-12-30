@@ -103,7 +103,7 @@ def change_answer(held: ApprovalRequest, entry: Mapping[str, Any]) -> ChangeAnsw
         "diff": list(shown.lines),
         "nothing": shown.nothing if shown.empty else "",
         "whole": {"said": shown.more_label, "url": link_url(shown.more_url)} if shown.more_url else None,
-        "warnings": list(entry["warnings"]),
+        "warnings": [str(each) for each in entry["warnings"]],
         "facts": [_fact(fact) for fact in entry["facts"] if not fact.said.says_nothing],
     }
 

@@ -44,7 +44,6 @@ from .findings.steps import Do, Yours
 from .labels import dotted
 from .projection import projected
 from .reading_facts import OnEachMachine, ReadingRow
-from .record_errors import worded
 from .security import Principal
 from .tone import Tone
 from .ui import ended
@@ -70,8 +69,6 @@ RULE = "login-refused"
 UNTIL_LET_IN = timedelta(hours=1)
 # The longest a run asked before a try waits its turn and still ends since it.
 WAITED = timedelta(days=1)
-# Why a run is refused before it starts while a machine it logs in to refuses its login.
-LOGIN_REFUSED = worded("A machine this runs on rejects its login. Authorize its key there first.")
 
 
 @MESSAGE

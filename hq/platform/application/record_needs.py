@@ -188,7 +188,14 @@ def forgotten(record) -> bool:
 
 # What a record must meet for HQ to delete what it describes: one whose
 # connection only reads is forgotten, so its type is all there is to ask.
-REMOVABLE = (replace(acting(OperationRequest.Action.DELETE)[0], applies=lambda record: not forgotten(record)),)
+REMOVABLE = (
+    Need(
+        "hqs-to-write",
+        lambda record: (sourced := PROVIDERS[record.kind].sourced) is None or not sourced(record),
+        "Managed by HQ. You can only enable or disable it",
+    ),
+    replace(acting(OperationRequest.Action.DELETE)[0], applies=lambda record: not forgotten(record)),
+)
 
 
 def declaring(each: Declaration, author: Principal | None) -> tuple[Need, ...]:

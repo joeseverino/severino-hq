@@ -6,6 +6,7 @@ worker has tried, and the rest goes on."""
 from datetime import datetime
 from typing import Any, Final, NamedTuple
 
+from django.conf import settings
 from django.db import transaction
 from django.db.models import OuterRef, Q
 from django.utils.text import Truncator
@@ -20,6 +21,8 @@ from .run_outcome import OUTCOME, Ending, ended_as
 from .ui import ended
 lazy from .automation_runs import other_profiles
 lazy from .cadence import AUTOMATION_WORK, ask
+lazy from .entity_links import record_name
+lazy from .hq_self import is_own
 
 # Untried work first, then by when it was asked: work that stopped its worker
 # never stands before work that has yet to have a turn.
@@ -80,8 +83,30 @@ def _unheard(operation: OperationRequest, message: str = "", reason: str = "", *
     end(operation, OperationRequest.State.FAILED, failed, lapsed=lapsed)
 
 
-def _repeats(run: OperationRequest) -> bool:
-    return run.resource is not None and run.resource.spec.get("retry") == "safe"
+# A second one would undo what a person did since the first.
+_ACTS_ONCE: Final = {OperationRequest.Action.STOP: "stopped", OperationRequest.Action.RESTART: "restarted"}
+
+
+def _repeats(work: OperationRequest) -> bool:
+    if work.action == OperationRequest.Action.RUN:
+        return work.resource is not None and work.resource.spec.get("retry") == "safe"
+    return work.action not in _ACTS_ONCE
+
+
+def _untold(operation: OperationRequest) -> None:
+    """End lapsed work that never repeats as one HQ can't tell the outcome of,
+    but a stop or a restart of HQ's own container, which HQ started again since."""
+
+    did = _ACTS_ONCE.get(OperationRequest.Action(operation.action))
+    if did is None or operation.resource is None:
+        _unheard(operation, lapsed=True)
+        return
+    spec, claimed_at = operation.resource.spec, operation.claimed_at
+    if claimed_at and claimed_at < settings.BOOTED_AT and is_own(spec.get("host", ""), spec.get("name", "")):
+        end(operation, OperationRequest.State.SUCCEEDED, {"message": ended(f"HQ {did}"), "changed": True}, lapsed=True)
+        return
+    name = record_name(operation.resource.kind, spec, operation.resource.key)
+    stopped(operation, {}, f"HQ can't tell whether {name} {did}", lapsed=True)
 
 
 def release_lapsed(now: datetime, *, claiming: Claiming | None = None) -> None:
@@ -90,9 +115,9 @@ def release_lapsed(now: datetime, *, claiming: Claiming | None = None) -> None:
     Asked before every claim, so work nobody is doing never holds a playbook or
     a machine. What the worker ``claiming`` left behind is let go with it,
     however long its lease had yet to run. A run its manifest does not call
-    safe to repeat (``_repeats``) may have changed machines before its worker
-    stopped, so running it again could act twice: it ends as one whose outcome
-    is unknown, and its playbook's page says what its retry
+    safe to repeat, a stop and a restart (``_repeats``) may have acted before
+    their worker stopped, so again could act twice: each ends as one whose
+    outcome is unknown (``_untold``), and a playbook's page says what its retry
     (``AdoptedProcedure.retry``) lets it do next (``RETRY_WORDS``). Work for a
     switched-off record is called off, and work claimed ``TRIES`` times ends
     (``_unheard``). Each ending is saved under its own id.
@@ -103,8 +128,8 @@ def release_lapsed(now: datetime, *, claiming: Claiming | None = None) -> None:
     for operation in OperationRequest.objects.select_for_update().select_related("resource").filter(unheld):
         run = operation.action == OperationRequest.Action.RUN
         with own_operation(operation):
-            if run and not _repeats(operation):
-                _unheard(operation, lapsed=True)
+            if not _repeats(operation):
+                _untold(operation)
             elif switched_off(operation):
                 call_off(operation)
             elif operation.attempt_count >= TRIES:

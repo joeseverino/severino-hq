@@ -32,6 +32,7 @@ from hq.domains.control_plane.models import (
     WorkflowInstance,
 )
 from hq.domains.control_plane.observations.cloudflare import ACCESS_APP_KIND, WORKER_KIND
+from hq.domains.control_plane.observations.host import UNIT_KIND
 from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
 from hq.domains.control_plane.playbook_models import SourceProposal
 from hq.domains.control_plane.provider_adapters.cloudflare import DNS_RECORD_KIND
@@ -588,7 +589,15 @@ EXAMPLES = (
     CommandExample(
         command="infrastructure.resource.remove",
         kept=partial(record, DNS_RECORD_KIND, DNS),
-        breaks={"takes-verb": changed(ManagedResource, kind=CERTIFICATE_KIND)},
+        breaks={
+            "takes-verb": changed(ManagedResource, kind=CERTIFICATE_KIND),
+            "hqs-to-write": changed(ManagedResource, kind=UNIT_KIND),
+        },
+    ),
+    CommandExample(
+        command="infrastructure.resource.stop",
+        kept=partial(record, CONTAINER_KIND, {"connection_ref": "example-portainer", "host": "edge", "name": "app"}),
+        breaks={},
     ),
     CommandExample(
         command="infrastructure.resource.accept_observed",

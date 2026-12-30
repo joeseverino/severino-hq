@@ -20,7 +20,7 @@ from hq.platform.application.labels import Listed, capfirst, dotted
 from hq.platform.core.network import IGNORED, JUDGED, PROXY, split_host_port
 
 from .. import tailnet
-from ..checks import Check, Reading, Standing
+from ..checks import Standing
 from ..entity_links import entity_link
 from ..path_model import Evidence, Hop, HopCheck, HopSource, Route, ServicePath, last_machine
 from ..paths import hq_path, why_unread
@@ -207,9 +207,6 @@ def _joined_hop(hop: Hop, context: _Context, checks: tuple[CheckResult, ...]) ->
     if judge is None:
         return hop
     evidence, check = judge(hop, context)
-    if isinstance(check, CheckResult):
-        # A check of the hop's own, drawn and counted with the standard's there.
-        return replace(hop, evidence=evidence, checks=(check, *hop.checks))
     return replace(_with_leg(hop, context.found), evidence=evidence, check=check)
 
 
@@ -455,7 +452,7 @@ def own_container_id() -> str:
     return found.group(1)[:12] if found else ""
 
 
-def _answered(hop: Hop) -> Reading:
+def _container(hop: Hop, _context: _Context):
     """Whether HQ answered from the container its path reaches, by the one
     thing a process knows about its own: the container Docker started it in."""
 
@@ -470,34 +467,17 @@ def _answered(hop: Hop) -> Reading:
         )
     )
     if not known:
-        return Reading.unavailable("No container ID to compare with")
+        return (), HopCheck(Standing.UNAVAILABLE, "No container ID to compare with.")
     here = own_container_id()
     if not here:
-        return Reading.unavailable("HQ is not running in a container it can name")
+        return (), HopCheck(Standing.UNAVAILABLE, "HQ is not running in a container it can name.")
+    evidence = (Evidence("Container ID", here, "The container Docker started HQ in."),)
     # Where and when the IDs were read is the step's own line.
     if here in known:
-        return Reading.met(here, detail=ended(f"The container read lists this ID for {hop.name}"))
-    listed = ended(f"The container read lists {get_text_list(known, 'and')} for {hop.name}")
-    return Reading.unavailable(evidence=here, detail=listed)
-
-
-ANSWERED = Check(
-    "answered",
-    "HQ answered from this container",
-    _answered,
-    "",
-    None,
-    unmet="HQ answered from another container",
-    hop="container",
-    boundary="Workload identity",
-    mechanism="Docker's container ID",
+        return evidence, HopCheck(Standing.MET, "HQ answered from this container.")
     # Another ID than the reading's is the reading's age until a current one says so.
-    breaks=(),
-)
-
-
-def _container(hop: Hop, _context: _Context):
-    return (), CheckResult(ANSWERED, ANSWERED.test(hop))
+    listed = ended(f"The container read lists {get_text_list(known, 'and')} for {hop.name}")
+    return evidence, HopCheck(Standing.UNAVAILABLE, listed)
 
 
 def _hq(_hop: Hop, context: _Context):

@@ -44,6 +44,7 @@ lazy from hq.domains.control_plane.provider_adapters.caddy import PublishInput
 lazy from hq.domains.control_plane.provider_adapters.declarations import DELIVERY_TARGET_KIND
 lazy from hq.domains.control_plane.provider_adapters.github import MergeInput, ProposeInput, SaveInput
 lazy from hq.domains.control_plane.provider_adapters.github_account import ACCOUNT_KIND, GitHubGrantKept, GitHubMadeAs
+lazy from hq.domains.control_plane.provider_adapters.portainer import StopInput
 lazy from hq.domains.control_plane.secret_shapes import struck
 
 from . import agent_access
@@ -91,6 +92,7 @@ lazy from .automation_verdict import BEHIND, behind, next_ahead, run_overtaken, 
 lazy from .cadence import WORKER_WORK, ask, swept
 lazy from .certificate_renewal import Certificate
 lazy from .certificates import certificate_expires, served
+lazy from .containers.standard import docker_carriers
 lazy from .dependency_updates import covered
 lazy from .findings.derived import auto_remediable
 lazy from .landings import landing_body
@@ -232,6 +234,9 @@ def _contract(operation: OperationRequest) -> dict[str, Any]:
     }
     if operation.resource is not None and operation.resource.kind == ACCOUNT_KIND:
         pending["input"] = handed(operation.resource)
+    if operation.action == OperationRequest.Action.STOP and operation.resource is not None:
+        spec = operation.resource.spec
+        pending["input"] = StopInput(carries_docker=(spec.get("host"), spec.get("name")) in docker_carriers())
     if (shape := inputs.get(operation.action)) is not None:
         named = shape.__required_keys__ | shape.__optional_keys__
         pending["input"] = {name: value for name, value in (operation.input or {}).items() if name in named}

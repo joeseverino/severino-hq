@@ -91,7 +91,7 @@ class ReportsView(PageMixin, TemplateView):
         expenses_url = with_query(reverse("expenses:list"), {"year": year}) if spent.count else ""
         years = {*years_of(Expense, "date"), *years_of(Asset, "purchase_date"), timezone.localdate().year}
         return (
-            Filters((Select("year", sorted(years, reverse=True), year, "Year", at_once=True),)),
+            Filters((Select("year", sorted(years, reverse=True), year, "Year"),)),
             Section(
                 f"{year} totals",
                 Band(

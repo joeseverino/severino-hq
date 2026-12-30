@@ -833,7 +833,7 @@ OPENINGS = {
         ("worker_arrives",),
         ("worker_reports_a_run", "succeeded"),
     ),
-    "an approved apply of a head reported long after HQ gave it up": (
+    "an approved apply of a head reported long after HQ gave it up, and its preview then not turned down": (
         ("github_reads_the_playbooks_head", HEADS[0]),
         ("worker_scans_the_head",),
         ("worker_arrives",),
@@ -846,6 +846,7 @@ OPENINGS = {
         ("time_passes", 61),
         ("worker_arrives",),
         ("worker_reports_a_run", "succeeded"),
+        ("preview_is_rejected", "person"),
     ),
     "a head's preview turned down while an agent's apply of it waits, its playbook then adopted anew": (
         ("github_reads_the_playbooks_head", HEADS[0]),

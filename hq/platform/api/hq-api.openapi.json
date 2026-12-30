@@ -14290,19 +14290,6 @@
         },
         "type": "object"
       },
-      "DeclaredHostUnitSpec": {
-        "properties": {
-          "kind": {
-            "const": "host.unit",
-            "description": "What type of record it is.",
-            "type": "string"
-          },
-          "spec": {
-            "$ref": "#/components/schemas/HostUnitSpec"
-          }
-        },
-        "type": "object"
-      },
       "DeclaredMachineSpec": {
         "properties": {
           "kind": {
@@ -19246,30 +19233,6 @@
         },
         "type": "object"
       },
-      "HostUnitSpec": {
-        "additionalProperties": false,
-        "description": "One unit HQ's release installs, by name, asked only not to have\nfailed, since its unit file is the release's and HQ does not edit it.",
-        "properties": {
-          "failure": {
-            "const": "",
-            "default": "",
-            "description": "The failed state systemd reports for the unit, with its result. A declaration leaves it empty.",
-            "title": "Failure",
-            "type": "string"
-          },
-          "unit": {
-            "description": "The unit's name, as systemd knows it.",
-            "maxLength": 255,
-            "pattern": "^(?:[A-Za-z0-9:_.@-]|\\\\x[0-9a-f]{2})+\\.(?:service|socket|mount|automount|swap|target|path|timer|slice)$",
-            "title": "Unit",
-            "type": "string"
-          }
-        },
-        "required": [
-          "unit"
-        ],
-        "type": "object"
-      },
       "HqImportRequest": {
         "additionalProperties": false,
         "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
@@ -20494,10 +20457,6 @@
               {
                 "$ref": "#/components/schemas/DeclaredCloudflareAccessNamesSpec",
                 "title": "Declared cloudflare access names spec"
-              },
-              {
-                "$ref": "#/components/schemas/DeclaredHostUnitSpec",
-                "title": "Declared host unit spec"
               }
             ],
             "description": "The command: the fields its input schema names.",
@@ -20714,10 +20673,6 @@
               {
                 "$ref": "#/components/schemas/DeclaredCloudflareAccessNamesSpec",
                 "title": "Declared cloudflare access names spec"
-              },
-              {
-                "$ref": "#/components/schemas/DeclaredHostUnitSpec",
-                "title": "Declared host unit spec"
               }
             ],
             "description": "A field left out keeps its value.",
@@ -35647,7 +35602,7 @@
             "description": "When it came to stand so, an ISO 8601 date-time; null when unsaid."
           },
           "state": {
-            "description": "Its state in one word: `off`, `drifted`, `under_way`, `degraded`, `pending`, `unseen`, `stale`, `working`, `recorded`, `unread`, `away` or `stopped`.",
+            "description": "Its state in one word: `off`, `drifted`, `under_way`, `degraded`, `pending`, `applying`, `unseen`, `stale`, `working`, `recorded`, `unread`, `away` or `stopped`.",
             "type": "string"
           },
           "tone": {

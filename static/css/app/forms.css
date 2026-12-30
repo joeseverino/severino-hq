@@ -402,6 +402,10 @@ select:not(:has(option[value="other"]:checked)) + .select-other { display: none;
 .filter-bar-controls > input[type=search]:not(:placeholder-shown) { padding-inline-end: calc(var(--space-5) + 1em); }
 /* A choice is as wide as its longest option, so the bar holds still as the choice changes (never `field-sizing`, which follows the option chosen), and narrower only in a bar too narrow for it. */
 .filter-bar-controls > select { max-width: 100%; min-width: 0; }
+/* A bar asks its own page as it is changed (fragment.js), so the button that sends it is for a page no script runs on. */
+@media (scripting: enabled) {
+  .filter-bar[data-fragment-entries] :is([type=submit], .layout-row:not(:has(> a))) { display: none; }
+}
 /* A control a script shows only once it has something to act on. */
 .filter-bar-controls > [hidden], .filter-bar-choices > [hidden] { display: none; }
 

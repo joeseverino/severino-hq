@@ -111,7 +111,7 @@ class RecordPageTests(TestCase):
                 ("unread", {"conditions": READY, "last_observed_at": now - timedelta(days=2)}),
                 ("drifted", {"conditions": drift, "last_observed_at": now}),
                 ("degraded", {"conditions": fault, "last_observed_at": now}),
-                ("pending", {"generation": 2, "conditions": READY, "last_observed_at": now}),
+                ("applying", {"generation": 2, "conditions": READY, "last_observed_at": now}),
                 ("off", {"enabled": False, "conditions": READY, "last_observed_at": now}),
                 ("unseen", {"conditions": READY, "last_observed_at": now - timedelta(days=14)}),
                 ("unread", {"conditions": []}),

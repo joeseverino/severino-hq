@@ -218,7 +218,7 @@ class ToolsTests(TestCase):
             page = self.client.get(reverse("control_plane:tools"), {"tab": "dns", "address": address, "refresh": "1"})
         self.assertTrue(run.called)
         self.assertFalse(any(call.args[1].get("refresh") for call in run.call_args_list), "a GET reached out again")
-        (again,) = select(page, "formaction", reverse("address_look_up_again"))
+        (again,) = select(page, "formaction", reverse("address_look_up"))
         self.assertEqual((again.attrs["name"], again.attrs["value"]), ("address", address))
 
         with mock.patch("hq.platform.core.writes.run_posted", return_value=Ran({"ok": True})) as run:

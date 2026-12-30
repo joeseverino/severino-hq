@@ -70,6 +70,7 @@ from .site_servers import (
     PRIVATE_CA,
     ROUTE_KIND,
     SERVED,
+    SIGNED_IN,
     Behind,
     Resolves,
     SiteServer,
@@ -80,6 +81,7 @@ from .site_servers import (
     leaving,
     line_of,
     loads,
+    machine_behind,
     managed,
     rejected,
     resolves,
@@ -97,6 +99,7 @@ lazy from .automation_heads import setup_of
 lazy from .cadence import ask
 lazy from .capabilities import Consented, command_spec, consent
 lazy from .capability_policy import permit
+lazy from .containers.standard import hands_out_docker
 lazy from .doors import is_hq
 lazy from .entity_links import entity_link
 lazy from .hq_self import hq_hostnames, sign_in_hostname
@@ -106,6 +109,7 @@ lazy from .landings import Landing
 lazy from .pins import follow
 lazy from .sequence_steps import Flow
 lazy from .sweep_verdict import subject_clocks
+lazy from .whereabouts import holder
 
 # What a load hands on: the setup's instance it goes with, by name.
 WITHIN: Final = "within"
@@ -254,6 +258,14 @@ class SiteChange:
         return f"{self.renames} points to"
 
     @property
+    def _behind(self) -> str:
+        return machine_behind(self.server, self.renames or self.name)
+
+    def _hands_out_docker(self, port: str) -> bool:
+        app = holder(self._behind, port)
+        return bool(app) and hands_out_docker(self._behind, app)
+
+    @property
     def warnings(self) -> tuple[str, ...]:
         """What it is known to end in that its lines do not say."""
 
@@ -267,6 +279,8 @@ class SiteChange:
                 )
             elif file and not managed(self.name):
                 found.append(f"No managed certificate covers {self.name}, so browsers will reject it.")
+        if self.now and LETS_IN.get(self.now["snippet"]) != SIGNED_IN and self._hands_out_docker(self.now["upstream"]):
+            found.append(f"Anyone who opens it can control Docker on {self._behind}, unless it asks them to sign in.")
         if self.left.now and self.left.now == resolves(self.renames, self.server).now:
             found.append(ended(f"An unmanaged DNS record still points {self.renames} to {self.server.name}"))
         return tuple(found)

@@ -421,7 +421,7 @@ class DemoSiteTests(unittest.TestCase):
         for path in sorted(lists):
             with self.subTest(path=path):
                 waiting.goto(self.origin + path)
-                choice = page.locator("[data-table-toolbar] input[type=checkbox]").first
+                choice = page.locator("form[data-fragment-entries] input[type=checkbox]").first
                 # A list that offers no filter (a log read newest first) is searched only.
                 if choice.count():
                     opened(choice)
@@ -432,15 +432,15 @@ class DemoSiteTests(unittest.TestCase):
                     page.wait_for_url(re.compile(rf"[?&]{re.escape(name)}="))
                     page.wait_for_function("() => !document.querySelector('main[aria-busy]')")
                     self.assertEqual(page.locator(_SAID).count(), 0, "the filter was saved")
-                    ticked = page.locator(f'[data-table-toolbar] input[name="{name}"][value="{value}"]')
+                    ticked = page.locator(f'form[data-fragment-entries] input[name="{name}"][value="{value}"]')
                     self.assertTrue(ticked.is_checked(), "the copy shows the filter it answers")
                     filtered.append(path)
                 # Each field typed in, found by the name it is sent as: the list's
                 # own search (q) and each typed filter (its filter's name).
-                fields = page.locator("[data-table-toolbar] input[type=search][name]")
+                fields = page.locator("form[data-fragment-entries] input[type=search][name]")
                 for name in [fields.nth(at).get_attribute("name") for at in range(fields.count())]:
                     waiting.goto(self.origin + path)
-                    field = opened(page.locator(f'[data-table-toolbar] input[type=search][name="{name}"]'))
+                    field = opened(page.locator(f'form[data-fragment-entries] input[type=search][name="{name}"]'))
                     field.press_sequentially("example", delay=40)
                     expect(page.locator(_SAID)).to_have_text(_NO_ANSWER)
                     self.assertEqual(page.url, self.origin + path, f"typing in {name} reloads nothing")

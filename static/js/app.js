@@ -66,14 +66,6 @@
   }
 }
 
-// A choice (a box or a select) marked `data-submit-on-change`, or in a form
-// so marked, sends its form as it changes.
-document.addEventListener("change", (event) => {
-  const choice = event.target;
-  if (!choice.matches?.("select, input[type=checkbox], input[type=radio]")) return;
-  if (choice.closest("[data-submit-on-change]")) choice.form?.requestSubmit();
-});
-
 // Dense pages provide only stable section metadata and ordinary fragment
 // targets. HQ marks the section currently being read; links and history still
 // work as plain HTML when this enhancement is unavailable. The chrome's heights

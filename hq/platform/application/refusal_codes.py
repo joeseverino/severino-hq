@@ -67,7 +67,7 @@ class Code(StrEnum):
     FORBIDDEN = auto(), 403, "it has no grant for this", (Door.ENDPOINT, Door.CAPABILITY)
     # The operator's standing rule refuses this client. Like a missing grant,
     # no change to the request gets it through.
-    DENIED_BY_POLICY = auto(), 403, "the operator's rule refuses this client", (Door.CAPABILITY,)
+    DENIED_BY_POLICY = auto(), 403, "a rule on the Agents page blocks it", (Door.CAPABILITY,)
     # Also a field's ``ValidationError`` code where the field names a record (a
     # model's reference column), so the call is answered as a missing record is.
     NOT_FOUND = auto(), 404, "the record it names is not there", (Door.RESOURCE, Door.CAPABILITY)

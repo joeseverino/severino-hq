@@ -410,6 +410,12 @@ Your servers' sites, kept in a git repository on your own server.
 
 A private repository and an account for HQ with two tokens. HQ's setup script makes them. [Setup page](https://forgejo.org/docs/v15.0/user/authentication/token-scope/)
 
+Give it these permissions, and no others.
+
+To make changes, with manages on (without it, the read level of each that has one):
+
+- `write:repository`
+
 Each token reaches the one repository alone.
 
 [A git host of your own](Forgejo.md#3-connect-it-in-hq)

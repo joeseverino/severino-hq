@@ -237,13 +237,13 @@ APPLICABLE: Final = (
     Need(
         "preview-passed",
         lambda preview: preview.state == OperationState.SUCCEEDED,
-        "Only a preview that passed is applied",
+        "This preview did not pass, so it can't be applied",
     ),
     Need("preview-current", lambda preview: not outdated(preview.input or {}), OUTDATED),
     Need(
         "preview-newest",
         lambda preview: not replaced(preview),
-        "Only the newest preview of a playbook's head is applied",
+        "A newer preview replaced this one",
     ),
     Need(
         "preview-changes",

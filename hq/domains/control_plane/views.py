@@ -12,6 +12,7 @@ from django.views import View
 from django.views.generic import TemplateView
 
 from hq.platform.application.action_links import Press
+from hq.platform.application.approval_review import check_first
 from hq.platform.application.asks import AskMixin
 from hq.platform.application.capabilities import capability_words, command_spec
 from hq.platform.application.command_forms import CONFIRMATION, command_form_class
@@ -22,7 +23,7 @@ from hq.platform.application.doors import NOBODY
 from hq.platform.application.entity_links import EntityLink, entity_link, kind_label, page_url, record_name
 from hq.platform.application.freshness import reading_age
 from hq.platform.application.history import asked_by
-from hq.platform.application.infrastructure import serialize_resource
+from hq.platform.application.infrastructure import removed, serialize_resource
 from hq.platform.application.instances import of_record, record_way, taken_by
 from hq.platform.application.inventory import changed_outside, service_hostnames
 from hq.platform.application.labels import Listed, field_label, say
@@ -32,7 +33,6 @@ from hq.platform.application.outward_links import site_press
 from hq.platform.application.page_body import Confirm, Filters, Notice, Problems, Readout, Section, Select
 from hq.platform.application.pages import PAGE, PageAction, page_context
 from hq.platform.application.payload_words import value_words
-from hq.platform.application.pieces import Partial
 from hq.platform.application.quoted import Quoted
 from hq.platform.application.record_errors import Refused
 from hq.platform.application.record_pages import RecordListMixin, RecordPageMixin
@@ -43,7 +43,6 @@ from hq.platform.application.refusal_status import refusal_response
 from hq.platform.application.relationships import relationships_for
 from hq.platform.application.resource_capabilities import (
     REMOVAL_CAPABILITY,
-    channels_inside,
     resource_capabilities,
 )
 from hq.platform.application.resource_context import (
@@ -62,7 +61,7 @@ from hq.platform.application.resource_refusals import RECORDS
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import safe_next, web_principal
 from hq.platform.application.service_context import change_table, operation_history
-from hq.platform.application.tables import Cell, DataTable, Fact, Field, Group, Piece, Row, codes, links, quiet
+from hq.platform.application.tables import Cell, DataTable, Fact, Field, Group, Row, codes, links, quiet
 from hq.platform.application.tone import Phrase, Tone
 from hq.platform.application.topology_model import RELATIONS
 from hq.platform.application.ui import counted
@@ -72,6 +71,7 @@ from hq.platform.application.work_runs import WorkRun, run_rows
 from hq.platform.core.templatetags.action_tags import POST_FORM_ID
 from hq.platform.core.writes import CommandPress, attachment
 lazy from hq.platform.application.certificates import certificate_expires, served
+lazy from hq.platform.application.container_stop import stopping
 lazy from hq.platform.application.containers.facts import declared_facts
 lazy from hq.platform.application.page_relations import for_container, press_trail, record_trail, relations
 lazy from hq.platform.application.paths import path_to
@@ -84,7 +84,7 @@ from .names import LEADS_TO
 from .observations.portainer import CONTAINER_KIND
 from .provider_adapters.tls import PublishedFact
 from .provider_spec import ReadoutRow, expiry_phrase
-from .providers import PROVIDERS, describe_providers, read_spec, readout_rows, shown_spec
+from .providers import PROVIDERS, describe_providers, readout_rows, shown_spec
 lazy from .container_views import WatchedContainer
 
 if TYPE_CHECKING:
@@ -201,17 +201,6 @@ def _removal_rows(resource) -> dict[str, tuple[Fact, ...]]:
     }
 
 
-def _removal_note(resource) -> str:
-    """What this particular removal costs, if the provider says."""
-
-    note = PROVIDERS[resource.kind].removal_note
-    if note is None:
-        return ""
-    # A confirmation page that cannot render is worse than one missing a
-    # sentence, and this is the page an operator uses to stop.
-    return read_spec(resource.kind, resource.spec, note) or ""
-
-
 class ResourceRemoveView(CommandPress):
     """Ask first, then queue removal of the record itself, with why.
 
@@ -235,10 +224,6 @@ class ResourceRemoveView(CommandPress):
         )
         named = record_name(resource.kind, resource.spec, resource.key)
         rows = _removal_rows(resource)
-        # Said by the provider, because what breaks depends on which record
-        # this is: removing one of four CAA records is housekeeping, and
-        # removing the last MX record stops the domain receiving mail.
-        costs = _removal_note(resource)
         refused = capabilities.removal == "unavailable"
         does = (
             f"{'The records in it stop being tracked too. ' if PROVIDERS[resource.kind].contains else ''}"
@@ -248,7 +233,7 @@ class ResourceRemoveView(CommandPress):
         )
         said = (
             Notice("", capabilities.removal_reason, tone="error") if refused else Cell(does),
-            *((Notice("", costs),) if costs else ()),
+            *check_first(removed(None, resource).warnings),
             rows["primary"],
             # At equal weight, defaults nobody chose crowd the rows that say what is about to go.
             Section("Other settings", rows["advanced"], folded=True),
@@ -807,9 +792,8 @@ class OperationView(AskMixin, View):
 
 
 def _stopped(resource: ManagedResource) -> Iterator[Body]:
-    """What stops with ``resource``: each name it serves, the unit that runs it,
-    and HQ's own way of reaching a machine, said before the press, since HQ
-    cannot undo it from here."""
+    """What stops with ``resource``: each name it serves, the unit that runs
+    it, then what HQ and its people lose (``container_stop.stopping``)."""
 
     held = served_by().get((resource.spec.get("host", ""), resource.spec.get("name", "")), Serving())
     yield tuple(
@@ -826,34 +810,7 @@ def _stopped(resource: ManagedResource) -> Iterator[Body]:
             "The systemd unit",
             parts=Listed(Cell(by.unit, readout=True, data={"run-by-unit": by.unit}), Cell(rest), join="spaced"),
         )
-    host = resource.spec.get("host", "")
-    for channel in channels_inside(resource):
-        ref = channel.connection_ref
-        runs = "runs in it, so HQ cannot start it again." if channel.carries_its_verbs else "runs in it."
-        cut = f" HQ off from {get_text_list(list(channel.machines), 'and')}" if channel.machines else ""
-        yield Notice(
-            f"Stopping it cuts{cut}" if cut else "Stopping it stops HQ's connection",
-            (
-                Cell(
-                    "The connection",
-                    parts=Listed(
-                        Cell(ref, readout=True, data={"cuts-connection": ref}),
-                        Cell(runs),
-                        join="spaced",
-                    ),
-                ),
-                *(
-                    (
-                        f"To start it again on {host}, run:",
-                        Cell(
-                            piece=Piece(Partial.COMMAND, {"text": channel.start.command}, words=channel.start.command)
-                        ),
-                    )
-                    if channel.start
-                    else (f"To start it again, start the container on {host} itself.",)
-                ),
-            ),
-        )
+    yield from check_first(stopping(None, resource).warnings)
 
 
 class CertificateDownloadView(View):

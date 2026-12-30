@@ -4,13 +4,14 @@ The controller (controller/providers) reads and acts on them; what is declared
 about them is here.
 """
 
-from typing import Annotated, Any
+from typing import Annotated, Any, TypedDict
 
 from pydantic import Field, field_validator
 
 from hq.platform.application.command_fields import RequiredText, checked
 from hq.platform.application.containers.standard import CHECK_IDS
 from hq.platform.application.describe import Describe
+from hq.platform.application.json_schemas import MESSAGE
 from hq.platform.application.records.fields import OneOf
 
 from ..connection_shapes import API_TOKEN, ConnectionRef
@@ -18,6 +19,7 @@ from ..observations import portainer as readings
 from ..provider_spec import (
     SAVED_ONLY,
     ConnectionKind,
+    ControllerVerification,
     ProviderModel,
     ProviderSpec,
     ReadoutRow,
@@ -60,6 +62,18 @@ class PortainerContainerSpec(ProviderModel):
     @checked
     def _reasons_trimmed(cls, value: dict[str, str]) -> dict[str, str]:
         return {check: reason.strip() for check, reason in value.items()}
+
+
+@MESSAGE
+class StopInput(TypedDict):
+    """What a claimed stop of a container is told of it."""
+
+    carries_docker: bool
+    """Whether HQ reaches Docker on its machine through it, so nothing answers once it has stopped."""
+
+
+# What carries HQ's calls to Docker takes the answer down with it.
+_READ_BACK = ControllerVerification(timeout_seconds=60, interval_seconds=5)
 
 
 class PortainerContainerStatus(ProviderModel):
@@ -112,9 +126,9 @@ CONTAINER = ProviderSpec(
         "reconcile": SAVED_ONLY,
         # Any container, even one Portainer did not create: these are
         # Docker's verbs, not Portainer's.
-        "restart": applies(),
+        "restart": applies(verification=_READ_BACK),
         "start": applies(),
-        "stop": applies(),
+        "stop": applies(verification=_READ_BACK),
     },
     reports=dict.fromkeys(("restart", "start", "stop"), PortainerContainerStatus),
     label="Container",
@@ -132,6 +146,8 @@ CONTAINER = ProviderSpec(
     identity=_container_identity,
     key_hint=_container_key_hint,
     advanced_fields=("by_design",),
+    # Mark as intended, beside each check it fails (``containers.hardening``).
+    pressed_fields=("by_design",),
     # An operator's word, which no sweep can confirm.
     unobservable_fields=("by_design",),
     declaration_only=True,

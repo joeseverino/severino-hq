@@ -10,6 +10,7 @@ from django.utils.datastructures import MultiValueDict
 from .capabilities import CapabilitySpec
 from .command_fields import (
     ACCEPTS,
+    CONFIRM,
     MAX_BYTES,
     PREVIEWS,
     among_now,
@@ -528,7 +529,7 @@ def command_form_class(
     # What the command must be sent, which for an update is no field it keeps.
     required = frozenset(capability_schema(spec).get("required", ()))
     agents_only = for_agents(spec.command_type)
-    if asked := sorted(agents_only & required):
+    if asked := sorted((agents_only - {CONFIRM}) & required):
         raise ValueError(f"{spec.name} must be sent {', '.join(asked)}, so a form cannot leave it out.")
     properties = {name: field for name, field in whole_fields(schema).items() if name not in agents_only}
     if fields is not None:

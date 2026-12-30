@@ -44,10 +44,11 @@
 //   data-fragment-auto        on a form: sent by the page itself while it
 //                             is showing and the form is in view
 //   data-fragment-entries     a list's parts, answered together, each answer
-//                             an entry Back and Forward answer too
+//                             an entry Back and Forward answer too. One inside
+//                             another is answered with it
 //
-// A search field asks as the reader types, in its list's parts or in the
-// region its form holds.
+// A list's filter bar asks as a choice is made and once typing pauses. A
+// search anywhere else asks as it is typed, in the region its form holds.
 //
 // A button that posts a form from outside it (`{% button %}` with `post`) needs none of
 // these: it is answered in the nearest region with an id it sits in that is
@@ -214,7 +215,10 @@ const hqFragment = (() => {
       const value = element.getAttribute("value");
       return `button[formaction="${CSS.escape(posts)}"]${value ? `[value="${CSS.escape(value)}"]` : ""}`;
     }
-    if (element.name) return `[name="${CSS.escape(element.name)}"]`;
+    // Boxes of one name are told apart by the value each sends.
+    if (element.name) {
+      return `[name="${CSS.escape(element.name)}"]${element.matches("[type=checkbox], [type=radio]") ? `[value="${CSS.escape(element.value)}"]` : ""}`;
+    }
     if (element.getAttribute("rel")) return `a[rel="${CSS.escape(element.getAttribute("rel"))}"]`;
     const href = element.getAttribute("href");
     if (href) return `a[href="${CSS.escape(href)}"]`;
@@ -387,6 +391,8 @@ const hqFragment = (() => {
   //   sent               the form being sent, whose fields take the answer's
   //                      values; every other field the reader changed keeps
   //                      what they typed
+  //   returns            the reader went back to an answer: every field reads
+  //                      as it did there, whatever was typed since
   //
   // Resolves true when the answer was placed, false when it was unchanged or
   // a newer answer stands where it would go.
@@ -484,7 +490,8 @@ const hqFragment = (() => {
       }
       options.before?.(page);
       const memo = focusOf(regions, options.focus);
-      const edits = hqEdits(regions, options.sent);
+      if (memo && options.returns) memo.text = null;
+      const edits = options.returns ? [] : hqEdits(regions, options.sent);
       const said = new Set(statusesOf(regions));
       const at = [window.scrollX, window.scrollY];
       let roots = [];
@@ -717,10 +724,15 @@ const hqFragment = (() => {
   // A list's parts (`data-fragment-entries`: its toolbar and its results)
   // are answered together by what opens their page again from inside them,
   // a link or the toolbar's question, each answer an entry of its own.
-  const ENTRIES = "[data-fragment-entries]";
+  const ENTRIES = "[data-fragment-entries]:not([data-fragment-entries] *)";
   // The address a question (a GET form) asks: its fields in place of the query.
   const question = (action, fields) => `${action.split("?")[0]}?${new URLSearchParams(fields)}`;
-  const entries = (url, options) => swap(ENTRIES, { url, strict: false, title: true, ...options });
+  // What was typed goes with whatever is asked first, so its own pause asks nothing more.
+  let typing = null;
+  const entries = (url, options) => {
+    typing?.();
+    return swap(ENTRIES, { url, strict: false, title: true, ...options });
+  };
   const turn = (url, options) => entries(url, options).catch(() => window.location.assign(url));
   const turnsAt = (control, address) =>
     control.closest(ENTRIES) && new URL(address, window.location.href).pathname === window.location.pathname;
@@ -734,7 +746,7 @@ const hqFragment = (() => {
     if (event.navigationType !== "traverse" || !event.canIntercept || event.hashChange) return;
     if (!document.querySelector(ENTRIES)) return;
     const url = event.destination.url;
-    event.intercept({ focusReset: "manual", scroll: "after-transition", handler: () => turn(url) });
+    event.intercept({ focusReset: "manual", scroll: "after-transition", handler: () => turn(url, { returns: true }) });
   });
 
   // A region's own link (`data-fragment-links`, `data-fragment-target`),
@@ -761,14 +773,13 @@ const hqFragment = (() => {
     }
   });
 
-  // A search asks as the reader types, once they pause: a list's, whose
-  // answer replaces the search before it rather than adding to Back (the
-  // field of the same name on the page then, which an answer may have
-  // replaced: the list's own search or a typed filter), or one whose form
-  // holds the region it is answered in (Command Center's). A form that
-  // writes asks as any field of it changes, where the page has a region that
-  // answers it as filled.
-  let typing = null;
+  // A list's filter bar asks as a choice is made, as its form sent would, and
+  // once typing pauses, an answer that replaces the search before it rather
+  // than adding to Back (from the field of the same name on the page then,
+  // which an answer may have replaced). A field the bar sends nothing by is
+  // the page's own. A search whose form holds the region it is answered in
+  // (Command Center's) asks there. A form that writes asks as any field of it
+  // changes, where the page has a region that answers it as filled.
   const filled = (form, region) => {
     // A hidden field is asked with where the page's address named it: the rest are the write's own.
     const named = new URLSearchParams(window.location.search);
@@ -806,10 +817,22 @@ const hqFragment = (() => {
       }, { ms: 150 });
       return;
     }
-    if (!field.matches?.("input[type=search]") || !field.form) return;
-    if (!field.closest(ENTRIES) && !field.form.querySelector("[data-fragment]")) return;
-    typing?.();
-    typing = hqEvery(() => search(field) ?? false, { ms: 150 });
+    if (!field.form || !field.name) return;
+    const listed = field.closest(ENTRIES) && !hqSends(field.form).posts;
+    if (listed && field.matches("select, [type=checkbox], [type=radio]")) {
+      field.form.requestSubmit();
+    } else if (field.matches("[type=search]") && (listed || field.form.querySelector("[data-fragment]"))) {
+      typing?.();
+      typing = hqEvery(() => search(field) ?? false, { ms: 150 });
+    }
+  });
+  // A bar's moment is several parts, each of which reads as a whole moment
+  // while the next is typed: it asks once the keyboard leaves its fields.
+  const MOMENT = "form[method=get] [type=datetime-local]";
+  document.addEventListener("focusout", ({ target, relatedTarget }) => {
+    if (!target.matches?.(MOMENT) || !target.closest(ENTRIES) || relatedTarget?.matches(MOMENT)) return;
+    const moments = [...target.form.querySelectorAll(MOMENT)];
+    if (moments.some((field) => field.value !== field.defaultValue)) target.form.requestSubmit();
   });
 
   // Every submit keeps the button's label, size, focus and posted value.
@@ -848,8 +871,11 @@ const hqFragment = (() => {
     const pressed = submitter && !form.contains(submitter) ? submitter : null;
     // The one form a press posts was drawn with the page's first address; a
     // region answered in place since may have moved it (a month paged), and
-    // the press comes back to where the reader is now.
-    if (pressed && body.has("next")) body.set("next", window.location.pathname + window.location.search);
+    // the press comes back to where the reader is now, or to the page a region
+    // of another's is read from (the connection, in the header's dialog).
+    if (pressed && body.has("next")) {
+      body.set("next", region.dataset.fragment || window.location.pathname + window.location.search);
+    }
     // A press's region is the page's, whose status lines are other forms'.
     const status =
       form.querySelector("[data-fragment-status]") || (pressed ? null : region.querySelector("[data-fragment-status]"));

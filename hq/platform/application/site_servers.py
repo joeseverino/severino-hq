@@ -70,10 +70,10 @@ NAME_KIND = REWRITE.kind
 # The snippets that forward a site as it is: with the certificate HQ installs, and
 # with one from a private authority, which the server keeps.
 PLAIN, PRIVATE_CA = "app", "private_ca"
-_ANYONE = "Anyone on the network"
+_ANYONE, SIGNED_IN = "Anyone on the network", "Signed-in users"
 # Who each snippet any site may use lets in, the first the one to prefer. Any
 # other is made for the sites whose lines have it, and is offered to no more.
-LETS_IN = {PLAIN: _ANYONE, PRIVATE_CA: _ANYONE, "sso": "Signed-in users"}
+LETS_IN = {PLAIN: _ANYONE, PRIVATE_CA: _ANYONE, "sso": SIGNED_IN}
 # What a server whose load waits for a person needs, wherever that is told.
 NEEDS_APPROVAL = "Caddy files need approval"
 # What a server that refused the files themselves needs (``rejected``), wherever that is told.

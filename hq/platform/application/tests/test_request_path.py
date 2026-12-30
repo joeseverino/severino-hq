@@ -363,7 +363,7 @@ class ContainerHopTests(TestCase):
             mock.patch("hq.platform.application.request.path.own_container_id", return_value=here),
         ):
             # Built as paths.py builds it: step, kind label, then the name.
-            return module.ANSWERED.test(Hop("container", "Container", "example-hq"))
+            return module._container(Hop("container", "Container", "example-hq"), None)
 
     def test_a_container_is_proven_only_by_the_id_the_sweep_read_and_never_called_wrong(self):
         here = "0123456789ab"
@@ -374,11 +374,10 @@ class ContainerHopTests(TestCase):
             ("", Standing.UNAVAILABLE, "container ID"),
         ):
             with self.subTest(listed=listed):
-                found = self.check(here=here, listed=listed)
-                self.assertEqual(found.standing, standing)
-                self.assertIn(said, f"{found.detail} {found.unread}")
-                if listed:
-                    self.assertEqual(found.evidence, here)
+                evidence, found = self.check(here=here, listed=listed)
+                self.assertEqual(found.state, standing)
+                self.assertIn(said, found.detail)
+                self.assertEqual([each.value for each in evidence], [here] if listed else [])
 
     def test_its_own_container_is_read_from_its_mounts_on_any_network(self):
         from ..request import path as module

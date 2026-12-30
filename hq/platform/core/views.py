@@ -11,7 +11,7 @@ from django import forms
 from django.conf import settings
 from django.contrib.auth.views import LoginView
 from django.http import Http404, HttpResponse, HttpResponseForbidden
-from django.shortcuts import redirect, render
+from django.shortcuts import redirect
 from django.utils.text import get_text_list
 from django.views.generic import FormView, TemplateView, View
 
@@ -54,7 +54,6 @@ from hq.platform.application.tone import Tone
 from hq.platform.application.ui import counted
 from hq.platform.application.url_query import with_query
 from hq.platform.application.web_addresses import web_url
-from hq.platform.application.web_writes import scripted
 from hq.platform.core.templatetags.value_tags import code_spans
 lazy from hq.platform.application import pocket_id_manager, section_choice
 lazy from hq.platform.application.connections import tables as connection_tables
@@ -667,10 +666,24 @@ class ConnectionPageView(PageMixin, TemplateView):
         # asks for those that are due once it is showing.
         return PageVisit("page", "connection") if worth_asking("page", "connection") else None
 
+    def _address(self) -> tuple[Fact, ...] | Cell:
+        """What HQ holds of the public address this request's link crosses from, asking no one."""
+
+        peering, principal = self.request_path.connection.peering, web_principal(self.request.user)
+        address = peering.address if peering and peering.public else ""
+        try:
+            return address_facts(address, stored_address(address, principal=principal))
+        except Exception as error:  # noqa: BLE001 - every failure is said in the one refusal shape, a denial recorded
+            recorded = principal if ADDRESS_DENIALS.admits(actor=principal.actor, capability=LOOK_UP_ADDRESS) else None
+            return Cell(refusal_of(error, name=LOOK_UP_ADDRESS, principal=recorded).said, muted=True)
+
+    regions = frozendict({"public_address": _address})
+
     @override
     def body(self):
         checks = estate_security_checks(connection_catalog(principal=web_principal(self.request.user)))
-        return tuple(connection_tables.panel(self.request_path, checks, connected(self.request.user.pk or 0)))
+        address = self.asked("public_address", "Show details", "Couldn't load details.")
+        return connection_tables.panel(self.request_path, checks, connected(self.request.user.pk or 0), address)
 
 
 class HQView(PageMixin, TemplateView):
@@ -782,49 +795,11 @@ ADDRESS_DENIALS = RowCap(
 )
 
 
-def lookup_action(address: str, reading: Any) -> dict[str, PageAction | None]:
-    """The fragment's press that looks ``address`` up, or again beside its ``reading``."""
-
-    mode = AGAIN if reading else FIRST
-    return {"lookup": PageAction.of(Press(LOOK_UP_ADDRESS, sends={"address": address}, variant=mode))}
-
-
-class PublicAddressView(View):
-    """What the public internet says about one address, as a fragment: what
-    HQ already holds, asking no one. Its press asks again (``AddressFragmentLookUpView``)."""
-
-    template_name = "core/_public_address.html"
-
-    def get(self, request):
-        address = request.GET.get("address", "")
-        context = {"address": address, "reading": None}
-        principal = web_principal(request.user)
-        try:
-            context["reading"] = reading = stored_address(address, principal=principal)
-            context["facts"] = address_facts(reading) if reading else ()
-        except Exception as error:  # noqa: BLE001 - every failure is said in the one refusal shape, a denial recorded
-            recorded = principal if ADDRESS_DENIALS.admits(actor=principal.actor, capability=LOOK_UP_ADDRESS) else None
-            context["failure"] = refusal_of(error, name=LOOK_UP_ADDRESS, principal=recorded).said
-        return render(request, self.template_name, context | lookup_action(address, context["reading"]))
-
-
 class AddressLookUpView(CommandPress):
-    """Ask the public internet about one address again, storing what it says,
-    then back to the page it was asked from."""
+    """Ask the public internet about one address, storing what it says, then
+    back to the page it was asked from."""
 
     submits = LOOK_UP_ADDRESS
+    runs = ((LOOK_UP_ADDRESS, FIRST), (LOOK_UP_ADDRESS, AGAIN))
     fixed = frozendict({"refresh": "true"})
     success_url_name = "connection"
-
-
-class AddressFragmentLookUpView(AddressLookUpView):
-    """The public-address fragment's own look-up: its script is answered with
-    the fragment, which the page it was pressed on loads on its own."""
-
-    runs = ((LOOK_UP_ADDRESS, FIRST), (LOOK_UP_ADDRESS, AGAIN))
-
-    @override
-    def went_to(self, answer):
-        if scripted(self.request):
-            return with_query(reverse("tool_public_address"), {"address": self.request.POST.get("address", "")})
-        return super().went_to(answer)

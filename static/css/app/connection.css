@@ -130,24 +130,6 @@ textarea.code {
 
 .conn-peer-name { font-size: var(--text-md); font-weight: 600; }
 
-/* Which network the link rides over, with About on the same line. The
-   disclosure lends its parts to the line, so opening it leaves its summary
-   where it was pressed and what it holds takes the line below. */
-.conn-carriage { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-4); }
-/* A disclosure in a fact is a target of the least size on its own, so one
-   wrapped under another keeps it whatever the column's width. */
-.conn-carriage > details > summary {
-  cursor: pointer; font-size: var(--text-xs); color: var(--muted); padding: calc((var(--target-min) - 1lh) / 2) 0;
-}
-.conn-carriage > details { display: contents; }
-.conn-carriage > details > :not(summary) { flex-basis: 100%; }
-.conn-carriage > strong { font-weight: 600; }
-/* Riding over the internet is not a fault, so it is not red. It is the one
-   state where the path is public and the operator may want to look further,
-   which is what the accent marks. */
-.conn-carriage-internet > strong { color: var(--accent); }
-.conn-carriage.tone-attention > strong { color: var(--tone-mark); }
-
 /* ----- The check ladder (partials/_check_ladder.html) ------------------- */
 
 /* Checks read down, each a rung in a frame of its own: its tick, then what

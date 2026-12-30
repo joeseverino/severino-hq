@@ -17,16 +17,18 @@ lazy from hq.domains.control_plane.provider_adapters.automation import OPERATION
 lazy from hq.domains.control_plane.provider_spec import ProviderSpec, connection_fields
 lazy from hq.domains.control_plane.providers import PROVIDERS, read_spec
 
-from .approval_subjects import COMPARED, DECLARATIONS, WARNINGS
+from .approval_subjects import COMPARED, DECLARATIONS, WARNINGS, ToRun
 from .approvals import NO_OFFER, offers
 from .contracts import Effect
 from .doors import NOBODY, Attribution
 from .held_answer import stands
 from .labels import dotted
+from .page_body import Notice
 from .payload_words import UNREAD, ChangeRow, as_written, changed_words, document, path_words
+from .pieces import Partial
 from .quoted import Quoted
 from .security import Principal, is_interactive
-from .tables import Fact
+from .tables import Cell, Fact, Piece
 from .tone import Phrase, Tone
 lazy from . import capabilities
 lazy from .action_links import read_link
@@ -51,7 +53,6 @@ lazy from .playbook_about import held_title
 lazy from .resource_operations import serialize_operation
 lazy from .resources import resource_registry
 lazy from .sensitivity import readable_records, reads_whole
-lazy from .tables import Cell
 lazy from .ui import counted
 lazy from .work_runs import call_work, cancel_action
 
@@ -901,14 +902,30 @@ def ends(held: ApprovalRequest) -> str:
     return capfirst(said(held)) if said is not None else ""
 
 
-def _warnings(held: ApprovalRequest) -> tuple[str, ...]:
+def _warnings(held: ApprovalRequest) -> tuple[str | ToRun, ...]:
     """What the request reaches that a person should weigh, as the handler
     that measured it says (``WARNINGS``)."""
 
-    return tuple(str(warning) for warning in held.baseline.get(WARNINGS) or ())
+    kept = held.baseline.get(WARNINGS) or ()
+    return tuple(ToRun(*each) if isinstance(each, list | tuple) else str(each) for each in kept)
 
 
-def marked(shown: ChangePreview, warnings: tuple[str, ...]) -> tuple[ChangePreview, tuple[str, ...]]:
+def check_first(warnings: Iterable[str | ToRun]) -> tuple[Notice, ...]:
+    """A change's warnings, as the page that asks for it says them before its press."""
+
+    said = [
+        cell
+        for each in warnings
+        for cell in (
+            (Cell(each.said), Cell(piece=Piece(Partial.COMMAND, {"text": each.command}, words=each.command)))
+            if isinstance(each, ToRun)
+            else (Cell(each),)
+        )
+    ]
+    return (Notice("Check first", tuple(said)),) if said else ()
+
+
+def marked[W: (str, str | ToRun)](shown: ChangePreview, warnings: tuple[W, ...]) -> tuple[ChangePreview, tuple[W, ...]]:
     """``shown`` with each changed record a warning names, as a handler that
     measures a catalog writes them ("Empty a cache gains ..."), marked as
     widening, and the warnings no record carries. A record's own row already
@@ -918,7 +935,7 @@ def marked(shown: ChangePreview, warnings: tuple[str, ...]) -> tuple[ChangePrevi
     carried: set[str] = set()
     rest = []
     for warning in warnings:
-        named = next((label for label in changed if warning.startswith(f"{label} ")), None)
+        named = next((label for label in changed if str(warning).startswith(f"{label} ")), None)
         if named is None:
             rest.append(warning)
         else:

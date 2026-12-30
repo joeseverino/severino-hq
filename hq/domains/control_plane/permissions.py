@@ -266,3 +266,25 @@ class PocketID(Permission):
     CLIENTS_READ = "clients:read"
     CONFIG_READ = "config:read"
     GROUPS_READ = "groups:read"
+
+
+class Forgejo(Permission):
+    """Forgejo access token scopes, each at its read or its write level.
+
+    https://forgejo.org/docs/latest/user/token-scope/
+    """
+
+    def __new__(cls, scope: str) -> Self:
+        return cls._member(scope, scope)
+
+    @staticmethod
+    def reads(api: str) -> bool:
+        return api.startswith("read:")
+
+    def held(self, granted: Collection[str]) -> bool:
+        """Whether a token granted ``granted`` holds it: its own scope, or for a read its write, which includes it."""
+
+        return self.api in granted or self.api.replace("read:", "write:") in granted
+
+    REPOSITORY_READ = "read:repository"
+    REPOSITORY_WRITE = "write:repository"

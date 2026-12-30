@@ -5,7 +5,6 @@ itself, with the same functions the operations enforce. Pages, the topology and
 the resource list read this instead of testing kinds.
 """
 
-import shlex
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
@@ -25,12 +24,11 @@ from hq.domains.control_plane.providers import (
 from .adoption import manages_through, observes_only as observes_through
 from .checks import broken
 from .derived_inputs import removals_pending
-from .findings.steps import ByHand, Why
 from .record_needs import LIFECYCLE_VERBS, acting
 lazy from .action_links import Press
 lazy from .capabilities import capability_words
 lazy from .facts import records_of
-lazy from .machines import connections_inside, container_context, supervision
+lazy from .machines import container_context
 lazy from .pages import PageAction
 
 # Actions a person starts from a resource's page, in the order they lead.
@@ -265,60 +263,4 @@ def _unit_verbs(record: HostUnitRecord) -> tuple[str, ...]:
         # Clearing a failure also clears the count of systemd's own restarts.
         *(("reset-failed",) if active == "failed" or record.restarts else ()),
         *(("enable",) if record.file_state == "disabled" else ()),
-    )
-
-
-@dataclass(frozen=True, slots=True)
-class ConnectionInside:
-    """A connection HQ reaches machines through that runs inside one container.
-
-    Stopping that container cuts the connection, and when the container's own
-    verbs travel through it (``carries_its_verbs``), HQ cannot start it again.
-    """
-
-    connection_ref: str
-    machines: tuple[str, ...]
-    carries_its_verbs: bool
-    # How the owner starts it again on its machine; None when no command can
-    # be written for that machine's name.
-    start: ByHand | None
-
-
-def channels_inside(resource: ManagedResource) -> tuple[ConnectionInside, ...]:
-    """The connections whose endpoint is this container (``machines.connections_inside``)."""
-
-    spec = resource.spec or {}
-    host = str(spec.get("host", "")).strip()
-    name = str(spec.get("name", "")).strip()
-    if not host or not name:
-        return ()
-    provider = PROVIDERS.get(resource.kind)
-    acts_through = provider.connection_providers if provider is not None else ()
-    own_ref = str(spec.get("connection_ref", "")).strip()
-    # A container its unit runs is started by starting the unit, which also
-    # starts what the unit runs first.
-    supervised = supervision(resource)
-    start = next(
-        iter(
-            ByHand.on(
-                host,
-                "Start container",
-                f"systemctl start {shlex.quote(supervised.unit)}"
-                if supervised is not None
-                else f"docker start {shlex.quote(name)}",
-                Why.CHANNEL,
-            )
-        ),
-        None,
-    )
-    inside = (rows for (on, named), rows in connections_inside().items() if (on.lower(), named) == (host.lower(), name))
-    return tuple(
-        ConnectionInside(
-            connection_ref=row.connection_ref,
-            machines=tuple(dict.fromkeys(str(item) for item in row.reaches or () if item)),
-            carries_its_verbs=row.provider in acts_through and own_ref in ("", row.connection_ref),
-            start=start,
-        )
-        for rows in inside
-        for row in rows
     )

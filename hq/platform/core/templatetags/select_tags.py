@@ -29,7 +29,6 @@ def select(
     id: str = "",
     tone: Tone | Literal[""] = "",
     every: str = "",
-    submit_on_change: bool = False,
 ) -> dict[str, Any]:
     """A choice of one: its field's name, each option with whether it is the
     chosen one, and the tone's classes."""
@@ -53,7 +52,6 @@ def select(
         "label": label,
         "choices": [(str(value or ""), words, str(value or "") == picked) for value, words in pairs],
         "classes": f"toned tone-{tone}" if tone else "",
-        "submit_on_change": submit_on_change,
     }
 
 
@@ -67,8 +65,7 @@ SELECT = Part(
     its second, the chosen one selected, and `label` the name a reader hears (a table cell's
     setting). With an `id` its `label` is shown, the `{% control_label %}` drawn before it for that
     id, as a question's fields are named (From, To, Port). A value alone is its
-    own words (a year, a port), and `submit_on_change=True` sends the form as the choice changes,
-    for a bar whose one choice is its whole query. `tone` says the choice in a status tone, the
+    own words (a year, a port). `tone` says the choice in a status tone, the
     status part's ink, edged in it unless neutral, as an agent's rule reads "Allow" in the good tone and
     "Off" in the serious one. A select that narrows names the dimension it narrows (`every="type"`),
     and the part leads it with "Any type", which claims no total, so no summary contradicts it; with

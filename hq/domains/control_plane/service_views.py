@@ -204,11 +204,10 @@ class ServiceDetailView(RecordPageMixin, TemplateView):
         )
         if watcher is not None:
             capabilities = resource_capabilities(watcher, running=container.verbs)
-            # HQ stopped could not start itself again.
             actions.extend(
                 verb_action(verb, watcher.key, origin=self.request.get_full_path(), primary=verb == "start")
                 for verb in capabilities.page_verbs
-                if verb in LIFECYCLE_VERBS and not (self.own is not None and verb == "stop")
+                if verb in LIFECYCLE_VERBS
             )
         elif container and self.own is None:
             actions.append(

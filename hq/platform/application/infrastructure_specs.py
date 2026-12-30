@@ -34,6 +34,7 @@ from .adoption import (
 from .answers.managed import ManagedResourceListed, ManagedResourceRow
 from .cadence import CONTROLLER_REFRESH
 from .command_fields import named_records
+from .container_stop import stopping
 from .contracts import Effect
 from .entity_links import kind_label, page_url, record_name
 from .infrastructure import managed
@@ -178,6 +179,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
                 partial(operations.request_lifecycle, action=action),
                 target,
                 needs=acting(action),
+                change=stopping if action == OperationRequest.Action.STOP else None,
                 execution_notes=("Queue it once for the controller, which does it outside this request.",),
                 label=said.format(one(target.noun)),
                 verb=action.label,

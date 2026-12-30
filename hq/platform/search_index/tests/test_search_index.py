@@ -11,6 +11,7 @@ from django.utils import timezone
 
 from hq.domains.docs_index.models import DocumentationRecord
 from hq.domains.projects.models import Project
+from hq.platform.application import switched_on
 from hq.platform.application.inbound import apply_events
 from hq.platform.application.search import apply_search, global_search
 from hq.platform.application.security import MCP_INTERFACE, AuthorizationError, agent_principal, cli_principal
@@ -161,6 +162,16 @@ class RemadeTableTests(TransactionTestCase):
 
         self.assertEqual(set(hits("projects", "lighthouse")), {kept.slug, late.slug})
         self.assertEqual(in_place.install(by_scope().values(), DEFAULT_DB_ALIAS), [])
+
+    def test_a_section_enabled_after_the_database_was_made_is_searched_at_once(self):
+        self.addCleanup(switched_on.hold, switched_on.held())
+        switched_on.hold(frozenset())
+        call_command("migrate", verbosity=0)
+
+        switched_on.hold(switched_on.EVERY)
+
+        kept = Project.objects.create(name="Lighthouse")
+        self.assertEqual(list(hits("projects", "lighthouse")), [kept.slug])
 
 
 class RankTests(TestCase):

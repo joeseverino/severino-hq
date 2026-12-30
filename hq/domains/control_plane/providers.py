@@ -2,7 +2,7 @@
 
 import logging
 import os
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass
 from functools import cache, lru_cache
 from typing import Any, Literal
@@ -19,8 +19,7 @@ lazy from hq.platform.application.entity_links import page_url
 lazy from hq.platform.application.plugins import import_reference
 lazy from hq.platform.application.references import Kind
 
-from .attribution import logging_in, unattributed_kinds
-from .connection_kinds import CONNECTION_CREDENTIALS, CONNECTION_LABELS, unread_with
+from .connection_kinds import CONNECTION_CREDENTIALS, CONNECTION_LABELS, LOGS_IN, unread_with
 from .observations import OBSERVATIONS
 from .observations.contract import ObservationRecord, Reader, ReadingPart, member_names
 from .permissions import Permission
@@ -379,7 +378,29 @@ def record_fingerprint(kind: str, declared: Collection[str]) -> str:
     return digest({"schema": schema, "declared": sorted(names & set(declared))})
 
 
-# Every kind read by logging in to a machine (``attribution.logging_in``).
+def logging_in(observations: Mapping[str, Any], providers: Iterable[ProviderSpec[Any]]) -> frozenset[str]:
+    """The kinds read by logging in to one machine, the only ones whose reader
+    the controller lets open a shell."""
+
+    through = {spec.kind: {*spec.connection_providers} for spec in providers}
+    through |= {kind: {spec.provider} for kind, spec in observations.items()}
+    return frozenset(kind for kind, via in through.items() if via & LOGS_IN)
+
+
+def unattributed_kinds(observations: Mapping[str, Any], providers: Iterable[ProviderSpec[Any]]) -> list[str]:
+    """Kinds read by logging in whose records do not name their connection:
+    HQ holds one per machine, so no two may share a reading."""
+
+    providers = tuple(providers)
+    records = {spec.kind: spec.record for spec in (*providers, *observations.values()) if spec.record is not None}
+    return sorted(
+        kind
+        for kind in logging_in(observations, providers) & records.keys()
+        if (named := records[kind].model_fields.get("connection_ref")) is None or not named.is_required()
+    )
+
+
+# Every kind read by logging in to a machine.
 LOGGING_IN = logging_in(OBSERVATIONS, PROVIDERS.values())
 
 

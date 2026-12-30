@@ -8,7 +8,6 @@ what follows takes a fact away and asserts the page notices."""
 from ipaddress import ip_network
 from unittest import mock
 
-from django.template.loader import render_to_string
 from django.test import SimpleTestCase, TestCase, override_settings
 
 from hq.domains.control_plane.models import ManagedResource
@@ -211,7 +210,7 @@ class CarriageTests(TestCase):
         )
         return connection(a_request())
 
-    def test_a_session_says_which_network_carries_it_and_offers_an_address_only_where_one_is_public(self):
+    def test_a_session_says_which_network_carries_it_and_which_address_is_public(self):
         networks = "hq.platform.application.request.connection.on_link_networks"
         for name, endpoint, carried, address in (
             ("this network", {"direct_endpoint": "10.9.9.9:41641"}, "local", ""),
@@ -223,9 +222,7 @@ class CarriageTests(TestCase):
             with self.subTest(name), mock.patch(networks, return_value=(ip_network("2001:db8:0:1::/64"),)):
                 found = self._connection(**endpoint).peering
                 self.assertEqual((found.id, found.public), (carried, carried == "internet"))
-                markup = render_to_string("partials/_connection_peering.html#carriage", {"peering": found})
-                self.assertEqual("data-peering-detail" in markup, bool(address))
-                self.assertIn(f"address={address}" if address else "", markup)
+                self.assertEqual(found.address if found.public else "", address)
         # A tailnet unread, or read without this address: the row is left out.
         for devices in ((), (a_device("hq-host", "100.64.0.9", observer=True),)):
             with self.subTest(devices=devices):

@@ -46,7 +46,7 @@ from .model import (
 from .steps import ByHand, Do, Fix, Runs, Why, Yours
 from .unit import FAILED as UNIT_FAILED, unit_failure
 lazy from ..certificates import places_at_fault, served, served_right
-lazy from ..containers.standard import socket_holders
+lazy from ..containers.standard import AGENT_TYPES, socket_holders
 lazy from ..controller import doing_itself
 lazy from ..facts import Emptied, emptied_through, records_of
 lazy from ..inventory import still_listed
@@ -122,7 +122,6 @@ def _left_behind(estate: FindingEstate, node: TopologyRecord) -> bool:
 # no container the empty read could not.
 _PORTAINER = ("Portainer", "io.portainer.server=true")
 _AGENT = ("the Portainer agent", "io.portainer.agent=true")
-_AGENT_TYPES = frozenset({"agent", "edge agent"})
 # A name Docker gives a container (moby's daemon/names RestrictedNamePattern),
 # so one written into the command is one word to the shell.
 _CONTAINER_NAME = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_.-]+")
@@ -164,7 +163,7 @@ def _reader(docker_environment: EnvironmentRecord | None) -> tuple[str, str]:
         return "", ""
     if docker_environment.local:
         return _PORTAINER
-    return _AGENT if docker_environment.type in _AGENT_TYPES else ("", "")
+    return _AGENT if docker_environment.type in AGENT_TYPES else ("", "")
 
 
 def _restart(machine: str, environment: EnvironmentRecord | None) -> tuple[ByHand, ...]:

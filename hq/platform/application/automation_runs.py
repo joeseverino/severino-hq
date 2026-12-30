@@ -56,7 +56,7 @@ lazy from .app_release_runs import carries, release_of, releases_apps
 lazy from .approval_subjects import Change, every_call
 lazy from .approvals import turn_down
 lazy from .automation_adoption import Adoption, adopting, may_adopt, operation_registry
-lazy from .automation_heads import commits_applied, head_flow, previewing
+lazy from .automation_heads import acted, commits_applied, head_flow, previewing
 lazy from .automation_manifest import REVISION_INPUT as REVISION
 lazy from .automation_procedures import AdoptedProcedure
 lazy from .automation_sources import ADOPTING, PLAYBOOKS, waiting_changes
@@ -706,11 +706,11 @@ def rejecting(preview: str) -> Press:
 def preview_actions(run: Mapping[str, Any], work: OperationRequest) -> tuple[PageAction | None, ...]:
     """The presses on the page of the run ``work``, read as ``run``, that
     apply it and reject it: a passed preview of a playbook that changes,
-    unless it found nothing to change or was rejected; none for any other run."""
+    unless it found nothing to change, was rejected or was applied (``acted``); none for any other run."""
 
     if not (run["check"] and run["state"] == JobState.SUCCEEDED and Effect(run["effect"]).changes):
         return ()
-    if isinstance(told(work), InSync) or rejection(work) is not None:
+    if isinstance(told(work), InSync) or rejection(work) is not None or acted(work) is not None:
         return ()
     applies = pages.PageAction.of(applies_all(work), primary=True)
     return applies, pages.PageAction.of(rejecting(str(run["id"])))

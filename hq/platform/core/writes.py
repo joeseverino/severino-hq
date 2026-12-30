@@ -326,7 +326,7 @@ class CapabilityDeleteMixin(RecordWrite, PageMixin):
 
     def form_valid(self, form: BaseForm) -> HttpResponse:
         identity = self.stored_identity()
-        ran = run_posted(self.request, self.deletes, {"confirm": str(identity)}, target=identity)
+        ran = run_posted(self.request, self.deletes, {}, target=identity)
         return self._answered(form, ran)
 
     def _replay(self, answer: dict[str, Any]) -> HttpResponse:

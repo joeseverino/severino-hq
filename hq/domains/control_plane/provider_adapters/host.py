@@ -95,7 +95,8 @@ UNIT = ProviderSpec(
     listed_whole=lambda spec: "",
     identity=_unit_identity,
     key_hint=lambda spec: key_from(spec.get("unit", "")),
-    removal_note=lambda _spec: "It comes back on the next read.",
+    # Every read declares the units the release installed.
+    sourced=lambda _resource: True,
     declaration_only=True,
 )
 

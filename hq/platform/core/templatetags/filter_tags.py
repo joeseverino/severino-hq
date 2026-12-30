@@ -28,7 +28,8 @@ def filter_bar_frame(name: str, given: dict[str, Any]) -> dict[str, Any]:
     that sends it (Filter unless told, and Apply where it stands with choices
     that fold, so it never stands beside the Filters control that opens
     them), the way back to everything when it
-    narrows, its count, the link to the rest, and its ``data-`` attributes."""
+    narrows, its count, the link to the rest, and its ``data-`` attributes: a
+    bar that asks its own page is one of that page's ``data-fragment-entries``."""
 
     filtered = bool(given.get("filtered"))
     if filtered and not given.get("clear"):
@@ -56,7 +57,8 @@ def filter_bar_frame(name: str, given: dict[str, Any]) -> dict[str, Any]:
         "autofocus": bool(given.get("autofocus")),
         "kept": tuple((field, value) for field, value in (given.get("keep") or {}).items() if value not in (None, "")),
         "data": html_attributes(
-            {option.replace("_", "-"): value for option, value in given.items() if option.startswith("data_")}
+            {"data-fragment-entries": not given.get("action")}
+            | {option.replace("_", "-"): value for option, value in given.items() if option.startswith("data_")}
         ),
     }
 
@@ -68,13 +70,16 @@ FILTER_BAR = Part(
     **One filter bar.** `{% filter_bar filtered=... clear=... shown=... total=... %}` draws the page's
     controls in one order: the search, then its selects, then its toggles. The search is the bar's
     own: `search=` the words it is named by and shows empty, `query=` what was asked, sent as `q`, and
-    `autofocus=True` where it is the page's first act. Then come one Filter (or the bar's own `verb=`
-    for a bar that asks a question rather than narrows a list), Clear filters back to `clear` when
-    anything is set, and the summary at the row's end. A bar with a search puts what follows it after
+    `autofocus=True` where it is the page's first act. Then come Clear filters back to `clear` when
+    anything is set, and the summary at the row's end. Every bar asks its own page in place: as a
+    choice is made, as typing pauses, and as the keyboard leaves a moment's fields, the address
+    following. So what it narrows is one of the page's `data-fragment-entries`, as `page_sections` and
+    a list draw it, and the one button that sends it (Filter, or the bar's own `verb=`) shows only
+    where no script runs. A bar given `action=` asks another page, by its button. A bar with a search puts what follows it after
     `{% choices %}`: those choices, with the button that sends them and Clear, stand on the search's
     row while it holds them all, and otherwise fold behind one Filters control, a popover panel under
-    the bar that sends without a script. That button reads Apply unless the bar names its own verb, so
-    Filter never stands beside Filters. The control counts the choices that narrow (a select off its
+    the bar that sends without a script. There that button reads Apply unless the bar names its own verb,
+    so Filter never stands beside Filters. The control counts the choices that narrow (a select off its
     "Any", a table's filter with a box ticked, a set of toggles with one off, a ticked toggle), so a
     folded bar never hides that its list is narrowed. The panel's id is drawn from the names its
     choices send, and from the bar's `id=` where a page draws two bars sending the same names, as a

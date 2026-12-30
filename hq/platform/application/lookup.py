@@ -40,8 +40,11 @@ from .reach import is_documentation, is_public, network_of
 from .reasons import Reason
 from .security import Capability, Principal
 from .tables import Cell, DataTable, Fact, codes
+lazy from .action_links import Press
 lazy from .facts import kept_by
 lazy from .inventory import keep
+lazy from .moments import moment
+lazy from .pages import PageAction
 lazy from .public_registry import read_address
 
 # The types HQ asks for, in the order a person reads them. The resolver matches
@@ -324,13 +327,27 @@ def _answer(parsed: Any, named: ReverseDnsRecord, held: AddressHolderRecord | No
     return answer
 
 
-def address_facts(read: Mapping[str, Any]) -> tuple[Fact, ...]:
-    """An address as the public registries know it: its names and whom it was allocated to."""
+def address_facts(address: str, read: Mapping[str, Any] | None) -> tuple[Fact, ...]:
+    """What HQ holds of a public address, as every page says it: its names and
+    whom it was allocated to, when that was read and the press that reads it
+    again; or, with nothing held, what looking it up sends and the press that does."""
 
+    def look_up(mode: str) -> PageAction | None:
+        return PageAction.of(Press(LOOK_UP_ADDRESS, sends={"address": address}, variant=mode))
+
+    if read is None:
+        sent = "Looking it up sends this address to reverse DNS and the address registry."
+        return (Fact("Address", Code(address), Cell(sent, muted=True), press=look_up(FIRST)),)
+    at = moment(read.get("observed_at"), naive="keep")
     held = read.get("allocation") or {}
     prefixes = map(Code, held.get("prefixes") or ())
     return (
-        Fact("Address", Listed(Code(read["address"]), Cell(f"IPv{read['version']}", muted=True), join="spaced")),
+        Fact(
+            "Address",
+            Listed(Code(read["address"]), Cell(f"IPv{read['version']}", muted=True), join="spaced"),
+            Cell.reading(at=at, muted=True) if at else (),
+            press=look_up(AGAIN) if at else None,
+        ),
         Fact("Reverse DNS", codes(read.get("hostnames") or ())),
         Fact("Allocated to", Cell(Quoted(held.get("organization") or held.get("name") or ""), name=True)),
         Fact("Block", Listed(*prefixes, Cell(held.get("country") or "", muted=True), join="spaced")),

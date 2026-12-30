@@ -908,7 +908,7 @@ def one_at_a_time(
     way = spec.live(row)
     if way.at is not None and not way.stopped:
         first = {"change": [way.about], "stands": [way.said], "workflow": [spec.url(row)]}
-        raise PolicyError("Another change of it is not over. Ask again once it is.", details=first)
+        raise PolicyError("Another change to this is still running. Try again when it ends.", details=first)
     return None
 
 

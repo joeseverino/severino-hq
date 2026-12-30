@@ -397,11 +397,10 @@ class Connection:
 
         peering, presence = self.peering, self.presence
         measured_by = Cell(self.measurement_label, name=True)
-        carriage = Cell(piece=Piece(Partial.CARRIAGE, {"peering": peering}, words=peering.label)) if peering else None
         return (
             Fact("Path", Cell(self.path_label, name=True)),
             Fact("Measured by", measured_by if self.observer else None),
-            Fact("Connection", carriage),
+            Fact("Connection", Cell(Phrase(peering.label, peering.tone), name=True) if peering else None),
             Fact("WireGuard endpoint", presence and Code(presence.direct_endpoint)),
             Fact("Last handshake", self.handshake if presence else None),
             Fact("Node traffic", self.carried),

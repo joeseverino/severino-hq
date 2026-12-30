@@ -8,7 +8,7 @@ gate.
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from django.utils.crypto import salted_hmac
 
@@ -57,6 +57,16 @@ COMPARED = "compared"
 WARNINGS = "warnings"
 
 
+class ToRun(NamedTuple):
+    """A warning that ends in a command to run where HQ cannot, drawn to copy."""
+
+    said: str
+    command: str
+
+    def __str__(self) -> str:
+        return f"{self.said} {self.command}"
+
+
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Declaration:
     """One declaration a change writes, and the record it writes over, None
@@ -102,7 +112,7 @@ class Change:
     label: str = "Will change"
     worded_by: str = ""
     # What it reaches that a person should weigh, a sentence each.
-    warnings: tuple[str, ...] = ()
+    warnings: tuple[str | ToRun, ...] = ()
     # What else it was worked out from: moved, a held request is stale.
     read: Mapping[str, Any] = frozendict()
     declares: tuple[Declaration, ...] = ()

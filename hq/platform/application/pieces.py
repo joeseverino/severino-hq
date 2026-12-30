@@ -40,7 +40,6 @@ class Partial(StrEnum):
     INSIGHT_FACTS = "partials/_insight_facts.html"
     OPERATOR_STEPS = "partials/_operator_steps.html"
     ICON_LINKS = "partials/_icon_links.html"
-    CARRIAGE = "partials/_connection_peering.html#carriage"
     PEERING = "partials/_connection_peering.html"
     ROUND_TRIP = "partials/_connection_loading.html#round-trip"
     EXAMPLE_CONNECTION = "partials/_example_connection.html"

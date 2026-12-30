@@ -130,3 +130,21 @@ func TestADownloadLinkGetsNoHeaderButTheUserAgent(t *testing.T) {
 		t.Errorf("an http link: %v", err)
 	}
 }
+
+// A request whose connection closed before its answer may have been acted on;
+// one whose connection never opened was asked of nobody.
+func TestALostAnswerIsToldFromARequestNeverSent(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		connection, _, _ := http.NewResponseController(w).Hijack()
+		_ = connection.Close()
+	}))
+	for _, unsent := range []bool{false, true} {
+		if unsent {
+			server.Close()
+		}
+		_, err := (&HTTPClient{}).Exchange(t.Context(), server.URL, "POST", nil, struct{}{})
+		if failed, ok := errors.AsType[*ProviderError](err); !ok || failed.Failure != FailureClassNetwork || failed.Unsent != unsent {
+			t.Errorf("never sent %v is %+v", unsent, err)
+		}
+	}
+}

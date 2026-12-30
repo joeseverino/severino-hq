@@ -10,7 +10,7 @@ import re
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import KW_ONLY, dataclass
 from datetime import date, datetime
-from typing import TYPE_CHECKING, Annotated, Any, TypeAliasType, get_args, get_origin, get_type_hints
+from typing import TYPE_CHECKING, Annotated, Any, Final, TypeAliasType, get_args, get_origin, get_type_hints
 
 from django.core.exceptions import ValidationError
 lazy from django.utils import timezone
@@ -174,7 +174,7 @@ class ForAgents:
     """A field a client sends and a person is never asked, such as an agent's
     own id for an investigation a run belongs to: the web form leaves it out,
     and every other door takes it. Only a field a command may be sent without
-    can be one."""
+    can be one, or a ``Confirm``, which the web sends itself."""
 
 
 def for_agents(kind: type) -> frozenset[str]:
@@ -313,8 +313,13 @@ Moment = Annotated[
 
 
 # A delete's confirmation: the identifier of what it deletes, sent again, so
-# no caller deletes a record it named only once. ``confirm`` checks it.
-type Confirm = Annotated[str, Describe("The identifier of the record to delete.", api="Sent twice to confirm.")]
+# no caller deletes a record it named only once. ``confirm`` checks it. A
+# person confirms on a page that names the record, so the web asks for no
+# identifier and sends the one chosen (``web_writes.run_posted``).
+CONFIRM: Final = "confirm"
+type Confirm = Annotated[
+    str, Describe("The identifier of the record to delete.", api="Sent twice to confirm."), ForAgents()
+]
 
 # A record's one-line summary, which a person may leave empty. Several
 # extensions' records carry one, so the composed API document says it once.
@@ -327,7 +332,7 @@ def confirm(given: str, target: str | int) -> None:
     """Refuse a delete whose ``Confirm`` field, named ``confirm``, is not ``target``'s identifier."""
 
     if given != str(target):
-        raise ValidationError({"confirm": ValidationError(CONFIRM_MISMATCH, code="invalid")})
+        raise ValidationError({CONFIRM: ValidationError(CONFIRM_MISMATCH, code="invalid")})
 
 
 def is_upload(schema: dict[str, Any]) -> bool:
@@ -360,6 +365,7 @@ def referred(schema: dict[str, Any]) -> tuple[str, str] | None:
 # Every marker is imported from here, Describe, NonEmpty and Checked too, though each lives in a leaf of its own.
 __all__ = [
     "AMONG",
+    "CONFIRM",
     "CONFIRM_MISMATCH",
     "MAX_BYTES",
     "NAMES_RECORDS",

@@ -78,10 +78,12 @@ func timedOut(err error) bool {
 // requestFailure classifies a request that got no answer. The address is
 // left out: it can carry a token in its query.
 func requestFailure(err error) *ProviderError {
+	dialed, opening := errors.AsType[*net.OpError](err)
+	unsent := opening && dialed.Op == "dial"
 	if timedOut(err) {
-		return &ProviderError{Message: "the request timed out", Failure: FailureClassNetwork}
+		return &ProviderError{Message: "the request timed out", Failure: FailureClassNetwork, Unsent: unsent}
 	}
-	return &ProviderError{Message: "the service is unreachable", Failure: FailureClassNetwork}
+	return &ProviderError{Message: "the service is unreachable", Failure: FailureClassNetwork, Unsent: unsent}
 }
 
 func origin(u *url.URL) string {

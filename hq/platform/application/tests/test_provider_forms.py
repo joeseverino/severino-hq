@@ -144,7 +144,8 @@ class ResourceFormViewTests(TestCase):
 
                 self.assertEqual(response.status_code, 200)
                 self.assertEqual(
-                    {field.name for field in form.advanced}, set(provider.advanced_fields) & set(form.fields)
+                    {field.name for field in form.advanced},
+                    (set(provider.advanced_fields) & set(form.fields)) - set(provider.pressed_fields),
                 )
                 for name, model_field in provider.spec_type.model_fields.items():
                     if model_field.is_required():

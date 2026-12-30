@@ -59,6 +59,8 @@ from hq.platform.application.security import safe_next, web_principal
 from hq.platform.application.tables import Cell, Fact, Field
 from hq.platform.application.web_writes import posted_answer, said, scripted
 from hq.platform.core.writes import CapabilityCommandMixin
+lazy from hq.platform.application.approval_review import check_first
+lazy from hq.platform.application.approvals import change_asked
 lazy from hq.platform.application.automation_verdict import run_again
 lazy from hq.platform.application.instances import opened, started, taken_by, unoffered as withheld
 lazy from hq.platform.application.sequence_steps import INSTANCE
@@ -296,7 +298,8 @@ class CommandView(CapabilityCommandMixin, FormView):
         # The record it was opened for is the page's, so what refuses its press refuses the form.
         named = chosen is not None or (self.spec.target is not None and taken_by(self.spec.name) is not None)
         given = press.given or _given(self.request.POST or self.request.GET, capability_fields(self.spec))
-        press = replace(press, target=(form["__target"].value() or "") if named else "", given=given)
+        on = str(form["__target"].value() or "") if named else ""
+        press = replace(press, target=on, given=given)
         submit = PageAction.of(press, primary=True)
         # A workflow's press none of its steps offers starts where its steps are listed.
         waits = press.answered or withheld(self.spec.name, press.target or press.given, self.principal)
@@ -315,6 +318,7 @@ class CommandView(CapabilityCommandMixin, FormView):
             Notice("", _blanks(resource, resource_url)) if chosen is not None and self._saves_blanks(schema) else None,
             self._starts(start),
             Notice("", f"{unoffered} cannot be used here.") if unoffered else None,
+            *self._warned(on),
             Form(
                 form,
                 form.verb,
@@ -339,6 +343,17 @@ class CommandView(CapabilityCommandMixin, FormView):
             "form": form,
             "submit": submit,
         }
+
+    def _warned(self, target: str) -> tuple[Notice, ...]:
+        """What the command takes with it on ``target``, before its press; one refused says why on that press."""
+
+        if not target or self.spec.change is None:
+            return ()
+        try:
+            change = change_asked(self.spec, None, target, drawn=True)
+        except HostRefusal:
+            return ()
+        return check_first(change.warnings) if change is not None else ()
 
     def _named_record(self, form, given: Mapping[str, Any]) -> Fact | None:
         """The record a press named by its command's own fields, by its title
@@ -413,11 +428,12 @@ class CommandView(CapabilityCommandMixin, FormView):
 
         The form leaves a blank field out, so a command on a record that may
         be sent without it saves its default. One that keeps what it is not
-        sent (``Kept``), a form that opens holding the record's values, or a
+        sent (``Kept``), one that writes other than the fields it is sent
+        (``change``), a form that opens holding the record's values, or a
         command whose every field is asked for, blanks nothing.
         """
 
-        if not self.spec.target or self.spec.target_initial_fields or self.spec.keeps:
+        if not self.spec.target or self.spec.target_initial_fields or self.spec.keeps or self.spec.change:
             return False
         return bool(own_fields(schema) - set(schema.get("required", ())))
 
@@ -554,6 +570,11 @@ class CommandView(CapabilityCommandMixin, FormView):
     def post(self, request, *args, **kwargs):
         start, press = self.opened
         if not press.answered:
+            chosen = request.POST.get("__target", "")
+            unseen = self.spec.effect is Effect.DESTRUCTIVE and chosen != request.GET.get("target", "")
+            if unseen and self._warned(chosen):
+                # Chosen on this page, so what goes with it is not said yet.
+                return redirect(command_url(self.spec.name, chosen, next=safe_next(request)))
             return super().post(request, *args, **kwargs)
         # The first post may have moved the workflow past the step it was pressed from.
         if (answer := posted_answer(request)) is not None:

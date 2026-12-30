@@ -37,6 +37,7 @@ from hq.domains.control_plane.provider_adapters.github_account import (
     GitHubGrantAnswer,
     GitHubGrantKept,
 )
+from hq.domains.control_plane.provider_adapters.portainer import StopInput
 from hq.domains.control_plane.provider_adapters.tls import CertificateRenewal
 from hq.domains.control_plane.provider_spec import ControllerVerification
 from hq.domains.control_plane.secret_shapes import struck, verified_tokens
@@ -451,11 +452,19 @@ class Pending(TypedDict, total=False):
     verification: Annotated[Verification, POINTER]
     """The operation's action's verification policy, when it declares one."""
     input: Annotated[
-        RunInput | LoginsInput | RoutesInput | PublishInput | SaveInput | ProposeInput | MergeInput | AccountInput,
+        RunInput
+        | LoginsInput
+        | RoutesInput
+        | PublishInput
+        | SaveInput
+        | ProposeInput
+        | MergeInput
+        | StopInput
+        | AccountInput,
         POINTER,
     ]
     """What a claimed run, try of the logins, approval of routes, publish of a route, save of a firewall's path,
-    proposal, merge or person's GitHub account binds to; a claim of any other work carries none.
+    proposal, merge, stop or person's GitHub account binds to; a claim of any other work carries none.
     """
     renewal: Annotated[CertificateRenewal, POINTER]
     """When the certificate the work is on was last decided to be due; absent before that and for any other."""

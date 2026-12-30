@@ -50,7 +50,7 @@ from .contracts import Effect
 from .integration_specs import CapabilitySpec
 from .projection import projected, projection_scope
 from .quoted import Quoted
-from .record_errors import PolicyError, RecordNotFound
+from .record_errors import PolicyError, RecordNotFound, naming, worded
 from .records.fields import RecordId
 from .security import Capability, Principal, internal_principal
 lazy from . import agent_registry
@@ -94,8 +94,14 @@ REFUSED_KINDS = {
     "config": "an ansible.cfg, which changes how every playbook runs",
     "plugins": "a plugins directory, whose code runs with every playbook",
 }
-# Why a refusal's details.refused is what to read.
-REFUSED: Final = "This can't be adopted; details.refused lists why. Fix it in the repository; HQ scans the push."
+
+
+def _cant_adopt(refused: Iterable[str], *playbooks: str) -> PolicyError:
+    """The refusal of ``playbooks``, or of the whole commit, for each reason in ``refused``."""
+
+    what = naming(playbooks, "this commit")
+    said = worded(f"HQ can't adopt {what} as pushed. Fix it in the repository and push again.")
+    return PolicyError(said, details={"refused": list(refused)})
 
 
 _ADOPTED = TypeAdapter(tuple[AdoptedProcedure, ...])
@@ -606,7 +612,8 @@ def plan(proposal_id: int, playbook: str = "") -> AdoptionPlan:
         adoptable = any(not change.problems for change in planned.changes)
         refused = planned.unplaced if adoptable or not planned.changes else planned.refused
     if refused:
-        raise PolicyError(REFUSED, details={"refused": list(refused)})
+        at_fault = () if planned.unplaced else ((named,) if playbook else planned.changes)
+        raise _cant_adopt(refused, *(each.key for each in at_fault if each and each.problems))
     return planned
 
 
@@ -693,7 +700,7 @@ def _weighed(on: Decided) -> tuple[AdoptionPlan, tuple[PlaybookChange, ...], dic
             catalog[change.key] = change.procedure
     # A playbook adopted from another commit may hold the name a chosen one would.
     if alike := alike_ids({key: key for key in catalog}):
-        raise PolicyError(REFUSED, details={"refused": [alike_words(key, other) for key, other in alike.items()]})
+        raise _cant_adopt((alike_words(key, other) for key, other in alike.items()), *alike)
     return planned, chosen, catalog
 
 

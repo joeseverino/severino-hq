@@ -4,14 +4,12 @@ from typing import Any, override
 
 from django.views.generic import TemplateView
 
-from hq.platform.application.action_links import Press
 from hq.platform.application.capabilities import run_capability
 from hq.platform.application.display_words import Code
 from hq.platform.application.labels import say
 from hq.platform.application.lookup import LOOK_UP_ADDRESS, LOOK_UP_NAME, address_facts, answers_table
-from hq.platform.application.moments import moment
 from hq.platform.application.page_body import Empty, Form, Section
-from hq.platform.application.pages import PageAction, PageMixin
+from hq.platform.application.pages import PageMixin
 from hq.platform.application.tables import Cell
 from hq.platform.core.web_refusals import say_refused
 lazy from hq.platform.application import security
@@ -60,12 +58,4 @@ class ToolsView(PageMixin, TemplateView):
         if name == LOOK_UP_NAME:
             by = Cell(say(t"Answered by {Code(read['resolver'])}"), muted=True) if read["resolver"] else None
             return Section(heading, (asks, answers_table(read["answers"])), aside=by)
-        # A stored answer is read again by a press of its own, beside the
-        # moment it was read, which comes back to this page.
-        stored = moment(read.get("observed_at"), naive="keep")
-        return Section(
-            heading,
-            (asks, address_facts(read)),
-            aside=Cell.reading(at=stored) if stored else None,
-            presses=(PageAction.of(Press(LOOK_UP_ADDRESS, sends={"address": asked})),) if stored else (),
-        )
+        return Section(heading, (asks, address_facts(asked, read)))

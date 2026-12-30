@@ -233,14 +233,13 @@ class Confirm:
 class Select:
     """One choice a filter bar sends: the name it is sent as, its options, the
     one chosen, and what its "Any" offers all of, "" for one that picks rather
-    than narrows. ``at_once`` sends the bar as the choice changes."""
+    than narrows."""
 
     name: str
     options: Iterable[object]
     chosen: object
     label: str
     every: str = ""
-    at_once: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -256,8 +255,7 @@ class Filters:
     # The words its search is named by; "" for a list no words narrow.
     search: str = ""
     query: str = ""
-    # Whether the page is opened to ask it: its search takes the keyboard and
-    # what follows it is answered in place.
+    # Whether the page is opened to ask it: its search takes the keyboard.
     asks: bool = False
     # What the page says of those shown, after how many.
     says: Said = None

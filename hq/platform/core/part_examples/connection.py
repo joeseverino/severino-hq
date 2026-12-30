@@ -2,13 +2,12 @@
 
 lazy from collections.abc import Iterable
 
-from hq.platform.application.pieces import Partial
 from hq.platform.application.request.channel import NETWORK_CHANNEL, TAILNET_CHANNEL, Channel
-from hq.platform.application.tables import Cell, Fact, Piece
+from hq.platform.application.tables import Fact
 from hq.platform.application.tone import Phrase, Tone
 from hq.platform.core.template_parts import Example
 lazy from hq.platform.application.checks import Check, Reading
-lazy from hq.platform.application.request.connection import Connection, Peering
+lazy from hq.platform.application.request.connection import Connection
 lazy from hq.platform.application.request.headers import RESPONSE_CHECKS
 lazy from hq.platform.application.request.identity import Identity
 lazy from hq.platform.application.request.standard import RequestFacts, ServingDeviceResolution
@@ -128,22 +127,6 @@ CONNECTION_PEERING = Example(
 
 
 CONNECTION_PEERING_STATES = {
-    # Which network the link rides over, as the panel's Connection row says
-    # it: across the internet with the address to look up, through a relay,
-    # and on the reader's own network.
-    "carriage": Example(
-        '{% section "Example link 7" %}{% facts items=peerings %}{% endsection %}',
-        lambda: {
-            "peerings": tuple(
-                Fact(label, Cell(piece=Piece(Partial.CARRIAGE, {"peering": peering}, words=peering.label)))
-                for label, peering in (
-                    ("Connection", Peering("internet", "Direct, over the internet", address="203.0.113.7")),
-                    ("Relayed", Peering("relay", "Relayed via DERP example-region")),
-                    ("Local", Peering("local", "Direct, on the private network", address="192.0.2.30")),
-                )
-            )
-        },
-    ),
     # Off the tailnet with no reading of it: the address alone, and HQ by
     # the name it was asked for.
     "network": Example(

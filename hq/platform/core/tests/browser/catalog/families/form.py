@@ -175,8 +175,7 @@ ENTRIES = {
         {"rules": (("missing", "Example token missing scopes"), ("expiring", "Example token expiring"))},
     ),
     "form/filter-bar-one": Example(
-        '{% filter_bar %}{% select "year" years chosen=2026 label="Example year" submit_on_change=True %}'
-        "{% endfilter_bar %}",
+        '{% filter_bar %}{% select "year" years chosen=2026 label="Example year" %}{% endfilter_bar %}',
         {"years": (2026, 2025)},
     ),
     "form/filter-bar-labeled": Example(

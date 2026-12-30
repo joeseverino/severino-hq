@@ -11,17 +11,24 @@ from typing import Any, Final
 
 from django.utils.text import get_text_list
 
-lazy from hq.domains.control_plane.observations.portainer import CONTAINER_KIND, RuntimeMount, RuntimeRecord
+lazy from hq.domains.control_plane.observations.portainer import (
+    CONTAINER_KIND,
+    EnvironmentRecord,
+    RuntimeMount,
+    RuntimeRecord,
+)
+lazy from hq.domains.control_plane.providers import PROVIDERS
 
 from ..checks import Check, Reading
 from ..findings.steps import Do
 from ..projection import projected
 from ..standards import Measurement, measure
-lazy from ..facts import last_held
-lazy from ..hq_self import own_container
+lazy from ..facts import last_held, records_of
+lazy from ..hq_self import is_own
 lazy from ..infrastructure import enabled_resources
+lazy from ..machines import connections_inside
 lazy from ..ui import ended
-lazy from ..whereabouts import FRONT_DOOR_PORTS, front_door, holders, ports_held
+lazy from ..whereabouts import FRONT_DOOR_PORTS, front_door, holder, holders, ports_held
 
 # Host paths whose write access is the machine's, not the container's: the
 # path and everything under it.
@@ -30,6 +37,11 @@ SYSTEM_PATHS = ("/boot", "/dev", "/etc", "/proc", "/root", "/sys", "/usr", "/var
 # state of whatever made it, an application's own.
 SYSTEM_ROOTS = ("/", "/run", "/var/run")
 DOCKER_SOCKETS = ("/var/run/docker.sock", "/run/docker.sock")
+# Where a container looks for the socket: its path, or the directory it is in.
+SOCKET_PLACES = frozenset({*DOCKER_SOCKETS, *(socket.rpartition("/")[0] for socket in DOCKER_SOCKETS)})
+# How Portainer names an environment its agent answers for, and the port that agent listens on.
+AGENT_TYPES = frozenset({"agent", "edge agent"})
+_AGENT_PORT = 9001
 # Capabilities that are the machine's in all but name.
 POWERFUL_CAPABILITIES = frozenset(
     {"ALL", "SYS_ADMIN", "SYS_MODULE", "SYS_PTRACE", "SYS_RAWIO", "DAC_READ_SEARCH", "NET_ADMIN", "BPF"}
@@ -75,18 +87,12 @@ def system_path(source: str) -> bool:
 
 
 def _socket_held(container: Any) -> Reading:
-    """No Docker socket, or one its declaration says it exists to hold.
-
-    A socket proxy or a management agent cannot do its job without the
-    socket, so flagging it would raise a notification nobody can clear. The
-    operator says so once, on the container, and anything else that mounts
-    the socket is still flagged.
-    """
+    """No Docker socket. A socket proxy or a management agent cannot do its
+    job without one, which its declaration says as it says any check it fails
+    by design (``by_design``)."""
 
     mounts = container.mounts
-    if mounts is None:
-        return Reading.unavailable(MOUNTS_UNREAD)
-    return Reading.judged(not _mounts_socket(mounts) or holds_socket(container))
+    return Reading.unavailable(MOUNTS_UNREAD) if mounts is None else Reading.judged(not _mounts_socket(mounts))
 
 
 def writable_system_binds(mounts: Iterable[RuntimeMount], *, docker_held: bool = False) -> tuple[RuntimeMount, ...]:
@@ -110,13 +116,14 @@ def _mounts_socket(mounts: Iterable[RuntimeMount]) -> bool:
     return any(mount.type == "bind" and mount.source in DOCKER_SOCKETS for mount in mounts)
 
 
-def _finds_a_socket(mounts: Iterable[RuntimeMount]) -> bool:
+def finds_a_socket(mounts: Iterable[RuntimeMount]) -> bool:
     """Whether a bind puts something where a container looks for the socket:
     the socket, or the directory it is in, which a machine may keep it in
     under another name so that a restarted Docker's new socket is seen."""
 
-    places = {*DOCKER_SOCKETS, *(socket.rpartition("/")[0] for socket in DOCKER_SOCKETS)}
-    return _mounts_socket(mounts) or any(mount.type == "bind" and mount.destination in places for mount in mounts)
+    return _mounts_socket(mounts) or any(
+        mount.type == "bind" and mount.destination in SOCKET_PLACES for mount in mounts
+    )
 
 
 @projected
@@ -127,7 +134,67 @@ def socket_holders() -> frozenset[tuple[str, str]]:
 
     read = {(record.host, record.container): record.mounts for _at, record in last_held(RuntimeRecord)}
     noted = (at for at, checks in by_design().items() if SOCKET_CHECK in checks)
-    return frozenset(at for at in noted if at not in read or _finds_a_socket(read[at]))
+    return frozenset(at for at in noted if at not in read or finds_a_socket(read[at]))
+
+
+@projected
+def docker_carriers() -> dict[tuple[str, str], tuple[str, ...]]:
+    """``{(machine, container): machines}``: each container HQ's calls to
+    Docker pass, and the machines whose Docker HQ reaches through it: the one
+    its connection leads to, the agent beside a remote Docker, and what stands
+    between either and the socket."""
+
+    providers = PROVIDERS[CONTAINER_KIND].connection_providers
+    doors = {
+        (at, row.connection_ref): row.reaches or ()
+        for at, rows in connections_inside().items()
+        for row in rows
+        if row.provider in providers
+    }
+    found: dict[tuple[str, str], dict[str, None]] = {}
+    for (at, _ref), reaches in doors.items():
+        found.setdefault(at, {}).update(dict.fromkeys(map(str, reaches)))
+    for environment in records_of(EnvironmentRecord):
+        machine = environment.host
+        if environment.type in AGENT_TYPES:
+            readers = [name for name in (holder(machine, _AGENT_PORT),) if name]
+        else:
+            readers = [at[1] for at, ref in doors if at[0] == machine and ref == environment.connection_ref]
+        for name in (*readers, *_before_the_socket(machine, readers)):
+            found.setdefault((machine, name), {})[machine] = None
+    return {at: tuple(machines) for at, machines in found.items()}
+
+
+def _before_the_socket(machine: str, readers: Iterable[str]) -> Iterable[str]:
+    """What hands ``readers`` Docker on ``machine``: each container sharing the
+    volume one looks for the socket in, and each whose job is holding it,
+    where no reader holds it itself."""
+
+    mounts = _mounts_read()
+    held = {name: mounts.get((machine, name), ()) for name in readers}
+    if any(map(finds_a_socket, held.values())):
+        return ()
+    volumes = {
+        mount.source
+        for each in held.values()
+        for mount in each
+        if mount.type == "volume" and mount.destination in SOCKET_PLACES
+    }
+    sharing = {
+        name for (at, name), each in mounts.items() if at == machine and any(mount.source in volumes for mount in each)
+    }
+    return sorted((sharing | {name for at, name in socket_holders() if at == machine}) - held.keys())
+
+
+def _mounts_read() -> dict[tuple[str, str], tuple[RuntimeMount, ...]]:
+    return {(record.host, record.container): record.mounts for _at, record in last_held(RuntimeRecord)}
+
+
+def hands_out_docker(machine: str, container: str) -> bool:
+    """Whether whoever reaches ``container`` may reach Docker on ``machine`` through it."""
+
+    at = machine, container
+    return at in socket_holders() or at in docker_carriers() or finds_a_socket(_mounts_read().get(at, ()))
 
 
 def holds_socket(container: Any) -> bool:
@@ -366,7 +433,7 @@ def _required(container: Any, declared: Mapping[str, str]) -> dict[str, str]:
 
     required = {}
     on_host = container.running.network_mode == "host"
-    if on_host and _is_hq(container):
+    if on_host and is_own(container.machine.name, container.running.name):
         required["own-network"] = (
             "HQ reaches its identity provider as the host does, and knows its machine by the host's addresses."
         )
@@ -393,11 +460,6 @@ def _required(container: Any, declared: Mapping[str, str]) -> dict[str, str]:
             "root does, and holds no capability but NET_BIND_SERVICE"
         )
     return required
-
-
-def _is_hq(container: Any) -> bool:
-    own = own_container()
-    return own is not None and (own.machine.name, own.running.name) == (container.machine.name, container.running.name)
 
 
 # The strongest hardening a service that must run as root still works under:

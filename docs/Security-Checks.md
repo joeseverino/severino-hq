@@ -68,7 +68,7 @@ connection panel, the findings and the connections API read it.
 | The tailnet policy has no allow-all rule | any device on the tailnet opening HQ | The tailnet policy |
 | Tailnet lock is on | a device added to your tailnet without your key | Tailnet lock, read by the host's own daemon |
 | Sign-in is single sign-on only | a guessed or reused password | HQ's sign-in settings |
-| Tokens hold the permissions HQ uses, and no more | a stolen token reaching the whole account | Each connection's permission check |
+| Credentials are as narrow as their services allow | a stolen token reaching the whole account | Each connection's permission check |
 | Deploys wait for your approval | a merge reaching production before you see it | The production environment's reviewers, read by the GitHub App |
 
 A check with no reading yet is shown as not read, never as met. A login, such

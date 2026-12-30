@@ -215,7 +215,7 @@ class ContactListView(RecordListMixin, TemplateView):
                     )
                     for each in self.records
                 ),
-                region={"filtered": bool(chosen or query), "clear": everything},
+                region={"empty": "No messages yet.", "filtered": bool(chosen or query), "clear": everything},
             ),
         )
 
@@ -333,9 +333,6 @@ class ContactDeleteView(CommandPress):
     form_class = forms.Form
     target_argument = "pk"
     success_url_name = "contacts:list"
-
-    def payload(self, form):
-        return {"confirm": str(self.kwargs["pk"])}
 
     def went_to(self, answer):
         return reverse("contacts:list")

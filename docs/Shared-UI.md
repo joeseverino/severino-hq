@@ -859,13 +859,16 @@ the table and the line never reads as a state of the table itself.
 **One filter bar.** `{% filter_bar filtered=... clear=... shown=... total=... %}` draws the page's
 controls in one order: the search, then its selects, then its toggles. The search is the bar's
 own: `search=` the words it is named by and shows empty, `query=` what was asked, sent as `q`, and
-`autofocus=True` where it is the page's first act. Then come one Filter (or the bar's own `verb=`
-for a bar that asks a question rather than narrows a list), Clear filters back to `clear` when
-anything is set, and the summary at the row's end. A bar with a search puts what follows it after
+`autofocus=True` where it is the page's first act. Then come Clear filters back to `clear` when
+anything is set, and the summary at the row's end. Every bar asks its own page in place: as a
+choice is made, as typing pauses, and as the keyboard leaves a moment's fields, the address
+following. So what it narrows is one of the page's `data-fragment-entries`, as `page_sections` and
+a list draw it, and the one button that sends it (Filter, or the bar's own `verb=`) shows only
+where no script runs. A bar given `action=` asks another page, by its button. A bar with a search puts what follows it after
 `{% choices %}`: those choices, with the button that sends them and Clear, stand on the search's
 row while it holds them all, and otherwise fold behind one Filters control, a popover panel under
-the bar that sends without a script. That button reads Apply unless the bar names its own verb, so
-Filter never stands beside Filters. The control counts the choices that narrow (a select off its
+the bar that sends without a script. There that button reads Apply unless the bar names its own verb,
+so Filter never stands beside Filters. The control counts the choices that narrow (a select off its
 "Any", a table's filter with a box ticked, a set of toggles with one off, a ticked toggle), so a
 folded bar never hides that its list is narrowed. The panel's id is drawn from the names its
 choices send, and from the bar's `id=` where a page draws two bars sending the same names, as a
@@ -1225,8 +1228,7 @@ table under the chart names every one.
 
 **A connection is its two ends and the link between them.** It draws You, the link and HQ side by
 side, the link in its network's color and the verdict's. It stacks the three in one column when
-its own box is too narrow for them, wherever it is drawn. Its `#carriage` is a fact's value: which
-network the link rides over, with a lookup of the address a link across the internet comes from.
+its own box is too narrow for them, wherever it is drawn.
 The dialog's shell before the panel arrives (`partials/_connection_loading.html`) is the panel's
 own box.
 
@@ -1581,8 +1583,7 @@ tone=tone %}`: a `<select>` named by its first argument, an option for each `(va
 its second, the chosen one selected, and `label` the name a reader hears (a table cell's
 setting). With an `id` its `label` is shown, the `{% control_label %}` drawn before it for that
 id, as a question's fields are named (From, To, Port). A value alone is its
-own words (a year, a port), and `submit_on_change=True` sends the form as the choice changes,
-for a bar whose one choice is its whole query. `tone` says the choice in a status tone, the
+own words (a year, a port). `tone` says the choice in a status tone, the
 status part's ink, edged in it unless neutral, as an agent's rule reads "Allow" in the good tone and
 "Off" in the serious one. A select that narrows names the dimension it narrows (`every="type"`),
 and the part leads it with "Any type", which claims no total, so no summary contradicts it; with

@@ -11,7 +11,6 @@ from django.test import SimpleTestCase, TestCase, tag
 from django.urls import reverse
 from django.utils import timezone
 
-from hq.domains.control_plane.attribution import unattributed_kinds
 from hq.domains.control_plane.connection_kinds import LOGS_IN, connection_kinds
 from hq.domains.control_plane.credential_reads import credential_permissions
 from hq.domains.control_plane.observations import OBSERVATIONS, ObservationRecord, ObservationSpec, ReadingPart
@@ -19,7 +18,7 @@ from hq.domains.control_plane.observations.contract import registry
 from hq.domains.control_plane.permissions import Cloudflare
 from hq.domains.control_plane.provider_adapters.contracts import CREDENTIAL_REFUSAL, PERMISSION_REFUSAL, REFUSALS
 from hq.domains.control_plane.provider_inventory import ProviderInventory
-from hq.domains.control_plane.providers import PROVIDERS, reads_with
+from hq.domains.control_plane.providers import PROVIDERS, reads_with, unattributed_kinds
 from hq.domains.control_plane.reading_parts import RefusedPart
 from hq.platform.application.inventory_testing import store
 from hq.platform.application.markup_testing import with_class

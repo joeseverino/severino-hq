@@ -603,7 +603,7 @@ def merge_fix(asked: OperationRequest, *, head: str) -> dict[str, Any]:
         if update.checks.state in ("", "pending"):
             return {}
         if update.checks.state != "success":
-            raise PolicyError("Its checks failed. Rerun them, then fix it again.")
+            raise PolicyError("Its checks failed. Rerun them on GitHub, then fix it again.")
         if reason := _unreviewed(update):
             raise PolicyError(reason)
     if setups_of(updates[0].repository, updates[0].files or ()) != fixed.get(SETUPS, []):

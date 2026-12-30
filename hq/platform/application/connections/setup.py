@@ -170,7 +170,7 @@ def _setup(provider: str, sight) -> ProviderSetup:
         create_url=kind.create_url,
         permissions=tuple(name for name in asked if name not in included and name not in changes),
         changes=changes,
-        reaches=_reaches(kind) if kind.credential == "coarse" else "",
+        reaches=_reaches(kind) if kind.credential == "coarse" else kind.shape.reaches,
         guide=kind.shape.guide,
         mint=shlex.join((*minter.invocation, *without(provider, manages=True))) if minter else "",
         item_type=_item_type(kind.shape),

@@ -4233,7 +4233,7 @@ type Pending struct {
 	// Author Whose decision a claimed change to git is; absent where nobody's own is, so HQ's App merges it.
 	Author *GitHubAuthor `json:"author,omitempty"`
 
-	// Input What a claimed run, try of the logins, approval of routes, publish of a route, save of a firewall's path, proposal, merge or person's GitHub account binds to; a claim of any other work carries none.
+	// Input What a claimed run, try of the logins, approval of routes, publish of a route, save of a firewall's path, proposal, merge, stop or person's GitHub account binds to; a claim of any other work carries none.
 	Input     *Pending_Input `json:"input,omitempty"`
 	OK        bool           `json:"ok"`
 	Operation *Operation     `json:"operation"`
@@ -4250,7 +4250,7 @@ type Pending struct {
 	Verification *Verification `json:"verification,omitempty"`
 }
 
-// Pending_Input What a claimed run, try of the logins, approval of routes, publish of a route, save of a firewall's path, proposal, merge or person's GitHub account binds to; a claim of any other work carries none.
+// Pending_Input What a claimed run, try of the logins, approval of routes, publish of a route, save of a firewall's path, proposal, merge, stop or person's GitHub account binds to; a claim of any other work carries none.
 type Pending_Input struct {
 	union json.RawMessage
 }
@@ -5296,6 +5296,12 @@ type StepFailure struct {
 	Subject string `json:"subject"`
 }
 
+// StopInput What a claimed stop of a container is told of it.
+type StopInput struct {
+	// CarriesDocker Whether HQ reaches Docker on its machine through it, so nothing answers once it has stopped.
+	CarriesDocker bool `json:"carries_docker"`
+}
+
 // SweepPlan What a pass reads by, as HQ held it when the pass began.
 type SweepPlan struct {
 	// CalendarFeeds The calendars the controller reads.
@@ -6198,6 +6204,32 @@ func (t *Pending_Input) FromMergeInput(v MergeInput) error {
 
 // MergeMergeInput performs a merge with any union data inside the Pending_Input, using the provided MergeInput
 func (t *Pending_Input) MergeMergeInput(v MergeInput) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsStopInput returns the union data inside the Pending_Input as a StopInput
+func (t Pending_Input) AsStopInput() (StopInput, error) {
+	var body StopInput
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromStopInput overwrites any union data inside the Pending_Input as the provided StopInput
+func (t *Pending_Input) FromStopInput(v StopInput) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeStopInput performs a merge with any union data inside the Pending_Input, using the provided StopInput
+func (t *Pending_Input) MergeStopInput(v StopInput) error {
 	b, err := runtime.JSONMarshal(v)
 	if err != nil {
 		return err
