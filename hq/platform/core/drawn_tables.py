@@ -569,7 +569,7 @@ def _cell(cell: Cell, context: Any) -> DrawnCell:
     # Its parts may each stand on a line of their own, and so may how many more there are.
     own = (*map(_length, lead), *([len("99 more")] if rest else [])) if lead else (line,)
     wide, narrow = (
-        (*own, *(_line_length(each) for each in cell.lines if each.shows not in off))
+        (*own, *(_line_length(each, off) for each in cell.lines if each.shows not in off))
         for off in (_OFF_LINE, _OFF_NARROW)
     )
     on_a_line = cell.lead or any(part.shows == "gist" for part in cell.parts)
@@ -615,10 +615,11 @@ def _cell(cell: Cell, context: Any) -> DrawnCell:
     return DrawnCell(cell, facts, role=role, quiet=cell.blank)
 
 
-def _line_length(value: Cell) -> int:
-    """The characters a value and its run show on its line, each part with the join before it."""
+def _line_length(value: Cell, off: frozenset[str] = _OFF_LINE) -> int:
+    """The characters a value and its run show on its line, each part with the
+    join before it, but those shown ``off`` it."""
 
-    on_line = (_JOINS[join] + _length(part) for join, part in value.parts.joined() if part.shows not in _OFF_LINE)
+    on_line = (_JOINS[join] + _length(part) for join, part in value.parts.joined() if part.shows not in off)
     return _length(value) + sum(on_line)
 
 

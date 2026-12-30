@@ -99,14 +99,15 @@ input:where([type=text], [type=url], [type=email], [type=search], :not([type])) 
 [data-held="2"] { --lines: 2; }
 [data-held="1"] { --lines: 1; }
 @media (scripting: enabled) {
-  .data-table > tbody > tr[data-clamped] { --held: lines; }
+  .data-table > tbody > tr[data-clamped]:not([data-clamped="snug"]) { --held: lines; }
+  @container table-region (width < 56rem) { .data-table > tbody > tr[data-clamped] { --held: lines; } }
   @container table-region (width < 36rem) {
     .data-table > tbody > tr:not(.row-detail) { --held: lines; }
     [data-held-narrow="3"] { --lines: 3; }
     [data-held-narrow="2"] { --lines: 2; }
     [data-held-narrow="1"] { --lines: 1; }
     /* A title that leaves what is said of it two lines keeps to one; with one line, each part gives way but its state. */
-    .data-table > tbody > tr:not(.is-expanded) > [data-held-narrow="2"] .row-line > a[data-notification-title] { --lines: 1; }
+    .data-table > tbody > tr:not(.is-expanded) > [data-held-narrow="2"] .row-line > :first-child { --lines: 1; }
     .data-table > tbody > tr:not(.is-expanded) > [data-held-narrow="1"] .row-said { display: flex; align-items: baseline; gap: var(--space-3); }
     .data-table > tbody > tr:not(.is-expanded) > [data-held-narrow="1"] .row-said > :not(.pill) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .data-table > tbody > tr:not(.is-expanded) > [data-held-narrow="1"] .row-said > .pill { flex: none; }
@@ -180,8 +181,8 @@ input:where([type=text], [type=url], [type=email], [type=search], :not([type])) 
 .data-table > tbody > tr:not([data-whole]) :is(a:has(> strong[data-cell="name"]), strong[data-cell="name"] > a)::before { content: ""; position: absolute; inset-block-start: 0; inset-inline-start: 0; inline-size: var(--target-min); block-size: var(--target-min); }
 /* A reading beside the greeting is named on one line: a longer name is cut, and the panel its press opens has it whole. */
 .facts-band.is-glance .fact-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-/* A row's title takes two lines at most: the page it opens has it whole. */
-.data-table > tbody > tr:not(.is-expanded) a[data-notification-title] {
+/* A row's title takes two lines at most: the page it opens has it whole, or its row does. */
+.data-table > tbody > tr:not(.is-expanded) :is(a[data-notification-title], [data-held-narrow] :where(.row-line > :first-child)) {
   --lines: 2;
   display: -webkit-inline-box; vertical-align: top; max-inline-size: 100%;
   -webkit-box-orient: vertical; -webkit-line-clamp: var(--lines); line-clamp: var(--lines); max-block-size: calc(var(--lines) * 1lh); overflow: hidden;

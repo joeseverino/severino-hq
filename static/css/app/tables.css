@@ -391,6 +391,7 @@ a:hover > .scope-chip { color: var(--ink); border-color: var(--muted-2); text-de
 .data-table .row-expand { display: none; }
 /* A row held at every width (`data-clamped`, cuts.css) opens to release its words in place, its presses staying on its first line; one whose name links the page that shows them whole owes no toggle in a wide box. */
 .data-table > tbody > tr[data-clamped=""] .row-expand { display: grid; }
+@container table-region (36rem <= width < 56rem) { .data-table > tbody > tr[data-clamped="snug"] .row-expand { display: grid; } }
 .data-table > tbody > tr[data-clamped] .row-rest > .row-actions { align-self: start; }
 @container style(--holds: line) {
   .data-table .row-expand { display: grid; }
