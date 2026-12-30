@@ -244,7 +244,7 @@ def lay_out(rows: list[RowFacts], *, sorts: bool = True, unheaded: Sequence[str]
         place
         for row in records
         for place, cell in _placed(row)
-        if kinds.get(place) == "identifier" and not cell.spans and not cell.says_nothing and max(cell.wide) > SHORT
+        if kinds.get(place) == "identifier" and not cell.spans and not cell.says_nothing and max(cell.wide, default=0) > SHORT
     }
     lined = _lined(
         heading,
@@ -257,7 +257,7 @@ def lay_out(rows: list[RowFacts], *, sorts: bool = True, unheaded: Sequence[str]
         table.marks.append(" data-apart")
     needs = dict.fromkeys(set(range(width)) - empty, 0)
     for at, cell in (placed for row in records for placed in _placed(row) if placed[0] in needs):
-        needs[at] = ACROSS if at in does | pressed else max(needs[at], *cell.wide, *cell.narrow)
+        needs[at] = ACROSS if at in does | pressed else max((needs[at], *cell.wide, *cell.narrow))
     share, snug = (min(SHORT, _share(needs.values(), across)) for across in (ACROSS, SNUG))
     beside = [needs[at] for at in needs.keys() - {*_left(levels), *lined, *fielded, *wide, *does, *pressed}]
     tight = min(TIGHT, _share(beside, TIGHT + GAP - GAP * len(beside)))
