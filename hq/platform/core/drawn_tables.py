@@ -11,13 +11,14 @@ from django.utils.safestring import SafeString, mark_safe
 from django.utils.text import get_text_list, slugify
 
 from hq.platform.application.column_kinds import column_kind
+from hq.platform.application.pieces import Partial
 from hq.platform.application.printable import format_html
 from hq.platform.application.table_layout import (
+    GAP,
     LINES,
     LONG,
     SAYS_NOTHING,
     SHORT,
-    TIGHT,
     CellFacts,
     Moved,
     RowFacts,
@@ -318,7 +319,7 @@ def _shape(cell: Cell) -> tuple[Any, ...]:
     which it is, whether it says anything, and how long a line it is."""
 
     length = _length(cell)
-    said = (length > SHORT, min(length // TIGHT[-1], LINES * SHORT // TIGHT[-1])) if length else cell.text
+    said = (length > SHORT, min(length // GAP, LINES * SHORT // GAP)) if length else cell.text
     return cell.header, cell.name, cell.role, type(cell.text), said
 
 
@@ -558,16 +559,11 @@ def _cell(cell: Cell, context: Any) -> DrawnCell:
 
     # A fold's head opens its rows, never a line of its own.
     cell = _held(cell, LINES, "more") if len(cell.lines) >= LINES and not cell.fold else cell
-    # A run's parts past its lead ask its column for nothing, and it wraps
-    # between its parts, so its line is its longest part (``_line_run``).
+    # A run's parts past its lead ask its column for nothing, and the rest may
+    # each stand on a line of their own (``_line_run``), as may how many more there are.
     lead, rest = cut_after(tuple(cell.parts), _lead(cell)) if cell.fit else ((), ())
-    if cell.fit:
-        on_line = _length(cell) + max((_length(part) + 1 for part in lead if part.shows not in _OFF_LINE), default=0)
-    else:
-        on_line = _line_length(cell)
-    line = on_line + (len(str(cell.count)) if cell.count is not None else 0) + cell.fold
-    # Its parts may each stand on a line of their own, and so may how many more there are.
-    own = (*map(_length, lead), *([len("99 more")] if rest else [])) if lead else (line,)
+    line = _line_length(cell) + (len(str(cell.count)) if cell.count is not None else 0) + cell.fold
+    own = tuple(filter(None, (*map(_length, (cell, *lead)), len("99 more" if rest else "")))) if lead else (line,)
     wide, narrow = (
         (*own, *(_line_length(each, off) for each in cell.lines if each.shows not in off))
         for off in (_OFF_LINE, _OFF_NARROW)
@@ -584,7 +580,6 @@ def _cell(cell: Cell, context: Any) -> DrawnCell:
         says_nothing=cell.says_nothing,
         wide=wide,
         narrow=narrow,
-        longest=max((line, *wide[len(own) :])),
         beneath=tuple(max(0, len(each) - len(own) - (not _leads(cell))) for each in (wide, narrow)),
         controls=bool(cell.url or (cell.link and cell.link.url) or cell.fold or fields),
         fields=fields,
@@ -637,9 +632,9 @@ def _words(cell: Cell) -> str:
 
 
 def _length(cell: Cell) -> int:
-    """The characters a value shows on its line."""
+    """The characters a value shows on its line; a drawing's words are read, never shown."""
 
-    return len(_words(cell))
+    return 1 if cell.piece and cell.piece.partial in (Partial.METER, Partial.DOTS) else len(_words(cell))
 
 
 def _presses(drawn_row: DrawnRow, drawing: Drawing) -> SafeString:

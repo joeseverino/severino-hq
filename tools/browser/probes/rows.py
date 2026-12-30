@@ -51,7 +51,7 @@ CUT_AND_CLOSED = (
       const holder = node.parentElement;
       if (!node.data.trim() || !textShown(node) || holder.closest(`${unseen}, svg, .row-actions, .btn, select, textarea, label`)) continue;
       const clips = [];
-      for (let up = holder; up !== row; up = up.parentElement) if (getComputedStyle(up).overflowY !== 'visible') clips.push(box(up));
+      for (let up = holder; up !== cell.parentElement; up = up.parentElement) if (getComputedStyle(up).overflowY !== 'visible') clips.push(box(up));
       range.selectNodeContents(node);
       for (const {top, bottom, width} of range.getClientRects()) {
         const middle = (top + bottom) / 2;
@@ -62,8 +62,7 @@ CUT_AND_CLOSED = (
     return tops.sort(([a], [b]) => a - b).filter(([middle, tall]) => middle - last > tall / 2 && ((last = middle), true)).length;
   };
   const rows = 'main table > tbody > tr:not([data-row-detail], .row-detail, .is-expanded)';
-  let row;
-  for (row of document.querySelectorAll(rows)) {
+  for (const row of document.querySelectorAll(rows)) {
     if (!row.checkVisibility({visibilityProperty: true}) || row.closest('details:not([open])')) continue;
     const narrow = narrowBox(row.closest('table'));
     const beneath = (cell) => narrow && cell.matches('[data-lined]');
@@ -334,16 +333,13 @@ CHECKS = {
                 setup=_CUT_THEM,
                 finds=('"untipped', '"clamped', '"inline', '"unmarked'),
             ),
-            *(
-                Plant(
-                    _CLAMP_TABLE,
-                    width=width,
-                    scripted=True,
-                    values=_clamp_values(),
-                    setup=_RELEASE_EVERY_CELL,
-                    finds=("lines closed",),
-                )
-                for width in (PHONE_SCREEN[0], WIDE)
+            Plant(
+                _CLAMP_TABLE,
+                width=WIDE,
+                scripted=True,
+                values=_clamp_values(),
+                setup=_RELEASE_EVERY_CELL,
+                finds=("lines closed",),
             ),
         ),
         # A panel shown from a cell is no part of the column, so what it

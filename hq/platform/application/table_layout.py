@@ -9,7 +9,7 @@ content.
 """
 
 import re
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from html import escape
 from typing import Any
@@ -27,14 +27,10 @@ LONG = 48
 # a narrow box: an address and its port, a host, a mailbox or a project's name
 # is no longer, and a line of a column in a wide box is reckoned to hold as many.
 SHORT = 32
-# The characters a line of a wide box is reckoned to hold across its columns,
-# so a line of one of many columns holds fewer than ``SHORT``; and of one
-# narrower than 56rem.
-ACROSS, SNUG = 112, 80
-# The characters a line is reckoned to hold in a narrow box that draws one
-# column, two, or more, where words break short. A table with no headings
-# gives its names the room its other values leave.
-TIGHT = (24, 12, 5)
+# The characters a row is reckoned to hold across its columns (`_share`) in a
+# wide box, in one below 56rem, and in a narrow one, where words break short
+# and each column past the first takes ``GAP`` for its padding.
+ACROSS, SNUG, TIGHT, GAP = 112, 56, 30, 6
 _HELD_KINDS = frozenset({"status", "numeric", "control"})
 # What a cell holds that its row shows only on its open line: at any width
 # (`row-more`, a list's rest), or once a narrow box lets it go (`narrow-more`).
@@ -94,11 +90,9 @@ class CellFacts:
     # A heading's words, which a cell under it standing apart in a narrow box is named by.
     label: str = ""
     says_nothing: bool = True
-    # The characters of each line its row shows, spaces collapsed, in a wide
-    # box and in a narrow one, and of the longest a wide one never breaks at a join.
+    # The characters of each line its row shows, spaces collapsed, in a wide box and in a narrow one.
     wide: tuple[int, ...] = ()
     narrow: tuple[int, ...] = ()
-    longest: int = 0
     # How many lines stand beneath its first, in a wide box and in a narrow
     # one, and how many it may take in all in a narrow one.
     beneath: tuple[int, ...] = (0, 0)
@@ -252,7 +246,7 @@ def lay_out(rows: list[RowFacts], *, sorts: bool = True, unheaded: Sequence[str]
         place
         for row in records
         for place, cell in _placed(row)
-        if kinds.get(place) == "identifier" and not cell.spans and not cell.says_nothing and cell.longest > SHORT
+        if kinds.get(place) == "identifier" and not cell.spans and not cell.says_nothing and max(cell.wide) > SHORT
     }
     lined = _lined(
         heading,
@@ -263,9 +257,12 @@ def lay_out(rows: list[RowFacts], *, sorts: bool = True, unheaded: Sequence[str]
     )
     if fielded or lined:
         table.marks.append(" data-apart")
-    share, snug = (min(SHORT, across // max(1, width - len(empty))) for across in (ACROSS, SNUG))
-    apart = {*empty, *_left(levels), *lined, *fielded, *wide, *does, *pressed}
-    tight = TIGHT[min(len(TIGHT), max(1, width - len(apart))) - 1 if heads else 0]
+    needs = dict.fromkeys(set(range(width)) - empty, 0)
+    for at, cell in (placed for row in records for placed in _placed(row) if placed[0] in needs):
+        needs[at] = ACROSS if at in does | pressed else max(needs[at], *cell.wide, *cell.narrow)
+    share, snug = (min(SHORT, _share(needs.values(), across)) for across in (ACROSS, SNUG))
+    beside = [needs[at] for at in needs.keys() - {*_left(levels), *lined, *fielded, *wide, *does, *pressed}]
+    tight = min(TIGHT, _share(beside, TIGHT + GAP - GAP * len(beside)))
     for row in records:
         _hold(row, kinds, named, set(lined), share, snug, tight)
     # A table whose rows can hold anything back (a column that leaves, a
@@ -352,18 +349,19 @@ def _hold(row: RowFacts, kinds: dict[int, str], named: int, lined: set[int], sha
     (`narrow-more`). The row says where it holds one in a wide box too
     (`data-clamped`): where a line of ``share`` characters may not do,
     offering its toggle, or below 56rem alone (`snug`), where one of ``snug``
-    may not; or where its name links the page that shows it whole (`page`),
-    which owes a toggle there only for a value long in any column. A fold's
-    head has its own toggle, so holding one costs nothing."""
+    may not; or where its name links the page that shows it whole, or it
+    opens at every width anyway (`page`), so holding one costs nothing and
+    owes a toggle only for a value long in any column."""
 
     cells = [(at, cell) for at, cell in _placed(row) if cell.line or _wraps(cell, _kind_at(at, kinds, named))]
     beneath = sum(at in lined for at, _ in cells)
-    page, folds = any(cell.record for cell in row.cells), any(cell.folds for cell in row.cells)
+    folds = any(cell.folds for cell in row.cells)
+    page = folds or any(cell.record or cell.moved or cell.holds & {"row-more", "line-rest"} for cell in row.cells)
     wide, close = any(GIST in cell.holds for cell in row.cells), False
     for at, cell in cells:
         if cell.line:
             # A title longer than a line of words takes two, and what is said of it the rest.
-            if _takes(cell.narrow[:1], TIGHT[0]) + _takes(cell.narrow[1:], TIGHT[1]) > LINES:
+            if _takes(cell.narrow[:1], TIGHT) + _takes(cell.narrow[1:], TIGHT // 2) > LINES:
                 cell.held = True
                 cell.marks.append(f' data-held-narrow="{1 if cell.narrow[0] > LONG else 2}"')
             continue
@@ -381,8 +379,20 @@ def _hold(row: RowFacts, kinds: dict[int, str], named: int, lined: set[int], sha
             cell.marks.append(f' data-held-narrow="{max(1, cell.room - cell.beneath[1])}"')
     if wide:
         row.marks.append(' data-clamped=""')
-    elif close or ((page or folds) and any(cell.held for _, cell in cells)):
-        row.marks.append(f' data-clamped="{"page" if page or folds else "snug"}"')
+    elif close or (page and any(cell.held for _, cell in cells)):
+        row.marks.append(f' data-clamped="{"page" if page else "snug"}"')
+
+
+def _share(needs: Iterable[int], across: int) -> int:
+    """The characters a line of a column holds where they share ``across``: a
+    column takes no more than its longest line, and the longer ones share
+    the rest alike."""
+
+    share = across
+    for left, need in reversed(list(enumerate(sorted(needs, reverse=True), 1))):
+        share = max(GAP, across // left)
+        across -= min(need, share)
+    return share
 
 
 def _takes(lines: tuple[int, ...], width: int) -> int:
@@ -429,7 +439,7 @@ def _detail(row: RowFacts, width: int, levels: dict[int, int]) -> tuple[bool, bo
                 )
             held = True
         always = always or bool(moved) or shown
-        opens = opens or shown or bool(moved) or at in levels or bool(cell.holds & {"narrow-more", GIST})
+        opens = opens or shown or cell.held or bool(moved) or at in levels or bool(cell.holds & {"narrow-more", GIST})
     if always:
         row.marks.append(" data-below")
     if blocks or entries:

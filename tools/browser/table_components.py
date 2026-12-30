@@ -85,8 +85,7 @@ class TableComponentTests(LayoutBrowserTests):
         something in it, a part of a list it folds, a run of parts with a rest
         past the ones that size its column, or a value that may take more than
         three lines at this width, as the server reckons it. A dash in a
-        dropped column says
-        nothing, screen-reader text is clipped to a pixel by design and a
+        dropped column says nothing, screen-reader text is clipped to a pixel by design and a
         decoration is hidden from assistive technology: none is content a row
         withholds. Nothing is measured: the server and the region decide.
         """
