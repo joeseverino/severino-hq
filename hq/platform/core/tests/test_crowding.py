@@ -74,7 +74,7 @@ class CrowdedEstateTests(TestCase):
         # Unplaced is a call on no device, which has no row.
         drawn = {row.attrs["data-device-standing"] for row in select(page, "data-device-standing")}
         self.assertEqual(drawn, {standing.value for standing in DeviceStanding} - {DeviceStanding.UNPLACED.value})
-        self.assertTrue(select(page, "data-prompt"), "a device waits for the owner")
+        self.assertTrue(select(page, "data-origin"), "a device waits for the owner")
         # A full set of streams is warned of in its agent's row.
         self.assertEqual({element.attrs["data-streams"] for element in select(page, "data-streams")}, {"full"})
 
