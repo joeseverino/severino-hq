@@ -38,6 +38,10 @@ class ReadingLine:
     stale: bool = False
 
 
+# A record in one of these needs nobody's attention: it is as declared, or not read now.
+_SETTLED = frozenset({"healthy", "unread"})
+
+
 @dataclass(frozen=True, slots=True)
 class ServiceFacet:
     """One thing that has to be true for a hostname to answer, and whether it is."""
@@ -241,9 +245,15 @@ class ServiceFacet:
         states = {claim.health["state"] for claim in self.claims}
         if states & {"degraded", "stopped"}:
             return Tone.SERIOUS
-        if states - {"healthy", "unread"}:
+        if states - _SETTLED:
             return Tone.ATTENTION
         return "" if "unread" in states else Tone.GOOD
+
+    @property
+    def stands(self) -> str:
+        """How the first of its records that needs attention stands, in that record's own words."""
+
+        return next((claim.health["label"] for claim in self.claims if claim.health["state"] not in _SETTLED), "")
 
 
 def zone_holding(hostname: str, zones) -> str:

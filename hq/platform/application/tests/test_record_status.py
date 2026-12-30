@@ -157,7 +157,7 @@ class RecordPageTests(TestCase):
                     "status": True,
                     "reason": "Drifted",
                     "since": since,
-                    "message": "Points at is now 192.0.2.99. HQ set it to 192.0.2.10.",
+                    "message": "“Points at” is now 192.0.2.99. HQ set it to 192.0.2.10.",
                 }
             ],
         )
@@ -166,7 +166,7 @@ class RecordPageTests(TestCase):
 
         self.assertEqual((status.state, status.label), ("drifted", "Changed outside HQ"))
         self.assertEqual(status.since.isoformat(), since)
-        self.assertEqual(status.detail, "Points at is now 192.0.2.99. HQ set it to 192.0.2.10.")
+        self.assertEqual(status.detail, "“Points at” is now 192.0.2.99. HQ set it to 192.0.2.10.")
 
 
 class ReportedFieldTests(TestCase):

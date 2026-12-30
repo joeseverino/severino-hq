@@ -76,9 +76,9 @@ def _declared(service: Any) -> Health:
     if service.faults:
         return Health(Tone.ATTENTION, "Incomplete", faults)
     if Tone.ATTENTION in states:
-        # Which parts, so the word comes with the thing to go and look at.
-        waiting = [facet.label for facet in service.facets if facet.state == Tone.ATTENTION]
-        return Health(Tone.ATTENTION, "Not checked yet", ", ".join(waiting))
+        # How the first of them stands, and which parts, so the word comes with the thing to go and look at.
+        waiting = [facet for facet in service.facets if facet.state == Tone.ATTENTION]
+        return Health(Tone.ATTENTION, waiting[0].stands, ", ".join(facet.label for facet in waiting))
     return _as_read(service)
 
 
