@@ -49,19 +49,17 @@ def _title(row: dict) -> Cell:
 
 
 def _result(row: dict, **drawn: Any) -> Cell:
-    """What a workflow says of how it stands, held to a line or two; its page has the whole."""
+    """What a workflow says of how it stands, held to three lines at most; its page has the whole."""
 
-    return Cell(Truncator(row["said"]).chars(120), **drawn)
+    return Cell(Truncator(row["said"]).chars(80), **drawn)
 
 
 def _workflow(row: dict) -> Cell:
-    """``_title``, with how one still open stands beneath it, since it has no
-    result yet. In a box too narrow for the result's column that is beneath
-    it too, but for one that went well: that is in its open row."""
+    """``_title``, with how it stands beneath it in a box too narrow for that
+    column, but for one that went well: that is in its open row."""
 
-    waits = row["state"] == OPEN
-    told = row["said"] and (waits or row["tone"] != Tone.GOOD)
-    lines = (_result(row, muted=True, shows="" if waits else "narrow"),) if told else ()
+    told = row["said"] and (row["state"] == OPEN or row["tone"] != Tone.GOOD)
+    lines = (_result(row, muted=True, shows="narrow"),) if told else ()
     return replace(_title({**row, "created_at": row["opened_at"]}), lines=lines)
 
 
@@ -76,7 +74,7 @@ WORKFLOWS = (
         kind="status",
         value=lambda row: Cell.toned(declared_word(row["state_label"], row["tone"]), row["tone"]),
     ),
-    Field("Result", kind="prose", value=lambda row: _result(row) if row["state"] != OPEN else Cell()),
+    Field("Details", kind="prose", value=_result),
     Field("Requested", sort="opened_at", value=lambda row: Cell(moment=moment(row["opened_at"]))),
     Field("Duration", kind="numeric", value=lambda row: Cell(worked_for(row["duration_seconds"]))),
     Field("Requested by", kind="prose", value=lambda row: Cell(row["asked_by"] or "HQ")),
