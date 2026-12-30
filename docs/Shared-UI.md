@@ -106,7 +106,8 @@ it up; a page where neither holds places `Problems()` itself. Between sections m
 is that `DataTable`, or the `Form` it is, which its title heads, a list something narrows has its `Filters` over it, and one with nothing to show is an `Empty`, filled by
 the page's own way unless it names one. What may be asked of a
 section, and what is open about its part of the thing, are its `presses` and `problems`, whose
-Refresh is the head's. A press is quiet beside its heading, unless what it does asks to be seen (`boxed`).
+Refresh is the head's. A press is quiet beside its heading, unless what it does asks to be seen (`boxed`),
+and one rarely asked is behind its `menu`.
 What cannot be taken back is a `Confirm`: what it does, the one press that does it and the way back.
 One thing with what is beside it on a wide page is a `Split`.
 One that `follows` a read set is named in the page's `regions`, and is built alone when it is asked for.

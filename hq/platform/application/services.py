@@ -277,6 +277,13 @@ def service_page(resource: ManagedResource) -> str:
     return _service_pages().get(resource.key, "")
 
 
+def site_page(resource: ManagedResource) -> str:
+    """The page of the service a publish is about, "" where HQ has none yet: its record declares nothing."""
+
+    service = find_service(str(resource.spec.get("domain", "")))
+    return service.url if service is not None else ""
+
+
 @projected
 def _service_pages() -> dict[str, str]:
     """The page of the service each record names, by the record's key: its own

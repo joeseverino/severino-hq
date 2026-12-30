@@ -82,11 +82,12 @@ class RecordNameTests(TestCase):
 class RecordPageTests(TestCase):
     def setUp(self):
         managing_everything()
-        rewrite(conditions=READY, last_observed_at=timezone.now())
+        # A wildcard is no one service's, so its record keeps a page of its own.
+        rewrite(domain="*.app.example.com", conditions=READY, last_observed_at=timezone.now())
         operator(self.client)
 
     def test_a_setting_its_name_or_its_readout_states_is_said_once(self):
-        spec = {"zone": "example.com", "name": "www.example.com", "record_type": "A", "content": "203.0.113.10"}
+        spec = {"zone": "example.com", "name": "*.www.example.com", "record_type": "A", "content": "203.0.113.10"}
         declare("www-dns", "cloudflare.dns_record", spec)
 
         whole = self.client.get(reverse("control_plane:detail", args=["app-dns"]))
@@ -121,7 +122,7 @@ class RecordPageTests(TestCase):
                 record = ManagedResource.objects.create(
                     key=f"app-{state}-{index}",
                     kind="adguard.rewrite",
-                    spec={"domain": f"{state}-{index}.example.com", "answer": "192.0.2.10"},
+                    spec={"domain": f"*.{state}-{index}.example.com", "answer": "192.0.2.10"},
                     **{"generation": 1, "observed_generation": 1, **fields},
                 )
                 status = record_status(record)

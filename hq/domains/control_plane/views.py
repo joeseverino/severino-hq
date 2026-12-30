@@ -47,6 +47,7 @@ from hq.platform.application.resource_capabilities import (
 from hq.platform.application.resource_context import (
     capabilities_of,
     record_list,
+    record_status,
     stored,
 )
 from hq.platform.application.resource_operations import (
@@ -90,7 +91,6 @@ if TYPE_CHECKING:
     from hq.platform.application.answers.managed import ManagedResourceListed
     from hq.platform.application.command_routes import Runs
     from hq.platform.application.page_body import Body
-    from hq.platform.application.service_declarations import Claim
     from hq.platform.application.topology_model import RelationGroup
 
 
@@ -169,15 +169,12 @@ def record_verbs(row: ManagedResource, here: str) -> Iterator[PageAction | None]
             )
 
 
-def record_copies(row: ManagedResource) -> tuple[PageAction, ...]:
-    """What was done to a record and what it is, to read or to keep; its PEM where there is one."""
+def record_copies(key: str) -> tuple[PageAction, ...]:
+    """What was done to a record and what it is, to read or to keep."""
 
-    key = row.key
-    pem = PageAction("Download PEM", reverse("control_plane:certificate_download", args=[key]), keeps=True)
     return (
         PageAction("Audit log", with_query(reverse("core:audit_list"), {"about": key}), keeps=True),
         PageAction("Download JSON", reverse("control_plane:report_download", args=[key]), keeps=True),
-        *((pem,) if (row.status or {}).get("certificate_available") else ()),
     )
 
 
@@ -209,7 +206,7 @@ def record_says(
 
 
 def records_section(
-    held: tuple[tuple[ManagedResource, Claim, str], ...], title: str, relationships: Any, request: Any
+    held: tuple[tuple[ManagedResource, str], ...], title: str, relationships: Any, request: Any
 ) -> Section:
     """Each record the page of a name ``title`` is the page of, with the other
     name it is for: how it stands, what may be done to it, what it is and what
@@ -217,9 +214,11 @@ def records_section(
 
     here = request.get_full_path()
 
-    def drawn(row: ManagedResource, claim: Claim, alias: str) -> Section:
-        stands = Fact("Status", Cell.toned(claim.health["label"], claim.health["state"]))
-        offered, settled = capabilities_of(row).offered, claim.health["state"] in ("healthy", "drifted")
+    def drawn(row: ManagedResource, alias: str) -> Section:
+        found = record_status(row)
+        drifted, settled = found.state == "drifted", found.state in ("drifted", "working")
+        stands = Fact("Status", Cell.toned(found.label, found.state.tone), "" if drifted else found.detail)
+        offered = capabilities_of(row).offered
         says, others = record_says(row, alias or title, readout_rows(row), relationships)
         return Section(
             f"{kind_label(row.kind)} for {alias}" if alias else kind_label(row.kind),
@@ -229,10 +228,10 @@ def records_section(
                 raw_data(_json(shown_spec(row.kind, row.spec)), _json(row.status)),
             ),
             presses=(offered.edit(row.key, next=here), offered.remove(row.key)),
-            menu=(*(() if settled else filter(None, record_verbs(row, here))), *record_copies(row)),
+            menu=(*(() if settled else filter(None, record_verbs(row, here))), *record_copies(row.key)),
         )
 
-    done = changes(OperationRequest.objects.filter(resource__in=[row for row, _claim, _alias in held]), 12)
+    done = changes(OperationRequest.objects.filter(resource__in=[row for row, _alias in held]), 12)
     history = operation_history(tuple(run_rows(done)), principal=web_principal(request.user))
     return Section(
         "Records",
@@ -510,7 +509,7 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
         provider, offered = PROVIDERS[row.kind], capabilities_of(row).offered
         drifted = bool(holding(row.conditions, DRIFTED))
         label = provider.console_label
-        console = web_url(provider.console({**row.spec, **(row.status or {})})) if provider.console and label else ""
+        console = web_url(provider.console({**row.spec, **self.record["status"]})) if provider.console and label else ""
         keep = Press("infrastructure.resource.accept_observed", row.key, {"next": here})
         return (
             # A site several apps answer is opened from its own page.
@@ -522,7 +521,10 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
             *(map(PageAction.of, app_presses(container.running)) if container else ()),
             offered.edit(row.key, next=here),
             offered.remove(row.key),
-            *record_copies(row),
+            *record_copies(row.key),
+            PageAction("Download PEM", reverse("control_plane:certificate_download", args=[row.key]), keeps=True)
+            if self.record["status"].get("certificate_available")
+            else None,
         )
 
     def _certificate_facts(self, way) -> tuple[Fact, ...]:

@@ -42,7 +42,6 @@ from hq.platform.application.service_context import (
     service_badges,
     walked,
 )
-from hq.platform.application.service_declarations import Claim
 from hq.platform.application.service_facets import RUNTIME_FACET
 from hq.platform.application.service_list import listed_service, listed_services
 from hq.platform.application.services import alias_target, fault_rows
@@ -188,14 +187,14 @@ class ServiceDetailView(RecordPageMixin, TemplateView):
         return None
 
     @cached_property
-    def held(self) -> dict[str, tuple[ManagedResource, Claim, str]]:
+    def held(self) -> dict[str, tuple[ManagedResource, str]]:
         """Each record this page is the page of, by its own address, with the other name it is for."""
 
         page = self.service
         claims = (*((claim, "") for claim in page.claims), *((claim, alias) for alias, claim in page.alias_claims))
         rows = ManagedResource.objects.in_bulk({claim.resource_key for claim, _alias in claims}, field_name="key")
         return {
-            claim.url: (row, claim, alias)
+            claim.url: (row, alias)
             for claim, alias in claims
             if (row := rows.get(claim.resource_key)) is not None and row.get_absolute_url() == page.url
         }
