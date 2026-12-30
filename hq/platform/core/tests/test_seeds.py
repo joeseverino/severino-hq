@@ -32,11 +32,13 @@ from hq.platform.application.decisions import Doing, decision, doing, item_ancho
 from hq.platform.application.derivation_testing import frozen
 from hq.platform.application.findings.derived import raised_findings
 from hq.platform.application.held_answer import pending
+from hq.platform.application.infrastructure import declaration
 from hq.platform.application.instance_rows import carried, open_row, opened
 from hq.platform.application.instances import instances
 from hq.platform.application.labels import restates
 from hq.platform.application.markup_testing import select
 from hq.platform.application.notifications import row_value
+from hq.platform.application.problems import problems_about
 from hq.platform.application.projection import projection_scope
 from hq.platform.application.record_ways import way_here
 from hq.platform.application.resources import list_resource
@@ -156,6 +158,12 @@ class BuiltTests(TestCase):
                     sorted(item["asked"] for item in notified if item["asked"]), sorted(str(row.pk) for row in waiting)
                 )
                 self.assertEqual(sorted({str(each) for each in filed if filed.count(each) > 1}), [])
+                # It stands on the page of the one machine it is asked on, else of the record it changes.
+                about = {held["asked"]: (held["subject"] or {}).get("url") for held in notified if held["asked"]}
+                for held in waiting:
+                    if declaration(held.resource_kind, held.resource_key):
+                        here = problems_about(about[str(held.pk)] or "", web_principal(owner))
+                        self.assertIn(str(held.pk), [row["asked"] for row in here])
                 # A row a request is decided on says who asked and how it stands, whoever raised the row.
                 self.assertEqual(
                     [each["key"] for each in notified if each["asked"] and not (each["asked_by"] and each["standing"])],

@@ -58,7 +58,7 @@ lazy from hq.platform.application.page_relations import for_machine, relations
 lazy from hq.platform.application.policy_links import names_said
 lazy from hq.platform.application.problems import beside, grouped, problems_by_part
 lazy from hq.platform.application.record_ways import way_here
-lazy from hq.platform.application.references import referenced_by
+lazy from hq.platform.application.references import Kind, referenced_by
 lazy from hq.platform.application.related import related
 lazy from hq.platform.application.request.channel import forwarding_of
 lazy from hq.platform.application.tailnet import declaration, may_reach, ports, proposed_grant
@@ -484,7 +484,7 @@ class MachineDetailView(RecordPageMixin, TemplateView):
             self.request.path,
             self.principal,
             problems=beside(self.by_part.get("page", ()), cards),
-            moving=moving(normalized_hostname(self.record["name"])),
+            moving=moving(Kind.MACHINE.of(normalized_hostname(self.record["name"]))),
         ).problems
 
     @override

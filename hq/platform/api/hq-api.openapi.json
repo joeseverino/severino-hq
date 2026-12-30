@@ -39308,7 +39308,7 @@
             "type": "string"
           },
           "url": {
-            "description": "Its page in HQ, for any operation; empty for a job.",
+            "description": "The page in HQ that shows it: in a list of work its workflow's, else its own; empty for a job.",
             "type": "string"
           },
           "worker": {

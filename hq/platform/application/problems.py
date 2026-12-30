@@ -11,16 +11,13 @@ from typing import Any, NamedTuple
 
 from hq.platform.core.database import serialized
 
-from .derivations import derivation
-from .derived_inputs import NOTIFICATION_READS, composed_variant
 from .first_seen import look_due, note_open
 lazy from . import domains
-lazy from .dashboard import gathered_rows
+lazy from .dashboard import told
 lazy from .findings.derived import finding_key
 lazy from .findings.rules import rule_for
-lazy from .findings.told import Kept, Told, every_row, told_to
+lazy from .findings.told import Told, told_to
 lazy from .labels import dotted
-lazy from .notification_sources import readable_by, standings
 lazy from .notifications import about_urls, count_waiting, with_dismissals
 lazy from .projection import projection_scope
 lazy from .routes import reverse
@@ -30,26 +27,11 @@ lazy from .ui import urgencies
 lazy from .url_query import with_query
 
 
-@derivation("notifications.by_subject", reads=NOTIFICATION_READS, vary=composed_variant)
-def _by_subject() -> dict[str, tuple[Kept, ...]]:
-    """Notifications' open items by each page one is about, or would be once its
-    cause leaves (``_open_about``), in their order in Notifications."""
+def _open(principal: Principal) -> list[Any]:
+    """Notifications' open items as ``principal`` stands with them, which every
+    page of a thing cuts its own from, so none tells more than Notifications does."""
 
-    found: dict[str, list[Kept]] = {}
-    for item in gathered_rows(domains.domain_notifications(), standings()):
-        if item["notice"]:
-            continue
-        for url in about_urls(item, quiet=True):
-            found.setdefault(url, []).append(item)
-    return {url: tuple(items) for url, items in found.items()}
-
-
-def _open_about(url: str, principal: Principal) -> list[Any]:
-    """The items about the page at ``url`` as ``principal`` stands with them,
-    what follows from a cause they may not read, or dismissed, by itself."""
-
-    items = readable_by(principal, list(_by_subject().get(url, ())))
-    return [item for item in with_dismissals(items, principal) if url in about_urls(item)]
+    return [item for item in with_dismissals(told(principal), principal) if not item["notice"]]
 
 
 def problems_about(url: str, principal: Principal) -> tuple[Told, ...]:
@@ -59,7 +41,8 @@ def problems_about(url: str, principal: Principal) -> tuple[Told, ...]:
     link it already shows for the thing.
     """
 
-    return tuple(told_to(item, principal) for item in _open_about(url, principal)) if url else ()
+    about = (item for item in _open(principal) if url in about_urls(item)) if url else ()
+    return tuple(told_to(item, principal) for item in about)
 
 
 def _in_card(item: Mapping[str, Any], cards: frozenset[str]) -> bool:
@@ -124,23 +107,6 @@ class _Part:
         )
 
 
-def _tests(parts: Mapping[str, About]) -> list[_Part]:
-    return [_Part.of(name, about) for name, about in parts.items()]
-
-
-def _rows_about(tests: Iterable[_Part]) -> list[Kept]:
-    """Notifications' rows about any of the parts, whoever reads them."""
-
-    # A held request is about no part of a page: it is decided on its own.
-    kept = [entry for entry in domains.domain_notifications() if not entry["finding"].held]
-    # What follows from a cause its reader may not read, or dismissed, stands by itself, so it is asked about too.
-    return [
-        row
-        for row in gathered_rows(kept, standings())
-        if any(test.about(each) for each in every_row(row) for test in tests)
-    ]
-
-
 def _placed[Item: Mapping[str, Any]](items: Iterable[Item], tests: Iterable[_Part]) -> Iterator[tuple[str, Item]]:
     """Each open problem among ``items`` with the part that draws it: the first
     it is about, else the first that what is said beneath it is about, whose
@@ -150,7 +116,7 @@ def _placed[Item: Mapping[str, Any]](items: Iterable[Item], tests: Iterable[_Par
         said = (item, *(each for each in item["consequences"] if not each["quiet"]))
         about = (test for each in said for test in tests if test.about(each))
         part = next((test for test in about if not test.cards or _in_card(item, test.cards)), None)
-        if part is not None and not item["notice"]:
+        if part is not None:
             yield part.name, item
 
 
@@ -158,9 +124,8 @@ def problems_by_part(parts: Mapping[str, About], principal: Principal) -> tuple[
     """The open problems ``principal`` may read about any of several parts of
     a page, each with the part that draws it, in their order in Notifications."""
 
-    tests = _tests(parts)
-    items = with_dismissals(readable_by(principal, _rows_about(tests)), principal)
-    return tuple((name, told_to(item, principal)) for name, item in _placed(items, tests))
+    tests = [_Part.of(name, about) for name, about in parts.items()]
+    return tuple((name, told_to(item, principal)) for name, item in _placed(_open(principal), tests))
 
 
 def problems_of(about: About, principal: Principal) -> tuple[Told, ...]:
@@ -233,7 +198,8 @@ def problem_counts(principal: Principal) -> dict[str, int]:
     ``about``), less what its person dismissed, so a count and the list it
     links to are the same items."""
 
-    counts = {url: count_waiting(_open_about(url, principal)) for url in _by_subject()}
+    about = grouped((url, item) for item in _open(principal) for url in about_urls(item))
+    counts = {url: count_waiting(items) for url, items in about.items()}
     return {url: count for url, count in counts.items() if count}
 
 

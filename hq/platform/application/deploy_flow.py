@@ -42,10 +42,12 @@ from .rehearsal_words import CHECKS, REFUSAL, found
 from .sequence_steps import OPEN, UNLESS_STALLED, Step
 from .sequences import Example, Finds, Read, SequenceSpec, StepSpec
 from .ui import counted, ended
+lazy from .estate import subject_link
 lazy from .facts import kept_by
 lazy from .findings.model import FindingEstate, matter_key
 lazy from .paths import reads_whole
 lazy from .read_requests import waits
+lazy from .references import Kind
 
 if TYPE_CHECKING:
     from .workflow_contracts import ActionLink
@@ -371,6 +373,13 @@ DEPLOYS = SequenceSpec(
 )
 
 RULES = DEPLOYS.rules()
+
+
+def deploy_holding(run: Mapping[str, Any]) -> ActionLink | None:
+    """The page of the deploy that ``run`` holds for its reviewer; None for a run that is no deploy of HQ's."""
+
+    held = (key for key, deploy in DEPLOYS.now().items() if (deploy.held or {}).get("id") == run.get("id"))
+    return next((subject_link(Kind.RESOURCE, key) for key in held), None)
 
 
 def refusal_expected(run: Mapping[str, Any]) -> str:

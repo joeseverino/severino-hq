@@ -98,15 +98,15 @@ def _reader(principal: Principal) -> tuple[Any, ...]:
 
 
 def readable_notifications(principal: Principal, *, only: Callable[[Kept], bool] | None = None) -> list[Told]:
-    """Notifications as ``principal`` reads it (``_told``), each row as it stands
+    """Notifications as ``principal`` reads it (``told``), each row as it stands
     for them (``offered_rows``), the one way each door reads it; with
     ``only``, the rows it keeps, the rest never asked about."""
 
-    return offered_rows(filter(only, _told(principal)) if only else _told(principal), principal)
+    return offered_rows(filter(only, told(principal)) if only else told(principal), principal)
 
 
 @derivation("notifications.readable", reads=READER_NOTIFICATION_READS, vary=_reader)
-def _told(principal: Principal) -> list[Kept]:
+def told(principal: Principal) -> list[Kept]:
     """The composed notifications ``principal`` may read (``notification_sources.readable_by``),
     with each device waiting for their approval
     (``notification_sources.devices_awaiting``), derived once per change, which no row's
@@ -125,7 +125,7 @@ def titles(principal: Principal) -> dict[str, str]:
             yield from each(row["consequences"])
             yield row["key"], row["title"]
 
-    return dict(each(last_kept(_told, principal) or ()))
+    return dict(each(last_kept(told, principal) or ()))
 
 
 def offered_rows(rows: Iterable[Kept], reader: Principal) -> list[Told]:
@@ -149,7 +149,7 @@ def going() -> tuple[str, ...]:
 def waiting(principal: Principal) -> int:
     """How many items wait on one person: Notifications as they may read it, less what they dismissed."""
 
-    return count_waiting(with_dismissals(_told(principal), principal))
+    return count_waiting(with_dismissals(told(principal), principal))
 
 
 def finding_rows(
@@ -189,9 +189,9 @@ def rows_by_key(keys: Iterable[str], reader: Principal) -> dict[str, Mapping[str
     itself (a check of its own, a step of the request) is none of them."""
 
     asked = set(keys)
-    told = _told(reader) if asked else ()
+    rows = told(reader) if asked else ()
     found: dict[str, Mapping[str, Any]] = {
-        each["key"]: each for row in told for each in (row, *row["consequences"]) if each["key"] in asked
+        each["key"]: each for row in rows for each in (row, *row["consequences"]) if each["key"] in asked
     }
     if rest := asked - found.keys():
         named = (f for f in raised_findings(principal=reader) if item_key(raising_section(f), finding_key(f)) in rest)

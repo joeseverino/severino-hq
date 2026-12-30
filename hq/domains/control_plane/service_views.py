@@ -14,6 +14,7 @@ from hq.platform.application.command_routes import Runs
 from hq.platform.application.display_words import Code
 from hq.platform.application.entity_links import page_url
 from hq.platform.application.hq_self import hq_service
+from hq.platform.application.instances import moving
 from hq.platform.application.inventory import inventory_state, sweeps_read
 from hq.platform.application.labels import Listed, capfirst
 from hq.platform.application.outward_links import site_press
@@ -22,6 +23,7 @@ from hq.platform.application.pages import PageAction, PageMixin, RowMark, RowOrd
 from hq.platform.application.pins import FAVORITES, MOVE, PIN, SERVICE, ordered
 from hq.platform.application.quoted import Quoted
 from hq.platform.application.record_pages import RecordPageMixin
+from hq.platform.application.record_ways import way_here
 from hq.platform.application.references import Kind
 from hq.platform.application.related import related
 from hq.platform.application.repository_forms import app_presses, form_presses
@@ -231,11 +233,14 @@ class ServiceDetailView(RecordPageMixin, TemplateView):
 
     @override
     def problems(self):
-        """Its faults where nothing is open about it, each as the finding it raises."""
+        """What is open about it, what moves a record behind it or asks to, and
+        its faults where no finding is open, each as the finding it raises."""
 
-        found = self.record["faults"]
-        faults = fault_rows(self.record["hostname"], found, web_principal(self.request.user)) if found else ()
-        return super().problems() or faults
+        principal, said, faults = web_principal(self.request.user), super().problems(), self.record["faults"]
+        if faults and all(row["held"] for row in said):
+            said = (*said, *fault_rows(self.record["hostname"], faults, principal))
+        behind = (Kind.RESOURCE.of(claim.resource_key) for claim in self.service.claims)
+        return way_here(self.request.path, principal, problems=said, moving=moving(*behind)).problems
 
     @override
     def body(self):

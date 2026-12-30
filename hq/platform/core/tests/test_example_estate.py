@@ -357,15 +357,10 @@ class ExampleEstateTests(TestCase):
             run.input = {**run.input, "check": check}
             run.save(update_fields=["input"])
 
-        rows = {
-            element.attrs["href"].rstrip("/").rsplit("/", 1)[-1]: next(
-                row.words for row in reversed(element.ancestors) if row.tag == "tr"
-            )
-            for element in within(self.page(self.procedure), "id", "runs")
-            if element.tag == "a" and "/runs/" in element.attrs.get("href", "")
-        }
-        self.assertIn("Preview", rows[str(previewed.pk)])
-        self.assertNotIn("Preview", rows[str(ran.pk)])
+        drawn = within(self.page(self.procedure), "id", "runs")
+        rows = {each.attrs["id"]: each.words for each in drawn if each.tag == "tr" and each.attrs.get("id")}
+        self.assertIn("Preview", rows[f"run-{previewed.pk}"])
+        self.assertNotIn("Preview", rows[f"run-{ran.pk}"])
 
     def test_a_procedure_s_record_lives_on_its_command_page_while_the_catalog_names_it(self):
         key = resource_key(automation.CACHE_FLUSH)

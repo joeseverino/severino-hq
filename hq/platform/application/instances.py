@@ -20,7 +20,9 @@ from hq.domains.control_plane.models import (
     OperationRequest,
     WorkflowInstance,
 )
+from hq.domains.control_plane.names import normalized_hostname
 
+from .action_links import read_link
 from .asks import DONE, FAILED, QUEUED, Standing, waits_for_person
 from .derivations import derivation, stored_for_a_page
 from .derived_inputs import NOTIFICATION_READS
@@ -47,6 +49,7 @@ from .moments import rewords
 from .projection import projected
 from .quoted import Quoted
 from .record_errors import HostRefusal, PolicyError, RecordNotFound
+from .references import Kind
 from .security import AGENT_SURFACES, OPERATOR_INTERFACES, cli_principal, internal_principal
 from .sequence_steps import Flow, Sequence, Step
 from .sequences import Finds, SequenceSpec, declared, lines_of, named, own_flow
@@ -54,12 +57,16 @@ from .tone import Tone
 from .workflow_contracts import ActionLink
 lazy from .answer_clock import reached
 lazy from .approval_review import ENDS_ON, change_said, ends, title
+lazy from .approvals import audit_subject
 lazy from .capabilities import command_spec
+lazy from .entity_links import EntityLink, entity_link, record_name
 lazy from .finding_flow import opened_from, unread
 lazy from .held_answer import held_in
 lazy from .history import asked_by
-lazy from .infrastructure import enabled_resources
+lazy from .infrastructure import declaration, enabled_resources
+lazy from .problems import grouped
 lazy from .record_errors import Refused
+lazy from .references import resolve_many
 lazy from .resource_operations import serialize_operation
 lazy from .work_runs import standing as work_standing
 
@@ -155,35 +162,63 @@ def _goes_on(row: WorkflowInstance, sequence: Sequence) -> bool:
     return bool(unended(row)) or (row.ended_at is None and not sequence.unread and not over(sequence))
 
 
-def moving(host: str) -> tuple[str, ...]:
-    """The name of each listed instance (``instances``) whose work acts on
-    the machine ``host`` (``OperationHost``), from under way until its outcome was shown."""
+def moving(*things: str) -> tuple[str, ...]:
+    """The name of each instance that acts on any of ``things`` (a machine or
+    a record by reference, or anything by its page): a listed one
+    (``instances``) by its work, from under way until its outcome was shown,
+    and one a held request waits in by what that asks."""
 
-    return _moved().get(host, ())
-
-
-def acting_on(url: str) -> tuple[str, ...]:
-    """The name of each listed instance with work whose subject is the thing at ``url``, as it was opened (``Carried``)."""
-
-    return tuple(
-        name
-        for name, each in instances().items()
-        if each.row.runs and any(place.url == url for place in carried(each.row).on)
-    )
+    moved = _moved()
+    return tuple(dict.fromkeys(name for each in things for name in moved.get(each, ())))
 
 
 @derivation("instances.moved", reads=NOTIFICATION_READS)
 def _moved() -> dict[str, tuple[str, ...]]:
-    """The listed instances whose work acts on each machine, by its name, derived once per change."""
+    """The instances that act on each thing (``moving``), derived once per change."""
 
-    instance_of = {run.pk: name for name, each in instances().items() for run in each.row.runs}
-    if not instance_of:
-        return {}
-    moved: dict[str, dict[str, None]] = {}
-    acts = OperationHost.objects.filter(operation__in=instance_of, delegated=False)
-    for operation, host in acts.values_list("operation", "host"):
-        moved.setdefault(host, {})[instance_of[operation]] = None
-    return {host: tuple(names) for host, names in moved.items()}
+    waits, worked = held_in(composer()).items(), {name: each.row for name, each in instances().items() if each.row.runs}
+    runs = {run.pk: name for name, row in worked.items() for run in row.runs}
+    hosts = OperationHost.objects.filter(operation__in=runs, delegated=False).values_list("host", "operation")
+    records = OperationRequest.objects.filter(pk__in=runs, resource__isnull=False).values_list("resource__key", "pk")
+    return grouped(
+        [
+            *(
+                (on, name)
+                for name, held in waits
+                for each in held
+                for on in (*map(Kind.MACHINE.of, _asked_on(each)), str(audit_subject(each)))
+            ),
+            *((place.url, name) for name, row in worked.items() for place in carried(row).on),
+            *((Kind.MACHINE.of(host), runs[run]) for host, run in hosts),
+            *((Kind.RESOURCE.of(key), runs[run]) for key, run in records),
+        ]
+    )
+
+
+def _asked_on(held: ApprovalRequest) -> tuple[str, ...]:
+    """The machines ``held`` is asked on, as read when it was."""
+
+    return tuple(map(normalized_hostname, held.baseline.get("hosts") or ()))
+
+
+@projected
+def _subjects() -> dict[str, EntityLink]:
+    """What each held request that waits is about, by its id, in one read for
+    every row: the one machine it is asked on, else the record it changes,
+    left out while it has no page."""
+
+    waiting = [each for held in held_in(composer()).values() for each in held]
+    found = {}
+    about = resolve_many([(str(audit_subject(each)), "") for each in waiting], principal=cli_principal())
+    for held, link in zip(waiting, about, strict=True):
+        if len(on := _asked_on(held)) == 1:
+            link = entity_link(Kind.MACHINE, on[0])
+        elif record := declaration(held.resource_kind, held.resource_key):
+            name = record_name(record.kind, record.spec or {}, record.key, leads=False)
+            link = EntityLink(name, record.get_absolute_url())
+        if link is not None and link.url:
+            found[str(held.pk)] = link
+    return found
 
 
 @dataclass(frozen=True, slots=True)
@@ -429,9 +464,9 @@ def _phrase(note: str, told: str) -> str:
 def asked_row(held: ApprovalRequest, instance: str, *, among: bool = False) -> Finding:
     """A held request's row while it waits for a person, as the row of the
     instance it is filed in, or its own ``among`` several that wait there:
-    what it asks and where, as long as it waits."""
+    what it asks, on the page of what it is about, as long as it waits."""
 
-    ending = ends(held)
+    ending, about = ends(held), _subjects().get(str(held.pk))
     workflow, _, key = instance.partition(":")
     return Finding(
         rule=workflow,
@@ -442,6 +477,8 @@ def asked_row(held: ApprovalRequest, instance: str, *, among: bool = False) -> F
         gist=change_said(held),
         evidence=((ENDS_ON, ending),) if ending else (),
         primary=opens("", waits_for_person(held).url),
+        subject_link=read_link("subject", Quoted(about.label), about.url) if about else None,
+        names_itself=True,
         since=held.created_at,
         held=True,
         instance=instance,

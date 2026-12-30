@@ -742,13 +742,13 @@ def _sections() -> dict[str, tuple[Part, ...]]:
         ),
     )
     ports = listed(("Port", "Open to"), ((Cell("443"), Cell("Everyone")),))
-    review = PageAction("Review and decide", "/example/approvals/")
+    connect = PageAction("Open connection", "/example/connection/")
     stop = PageAction("Stop example", "/example/stop/", boxed=True)
     return {
         "sections": (
-            Notice("Example change waiting for your approval", "Nothing is written yet.", (review,)),
+            Notice("Example connection not read", "Its token has expired.", (connect,)),
             Section("Example service", (Fact("Runs on", "example-host-01"), Fact("Version", Code("2.4.1")))),
-            Section("Installed on", (Fact("Example proxy", "example-host-01"),), presses=(review, stop)),
+            Section("Installed on", (Fact("Example proxy", "example-host-01"),), presses=(connect, stop)),
             Section("Example runs", runs, more=Linked("All runs", "/example/runs/")),
             Section("Example ports", ports),
             Section("example.conf", Readout("listen 443\nserver_name example.com"), folded=True),

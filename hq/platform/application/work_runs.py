@@ -54,9 +54,10 @@ lazy from .capabilities import capability_spec
 lazy from .controller import held
 lazy from .derivations import as_of
 lazy from .effects import Effect
-lazy from .entity_links import entity_link, kind_label, record_name
+lazy from .entity_links import entity_link, kind_label, page_url, record_name
 lazy from .history import Acts, asked_by, asking, who_did_each
 lazy from .instance_rows import does, filed_after, past, refusal, taken_on, waits
+lazy from .instances import workflow_of
 lazy from .labels import Commit, capfirst, dotted, lower_first, one, say
 lazy from .moments import Span
 lazy from .outbound_work import job_names
@@ -145,6 +146,8 @@ class WorkRun:
     preview: bool = False
     # The commit a publish made live, on its host's page.
     commit: Commit | None = None
+    # The page a list of work opens it on (``_page``); "" for a job, which has none.
+    url: str = ""
 
     @property
     def tone(self) -> Tone:
@@ -162,12 +165,6 @@ class WorkRun:
         so a reader that only judges how the run stands reads no names."""
 
         return entity_link(Kind.RESOURCE, self.resource) if self.resource else None
-
-    @property
-    def url(self) -> str:
-        """Its own page, for any operation; "" for a job, which has none."""
-
-        return run_url(self.id) if self.source == RUN else ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -473,7 +470,8 @@ def run_rows(operations: Iterable[OperationRequest], who: Mapping[str, Attributi
     caller read, who asked for each as ``who`` says, else read in one query."""
 
     found = list(operations)
-    return _built(found, asked_by(OperationRequest, found) if who is None else who)
+    built = _built(found, asked_by(OperationRequest, found) if who is None else who)
+    return [replace(run, url=_page(each)) for run, each in zip(built, found, strict=True)]
 
 
 def standings(operations: Iterable[OperationRequest], now: datetime | None = None) -> list[Standing]:
@@ -599,14 +597,14 @@ def controllers_waiting() -> list[WorkRun]:
     worker takes. One no claim is offered yet says why (``controller.held``)."""
 
     waiting = OperationRequest.objects.filter(state__in=UNENDED).exclude(action__in=AUTOMATION_WORK)
-    return run_rows(waiting.select_related("resource").order_by("created_at")[:50])
+    return run_rows(waiting.select_related("resource", "instance").order_by("created_at")[:50])
 
 
 def run_of(operation_id: str) -> tuple[WorkRun, OperationRequest] | None:
     """The operation ``operation_id`` names as its page shows it, with its
     record; None for an id no operation has."""
 
-    found = OperationRequest.objects.filter(pk=operation_id).select_related("resource").first()
+    found = OperationRequest.objects.filter(pk=operation_id).select_related("resource", "instance").first()
     return None if found is None else (run_rows((found,))[0], found)
 
 
@@ -614,6 +612,15 @@ def of_run(work: OperationRequest | None) -> Standing:
     """What a step says of itself and rests on ``work`` starts from: idle, its run named and linked."""
 
     return Standing(url=run_url(str(work.pk)), run=str(work.pk)) if work is not None else Standing()
+
+
+def _page(operation: OperationRequest) -> str:
+    """The page a list opens ``operation`` on: its workflow's, else its own,
+    as where that workflow's page is the record it was done to, whose history lists it."""
+
+    link, record = workflow_of(operation), operation.resource
+    own = link is None or (record is not None and link.url == page_url(Kind.RESOURCE, record.key))
+    return run_url(str(operation.pk)) if link is None or own else link.url
 
 
 def run_url(operation_id: str) -> str:
@@ -645,7 +652,7 @@ def hydrated(rows: Iterable[Sequence[Any]]) -> list[WorkRun]:
     for source, pk, *_rest in page:
         ids[source].append(pk)
     jobs = Job.objects.in_bulk(ids[JOB]) if ids[JOB] else {}
-    runs = OperationRequest.objects.select_related("resource").in_bulk(ids[RUN]) if ids[RUN] else {}
+    runs = OperationRequest.objects.select_related("resource", "instance").in_bulk(ids[RUN]) if ids[RUN] else {}
     # Who started each, from the audit row each wrote first, both kinds in one read.
     who = dict(
         zip(
@@ -658,7 +665,7 @@ def hydrated(rows: Iterable[Sequence[Any]]) -> list[WorkRun]:
     return [
         job_run(jobs[pk], title, who[source].get(str(pk), NOBODY))
         if source == JOB
-        else _run_row(runs[pk], now, who[source].get(str(pk), NOBODY))
+        else replace(_run_row(runs[pk], now, who[source].get(str(pk), NOBODY)), url=_page(runs[pk]))
         for source, pk, _seen, _created, title, _lead in page
     ]
 
@@ -739,7 +746,7 @@ def standing_of(run: WorkRun) -> Standing:
         since=run.created_at,
         percent=run.percent,
         word=run.word,
-        url=run.url,
+        url=run_url(run.id) if run.source == RUN else "",
         run=run.id,
         stated=stated,
         ended=run.finished,

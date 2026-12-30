@@ -8,7 +8,6 @@ from django.core.serializers.json import DjangoJSONEncoder
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404
 from django.urls import reverse_lazy
-from django.utils.text import get_text_list
 from django.views import View
 from django.views.generic import TemplateView
 
@@ -20,14 +19,12 @@ from hq.platform.application.command_forms import CONFIRMATION, command_form_cla
 from hq.platform.application.conditions import DRIFTED, holding
 from hq.platform.application.contracts import Effect
 from hq.platform.application.display_words import Code as Verbatim
-from hq.platform.application.doors import NOBODY
 from hq.platform.application.entity_links import EntityLink, entity_link, kind_label, page_url, record_name
 from hq.platform.application.freshness import reading_age
-from hq.platform.application.history import asked_by
 from hq.platform.application.infrastructure import removed, serialize_resource
-from hq.platform.application.instances import of_record, record_way, taken_by
+from hq.platform.application.instances import moving, of_record, record_way, taken_by
 from hq.platform.application.inventory import changed_outside, service_hostnames
-from hq.platform.application.labels import Listed, field_label, say
+from hq.platform.application.labels import Listed, field_label
 from hq.platform.application.machines import Serving, served_by, supervision
 from hq.platform.application.moments import moment
 from hq.platform.application.outward_links import site_press
@@ -48,7 +45,6 @@ from hq.platform.application.resource_capabilities import (
     resource_capabilities,
 )
 from hq.platform.application.resource_context import (
-    awaiting_approval,
     capabilities_of,
     record_list,
     stored,
@@ -64,7 +60,7 @@ from hq.platform.application.routes import reverse
 from hq.platform.application.security import safe_next, web_principal
 from hq.platform.application.service_context import change_table, operation_history
 from hq.platform.application.tables import Cell, DataTable, Fact, Field, Group, Row, codes, links, quiet
-from hq.platform.application.tone import Phrase, Tone
+from hq.platform.application.tone import Tone
 from hq.platform.application.topology_model import RELATIONS
 from hq.platform.application.ui import counted
 from hq.platform.application.url_query import with_query
@@ -81,7 +77,7 @@ lazy from hq.platform.application.projection import iso
 lazy from hq.platform.application.references import referenced_by
 lazy from hq.platform.application.related import related
 
-from .models import ApprovalRequest, ManagedResource, OperationRequest
+from .models import ManagedResource, OperationRequest
 from .names import LEADS_TO
 from .observations.portainer import CONTAINER_KIND
 from .provider_adapters.tls import PublishedFact
@@ -362,7 +358,7 @@ def _record_cells(row: dict) -> tuple[Cell, ...]:
 
 
 def _waits(way: WayHere) -> tuple[Fact, ...]:
-    """The step a record's way waits at, as a fact of the record."""
+    """When the step a record's way waits at settles by itself, as a fact of the record."""
 
     return (Fact(way.waits.title, way.waits.words or way.waits.standing.label),) if way.waits else ()
 
@@ -480,25 +476,24 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
 
     def _certificate_facts(self, way) -> tuple[Fact, ...]:
         """When it expires is its way's row while that is listed; when HQ
-        renews it, the day its renewal's window opens, is said while that is
-        to come, and else the step its way waits at."""
+        renews it, the day its renewal's window opens, is said while that is to come."""
 
         name, held = self.record["certificate"]["certificate_name"], served(self.row)
-        until = way.waits.until if way.waits else None
         expires = certificate_expires(self.row)
         return (
             Fact("Name", Quoted(name) if name != self.get_page_title() else None),
             Fact("Issuer", Quoted(held.issuer) if held else "Not read yet"),
             Fact("Issued", Cell(moment=moment(held.not_before), form="day") if held and held.not_before else None),
             Fact("Expiry", None if way.listed else expiry_phrase(expires) if expires else "Not read yet"),
-            *((Fact("Renews", Cell(moment=until, form="day")),) if until else _waits(way) if expires else ()),
+            Fact("Renews", Cell(moment=way.waits.until, form="day") if way.waits else None),
             Fact("Names", codes(self.record["certificate"]["domains"])),
             Fact("Not served", codes(self.record["unused_names"])),
         )
 
     @cached_property
     def way(self) -> WayHere:
-        """Its ways (the record's own, a running container's update) said once, as their rows."""
+        """Its ways (the record's own, a running container's update) and what
+        moves it or asks to, said once, as their rows."""
 
         container, key = self.container, self.record["key"]
         state = container.state if container else None
@@ -507,7 +502,7 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
             web_principal(self.request.user),
             (of_record(self.record["kind"], key), state.flow if state is not None else None),
             problems=container.problems["page"] if container and container.problems else None,
-            moving=container.moving if container else (),
+            moving=(*(container.moving if container else ()), *moving(Kind.RESOURCE.of(key))),
         )
 
     @override
@@ -569,8 +564,6 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
         related_here = replace(found.without(installs, said=own), readouts=())
         config, reading = _json(record["spec"]), _json(record["status"])
         return (
-            Notice("Removal in progress", "") if record["removal"]["pending"] else None,
-            self._awaiting(),
             Problems(),
             *(self.container.sections(self.home, self.region("upgrade")) if self.container else ()),
             *(self._certificate(found.group(installs)) if record["certificate"] else (self._says(),)),
@@ -588,22 +581,6 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
                 folded=True,
             ),
             self.region("history"),
-        )
-
-    def _awaiting(self) -> Notice | None:
-        """A change a credential asked for that nobody has answered, each said
-        as who asked for it, from the audit row that opened it. Said here too,
-        since this page is where an operator asks why a declaration has not moved."""
-
-        held = awaiting_approval(self.record["key"], web_principal(self.request.user))
-        if not held:
-            return None
-        asked = asked_by(ApprovalRequest, held)
-        names = get_text_list([str(asked.get(str(item.pk), NOBODY).words) for item in held], "and")
-        return Notice(
-            counted(len(held), "change needs your approval", "changes need your approval"),
-            say(t"Requested by {Phrase(names)}."),
-            (PageAction("Review and decide", with_query(reverse("core:audit_list"), {"awaiting": 1}), primary=True),),
         )
 
     def _says(self) -> Section | None:

@@ -1,9 +1,7 @@
 """A record's workflows on the record's own page, said once: the same row
 Notifications draws of each instance (``sequence_reads``' `row`), among the
-record's problems as every list of them draws its rows, with its press; while
-none has a row, the one step the record's way waits at is a fact of the
-record. Every page of a record composes these here, so no page draws a way
-of it a second time."""
+record's problems as every list of them draws its rows, with its press. Every
+page of a record composes these here, so no page draws a way of it a second time."""
 
 from collections.abc import Iterable, Mapping, Sequence as Run
 from dataclasses import dataclass
@@ -20,7 +18,7 @@ lazy from .security import Principal
 @dataclass(frozen=True, slots=True)
 class WayHere:
     """A record's problems, its ways' rows among them, and the step its way
-    waits at while none has a row."""
+    waits at until a set time while none has a row."""
 
     problems: tuple[Mapping[str, Any], ...]
     # Whether an instance of its ways has a row in Notifications as the reader reads it.
@@ -51,8 +49,10 @@ def way_here(
 
     found = tuple(problems_about(url, principal) if problems is None else problems)
     drawn = tuple(way for way in ways if way is not None)
-    names = {name for way in drawn if (name := instance_of(way))} | set(moving)
+    own = {name for way in drawn if (name := instance_of(way))}
+    names = own | set(moving)
     waits = next((way.at for way in drawn), None)
+    waits = waits if waits is not None and waits.until else None
     if not names:
         return WayHere(found, waits=waits)
     # The page's problems carry a row without its instance, so it is matched by its key.
@@ -66,4 +66,5 @@ def way_here(
     cut = sorted(
         (*(row for row in rows if row["key"] not in held), *found), key=lambda item: order.get(item["key"], len(order))
     )
-    return WayHere(tuple(cut), listed=bool(rows), waits=None if rows else waits)
+    listed = any(row["instance"] in own for row in rows)
+    return WayHere(tuple(cut), listed=listed, waits=None if listed else waits)

@@ -236,11 +236,13 @@ def capability_fields(spec: CapabilitySpec) -> dict[str, dict[str, Any]]:
 @display
 class CommandAbout:
     """What a command's page shows beside its form: the facts of what it is,
-    under ``label``, and the sections of how it has gone (its recent runs)."""
+    under ``label``, the sections of how it has gone (its recent runs), and
+    the ``record`` it runs, by its key, whose rows of Notifications lead the page."""
 
     label: str = ""
     facts: tuple[Fact, ...] = ()
     sections: tuple[Section, ...] = ()
+    record: str = ""
 
     def __post_init__(self) -> None:
         if self.facts and not self.label.strip():
