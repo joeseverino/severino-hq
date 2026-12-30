@@ -10,7 +10,7 @@ Agents page and the approvals queue read what HQ itself records.
 import base64
 import hashlib
 import json
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import replace
 from datetime import timedelta
 from typing import Literal
@@ -28,7 +28,6 @@ from hq.platform.application import (
     agent_admission,
     agent_limits,
     agent_registry,
-    denials,
     linked_accounts,
     roles,
     tailnet,
@@ -44,7 +43,6 @@ from hq.platform.application.inventory import confirm_observed
 from hq.platform.application.linked_accounts import sign_in_subject
 from hq.platform.application.pocket_id_manager import PERSON_AGENTS
 from hq.platform.application.record_errors import Refused
-from hq.platform.application.refusal_codes import Code
 from hq.platform.application.role_choices import Role
 from hq.platform.application.security import (
     API_INTERFACE,
@@ -292,8 +290,11 @@ def lately(owner=None):
     _calling(viewing, VIEWER_PHONE_NAME, joined, timedelta(hours=3))
     coding = signed_in(assistant_claims(), MCP_INTERFACE)
     listen(coding, 1)
-    with on_day(now() - timedelta(minutes=30)), doors.mcp(), agent_registry.as_its_caller(coding):
-        denials.record_limited(coding, Code.TOO_MANY_CALLS)
+    earlier = now() - timedelta(minutes=30)
+    with on_day(earlier), doors.mcp(), agent_registry.as_its_caller(coding), ExitStack() as running:
+        # One call more than it may have running.
+        for _ in range(settings.SEVERINO_AGENT_CALLS_AT_ONCE + 1):
+            running.enter_context(agent_admission.at_once(coding))
     # The agent reads as itself, and the viewer's assistant on their behalf.
     with on_day(signed_in_at):
         grant(owner, AGENT, {"machine": sorted(token_grant(CLAIMS))})

@@ -17976,7 +17976,7 @@
               "reason": {
                 "description": "The reason it is open, in one line. HQ adds its full stop.",
                 "examples": [
-                  "People read their notes there."
+                  "Caddy serves the wiki."
                 ],
                 "maxLength": 160,
                 "pattern": "^[A-Za-z0-9][^\\n]{0,158}\\.?$",

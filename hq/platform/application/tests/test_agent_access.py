@@ -6,6 +6,7 @@ device by ``test_agent_devices``, and what an agent already asked for by
 ``test_one_pause``.
 """
 
+from functools import partial
 from unittest import mock
 
 from django.conf import settings
@@ -131,7 +132,7 @@ class BrakeTests(TestCase):
         self.assertEqual((event.actor_label, event.action), ("operator", AuditLog.Action.DELETED))
         self.assertIn(AGENT, event.message)
 
-    def test_an_agent_a_limit_stands_on_is_not_removed(self):
+    def test_an_agent_a_limit_stands_on_is_removed_and_asks_only_where_its_client_keeps_its_grant(self):
         def rule(name):
             return lambda: CapabilityRule.objects.create(subject=self.subject, capability="project.create", rule=name)
 
@@ -142,10 +143,20 @@ class BrakeTests(TestCase):
             ("its call asked about", rule("approve")),
         ):
             with self.subTest(case), thrown_away():
+                asks = partial(command_spec(REMOVE_AGENT).passkey, None, self.agent)
+                self.agent.refresh_from_db()
+                self.assertFalse(asks())
                 limit()
-                answer = pressed(REMOVE_AGENT, self.subject, principal=web_principal(self.person))
-                self.assertFalse(answer["ok"])
-                self.assertTrue(AgentIdentity.objects.exists())
+                self.agent.refresh_from_db()
+                self.assertTrue(asks(), "no grant of HQ's to withdraw")
+                grants = {AGENT: {"delegated": True}}
+                declare(API_RECORD, API_KIND, {"issuer": settings.OIDC_ISSUER, "grants": grants})
+                self.assertFalse(asks(), "its grant goes with it")
+                other = AgentIdentity.objects.create(client_id=AGENT, person_key="example-other")
+                self.assertTrue(asks(), "another person's agent keeps the grant")
+                other.delete()
+                self.assertTrue(pressed(REMOVE_AGENT, self.subject, principal=web_principal(self.person))["ok"])
+                self.assertFalse(AgentIdentity.objects.exists())
 
     def test_only_what_gives_an_agent_more_asks_for_the_passkey(self):
         CapabilityRule.objects.create(subject=OTHER, capability="project.create", rule="approve")

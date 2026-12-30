@@ -130,7 +130,7 @@ def refused(caller: Principal | Stopped, *, source: str = "") -> Refused | None:
     if applies is None:
         return None
     if applies.code.waits:
-        record_limited(principal, applies.code, source=source)
+        record_limited(principal, applies.code, source=source, said=applies.said)
     else:
         record_denial(
             interface=principal.interface,
@@ -150,7 +150,7 @@ def at_once(principal: Principal, *, source: str = "") -> Iterator[Refused | Non
 
     held = agent_limits.limits().occupy(agent_subject(principal))
     if isinstance(held, Refused):
-        record_limited(principal, held.code, source=source)
+        record_limited(principal, held.code, source=source, said=held.said)
         yield held
         return
     with held:
@@ -164,7 +164,7 @@ def stream_opened(principal: Principal, *, source: str = "", watching: tuple[str
 
     held = agent_limits.limits().listen(agent_subject(principal), watching)
     if isinstance(held, Refused):
-        record_limited(principal, held.code, source=source)
+        record_limited(principal, held.code, source=source, said=held.said)
     return held
 
 
@@ -175,7 +175,7 @@ def spend(principal: Principal, *, source: str = "") -> Refused | None:
 
     limited = agent_limits.limits().take(agent_subject(principal))
     if limited is not None:
-        record_limited(principal, limited.code, source=source)
+        record_limited(principal, limited.code, source=source, said=limited.said)
     return limited
 
 

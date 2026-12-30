@@ -19,6 +19,7 @@ from hq.platform.core.demo_mode import stored_values
 from hq.platform.core.models import AuditLog
 from hq.platform.core.write_bounds import Bound
 
+from .labels import lower_first
 from .refusal_codes import Code
 from .ui import ended
 lazy from .capabilities import capability_title
@@ -72,7 +73,7 @@ def record_denial(
                 type_label="Passkey asked for" if asked else LABEL,
                 message=f"{actor} was asked for a passkey to “{capability_title(capability)}”"
                 if asked
-                else _message(reason, actor=actor, capability=capability, detail=detail),
+                else _message(reason.said, actor=actor, capability=capability, detail=detail),
                 metadata={**metadata, COUNT: 1},
                 required=True,
             )
@@ -101,9 +102,10 @@ _windows: dict[tuple[str, str, str], _Window] = {}
 _windows_lock = threading.Lock()
 
 
-def record_limited(principal: Principal, reason: Code, *, source: str = "") -> None:
+def record_limited(principal: Principal, reason: Code, *, source: str = "", said: str = "") -> None:
     """A refusal for asking too much: one row per agent, door and reason a window, with its count.
     An agent is its client as one person, as the limits count it (``security.agent_subject``).
+    The row says which limit it met, by the first sentence of what the agent was told (``said``).
 
     The first refusal in a window writes the row and the rest only count, so
     the row's count is written when the window has closed, by the next refusal
@@ -135,7 +137,7 @@ def record_limited(principal: Principal, reason: Code, *, source: str = "") -> N
         return record_event(
             action=AuditLog.Action.DENIED,
             type_label=LABEL,
-            message=_message(reason, actor=principal.actor, capability="", detail=""),
+            message=_message(lower_first(said.partition(". ")[0]) or reason.said, actor=principal.actor),
             metadata={**metadata, COUNT: 1},
             required=True,
         )
@@ -213,10 +215,10 @@ def _recounted(row: AuditLog) -> None:
     emit_line("audit.recounted", {"id": row.pk, COUNT: row.metadata.get(COUNT), LAST_AT: row.metadata.get(LAST_AT)})
 
 
-def _message(reason: Code, *, actor: str, capability: str, detail: str) -> str:
-    """The row's sentence: who was refused what, and why in the words its code declares."""
+def _message(why: str, *, actor: str, capability: str = "", detail: str = "") -> str:
+    """The row's sentence: who was refused what, and why."""
 
     who = actor or "An unauthenticated caller"
     what = f" “{capability_title(capability)}”" if capability else ""
-    said = f"{who} was refused{what}: {reason.said}"
+    said = f"{who} was refused{what}: {why}"
     return f"{ended(said)} {detail}".strip() if detail else said

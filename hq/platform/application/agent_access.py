@@ -49,13 +49,13 @@ from . import agent_devices
 from .agent_devices import DeviceStanding
 from .agent_registry import identities, identity_of
 from .capability_policy import SET_POLICY, PolicyCommand, apply_changes, narrowed, widens
-from .checks import Need, require
+from .checks import Need
 from .command_fields import REGISTERED, Describe
 from .command_target import Target
 from .contracts import Effect
 from .integration_specs import CapabilitySpec
 from .moments import moment
-from .projection import projected, read_once
+from .projection import projected
 from .record_errors import InputError, Refused
 from .records.commands import EDIT
 from .records.saves import held
@@ -310,33 +310,35 @@ class AgentRemoved(TypedDict):
     rules: Annotated[int, Describe("How many of its own rules were removed with it.")]
 
 
-def _limited() -> frozenset[str]:
-    """Every agent, by its subject, a person's limit stands on: a block on it
-    or on a device of it, or a rule that asks or blocks."""
+def _lifts_a_limit(_command: AgentRemoveCommand, agent: AgentIdentity) -> bool:
+    """Whether removing ``agent`` would let it do more: a limit goes with it (a
+    block on it or on a device of it, or a rule that asks or blocks), and its
+    client keeps its grant, so it could sign in again without one."""
 
-    stands = Q(blocked_at__isnull=False) | Q(devices__blocked_at__isnull=False)
-    return frozenset(map(_subject, AgentIdentity.objects.filter(stands))) | narrowed()
+    api = declared_api()
+    if api.spec is not None and (agent.client_id not in api.grants or not _others(agent).exists()):
+        return False
+    blocked = agent.blocked_at is not None or agent.devices.filter(blocked_at__isnull=False).exists()
+    return blocked or _subject(agent) in narrowed()
 
 
-UNLIMITED = Need(
-    "agent-unlimited",
-    lambda agent: _subject(agent) not in read_once("agents.limited", _limited),
-    "Before you remove it, allow this agent and its devices and set its Ask and Block rules to Default",
-)
+def _others(agent: AgentIdentity) -> QuerySet[AgentIdentity]:
+    """The other agents of ``agent``'s client, each another person's sign-in, whose grant is the same one."""
+
+    return AgentIdentity.objects.filter(client_id=agent.client_id).exclude(pk=agent.pk)
 
 
 def remove_agent(_command: AgentRemoveCommand, *, principal: Principal, current: AgentIdentity) -> AgentRemoved:
     """Remove one agent HQ has seen, by its subject, with its devices and its own rules. People only.
 
-    Removal grants nothing: a client that signs in again is a new identity
-    whose devices are judged again. It never lifts a limit, which only a
-    person's own press does. The audit log and held changes stay.
+    Its client's grant goes with its last agent, so one that signs in again
+    runs nothing until a person grants it anew, and its devices are judged
+    again. The audit log and held changes stay.
     """
 
     person(principal)
     with transaction.atomic():
         row = held(current)
-        require((UNLIMITED,), row)
         rules, _ = CapabilityRule.objects.filter(subject=_subject(row)).delete()
         devices = row.devices.count()
         say_on_delete(row, f"Removed {row}")
@@ -790,7 +792,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             AgentRemoveCommand,
             remove_agent,
             replace(AGENT, beside=_kept_in_pocket_id),
-            needs=(UNLIMITED,),
+            passkey=_lifts_a_limit,
             execution_notes=(
                 "Keeps its audit log and requests. A client that signs in again becomes a new agent.",
                 "Withdraw its client's grant on HQ's API once no agent of that client is left.",

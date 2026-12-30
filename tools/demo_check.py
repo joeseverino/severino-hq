@@ -28,7 +28,7 @@ OUT = Path(os.environ.get("HQ_DEMO_OUT") or Path(__file__).resolve().parents[1] 
 # The policy a saved page carries, and each script tag it holds.
 _POLICY = re.compile(r'<meta http-equiv="Content-Security-Policy" content="([^"]*)">')
 _SCRIPT = re.compile(r"<script\b[^>]*>", re.IGNORECASE)
-_ADDRESS = re.compile(r'(?:href|src|data-[\w-]+-url)="(/[^"#?]*)')
+_ADDRESS = re.compile(r'(?:href|src|data-(?!fragment)[\w-]+)="(/[^"#?]*)')
 # Where a form sends a press. A page's own form posts nowhere in the demo,
 # since its scripts answer the press, but they never reach an example's.
 _SENDS = re.compile(r'\s(?:action|formaction)="(/[^"#?]*)')

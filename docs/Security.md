@@ -994,19 +994,20 @@ is refused the audit log (`read_audit_log`) and the calendar
 - A person can remove an agent HQ no longer needs to list, such as a client
   deleted in the sign-in service (`agent.remove`, held as the block is). Its
   record, its devices and its own rules go; the audit log and the changes it
-  asked for stay. Removal grants nothing: a client that signs in again is a
-  new agent, each device it calls from is judged again, and its
-  grant is what its next token carries. An agent is not removed while a limit
-  stands on it (its block, a block on one of its devices, or a rule that asks
-  or blocks), so signing in again never lifts one.
+  asked for stay. Its client's grant goes with the last agent of that client,
+  so one that signs in again is a new agent that runs nothing until a person
+  grants it anew. Where another person's agent keeps the grant, removing one
+  with a limit on it (its block, a block on one of its devices, or a rule that
+  asks or blocks) would let it sign in again without that limit, so it asks for
+  a [passkey](#passkey).
 - <a id="passkey"></a>A command that asks for a passkey runs only for a press
   its person confirmed at the identity provider after pressing, at every door.
   A session, a cookie, a token, a device or the shell is never enough. A
   command declares it once (`CapabilitySpec.passkey`), and the runner checks it
   as the last thing before the handler (`capabilities._run`).
   - HQ asks before an agent gets more: a permission in its grant, a device
-    approved, a rule loosened, a block lifted from it or its device, or agents
-    resumed. Taking access away never asks, and neither does approving a
+    approved, a rule loosened, a block lifted from it or its device, one removed
+    that could sign in again without its limits, or agents resumed. Taking access away never asks, and neither does approving a
     change, unless the change is such a command.
   - The browser keeps the press in its session, for ten minutes, and goes to
     the provider with `prompt=login` and `max_age=0`. The answer proves it only
