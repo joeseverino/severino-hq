@@ -24,6 +24,7 @@ from hq.platform.application.quoted import Quoted
 from hq.platform.application.record_pages import RecordPageMixin
 from hq.platform.application.references import Kind
 from hq.platform.application.related import related
+from hq.platform.application.repository_forms import app_presses, form_presses
 from hq.platform.application.resource_capabilities import (
     LIFECYCLE_VERBS,
     resource_capabilities,
@@ -81,7 +82,10 @@ class ServiceListView(PageMixin, TemplateView):
 
     @override
     def get_page_actions(self):
-        return (PageAction.of(Press(PUBLISH, intent="Publish a site"), primary=True),)
+        return (
+            PageAction.of(Press(PUBLISH, intent="Publish a site"), primary=True),
+            *map(PageAction.of, form_presses()),
+        )
 
     @override
     def body(self):
@@ -198,7 +202,8 @@ class ServiceDetailView(RecordPageMixin, TemplateView):
         """
 
         container = self.service.container
-        actions = [site_press(self.service.hostname), *map(PageAction.of, site_presses(self.service.hostname))]
+        presses = (*site_presses(self.service.hostname), *app_presses(container))
+        actions = [site_press(self.service.hostname), *map(PageAction.of, presses)]
         watcher = (
             ManagedResource.objects.filter(key=container.watcher).first() if container and container.watcher else None
         )

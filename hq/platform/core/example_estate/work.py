@@ -97,6 +97,7 @@ from .names import (
     EDGE,
     FIREWALL,
     FORGEJO,
+    FORMS,
     GITHUB,
     GITHUB_LOGIN,
     HQ,
@@ -343,6 +344,7 @@ def repositories():
             record["updater"] = UPDATER
             record["caddy_folders"] = [each for each in CADDY_FOLDERS if each["server"] != EDGE]
             record["firewalls"] = [FIREWALL]
+            record["forms"] = FORMS
             # Two commits since its machine last applied it, neither moving a pin.
             relayed = hexed("relayed", name, length=40)
             record["history"] = [

@@ -9,6 +9,7 @@ from datetime import datetime, timedelta
 from hashlib import sha1
 
 from hq.domains.control_plane.models import OperationRequest
+from hq.platform.core.example_estate.names import FORMS
 from hq.platform.core.isolation_testing import Process
 from hq.platform.core.testing import thrown_away
 
@@ -208,6 +209,7 @@ class Git:
                 }
                 for server, files in self.folders.items()
             ],
+            "forms": FORMS,
         }
 
 
@@ -331,6 +333,13 @@ _ASKED_AGAIN = (
     ("the_folder_is_read_again",),
 )
 
+# A form's workflow started, run, and the commit it left opened as a pull request.
+_WRITTEN = (
+    ("controller_writes_the_form", True),
+    ("github_ends_a_run", "success"),
+    ("controller_writes_the_form", True),
+)
+
 # Where an example opens: events of the walk's own, each with what it is given, in
 # an order the walk alone seldom takes, so each promise is asked where it could break.
 OPENINGS = {
@@ -353,6 +362,39 @@ OPENINGS = {
         ("worker_arrives",),
         ("worker_reports_a_run", "task_failed"),
         ("person_presses_the_first", "head_apply:"),
+    ),
+    "a form whose checks fail, pass when run again, and whose merge is then applied": (
+        *_IN_SYNC,
+        ("form_is_sent", "person"),
+        *_WRITTEN,
+        ("github_checks_the_form", "failing"),
+        ("github_checks_the_form", "passing"),
+        ("controller_claims_the_merge",),
+        ("controller_reports_the_merge", True),
+        *_PREVIEWED,
+        ("person_presses_the_first", "head_apply:"),
+        *_PREVIEWED[1:],
+    ),
+    "an agent's form whose run failed, sent again by a person, which GitHub refuses": (
+        ("form_is_sent", "agent"),
+        ("person_decides", DECISIONS[0]),
+        *_WRITTEN[:1],
+        ("github_ends_a_run", "failure"),
+        ("controller_writes_the_form", True),
+        ("form_is_sent", "person"),
+        ("controller_writes_the_form", False),
+        ("time_passes", 25 * 60),
+    ),
+    "a form whose checks failed, sent again in place of it, whose merge GitHub refuses": (
+        ("form_is_sent", "person"),
+        *_WRITTEN,
+        ("github_checks_the_form", "failing"),
+        ("form_is_sent", "person"),
+        *_WRITTEN,
+        ("github_checks_the_form", "passing"),
+        ("controller_claims_the_merge",),
+        ("controller_reports_the_merge", False),
+        ("form_is_sent", "agent"),
     ),
     "a site approved and taken out, whose server's next load is cancelled": (
         *_TAKEN_OUT,

@@ -680,8 +680,8 @@ def _source_read() -> None:
 
     known = next(record for record in amend(REPOSITORY_KIND) if record["repository"] == "example/homelab")
     read = {**known, "repository": SOURCE_REPOSITORY, "url": f"https://github.com/{SOURCE_REPOSITORY}", "history": []}
-    # Its firewall is a list there, beside the playbook that sets it up.
-    amend(REPOSITORY_KIND, read, change={"firewalls": []}, repository=known["repository"])
+    # Its firewall is a list there, beside the playbook that sets it up, and its forms.
+    amend(REPOSITORY_KIND, read, change={"firewalls": [], "forms": []}, repository=known["repository"])
     _head_read(HOST_REVISION, "Preview host.yml at each head of main (#40)")
 
 

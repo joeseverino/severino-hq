@@ -65,7 +65,7 @@ lazy from .effects import Effect
 lazy from .entity_links import record_name
 lazy from .history import Acts, asked_by, asking, who_did_each
 lazy from .host_recap import recapped
-lazy from .instance_rows import REFUSED, close_ended, go_on, reopen
+lazy from .instance_rows import FELL, REFUSED, close_ended, go_on, reopen
 lazy from .instances import file_in, flow_of
 lazy from .integration_specs import requested
 lazy from .inventory import read_after, record_identity
@@ -605,10 +605,10 @@ def _queue_operation(
         once=once,
         flow=flow or given.filed,
     )
-    # A publish is called by what it changes: its record is gone once it ends.
+    # Each of these is called by what it changes: its record is gone once it ends.
     words = (
         (operation.title,)
-        if action == OperationRequest.Action.PUBLISH
+        if action in (OperationRequest.Action.PUBLISH, OperationRequest.Action.WRITE)
         else (capability_words(ACTION_CAPABILITY[action]), resource.key)
     )
     said = requested(*words, again=not queued)
@@ -655,15 +655,16 @@ def queue_carried(
     once: str,
     carries: dict[str, Any] | None = None,
     flow: Flow | None = None,
+    called: str = "",
 ) -> OperationRequest:
     """Queue the ``action`` on ``resource`` that follows ``asked``, once for
-    ``once``, as its requester and its approver, whose consent is held as a
+    ``once``, audited as ``called``, else as the action's own capability, as its requester and its approver, whose consent is held as a
     capability's is (``Consent.require``). A key naming the step it follows
     means a replay of that step queues nothing. It is a step of ``flow``,
     where it is one of its own."""
 
     acting = acting_for(asked)
-    with own_operation(asked, operation=ACTION_CAPABILITY[action], principal=acting):
+    with own_operation(asked, operation=called or ACTION_CAPABILITY[action], principal=acting):
         operation, queued = enqueue(
             action,
             partial(_prepared, resource, Consent(acting), action, reason=asked.reason, carries=carries),
@@ -849,15 +850,17 @@ ACTION_CAPABILITY: dict[OperationRequest.Action, str] = {
     OperationRequest.Action.PROPOSE: "container.hardening.apply",
     OperationRequest.Action.PUBLISH: "service.publish",
     OperationRequest.Action.SAVE: "firewall.path.set",
+    OperationRequest.Action.WRITE: "repository.form.start",
 }
 # The verbs whose press follows the operation it asked for (``asks.operation_ask``)
 # until the read its end asks for is in (``controller._read_back``). A merge,
-# a proposed pull request, a published site and a firewall's path are followed by their own steps.
+# a proposed pull request, a published site, a firewall's path and a form are followed by their own steps.
 FOLLOWED: Final = frozenset(ACTION_CAPABILITY) - {
     OperationRequest.Action.MERGE,
     OperationRequest.Action.PROPOSE,
     OperationRequest.Action.PUBLISH,
     OperationRequest.Action.SAVE,
+    OperationRequest.Action.WRITE,
 }
 # The verb each followed command asks for.
 ASKED_ACTION = {capability: action for action, capability in ACTION_CAPABILITY.items() if action in FOLLOWED}
@@ -985,7 +988,7 @@ def carry_on(operation: OperationRequest, starts: Callable[[OperationRequest], M
         said = {REFUSED: str(refused)}
     except Exception:
         logger.exception("What follows a step could not be started.", extra={"event": "work.follow.failed"})
-        said = {REFUSED: BROKE}
+        said = {REFUSED: BROKE, FELL: True}
     if said:
         go_on(operation, said)
 

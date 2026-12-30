@@ -363,6 +363,16 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
         ),
     ),
     DomainDescriptor(
+        id="hq.forms",
+        label="Forms",
+        description="A change a repository's own workflow writes, started from a form its file declares.",
+        integration=PluginIntegration(
+            capabilities=_provider("hq.platform.application.repository_forms:capabilities"),
+            sequences=_provider("hq.platform.application.repository_form_flow:sequences"),
+        ),
+        swept="hq.platform.application.repository_forms:forms_due",
+    ),
+    DomainDescriptor(
         id="hq.infrastructure",
         label="Infrastructure",
         description="How many machines, services, domains and connections you have, and what renews next.",

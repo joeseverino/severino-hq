@@ -433,6 +433,16 @@ class Promises:
                 reads = any(step.standing.url for step in done)
                 assert reads == took.exists(), f"{row} reads as applied: {reads}, and {list(took)} applied it"
 
+    def _a_form_lands_only_what_passed(self) -> None:
+        """A form's merge is asked only of a commit whose checks HQ read passed, and an agent's starts once approved."""
+
+        work = OperationRequest.objects.filter(instance__workflow="form")
+        merged = set(work.filter(action="merge").values_list("input__head_sha", flat=True))
+        assert merged <= self.passed, f"{merged - self.passed} is merged unchecked"
+        agents = work.filter(requested_actor__in=(self.test.agent.actor, self.test.other_agent.actor))
+        alone = agents.exclude(approval__state=ApprovalState.APPROVED)
+        assert not alone, f"{list(alone)} started with nobody's approval"
+
     def _a_name_is_a_served_sites(self) -> None:
         """The site has the name HQ writes exactly while its server serves it, as HQ was last told."""
 

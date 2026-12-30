@@ -910,6 +910,81 @@
     }
    }
   },
+  "/repos/{owner}/{repo}/actions/workflows/{workflow_id}/dispatches": {
+   "post": {
+    "operationId": "actions/create-workflow-dispatch",
+    "parameters": [
+     {
+      "name": "owner",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "repo",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "workflow_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "204": {
+      "description": "Empty response when `return_run_details` parameter is `false`."
+     },
+     "200": {
+      "description": "Response including the workflow run ID and URLs when `return_run_details` parameter is `true`.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/workflow-dispatch-response"
+        }
+       }
+      }
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "ref": {
+          "type": "string",
+          "description": "The git reference for the workflow. The reference can be a branch or tag name."
+         },
+         "inputs": {
+          "type": "object",
+          "description": "Input keys and values configured in the workflow file. The maximum number of properties is 25. Any default properties configured in the workflow file will be used when `inputs` are omitted.",
+          "additionalProperties": true,
+          "maxProperties": 25
+         },
+         "return_run_details": {
+          "type": "boolean",
+          "description": "Whether the response should include the workflow run ID and URLs."
+         }
+        },
+        "required": [
+         "ref"
+        ]
+       }
+      }
+     }
+    }
+   }
+  },
   "/repos/{owner}/{repo}/actions/workflows/{workflow_id}/runs": {
    "get": {
     "operationId": "actions/list-workflow-runs",
@@ -4845,13 +4920,44 @@
         "$ref": "#/components/schemas/empty-object"
        }
       ]
+     },
+     "parents": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "sha": {
+         "type": "string",
+         "example": "7638417db6d59f3c431d3e1f261cc637155684cd"
+        },
+        "url": {
+         "type": "string",
+         "example": "https://api.github.com/repos/octocat/Hello-World/commits/7638417db6d59f3c431d3e1f261cc637155684cd"
+        },
+        "html_url": {
+         "type": "string",
+         "example": "https://github.com/octocat/Hello-World/commit/7638417db6d59f3c431d3e1f261cc637155684cd"
+        }
+       },
+       "required": [
+        "sha",
+        "url"
+       ]
+      }
+     },
+     "files": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/diff-entry"
+      }
      }
     },
     "required": [
      "sha",
      "html_url",
      "commit",
-     "author"
+     "author",
+     "parents"
     ]
    },
    "content-file": {
@@ -5168,6 +5274,24 @@
      "description",
      "target_url",
      "created_at"
+    ]
+   },
+   "diff-entry": {
+    "title": "Diff Entry",
+    "description": "Diff Entry",
+    "type": "object",
+    "properties": {
+     "filename": {
+      "type": "string",
+      "example": "file1.txt"
+     },
+     "previous_filename": {
+      "type": "string",
+      "example": "file.txt"
+     }
+    },
+    "required": [
+     "filename"
     ]
    },
    "empty-object": {
@@ -7150,6 +7274,28 @@
      "state"
     ]
    },
+   "workflow-dispatch-response": {
+    "title": "Workflow Dispatch Response",
+    "description": "Response containing the workflow run ID and URLs.",
+    "type": "object",
+    "properties": {
+     "workflow_run_id": {
+      "$ref": "#/components/schemas/workflow-run-id"
+     },
+     "run_url": {
+      "type": "string",
+      "description": "The URL to the workflow run."
+     },
+     "html_url": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "workflow_run_id",
+     "run_url",
+     "html_url"
+    ]
+   },
    "workflow-run": {
     "title": "Workflow Run",
     "description": "An invocation of a workflow",
@@ -7229,6 +7375,11 @@
      "created_at",
      "updated_at"
     ]
+   },
+   "workflow-run-id": {
+    "title": "Workflow Run ID",
+    "description": "The ID of the workflow run.",
+    "type": "integer"
    }
   }
  }

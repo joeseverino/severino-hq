@@ -218,22 +218,29 @@ def _retried(owner, moved: dict[str, str], passes: Passes) -> None:
     out_of_reach()
 
 
-def with_setup(owner, at: str, *, passes: Passes = lambda _by: None) -> None:
-    """A commit that changes one machine's Caddyfile, takes a site off the other,
-    and changes the setup they stand on and their apps: HQ is yet to preview its newest, or did, each machine
-    said what its Caddy files change, and ``owner`` pressed the one Apply where ``at`` goes on."""
+def covers_playbooks() -> None:
+    """The playbooks' repository is one HQ may change."""
 
     from hq.domains.projects.models import Project
-    from hq.platform.application.security import web_principal
 
-    if at == SETUP_LANDS:
-        automation.head_lands_unread()
     url = f"https://github.com/{automation.SOURCE_REPOSITORY}"
     amend(
         INSTALLATION_KIND,
         change=lambda each: {**each, "repositories": [*each["repositories"], automation.SOURCE_REPOSITORY]},
     )
     Project.objects.create(name="Playbooks", slug="playbooks", repository_url=url, dependency_updates=True)
+
+
+def with_setup(owner, at: str, *, passes: Passes = lambda _by: None) -> None:
+    """A commit that changes one machine's Caddyfile, takes a site off the other,
+    and changes the setup they stand on and their apps: HQ is yet to preview its newest, or did, each machine
+    said what its Caddy files change, and ``owner`` pressed the one Apply where ``at`` goes on."""
+
+    from hq.platform.application.security import web_principal
+
+    if at == SETUP_LANDS:
+        automation.head_lands_unread()
+    covers_playbooks()
     _both_moved(automation.SOURCE_REPOSITORY, passes)
     if at in (SETUP_RELEASING, SETUP_REFUSED):
         automation.head_releases(web_principal(owner))

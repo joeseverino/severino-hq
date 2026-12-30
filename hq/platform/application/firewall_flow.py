@@ -10,13 +10,13 @@ from functools import cached_property
 from typing import Any
 
 from hq.domains.control_plane.models import OperationRequest, WorkflowInstance
-from hq.domains.control_plane.observations.github import PROVIDER as GITHUB, REPOSITORY_KIND
+from hq.domains.control_plane.observations.github import PROVIDER as GITHUB
 from hq.domains.control_plane.observations.host import PROVIDER as HOST
 
 from .action_links import Press
 from .asks import DONE, FAILED, IDLE, Standing
-from .automation_heads import HEAD, replaced, setup_of
-from .change_flow import Landed, approval, merged_by, never_started, undone
+from .automation_heads import HEAD, approval_waits, replaced, setup_of
+from .change_flow import Landed, approval, head_made, merged_by, never_started, undone
 from .firewall_change import WORKFLOW, undoing
 from .firewall_setup import Saved, applied_alone
 from .head_rejection import Rejection
@@ -28,8 +28,7 @@ from .sequences import Example, HeldBack, Read, SequenceSpec, StepSpec, Then
 from .tone import Phrase
 lazy from .automation_sources import scanning
 lazy from .automation_verdict import OUTDATED, outdated, told
-lazy from .cadence import ask
-lazy from .instance_rows import left, named_by
+lazy from .instance_rows import left
 lazy from .work_runs import run_url, standing
 
 # What a save goes on to, said before its preview has begun.
@@ -155,7 +154,7 @@ def _approve(changing: Changing) -> Read | None:
         return replace(turned_down.read, within=within)
     # HQ applies one only as its preview ends, so what it left then is a person's.
     why = left(preview, changing.saved.work)
-    return Read(Standing(IDLE, why, url=run_url(str(preview.pk))), within=within)
+    return approval_waits(run_url(str(preview.pk)), within, why)
 
 
 def _filed(run: OperationRequest) -> str:
@@ -176,15 +175,6 @@ def _applied(changing: Changing) -> Read | None:
     return Read(Standing(IDLE))
 
 
-def _merged(work: OperationRequest) -> dict[str, Any]:
-    """Once a save ended, read its repository again: the head it made is
-    scanned, and previewed as any other (``automation_heads.preview_heads``)."""
-
-    if work.completed_at is not None:
-        ask(reads=(REPOSITORY_KIND,), subject=named_by(work).get("repository", ""))
-    return {}
-
-
 def _undo(row: WorkflowInstance) -> Press | None:
     """Undo, while git holds the path as this left it: before anything began
     to apply it, and again once that ended, but never of what an undo left."""
@@ -199,7 +189,7 @@ def _undo(row: WorkflowInstance) -> Press | None:
 APPROVAL: StepSpec[Changing] = StepSpec(
     "Change approval", lambda changing: approval(changing.work, changing.filed.held), PERSON
 )
-SAVED = StepSpec("Commit", _saved, GITHUB, asked=PERSON, then=Then(OperationRequest.Action.SAVE, _merged))
+SAVED = StepSpec("Commit", _saved, GITHUB, asked=PERSON, then=Then(OperationRequest.Action.SAVE, head_made))
 UNDONE: StepSpec[Changing] = StepSpec("Undone", undone, GITHUB, asked=PERSON)
 PREVIEW = StepSpec("Preview", _preview, HOST, asked=SAVED, stalls_after=timedelta(hours=2))
 # Decided on its head's own way, whose row in Notifications has the press.

@@ -559,6 +559,9 @@ class OperationRequest(TimestampedModel):
         # One path of a server's firewall changed in the list git keeps, merged
         # by the controller through HQ's GitHub App (``provider_adapters.github``).
         SAVE = "save", "Change"
+        # A change a repository's own workflow writes, started from its form and then
+        # opened as a pull request, by the controller through HQ's GitHub App (``provider_adapters.github``).
+        WRITE = "write", "Write"
 
     # Declared above the model so a rule in ``Meta`` can name its values.
     State = OperationState

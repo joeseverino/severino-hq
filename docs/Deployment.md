@@ -1499,6 +1499,55 @@ wait. The reviewer looks for what the server does not check:
   what it forwards, so a snippet that removes it fails every site HQ publishes.
   A name that forwards to nothing answers with any status under 500.
 
+### Forms from git
+
+A repository HQ may change can offer a form: a workflow of its own, in
+`.github/workflows/`, whose file's name ends `.hq.yml`. HQ holds no list of what
+an app needs. The form's title is the workflow's `name`, and its fields are its
+`workflow_dispatch` inputs, each with its description, default and choices. HQ
+draws the types `string`, `choice`, `boolean` and `number`, and says which input
+keeps it from drawing a form with any other. A form is started from
+**Services**. The one named `remove-app.hq.yml` is offered on each app's own
+page instead, its input `name` holding the app's folder. GitHub alone: HQ reads
+no form from Forgejo.
+
+```yaml
+name: New app
+on:
+  workflow_dispatch:
+    inputs:
+      name:
+        description: The app's folder.
+        required: true
+permissions:
+  contents: write
+jobs:
+  write:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7 # pin it to a commit
+      - run: ./new-app.sh "$NAME"
+        env:
+          NAME: ${{ inputs.name }}
+      - run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add --all
+          git commit --message "Add $NAME"
+          git push
+        env:
+          NAME: ${{ inputs.name }}
+```
+
+HQ starts it on a new branch at the head of the default branch, so the workflow
+checks what it is given, writes the files, and pushes one commit to the branch
+it runs on. A run that fails says why on the form's page, and its branch is
+deleted. Once a run passes, HQ opens a pull request of that commit, merges it
+when its checks pass, and offers the **Apply** of the head that made. It refuses
+a branch with more than the one commit, and a commit that changes a file under
+`.github/` or more than 300 files. An agent may ask for a form, and each waits
+for a person. The GitHub App needs Actions write there.
+
 ## Verifying
 
 From the host:

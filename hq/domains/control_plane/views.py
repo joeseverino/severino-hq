@@ -42,6 +42,7 @@ from hq.platform.application.references import Kind
 from hq.platform.application.refusal_codes import Code
 from hq.platform.application.refusal_status import refusal_response
 from hq.platform.application.relationships import relationships_for
+from hq.platform.application.repository_forms import app_presses
 from hq.platform.application.resource_capabilities import (
     REMOVAL_CAPABILITY,
     resource_capabilities,
@@ -459,6 +460,7 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
             # A site several apps answer is opened from its own page.
             whole = [name for name in self.container.serves if not path_to(name).shared]
             actions.insert(0, site_press(*whole))
+            actions += map(PageAction.of, app_presses(self.container.running))
         if edit := capabilities.offered.edit(key, next=self.request.get_full_path()):
             actions.append(edit)
         if remove := capabilities.offered.remove(key):

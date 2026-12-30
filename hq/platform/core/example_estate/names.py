@@ -387,6 +387,29 @@ def _names() -> list[dict[str, Any]]:
 
 
 FIREWALL["names"] = _names()
+
+
+def _input(name: str, description: str, kind: str = "string", default: str = "", *options: str) -> dict[str, Any]:
+    said = {"name": name, "description": description, "type": kind, "required": kind == "string"}
+    return {**said, "default": default, "options": [*options]}
+
+
+_FOLDER = "Its folder's name: lowercase letters, numbers and dashes."
+# The forms the repository of the apps offers, as its workflow files declare them.
+FORMS = [
+    {
+        "form": "new-app",
+        "name": "New app",
+        "inputs": [
+            _input("name", _FOLDER),
+            _input("image", "Where the image is published, with its tag."),
+            _input("port", "The port it listens on.", "number", "8080"),
+            _input("size", "How much memory it may use.", "choice", "small", "small", "medium", "large"),
+            _input("public", "Anyone on the internet may open it.", "boolean", "false"),
+        ],
+    },
+    {"form": "remove-app", "name": "Remove app", "inputs": [_input("name", _FOLDER)]},
+]
 EDGE_CONTAINERS = (
     (EDGE_CONTAINER, (EDGE_PORT,), f"louislam/uptime-kuma:{VERSIONS['uptime-kuma']}"),
     (EDGE_PROXY, (80, 443), f"caddy:{VERSIONS['caddy']}"),

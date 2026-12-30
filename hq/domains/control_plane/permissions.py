@@ -170,6 +170,7 @@ class GitHub(Permission):
         return api.endswith(": read")
 
     ACTIONS_READ = "Actions", "read"
+    ACTIONS_WRITE = "Actions", "write"
     ADMINISTRATION_READ = "Administration", "read"
     CHECKS_READ = "Checks", "read"
     CHECKS_WRITE = "Checks", "write"

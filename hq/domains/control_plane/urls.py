@@ -8,6 +8,7 @@ from hq.platform.application.approvals import APPROVE as APPROVE_HELD, REJECT as
 from hq.platform.application.change_flow import UNDO
 from hq.platform.application.firewall_change import REMOVE as REMOVE_PATH
 from hq.platform.application.integration_specs import ADD as ADD_PATH
+from hq.platform.application.repository_forms import RETRY as RETRY_FORM
 from hq.platform.application.resource_capabilities import CREATE_CAPABILITY, UPDATE_CAPABILITY
 from hq.platform.application.site_loads import APPROVE as APPROVE_CADDYFILE, LOAD
 from hq.platform.application.site_publish import AGAIN, PUBLISH, REMOVE, REVIEW
@@ -20,6 +21,7 @@ from . import (
     controller_views,
     finding_views,
     firewall_views,
+    form_views,
     inbound_views,
     machine_views,
     playbook_views,
@@ -107,6 +109,11 @@ urlpatterns = [
         name="service_move",
     ),
     # Before <str:hostname>, which would otherwise swallow "new" as a name.
+    path(
+        "services/forms/<path:repository>/<str:form>/",
+        form_views.RepositoryFormView.as_view(variants=("", RETRY_FORM)),
+        name="repository_form",
+    ),
     path("services/publish/", site_views.SitePublishView.as_view(), name="site_publish"),
     path(
         "services/publish/again/",

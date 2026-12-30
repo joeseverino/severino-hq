@@ -11,6 +11,7 @@ binds them and what each may do: docs/Architecture.md, "Approving an app update"
 import re
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, replace
+from datetime import datetime
 from functools import partial
 from typing import Annotated, Any, Final
 
@@ -92,10 +93,10 @@ lazy from .containers.running import Container
 lazy from .display_words import Code
 lazy from .entity_links import Kind, declared_link, entity_link
 lazy from .findings.model import opens
-lazy from .github_estate import repository_for
+lazy from .github_estate import CommitChecks, Repository, repository_for
 lazy from .images import ImageRef
 lazy from .infrastructure import save_carried
-lazy from .instance_rows import Carried, Move, carried, handed, named_by, rows
+lazy from .instance_rows import FELL, REFUSED as REFUSES, Carried, Move, carried, handed, named_by, rows
 lazy from .labels import Listed, dotted, lower_first, short_commit
 lazy from .landings import Landing
 lazy from .machines import served_by
@@ -571,6 +572,21 @@ def _merging(
     return pull, {"head_sha": head}, flow
 
 
+def passed(
+    found: tuple[str, CommitChecks] | None, *, head: str, repository: Repository | None, since: datetime | None
+) -> bool:
+    """Whether every check of the pull request HQ opened at ``head`` passed,
+    ``found`` as its head and that one's checks; refused once it was closed or
+    its branch moved, as only a reading of ``repository`` taken after ``since`` says."""
+
+    if found is None or found[0] != head:
+        read_at = repository.observed_at if repository is not None else None
+        if read_at is None or since is None or read_at < since:
+            return False
+        raise PolicyError("Its branch has a newer commit." if found else "Its pull request is closed.")
+    return found[1].state == "success"
+
+
 def merge_fix(asked: OperationRequest, *, head: str) -> dict[str, Any]:
     """Merge the fix HQ proposed (``app_update_open``) at ``head``, the
     commit HQ made, as the approval of the press ``asked`` is, once for that
@@ -585,25 +601,18 @@ def merge_fix(asked: OperationRequest, *, head: str) -> dict[str, Any]:
         for update in app_updates()
         if update.proposed and (update.repository, update.branch) == (names.get("repository"), names.get("branch"))
     )
-    if not updates or updates[0].head != head:
-        repository = repository_for(names.get("repository", ""))
-        read_at = repository.observed_at if repository is not None else None
-        # Only a reading taken since says so.
-        if read_at is None or asked.completed_at is None or read_at < asked.completed_at:
-            return {}
-        raise PolicyError("Its branch has a newer commit." if updates else "Its pull request is closed.")
+    found = (updates[0].head, updates[0].checks) if updates else None
+    repository = repository_for(names.get("repository", ""))
+    if not passed(found, head=head, repository=repository, since=asked.completed_at):
+        # The press is carried through one conclusion of its checks: a failure ends it, never resumed on a pass.
+        failing = found[1].failing if found is not None and found[0] == head else ()
+        return {REFUSES: ended(f"Its checks failed: {get_text_list(failing, 'and')}"), FELL: True} if failing else {}
     if _at_work(_moved(updates)) is not None:
         return {}
     for update in updates:
         # The one file HQ committed, and nothing beside it.
         if not update.whole or update.files != (fixed.get("path"),):
             raise PolicyError("Its branch has other changes. Review it on GitHub.")
-        # A press is carried through one conclusion of its checks: a running
-        # or unread one waits, and a failure ends it, never resumed on a pass.
-        if update.checks.state in ("", "pending"):
-            return {}
-        if update.checks.state != "success":
-            raise PolicyError("Its checks failed. Rerun them on GitHub, then fix it again.")
         if reason := _unreviewed(update):
             raise PolicyError(reason)
     if setups_of(updates[0].repository, updates[0].files or ()) != fixed.get(SETUPS, []):

@@ -264,6 +264,8 @@ LEFT = "left"
 LOADS = "loads"
 # Set beside a refusal where its asker called off what was to follow.
 CALLED_OFF = "called_off"
+# Beside that, that what it waited for failed, which nobody and no rule refused.
+FELL = "fell"
 
 
 def go_on(work: OperationRequest, said: Mapping[str, Any]) -> None:
@@ -301,7 +303,8 @@ def refusal(work: OperationRequest | None) -> Standing | None:
     in the refusal's words, or called off; None where it did not."""
 
     said = str(_then(work, REFUSED) or "")
-    return Standing(FAILED, said, word=JobState.CANCELLED if _then(work, CALLED_OFF) else "Refused") if said else None
+    word = JobState.CANCELLED if _then(work, CALLED_OFF) else JobState.FAILED if _then(work, FELL) else "Refused"
+    return Standing(FAILED, said, word=word) if said else None
 
 
 def filed_after(work: OperationRequest) -> QuerySet[OperationRequest]:

@@ -68,6 +68,7 @@ func (r *Registry) admitGitHub() {
 	act(r, runtime.ActionGitHubDeliveryReconcile, r.githubDeliveryReconcile)
 	act(r, runtime.ActionGitHubPullRequestMerge, r.githubMerge)
 	act(r, runtime.ActionGitHubProposalPropose, r.githubPropose)
+	act(r, runtime.ActionGitHubWorkflowWrite, r.githubWrite)
 	act(r, runtime.ActionGitHubDeploymentReconcile, r.githubDeploy)
 	act(r, runtime.ActionGitHubFirewallPathSave, r.firewallSave)
 	act(r, runtime.ActionGitHubAccountReconcile, r.githubAccount)

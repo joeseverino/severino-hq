@@ -107,6 +107,7 @@ SAMPLES: dict[str, Callable[[Seeded], dict[str, Any]]] = {
     "control_plane:firewall_add": lambda _s: {"server": "lab-1"},
     "control_plane:firewall_path": lambda _s: LISTED_PATH,
     "control_plane:firewall_remove": lambda _s: LISTED_PATH,
+    "control_plane:repository_form": lambda _s: {"repository": "example/playbooks", "form": "new-app"},
     "core:audit_detail": lambda s: {"pk": s.audit.pk},
     "approvals:request": lambda s: {"approval_id": s.approval.pk},
     "command": lambda _s: {"name": "expense.create"},

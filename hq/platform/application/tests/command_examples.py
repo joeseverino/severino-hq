@@ -42,7 +42,7 @@ from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.control_plane.providers import PROVIDERS, validate_spec
 from hq.domains.projects.models import Project
 from hq.platform.core.example_estate import site_steps
-from hq.platform.core.example_estate.names import FIREWALL, MACHINE
+from hq.platform.core.example_estate.names import FIREWALL, FORMS, MACHINE
 from hq.platform.core.models import AgentIdentity, LinkedAccount, UpstreamReading
 from hq.platform.core.testing import claimed, connection, declare, managing_everything, operator
 
@@ -61,6 +61,7 @@ from ..head_moves_testing import branch_read, move, ran_at
 from ..infrastructure import DECLARABLE
 from ..inventory_testing import store
 from ..report_testing import certificate_served
+from ..repository_forms import SEND
 from ..resource_operations import ACTION_CAPABILITY
 from ..security import Capability, Principal, agent_subject, mcp_principal, web_principal
 from ..site_loads import APPROVE, LOAD
@@ -502,6 +503,16 @@ def path_listed() -> dict[str, str]:
     return {"server": said["server"], "name": said["name"]}
 
 
+def form_offered() -> dict[str, str]:
+    """The form a repository HQ may change offers, by what names it."""
+
+    managing_everything()
+    url = "https://github.com/example/alpha"
+    Project.objects.create(name="Example", slug="example", repository_url=url, dependency_updates=True)
+    github(forms=FORMS)
+    return {"repository": "example/alpha", "form": "new-app"}
+
+
 def update_open(**changed: Any) -> dict[str, Any]:
     """The open pull request of an app's update, by the fields that name it."""
 
@@ -768,6 +779,19 @@ EXAMPLES = (
         kept=path_listed,
         breaks={},
         never=({"server": MACHINE, "name": "web"},),
+    ),
+    CommandExample(
+        command=SEND,
+        kept=form_offered,
+        payload={
+            "values": [
+                {"name": "name", "value": "notes"},
+                {"name": "image", "value": "ghcr.io/example/notes:1.4.0"},
+                {"name": "port", "value": "8090"},
+                {"name": "size", "value": "small"},
+            ]
+        },
+        breaks={MISSING: gone(Project)},
     ),
     CommandExample(
         command=LOAD,

@@ -30,7 +30,7 @@ from hq.domains.control_plane.glance_shapes import GlanceObservations, GlancePla
 from hq.domains.control_plane.models import InboundSource, ManagedResource, OperationRequest
 from hq.domains.control_plane.provider_adapters.automation import OPERATION_KIND, SOURCE_KIND
 from hq.domains.control_plane.provider_adapters.caddy import PublishInput
-from hq.domains.control_plane.provider_adapters.github import MergeInput, ProposeInput, SaveInput
+from hq.domains.control_plane.provider_adapters.github import MergeInput, ProposeInput, SaveInput, WriteInput
 from hq.domains.control_plane.provider_adapters.github_account import (
     AccountInput,
     GitHubAuthor,
@@ -458,13 +458,14 @@ class Pending(TypedDict, total=False):
         | PublishInput
         | SaveInput
         | ProposeInput
+        | WriteInput
         | MergeInput
         | StopInput
         | AccountInput,
         POINTER,
     ]
     """What a claimed run, try of the logins, approval of routes, publish of a route, save of a firewall's path,
-    proposal, merge, stop or person's GitHub account binds to; a claim of any other work carries none.
+    proposal, write of a workflow, merge, stop or person's GitHub account binds to; a claim of any other work carries none.
     """
     renewal: Annotated[CertificateRenewal, POINTER]
     """When the certificate the work is on was last decided to be due; absent before that and for any other."""

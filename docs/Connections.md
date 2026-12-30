@@ -233,7 +233,6 @@ Give it these permissions, and no others.
 
 Only to read:
 
-- `Actions: Read-only`
 - `Administration: Read-only`
 - `Code scanning alerts: Read-only (API: security_events)`
 - `Dependabot alerts: Read-only (API: vulnerability_alerts)`
@@ -243,6 +242,7 @@ Only to read:
 
 To make changes, with manages on (without it, the read level of each that has one):
 
+- `Actions: Read & write`
 - `Checks: Read & write`
 - `Commit statuses: Read & write (API: statuses)`
 - `Contents: Read & write`

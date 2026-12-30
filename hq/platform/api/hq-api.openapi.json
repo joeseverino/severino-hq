@@ -18049,6 +18049,29 @@
         ],
         "type": "object"
       },
+      "FormValue": {
+        "additionalProperties": false,
+        "description": "What one input of a form is given.",
+        "properties": {
+          "name": {
+            "description": "The input.",
+            "maxLength": 100,
+            "pattern": "^[A-Za-z_][A-Za-z0-9_-]*$",
+            "type": "string"
+          },
+          "value": {
+            "description": "Its value as text, `true` or `false` for a boolean.",
+            "maxLength": 1000,
+            "pattern": "^[^\\x00-\\x1f\\x7f-\\x9f\\u2028\\u2029]*$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "value"
+        ],
+        "type": "object"
+      },
       "GetOperation": {
         "additionalProperties": false,
         "description": "How one record of a resource is read, where it can be.",
@@ -22777,6 +22800,7 @@
           "github.delivery",
           "github.pull_request",
           "github.proposal",
+          "github.workflow",
           "github.deployment",
           "github.firewall_path",
           "portainer.container",
@@ -22814,6 +22838,7 @@
           "github.firewall_path": "Firewall path",
           "github.proposal": "Proposed change",
           "github.pull_request": "Pull request",
+          "github.workflow": "Form",
           "host.unit": "HQ unit",
           "machine": "Machine",
           "network": "Network",
@@ -25119,7 +25144,7 @@
         "type": "object"
       },
       "OperationAction": {
-        "description": "What it does: `reconcile`, `renew`, `delete`, `restart`, `start`, `stop`, `reset-failed`, `enable`, `approve-routes`, `run`, `scan`, `try-logins`, `merge`, `propose`, `publish` or `save`.",
+        "description": "What it does: `reconcile`, `renew`, `delete`, `restart`, `start`, `stop`, `reset-failed`, `enable`, `approve-routes`, `run`, `scan`, `try-logins`, `merge`, `propose`, `publish`, `save` or `write`.",
         "type": "string"
       },
       "OperationAsked": {
@@ -32228,6 +32253,54 @@
         "title": "Repository",
         "type": "string"
       },
+      "RepositoryFormStartRequest": {
+        "additionalProperties": false,
+        "description": "A capability call: the command, the record it acts on, that record as it was last read, and the\nworkflow instance it is the press of.",
+        "properties": {
+          "expected_updated_at": {
+            "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "instance": {
+            "$ref": "#/components/schemas/InstanceName"
+          },
+          "payload": {
+            "additionalProperties": false,
+            "description": "The form to send, by its repository and its file, and what each of its inputs is given.",
+            "properties": {
+              "form": {
+                "description": "Such as new-app. Its file's name before `.hq.yml`, a repository's `forms` says each.",
+                "maxLength": 100,
+                "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.-]*$",
+                "type": "string"
+              },
+              "repository": {
+                "description": "As owner/name. The repository that holds it.",
+                "maxLength": 140,
+                "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$",
+                "type": "string"
+              },
+              "values": {
+                "default": [],
+                "description": "A value for each input. One left out takes its default.",
+                "items": {
+                  "$ref": "#/components/schemas/FormValue"
+                },
+                "maxItems": 25,
+                "type": "array"
+              }
+            },
+            "required": [
+              "repository",
+              "form"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "payload"
+        ],
+        "type": "object"
+      },
       "RepositoryPage": {
         "description": "The repository's page.",
         "type": "string"
@@ -36165,6 +36238,7 @@
           "github.pull_request",
           "github.repository",
           "github.webhook",
+          "github.workflow",
           "github.workflow_run",
           "host.boot",
           "host.edge_reboot",
@@ -36250,6 +36324,7 @@
           "github.pull_request": "Pull request",
           "github.repository": "GitHub repository",
           "github.webhook": "GitHub App webhook",
+          "github.workflow": "Form",
           "github.workflow_run": "GitHub workflow run",
           "host.boot": "Restart check",
           "host.edge_reboot": "Pending restart of other servers",
@@ -45395,6 +45470,81 @@
         "x-hq-effect": "read"
       }
     },
+    "/api/v2/capabilities/repository.form.start/": {
+      "post": {
+        "description": "Start a workflow a repository offers as a form: it writes a change, and HQ merges it once its checks pass.",
+        "operationId": "repositoryFormStartV2",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RepositoryFormStartRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/OperationAskedSuccess"
+          },
+          "202": {
+            "$ref": "#/components/responses/AwaitingApprovalAccepted"
+          },
+          "400": {
+            "$ref": "#/components/responses/UntargetedChangeBadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/CallUnauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/ChangeForbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/ChangeNotFound"
+          },
+          "405": {
+            "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "409": {
+            "$ref": "#/components/responses/ChangeConflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "429": {
+            "$ref": "#/components/responses/ChangeTooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "manage_infrastructure"
+            ]
+          }
+        ],
+        "summary": "Start a repository's workflow",
+        "tags": [
+          "hq.forms"
+        ],
+        "x-hq-capability": "repository.form.start",
+        "x-hq-effect": "infrastructure_change"
+      }
+    },
     "/api/v2/capabilities/section.set/": {
       "post": {
         "description": "Enable or disable a section of HQ for everyone. Its records are kept.",
@@ -46231,6 +46381,7 @@
                 "receipt.delete",
                 "receipt.update",
                 "report.year_summary.export",
+                "repository.form.start",
                 "section.set",
                 "service.caddyfile.approve",
                 "service.publish",
@@ -51969,6 +52120,7 @@
                 "github.delivery",
                 "github.pull_request",
                 "github.proposal",
+                "github.workflow",
                 "github.deployment",
                 "github.firewall_path",
                 "github.account",
@@ -52013,6 +52165,7 @@
                   "github.delivery",
                   "github.pull_request",
                   "github.proposal",
+                  "github.workflow",
                   "github.deployment",
                   "github.firewall_path",
                   "github.account",
@@ -52039,7 +52192,7 @@
                 ],
                 "type": "string"
               },
-              "maxItems": 27,
+              "maxItems": 28,
               "minItems": 1,
               "title": "Type",
               "type": "array"
@@ -54541,6 +54694,12 @@
       "kind": "nav",
       "name": "hq.firewalls",
       "summary": "Firewalls"
+    },
+    {
+      "description": "A change a repository's own workflow writes, started from a form its file declares.",
+      "kind": "nav",
+      "name": "hq.forms",
+      "summary": "Forms"
     },
     {
       "description": "How many machines, services, domains and connections you have, and what renews next.",

@@ -44,6 +44,7 @@ _FIREWALLS = (
     *("done", "added", "removed", "agent-asked", "agent-done", "undone", "rejected", "waits", "waiting"),
     *("two-paths", "unapproved", "not-told", "other-machine", "behind", "other-file", "git-moved", "taken-back"),
 )
+_FORMS = ("asked", "writing", "refused", "removing", "checks-failed")
 # The owner of the set whose extension demo is being written, set only while one is.
 _DEMO_OWNER: ContextVar[Any] = ContextVar("hq_seed_demo_owner", default=None)
 
@@ -891,6 +892,9 @@ SEEDS: dict[str, Seed] = {
     # A site published at the edge machine, and that machine behind its folder in git, in each state either can be in.
     **{f"site-{at}": _on_estate(seeded_updates.site_left(at)) for at in (*_SITES, *_SERVERS)},
     **{f"site-{at}": _on_estate(seeded_updates.site_left(at), onto=_CHANGES) for at in _SETUPS},
+    # An app's form sent from Services or the app's own page, in each state its change can be in.
+    **{f"form-{at}": _on_estate(seeded_updates.form_sent(at)) for at in _FORMS},
+    **{f"form-{at}": _on_estate(seeded_updates.form_sent(at), onto=_IN_SYNC) for at in ("waits", "done")},
     # A path of the machine's firewall changed from its page: its preview says more than that, or that alone.
     **{f"firewall-{at}": _on_estate(seeded_updates.path_changed(at), onto=_IN_SYNC) for at in _FIREWALLS},
     # The same asked by the agent, where its approver's access to GitHub ended: merged as HQ's App.

@@ -6499,6 +6499,17 @@
             "x-go-type-skip-optional-pointer": false,
             "default": null
           },
+          "forms": {
+            "items": {
+              "$ref": "#/components/schemas/WorkflowForm"
+            },
+            "type": [
+              "array",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          },
           "compose": {
             "default": [],
             "items": {
@@ -6651,6 +6662,16 @@
         ],
         "type": "object"
       },
+      "GitHubWorkflowBranch": {
+        "type": "string",
+        "description": "The prefix of a branch a workflow HQ starts writes its change on.",
+        "enum": [
+          "hq/apps/"
+        ],
+        "x-enum-varnames": [
+          "GitHubWorkflowBranchWritten"
+        ]
+      },
       "GitHubWorkflowRunRecord": {
         "description": "A workflow's newest run on one branch, under the workflow's name now, each of its jobs, and why each failing job failed. On the default branch a pull request's run is not the branch's; on any other the newest run of either is.",
         "properties": {
@@ -6748,6 +6769,71 @@
           "carried",
           "kept"
         ],
+        "type": "object"
+      },
+      "GitHubWorkflowSpec": {
+        "additionalProperties": false,
+        "description": "One start of a workflow the repository offers as a form, on a branch of HQ's own that its one commit is taken from.",
+        "properties": {
+          "repository": {
+            "$ref": "#/components/schemas/Repository"
+          },
+          "form": {
+            "description": "The workflow, by its file's name before `.hq.yml`.",
+            "maxLength": 100,
+            "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.-]*$",
+            "type": "string"
+          },
+          "branch": {
+            "description": "The branch it writes its change on, made for this start alone.",
+            "maxLength": 160,
+            "pattern": "^hq/apps/[A-Za-z0-9_][A-Za-z0-9_.-]*$",
+            "type": "string"
+          },
+          "title": {
+            "description": "The pull request's title.",
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "repository",
+          "form",
+          "branch",
+          "title"
+        ],
+        "type": "object"
+      },
+      "GitHubWorkflowStatus": {
+        "additionalProperties": false,
+        "description": "What a write reports: the run it started, then the pull request it opened of that run's one commit and how many files it changes.",
+        "properties": {
+          "run": {
+            "default": 0,
+            "type": "integer"
+          },
+          "run_url": {
+            "default": "",
+            "type": "string"
+          },
+          "number": {
+            "default": 0,
+            "type": "integer"
+          },
+          "committed": {
+            "default": "",
+            "type": "string"
+          },
+          "url": {
+            "default": "",
+            "type": "string"
+          },
+          "files": {
+            "default": 0,
+            "type": "integer"
+          }
+        },
         "type": "object"
       },
       "GitMerge": {
@@ -8482,6 +8568,9 @@
                 "$ref": "#/components/schemas/ProposeInput"
               },
               {
+                "$ref": "#/components/schemas/WriteInput"
+              },
+              {
                 "$ref": "#/components/schemas/MergeInput"
               },
               {
@@ -8491,7 +8580,7 @@
                 "$ref": "#/components/schemas/AccountInput"
               }
             ],
-            "description": "What a claimed run, try of the logins, approval of routes, publish of a route, save of a firewall's path, proposal, merge, stop or person's GitHub account binds to; a claim of any other work carries none.",
+            "description": "What a claimed run, try of the logins, approval of routes, publish of a route, save of a firewall's path, proposal, write of a workflow, merge, stop or person's GitHub account binds to; a claim of any other work carries none.",
             "x-go-type-skip-optional-pointer": false
           },
           "renewal": {
@@ -11146,6 +11235,7 @@
           "github.firewall_path:save",
           "github.proposal:propose",
           "github.pull_request:merge",
+          "github.workflow:write",
           "host.unit:start",
           "host.unit:restart",
           "host.unit:reset-failed",
@@ -11176,6 +11266,7 @@
           "ActionGitHubFirewallPathSave",
           "ActionGitHubProposalPropose",
           "ActionGitHubPullRequestMerge",
+          "ActionGitHubWorkflowWrite",
           "ActionHostUnitStart",
           "ActionHostUnitRestart",
           "ActionHostUnitResetFailed",
@@ -11237,6 +11328,7 @@
           "github.pull_request",
           "github.repository",
           "github.webhook",
+          "github.workflow",
           "github.workflow_run",
           "host.boot",
           "host.edge_reboot",
@@ -11321,6 +11413,7 @@
           "ResourceKindGitHubPullRequest",
           "ResourceKindGitHubRepository",
           "ResourceKindGitHubWebhook",
+          "ResourceKindGitHubWorkflow",
           "ResourceKindGitHubWorkflowRun",
           "ResourceKindHostBoot",
           "ResourceKindHostEdgeReboot",
@@ -14150,6 +14243,66 @@
         ],
         "type": "object"
       },
+      "WorkflowForm": {
+        "additionalProperties": false,
+        "description": "A workflow HQ offers as a form, one whose file's name ends ``.hq.yml``: ``form`` is that name before it, and its inputs stand as the file orders them.",
+        "properties": {
+          "form": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "inputs": {
+            "items": {
+              "$ref": "#/components/schemas/WorkflowInput"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object",
+        "required": [
+          "form",
+          "name",
+          "inputs"
+        ]
+      },
+      "WorkflowInput": {
+        "additionalProperties": false,
+        "description": "One value a workflow asks for as it is started, in its file's words: ``type`` as GitHub names it, and a default and each option as text.",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "default": {
+            "type": "string"
+          },
+          "options": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "description",
+          "type",
+          "required",
+          "default",
+          "options"
+        ]
+      },
       "WorkflowPin": {
         "additionalProperties": false,
         "description": "One ``uses:`` line not pinned to a commit; ``sha`` is the commit its ref names, or \"\" where it could not be read.",
@@ -14178,6 +14331,37 @@
           "ref",
           "sha"
         ]
+      },
+      "WriteInput": {
+        "additionalProperties": false,
+        "description": "What a claimed write has the workflow do: start with the values, or, once its run passed, propose what that wrote.",
+        "properties": {
+          "body": {
+            "type": "string"
+          },
+          "values": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Each input's value, by its name, as text.",
+            "type": "object"
+          },
+          "run": {
+            "description": "The run whose commit to propose; 0 to start one.",
+            "type": "integer"
+          },
+          "drops": {
+            "description": "The branch of the try this start takes the place of, deleted first; \"\" for none.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "body",
+          "values",
+          "run",
+          "drops"
+        ],
+        "type": "object"
       }
     }
   }

@@ -371,11 +371,14 @@ class Repository:
     def _aside(self) -> frozenset[int]:
         """The runs told since the read that may say nothing of the commit
         they ran at, by id: GitHub's own, or one dispatched, which may check
-        another commit. The read, which has a run's title, says which."""
+        another commit. The read, which has a run's title, says which; one
+        dispatched on another branch never says anything of this one."""
 
-        read = {run.id for run in _runs().get(self.name, ())}
-        told = (run for _, run in _of_record(self.told, WorkflowRunRecord))
-        return frozenset(run.id for run in told if run.event in _MAY_BE_ASIDE) - read
+        read = _runs().get(self.name, ())
+        told = [run for _, run in _of_record(self.told, WorkflowRunRecord)]
+        may = {run.id for run in told if run.event in _MAY_BE_ASIDE} - {run.id for run in read}
+        apart = (run for run in read if run.event == "workflow_dispatch" and run.branch != self.record.default_branch)
+        return frozenset(may) | {run.id for run in apart}
 
     @property
     def told(self) -> Mapping[str, tuple[Told, ...]]:

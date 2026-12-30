@@ -560,6 +560,21 @@ func (e GitHubPullBranch) Valid() bool {
 	}
 }
 
+// Defines values for GitHubWorkflowBranch.
+const (
+	GitHubWorkflowBranchWritten GitHubWorkflowBranch = "hq/apps/"
+)
+
+// Valid indicates whether the value is a known member of the GitHubWorkflowBranch enum.
+func (e GitHubWorkflowBranch) Valid() bool {
+	switch e {
+	case GitHubWorkflowBranchWritten:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GlancePanelID.
 const (
 	GlancePanelIDInfrastructure GlancePanelID = "infrastructure"
@@ -1237,6 +1252,7 @@ const (
 	ActionGitHubFirewallPathSave          ResourceAction = "github.firewall_path:save"
 	ActionGitHubProposalPropose           ResourceAction = "github.proposal:propose"
 	ActionGitHubPullRequestMerge          ResourceAction = "github.pull_request:merge"
+	ActionGitHubWorkflowWrite             ResourceAction = "github.workflow:write"
 	ActionHostUnitEnable                  ResourceAction = "host.unit:enable"
 	ActionHostUnitResetFailed             ResourceAction = "host.unit:reset-failed"
 	ActionHostUnitRestart                 ResourceAction = "host.unit:restart"
@@ -1284,6 +1300,8 @@ func (e ResourceAction) Valid() bool {
 	case ActionGitHubProposalPropose:
 		return true
 	case ActionGitHubPullRequestMerge:
+		return true
+	case ActionGitHubWorkflowWrite:
 		return true
 	case ActionHostUnitEnable:
 		return true
@@ -1360,6 +1378,7 @@ const (
 	ResourceKindGitHubPullRequest            ResourceKind = "github.pull_request"
 	ResourceKindGitHubRepository             ResourceKind = "github.repository"
 	ResourceKindGitHubWebhook                ResourceKind = "github.webhook"
+	ResourceKindGitHubWorkflow               ResourceKind = "github.workflow"
 	ResourceKindGitHubWorkflowRun            ResourceKind = "github.workflow_run"
 	ResourceKindHostBoot                     ResourceKind = "host.boot"
 	ResourceKindHostEdgeReboot               ResourceKind = "host.edge_reboot"
@@ -1488,6 +1507,8 @@ func (e ResourceKind) Valid() bool {
 	case ResourceKindGitHubRepository:
 		return true
 	case ResourceKindGitHubWebhook:
+		return true
+	case ResourceKindGitHubWorkflow:
 		return true
 	case ResourceKindGitHubWorkflowRun:
 		return true
@@ -3618,6 +3639,7 @@ type GitHubRepositoryRecord struct {
 	Failures          map[string]JobFailure     `json:"failures"`
 	Fingerprint       string                    `json:"fingerprint"`
 	Firewalls         *[]FirewallList           `json:"firewalls,omitempty"`
+	Forms             *[]WorkflowForm           `json:"forms,omitempty"`
 	Head              HeadCommit                `json:"head"`
 	History           []MainCommit              `json:"history"`
 	ID                int                       `json:"id"`
@@ -3654,6 +3676,9 @@ type GitHubWebhookRecord struct {
 	Owner         string     `json:"owner"`
 }
 
+// GitHubWorkflowBranch The prefix of a branch a workflow HQ starts writes its change on.
+type GitHubWorkflowBranch string
+
 // GitHubWorkflowRunRecord A workflow's newest run on one branch, under the workflow's name now, each of its jobs, and why each failing job failed. On the default branch a pull request's run is not the branch's; on any other the newest run of either is.
 type GitHubWorkflowRunRecord struct {
 	Branch        string                `json:"branch"`
@@ -3672,6 +3697,31 @@ type GitHubWorkflowRunRecord struct {
 	Status        string                `json:"status"`
 	UpdatedAt     string                `json:"updated_at"`
 	URL           string                `json:"url"`
+}
+
+// GitHubWorkflowSpec One start of a workflow the repository offers as a form, on a branch of HQ's own that its one commit is taken from.
+type GitHubWorkflowSpec struct {
+	// Branch The branch it writes its change on, made for this start alone.
+	Branch string `json:"branch"`
+
+	// Form The workflow, by its file's name before `.hq.yml`.
+	Form string `json:"form"`
+
+	// Repository The repository, as owner/name.
+	Repository Repository `json:"repository"`
+
+	// Title The pull request's title.
+	Title string `json:"title"`
+}
+
+// GitHubWorkflowStatus What a write reports: the run it started, then the pull request it opened of that run's one commit and how many files it changes.
+type GitHubWorkflowStatus struct {
+	Committed string `json:"committed,omitempty"`
+	Files     int    `json:"files,omitempty"`
+	Number    int    `json:"number,omitempty"`
+	Run       int    `json:"run,omitempty"`
+	RunURL    string `json:"run_url,omitempty"`
+	URL       string `json:"url,omitempty"`
 }
 
 // GitMerge A pull request the controller merged, and the commit its merge made.
@@ -4258,7 +4308,7 @@ type Pending struct {
 	// Author Whose decision a claimed change to git is; absent where nobody's own is, so HQ's App merges it.
 	Author *GitHubAuthor `json:"author,omitempty"`
 
-	// Input What a claimed run, try of the logins, approval of routes, publish of a route, save of a firewall's path, proposal, merge, stop or person's GitHub account binds to; a claim of any other work carries none.
+	// Input What a claimed run, try of the logins, approval of routes, publish of a route, save of a firewall's path, proposal, write of a workflow, merge, stop or person's GitHub account binds to; a claim of any other work carries none.
 	Input     *Pending_Input `json:"input,omitempty"`
 	OK        bool           `json:"ok"`
 	Operation *Operation     `json:"operation"`
@@ -4275,7 +4325,7 @@ type Pending struct {
 	Verification *Verification `json:"verification,omitempty"`
 }
 
-// Pending_Input What a claimed run, try of the logins, approval of routes, publish of a route, save of a firewall's path, proposal, merge, stop or person's GitHub account binds to; a claim of any other work carries none.
+// Pending_Input What a claimed run, try of the logins, approval of routes, publish of a route, save of a firewall's path, proposal, write of a workflow, merge, stop or person's GitHub account binds to; a claim of any other work carries none.
 type Pending_Input struct {
 	union json.RawMessage
 }
@@ -5750,6 +5800,23 @@ type WorkerVersionRecord struct {
 	Tag        string  `json:"tag"`
 }
 
+// WorkflowForm A workflow HQ offers as a form, one whose file's name ends “.hq.yml“: “form“ is that name before it, and its inputs stand as the file orders them.
+type WorkflowForm struct {
+	Form   string          `json:"form"`
+	Inputs []WorkflowInput `json:"inputs"`
+	Name   string          `json:"name"`
+}
+
+// WorkflowInput One value a workflow asks for as it is started, in its file's words: “type“ as GitHub names it, and a default and each option as text.
+type WorkflowInput struct {
+	Default     string   `json:"default"`
+	Description string   `json:"description"`
+	Name        string   `json:"name"`
+	Options     []string `json:"options"`
+	Required    bool     `json:"required"`
+	Type        string   `json:"type"`
+}
+
 // WorkflowPin One “uses:“ line not pinned to a commit; “sha“ is the commit its ref names, or "" where it could not be read.
 type WorkflowPin struct {
 	Action string `json:"action"`
@@ -5757,6 +5824,20 @@ type WorkflowPin struct {
 	Ref    string `json:"ref"`
 	Sha    string `json:"sha"`
 	Uses   string `json:"uses"`
+}
+
+// WriteInput What a claimed write has the workflow do: start with the values, or, once its run passed, propose what that wrote.
+type WriteInput struct {
+	Body string `json:"body"`
+
+	// Drops The branch of the try this start takes the place of, deleted first; "" for none.
+	Drops string `json:"drops"`
+
+	// Run The run whose commit to propose; 0 to start one.
+	Run int `json:"run"`
+
+	// Values Each input's value, by its name, as text.
+	Values map[string]string `json:"values"`
 }
 
 // AnalyticsParams defines parameters for Analytics.
@@ -6209,6 +6290,32 @@ func (t *Pending_Input) FromProposeInput(v ProposeInput) error {
 
 // MergeProposeInput performs a merge with any union data inside the Pending_Input, using the provided ProposeInput
 func (t *Pending_Input) MergeProposeInput(v ProposeInput) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsWriteInput returns the union data inside the Pending_Input as a WriteInput
+func (t Pending_Input) AsWriteInput() (WriteInput, error) {
+	var body WriteInput
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWriteInput overwrites any union data inside the Pending_Input as the provided WriteInput
+func (t *Pending_Input) FromWriteInput(v WriteInput) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWriteInput performs a merge with any union data inside the Pending_Input, using the provided WriteInput
+func (t *Pending_Input) MergeWriteInput(v WriteInput) error {
 	b, err := runtime.JSONMarshal(v)
 	if err != nil {
 		return err

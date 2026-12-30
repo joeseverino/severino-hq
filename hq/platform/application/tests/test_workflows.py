@@ -37,8 +37,8 @@ from hq.domains.control_plane.models import (
     WorkflowInstance,
 )
 from hq.domains.control_plane.observations.caddy import SERVER_KIND
-from hq.domains.control_plane.observations.github import REPOSITORY_KIND
-from hq.domains.control_plane.provider_adapters.github import DEPLOYMENT_KIND
+from hq.domains.control_plane.observations.github import PULL_REQUEST_KIND, REPOSITORY_KIND, WORKFLOW_RUN_KIND
+from hq.domains.control_plane.provider_adapters.github import DEPLOYMENT_KIND, WRITTEN_BRANCH
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.projects.models import Project
 from hq.platform.application.inventory_testing import store
@@ -59,11 +59,12 @@ from ..derived_inputs import owed
 from ..firewall_change import REMOVE, SET
 from ..head_moves_testing import ACCOUNT, github_account_of, move, ran_at
 from ..held_answer import pending
-from ..instance_rows import close_ended, handed, rows as every_row, steps_said
+from ..instance_rows import close_ended, handed, named_by, rows as every_row, steps_said
 from ..instances import OUTCOME_SHOWN, instances, opened
 from ..projection import projection_scope
 from ..read_requests import ASKED_OF
 from ..record_errors import HostRefusal, Refused
+from ..repository_forms import SEND, forms_due
 from ..resource_operations import follow
 from ..security import AGENT_SURFACES, OPERATOR_INTERFACES, Principal, internal_principal, web_principal
 from ..site_flow import SITE as SITES
@@ -129,6 +130,12 @@ def _serve(folders: dict[str, dict[str, str]]) -> None:
     store(SERVER_KIND, *({"connection_ref": server, "installed": held, **said} for server, held in folders.items()))
 
 
+def _apart(said: dict) -> dict | None:
+    """``said``, a run or a pull request as HQ read it, unless it is of what a form's workflow wrote."""
+
+    return None if said["branch"].startswith(WRITTEN_BRANCH) else said
+
+
 if HYPOTHESIS:
 
     class Workflows(Promises, RuleBasedStateMachine):
@@ -177,6 +184,8 @@ if HYPOTHESIS:
             self.pressed: set[int] = set()
             # Whether it serves the site as HQ was last told, None where HQ stopped before it said what follows.
             self.serving: bool | None = False
+            # Each run of a form's workflow, each open pull request of what one wrote, and each commit read passed there.
+            self.ran, self.proposed, self.passed = [], [], set()
 
         def teardown(self):
             self._example.__exit__(None, None, None)
@@ -198,6 +207,7 @@ if HYPOTHESIS:
 
             opened = pull(moves=[moved()]) | {"check_runs": CHECKS[checks], "head": head}
             github(compose=["compose/app/compose.yaml"], updater=UPDATER, pull_requests=[opened], **self._branch)
+            self._read_forms()
 
         @precondition(lambda self: self.merged)
         @rule()
@@ -207,6 +217,7 @@ if HYPOTHESIS:
 
             image = {"path": "compose/app/compose.yaml", "service": "app", "image": PINNED}
             github(compose=["compose/app/compose.yaml"], compose_images=[image], **self._branch)
+            self._read_forms()
             self.github_reads_the_playbooks_head(self.git.tip)
 
         @rule(release=sampled_from(("new", "old")))
@@ -307,6 +318,9 @@ if HYPOTHESIS:
             an error of HQ's own ``breaks`` what follows, whose end is recorded all the same."""
 
             merge = self._held_runs(OperationRequest.Action.MERGE)[0]
+            if merge.instance.workflow == "form":
+                self._merges_the_form(merge, success)
+                return
             applies = OperationRequest.objects.filter(input__operation=APPLY, instance__workflow="app_update")
             before = set(applies.values_list("pk", flat=True))
             if success and MERGED not in self.git.commits:
@@ -747,6 +761,75 @@ if HYPOTHESIS:
             assert written["reason"] in held, body
             assert not re.search(r"[@#]\w", body), body
 
+        # A form of the same repository's, whose workflow writes a commit.
+
+        @rule(by=sampled_from(("person", "agent")))
+        def form_is_sent(self, by):
+            given = {"name": "notes", "image": "ghcr.io/example/notes:1", "port": "8090", "size": "small"}
+            values = [{"name": name, "value": value} for name, value in given.items()]
+            sent = {"repository": "example/alpha", "form": "new-app", "values": values}
+            self._ask(SEND, sent, getattr(self.test, by))
+
+        @precondition(lambda self: self._work(OperationRequest.Action.WRITE, OperationRequest.State.QUEUED))
+        @rule(success=sampled_from((True, True, False)))
+        def controller_writes_the_form(self, success):
+            """Its workflow started, in place of its last try, or the commit a run left opened as a pull request."""
+
+            claims = (("github.workflow", "write"),)
+            self._acting(lambda: claim_next_operation(CONTROLLER, capabilities=claims, attempt=self._key()))
+            write, status = self._held_runs(OperationRequest.Action.WRITE)[0], {}
+            branch, url, of = named_by(write)["branch"], "https://github.com/example/alpha", write.input["run"]
+            self.proposed = [each for each in self.proposed if each["branch"] != write.input["drops"]]
+            if success and not of:
+                run = len(self.ran) + 1
+                said = {"name": "New app", "event": "workflow_dispatch", "status": "in_progress", "conclusion": ""}
+                self.ran = [*self.ran, {"id": run, "branch": branch, **said}]
+                status = {"run": run, "run_url": f"{url}/actions/runs/{run}"}
+            elif success and self.ran[of - 1]["conclusion"] == "success":
+                head = sha1(branch.encode(), usedforsecurity=False).hexdigest()
+                status = {"number": 20 + of, "committed": head, "url": f"{url}/pull/{20 + of}", "files": 3}
+                at = {"number": 20 + of, "url": status["url"], "head": head, "branch": branch, "base_branch": "main"}
+                self.proposed = [*self.proposed, at | {"head_repository": "example/alpha", "changed_files": 3}]
+            self._reports(write, bool(status), status)
+            self._read_forms()
+
+        @precondition(lambda self: any(not each["conclusion"] for each in self.ran))
+        @rule(conclusion=sampled_from(("success", "failure")))
+        def github_ends_a_run(self, conclusion):
+            ended = {"status": "completed", "conclusion": conclusion}
+            self.ran = [each if each["conclusion"] else each | ended for each in self.ran]
+            self._read_forms()
+
+        @precondition(lambda self: self.proposed)
+        @rule(checks=sampled_from(sorted(CHECKS)))
+        def github_checks_the_form(self, checks):
+            self.proposed = [each | {"check_runs": CHECKS[checks]} for each in self.proposed]
+            self.passed |= {each["head"] for each in self.proposed if checks == "passing"}
+            self._read_forms()
+
+        def _merges_the_form(self, merge, success):
+            """What it wrote on the branch, a file of the setup among it, so the head it makes is previewed."""
+
+            status = {"refused": "head_moved"}
+            if success:
+                self.proposed = [each for each in self.proposed if each["head"] != merge.input["head_sha"]]
+                status = {"onto": self.git.tip, "merge_sha": self.git.lands(self.git.paths(self.git.tip), self._key())}
+            self._reports(merge, success, status)
+            self._read_forms()
+            self.github_reads_the_playbooks_head(self.git.tip)
+
+        def _reports(self, work, success, status):
+            report = ControllerReport(success=success, observed_generation=work.input["generation"], status=status)
+            self._acting(lambda: report_operation(str(work.pk), report, controller_id=CONTROLLER))
+
+        def _read_forms(self):
+            """A sweep's read of the runs and pull requests of what the forms' workflows wrote."""
+
+            named = {"connection_ref": "github", "repository": "example/alpha"}
+            for kind, held in ((WORKFLOW_RUN_KIND, self.ran), (PULL_REQUEST_KIND, self.proposed)):
+                amend(kind, *(named | each for each in held), change=_apart)
+            self._acting(lambda: forms_due((REPOSITORY_KIND,)))
+
         # A site of the machine's Caddy, a line of its folder in git.
 
         @rule(by=sampled_from(("person", "agent")), how=sampled_from(("publish", "remove", "undo")))
@@ -968,6 +1051,7 @@ if HYPOTHESIS:
                 self._a_path_is_applied_by_its_own_machine()
                 self._a_site_is_never_left_locked()
                 self._a_name_is_a_served_sites()
+                self._a_form_lands_only_what_passed()
             self._calls_are_answered_once_their_work_ended()
             self._runs_are_their_claimants()
             self.judged = self._stands()

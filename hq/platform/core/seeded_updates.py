@@ -15,7 +15,7 @@ lazy from hq.platform.application.notifications import set_dismissed
 lazy from hq.platform.application.projection import projection_scope
 lazy from hq.platform.application.security import web_principal
 lazy from hq.platform.core import example_estate
-lazy from hq.platform.core.example_estate import firewall_steps, fix_steps, site_steps, update_steps
+lazy from hq.platform.core.example_estate import firewall_steps, fix_steps, form_steps, site_steps, update_steps
 
 
 def opened(owner: AbstractBaseUser) -> None:
@@ -163,6 +163,16 @@ def site_left(at: str) -> Callable[[Any], None]:
             steps = site_steps.with_setup
         with frozen(timezone.now() - timedelta(minutes=1)) as clock:
             steps(owner, at, passes=clock.shift)
+
+    return seed
+
+
+def form_sent(at: str) -> Callable[[Any], None]:
+    """An app's form sent minutes ago (``form_steps.sent``), left as ``at`` says."""
+
+    def seed(owner: AbstractBaseUser) -> None:
+        with frozen(timezone.now() - timedelta(minutes=4)) as clock:
+            form_steps.sent(owner, at, passes=clock.shift)
 
     return seed
 

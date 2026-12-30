@@ -50,7 +50,7 @@ from hq.platform.application.security import (
     web_principal,
 )
 from hq.platform.core.example_estate import automation, doors, rehearsals
-from hq.platform.core.example_estate.names import FIREWALL, UPDATER, hexed
+from hq.platform.core.example_estate.names import FIREWALL, FORMS, UPDATER, hexed
 from hq.platform.core.models import AuditLog, ServerError
 from hq.platform.search_index.services import reproject
 lazy from hq.domains.control_plane.bridge_actions import ACTIONS
@@ -201,7 +201,10 @@ def _projects(scale: float) -> list[Project]:
                 status=statuses[index % len(statuses)],
                 description="A project in the bench homelab.",
                 technologies_used="Django, SQLite, Go",
-                repository_url=f"https://example.com/repos/example-project-{index}",
+                repository_url=f"https://example.com/repos/example-project-{index}"
+                if index
+                else f"https://github.com/{automation.SOURCE_REPOSITORY}",
+                dependency_updates=not index,
             )
             for index in range(_count(scale, 40))
         ],
@@ -631,6 +634,7 @@ def _playbooks_read() -> dict[str, Any]:
         "default_branch": "main",
         "firewalls": [{**FIREWALL, "server": LISTED_PATH["server"]}],
         "head": {"sha": commits[0]},
+        "forms": FORMS,
         "history": [
             {"sha": sha, "subject": f"Change a playbook (#{at})", "parents": list(commits[at + 1 : at + 2])}
             for at, sha in enumerate(commits)

@@ -289,6 +289,27 @@ class WorkflowPin(TypedDict, total=False):
     sha: str
 
 
+class WorkflowInput(TypedDict, total=False):
+    """One value a workflow asks for as it is started, in its file's words:
+    ``type`` as GitHub names it, and a default and each option as text."""
+
+    name: str
+    description: str
+    type: str
+    required: bool
+    default: str
+    options: list[str]
+
+
+class WorkflowForm(TypedDict, total=False):
+    """A workflow HQ offers as a form, one whose file's name ends ``.hq.yml``:
+    ``form`` is that name before it, and its inputs stand as the file orders them."""
+
+    form: str
+    name: str
+    inputs: list[WorkflowInput]
+
+
 class ComposeImage(TypedDict, total=False):
     """One service's image in an app's Compose files, ``path`` its first.
     ``build`` is whether the service builds it on its host, where ``image`` is
@@ -357,6 +378,8 @@ class RepositoryRecord(GitRepositoryRecord):
     # Each ``uses:`` of a reusable workflow another repository holds, pinned or
     # not: what it uses in turn is not read here.
     called_workflows: list[str] | None = None
+    # Each workflow a person may start from a form, read with the pins.
+    forms: list[WorkflowForm] | None = None
     # Each app's Compose files on the default branch, ``compose/<app>/<file>``,
     # of a repository opted in to updates: empty for any other, or where the
     # Compose part was refused.

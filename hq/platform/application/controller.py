@@ -42,7 +42,7 @@ from hq.platform.core.lapses import LEASE_SECONDS
 lazy from hq.domains.control_plane.bridge_contract import declared_names
 lazy from hq.domains.control_plane.provider_adapters.caddy import PublishInput
 lazy from hq.domains.control_plane.provider_adapters.declarations import DELIVERY_TARGET_KIND
-lazy from hq.domains.control_plane.provider_adapters.github import MergeInput, ProposeInput, SaveInput
+lazy from hq.domains.control_plane.provider_adapters.github import MergeInput, ProposeInput, SaveInput, WriteInput
 lazy from hq.domains.control_plane.provider_adapters.github_account import ACCOUNT_KIND, GitHubGrantKept, GitHubMadeAs
 lazy from hq.domains.control_plane.provider_adapters.portainer import StopInput
 lazy from hq.domains.control_plane.secret_shapes import struck
@@ -230,6 +230,7 @@ def _contract(operation: OperationRequest) -> dict[str, Any]:
         OperationRequest.Action.PUBLISH: PublishInput,
         OperationRequest.Action.SAVE: SaveInput,
         OperationRequest.Action.PROPOSE: ProposeInput,
+        OperationRequest.Action.WRITE: WriteInput,
         OperationRequest.Action.MERGE: MergeInput,
     }
     if operation.resource is not None and operation.resource.kind == ACCOUNT_KIND:
@@ -244,7 +245,8 @@ def _contract(operation: OperationRequest) -> dict[str, Any]:
             pending["input"]["body"] = landing_body(operation)
             pending["opted_in"] = covered()
             # A proposal merges nothing, so it is handed no one's grant.
-            if operation.action != OperationRequest.Action.PROPOSE and (whose := author(acting_for(operation))):
+            proposes = operation.action in (OperationRequest.Action.PROPOSE, OperationRequest.Action.WRITE)
+            if not proposes and (whose := author(acting_for(operation))):
                 pending["author"] = whose
     return pending
 

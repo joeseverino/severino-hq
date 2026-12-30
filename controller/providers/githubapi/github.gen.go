@@ -2738,8 +2738,14 @@ type Commit struct {
 		URL          string       `json:"url"`
 		Verification Verification `json:"verification,omitempty"`
 	} `json:"commit"`
-	HTMLURL string `json:"html_url"`
-	Sha     string `json:"sha"`
+	Files   []DiffEntry `json:"files,omitempty"`
+	HTMLURL string      `json:"html_url"`
+	Parents []struct {
+		HTMLURL string `json:"html_url,omitempty"`
+		Sha     string `json:"sha"`
+		URL     string `json:"url"`
+	} `json:"parents"`
+	Sha string `json:"sha"`
 }
 
 // Commit_Author defines model for Commit.Author.
@@ -2860,6 +2866,12 @@ type DeploymentStatus struct {
 
 // DeploymentStatusState The state of the status.
 type DeploymentStatusState string
+
+// DiffEntry Diff Entry
+type DiffEntry struct {
+	Filename         string `json:"filename"`
+	PreviousFilename string `json:"previous_filename,omitempty"`
+}
 
 // EmptyObject An object without any properties.
 type EmptyObject = map[string]any
@@ -3543,6 +3555,17 @@ type Workflow struct {
 // WorkflowState defines model for Workflow.State.
 type WorkflowState string
 
+// WorkflowDispatchResponse Response containing the workflow run ID and URLs.
+type WorkflowDispatchResponse struct {
+	HTMLURL string `json:"html_url"`
+
+	// RunURL The URL to the workflow run.
+	RunURL string `json:"run_url"`
+
+	// WorkflowRunID The ID of the workflow run.
+	WorkflowRunID WorkflowRunID `json:"workflow_run_id"`
+}
+
 // WorkflowRun An invocation of a workflow
 type WorkflowRun struct {
 	// CheckSuiteID The ID of the associated check suite.
@@ -3570,6 +3593,9 @@ type WorkflowRun struct {
 	// WorkflowID The ID of the parent workflow.
 	WorkflowID int `json:"workflow_id"`
 }
+
+// WorkflowRunID The ID of the workflow run.
+type WorkflowRunID = int
 
 // AppsListWebhookDeliveriesParams defines parameters for AppsListWebhookDeliveries.
 type AppsListWebhookDeliveriesParams struct {
@@ -3662,6 +3688,18 @@ type ActionsListRepoVariablesParams struct {
 type ActionsListRepoWorkflowsParams struct {
 	// PerPage The number of results per page (max 100). For more information, see "[Using pagination in the REST API](https://docs.github.com/rest/using-the-rest-api/using-pagination-in-the-rest-api)."
 	PerPage *int `form:"per_page,omitempty" json:"per_page,omitempty"`
+}
+
+// ActionsCreateWorkflowDispatchJSONBody defines body for ActionsCreateWorkflowDispatch for application/json ContentType.
+type ActionsCreateWorkflowDispatchJSONBody struct {
+	// Inputs Input keys and values configured in the workflow file. The maximum number of properties is 25. Any default properties configured in the workflow file will be used when `inputs` are omitted.
+	Inputs map[string]any `json:"inputs,omitempty"`
+
+	// Ref The git reference for the workflow. The reference can be a branch or tag name.
+	Ref string `json:"ref"`
+
+	// ReturnRunDetails Whether the response should include the workflow run ID and URLs.
+	ReturnRunDetails bool `json:"return_run_details,omitempty"`
 }
 
 // ActionsListWorkflowRunsParams defines parameters for ActionsListWorkflowRuns.
@@ -4279,6 +4317,9 @@ type AppsDeleteAuthorizationJSONRequestBody AppsDeleteAuthorizationJSONBody
 
 // AppsScopeTokenJSONRequestBody defines body for AppsScopeToken for application/json ContentType.
 type AppsScopeTokenJSONRequestBody AppsScopeTokenJSONBody
+
+// ActionsCreateWorkflowDispatchJSONRequestBody defines body for ActionsCreateWorkflowDispatch for application/json ContentType.
+type ActionsCreateWorkflowDispatchJSONRequestBody ActionsCreateWorkflowDispatchJSONBody
 
 // ChecksCreateJSONRequestBody defines body for ChecksCreate for application/json ContentType.
 type ChecksCreateJSONRequestBody ChecksCreateJSONBody
@@ -4945,6 +4986,14 @@ type ClientInterface interface {
 	// ActionsListRepoWorkflows performs a GET /repos/{owner}/{repo}/actions/workflows (the `ActionsListRepoWorkflows` operationId) request.
 	ActionsListRepoWorkflows(ctx context.Context, owner string, repo string, params *ActionsListRepoWorkflowsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// ActionsCreateWorkflowDispatchWithBody performs a POST /repos/{owner}/{repo}/actions/workflows/{workflow_id}/dispatches (the `ActionsCreateWorkflowDispatch` operationId) request,
+	// with any type of body and a specified content type.
+	ActionsCreateWorkflowDispatchWithBody(ctx context.Context, owner string, repo string, workflowID string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ActionsCreateWorkflowDispatch performs a POST /repos/{owner}/{repo}/actions/workflows/{workflow_id}/dispatches (the `ActionsCreateWorkflowDispatch` operationId) request.
+	// Takes a body of the `application/json` content type.
+	ActionsCreateWorkflowDispatch(ctx context.Context, owner string, repo string, workflowID string, body ActionsCreateWorkflowDispatchJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ActionsListWorkflowRuns performs a GET /repos/{owner}/{repo}/actions/workflows/{workflow_id}/runs (the `ActionsListWorkflowRuns` operationId) request.
 	ActionsListWorkflowRuns(ctx context.Context, owner string, repo string, workflowID string, params *ActionsListWorkflowRunsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -5403,6 +5452,34 @@ func (c *Client) ActionsListRepoVariables(ctx context.Context, owner string, rep
 // ActionsListRepoWorkflows performs a GET /repos/{owner}/{repo}/actions/workflows (the `ActionsListRepoWorkflows` operationId) request.
 func (c *Client) ActionsListRepoWorkflows(ctx context.Context, owner string, repo string, params *ActionsListRepoWorkflowsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewActionsListRepoWorkflowsRequest(c.Server, owner, repo, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ActionsCreateWorkflowDispatchWithBody performs a POST /repos/{owner}/{repo}/actions/workflows/{workflow_id}/dispatches (the `ActionsCreateWorkflowDispatch` operationId) request,
+// with any type of body and a specified content type.
+func (c *Client) ActionsCreateWorkflowDispatchWithBody(ctx context.Context, owner string, repo string, workflowID string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewActionsCreateWorkflowDispatchRequestWithBody(c.Server, owner, repo, workflowID, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ActionsCreateWorkflowDispatch performs a POST /repos/{owner}/{repo}/actions/workflows/{workflow_id}/dispatches (the `ActionsCreateWorkflowDispatch` operationId) request.
+// Takes a body of the `application/json` content type.
+func (c *Client) ActionsCreateWorkflowDispatch(ctx context.Context, owner string, repo string, workflowID string, body ActionsCreateWorkflowDispatchJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewActionsCreateWorkflowDispatchRequest(c.Server, owner, repo, workflowID, body)
 	if err != nil {
 		return nil, err
 	}
@@ -7079,6 +7156,67 @@ func NewActionsListRepoWorkflowsRequest(server string, owner string, repo string
 	if err != nil {
 		return nil, err
 	}
+
+	return req, nil
+}
+
+// NewActionsCreateWorkflowDispatchRequest calls the generic ActionsCreateWorkflowDispatch builder with application/json body
+func NewActionsCreateWorkflowDispatchRequest(server string, owner string, repo string, workflowID string, body ActionsCreateWorkflowDispatchJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewActionsCreateWorkflowDispatchRequestWithBody(server, owner, repo, workflowID, "application/json", bodyReader)
+}
+
+// NewActionsCreateWorkflowDispatchRequestWithBody constructs an http.Request for the ActionsCreateWorkflowDispatch method, with any body, and a specified content type
+func NewActionsCreateWorkflowDispatchRequestWithBody(server string, owner string, repo string, workflowID string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "owner", owner, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "repo", repo, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "workflow_id", workflowID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/repos/" + pathParam0 + "/" + pathParam1 + "/actions/workflows/" + pathParam2 + "/dispatches"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
 
 	return req, nil
 }
@@ -9883,6 +10021,16 @@ type ClientWithResponsesInterface interface {
 	// Returns a wrapper object for the known response body format(s).
 	ActionsListRepoWorkflowsWithResponse(ctx context.Context, owner string, repo string, params *ActionsListRepoWorkflowsParams, reqEditors ...RequestEditorFn) (*ActionsListRepoWorkflowsReply, error)
 
+	// ActionsCreateWorkflowDispatchWithBodyWithResponse performs a POST /repos/{owner}/{repo}/actions/workflows/{workflow_id}/dispatches (the `ActionsCreateWorkflowDispatch` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ActionsCreateWorkflowDispatchWithBodyWithResponse(ctx context.Context, owner string, repo string, workflowID string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ActionsCreateWorkflowDispatchReply, error)
+
+	// ActionsCreateWorkflowDispatchWithResponse performs a POST /repos/{owner}/{repo}/actions/workflows/{workflow_id}/dispatches (the `ActionsCreateWorkflowDispatch` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	ActionsCreateWorkflowDispatchWithResponse(ctx context.Context, owner string, repo string, workflowID string, body ActionsCreateWorkflowDispatchJSONRequestBody, reqEditors ...RequestEditorFn) (*ActionsCreateWorkflowDispatchReply, error)
+
 	// ActionsListWorkflowRunsWithResponse performs a GET /repos/{owner}/{repo}/actions/workflows/{workflow_id}/runs (the `ActionsListWorkflowRuns` operationId) request.
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -10959,6 +11107,47 @@ func (r ActionsListRepoWorkflowsReply) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r ActionsListRepoWorkflowsReply) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ActionsCreateWorkflowDispatchReply struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WorkflowDispatchResponse
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ActionsCreateWorkflowDispatchReply) GetJSON200() *WorkflowDispatchResponse {
+	return r.JSON200
+}
+
+// GetBody returns the raw response body bytes
+func (r ActionsCreateWorkflowDispatchReply) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ActionsCreateWorkflowDispatchReply) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ActionsCreateWorkflowDispatchReply) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ActionsCreateWorkflowDispatchReply) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -13016,6 +13205,28 @@ func (c *ClientWithResponses) ActionsListRepoWorkflowsWithResponse(ctx context.C
 	return ParseActionsListRepoWorkflowsReply(rsp)
 }
 
+// ActionsCreateWorkflowDispatchWithBodyWithResponse performs a POST /repos/{owner}/{repo}/actions/workflows/{workflow_id}/dispatches (the `ActionsCreateWorkflowDispatch` operationId) request,
+// with any type of body and a specified content type.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ActionsCreateWorkflowDispatchWithBodyWithResponse(ctx context.Context, owner string, repo string, workflowID string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ActionsCreateWorkflowDispatchReply, error) {
+	rsp, err := c.ActionsCreateWorkflowDispatchWithBody(ctx, owner, repo, workflowID, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseActionsCreateWorkflowDispatchReply(rsp)
+}
+
+// ActionsCreateWorkflowDispatchWithResponse performs a POST /repos/{owner}/{repo}/actions/workflows/{workflow_id}/dispatches (the `ActionsCreateWorkflowDispatch` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ActionsCreateWorkflowDispatchWithResponse(ctx context.Context, owner string, repo string, workflowID string, body ActionsCreateWorkflowDispatchJSONRequestBody, reqEditors ...RequestEditorFn) (*ActionsCreateWorkflowDispatchReply, error) {
+	rsp, err := c.ActionsCreateWorkflowDispatch(ctx, owner, repo, workflowID, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseActionsCreateWorkflowDispatchReply(rsp)
+}
+
 // ActionsListWorkflowRunsWithResponse performs a GET /repos/{owner}/{repo}/actions/workflows/{workflow_id}/runs (the `ActionsListWorkflowRuns` operationId) request.
 //
 // Returns a wrapper object for the known response body format(s).
@@ -14082,6 +14293,35 @@ func ParseActionsListRepoWorkflowsReply(rsp *http.Response) (*ActionsListRepoWor
 			return nil, err
 		}
 		response.JSON200 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseActionsCreateWorkflowDispatchReply parses an HTTP response from a ActionsCreateWorkflowDispatchWithResponse call
+func ParseActionsCreateWorkflowDispatchReply(rsp *http.Response) (*ActionsCreateWorkflowDispatchReply, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ActionsCreateWorkflowDispatchReply{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WorkflowDispatchResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case rsp.StatusCode == 204:
+		break // No content-type
 
 	}
 

@@ -480,7 +480,7 @@ func (g *githubRepository) readAll(ctx context.Context) (githubRepositoryRead, e
 		}),
 		func() error {
 			if uses, ok := part(ctx, g, runtime.PartWorkflowPins, func() (githubUsesFound, error) { return g.workflowUses(ctx, branch) }); ok {
-				record.Pins, record.CalledWorkflows = &uses.pins, &uses.called
+				record.Pins, record.CalledWorkflows, record.Forms = &uses.pins, &uses.called, &uses.forms
 			}
 			return nil
 		},
@@ -602,7 +602,7 @@ func (g *githubRepository) readRuns(ctx context.Context, found *githubRepository
 	if err := g.timeLimits(ctx, head, latest); err != nil {
 		return err
 	}
-	aside := githubAsideSuites(slices.Concat(newest, onBranch))
+	aside := githubAsideSuites(slices.Concat(newest, onBranch), branch)
 	if found.record.CheckRuns, found.record.Failures, err = g.headChecks(ctx, head, latest, aside); err != nil {
 		return err
 	}

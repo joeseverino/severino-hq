@@ -14,7 +14,7 @@ from .decisions import decision
 from .entity_links import EntityLink, declared_link, entity_link, record_link
 from .history import ENTRIES, chains_made
 from .host_recap import changed_on, states_recap
-from .instance_rows import Carried, asker, carried, reads
+from .instance_rows import Carried, Move, asker, carried, reads
 from .labels import Listed
 from .linked_accounts import merger
 from .page_body import History, Section, Steps
@@ -60,6 +60,8 @@ def workflow_page(address: str, url: str, *, user: Any) -> WorkflowPage:
         )
         if sequence.unread and (read := offer(Press(READ_NOW_CAPABILITY), principal)) is not None:
             actions = (PageAction.of(read),)
+        # Undo takes no step, so it stands for none of their words.
+        takes = actions
         over = row is not None and (row.ended_at is not None or sequence.stopped)
         back = row is not None and not over and spec.takes_back is not None and spec.takes_back(row) is not None
         if spec.once_ended and row is not None and (over or back) and (again := spec.once_ended(row)) is not None:
@@ -70,7 +72,7 @@ def workflow_page(address: str, url: str, *, user: Any) -> WorkflowPage:
         return WorkflowPage(
             (
                 Section("Workflow", _facts(held, changed, row, asker(row, principal) if row else "")),
-                Section("Steps", Steps(sequence, actions)),
+                Section("Steps", Steps(sequence, takes)),
                 *(run_diffs(changed or row.runs[0]) if row is not None and row.runs and not held.moves else ()),
                 Section(ENTRIES, History(log), folded=True),
             ),
@@ -97,6 +99,7 @@ def _facts(held: Any, changed: OperationRequest | None, row: Any, asked_by: str)
     if not (row or held.moves or on):
         return ()
     return (
+        *(Fact(each.what, Quoted(each.after)) for each in held.moves if _new(each)),
         Fact("Changes", _changes(held)),
         *(change_facts(changed) if changed is not None else ()),
         *(reach_fact(each.label, each.answer) for each in held.weighed),
@@ -107,14 +110,21 @@ def _facts(held: Any, changed: OperationRequest | None, row: Any, asked_by: str)
     )
 
 
+def _new(move: Move) -> bool:
+    """Whether it is a field that is given what it had nothing of, a fact of what is new."""
+
+    return move.field and bool(move.after) and not move.before
+
+
 def _changes(held: Carried) -> tuple[EntityLink | str, ...]:
     """Each version it moves, linked to the release it moves to, and named
     where it moves several, as its title names one, or where it is a field of that."""
 
-    several = len(held.moves) > 1
+    moves = [each for each in held.moves if not _new(each)]
+    several = len(moves) > 1
     said = (
         (f"{each.what} {each.versions}" if several or each.field else each.versions, each.url)
-        for each in held.moves
+        for each in moves
         if each.versions
     )
     return tuple(declared_link(words, url) if url else words for words, url in said)

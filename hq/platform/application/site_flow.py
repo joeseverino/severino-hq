@@ -28,7 +28,7 @@ from hq.domains.control_plane.provider_adapters.contracts import GitMerge
 
 from .action_links import ActionLink, Press
 from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing
-from .automation_heads import HEAD, HeadWay, setup_of
+from .automation_heads import approval_waits, goes_with, setup_of
 from .caddy_files import contents
 from .change_flow import UNDO, Landed, approval, merged_said, never_started, undone
 from .findings.model import Finding, FindingEstate, FindingRule, Level
@@ -261,26 +261,17 @@ def _sites(said: CaddyAnswered) -> Read:
     return _done(said, sites_answered([each.answers for each in said.sites]), parts=parts)
 
 
-def _with_setup(setup: HeadWay) -> Read:
-    """It is approved with the setup its commit brings, whose row has the one press."""
-
-    if (row := setup.row) is None:
-        return Read(Standing(IDLE, word="Waiting for preview"), by=HOST)
-    said = f"Approved with {HEAD.about(setup)}"
-    return Read(Standing(IDLE, said, url=HEAD.url(row)), by=HOST, within=row.name)
-
-
 def _caddyfile(publishing: Publishing) -> Read | None:
     if publishing.waits_for:
         if (setup := setup_of(publishing.names["repository"])) is not None:
-            return _with_setup(setup)
+            return goes_with(setup)
         if (let := letting(publishing.names["server"], publishing.waits_for).first()) is not None:
             return replace(Read.approved(let), within=ref(let.instance) if let.instance else "")
         # One approval of a repository's Caddy files lets through all that waits for them.
         repository = publishing.names["repository"]
         *others, asked = waiting(repository) or (publishing,)
         if (row := asked.filed.row) is not None and asked.filed.key != publishing.filed.key:
-            return Read(Standing(IDLE, f"Approved with {asked.about}", url=SITE.url(row)), within=ref(row))
+            return approval_waits(SITE.url(row), ref(row), f"Waits for the approval of {asked.about}")
         press = _press(publishing)
         url = press.reach[0] if press is not None else ""
         servers = get_text_list(sorted(each.names["server"] for each in (*others, asked)), "and")
@@ -470,7 +461,7 @@ SITE = SequenceSpec(
         "load-retried": Example("site-load-retried", _EDGE, SERVED, FAILED, row="waiting"),
         # A server's changed Caddy files whose commit brings a setup, yet to be previewed, then to be approved with it.
         "with-preview": Example("site-setup-lands", _EDGE, CADDYFILE, IDLE, says="Waiting for preview"),
-        "with-setup": Example("site-setup-waits", _EDGE, CADDYFILE, IDLE, says="Approved with"),
+        "with-setup": Example("site-setup-waits", _EDGE, CADDYFILE, IDLE, CADDYFILE, says="Needs approval"),
     },
 )
 

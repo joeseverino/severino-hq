@@ -19,6 +19,7 @@ output-options:
   prefer-skip-optional-pointer: true
   name-normalizer: ToCamelCaseWithInitialisms
   include-operation-ids:
+    - actions/create-workflow-dispatch
     - actions/get-github-actions-default-workflow-permissions-repository
     - actions/get-github-actions-permissions-repository
     - actions/get-job-for-workflow-run

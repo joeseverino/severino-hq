@@ -73,6 +73,7 @@ def seen(outcome: str) -> JobState:
 _REPOSITORY = re.compile(REPOSITORY)
 
 
+@projected
 def owners() -> dict[str, list[RepositoryKey]]:
     """Each opted-in repository as ``owner/name``, by its owner, both sorted.
 

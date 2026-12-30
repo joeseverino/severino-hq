@@ -690,14 +690,36 @@ def setup_ahead(host: str) -> SetupAhead:
 
 
 @projected
-def setup_of(repository: str) -> HeadWay | None:
-    """The setup ``repository`` brings that still waits to be applied
-    (``HeadWay.waits``), which what else its commits bring goes with; None for none."""
+def way_of(repository: str) -> HeadWay | None:
+    """The way of the setup ``repository`` brings, one that waits before any other; None where it brings none."""
 
     scan = automation_adoption.scan_result()
     if scan is None or scan.repository != repository:
         return None
-    return next((way for _key, way in sorted(_ways().items()) if way.waits), None)
+    ways = [way for _key, way in sorted(_ways().items())]
+    return next((way for way in ways if way.waits), next(iter(ways), None))
+
+
+def approval_waits(url: str, within: str, why: str = "") -> Read:
+    """A step whose approval is given on ``within``, another workflow's row, by the page ``url``; ``why`` it waits, where HQ says."""
+
+    return Read(Standing(IDLE, why or "Needs approval", url=url), by=PERSON, within=within)
+
+
+def goes_with(setup: HeadWay) -> Read:
+    """What is applied with ``setup``, which waits (``HeadWay.waits``)."""
+
+    if (row := setup.row) is None:
+        return Read(Standing(IDLE, word="Waiting for preview"), by=HOST)
+    return approval_waits(HEAD.url(row), row.name)
+
+
+def setup_of(repository: str) -> HeadWay | None:
+    """The setup ``repository`` brings that still waits to be applied
+    (``HeadWay.waits``), which what else its commits bring goes with; None for none."""
+
+    way = way_of(repository)
+    return way if way is not None and way.waits else None
 
 
 def _ways() -> Mapping[str, HeadWay]:
