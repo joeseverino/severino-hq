@@ -35,8 +35,6 @@ from .search_contracts import SearchDefinition, lines, said
 from .security import Capability, Principal
 from .sensitivity import reads_whole, safe_records
 from .ui import ended
-lazy from .approvals import AUDIT_LABEL
-lazy from .held_answer import awaiting_ids
 lazy from .records.timeline import record_timeline
 
 
@@ -44,7 +42,6 @@ class AuditQuery(BoundedQuery):
     about: RequiredText | None = Field(
         default=None, max_length=200, description="Only the rows about the record with this key; absent, every row."
     )
-    awaiting: bool = Field(default=False, description="True for only the requests still waiting for an operator.")
     events: bool = Field(
         default=False,
         description="True for one row per operation, its newest of those kept, in place of every row it wrote.",
@@ -158,26 +155,21 @@ def told(rows: QuerySet[AuditLog], principal: Principal) -> QuerySet[AuditLog]:
     )
 
 
-def audit_rows(principal: Principal, *, about: str | None = None, awaiting: bool = False) -> QuerySet[AuditLog]:
-    """The rows of the log one record or the approval queue narrows it to, as
-    ``principal`` may be told them, each with where it was recorded."""
+def audit_rows(principal: Principal, *, about: str | None = None) -> QuerySet[AuditLog]:
+    """The rows of the log, or those about one record, as ``principal`` may
+    be told them, each with where it was recorded."""
 
     rows = told(record_timeline(about) if about else AuditLog.objects.all(), principal)
-    rows = rows.select_related("user").annotate(source=history.source_of_event())
-    if awaiting:
-        rows = rows.filter(
-            action=AuditLog.Action.CREATED, object_type=AUDIT_LABEL, object_id__in=awaiting_ids(principal)
-        )
-    return rows
+    return rows.select_related("user").annotate(source=history.source_of_event())
 
 
 def list_audit(
-    *, principal: Principal, about: str | None = None, awaiting: bool = False, events: bool = False, limit: int = 50
+    *, principal: Principal, about: str | None = None, events: bool = False, limit: int = 50
 ) -> ResourceCollection:
     """The log a page at a time, newest first, never counted; with
     ``events``, each operation once, as its line."""
 
-    rows = guarded(audit_rows(principal, about=about, awaiting=awaiting))
+    rows = guarded(audit_rows(principal, about=about))
     if not events:
         return page_of(rows, limit, each=_item)
     # Each line reads its operation's other rows from those the filters kept.

@@ -43,7 +43,7 @@ lazy from .sequences import named
 class HeldRequestItem(HeldRequest):
     """A held request as its list names it: what it asks."""
 
-    asks: Annotated[str, Describe("What it asks, in the sentence its card in HQ says.")]
+    asks: Annotated[str, Describe("What it asks, in one sentence.")]
 
 
 class HeldRequestRecord(HeldRequestItem):
@@ -194,8 +194,7 @@ def resources() -> tuple[ResourceSpec, ...]:
             detail=DetailRead(get_held, example="77bf8f63-69bd-50fa-b54a-25a341609f18"),
             identifier="id",
             pass_principal=True,
-            # Every held request is decided in the audit log's approval queue.
-            web_route="core:audit_list",
+            web_route="notifications",
         ),
     )
 

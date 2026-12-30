@@ -18528,7 +18528,7 @@
         "description": "A held request as its list names it: what it asks.",
         "properties": {
           "asks": {
-            "description": "What it asks, in the sentence its card in HQ says.",
+            "description": "What it asks, in one sentence.",
             "type": "string"
           },
           "capability": {
@@ -47498,18 +47498,6 @@
             "style": "form"
           },
           {
-            "description": "True for only the requests still waiting for an operator.",
-            "explode": true,
-            "in": "query",
-            "name": "awaiting",
-            "required": false,
-            "schema": {
-              "default": false,
-              "type": "boolean"
-            },
-            "style": "form"
-          },
-          {
             "description": "True for one row per operation, its newest of those kept, in place of every row it wrote.",
             "explode": true,
             "in": "query",
@@ -47708,7 +47696,6 @@
                 "parameters": {
                   "query.about": "$request.query.about",
                   "query.action": "$request.query.action",
-                  "query.awaiting": "$request.query.awaiting",
                   "query.before": "$request.query.before",
                   "query.chain": "$request.query.chain",
                   "query.events": "$request.query.events",

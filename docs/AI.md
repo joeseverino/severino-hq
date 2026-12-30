@@ -108,8 +108,8 @@ pauses every agent and fails closed
 
 ![The Agents page: agents allowed, a button to pause all agents, three agents each with its person or its own sign-in, its permissions and its last call, their latest entries, each agent's approved device, and the ops agent's three rules: Allow for managing a record, Ask for editing one, and Block for allowing a Tailscale connection](images/ai/agents.png)
 
-A held call waits in the audit log's approvals queue (`/audit/?awaiting=1`)
-and on the "Notifications" list, where a person approves or rejects it. In the
+A held call waits in Notifications, whose row leads to the page of its
+change, and a person approves or rejects it on either. In the
 example homelab, the operator asks to see every record the agent changes
 first, and the agent asked to answer the photos library's name with the
 server's tailnet address. The request shows that address beside the one it
@@ -117,7 +117,7 @@ replaces:
 
 ![The held request: the ops agent asks to change where photos.example.com points, its address shown before and after, with Approve and Reject](images/ai/approvals.png)
 
-The agent that asked reads the same card as data: `get_resource` of
+The agent that asked reads the same change as data: `get_resource` of
 `approvals` answers it as `change`. From a workflow, each step's `request`
 leads to it, and `list_resource` of `sequences` lists the workflows under way.
 

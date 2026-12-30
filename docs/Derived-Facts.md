@@ -607,11 +607,10 @@ first, and its Source filter picks them apart:
 - Deploys: the deploys GitHub records.
 - Containers: when each container last started, from Docker's inspect.
 
-Read as history (newest first, no search, no action filter, not the approval
-queue), the page folds a run of events into one line ("Created 14
+Read as history (newest first, no search, no action filter), the page folds a run of events into one line ("Created 14
 containers"). A run is consecutive events of one verb by one actor on one type
 of thing, each within five minutes of the last, with each event behind its
-line. Each deploy or container start lands on the page its time falls on. A search, another sort, an action filter or `?awaiting=1` lists
+line. Each deploy or container start lands on the page its time falls on. A search, another sort or an action filter lists
 the audit rows one by one.
 
 Every condition a resource reports carries `since`, kept while the condition

@@ -59,7 +59,7 @@ lazy from hq.platform.application import pocket_id_manager, section_choice
 lazy from hq.platform.application.connections import tables as connection_tables
 lazy from hq.platform.application.connections.catalog import connection_catalog
 lazy from hq.platform.application.github_account import connected
-lazy from hq.platform.application.held_answer import awaiting_ids
+lazy from hq.platform.application.held_answer import pending
 lazy from hq.platform.application.hq_context import HQContext, hq_context, passes_drawn
 lazy from hq.platform.application.request.path import request_path
 lazy from hq.platform.application.security_checks import estate_security_checks
@@ -444,19 +444,18 @@ class AgentPolicyView(PageMixin, CapabilityCommandMixin, FormView):
         )
 
     def _band(self) -> Band:
-        log = reverse("core:audit_list")
         return Band(
             (
                 Fact("Rules", self.rules[0]),
                 Fact(
                     "Needs approval",
-                    len(awaiting_ids(web_principal(self.request.user))) or None,
-                    url=with_query(log, {"awaiting": 1}),
+                    len(pending(principal=web_principal(self.request.user), limit=None)) or None,
+                    url=reverse("notifications"),
                 ),
                 Fact(
                     f"Refused in {the_last(agent_activity.RECENT)}",
                     sum(standing.activity.refused for standing in self.standings),
-                    url=with_query(log, {"action": "denied"}),
+                    url=with_query(reverse("core:audit_list"), {"action": "denied"}),
                 ),
             )
         )
