@@ -244,7 +244,10 @@ def lay_out(rows: list[RowFacts], *, sorts: bool = True, unheaded: Sequence[str]
         place
         for row in records
         for place, cell in _placed(row)
-        if kinds.get(place) == "identifier" and not cell.spans and not cell.says_nothing and max(cell.wide, default=0) > SHORT
+        if kinds.get(place) == "identifier"
+        and not cell.spans
+        and not cell.says_nothing
+        and max(cell.wide, default=0) > SHORT
     }
     lined = _lined(
         heading,

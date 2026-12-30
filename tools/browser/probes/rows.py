@@ -48,7 +48,7 @@ CUT_AND_CLOSED = (
     const words = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
     for (let node = words.nextNode(); node; node = words.nextNode()) {
       const holder = node.parentElement;
-      if (!node.data.trim() || !textShown(node) || holder.closest(`${unseen}, svg, .row-actions, .btn, select, textarea, label`)) continue;
+      if (!node.data.trim() || !textShown(node) || holder.closest(`${unseen}, svg, [popover], .row-actions, .btn, select, textarea, label`)) continue;
       const clips = [];
       for (let up = holder; up !== cell.parentElement; up = up.parentElement) if (getComputedStyle(up).overflowY !== 'visible') clips.push(box(up));
       range.selectNodeContents(node);
@@ -60,6 +60,8 @@ CUT_AND_CLOSED = (
     let last = -Infinity;
     return tops.sort(([a], [b]) => a - b).filter(([middle, tall]) => middle - last > tall / 2 && ((last = middle), true)).length;
   };
+  // With scripts off no row opens, so each shows its values whole.
+  const opens = matchMedia('(scripting: enabled)').matches;
   const rows = 'main table > tbody > tr:not([data-row-detail], .row-detail, .is-expanded)';
   for (const row of document.querySelectorAll(rows)) {
     if (!row.checkVisibility({visibilityProperty: true}) || row.closest('details:not([open])')) continue;
@@ -67,7 +69,7 @@ CUT_AND_CLOSED = (
     const beneath = (cell) => narrow && cell.matches('[data-lined]');
     const cells = [...row.cells].filter((cell) => cell.checkVisibility());
     const said = Math.max(0, ...cells.filter((cell) => !beneath(cell)).map(lines)) + cells.filter(beneath).reduce((sum, cell) => sum + lines(cell), 0);
-    if (row.closest('.data-table') && !row.querySelector(':scope > [colspan]') && said > Math.max(3, 1 + cells.filter((cell) => beneath(cell) && lines(cell)).length)) found.push(`${describe(row)} "${row.textContent.trim().replace(/\\s+/g, ' ').slice(0, 40)}" says ${said} lines closed`);
+    if (opens && row.closest('.data-table') && !row.querySelector(':scope > [colspan]') && said > Math.max(3, 1 + cells.filter((cell) => beneath(cell) && lines(cell)).length)) found.push(`${describe(row)} "${row.textContent.trim().replace(/\\s+/g, ' ').slice(0, 40)}" says ${said} lines closed`);
     if ([...row.querySelectorAll('[aria-expanded]')].some((toggle) => toggle.checkVisibility())) continue;
     for (const cell of row.querySelectorAll(':scope > :is(td, th)')) {
       for (const {node, boxes, marked} of cutsIn(cell, unseen)) {
@@ -166,13 +168,14 @@ _CUT_TABLE = "{% data_table cuts %}{% data_table opening %}"
 
 def _cut_values() -> dict[str, DataTable]:
     def cut(name: str, **options) -> Cell:
-        return Cell(f"{name} value far too long to fit", data={"cut": name}, **options)
+        return Cell(f"{name} value", data={"cut": name}, **options)
 
-    note = Cell("A note wider than a phone", data={"note": "wide"})
+    note = Cell("Wide", data={"note": "wide"})
+    beneath = Cell("A note wider than its box", data={"note": "wide"})
     columns = (Field("Name"), Field("Value", css="key-col"), Field("Note", css="key-col"))
     rows = (
         ("Untipped", cut("untipped")),
-        ("Tipped", cut("tipped", tip="tipped value far too long to fit")),
+        ("Tipped", cut("tipped", tip="tipped value")),
         ("Clamped", cut("clamped")),
         ("Inline", cut("inline", url="#")),
         ("Unmarked", cut("unmarked")),
@@ -189,14 +192,14 @@ def _cut_values() -> dict[str, DataTable]:
         "opening": DataTable(
             "Opening",
             opening,
-            (Row((Cell("Opens"), Cell("opens value far too long to show whole on one line of its column"), note)),),
+            (Row((Cell("Opens"), Cell("opens value far too long to show whole on one line of its column"), beneath)),),
         ),
     }
 
 
 _CUT_THEM = """() => {
   const ellipsis = 'max-width: 40px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap';
-  const clamp = '-webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; max-width: 80px';
+  const clamp = '-webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; max-width: 40px';
   const styles = {
     untipped: `display: block; ${ellipsis}`,
     tipped: `display: block; ${ellipsis}`,
