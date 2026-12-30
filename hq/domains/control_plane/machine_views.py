@@ -426,15 +426,14 @@ class MachineDetailView(RecordPageMixin, TemplateView):
             )
         else:
             # Seeded with the name and addresses HQ knows, and back here after
-            # saving. A machine the tailnet device declaration already names
-            # gets its details added; one with no declaration at all is declared.
+            # saving. What it adds is what HQ cannot read: a role, and a place on the dashboard.
             seed: dict[str, str | tuple[str, ...]] = {"name": record["name"], "addresses": tuple(record["addresses"])}
             actions = [
                 PageAction.of(
                     Press(
                         CREATE_CAPABILITY,
                         given={"kind": MACHINE_KIND, **seed, "next": record["url"]},
-                        variant=MACHINE_DETAILS if record["tailnet_device"] else MACHINE_KIND,
+                        variant=MACHINE_DETAILS,
                     )
                 ),
             ]

@@ -12,7 +12,8 @@ lazy from hq.platform.core.models import ServerError
 
 from .names import back, hexed
 
-_VIEWS = "/srv/example/views.py"
+# The file whose view failed, where HQ's image keeps it, and the line it failed on.
+_VIEWS, _LINE = "/app/hq/domains/calendars/feeds.py", 148
 # Each failure: the request, how long ago, and the view that raised, compiled
 # under a file of its own so its traceback names no path of the machine building it.
 # One cause that failed several requests, each named in its words, on a release since replaced.
@@ -21,7 +22,7 @@ FAILURES = tuple(
         "get",
         path,
         timedelta(days=7, minutes=ago),
-        f"def view():\n    raise ValueError('GET {path} read a calendar feed that sent no events.')\n",
+        f"def view():\n    raise ValueError('GET {path} read a calendar feed that holds no VEVENT.')\n",
     )
     for path, ago in (("/calendar/", 0), ("/", 2), ("/calendar/", 3))
 )
@@ -29,6 +30,7 @@ FAILURES = tuple(
 
 def _raised(source: str) -> Exception:
     names: dict[str, object] = {}
+    source = "\n" * (_LINE - 2) + source
     # Its lines held as a file's, so the traceback quotes each frame's line.
     linecache.cache[_VIEWS] = (len(source), None, source.splitlines(keepends=True), _VIEWS)
     exec(compile(source, _VIEWS, "exec"), names)  # noqa: S102 - the estate's own fixed source

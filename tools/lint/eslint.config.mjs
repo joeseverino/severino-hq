@@ -135,11 +135,19 @@ const loadTimeQuery = {
     "An element found once at load is lost when a fragment replaces its part: set it up through `hqFragment.each(selector, setup)`, or listen on the document.",
 };
 
+// A field named "action" stands in place of its form's own property of that
+// name, so a form's address, method and id are read from its attributes.
+const formReadThroughItsFields = {
+  selector:
+    "MemberExpression[property.name=/^(action|method|target|id|name)$/]:matches([object.name='form'], [object.property.name='form'])",
+  message: "A field of this name stands in the property's place: `hqSends(form)` answers where a form sends and whether it posts, `getAttribute` the rest.",
+};
+
 // The primitive's files: the session boundary and the one loop
 // (requests.js), and the reads built on them (fragment.js).
 const PRIMITIVE = ["static/js/requests.js", "static/js/fragment.js"];
 
-const scriptSyntax = [...primitiveSyntax, ...drawnMarkup, layoutReads, submitterRebuilt, loadTimeQuery];
+const scriptSyntax = [...primitiveSyntax, ...drawnMarkup, layoutReads, submitterRebuilt, loadTimeQuery, formReadThroughItsFields];
 
 export default [
   {
@@ -161,6 +169,7 @@ export default [
         hqEdits: "readonly",
         hqReapply: "readonly",
         hqSay: "readonly",
+        hqSends: "readonly",
         hqUnsay: "readonly",
         hqWithin: "readonly",
         hqWord: "readonly",
@@ -191,7 +200,7 @@ export default [
     },
   },
   // Each file of the primitive declares its own names.
-  { files: ["static/js/requests.js"], languageOptions: { globals: { hqEvery: "off", hqFetch: "off", hqOpenLine: "off", hqEdits: "off", hqReapply: "off", hqSay: "off", hqUnsay: "off", hqWithin: "off", hqWord: "off" } } },
+  { files: ["static/js/requests.js"], languageOptions: { globals: { hqEvery: "off", hqFetch: "off", hqOpenLine: "off", hqEdits: "off", hqReapply: "off", hqSay: "off", hqSends: "off", hqUnsay: "off", hqWithin: "off", hqWord: "off" } } },
   { files: ["static/js/fragment.js"], languageOptions: { globals: { hqFragment: "off" } } },
   {
     files: PRIMITIVE,
@@ -202,7 +211,7 @@ export default [
         { name: "setTimeout", message: "requests.js keeps one timer, hqEvery's, as window.setTimeout." },
       ],
       "no-restricted-properties": ["error", ...oncePerPage],
-      "no-restricted-syntax": ["error", parserStaysInside, ...drawnMarkup, layoutReads, submitterRebuilt, loadTimeQuery, builtMarkup],
+      "no-restricted-syntax": ["error", parserStaysInside, ...drawnMarkup, layoutReads, submitterRebuilt, loadTimeQuery, formReadThroughItsFields, builtMarkup],
     },
   },
 ];

@@ -54,7 +54,6 @@ urlpatterns = [
     path("findings/", finding_views.FindingsView.as_view(), name="findings"),
     path("findings/rules/", finding_views.FindingRulesView.as_view(), name="finding-rules"),
     path("topology/", topology_views.TopologyView.as_view(), name="topology"),
-    path("topology/node/<path:node>/", topology_views.TopologyNodeView.as_view(), name="topology_node"),
     path("providers.json", views.ProviderSchemaView.as_view(), name="providers"),
     # Before <slug:key>, which would otherwise swallow "services" as a resource
     # key. The hostname converter is <str:> rather than <slug:> because a

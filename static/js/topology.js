@@ -1,14 +1,13 @@
 "use strict";
 
 // The topology is useful HTML before this runs: every card's select control
-// is a link that focuses the node, and a focused page draws its details. This
-// enhancement filters, isolates a node's immediate neighborhood, and loads
-// the selected node's details into the one panel beside the lanes, creating
-// no client-side topology state of its own.
+// is a link that focuses the node, answered in the one panel beside the lanes.
+// This enhancement filters, and isolates a node's immediate neighborhood.
 const drawMap = (workspace) => {
   const nodes = [...workspace.querySelectorAll("[data-topology-node]")];
   const lanes = [...workspace.querySelectorAll("[data-topology-lane]")];
-  const detail = workspace.querySelector("[data-topology-detail]");
+  // Each answer is a panel of its own.
+  const detail = () => workspace.querySelector("[data-topology-detail]");
   const search = workspace.querySelector("[data-topology-search]");
   const kindControls = [...workspace.querySelectorAll('[data-toggle-set="kind"] input')];
   // The bar's count says its own words; this rewrites only the number shown.
@@ -16,17 +15,6 @@ const drawMap = (workspace) => {
   const reset = workspace.querySelector("[data-topology-reset]");
   let focused = nodes.some((node) => node.dataset.topologyNode === workspace.dataset.focus)
     ? workspace.dataset.focus : "";
-
-  const rememberFocus = (nodeId) => {
-    const url = new URL(window.location.href);
-    if (nodeId) url.searchParams.set("focus", nodeId);
-    else {
-      url.searchParams.delete("focus");
-      url.searchParams.delete("direction");
-      url.searchParams.delete("depth");
-    }
-    window.history.replaceState({}, "", url);
-  };
 
   // Whether the toolbar alone would show this node, ignoring any focus. Asked
   // before rendering, so a focus the filter hides is dropped before painting.
@@ -37,45 +25,14 @@ const drawMap = (workspace) => {
       && terms.every((term) => node.dataset.topologySearchText.toLocaleLowerCase().includes(term));
   };
 
-  const showDetail = (shown) => {
-    if (!detail) return;
-    detail.hidden = !shown;
-  };
-
-  // The selected node's body, from the same view a focused page renders.
-  const loadDetail = async (node) => {
-    if (!detail) return;
-    if (!node) {
-      detail.dataset.topologyDetail = "";
-      detail.replaceChildren();
-      showDetail(false);
-      return;
-    }
-    if (detail.dataset.topologyDetail === node.dataset.topologyNode && detail.childElementCount) {
-      showDetail(true);
-      return;
-    }
-    detail.dataset.topologyDetail = node.dataset.topologyNode;
-    showDetail(true);
-    try {
-      // The region takes its newest question only, so quick selections never
-      // interleave.
-      await hqFragment.swap(detail, { url: node.dataset.topologyBody, inner: true });
-    } catch (error) {
-      hqFragment.fail(detail, {
-        ...error,
-        link: { href: node.querySelector("[data-topology-select]")?.href || "#map", label: "Open details" },
-      });
-    }
-  };
-
   // A trace's page draws the trace: its focus selected shows every card the
   // trace holds, and only another card selected isolates that card's links.
   const render = () => {
     const selected = nodes.find((node) => node.dataset.topologyNode === focused);
     const related = new Set(selected?.dataset.topologyNeighbors.split(" ").filter(Boolean) || []);
     const isolated = Boolean(selected) && focused !== workspace.dataset.focus;
-    if (reset) reset.hidden = !selected;
+    reset.hidden = !selected;
+    detail().hidden = !selected;
     nodes.forEach((node) => {
       const id = node.dataset.topologyNode;
       const matchesFilter = passesToolbar(node);
@@ -114,44 +71,35 @@ const drawMap = (workspace) => {
     });
   };
 
-  const focus = (nodeId, remember = true) => {
-    focused = nodes.some((node) => node.dataset.topologyNode === nodeId) ? nodeId : "";
-    render();
-    if (remember) rememberFocus(focused);
-    loadDetail(nodes.find((node) => node.dataset.topologyNode === focused));
-    if (focused && remember) reveal();
-  };
-
   const filter = () => {
-    // Decide, then draw, once. A focus the toolbar has just excluded is
-    // dropped before anything is painted.
+    // A pick the toolbar has just excluded is dropped before anything is
+    // painted.
     const selected = nodes.find((node) => node.dataset.topologyNode === focused);
-    if (selected && !passesToolbar(selected)) {
-      focused = "";
-      rememberFocus("");
-      loadDetail(null);
-    }
-    render();
+    if (selected && !passesToolbar(selected)) reset.click();
+    else render();
   };
 
-  // A card selects its node: the select link, or a click anywhere on the
-  // card that is not another link. Selecting the selected node clears it.
-  // Middle and modified clicks on a link are left to the browser.
+  // A card's link and Clear selection are answered in the panel (fragment.js).
+  // Here the map follows the press at once, before the answer is in. A press
+  // on the card whose details are shown clears it. A modified press is the
+  // browser's.
   workspace.addEventListener("click", (event) => {
-    const node = event.target.closest?.("[data-topology-node]");
-    if (!node) return;
-    const link = event.target.closest("a[href]");
-    if (link && !link.matches("[data-topology-select]")) return;
-    if (event.defaultPrevented || event.button !== 0) return;
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    event.preventDefault();
-    const id = node.dataset.topologyNode;
-    focus(focused === id ? "" : id);
+    const link = event.target.closest?.("[data-topology-select], [data-topology-reset]");
+    if (!link) return;
+    const id = link.closest("[data-topology-node]")?.dataset.topologyNode ?? "";
+    if (id && id === focused && detail().dataset.topologyDetail === id) {
+      event.preventDefault();
+      reset.click();
+      return;
+    }
+    focused = id;
+    render();
+    reveal();
   });
 
   search?.addEventListener("input", filter);
   kindControls.forEach((control) => control.addEventListener("change", filter));
-  reset?.addEventListener("click", () => focus(""));
   search?.addEventListener("keydown", (event) => {
     if (event.key === "Escape") {
       search.value = "";
@@ -162,13 +110,13 @@ const drawMap = (workspace) => {
       event.preventDefault();
       const first = nodes.find((node) => !node.hidden);
       if (first) {
-        focus(first.dataset.topologyNode);
-        first.querySelector("[data-topology-select]")?.focus();
+        const select = first.querySelector("[data-topology-select]");
+        select.click();
+        select.focus();
       }
     }
   });
   render();
-  if (focused) showDetail(Boolean(detail?.childElementCount));
 };
 
 hqFragment.each("[data-topology]", drawMap);

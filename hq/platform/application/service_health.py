@@ -41,19 +41,19 @@ def service_health(service: Any) -> Health:
 
     if not service.is_hq and (down := _down(service.container)) is not None:
         return _as_last_read(down, service)
-    if service.declared_claims:
-        return _as_last_read(_declared(service), service)
-    return Health(Tone.GOOD, "Up") if service.is_hq else _as_routed(service)
+    if service.is_hq and not service.declared_claims:
+        return Health(Tone.GOOD, "Up")
+    return _as_last_read(_declared(service) if service.declared_claims else _as_routed(service), service)
 
 
 def _last_answer(name: str) -> Health | None:
     """How a site nothing reads the health of answered as its server last
-    asked it, None where none did. An answer is of that moment, never a live state."""
+    asked it, None where none did: up where it answered, and said with when."""
 
     for site, at, answered, _led in sites_answered():
         if site == name:
             asked = say(t"Last asked {when(at)}.")
-            return Health(None, "Answered" if answered else "Did not answer", asked)
+            return Health(Tone.GOOD, "Answered", asked) if answered else Health(None, "Did not answer", asked)
     return None
 
 
@@ -97,8 +97,8 @@ def _as_routed(service: Any) -> Health:
 def _as_read(service: Any) -> Health:
     """What the name's path leads to, as HQ last read it.
 
-    HQ reads records, never a request, so green is only for something read
-    running, and what HQ reads nothing of is not checked.
+    Green is only for something read running, and what HQ reads nothing of is
+    not checked.
     """
 
     route = service.path.primary

@@ -113,8 +113,8 @@ WITHIN: Final = "within"
 LET_AT: Final = "let_at"
 # The workflow each is a step of (``site_flow``), by its name.
 WORKFLOW: Final = "site"
-# What a change calls the name its site is reached at.
-DNS_NAME = "DNS name"
+# What a change calls the address its site's name leads to.
+DNS_NAME = "Name points to"
 PUBLISH: Final[str] = ACTION_CAPABILITY[OperationRequest.Action.PUBLISH]
 # Its presses beside the form's own, by the words each says.
 CHANGE, AGAIN, RETRY, REVIEW = "change", "again", "retry", "review"
@@ -251,7 +251,7 @@ class SiteChange:
 
     @property
     def _old(self) -> str:
-        return f"DNS name of {self.renames}"
+        return f"{self.renames} points to"
 
     @property
     def warnings(self) -> tuple[str, ...]:

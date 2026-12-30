@@ -52,6 +52,19 @@ def agents(found: Sequence[AgentRow]) -> DataTable:
     return DataTable("Agents", _AGENT_COLUMNS, rows)
 
 
+def clients(found: Sequence[tuple[str, str, Any]]) -> DataTable:
+    """Each client Pocket ID lists that HQ grants nothing, with the press that grants it."""
+
+    return DataTable(
+        "Other clients in Pocket ID",
+        (Field("Client", kind="identifier"),),
+        tuple(
+            Row((Cell(name, lead=True, lines=(_code(client),)),), actions=actions, data={"client": client})
+            for client, name, actions in found
+        ),
+    )
+
+
 def _agent(standing: AgentStanding, actions: Any, editor: RowEditor | None, values: Values) -> Row:
     identity = standing.identity
     data = {"agent": standing.subject, "client": identity.client_id, "admission": standing.admission.name.lower()}
@@ -79,7 +92,7 @@ def _agent(standing: AgentStanding, actions: Any, editor: RowEditor | None, valu
     cells = (
         name,
         Cell(lines=tuple(access), sort=str(standing.admission.tone.rank)),
-        Cell(moment=identity.last_seen if standing.called else None),
+        Cell(moment=identity.last_seen) if standing.called else Cell("Never", muted=True),
         _activity(standing.activity, standing.streams),
     )
     return Row(cells, actions=actions, editor=editor, data=data)
@@ -106,6 +119,8 @@ def _about(standing: AgentStanding) -> list[Cell]:
     if person := identity.person:
         role = standing.role_label.lower() if standing.role else "no role"
         said.append(Cell(f"For {person.get_username()}, {role}", data={"person": ""}))
+    elif standing.for_people:
+        said.append(Cell("For anyone signing in"))
     else:
         how = "through an operator's sign-in" if identity.person_key else "as itself"
         said.append(Cell(f"Signs in {how}"))

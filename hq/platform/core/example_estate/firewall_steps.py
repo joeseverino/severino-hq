@@ -19,7 +19,7 @@ from . import automation, doors
 from .names import EDGE, FIREWALL, MACHINE, hexed
 from .sweep import amend
 
-PATH = "photos-answer"
+PATH = "uptime-immich"
 _ADDED = "nas-immich"
 _LIST = f"firewall/{MACHINE}/paths.yml"
 _HEAD, _BY_HAND = (hexed("playbooks", f"firewall {which}", length=40) for which in ("head", "by hand"))
@@ -47,12 +47,12 @@ def _said(at: str) -> tuple[str, str, str]:
 
     match at:
         case "added":
-            return _ADDED, "added", "The storage box backs up the photos. The storage box to Immich, TCP 2283."
+            return _ADDED, "added", "Nightly photo backup. The NAS to Immich, TCP 2283."
         case "removed":
             return PATH, "removed", "The edge machine to Immich, TCP 2283."
         case _:
             now = "Now: the edge machine to Immich, TCP 2284. Before: 2283."
-            return PATH, "changed", f"The edge machine asks whether the photos answer. {now}"
+            return PATH, "changed", f"Uptime Kuma health check. {now}"
 
 
 def _asks(at: str) -> tuple[str, dict[str, Any], list[dict[str, Any]]]:
@@ -65,7 +65,7 @@ def _asks(at: str) -> tuple[str, dict[str, Any], list[dict[str, Any]]]:
         return REMOVE, named, [each for each in paths if each is not was]
     if at in ("added", "agent-asked"):
         ends = {each["name"]: {name: each[name] for name in ("name", "said", "app")} for each in FIREWALL["names"]}
-        reason = "The storage box backs up the photos."
+        reason = "Nightly photo backup."
         new = {**was, "name": _ADDED, "source": ends["nas"], "ports": [2283], "reason": reason}
         # Typed without its full stop, which HQ adds.
         typed = reason.removesuffix(".")
@@ -130,7 +130,7 @@ def changed(owner: Any, at: str) -> None:
     if at == "behind":
         # The list was changed by hand before, which no machine has.
         _listed(by_hand[_LIST], FIREWALL["paths"])
-        _lands(_BY_HAND, "Say why the photos are open", _recap(at), ago=20, **by_hand)
+        _lands(_BY_HAND, "Say why Immich is open to the edge machine", _recap(at), ago=20, **by_hand)
     with frozen(timezone.now() - timedelta(minutes=12)) as clock:
         if at.startswith("agent"):
             with doors.mcp():
@@ -172,10 +172,12 @@ def changed(owner: Any, at: str) -> None:
     _lands(_HEAD, subject, *recaps, ago=10, **{_LIST: file, **also})
     if at == "git-moved":
         # The path again, by hand: the preview names it alone, and it is no change of the person's.
-        _lands(_BY_HAND, "Open the photos on another port", _recap(at), ago=2, **by_hand)
+        _lands(_BY_HAND, "Move the Immich health check to another port", _recap(at), ago=2, **by_hand)
     if at == "undone":
         _listed(next(each["object"] for each in FIREWALL["files"] if each["path"] == _LIST), FIREWALL["paths"])
         ago = timedelta(minutes=2)
-        automation.head_lands(_BY_HAND, "Revert the photos' port", automation.HOST_IN_SYNC, ago=ago, files={})
+        automation.head_lands(
+            _BY_HAND, "Revert the Immich health check's port", automation.HOST_IN_SYNC, ago=ago, files={}
+        )
     if at == "rejected":
-        automation.reject_preview(person, "The photos stay on the port they have.")
+        automation.reject_preview(person, "Immich keeps its port.")

@@ -127,7 +127,8 @@ def long_ago(kept: QuerySet, rows: int, anew: Callable[[Any, str], dict[str, Any
 def steps_by(draw: Callable[[], object]) -> Counter[str]:
     """The steps SQLite takes for each statement ``draw`` sends, whatever a
     cache holds: one that reads a table whole is one statement at any size,
-    and its steps grow with the rows."""
+    and its steps grow with the rows. A list of ids is one statement however
+    many it names."""
 
     taken: Counter[str] = Counter()
     sent = [""]
@@ -136,7 +137,7 @@ def steps_by(draw: Callable[[], object]) -> Counter[str]:
         taken[sent[0]] += EVERY
 
     def record(execute, sql, params, many, context):
-        sent[0] = sql
+        sent[0] = re.sub(r"%s(, %s)+", "%s, ...", sql)
         return execute(sql, params, many, context)
 
     connection.connection.set_progress_handler(step, EVERY)

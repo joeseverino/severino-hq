@@ -230,13 +230,13 @@ def commands(_request):
     return redirect(f"{reverse('search')}#commands")
 
 
-SAVES_BLANKS = "Blanks are saved"
+SAVES_BLANKS = "A field you leave empty is cleared."
 
 
 def _blanks(resource, url: str) -> Cell:
     """What a form that does not open holding its record's values does with a field left blank."""
 
-    said = "Blank fields are saved blank."
+    said = SAVES_BLANKS
     if not url:
         return Cell(said)
     return Cell(f"{said} To change one, edit", parts=Listed(Cell(resource.label, url, after="."), join="spaced"))
@@ -311,7 +311,8 @@ class CommandView(CapabilityCommandMixin, FormView):
             # A field left out of a call keeps what the record holds when the
             # command is an update, and is saved as its default otherwise, from
             # every door. This form leaves a blank field out.
-            Notice(SAVES_BLANKS, _blanks(resource, resource_url)) if self._saves_blanks(schema) else None,
+            # With no record chosen yet there is nothing to clear.
+            Notice("", _blanks(resource, resource_url)) if chosen is not None and self._saves_blanks(schema) else None,
             self._starts(start),
             Notice("", f"{unoffered} cannot be used here.") if unoffered else None,
             Form(

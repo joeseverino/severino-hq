@@ -24,6 +24,7 @@ from .agent_access import (
     GrantStanding,
     agent_label,
     agent_name,
+    app_clients,
     client_names,
     client_page,
     client_read,
@@ -32,6 +33,7 @@ from .agent_access import (
     machine_clients,
     machine_grant,
     machine_grantable,
+    person_clients,
 )
 from .agent_devices import DeviceStanding
 from .agent_registry import identities
@@ -227,6 +229,8 @@ class AgentStanding:
     # what Pocket ID holds for it that HQ does not declare.
     secret: bool = False
     undeclared: tuple[str, ...] = ()
+    # Its client is granted for the people who sign in through it, and none has called through it yet.
+    for_people: bool = False
 
     @property
     def admission(self) -> Admission:
@@ -269,8 +273,9 @@ class AgentStanding:
 
 
 def standings(viewer=None) -> list[AgentStanding]:
-    """Every agent HQ has seen, and each client that signs in as itself and
-    has not called yet (``machine_clients``), by name.
+    """Every agent HQ has seen, and each client that signs in as itself
+    (``machine_clients``) or that HQ grants for people (``person_clients``) and
+    has not called yet, by name.
 
     Each carries its devices, marked ``yours`` where ``viewer`` is the one to
     approve them, and the listen streams it holds open.
@@ -278,9 +283,10 @@ def standings(viewer=None) -> list[AgentStanding]:
 
     seen = list(identities().values())
     waiting = machine_clients() - {identity.client_id for identity in seen if not identity.person_key}
+    granted = person_clients() - waiting - {identity.client_id for identity in seen}
     names = client_names()
     listed = sorted(
-        (*seen, *(AgentIdentity(client_id=client) for client in waiting)),
+        (*seen, *(AgentIdentity(client_id=client) for client in waiting | granted)),
         key=lambda identity: (agent_label(identity, names).casefold(), identity.client_id, identity.person_key),
     )
     clients = sorted({identity.client_id for identity in listed})
@@ -289,6 +295,7 @@ def standings(viewer=None) -> list[AgentStanding]:
     found = []
     for identity in listed:
         subject = subject_of(identity.client_id, identity.person_key)
+        for_people = identity.client_id in granted
         found.append(
             replace(
                 # Taken, so no event is under two rows: a client's own sign-in is listed first.
@@ -298,11 +305,21 @@ def standings(viewer=None) -> list[AgentStanding]:
                 label=agent_label(identity, names),
                 devices=devices.get(identity.pk, ()),
                 streams=Streams.of(subject),
-                grant=grant_standing(identity),
+                grant=grant_standing(identity.client_id, for_people=for_people or bool(identity.person_key)),
+                for_people=for_people,
                 page=client_page(identity.client_id),
             )
         )
     return found
+
+
+def ungranted(found: list[AgentStanding]) -> list[tuple[str, str]]:
+    """Each other client registered in Pocket ID, by its client id and name:
+    HQ cannot tell an agent among them from an app people sign in to."""
+
+    names = client_names()
+    left = app_clients() - {standing.identity.client_id for standing in found}
+    return sorted(((client, names[client]) for client in left), key=lambda each: (each[1].casefold(), each[0]))
 
 
 def prompts(found: list[AgentStanding]) -> list[DevicePrompt]:

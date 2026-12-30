@@ -68,6 +68,8 @@ class HeldCertificate:
     names: tuple[str, ...] = ()
     issuer: str = ""
     life: timedelta | None = None
+    # What renews it with nobody asking; "" for one somebody renews.
+    renewed_by: str = ""
 
 
 def held(nodes: dict[str, TopologyNode]) -> tuple[tuple[str, HeldCertificate], ...]:
@@ -147,7 +149,7 @@ def _served(holders) -> Found:
                 key = (snapshot.kind, served.name, served.expires_on)
                 found.setdefault((node_id, key), (set(), served))[0].add(name)
     for (node_id, key), (names, served) in found.items():
-        yield HeldCertificate(*key, tuple(sorted(names)), served.issuer, served.life), (node_id,)
+        yield HeldCertificate(*key, tuple(sorted(names)), served.issuer, served.life, served.renewed_by), (node_id,)
 
 
 def _held_on(estate: FindingEstate) -> Iterator[tuple[TopologyNode, HeldCertificate]]:
@@ -290,7 +292,19 @@ def _finding(node, certificate: HeldCertificate, apart: tuple[str, str] = ("", "
             *((("Issued by", issuer),) if issuer else ()),
             *((("Serves", ", ".join(certificate.names)),) if names else ()),
         ),
+        # Its connection is only how HQ read it.
+        names_itself=True,
+        remedy=_renews_itself(certificate),
     )
+
+
+def _renews_itself(certificate: HeldCertificate) -> Yours | None:
+    """Where to look, for one its server renews; None for one HQ issues, or somebody renews."""
+
+    by = certificate.renewed_by
+    if not by or frozenset(certificate.names) in _issued_here():
+        return None
+    return Yours(Do(f"{by} renews this. If not, read its log.", label=f"Read {by}'s log"))
 
 
 # The command that renews a certificate HQ issues. Its renewals

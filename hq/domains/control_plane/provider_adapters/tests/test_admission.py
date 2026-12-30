@@ -155,6 +155,10 @@ def _hour(*, minute=0, used, spent=40, resets="2030-01-02T17:50:00+00:00", **fie
     }
 
 
+def _unit(condition, condition_at):
+    return {"unit": "example-backup.service", "condition": condition, "condition_at": condition_at}
+
+
 def _health(upgrades: int, since: str | None) -> dict:
     """A host health record of example-host stating ``upgrades``, read at ``since`` and dated from it."""
 
@@ -172,7 +176,7 @@ class FromLastTests(SimpleTestCase):
 
     def test_every_reading_derived_from_the_last_is_shown_at_work(self):
         from hq.domains.control_plane.observations.github import carry_held, with_others_spent, with_standing_runs
-        from hq.domains.control_plane.observations.host import security_waiting_since
+        from hq.domains.control_plane.observations.host import security_waiting_since, skipped_before_boot
         from hq.domains.control_plane.observations.portainer import with_cpu_share
 
         held = {"repository": "example/app", "number": 1}
@@ -218,6 +222,12 @@ class FromLastTests(SimpleTestCase):
                 ([_health(1, "a")], _health(2, "b"), {"security_since": "a"}),
                 ([_health(0, None)], _health(2, "b"), {"security_since": "b"}),
                 ([_health(1, "a")], _health(0, "b"), {"security_since": None}),
+            ),
+            skipped_before_boot: (
+                # A restart leaves a unit's condition unchecked, not met.
+                ([_unit("no", "a")], _unit("no", ""), {"condition": "no", "condition_at": "a"}),
+                ([_unit("no", "a")], _unit("yes", "b"), {"condition": "yes", "condition_at": "b"}),
+                ([_unit("yes", "a")], _unit("no", ""), {"condition_at": ""}),
             ),
         }
 

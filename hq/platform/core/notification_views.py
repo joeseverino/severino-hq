@@ -140,6 +140,9 @@ class NotificationsView(PageMixin, TemplateView):
             counted=tuple(notifications.asking(self.waiting[0])),
             # Counted down as its rows are dismissed.
             hook="notifications",
+            # A row whose work ends moves to another group, so the list is drawn again whole, one region whatever its heading.
+            id="to-do",
+            follows="notifications" if any(item.get("under_way") for item in self.waiting[0]) else "",
             presses=(
                 notification_table.refresh(
                     self.waiting[0], web_principal(self.request.user), self.request.get_full_path()
@@ -163,7 +166,7 @@ class NotificationsView(PageMixin, TemplateView):
         return {
             **super().get_context_data(**kwargs),
             "notification_count": notifications.count_waiting(every),
-            "notifications_moving": any(item.get("under_way") for item in every),
+            "notifications_moving": notifications.moves(every),
             "show_notification_count": True,
         }
 

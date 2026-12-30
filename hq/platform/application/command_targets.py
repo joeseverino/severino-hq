@@ -77,7 +77,11 @@ def capability_target_options(
 
     if (kind := spec.target) is not None and kind.names is not None:
         names = kind.names() if principal.permits(kind.reads or Capability.READ) else None
-        return None if names is None else tuple(CommandTargetOption(name, name) for name in sorted(names))
+        return (
+            None
+            if names is None
+            else tuple(CommandTargetOption(name, kind.called(name) if kind.called else name) for name in sorted(names))
+        )
     if kind is None or not spec.subject_resource:
         return None
     resource = held_graph().resources.get(spec.subject_resource)

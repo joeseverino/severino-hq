@@ -91,7 +91,9 @@ func TestCalendarFeedReachesOnlyPublicAddresses(t *testing.T) {
 		t.Error("a feed on loopback was read")
 	}))
 	defer server.Close()
-	if _, err := fetchFeed(t.Context(), server.URL+"/feed.ics?token=x", calendarFeedBytes); err == nil || !strings.Contains(err.Error(), "not a public one") {
+	r := New(runtime.Environment{}, runtime.Connections{}, runtime.NewHTTPClient(nil), nil)
+	r.Opener = fakeOpener{"sealed|feed|" + calendarAddressSlot: server.URL + "/feed.ics?token=x"}
+	if _, err := r.calendarFeed(t.Context(), runtime.CalendarFeed{Key: "feed", Address: "sealed"}, time.Now()); err == nil || !strings.Contains(err.Error(), "not a public one") {
 		t.Errorf("loopback: %v", err)
 	}
 	for _, address := range []string{"10.1.2.3:443", "172.16.4.2:443", "100.101.102.103:443", "169.254.169.254:80", "[::1]:443", "[fe80::1]:443", "[fd7a:115c:a1e0::1]:443", "[::ffff:127.0.0.1]:443"} {
@@ -101,8 +103,5 @@ func TestCalendarFeedReachesOnlyPublicAddresses(t *testing.T) {
 	}
 	if err := calendarPublic("tcp", "203.0.113.7:443", nil); err != nil {
 		t.Errorf("a public address was refused: %v", err)
-	}
-	if _, err := fetchFeed(t.Context(), "http://feeds.example.com/a.ics", calendarFeedBytes); err == nil {
-		t.Error("a plain http address was fetched")
 	}
 }

@@ -13,6 +13,7 @@ class Partial(StrEnum):
     ABOUT = "partials/_about.html"
     IDENTITY = "partials/_identity.html"
     TOPOLOGY_MAP = "partials/_topology_map.html"
+    TOPOLOGY_PANEL = "partials/_topology_map.html#detail"
     NOTIFICATIONS = "partials/_notifications.html"
     CHART = "partials/_chart.html"
     CHART_TABS = "partials/_chart_tabs.html"

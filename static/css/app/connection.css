@@ -33,7 +33,8 @@
 .name-list { display: flex; flex-direction: column; gap: var(--space-3); align-items: flex-start; max-width: 40rem; }
 /* Every editable row keeps a column for its Remove, so inputs line up whether
    or not a row has one (the spare row has nothing to remove). */
-.name-list-row { display: grid; grid-template-columns: minmax(0, 1fr) 5.5rem; gap: var(--space-3); width: 100%; }
+.name-list-row[hidden] { display: none; }
+.name-list-row:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr) 5.5rem; gap: var(--space-3); width: 100%; }
 .name-list-row input { width: 100%; min-width: 0; }
 .name-list-add { margin-top: var(--space-1); }
 /* Says which values HQ can see for itself, beside the ones only this field

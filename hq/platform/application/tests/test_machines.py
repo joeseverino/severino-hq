@@ -74,7 +74,7 @@ class WhoeverSweptTests(TestCase):
 
 
 class DeclareFromWhatHQKnowsTests(TestCase):
-    """ "Add this machine to HQ" opens a form holding the name and addresses HQ has."""
+    """ "Add machine details" opens a form holding the name and addresses HQ has."""
 
     def test_the_form_opens_holding_the_seed_and_saving_it_returns_to_the_machine_it_declares(self):
         operator(self.client)

@@ -39,6 +39,7 @@ from hq.platform.application.approvals import is_held
 from hq.platform.application.capabilities import command_spec, run_capability
 from hq.platform.application.capability_policy import SET_POLICY, set_rule
 from hq.platform.application.conditions import DEGRADED, READY
+from hq.platform.application.derivation_testing import frozen
 from hq.platform.application.inventory import confirm_observed
 from hq.platform.application.linked_accounts import sign_in_subject
 from hq.platform.application.pocket_id_manager import PERSON_AGENTS
@@ -58,7 +59,7 @@ from hq.platform.application.tokens import granted as token_grant, token_princip
 from hq.platform.core import bindings, sign_in_key
 from hq.platform.core.attribution import from_the_shell, signing_in
 from hq.platform.core.audit import stamped
-from hq.platform.core.models import AgentDevice, AgentIdentity, LinkedAccount, PersonRole
+from hq.platform.core.models import AgentDevice, AgentIdentity, LinkedAccount
 
 from . import doors
 from .infra import CERTIFICATE
@@ -426,12 +427,12 @@ def _viewer(moment):
     """A person who holds the viewer role, signed in once at ``moment``, as the
     sign-in names them and their role."""
 
-    viewer = get_user_model().objects.create_user(username=VIEWER_USERNAME, email=VIEWER, password=None)
+    with frozen(moment - timedelta(seconds=1)):
+        viewer = get_user_model().objects.create_user(username=VIEWER_USERNAME, email=VIEWER, password=None)
     with on_day(moment), doors.page(doors.SIGN_IN), signing_in(viewer.get_username()):
-        roles.assign(viewer, Role.VIEWER)
+        roles.assign(viewer, Role.VIEWER, at=moment)
         linked_accounts.bind_sign_in(viewer, sign_in_subject(settings.OIDC_ISSUER, VIEWER_PERSON))
     LinkedAccount.objects.filter(user=viewer, provider=LinkedAccount.Provider.SIGN_IN).update(updated_at=moment)
-    PersonRole.objects.filter(user=viewer).update(resolved_at=moment)
 
 
 def on_day(moment):
@@ -560,7 +561,7 @@ def _pocket_id_reading(state: PocketIDState, grants: dict) -> dict:
             "found": True,
             "device_code": not itself,
             "restricted": right,
-            "groups": ["admins"] if right else [],
+            "groups": ["admins" if itself else "family"] if right else [],
             "itself": itself,
             "keys": [EXAMPLE_OTHER_THUMBPRINT] if itself else [],
             "replay": itself,

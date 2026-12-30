@@ -6,10 +6,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"fmt"
-	"net"
-	"net/http"
 	"net/netip"
 	"net/url"
 	"slices"
@@ -24,7 +21,6 @@ import (
 
 	"github.com/joeseverino/severino-hq/controller/api"
 	"github.com/joeseverino/severino-hq/controller/edge"
-	"github.com/joeseverino/severino-hq/controller/internal/bounded"
 	"github.com/joeseverino/severino-hq/controller/runtime"
 )
 
@@ -102,11 +98,11 @@ func (r *Registry) calendarFeed(ctx context.Context, feed runtime.CalendarFeed, 
 	if err != nil {
 		return nil, &ProviderError{Message: "the feed's address could not be opened"}
 	}
-	fetch := r.FeedFetch
-	if fetch == nil {
-		fetch = fetchFeed
-	}
-	body, err := fetch(ctx, string(address), calendarFeedBytes)
+	body, err := r.HTTP.Fetch(ctx, runtime.Document{
+		Name: "the feed", Over: fmt.Sprintf("the feed is over %d MB", calendarFeedBytes>>20), Address: string(address),
+		Headers: map[string]string{"User-Agent": nwsUserAgent, "Accept": "text/calendar"},
+		Limit:   calendarFeedBytes, Redirects: calendarRedirects, Dial: calendarPublic,
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -117,68 +113,13 @@ func (r *Registry) calendarFeed(ctx context.Context, feed runtime.CalendarFeed, 
 	return calendarRecords(feed.Key, calendar, now), nil
 }
 
-// fetchFeed GETs a feed of at most limit bytes from a public address. The
-// error never carries the address, which holds the feed's token.
-func fetchFeed(ctx context.Context, address string, limit int64) ([]byte, error) {
-	parsed, err := url.Parse(address)
-	if err != nil || parsed.Scheme != "https" || parsed.Hostname() == "" || parsed.User != nil {
-		return nil, &ProviderError{Message: "the feed's address is not an https address", Failure: runtime.FailureClassAddress}
-	}
-	dialer := &net.Dialer{Timeout: runtime.DefaultRequestTimeout, Control: calendarPublic}
-	transport := &http.Transport{DialContext: dialer.DialContext, ForceAttemptHTTP2: true, TLSHandshakeTimeout: runtime.DefaultRequestTimeout}
-	defer transport.CloseIdleConnections()
-	client := &http.Client{Transport: transport, Timeout: runtime.DefaultRequestTimeout, CheckRedirect: func(next *http.Request, via []*http.Request) error {
-		if len(via) > calendarRedirects || next.URL.Scheme != "https" {
-			return errCalendarRedirect
-		}
-		return nil
-	}}
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, parsed.String(), http.NoBody)
-	if err != nil {
-		return nil, &ProviderError{Message: "the feed's address is not valid", Failure: runtime.FailureClassAddress}
-	}
-	request.Header.Set("User-Agent", nwsUserAgent)
-	request.Header.Set("Accept", "text/calendar")
-	response, err := client.Do(request)
-	if err != nil {
-		switch {
-		case errors.Is(err, errCalendarPrivate):
-			return nil, &ProviderError{Message: "the feed's address is not a public one", Failure: runtime.FailureClassAddress}
-		case errors.Is(err, errCalendarRedirect):
-			return nil, &ProviderError{Message: "the feed redirected to an address that is not https, or too often", Failure: runtime.FailureClassAddress}
-		}
-		var netErr net.Error
-		if errors.As(err, &netErr) && netErr.Timeout() {
-			return nil, &ProviderError{Message: "the feed did not answer in time", Failure: runtime.FailureClassNetwork}
-		}
-		return nil, &ProviderError{Message: "the feed could not be reached", Failure: runtime.FailureClassNetwork}
-	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		return nil, runtime.RefusedAnswer(response)
-	}
-	data, err := bounded.Read(response.Body, limit, &ProviderError{Message: fmt.Sprintf("the feed is over %d MB", limit>>20)})
-	if larger, ok := errors.AsType[*ProviderError](err); ok {
-		return nil, larger
-	}
-	if err != nil {
-		return nil, &ProviderError{Message: "the feed could not be read", Failure: runtime.FailureClassNetwork}
-	}
-	return data, nil
-}
-
-var (
-	errCalendarPrivate  = errors.New("not a public address")
-	errCalendarRedirect = errors.New("a redirect a feed may not take")
-)
-
 // calendarPublic refuses a connection to any address that is not public: the
 // check runs on the address dialed, after the name resolved, so neither a
 // name pointing inward nor a redirect reaches this host, the LAN or the tailnet.
 func calendarPublic(_, address string, _ syscall.RawConn) error {
 	found, err := netip.ParseAddrPort(address)
 	if err != nil || !edge.PublicAddress(found.Addr()) {
-		return errCalendarPrivate
+		return &ProviderError{Message: "the feed's address is not a public one", Failure: runtime.FailureClassAddress}
 	}
 	return nil
 }

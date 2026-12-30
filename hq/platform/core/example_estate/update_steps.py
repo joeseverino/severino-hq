@@ -32,7 +32,7 @@ from hq.platform.application.security import web_principal
 
 from . import automation, docker, doors
 from .automation import numbered
-from .names import GITHUB, HQ, hexed, iso
+from .names import GITHUB, HOME_STALE, HQ, hexed, iso
 from .sweep import amend, containers_read, store
 from .work import (
     APPS,
@@ -67,7 +67,7 @@ UNIT_FAILED = "unit-failed"
 PARTLY = "partly-released"
 _UNDER_WAY = (APPLYING, BESIDE_STALE)
 # The release the older pull request moves the updated app to.
-_STALE_RELEASE = "2024.11.4"
+_STALE_RELEASE = HOME_STALE
 # The namespace of each approval's operations' ids, the same on every build.
 _STEPS = uuid5(NAMESPACE_URL, "https://example.com/update-steps")
 type Passes = Callable[[timedelta], None]

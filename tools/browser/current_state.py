@@ -3,9 +3,8 @@ browser, so a screen reader hears which one it is. That the stylesheet draws
 the mark from that state is a written rule (Design.md)."""
 
 import re
-from html import unescape
 from typing import override
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlsplit
 
 from django.test import Client
 from django.urls import reverse
@@ -24,7 +23,6 @@ lazy from hq.platform.core.example_estate.testing import as_production, sign_in
 _NODE = re.compile(
     r'data-topology-node="([^"]+)"\s+data-topology-node-kind="[^"]*"\s+data-topology-neighbors="([^"]*)"'
 )
-_BODY = re.compile(r'data-topology-node="([^"]+)"[^>]*?data-topology-body="([^"]+)"', re.DOTALL)
 _XHR = {"HTTP_X_REQUESTED_WITH": "XMLHttpRequest"}
 
 # In each group, the number of its items and of those that, or whose contents,
@@ -47,6 +45,8 @@ class CurrentStateBrowserTests(BrowserGate):
     focused: str
     neighbor: str
     map: str
+    # The panel's answer for the card picked, and for none.
+    details: dict[str, str]
 
     @classmethod
     @override
@@ -64,21 +64,26 @@ class CurrentStateBrowserTests(BrowserGate):
 
             cls.map = reverse("control_plane:topology")
             whole = ask(cls.map)
-            bodies = {node: unescape(url) for node, url in _BODY.findall(whole)}
+            nodes = dict(_NODE.findall(whole))
             # A card's neighbors include nodes the whole map leaves out
             # (kept_on_the_map), which have no card to select: the pair is
             # one the map draws both ends of.
             cls.focused, cls.neighbor = next(
-                (node, other) for node, linked in _NODE.findall(whole) for other in linked.split() if other in bodies
+                (node, other) for node, linked in nodes.items() for other in linked.split() if other in nodes
             )
             answers[cls.map] = ask(topology_url(cls.focused))
-            answers[urlsplit(bodies[cls.neighbor]).path] = ask(bodies[cls.neighbor], **_XHR)
+            cls.details = {
+                node: ask(topology_url(node) if node else cls.map, HTTP_X_FRAGMENT="details", **_XHR)
+                for node in (cls.neighbor, "")
+            }
             answers[reverse("search")] = ask(reverse("search"), HTTP_X_FRAGMENT="results", **_XHR)
         return answers
 
     @override
     def respond(self, route):
-        path = urlsplit(route.request.url).path
+        path, query = urlsplit(route.request.url)[2:4]
+        if route.request.headers.get("x-fragment") == "details":
+            return self.fulfill(route, self.details[dict(parse_qsl(query)).get("focus", "")])
         if not self.holds(route) and path in self.pages:
             return self.fulfill(route, self.pages[path])
         return super().respond(route)

@@ -211,6 +211,13 @@ def asking(items: Iterable[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
     return [item for item in split_waiting(items)[0] if _asks(item)]
 
 
+def moves(items: Iterable[Mapping[str, Any]]) -> bool:
+    """Whether that count may move while its page is open: work is under way,
+    whose end can change it, or an item waits that a press there answers."""
+
+    return any(item.get("under_way") or _asks(item) for item in items if not item["dismissed"])
+
+
 def _asks(item: Mapping[str, Any]) -> bool:
     """Whether ``item`` waits on its reader: a request held for their decision,
     or anything else but work that waits its turn, runs or ended well, which

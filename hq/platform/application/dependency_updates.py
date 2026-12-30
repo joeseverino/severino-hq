@@ -36,7 +36,7 @@ from .asks import AskedAnswer, asked_read
 from .checks import Need
 from .github_public import RepositoryKey, repository_key
 from .labels import short_commit
-from .projection import iso, read_once
+from .projection import iso, projected
 from .tone import Tone
 lazy from . import derived_inputs, reading_due
 lazy from .app_updates import managed_by
@@ -224,13 +224,14 @@ class Run:
 def last_run(repository: str) -> Run | None:
     """The latest run that covered ``repository`` (a URL or ``owner/name``).
 
-    None when no run the reading holds named it. Read once per projection.
+    None when no run the reading holds named it.
     """
 
     key = repository_key(repository)
-    return read_once("dependency_updates.last_runs", _last_runs).get(key) if key else None
+    return _last_runs().get(key) if key else None
 
 
+@projected
 def _last_runs() -> dict[RepositoryKey, Run]:
     latest: dict[RepositoryKey, tuple[datetime, DependencyRunRecord]] = {}
     ended: dict[RepositoryKey, tuple[datetime, DependencyRunRecord]] = {}

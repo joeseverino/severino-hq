@@ -98,7 +98,6 @@ from hq.platform.application.display_words import Code
 from hq.platform.application.labels import say
 from hq.platform.application.ui import agreed, counted, ended
 from hq.platform.application.card_items import Counted
-from hq.platform.application.page_parts import SectionPart
 
 OFF: Final = "It is disabled."
 
@@ -165,8 +164,6 @@ def handle(command: Command, flag: bool, untyped) -> None:
     counted(command.days, command.name, f"{command.name}s")
     Counted(command.days, "draft")
     Counted(command.days, command.name)  # refused
-    SectionPart(heading="Keys", counts=command.parts, noun="key set")  # refused
-    SectionPart(heading="Keys", counts=command.parts, noun="key set", nouns="key sets")
 """
 
 

@@ -26,7 +26,7 @@ lazy from hq.platform.core.network import split_host_port
 from .absence import Unreadable
 from .entity_links import entity_link, kind_label
 from .freshness import NOT_READ
-from .labels import Listed, say
+from .labels import Commit, Listed, say
 from .linked import Linked
 from .moments import Span, when
 from .page_body import History, Section, listed
@@ -174,11 +174,14 @@ _WORK_COLUMNS = (
 )
 
 
-def work_cells(state: Cell, note: str, asked: datetime, duration: str = "", by: str = "") -> _Cells:
+def work_cells(
+    state: Cell, note: str, asked: datetime, duration: str = "", by: str = "", commit: Commit | None = None
+) -> _Cells:
     """What a piece of work says under ``_WORK_COLUMNS``: how it stands, how
-    it ended, how long it took, who asked, and when it was asked."""
+    it ended and the ``commit`` it made live, how long it took, who asked, and when it was asked."""
 
-    return (state, Cell(note), Cell(duration), Cell(by), Cell(when(asked), muted=True))
+    live = (Cell("Live at", parts=Listed(Cell.saying(commit), join="spaced")),) if commit else ()
+    return (state, Cell(note, lines=live), Cell(duration), Cell(by), Cell(when(asked), muted=True))
 
 
 def _work_table(
@@ -209,7 +212,9 @@ def _work_table(
         return (*led, *compress((state, note, *rest), said))
 
     def row(run: WorkRun) -> Row:
-        says = work_cells(Cell.state(run.word), run.note, run.created_at, worked_for(run.duration), run.by.words)
+        says = work_cells(
+            Cell.state(run.word), run.note, run.created_at, worked_for(run.duration), run.by.words, run.commit
+        )
         return Row(
             cells(lead(run), says),
             actions=tuple(filter(None, (cancel_action(work_item(run), principal),))),

@@ -1,6 +1,7 @@
 """HQ's own side: the repositories it reads, the units it ships, and months of
 scheduled work behind it."""
 
+import re
 from datetime import timedelta
 from typing import Any, Literal
 
@@ -15,6 +16,7 @@ from hq.domains.control_plane.observations.github import (
     CODE_SCANNING,
     DEPENDENCY_RUN_KIND,
     INSTALLATION_KIND,
+    LEAKED_CREDENTIALS,
     PULL_REQUEST_KIND,
     REPOSITORY_KIND,
     WEBHOOK_KIND,
@@ -91,6 +93,7 @@ from .names import (
     BUILT,
     CADDY_FOLDERS,
     CONTAINERS,
+    DRAFTED,
     EDGE,
     FIREWALL,
     FORGEJO,
@@ -101,6 +104,7 @@ from .names import (
     NEWER,
     OPENED,
     OWNER_NAME,
+    PUSHED,
     SERVERS,
     SERVERS_URL,
     SOURCES,
@@ -111,7 +115,10 @@ from .names import (
     hexed,
     image_ref,
     iso,
+    published,
+    release_tag,
     share,
+    since,
     stamp,
 )
 from .open_work import everyday
@@ -143,6 +150,7 @@ NEXT_IN = timedelta(minutes=7)
 # How long a starter that waits on a file rather than a clock goes between
 # starts, for spreading its last start.
 _PATH_EVERY = timedelta(hours=1)
+_CLOCK = re.compile(r"\d{2}:\d{2}")
 
 
 def _declared(name: str) -> dict[str, str]:
@@ -188,6 +196,8 @@ def _shipped() -> list[dict]:
     )
     loaded = {"load": "loaded", "read_at": stamp()}
     up = {**loaded, "file_state": "enabled", "active": "active", "started_at": stamp(timedelta(days=12))}
+    # Each deploy starts HQ's web unit again.
+    deployed = {"started_at": stamp(rehearsals.ended(rehearsals.RUNNING))}
     found: list[dict[str, Any]] = []
     started: dict[str, timedelta] = {}
     for name in files:
@@ -196,7 +206,10 @@ def _shipped() -> list[dict]:
         if name.endswith((".timer", ".path")):
             service = declared.get("Unit") or f"{name.rpartition('.')[0]}.service"
             every = _every(name, declared)
-            last = share(every or _PATH_EVERY, name)
+            calendar = declared.get("OnCalendar")
+            # systemd's "daily" is midnight.
+            clock = _CLOCK.search(calendar or "")
+            last = since(clock[0] if clock else "00:00", name) if calendar else share(every or _PATH_EVERY, name)
             unit = {**loaded, "unit": name, "title": title, "file_state": "enabled", "active": "active"}
             unit |= {"sub": "waiting", "activates": service}
             if every is not None:
@@ -227,6 +240,7 @@ def _shipped() -> list[dict]:
         )
     found.extend(
         {**up, "unit": name, "title": _declared(name).get("Description", ""), "sub": "running"}
+        | (deployed if name == "severino-hq-web.service" else {})
         for name in files
         if name.endswith(".service") and name not in started
     )
@@ -243,8 +257,12 @@ def repositories():
         "allowed_actions": "all",
         "pinning_required": True,
         "vulnerability_alerts": True,
-        "security": None,
+        # A private repository's plan offers this and no scanning.
+        "security": {"dependabot_security_updates": "enabled"},
     }
+
+    pushed = {name: back(timedelta(days=place + 1), name, "pushed") for place, name in enumerate(REPOSITORIES)}
+    pushed |= {"hq": at - PUSHED, UPDATED: at - DRAFTED}
 
     def repository(name):
         # Production runs the head of HQ's main.
@@ -256,7 +274,7 @@ def repositories():
             "read_at": iso(timedelta(minutes=8 if name == "homelab" else 1)),
             "url": f"https://github.com/example/{name}",
             "default_branch": "main",
-            "pushed_at": iso(timedelta(days=REPOSITORIES.index(name) + 1)),
+            "pushed_at": pushed[name].isoformat(),
             "head": {"sha": head},
             "check_runs": check_runs(Lint="success", Test="success", Build="success", Compose="success"),
             "alerts": {"dependabot": {}},
@@ -288,13 +306,14 @@ def repositories():
             # that they do not require, and the runner its deploys run on.
             required = ["lint", "test (3.13)", "test (3.14)"]
             record["rules"] = {"pull_request": True, "required_checks": required, "blocks_force_push": True}
-            record["pull_request_checks"] = [*required, "CodeQL", "Analyze (python)", "browser (webkit)"]
+            record["pull_request_checks"] = [*required, "browser (webkit)", "docs"]
+            record["check_runs"] = check_runs(**dict.fromkeys(record["pull_request_checks"], "success"))
             record["runners"] = [{"name": "docker-host-01", "status": "online", "busy": False}]
             # Its own Renovate workflow updates it, so HQ's run is not offered.
             record["runs"] = [
                 {
                     "name": "Renovate",
-                    "url": f"https://github.com/example/{name}/actions/runs/4090",
+                    "url": f"https://github.com/example/{name}/actions/runs/4093",
                     "status": "completed",
                     "conclusion": "success",
                     "event": "schedule",
@@ -314,27 +333,21 @@ def repositories():
                 "blocks_deletion": False,
             }
             record["pull_request_checks"] = ["test"]
+            record["check_runs"] = check_runs(test="success")
         if name == UPDATED:
             record.update(everyday(name))
-            # Its plan offers these features and no other.
             record["access"]["allowed_actions"] = "selected"
-            record["access"]["security"] = {
-                "dependabot_security_updates": "enabled",
-                "secret_scanning": "enabled",
-                "secret_scanning_push_protection": "enabled",
-                "secret_scanning_validity_checks": "disabled",
-            }
         if name == APPS:
             record["compose"] = [f"compose/{app}/compose.yaml" for app in sorted(HELD_APPS)]
             record["compose_images"] = [_service(BUILT, build=True), DNS_SERVER]
             record["updater"] = UPDATER
             record["caddy_folders"] = [each for each in CADDY_FOLDERS if each["server"] != EDGE]
             record["firewalls"] = [FIREWALL]
-            # Two commits since its machine last applied it, one to an app whose pin it leaves alone.
+            # Two commits since its machine last applied it, neither moving a pin.
             relayed = hexed("relayed", name, length=40)
             record["history"] = [
-                _landed(head, "Update ghcr.io/immich-app/immich-server to v1.120.1", relayed, "immich"),
-                _landed(relayed, "Send Forgejo's mail through the relay", APPLY_REVISION, "forgejo"),
+                _landed(head, "Say how the apps are laid out", relayed),
+                _landed(relayed, "Say who answers for each app", APPLY_REVISION),
                 _landed(APPLY_REVISION, "Apply each app's Compose pins.", "", *HELD_APPS),
             ]
         return record
@@ -451,7 +464,6 @@ def repositories():
 # starred; newest first, as GitHub lists an account's stars.
 STARRED = (
     ("home-automation", "Home automation server images, rebuilt weekly.", "Shell", 410, 260),
-    ("forgejo", "A self-hosted lightweight software forge.", "Go", 1_900, 290),
     ("immich", "Self-hosted photo and video management.", "TypeScript", 58_400, 300),
     ("jellyfin", "The free software media system.", "C#", 39_200, 330),
     ("adguard", "Network-wide ads and trackers blocking DNS server.", "Go", 27_600, 380),
@@ -460,15 +472,16 @@ STARRED = (
 )
 
 
-def _watched():
+def _watched(newer=NEWER):
     """Each starred project's latest release: the version that runs, or the
-    newer one where there is one, as the registries report them."""
+    ``newer`` one where there is one, as the registries report them."""
 
     tags = {name: image_ref(image).tag for name, _port, image in CONTAINERS}
     watched = []
     for name, about, language, stars, days in STARRED:
         source = SOURCES[name]
-        tag = NEWER.get(name, tags[name])
+        tag = newer.get(name, tags[name])
+        tagged = release_tag(name, tag)
         watched.append(
             {
                 "name": source.removeprefix("https://github.com/"),
@@ -478,9 +491,9 @@ def _watched():
                 "stars": stars,
                 "starred_at": stamp(timedelta(days=days)),
                 "release": {
-                    "tag": tag,
-                    "url": f"{source}/releases/tag/{tag}",
-                    "published_at": stamp(timedelta(days=4 if name in NEWER else 20)),
+                    "tag": tagged,
+                    "url": f"{source}/releases/tag/{tagged}",
+                    "published_at": published(name, tag).isoformat(),
                 },
                 "advisories": [],
             }
@@ -500,8 +513,7 @@ def rules_short():
 
 def readings_aged():
     """The update run's reading past its tolerance, the hourly allowance
-    failing on its last try, code scanning not offered on every repository
-    but HQ's, and the events Worker's answers by route: each
+    failing on its last try, and the events Worker's answers by route: each
     standing the Controller page lists a reading in.
     Each image's registry reading past its tolerance too, so the containers
     page says its Updates are out of date, and the certificate's last reading,
@@ -520,22 +532,6 @@ def readings_aged():
         observed_at=None,
         error="GitHub did not answer in time.",
         detail="context deadline exceeded",
-    )
-    closed = [
-        {
-            "part": CODE_SCANNING.name,
-            "refusal": UNOFFERED,
-            # As the controller words GitHub's answer for a feature left off:
-            # HQ's words, GitHub's own behind them.
-            "reason": "not available on this repository (its plan or settings leave it off)",
-            "detail": "Code scanning is not enabled for this repository.",
-            "scope": f"example/{name}",
-            "connection_ref": GITHUB,
-        }
-        for name in REPOSITORIES[1:]
-    ]
-    ProviderInventory.objects.filter(kind=REPOSITORY_KIND).update(
-        refused_parts=clean_refused_parts(REPOSITORY_KIND, closed)
     )
     # The events Worker's answers refused as the controller words an answer
     # it could not decode: HQ's words, the decoder's own behind them.
@@ -572,7 +568,20 @@ def _store_repositories(records: list[dict]) -> None:
         named = {"connection_ref": record["connection_ref"], "repository": record["repository"]}
         pulls += [{**named, **pull} for pull in record.pop("pull_requests", ())]
         runs += [{**named, **run} for run in record.pop("runs", ())]
-    store(REPOSITORY_KIND, *records)
+    # As the controller words GitHub's answer for a feature left off: HQ's words, GitHub's own behind them.
+    unoffered = [
+        {
+            "part": part.name,
+            "refusal": UNOFFERED,
+            "reason": "not available on this repository (its plan or settings leave it off)",
+            "detail": f"{feature} is not enabled for this repository.",
+            "scope": record["repository"],
+            "connection_ref": GITHUB,
+        }
+        for record in records
+        for part, feature in ((CODE_SCANNING, "Code scanning"), (LEAKED_CREDENTIALS, "Secret scanning"))
+    ]
+    store(REPOSITORY_KIND, *records, refused_parts=unoffered)
     store(PULL_REQUEST_KIND, *pulls)
     store(WORKFLOW_RUN_KIND, *runs)
 
@@ -626,6 +635,7 @@ def update_opened(name: str = APPS, *also: str, app: str = UPDATED_APP) -> dict:
     update |= {"files": [*update["files"], *folder], "changed_files": 1 + len(also)}
     amend(REPOSITORY_KIND, change={"updater": UPDATER}, repository=f"example/{name}")
     amend(PULL_REQUEST_KIND, {"connection_ref": GITHUB, "repository": f"example/{name}"} | update)
+    amend("github.profile", change={"watched": _watched(OPENED)})
     return update
 
 
@@ -955,10 +965,6 @@ def units(*more: dict):
     # start is this pass's, its end and result the pass's before.
     controller = next(unit for unit in found if unit["unit"] == CONTROLLER_UNIT)
     controller.update(active="activating", sub="start", started_at=stamp(timedelta(seconds=12)))
-    # Its timer has not come round since the machine last started, which
-    # systemd says as no instant, a condition of "no" and a result of success.
-    unrun = next(unit for unit in found if unit["unit"] == "severino-hq-workerd-tls.service")
-    unrun.update(main_code=0, started_at="", ended_at="", condition="no", condition_at="")
     found.extend({"title": titles.get(unit["unit"], ""), **unit} for unit in more)
     store(UNIT_KIND, *found)
     _take_on_units()
@@ -1205,7 +1211,7 @@ def held_branch() -> dict:
         "branch": f"renovate/{HELD_APP}",
         "result": "pending",
         "pull_request": None,
-        "upgrades": [{**upgrade, "update_type": "patch"}],
+        "upgrades": [{**upgrade, "update_type": "minor"}],
     }
 
 
@@ -1239,7 +1245,7 @@ def _landed(sha: str, subject: str, parent: str, *apps: str) -> dict:
 
 
 # The GitHub account its owner connected, by GitHub's number for it (``example_estate.build``), and HQ's App's.
-OWN_ACCOUNT, APP_ACCOUNT = ("583231", "example"), ("1000001", UPDATER)
+OWN_ACCOUNT, APP_ACCOUNT = ("583231", GITHUB_LOGIN), ("1000001", UPDATER)
 
 
 def landed(
@@ -1252,6 +1258,7 @@ def landed(
     move = {"before": before, "after": sha, "how": how, "account": account, "login": login}
     return {
         "head": {"sha": sha},
+        "pushed_at": iso(),
         "history": [_landed(sha, subject, before, *apps), *each["history"]],
         "moves": [move, *(each.get("moves") or ())],
     }

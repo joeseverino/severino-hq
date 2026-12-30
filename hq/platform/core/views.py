@@ -29,7 +29,7 @@ from hq.platform.application.agent_access import REMOVE_AGENT, SET_AGENT_ACCESS,
 from hq.platform.application.agent_devices import APPROVE_AGENT_DEVICE, BLOCK_AGENT_DEVICE
 from hq.platform.application.avatars import avatar_of
 from hq.platform.application.capabilities import command_spec
-from hq.platform.application.command_center import command_center
+from hq.platform.application.command_center import DiscoveryItem, command_center
 from hq.platform.application.command_forms import command_form_class
 from hq.platform.application.command_targets import CommandTargetOption
 from hq.platform.application.demo import SET_DEMO
@@ -39,7 +39,7 @@ from hq.platform.application.domains import is_on
 from hq.platform.application.labels import restates
 from hq.platform.application.linked import Linked
 from hq.platform.application.lookup import AGAIN, FIRST, LOOK_UP_ADDRESS, address_facts, stored_address
-from hq.platform.application.moments import Span, the_last
+from hq.platform.application.moments import Span, the_last, when
 from hq.platform.application.page_body import Band, Body, Empty, Filters, Form, History, Section, Way
 from hq.platform.application.pages import PageAction, PageMixin, PageVisit, runs_here
 from hq.platform.application.pieces import Partial
@@ -190,6 +190,11 @@ def access_action(paused: bool) -> PageAction | None:
 def agent_actions(standing: agent_activity.AgentStanding, here: str) -> tuple[PageAction, ...]:
     """What may be done to one agent from its row: let it back in or block it, and remove it."""
 
+    if standing.for_people:
+        sends = {"delegated": "false", "next": here}
+        return _offered(
+            PageAction.of(Press(SET_AGENT_GRANT, standing.identity.client_id, sends=sends, variant="remove"))
+        )
     if not standing.called:
         return ()
     target = {"__target": standing.subject, "next": here}
@@ -210,8 +215,13 @@ def _grant(standing: agent_activity.AgentStanding, here: str) -> PageAction | No
 
     if standing.grant != "none" or not standing.identity.person_key:
         return None
-    sends = {"delegated": "true", "next": here}
-    return PageAction.of(Press(SET_AGENT_GRANT, standing.identity.client_id, sends=sends), primary=True)
+    return _grants(standing.identity.client_id, here, primary=True)
+
+
+def _grants(client: str, here: str, *, primary: bool = False) -> PageAction | None:
+    """The press that grants ``client`` on behalf of the people who sign in through it."""
+
+    return PageAction.of(Press(SET_AGENT_GRANT, client, sends={"delegated": "true", "next": here}), primary=primary)
 
 
 def grant_editor(standing: agent_activity.AgentStanding, form: Any) -> RowEditor | None:
@@ -219,7 +229,7 @@ def grant_editor(standing: agent_activity.AgentStanding, form: Any) -> RowEditor
     while HQ manages its API in Pocket ID and the agent is not blocked."""
 
     identity = standing.identity
-    if identity.person_key or identity.blocked_at or not standing.grant or form is None:
+    if identity.person_key or standing.for_people or identity.blocked_at or not standing.grant or form is None:
         return None
     client = identity.client_id
     held = agent_access.machine_grant(client)
@@ -309,6 +319,8 @@ class AgentPolicyView(PageMixin, CapabilityCommandMixin, FormView):
 
     @override
     def get_page_actions(self):
+        if not runs_here(SET_AGENT_GRANT):
+            return ()
         add = agent_guide.dialog(self.request.user)
         return (PageAction(add.title, reverse("agent_add"), primary=True, modal=add),)
 
@@ -396,6 +408,19 @@ class AgentPolicyView(PageMixin, CapabilityCommandMixin, FormView):
                 aside=within,
             ),
             Section(
+                "Other clients in Pocket ID",
+                agent_tables.clients(
+                    [
+                        (client, name, _offered(_grants(client, here)))
+                        for client, name in agent_activity.ungranted(self.standings)
+                    ]
+                ),
+                id="other-clients",
+                folded=True,
+            )
+            if runs_here(SET_AGENT_GRANT)
+            else None,
+            Section(
                 "Latest entries",
                 History(
                     groups=tuple(
@@ -443,7 +468,7 @@ class AgentPolicyView(PageMixin, CapabilityCommandMixin, FormView):
                     agent_actions(standing, here),
                     grant_editor(standing, form),
                     pocket_id_manager.agent_values(standing.identity.client_id, address, standing.in_force)
-                    if standing.page and not standing.identity.person_key
+                    if standing.page and not (standing.identity.person_key or standing.for_people)
                     else (),
                 )
                 for standing in self.standings
@@ -552,7 +577,9 @@ class SearchView(PageMixin, TemplateView):
                 break
         return groups
 
-    def _palette_search_groups(self, groups):
+    def _palette_records(self, groups):
+        """The records found, a scope's few of each, as the options the palette draws."""
+
         remaining = self.palette_search_total_limit
         visible = []
         ordered = sorted(
@@ -560,13 +587,26 @@ class SearchView(PageMixin, TemplateView):
             key=lambda group: self.palette_scope_priority.get(group["scope"], 20),
         )
         for group in ordered:
-            items = tuple(group["items"][:remaining])
+            items = tuple(self._palette_record(item) for item in group["items"][:remaining])
             if items:
-                visible.append({**group, "items": items})
+                visible.append({"key": f"search-{group['scope']}", "label": group["label"], "items": items})
                 remaining -= len(items)
             if not remaining:
                 break
         return visible
+
+    def _palette_record(self, item: Mapping[str, Any]) -> DiscoveryItem:
+        """A record as an option: one with no page of its own opens the audit log's lines on it."""
+
+        return DiscoveryItem(
+            "record",
+            item["title"],
+            item["title"],
+            "".join(text for text, _hit in item["snippet"]),
+            item["url"] or with_query(reverse("core:audit_list"), {"q": self.q}),
+            when(item["timestamp"]) if item["timestamp"] else "",
+            (item["badge"],),
+        )
 
     @cached_property
     def q(self) -> str:
@@ -612,13 +652,13 @@ class SearchView(PageMixin, TemplateView):
         with projection_scope():
             places, records = self._found(palette=True)
         groups = self._palette_groups(places, self.q)
-        found = self._palette_search_groups(records["groups"])
+        # The estate leads the records, which lead the commands and pages.
+        at = sum(group["key"] == "estate" for group in groups)
+        groups[at:at] = self._palette_records(records["groups"])
         return {
             "q": self.q,
-            "palette_estate": [group for group in groups if group["key"] == "estate"],
-            "palette_groups": [group for group in groups if group["key"] != "estate"],
-            "palette_search_groups": found,
-            "palette_count": sum(len(group["items"]) for group in (*groups, *found)),
+            "palette_groups": groups,
+            "palette_count": sum(len(group["items"]) for group in groups),
             "match_total": self._matches(places, records),
         }
 

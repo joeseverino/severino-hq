@@ -407,24 +407,24 @@ def could_join(kind: str, subject: Subject) -> bool:
     return any(subject.reached_by(key) for key in joins_by(record_type(kind)))
 
 
+@projected
+def _part_refusals() -> tuple[RefusedPart, ...]:
+    return tuple(
+        refused
+        for rows in _stored().values()
+        for snapshot in rows
+        if snapshot.connected and snapshot.reachable
+        for refused in refused_parts(snapshot)
+        if not refused.unoffered
+    )
+
+
 def part_refusals(kinds: Iterable[str] | None = None) -> tuple[RefusedPart, ...]:
     """Every part refused on a connected snapshot that otherwise read; one
     the service does not offer there hides nothing."""
 
-    def load() -> tuple[RefusedPart, ...]:
-        return tuple(
-            refused
-            for rows in _stored().values()
-            for snapshot in rows
-            if snapshot.connected and snapshot.reachable
-            for refused in refused_parts(snapshot)
-            if not refused.unoffered
-        )
-
     wanted = frozenset(kinds) if kinds is not None else None
-    return tuple(
-        refused for refused in read_once("facts.part_refusals", load) if wanted is None or refused.kind in wanted
-    )
+    return tuple(refused for refused in _part_refusals() if wanted is None or refused.kind in wanted)
 
 
 def refusals_about(subject: Subject, kinds: Iterable[str] | None = None) -> tuple[RefusedPart, ...]:

@@ -108,12 +108,12 @@ class ServiceHealthTests(TestCase):
     def test_a_site_nothing_reads_stands_as_its_server_last_found_it(self):
         self.proxy()
         at = timezone.now() - timedelta(minutes=5)
-        for answers, label in ((True, "Answered"), (False, "Did not answer")):
+        for answers, label, state in ((True, "Answered", "good"), (False, "Did not answer", None)):
             site = {"name": "app.example.com", "answers": answers}
             readings.record(f"{readings.SITES_ANSWERED}lab-1", {"at": at.isoformat(), "sites": [site]}, observed_at=at)
             with self.subTest(label), projection_scope():
                 health = find_service("app.example.com").health
-                self.assertEqual((health.label, health.state), (label, None))
+                self.assertEqual((health.label, health.state), (label, state))
                 self.assertIn("5\xa0minutes ago", str(health.detail))
 
     def test_a_site_no_dns_record_hq_reads_names_is_reached_where_its_server_found_it_led(self):

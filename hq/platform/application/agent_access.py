@@ -271,7 +271,14 @@ AGENT = Target(
     named_by="client ID",
 )
 # A client is registered in Pocket ID, so HQ may not have seen the one a grant names.
-CLIENT = Target(noun="client", find=str, sent_as="client_id", called=lambda client: by_name(client, client))
+CLIENT = Target(
+    noun="client",
+    find=str,
+    sent_as="client_id",
+    names=lambda: app_clients() or None,
+    reads=Capability.GOVERN_AGENTS,
+    called=lambda client: by_name(client, client),
+)
 
 
 def _subject(row: AgentIdentity) -> str:
@@ -396,6 +403,14 @@ def client_names() -> Mapping[str, str]:
     return drawn_api().status.names
 
 
+def app_clients() -> frozenset[str]:
+    """Each client registered in Pocket ID that HQ may grant: every one but HQ's own two."""
+
+    status = drawn_api().status
+    own = {status.sign_in_client.client, status.manager_client.client}
+    return frozenset(client for client in status.names if REGISTERED.fullmatch(client)) - own
+
+
 def client_read(client_id: str) -> PocketIDClient | None:
     """``client_id`` as the last apply found it in Pocket ID; None where it read none."""
 
@@ -419,12 +434,18 @@ def machine_clients() -> frozenset[str]:
     return frozenset(chain((client.client for client in api.status.agents if client.itself), granted))
 
 
+def person_clients() -> frozenset[str]:
+    """Each client HQ grants on behalf of the people who sign in through it, called yet or not."""
+
+    return frozenset(client for client, grant in drawn_api().grants.items() if grant.get("delegated"))
+
+
 type GrantStanding = Literal["granted", "granting", "absent", "none", ""]
 
 
-def grant_standing(identity: AgentIdentity) -> GrantStanding:
-    """Whether HQ grants ``identity``'s client what its kind of token asks
-    for: a person's agent on their behalf, a machine's as itself. Granted
+def grant_standing(client: str, *, for_people: bool) -> GrantStanding:
+    """Whether HQ grants ``client`` what its kind of token asks for: a
+    person's agent on their behalf (``for_people``), a machine's as itself. Granted
     once Pocket ID holds it, granting while HQ declared it and Pocket ID has
     not, absent where a machine's client is gone from there, none while HQ
     declares nothing for it, and "" while HQ manages no API there to know. A
@@ -433,14 +454,13 @@ def grant_standing(identity: AgentIdentity) -> GrantStanding:
     api = drawn_api()
     if api.spec is None:
         return ""
-    client = identity.client_id
     if not REGISTERED.fullmatch(client):
-        return "granted" if api.status.documents and identity.person_key else "none"
+        return "granted" if api.status.documents and for_people else "none"
     grant = api.grants.get(client, {})
-    if not (grant.get("delegated") if identity.person_key else grant.get("machine")):
+    if not (grant.get("delegated") if for_people else grant.get("machine")):
         return "none"
     read = client_read(client)
-    if not identity.person_key and api.status.read:
+    if not for_people and api.status.read:
         if read is None:
             return "absent"
         if read.itself:
@@ -854,7 +874,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             ),
             label="Grant an agent",
             verb="Grant",
-            variants=(("change", EDIT),),
+            variants=(("change", EDIT), ("remove", "Remove grant")),
             reached_from="agent_policy",
             passkey=_grants_more,
         ),

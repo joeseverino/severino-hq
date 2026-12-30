@@ -44,7 +44,7 @@ from .instance_rows import (
 from .integration_specs import Offer
 from .labels import lower_first, say
 from .moments import rewords
-from .projection import projected, read_once
+from .projection import projected
 from .quoted import Quoted
 from .record_errors import HostRefusal, PolicyError, RecordNotFound
 from .security import AGENT_SURFACES, OPERATOR_INTERFACES, cli_principal, internal_principal
@@ -563,15 +563,16 @@ def _refuse(spec: SequenceSpec[Any], capability: str, call: Named | None, key: s
         raise HostRefusal(refused)
 
 
+@projected
+def _taken() -> dict[str, SequenceSpec[Any]]:
+    return {step.takes: spec for spec in reversed(declared()) for step in spec.steps if step.takes}
+
+
 def taken_by(capability: str) -> SequenceSpec[Any] | None:
     """The workflow one of whose steps ``capability`` is the press of, whose
     form is opened only from that step; None for a press no step takes."""
 
-    def taken() -> dict[str, SequenceSpec[Any]]:
-        return {step.takes: spec for spec in reversed(declared()) for step in spec.steps if step.takes}
-
-    # Asked of every press a page draws: the workflows are read once a projection.
-    return read_once("instances.taken_by", taken).get(capability)
+    return _taken().get(capability)
 
 
 def unoffered(capability: str, call: Named, reader: Principal) -> Refused | None:

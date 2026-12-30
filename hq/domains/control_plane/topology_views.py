@@ -111,6 +111,9 @@ def _views() -> tuple[tuple[str, str], ...]:
     return (("", "Main lanes"), (EVERYTHING, "Everything"), *((lens.name, lens.label) for lens in topology_lenses()))
 
 
+# How a card picked with nothing more asked is followed: one step, both ways.
+_DIRECTION, _DEPTH = "both", 1
+
 # The ways to follow links from one card, by the direction in the URL.
 _TRACE_DIRECTIONS = (
     ("inbound", "Dependents"),
@@ -171,43 +174,51 @@ class TopologyView(PageMixin, TemplateView):
             PageAction("Connections", reverse("control_plane:connections")),
         )
 
+    def seen(self) -> tuple[Topology, str]:
+        """The topology as the view asked for narrows it, and that view, "" for the main lanes."""
+
+        view = self.request.GET.get("lens", "").strip()
+        topology = topology_as_told(principal=web_principal(self.request.user))
+        if (lens := lens_for(view)) is not None:
+            return apply_lens(topology, lens), view
+        return topology, view if view == EVERYTHING else ""
+
     @override
     def body(self):
         asked = self.request.GET
-        view = asked.get("lens", "").strip()
-        active_lens = lens_for(view)
-        topology = topology_as_told(principal=web_principal(self.request.user))
-        if active_lens is not None:
-            topology = apply_lens(topology, active_lens)
+        topology, view = self.seen()
         topology, trace = apply_trace(
             topology,
             asked.get("focus", "").strip(),
-            direction=asked.get("direction", "both").strip(),
-            # One step, the links a card selected on the page shows.
-            depth=asked.get("depth", "1").strip(),
+            direction=asked.get("direction", _DIRECTION).strip(),
+            depth=asked.get("depth", str(_DEPTH)).strip(),
         )
-        drawn = self.drawn(topology, active_lens=active_lens, trace=trace, everything=view == EVERYTHING)
         return (
-            self._trace(topology, trace, drawn["topology_view"]) if trace else None,
-            Piece(Partial.TOPOLOGY_MAP, drawn, "Map"),
+            self._trace(topology, trace, view) if trace else None,
+            Piece(Partial.TOPOLOGY_MAP, self.drawn(topology, view, trace), "Map"),
         )
+
+    def _picked(self) -> Piece:
+        """The panel beside the lanes for the card picked, every link its view shows it with; empty for none."""
+
+        focus = self.request.GET.get("focus", "").strip()
+        detail = self.detail(*self.seen(), focus) if focus else None
+        if focus and detail is None:
+            raise Http404("No such node.")
+        return Piece(Partial.TOPOLOGY_PANEL, {"topology_detail": detail, "focus_node": focus}, "Details")
+
+    regions = frozendict({"details": _picked})
 
     @classmethod
-    def drawn(
-        cls, topology, *, active_lens=None, trace: TopologyTrace | None = None, everything: bool = False
-    ) -> dict[str, Any]:
-        """What the page draws of a topology already narrowed by its view and
-        its trace, which the component catalog draws the map from too."""
+    def drawn(cls, topology: Topology, view: str = "", trace: TopologyTrace | None = None) -> dict[str, Any]:
+        """What the page draws of a topology already narrowed by its ``view``
+        and its trace, which the component catalog draws the map from too."""
 
-        view = active_lens.name if active_lens else EVERYTHING if everything else ""
+        active_lens = lens_for(view)
         # The main lanes hold the quiet lanes and unlinked cards back until
         # asked. A lens or a trace is already a question, and shows its answer.
-        cards = cls.cards(topology, view)
-        kept = [
-            card
-            for card in cards
-            if active_lens or trace or everything or kept_on_the_map(card["node"].kind, card["degree"])
-        ]
+        cards = cls.cards(topology, view, trace)
+        kept = [card for card in cards if view or trace or kept_on_the_map(card["node"].kind, card["degree"])]
         lanes = _lanes(kept)
         return {
             "topology_groups": lanes,
@@ -216,12 +227,14 @@ class TopologyView(PageMixin, TemplateView):
                 {"value": group["kind"], "label": group["label"], "checked": True} for group in lanes
             ),
             # The focused node's, drawn once in the panel beside the lanes, never in its card.
-            "topology_detail": cls.detail(topology, trace.focus, view, trace) if trace else None,
+            "topology_detail": cls.detail(topology, view, trace.focus, trace) if trace else None,
             "topology_legend": _Legend.of(lanes),
             # The cards drawn, out of every card the view holds, those held back too.
             "topology_shown": len(kept),
             "topology_total": len(cards),
             "topology_more": with_query(reverse("control_plane:topology"), {"lens": EVERYTHING}, fragment="map"),
+            # The map with nothing picked.
+            "topology_clear": _reset_url(view),
             "topology_views": _views(),
             "topology_view": view,
             "active_lens": active_lens,
@@ -265,8 +278,12 @@ class TopologyView(PageMixin, TemplateView):
         )
 
     @classmethod
-    def cards(cls, topology: Topology, lens_name: str = "") -> list[dict[str, Any]]:
-        """Each node as its card on the map says it, in projection order."""
+    def cards(cls, topology: Topology, lens_name: str = "", trace: TopologyTrace | None = None) -> list[dict[str, Any]]:
+        """Each node as its card on the map says it, in projection order. One
+        picked from a ``trace`` is followed the same way and as far."""
+
+        direction = trace.direction if trace and trace.direction != _DIRECTION else ""
+        depth = trace.depth if trace and trace.depth != _DEPTH else None
 
         neighbors: dict[str, set[str]] = {node.id: set() for node in topology.nodes}
         degree: Counter[str] = Counter()
@@ -294,23 +311,17 @@ class TopologyView(PageMixin, TemplateView):
                     ),
                     "neighbors": " ".join(sorted(neighbors[node.id])),
                     "degree": degree[node.id],
-                    "focus_url": cls._focus_link(node.id, lens_name),
-                    "body_url": (
-                        with_query(
-                            reverse("control_plane:topology_node", args=[node.id]),
-                            {"lens": lens_name} if lens_name else {},
-                        )
-                    ),
+                    "focus_url": topology_url(node.id, direction=direction, depth=depth, lens=lens_name),
                 }
             )
         return items
 
     @classmethod
     def detail(
-        cls, topology: Topology, node_id: str, lens_name: str = "", trace: TopologyTrace | None = None
+        cls, topology: Topology, lens_name: str, node_id: str, trace: TopologyTrace | None = None
     ) -> dict[str, Any] | None:
         """What the panel says of one node, drawn with the page that focuses
-        it or fetched on its own; None for a node the topology does not hold."""
+        it or alone; None for a node the topology does not hold."""
 
         by_id = {node.id: node for node in topology.nodes}
         if (node := by_id.get(node_id)) is None:
@@ -365,7 +376,7 @@ class TopologyView(PageMixin, TemplateView):
                     "label": label,
                     "other": by_id[other],
                     "other_link": node_link(by_id[other]),
-                    "url": cls._focus_link(other, lens_name),
+                    "url": topology_url(other, lens=lens_name),
                     "detail": "" if edge.entities else edge.detail,
                     "entities": edge.entities,
                     "observed_age": cls._observed_age(edge.observed_at),
@@ -386,38 +397,8 @@ class TopologyView(PageMixin, TemplateView):
         return moment(observed_at, naive="keep")
 
     @staticmethod
-    def _focus_link(node_id: str, lens: str = "") -> str:
-        """Focus one node, keeping the active lens and letting depth default."""
-
-        return topology_url(node_id, lens=lens)
-
-    @staticmethod
     def _trace_url(focus: str, direction: str, lens: str = "", depth: int = 3) -> str:
         return topology_url(focus, direction=direction, depth=depth, lens=lens)
-
-
-class TopologyNodeView(TemplateView):
-    """One node's body, for the page to fetch when the node is opened.
-
-    The page draws every node's summary and leaves the bodies to this, so
-    its weight follows how many nodes there are rather than how much each
-    one says.
-    """
-
-    template_name = "control_plane/_topology_node_body.html"
-
-    @override
-    def get_context_data(self, **kwargs):
-        context = super().get_context_data(**kwargs)
-        topology = topology_as_told(principal=web_principal(self.request.user))
-        active_lens = lens_for(self.request.GET.get("lens", "").strip())
-        if active_lens is not None:
-            topology = apply_lens(topology, active_lens)
-        item = TopologyView.detail(topology, self.kwargs["node"], active_lens.name if active_lens else "")
-        if item is None:
-            raise Http404("No such node.")
-        context.update(item=item)
-        return context
 
 
 def _toward(edge, other: str) -> str:

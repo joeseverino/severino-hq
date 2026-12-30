@@ -67,8 +67,8 @@ costs a pointer nothing.
       {% comment %}
       Notifications spans every installed domain, so a page that has not counted
       it already asks for the count once it is up rather than while rendering.
-      One that counted it follows it from its own page while work on a row
-      is under way, as that row does, since the work's end can change it.
+      One that counted it follows it from its own page while it may move
+      (`notifications.moves`), as the rows it counts do.
       {% endcomment %}
       {% partialdef notification_count inline %}
       <span id="notification-count" data-notification-count{% if not show_notification_count %} data-fragment="{% url 'notification_count' %}" data-fragment-load{% elif notifications_moving %}{% live_region "notifications" at="" %}{% endif %}{% if not notification_count %} hidden{% endif %}>{{ notification_count|default_if_none:"" }}</span>

@@ -141,14 +141,14 @@ class WhatServesWhatTests(TestCase):
     def test_a_port_opened_from_elsewhere_names_no_app_published_on_loopback_alone(self):
         machine = machine_index().named(MACHINE)
         ports = ports_and_ways_out(machine).ports
-        opened = [port for port in ports if "trap" in [path["target"]["name"] for path in port["paths"]]]
+        opened = [port for port in ports if "honeypot" in [path["target"]["name"] for path in port["paths"]]]
         self.assertIn(TRAPPED_PORT, [port["port"] for port in opened])
         self.assertEqual([port["containers"] for port in opened], [[]] * len(opened))
         (own,) = of_container(machine, BUILT).ports
         self.assertEqual((own["port"], own["state"], own["paths"]), (TRAPPED_PORT, "this machine only", []))
         # A path from the machine itself reaches loopback.
         (panel,) = of_container(machine, "portainer").ports
-        self.assertEqual([path["target"]["container"] for path in panel["paths"]], ["portainer"])
+        self.assertEqual({path["target"]["container"] for path in panel["paths"]}, {"portainer"})
 
     def test_a_record_asks_for_attention_only_where_something_is_wrong_with_it(self):
         asking = {

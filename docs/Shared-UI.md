@@ -253,16 +253,12 @@ with it. The aside draws its words in the count's quiet voice, a link in it set 
 with no inset and no second border, as a card's flush list group does in Bootstrap. That is a
 table's region, a band of facts, a row of metrics, a month's grid, or a list whose rows carry
 their own padding. Prose, facts and the empty line sit in the frame's padding. With no body it
-draws its empty part as the empty state's line, followed by the link that fills it when
-`remedy_label` and `remedy_url` name one (`{% section "Receipts" remedy_label="Upload one"
-remedy_url=url %}{% empty %}No receipts.{% endsection %}`), and with neither it draws nothing.
+draws its empty part as the empty state's line, and with neither it draws nothing.
 When it counts nothing, its heading stands without a 0 over the line that says none, so that line
 is read under the name of what is missing; a closed fold keeps its 0.
 
 Its count is of what it holds: `counts` takes the rows themselves (a list, a table's `things`), never
-their number, so the heading cannot say more or fewer than the body shows. `noun` words the count
-where the number alone would not say what it counts (`counts=groups noun="image"`, "3 images"), and
-`nouns` its plural, which a noun of more than one word is written with (`noun="key set" nouns="key sets"`).
+their number, so the heading cannot say more or fewer than the body shows.
 
 `more_label` and `more_url` end the aside with the quiet link to the whole of what the section
 shows part of ("All records", "All runs"), after a dot when the aside says something too, never a
@@ -310,10 +306,9 @@ A heading is plain words, never markup a filter draws (`|when`): `SectionPart` r
 it, and a template meets that only as it renders. A heading that names a moment gives it as
 `moment`, in the `when` form `|when` takes, and the part draws the `<time>`: after the heading's
 words, quieter than them (`{% section day.name moment=day.day when="day" %}`), or as the whole
-heading when it has none (`{% section moment=month when="month" %}`). A page built in code builds
-the same part as `page_parts.SectionPart`, its body drawn from `template` and `context`, and writes
-`{{ part }}`. The part is the head, the frame and the spacing between, so a page states the
-content and never the spacing, the frame or the count's look.
+heading when it has none (`{% section moment=month when="month" %}`). The part is the head, the
+frame and the spacing between, so a page states the content and never the spacing, the frame or
+the count's look.
 
 #### status_line
 
@@ -1569,7 +1564,7 @@ visible line, which is spoken too, and a press after it sends again.
 *Catalog:* `part/form-actions-in-place`. *Walk:* `FragmentBrowserTests`.
 
 **A pinned row's verb is primary once there is something to save.** A form with `bar=True`
-stands among a page's other sections, so until its first edit marks it (`data-changed`) its
+stands among a page's other sections, so while nothing in it is edited (`data-changed`) its
 verb is drawn as any other button. A form that is the page keeps its verb primary from the
 first draw: saving is what that page is for. *Catalog:* `part/form-actions-bar` and
 `part/form-actions-bar-changed`.

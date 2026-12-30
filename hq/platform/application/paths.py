@@ -33,7 +33,7 @@ from .labels import Listed, capfirst, dotted, lower_first, short_commit
 from .moments import Span, expiry_words
 from .page_reads import here
 from .path_model import CONTAINERS, Certificate, Hop, HopSource, Route, ServicePath, dns_label, pointing_at
-from .projection import projected, read_once
+from .projection import projected
 from .reach import NETWORKS, admitted_network, network_of
 from .record_errors import worded
 lazy from . import machines
@@ -172,6 +172,7 @@ def routing(name: str, facet: str) -> Iterator[_Row]:
     return (row for kind in _kinds(facet) for row in _rows(kind).get(name, ()))
 
 
+@projected
 def routed_names() -> tuple[str, ...]:
     """Every name a DNS record HQ reads or declares answers for.
 
@@ -190,7 +191,7 @@ def _answers_at(name: str) -> bool:
     that hold no record (RFC 4592). Counted wherever one may answer, so a
     check that something answers here never takes it for unrouted."""
 
-    routed = read_once("paths.routed", lambda: frozenset(routed_names()))
+    routed = routed_names()
     labels = name.split(".")
     return name in routed or any(f"*.{'.'.join(labels[at:])}" in routed for at in range(1, len(labels)))
 
@@ -205,7 +206,7 @@ def unanswered(hostname: str) -> Reading:
         return Reading.unavailable(worded("What answers under a wildcard is unknown"))
     if _answers_at(name):
         return Reading.unmet()
-    if not any(in_zone(name, zone) for zone in read_once("paths.zones", zone_names)):
+    if not any(in_zone(name, zone) for zone in zone_names()):
         return Reading.unavailable(worded("That name is in no connected domain"))
     return Reading.met() if reads_every_route("dns", name=name) else Reading.unavailable()
 

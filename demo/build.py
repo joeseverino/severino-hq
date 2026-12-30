@@ -33,7 +33,7 @@ from hq.platform.application.command_center import command_center, connected
 from hq.platform.application.command_routes import command_url
 from hq.platform.application.decisions import item_anchor
 from hq.platform.application.effects import Effect
-from hq.platform.application.fragments import regions
+from hq.platform.application.fragments import pressed, regions
 from hq.platform.application.security import web_principal
 from hq.platform.core import seeds
 from hq.platform.core.example_estate import REQUEST, SSO, doors
@@ -76,10 +76,8 @@ _CHARSET = '<meta charset="utf-8">'
 _LIVE_STREAM = re.compile(r'\sdata-live="[^"]*"')
 # Directives a meta tag can't carry; browsers ignore them there and say so.
 _HEADER_ONLY = ("frame-ancestors", "report-uri", "report-to", "sandbox")
-# Links with a query, from the root or from the page they are on ("?page=2"),
-# and addresses a script reads with one (a Map node's details).
+# Links with a query, from the root or from the page they are on ("?page=2").
 _QUERY_HREF = re.compile(r'href="((?:/[^"#?]*)?\?[^"#]*)"')
-_READ_WITH_QUERY = re.compile(r'\sdata-(?!fragment)[\w-]+="(/[^"#?]*\?[^"#]*)"')
 # A filter's choices: each checkbox and each option of a form that asks by GET.
 _GET_FORM = re.compile(r'<form\b(?=[^>]*\bmethod="get")([^>]*)>(.*?)</form>', re.DOTALL)
 _ACTION = re.compile(r'\saction="([^"]*)"')
@@ -377,14 +375,13 @@ def _hold_copies(routes: dict) -> None:
 
 class _Offered:
     """What the crawled pages offer that has a query: links (Show all, a day,
-    an event), a filter's on-or-off choices, the addresses scripts read, the
-    words of each page's name and those the command center suggests, to
-    search for, and the order each list is drawn in."""
+    an event), a filter's on-or-off choices, the words of each page's name and
+    those the command center suggests, to search for, and the order each list
+    is drawn in."""
 
     def __init__(self, searched: set[str]) -> None:
         # Each address, and the fewest saved copies between it and a page.
         self.variants: dict[str, int] = {}
-        self.reads: set[str] = set()
         self.words: set[str] = set()
         self.suggested: set[str] = set()
         # Each word the command center's own offers are named with.
@@ -404,7 +401,6 @@ class _Offered:
         for address in links | _filter_choices(path, page):
             if _variant_worth_saving(address):
                 self.variants[address] = min(depth, self.variants.get(address, depth))
-        self.reads.update(unescape(address) for address in _READ_WITH_QUERY.findall(page))
         self.suggested.update(_suggested(page))
         if drawn := _drawn_sort(page):
             self.sorts.setdefault(path, drawn)
@@ -542,13 +538,13 @@ class DemoBuild(TestCase):
 
     def _save_fragments(self, client: Client, address: str, page: str, fragments: dict[str, str]) -> list[str]:
         """Save each partial-load response of the page at ``address``, and the
-        regions inside those, and return them so the crawl follows their links."""
+        regions inside those and those its presses fill, and return them so the crawl follows their links."""
 
         saved: list[str] = []
         pending = [(address, page)]
         while pending:
             at, body = pending.pop()
-            for url, name in regions(own(body), at):
+            for url, name in (*regions(own(body), at), *pressed(own(body))):
                 if not _wanted(urlsplit(url).path):
                     continue
                 answer = self._save_answer(client, url, name, fragments)
@@ -583,9 +579,8 @@ class DemoBuild(TestCase):
         """Every address with a query the pages offered, up to _COPY_DEPTH
         copies from a page, saved as a page under ``__q/``, and each page
         those copies link that no page did (a search's results, an audit
-        entry on a filtered day); what a script reads with a query, as an
-        answer; and a search for each word of the pages' names, in the
-        command center too. The list ``demo-theme.js`` reads."""
+        entry on a filtered day); and a search for each word of the pages'
+        names, in the command center too. The list ``demo-theme.js`` reads."""
 
         searches = sorted(
             {
@@ -601,16 +596,12 @@ class DemoBuild(TestCase):
         # found nearer later (a page reached from a copy links it) is read again.
         tried: dict[str, int] = {}
         palette: list[str] = []
-        read: set[str] = set()
-        while True:
-            if pending := _unsaved_copies(offered, tried):
-                tried.update((address, offered.variants[address]) for address in pending)
-                copies = self._save_copies(client, pending, variants, fragments, offered)
-                if not palette:
-                    palette = [self._save_palette(client, word, fragments, offered) for word in [*searches, _NOTHING]]
-                    copies += palette
-            elif not (copies := self._save_reads(client, offered, read, fragments)):
-                break
+        while pending := _unsaved_copies(offered, tried):
+            tried.update((address, offered.variants[address]) for address in pending)
+            copies = self._save_copies(client, pending, variants, fragments, offered)
+            if not palette:
+                palette = [self._save_palette(client, word, fragments, offered) for word in [*searches, _NOTHING]]
+                copies += palette
             links = [unescape(href) for copy in copies for href in _HREF.findall(own(copy))]
             self._walk(client, links, seen, fragments, offered)
         return {
@@ -625,15 +616,6 @@ class DemoBuild(TestCase):
                 url for spec in capability_registry() if spec.effect is Effect.READ if (url := command_url(spec.name))
             ),
         }
-
-    def _save_reads(self, client: Client, offered: _Offered, read: set[str], fragments: dict[str, str]) -> list[str]:
-        """Each answer a script reads with a query not read yet, added to
-        ``read``. It is drawn on its page, so its links are followed as a
-        page's are."""
-
-        unread = sorted(offered.reads - read)
-        read.update(unread)
-        return [answer for address in unread if (answer := self._save_answer(client, address, "", fragments))]
 
     def _save_palette(self, client: Client, word: str, fragments: dict[str, str], offered: _Offered) -> str:
         """The command center's answer for ``word``, a copy's worth from a page."""

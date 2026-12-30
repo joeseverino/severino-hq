@@ -21,6 +21,7 @@ lazy from .findings.pocket_id import pocket_id_reading
 lazy from .glance import dashboard_machines
 lazy from .machines import machine_catalog
 lazy from .pocket_id_manager import manager_url, registration
+lazy from .security_checks import by_tailnet
 lazy from .ui import ended
 lazy from .unit_flow import backup_waits
 
@@ -95,6 +96,12 @@ def steps(principal: Principal) -> tuple[SetupStep, ...]:
         *_pocket_id_steps(),
     )
     return tuple(step for step in found if step is not None and principal.permits(step.needs))
+
+
+def install_guide() -> str:
+    """The page of the install guide this HQ was set up from, by whether a tailnet is its private way in."""
+
+    return docs_url("Install.md" if by_tailnet() else "Install-Without-Tailscale.md")
 
 
 def remaining(principal: Principal) -> tuple[SetupStep, ...]:

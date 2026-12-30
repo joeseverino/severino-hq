@@ -184,7 +184,7 @@ def _body(body: Body, heading: str, context: Context) -> SafeString:
             return Drawing(context).included(
                 "partials/_form.html",
                 form=body.of,
-                verb=body.verb,
+                verb=_verb(body),
                 cancel_url=body.cancel,
                 note=body.note,
                 method=body.method,
@@ -229,6 +229,24 @@ def _withheld(form: Form, context: Context) -> PageAction | None:
     press = view.press(form.of) if isinstance(view, PostedOnce) else None
     refused = press.refused if press is not None else None
     return PageAction(form.verb, "", refusal=refused.said, fix_url=refused.fix_url) if refused is not None else None
+
+
+def _verb(form: Form) -> str | SafeString:
+    """What a form's button says. One whose words turn with what its fields hold (one that says what
+    changing it does is edited, its box asks for a preview) holds each, and the stylesheet shows the
+    one that is so in the width of the widest (forms.css)."""
+
+    marks = [vars(field) for field in form.of.fields.values()]
+    words = {"drawn": form.verb}
+    if any("change_effect" in each for each in marks):
+        words["changed"] = "Save and apply"
+    for each in marks:
+        if "previews" in each:
+            words["drawn"], words["preview"] = each["previews"]
+    if len(words) == 1:
+        return form.verb
+    drawn = (format_html('<span data-says="{}">{}</span>', when, said) for when, said in words.items())
+    return safe(format_html('<span class="form-verb" data-words="{}">', "\n".join(words.values())), *drawn, "</span>")
 
 
 def _asked(asked: Asked, heading: str, context: Context) -> SafeString:

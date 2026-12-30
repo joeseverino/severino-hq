@@ -355,7 +355,7 @@ class SitePublishTests(TestCase):
             sent = keyed({"hostname": "vault.example.com", "server": EDGE, "upstream": "8200"})
             answer = execute_capability(PUBLISH, sent, principal=mcp_principal())
             said = str(change_said(ApprovalRequest.objects.get(pk=answer["approval"]["id"])))
-            self.assertRegex(said, r"^Access: Anyone on the network, DNS name: .+vault\.example\.com 8200$")
+            self.assertRegex(said, r"^Access: Anyone on the network, Name points to: .+vault\.example\.com 8200$")
 
     def test_hq_writes_a_name_only_through_an_adguard_home_and_in_no_domain_another_provider_holds(self):
         with self.sites.holding("site-done"):

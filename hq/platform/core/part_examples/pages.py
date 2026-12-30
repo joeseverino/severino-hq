@@ -23,6 +23,7 @@ lazy from hq.platform.application.display_words import Code
 lazy from hq.platform.application.freshness import CURRENT, NEVER, STALE, Freshness, ReadCadence
 lazy from hq.platform.application.labels import Listed
 lazy from hq.platform.application.linked import Linked
+lazy from hq.platform.application.moments import when
 lazy from hq.platform.application.page_body import (
     Asked,
     Band,
@@ -106,7 +107,7 @@ def _palette() -> dict[str, Any]:
 
     return {
         "q": "example",
-        "palette_estate": [
+        "palette_groups": [
             {
                 "key": "estate",
                 "label": "Machines, services and domains",
@@ -114,29 +115,25 @@ def _palette() -> dict[str, Any]:
                     found("machine", "example-host-01", "An example machine", "Machine", "Online"),
                     found("service", "example.example.com", "An example service", "Service", "Public", "Proxied"),
                 ),
-            }
-        ],
-        "palette_search_groups": [
+            },
             {
-                "scope": "projects",
+                "key": "search-projects",
                 "label": "Projects",
                 "items": (
-                    {
-                        "title": "Example project with a long descriptive name",
-                        "badge": "example-01",
-                        "url": "/example/",
-                        "timestamp": datetime(2026, 3, 2, 9, 30, tzinfo=UTC),
-                        "snippet": (("An ", False), ("example", True), (" line the search found.", False)),
-                    },
+                    found(
+                        "record",
+                        "Example project with a long descriptive name",
+                        "An example line the search found.",
+                        when(datetime(2026, 3, 2, 9, 30, tzinfo=UTC)),
+                        "Active",
+                    ),
                 ),
-            }
-        ],
-        "palette_groups": [
+            },
             {
                 "key": "commands",
                 "label": "Commands",
                 "items": (found("command", "Example removal", "Remove an example and its history", "Command"),),
-            }
+            },
         ],
         "palette_count": 4,
         "match_total": 9,

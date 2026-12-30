@@ -176,6 +176,9 @@ class CommandFormBrowserTests(BrowserGate):
             "the row paints a band in its place",
         )
 
+        self.page.locator(self.css(SELECTORS["choice"])).last.select_option("No example group")
+        self.assertFalse(self.page.evaluate(_MARKED, self.css(SELECTORS["save_bar"])), "put back, nothing is edited")
+
     def test_the_closing_row_covers_what_scrolls_beneath_it_only_while_stuck(self):
         self.open_settings()
         if not self.page.evaluate("CSS.supports('container-type: scroll-state')"):

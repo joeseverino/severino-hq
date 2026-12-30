@@ -29,7 +29,7 @@ from hq.platform.application.pieces import Partial
 from hq.platform.application.pocket_id_manager import MANAGER_SECTION, card, registration, sign_in
 from hq.platform.application.resource_operations import ACTION_CAPABILITY
 from hq.platform.application.routes import reverse
-from hq.platform.application.security import web_principal
+from hq.platform.application.security import Capability, web_principal
 from hq.platform.application.tables import Cell, Piece
 from hq.platform.application.tone import Phrase
 from hq.platform.application.ui import counted
@@ -56,6 +56,12 @@ class ConnectionListView(PageMixin, TemplateView):
     def _connections(self):
         return connections_context(principal=web_principal(self.request.user))
 
+    @cached_property
+    def _connects(self) -> bool:
+        """Whether its reader may add a connection, so is shown how."""
+
+        return web_principal(self.request.user).permits(Capability.MANAGE_INFRASTRUCTURE)
+
     @override
     def get_page_actions(self):
         # Beside the title with every other page's controls, not on a line of
@@ -63,7 +69,7 @@ class ConnectionListView(PageMixin, TemplateView):
         inspect = reverse("connection")
         found = self._connections
         actions: list[PageAction | Ask] = []
-        if found.setups or found.unconfigured or found.again:
+        if self._connects and (found.setups or found.unconfigured or found.again):
             # What the page is for when growing HQ: always reachable, whether
             # anything is left unconnected or not.
             actions.append(
@@ -114,7 +120,7 @@ class ConnectionListView(PageMixin, TemplateView):
         return (
             table,
             self._setup("Add a connection", found.setups, found.unconfigured)
-            if found.groups and (found.to_connect or found.again)
+            if self._connects and found.groups and (found.to_connect or found.again)
             else None,
             self._manager_client(),
             self._sign_in_client(),
@@ -122,7 +128,7 @@ class ConnectionListView(PageMixin, TemplateView):
             # How each connection's credential is kept and scoped.
             Section("Credential checks", Checks(tuple(checks.results)), folded=True, aside=checks.count_line),
             # Once every provider has a connection, how to connect a second account closes the page.
-            self._setup("Add another account", found.again, again=True) if every else None,
+            self._setup("Add another account", found.again, again=True) if self._connects and every else None,
         )
 
     def _setup(self, heading, setups, others=(), *, again: bool = False) -> Section:

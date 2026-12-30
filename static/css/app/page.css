@@ -244,7 +244,7 @@ a:is(:hover, :focus-visible) > .muted { color: inherit; }
 .btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); --control-lift: none; }
 @media (hover: hover) { .btn.primary:hover { background: var(--accent-2); border-color: var(--accent-2); } }
 /* A pinned closing row's verb (`.save-bar`) is the page's one thing only once
-   its form has something to save (app.js's first-edit mark): until then it is
+   its form has something to save (app.js's mark): until then it is
    drawn as any other button. */
 form:not([data-changed]) .save-bar .btn.primary { background: var(--surface); color: var(--ink); border-color: var(--control-line, var(--line)); --control-lift: var(--shadow-sm); }
 @media (hover: hover) { form:not([data-changed]) .save-bar .btn.primary:hover { background: var(--surface-2); border-color: var(--line-strong); } }

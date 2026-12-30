@@ -61,12 +61,13 @@ read from a stale cache. A static host
 cannot do four things HQ relies on, and each is handled here, never in HQ:
 
 - **Partial page loads** send an `X-Fragment` header. The build saves each
-  response under `__fragments__/` and `demo.js` serves it from there.
+  response under `__fragments__/`, what a press
+  places among them (a Map card's details, a notification's panel), and
+  `demo.js` serves it from there.
 - **Addresses with a query** (a filter, a calendar day, Show all, a search,
   a page of a list, a Map node's details) are answered by HQ's server. The
   build saves each one a page links, each choice a filter offers (a checkbox,
-  a select's options), the first six pages of a list, each address a script
-  reads, and a search for each word of the name of everything the command
+  a select's options), the first six pages of a list, and a search for each word of the name of everything the command
   center offers (read from the declarations it searches), each word its box
   suggests and each word of the pages' names, under `__q/` and
   `__fragments__/`, and

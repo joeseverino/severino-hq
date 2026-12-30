@@ -152,11 +152,7 @@ MEASURED_ON_THE_MAC = (
     Release("mac-start", "Start HQ without the extensions", 236, 44.1),
 )
 IMPORTED = MEASURED_ON_THE_MAC[0]
-IMPORTED_SHA = "0123456789ab" + hexed("release", IMPORTED.name, length=28)
-
-
-def mac_sha(release: Release) -> str:
-    return IMPORTED_SHA if release is IMPORTED else hexed("release", release.name, length=40)
+IMPORTED_SHA = IMPORTED.sha
 
 
 def _drawn(page: str, changes: frozenset[str]) -> dict:
@@ -305,10 +301,10 @@ def reported(at: int) -> tuple[str, KeptRelease, tuple[Deployment, ...]]:
         (mac, ANONYMOUS, "when idle", round((87.1 + at % 3 * 0.4) * 1_048_576)),
         (mac, READY, "", 1.4 + at % 2 * 0.2),
         (production, ANONYMOUS, "", round((150.8 - at) * 1_048_576)),
-        (production, PEAK, "", round(164.6 * 1_048_576)),
+        (production, PEAK, "", round((164.6 + at % 3 * 2.3 - at) * 1_048_576)),
         (production, CPU, "", round(15.7 / (8.1 * 60), 4)),
     )
-    sha, live = mac_sha(release), timezone.now() - ended(release)
+    sha, live = release.sha, timezone.now() - ended(release)
     kept = KeptRelease(
         went_live_at=live,
         measurements=tuple(
@@ -331,7 +327,7 @@ def reported(at: int) -> tuple[str, KeptRelease, tuple[Deployment, ...]]:
 def kept_at(commit: str) -> datetime:
     """When the sweep after the release ``commit`` went live kept its snapshot."""
 
-    mac = {mac_sha(release): release for release in MEASURED_ON_THE_MAC}
+    mac = {release.sha: release for release in MEASURED_ON_THE_MAC}
     release = mac.get(commit) or next(release for release in RELEASES if release.sha == commit)
     return timezone.now() - ended(release) + SETTLE
 

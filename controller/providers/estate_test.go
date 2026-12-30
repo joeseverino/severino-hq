@@ -291,11 +291,20 @@ func (e *estate) connections() runtime.Connections {
 	)
 }
 
+// undialed is the controller's own client over an estate that answers for
+// every address, so none is dialed and no rule on dialing is asked.
+type undialed struct{ *runtime.HTTPClient }
+
+func (u undialed) Fetch(ctx context.Context, document runtime.Document) ([]byte, error) {
+	document.Dial = nil
+	return u.HTTPClient.Fetch(ctx, document)
+}
+
 // controller is the estate's controller as a run starts it, with nothing read.
 func (e *estate) controller() *Controller {
 	roots := x509.NewCertPool()
 	roots.AddCert(r2Server().Certificate())
-	r := New(e.env, e.held, &runtime.HTTPClient{Transport: e, Timeout: time.Minute}, roots)
+	r := New(e.env, e.held, undialed{&runtime.HTTPClient{Transport: e, Timeout: time.Minute}}, roots)
 	r.Now = func() time.Time { return estateNow }
 	r.Resolve = func(context.Context, string) (string, error) { return "192.0.2.100", nil }
 	r.Commands = &Commands{Env: e.env, Supplied: e.held,
@@ -309,11 +318,6 @@ func (e *estate) controller() *Controller {
 	r.Opener = fakeOpener{
 		"sealed|feed-school|" + calendarAddressSlot:  "https://feeds.example.com/a.ics",
 		"sealed|github-account-7|" + githubGrantSlot: `{"access": "ghu_000000000000000000000000000001", "refresh": "ghr_000000000000000000000000000001", "expires": "2999-01-01T00:00:00Z"}`,
-	}
-	r.FeedFetch = func(_ context.Context, address string, _ int64) ([]byte, error) { return e.fetched(address) }
-	r.Picture = func(_ context.Context, address string, _ int) (string, []byte, error) {
-		body, err := e.fetched(address)
-		return "image/gif", body, err
 	}
 	r.Units, r.TLS = e, e
 	return NewController(r, e.declared)
@@ -669,22 +673,6 @@ func (e *estate) Act(_ context.Context, machine, verb, name string) error {
 		err = runtime.HTTPRefusal(given.Status)
 	}
 	return err
-}
-
-// fetched is a public address's answer, its failure as the fetchers say it.
-func (e *estate) fetched(address string) ([]byte, error) {
-	at, err := url.Parse(address)
-	if err != nil {
-		return nil, err
-	}
-	given, err := e.answer(asked{request: named("GET " + at.Host + at.RequestURI())})
-	if err != nil {
-		return nil, &ProviderError{Message: "no answer", Failure: runtime.FailureClassNetwork, Err: err}
-	}
-	if given.Status != http.StatusOK {
-		return nil, runtime.HTTPRefusal(given.Status)
-	}
-	return given.Body, nil
 }
 
 // requests is the name of each request asked, in order.

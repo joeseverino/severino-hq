@@ -26,7 +26,7 @@ from hq.platform.core.models import AgentDevice, AgentIdentity, AuditLog, Linked
 
 from . import doors, rehearsals
 from .agents import AGENT
-from .names import CONTAINERS, MACHINE, days_back, hexed, on
+from .names import CONTAINERS, MACHINE, days_back, hexed, now, on
 from .records import RUNBOOKS
 from .work import ARCHIVED
 
@@ -90,6 +90,12 @@ def _mirrored(_record, _action):
     return {"metadata": SYNC, "operation_id": doors.stamp(doors.mcp())["operation_id"]}
 
 
+def _receipt_filed(receipt):
+    """Minutes after the expense it is of, on whose page it was added."""
+
+    return min(on(receipt.date, "expense", receipt.related_expense_id) + timedelta(minutes=4), now())
+
+
 # Each kind the estate writes: its model, the door its rows came through
 # (``None``: the one the step that writes it binds), and when a record of it
 # was made and last changed. A record kept by hand with no operator to keep it
@@ -111,7 +117,7 @@ KINDS = (
         lambda c: (on(c.published_at - timedelta(days=3), c.slug), on(c.published_at, c.slug)),
     ),
     (Expense, _by_hand("expenses:create", "expenses:edit", "pk"), lambda e: (on(e.date, "expense", e.pk),) * 2),
-    (Receipt, _by_hand("receipts:create", "receipts:edit", "pk"), lambda r: (on(r.date, "receipt", r.pk),) * 2),
+    (Receipt, _by_hand("receipts:create", "receipts:edit", "pk"), lambda r: (_receipt_filed(r),) * 2),
     (Asset, _by_hand("assets:create", "assets:edit", "slug"), lambda a: (on(a.purchase_date, a.slug),) * 2),
     (
         Entry,

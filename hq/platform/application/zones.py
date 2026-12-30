@@ -490,6 +490,7 @@ def _swept_record_zones() -> set[str]:
     return {normalized_hostname(record.zone) for _snapshot, record in last_held(DnsRecordRecord, connected=True)}
 
 
+@projected
 def zone_names() -> tuple[str, ...]:
     """Every domain HQ knows. See ``zone_reads``."""
 

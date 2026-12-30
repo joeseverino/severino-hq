@@ -980,15 +980,17 @@ def _tell_deployment(deployments: list[Deployment], fact: Deployment, at: dateti
     deployments.insert(0, fact.model_copy(update=status))
 
 
+@projected
+def _by_key() -> dict[RepositoryKey, Repository]:
+    return {repository_key(name): repo for name, repo in repositories().items()}
+
+
 def repository_for(url: str) -> Repository | None:
     """The repository a URL or an ``owner/name`` names, however its case is
     written, when the App reads it."""
 
-    def load() -> dict[RepositoryKey, Repository]:
-        return {repository_key(name): repo for name, repo in repositories().items()}
-
     key = repository_key(url)
-    return read_once("github_estate.by_key", load).get(key) if key else None
+    return _by_key().get(key) if key else None
 
 
 def last_push(record: Any) -> datetime | None:

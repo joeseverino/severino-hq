@@ -120,8 +120,16 @@ select:not(:has(option[value="other"]:checked)) + .select-other { display: none;
 .form-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4); margin-top: var(--space-6); }
 .form-actions-note { font-size: var(--text-xs); }
 /* A form whose changes reach a field that declares what it will cause
-   (`data-change-effect`, app.js) says so on the button that causes it. */
-.form.has-change-effect .form-actions button[type="submit"] { background: var(--accent-2); border-color: var(--accent-2); }
+   (`data-change-effect`, marked by app.js) says so on the button that causes
+   it. The button holds each of its words (section_tags._verb) and is as wide
+   as the widest, so turning from one to another moves nothing. */
+.form:has([data-change-effect][data-changed]) .form-actions button[type="submit"] { background: var(--accent-2); border-color: var(--accent-2); }
+.form-verb { display: inline-grid; }
+.form-verb::after { content: attr(data-words) / ""; block-size: 0; white-space: pre; visibility: hidden; }
+.form:not(:has([data-change-effect][data-changed])) .form-verb > [data-says="changed"],
+.form:has([data-change-effect][data-changed]) .form-verb > :not([data-says="changed"]),
+.form:not(:has([data-previews] :checked)) .form-verb > [data-says="preview"],
+.form:has([data-previews] :checked) .form-verb > :not([data-says="preview"]) { display: none; }
 /* A row's editor ({% row_editor %}), in the line beneath its row: one panel
    on the name's edge, as the row's other parts are (tables.css opens it with
    no script). */

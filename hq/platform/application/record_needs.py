@@ -28,7 +28,7 @@ from .approval_subjects import Declaration
 from .checks import Need, Reading
 from .derived_inputs import removals_pending
 from .inventory import record_identity
-from .projection import read_once
+from .projection import projected
 from .security import Principal, is_interactive
 lazy from .connections.rows import offered_rows
 lazy from .connections.setup import docs_url
@@ -37,10 +37,7 @@ lazy from .infrastructure import AUTHORED_KINDS
 lazy from .machines import supervision
 
 LIFECYCLE_VERBS: Final = frozenset({"start", "stop", "restart", "reset-failed", "enable"})
-
-
-def _manages():
-    return read_once("record_needs.manages", manages_through)
+_manages = projected(manages_through)
 
 
 def writable(kind: str, spec: Mapping[str, Any]) -> Mapping[str, Any]:

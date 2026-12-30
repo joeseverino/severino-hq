@@ -85,6 +85,8 @@ type Transport interface {
 	// Download reads the body behind a signed link address hands out, cut at
 	// limit bytes, with none of headers sent past the link.
 	Download(ctx context.Context, address string, headers map[string]string, limit int64, read func(io.Reader) error) (runtime.Answer, error)
+	// Fetch reads one document from outside the estate.
+	Fetch(ctx context.Context, document runtime.Document) ([]byte, error)
 }
 
 // Action is a registered handler as the controller dispatches it: the
@@ -171,14 +173,9 @@ type Registry struct {
 	Extensions []runtime.AdmittedExtension
 	// Opener opens what HQ sealed to this controller; nil opens nothing.
 	Opener runtime.Unsealer
-	// FeedFetch GETs a calendar feed of at most limit bytes; nil reaches
-	// public addresses alone (fetchFeed).
-	FeedFetch func(ctx context.Context, address string, limit int64) ([]byte, error)
 	// subjects is what of a kind was asked for by itself
 	// (runtime.SweepRead), handed to Inventory.
 	subjects map[string][]string
-	// Picture GETs an image of at most limit bytes: its kind and its bytes. Nil fetches over HTTPS.
-	Picture func(ctx context.Context, address string, limit int) (string, []byte, error)
 	// ACMEHTTP reaches the certificate authority; nil trusts the controller's roots.
 	ACMEHTTP *http.Client
 	actions  map[actionKey]Action

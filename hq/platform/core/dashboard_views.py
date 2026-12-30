@@ -22,7 +22,6 @@ from hq.platform.application.calendar import calendar_month, month_of
 from hq.platform.application.capabilities import command_spec
 from hq.platform.application.command_forms import command_form_class
 from hq.platform.application.command_targets import CommandTargetOption
-from hq.platform.application.connections.setup import docs_url
 from hq.platform.application.dashboard import dashboard_highlights, operating_snapshot
 from hq.platform.application.derivations import every_revision
 from hq.platform.application.domains import dashboard_panels
@@ -180,7 +179,7 @@ class DashboardView(PageMixin, TemplateView):
         left = getting_started.remaining(self.principal)
         if not left:
             return None
-        guide = Cell("Install guide", docs_url("Install.md"), external=True)
+        guide = Cell("Install guide", getting_started.install_guide(), external=True)
         return Section(
             "Get started",
             short_list(
@@ -251,8 +250,7 @@ class DashboardView(PageMixin, TemplateView):
         waits = notifications.count_waiting(self.snapshot["notifications"])
         context.update(
             last_read=last_read(),
-            # While work on a row is under way its count follows it, as the row does.
-            notifications_moving=any(item.get("under_way") for item in self.waiting),
+            notifications_moving=notifications.moves(self.waiting),
             notification_count=waits,
             show_notification_count=True,
             **_glance(self.request, controller),

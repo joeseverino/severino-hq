@@ -97,7 +97,6 @@ SAMPLES: dict[str, Callable[[Seeded], dict[str, Any]]] = {
     "zones:detail": lambda _s: {"zone": ZONES[0]},
     "zones:mail": lambda _s: {"zone": ZONES[0]},
     "control_plane:machine": lambda _s: {"name": "lab-1"},
-    "control_plane:topology_node": lambda _s: {"node": "machine:lab-1"},
     "control_plane:service": lambda s: {"hostname": s.resource.spec["domain"]},
     "control_plane:detail": lambda s: {"key": s.resource.key},
     "control_plane:edit": lambda s: {"key": s.resource.key},

@@ -812,7 +812,7 @@ def _signed_in(context: OperationContext) -> Any:
     # asgiref compares a variable's values when it restores a context
     # (``asgiref.sync._restore_context``), and comparing the lazy user would
     # load it from the session on the event loop's thread.
-    return signed_in(request_context.current()) or (context.person() if context.person else None)
+    return context.person() if context.person else signed_in(request_context.current())
 
 
 def bound_who() -> Attribution:

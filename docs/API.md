@@ -152,9 +152,10 @@ after it. Who it acts for decides how it signs in:
 
 **As the person using it.** In Pocket ID, add a client. Give it an ID you choose,
 its callback address (`http://127.0.0.1:8765/callback` for a program on a
-laptop), **Public client** on, and the groups that may sign in. Press **Apply HQ's config** on
-Pocket ID's card in **Connections**, so HQ knows it. Then grant it in HQ at `/commands/agent.grant.set/`, with
-**On behalf of people**. It is on the Agents page from its first call.
+laptop), **Public client** on, and the groups that may sign in. In HQ, under
+**Connections**, press **Apply HQ's config** on Pocket ID's **Manager client** card, so HQ
+knows it. Then open **Agents** and press **Grant** on its row, under **Other clients in
+Pocket ID**. It is listed there as an agent from then on.
 
 **As itself.** Press **Add an agent** and open **Service agent**. Its row in
 Agents then lists each value to copy. Its assertion is a JWT signed with its

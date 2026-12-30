@@ -57,13 +57,14 @@ lazy from .effects import Effect
 lazy from .entity_links import entity_link, kind_label, record_name
 lazy from .history import Acts, asked_by, asking, who_did_each
 lazy from .instance_rows import does, filed_after, past, refusal, taken_on, waits
-lazy from .labels import capfirst, dotted, lower_first, say
+lazy from .labels import Commit, capfirst, dotted, lower_first, say
 lazy from .moments import Span
 lazy from .outbound_work import job_names
 lazy from .read_requests import read_request_lifetime
 lazy from .references import Kind
 lazy from .resource_operations import ACTION_CAPABILITY, FOLLOWED
 lazy from .run_reads import work_item
+lazy from .web_addresses import commit_page
 
 if TYPE_CHECKING:
     from .entity_links import EntityLink
@@ -141,6 +142,8 @@ class WorkRun:
     resource: str = ""
     # A run in check mode, which changes nothing (``RunCommand.check``).
     preview: bool = False
+    # The commit a publish made live, on its host's page.
+    commit: Commit | None = None
 
     @property
     def tone(self) -> Tone:
@@ -445,13 +448,9 @@ def _untaken(operation: OperationRequest, seen: JobState) -> str:
     )
 
 
-def _held(operation: OperationRequest, seen: JobState) -> str:
-    """Why queued work is offered to no claim (``controller.held``), "" for any
-    other. Read once for a page."""
-
-    if seen != JobState.QUEUED:
-        return ""
-    return read_once("work_runs.held", lambda: held(OperationRequest.objects.all())).get(str(operation.pk), "")
+@projected
+def _held() -> dict[str, str]:
+    return held(OperationRequest.objects.all())
 
 
 def run_rows(operations: Iterable[OperationRequest], who: Mapping[str, Attribution] | None = None) -> list[WorkRun]:
@@ -833,7 +832,18 @@ def _run_row(operation: OperationRequest, now: datetime, by: Attribution) -> Wor
         effect=effect,
         resource=record.key if record else "",
         preview=asked.get(CHECK) is True,
+        commit=_live_at(status) if seen == JobState.SUCCEEDED else None,
     )
+
+
+def _live_at(status: Mapping[str, Any]) -> Commit | None:
+    """The commit a publish merged and its server then loaded; None for one that did not."""
+
+    merged = status.get("merged")
+    if not merged or not status.get("applied"):
+        return None
+    # A pull request's page is two steps under its repository's.
+    return Commit(merged["commit"], commit_page(merged["url"].rsplit("/", 2)[0], merged["commit"]))
 
 
 def _kind_of(action: str, procedure: str) -> str:
@@ -856,11 +866,12 @@ def _said(
     """How an operation went, in a sentence: one not yet ended says that its
     worker stopped, or what it waits for (``_untaken``, ``_held``), else only
     its state, in the State column; a run's from how it ended (``run_said``);
-    any other's the condition that says what went wrong, else what its
-    controller said, else how many of a server's sites answered it."""
+    any other's the condition that says what went wrong, else how many of a
+    server's sites answered it, else what its controller said."""
 
     if operation.state in UNENDED:
-        return STOPPED_REPORTING if seen == JobState.LOST else str(dotted(untaken, _held(operation, seen)))
+        waits = _held().get(str(operation.pk), "") if seen == JobState.QUEUED else ""
+        return STOPPED_REPORTING if seen == JobState.LOST else str(dotted(untaken, waits))
     result = operation.result or {}
     if operation.action == OperationRequest.Action.RUN:
         return run_said(result, evidence)
@@ -869,9 +880,9 @@ def _said(
         active = holding(result.get("conditions"))
         return Quoted((active[0].get("message") if active else "") or said)
     sites = ((result.get("status") or {}).get("answered") or {}).get("sites")
-    if (told := (problem or {}).get("message") or said) or not sites:
-        return Quoted(told)
-    return sites_answered([each["answers"] for each in sites])
+    if sites and not problem:
+        return sites_answered([each["answers"] for each in sites])
+    return Quoted((problem or {}).get("message") or said)
 
 
 def shown_result(result: dict[str, Any]) -> dict[str, Any]:

@@ -27,6 +27,7 @@ from .names import (
     PORTAINER,
     SERVICES,
     SSH,
+    VERSIONS,
     VIEWER_PHONE_NAME,
     ZONE,
     container_id,
@@ -52,7 +53,7 @@ SHARED_NAME, SHARED = f"media.{ZONE}", ("immich", "jellyfin")
 FORMER_PROXY, FORMER_NAME = "nginx-proxy-manager", f"proxy.{ZONE}"
 # An app whose name its Caddy still forwards to, stopped.
 DOWN, DOWN_NAME, DOWN_PORT = "linkding", f"links.{ZONE}", 9090
-# A port the machine's trap listens on at its own address, beside the app published there on loopback.
+# A port the machine's honeypot listens on at its own address, beside the app published there on loopback.
 TRAPPED_PORT = next(port for name, port, _image in CONTAINERS if name == BUILT)
 # A name the edge machine's Caddy answers itself.
 ANSWERED_NAME = f"status.{ZONE}"
@@ -66,10 +67,10 @@ DISCARD = "100::"
 
 # Each container added: its image, whether it runs, its network, its published port and what its image exposes.
 ADDED: dict[str, tuple[str, bool, str, tuple[int, ...], tuple[int, ...]]] = {
-    TWIN: ("grafana/grafana:11.3.1", True, "bridge", (EDGE_PORT,), (3000,)),
-    DOWN: ("sissbruecker/linkding:1.36.0", False, "bridge", (DOWN_PORT,), (9090,)),
-    GATE: ("quay.io/oauth2-proxy/oauth2-proxy:v7.7.1", True, "host", (), ()),
-    FORMER_PROXY: ("jc21/nginx-proxy-manager:2.12.1", False, "host", (), (80, 81, 443)),
+    TWIN: (f"grafana/grafana:{VERSIONS['grafana']}", True, "bridge", (EDGE_PORT,), (3000,)),
+    DOWN: (f"sissbruecker/linkding:{VERSIONS['linkding']}", False, "bridge", (DOWN_PORT,), (9090,)),
+    GATE: (f"quay.io/oauth2-proxy/oauth2-proxy:{VERSIONS['oauth2-proxy']}", True, "host", (), ()),
+    FORMER_PROXY: (f"jc21/nginx-proxy-manager:{VERSIONS['nginx-proxy-manager']}", False, "host", (), (80, 81, 443)),
 }
 
 

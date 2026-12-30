@@ -20,6 +20,7 @@ from hq.config.networks import is_loopback
 from hq.domains.control_plane.observations.firewall import FirewallEnd, FirewallList, FirewallPath
 lazy from hq.config.serve import LISTENS_AT
 lazy from hq.domains.control_plane.connection_kinds import connection_kinds
+lazy from hq.domains.control_plane.observations.caddy import CaddyRouteRecord
 lazy from hq.domains.control_plane.observations.portainer import RuntimeRecord
 lazy from hq.domains.control_plane.provider_adapters.declarations import MACHINE_KIND
 lazy from hq.platform.core.network import host_of, split_endpoint
@@ -33,6 +34,7 @@ lazy from .automation_adoption import operation_registry, scan_result, scanned_f
 lazy from .automation_heads import settled_at
 lazy from .connections.rows import connection_rows
 lazy from .entity_links import provider_label
+lazy from .facts import sightings
 lazy from .github_estate import repositories
 lazy from .github_public import repository_key
 lazy from .hq_self import site_label
@@ -57,6 +59,9 @@ WELL_KNOWN_PORTS = {
     3389: "RDP",
     5432: "PostgreSQL",
 }
+# The port a proxy shows its certificate at, where the controller reads it.
+HTTPS = 443
+CADDY = "Caddy"
 # A grant entry naming one port, with its protocol when it names one.
 _ONE_PORT = re.compile(r"(?:(tcp|udp|sctp):)?([0-9]+)")
 
@@ -151,7 +156,9 @@ def every_port(machine: str, also: Iterable[int]) -> tuple[Port, ...]:
     numbers = {number for name, number in admitted if name == found.name}
     return tuple(
         admitted.get((found.name, number)) or Port(found.name, number, **evidence.of(found, number))
-        for number in sorted({*numbers, *also, *held_ports(found.name), *evidence.logins(found)})
+        for number in sorted(
+            {*numbers, *also, *held_ports(found.name), *evidence.logins(found), *evidence.sites(found)}
+        )
     )
 
 
@@ -188,6 +195,11 @@ class _Evidence:
     def __init__(self):
         rows = connection_rows()
         self.shells = [row for row in rows if points_at_host(row.endpoint)]
+        self.proxies = {
+            held.record.connection_ref
+            for held in sightings(CaddyRouteRecord)
+            if held.now and held.record.certificate is not None
+        }
         self.services = [row for row in rows if row.provider in connection_kinds() and not points_at_host(row.endpoint)]
 
     def logins(self, machine) -> set[int]:
@@ -195,6 +207,11 @@ class _Evidence:
 
         ports = (split_endpoint(row.endpoint)[1] for row in self.shells if row.connection_ref in machine.reached_by)
         return {int(port) for port in ports if port.isdigit()}
+
+    def sites(self, machine) -> set[int]:
+        """The port its Caddy was read showing a site's certificate at."""
+
+        return {HTTPS} if self.proxies.intersection(machine.reached_by) else set()
 
     def of(self, machine, number: int) -> dict:
         bound: list[Binding] = []
@@ -216,6 +233,8 @@ class _Evidence:
             if row.connection_ref in refs and port == str(number):
                 bound.append(Binding(address))
                 serves.append(provider_label("ssh"))
+        if not serves and number in self.sites(machine):
+            serves.append(CADDY)
         names = {str(name).lower() for name in (machine.name, *machine.aliases)}
         addresses = {host_of(address) for address in machine.addresses}
         for row in self.services:

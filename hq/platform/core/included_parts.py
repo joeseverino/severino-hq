@@ -596,7 +596,7 @@ PARTS = (
         *Catalog:* `part/form-actions-in-place`. *Walk:* `FragmentBrowserTests`.
 
         **A pinned row's verb is primary once there is something to save.** A form with `bar=True`
-        stands among a page's other sections, so until its first edit marks it (`data-changed`) its
+        stands among a page's other sections, so while nothing in it is edited (`data-changed`) its
         verb is drawn as any other button. A form that is the page keeps its verb primary from the
         first draw: saving is what that page is for. *Catalog:* `part/form-actions-bar` and
         `part/form-actions-bar-changed`.

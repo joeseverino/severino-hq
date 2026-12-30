@@ -8,25 +8,40 @@
 
 const hqWithin = (root, selector) => [...(root.matches?.(selector) ? [root] : []), ...root.querySelectorAll(selector)];
 
+// Where a form sends and whether it posts, as the button that sends it says or
+// the form does. Read from the attributes: a field named "action" stands in
+// place of the form's own property.
+const hqSends = (form, submitter) => {
+  const says = (name) => submitter?.getAttribute(`form${name}`) ?? form.getAttribute(name) ?? "";
+  return { address: new URL(says("action"), window.location.href).href, posts: says("method").toLowerCase() === "post" };
+};
+window.hqSends = hqSends;
+
 // What the reader has typed or chosen and not sent outlives an answer that
 // draws its field again: each field they changed takes their value back,
 // found by its form's address, its name and its place among fields of that
 // name. The form being sent takes the server's answer.
-const FIELDS = "input:not([type=hidden], [type=submit], [type=button], [type=reset], [type=image], [type=file]), textarea, select";
+const FIELDS = "input:not([type=hidden], [type=submit], [type=button], [type=reset], [type=image]), textarea, select";
 const checkable = (field) => field.type === "checkbox" || field.type === "radio";
 const fieldKey = (field) => {
   const scope = field.form || field.closest("[id]") || document;
   const same = hqWithin(scope, FIELDS).filter((other) => other.name === field.name);
-  const form = field.form?.id || field.form?.getAttribute("action") || "";
+  const form = field.form?.getAttribute("id") || field.form?.getAttribute("action") || "";
   return `${form} ${field.name} ${checkable(field) ? field.value : same.indexOf(field)}`;
 };
-// A field's state as it stands, or as the server drew it (`drawn`).
+// A field's state as it stands, or as the server drew it (`drawn`): none for
+// one in a list's row that is gone now, or was not there then (app.js). A list
+// drawn with nothing chosen stands at its first choice.
 const stateOf = (field, drawn = false) => {
+  if (field.closest("[data-row]")?.dataset.row === (drawn ? "added" : "removed")) return null;
   const [checked, selected, value] = drawn
     ? ["defaultChecked", "defaultSelected", "defaultValue"]
     : ["checked", "selected", "value"];
   if (checkable(field)) return field[checked];
-  return field.matches("select") ? [...field.options].map((option) => option[selected]).join() : field[value];
+  if (!field.matches("select")) return field[value];
+  const chosen = [...field.options].map((option) => option[selected]);
+  if (field.type === "select-one" && chosen.length && !chosen.includes(true)) chosen[0] = true;
+  return chosen.join();
 };
 const hqEdits = (regions, sent) =>
   new Map(
@@ -39,7 +54,8 @@ const hqReapply = (edits, roots) => {
   if (!edits.size) return;
   roots.flatMap((root) => hqWithin(root, FIELDS)).forEach((field) => {
     const key = field.name && fieldKey(field);
-    if (!edits.has(key)) return;
+    // A chosen file is the browser's to hold: no script puts one back.
+    if (!edits.has(key) || field.type === "file") return;
     const value = edits.get(key);
     if (checkable(field)) field.checked = value;
     else if (field.matches("select")) {

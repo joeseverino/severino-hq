@@ -43,6 +43,7 @@ from hq.platform.application.service_list import listed_service, listed_services
 from hq.platform.application.services import alias_summary, alias_target, fault_rows
 from hq.platform.application.site_flow import site_presses
 from hq.platform.application.site_publish import PUBLISH
+from hq.platform.application.site_servers import server_of
 from hq.platform.application.tables import Cell, DataTable, Fact
 from hq.platform.application.ui import counted
 from hq.platform.core.writes import CommandPress
@@ -243,6 +244,8 @@ class ServiceDetailView(RecordPageMixin, TemplateView):
         missing = map(missing_part, missing_facets(self.service))
         named = references.referenced_by("service", record["hostname"], principal=web_principal(self.request.user))
         also = counted(len(aliases), "other name", "other names") if aliases else None
+        server = server_of(record["hostname"])
+        site = server.site(record["hostname"]) if server is not None else None
         return (
             Section(
                 "Overview",
@@ -250,6 +253,7 @@ class ServiceDetailView(RecordPageMixin, TemplateView):
                     (
                         *map(summary_fact, record["summary"]),
                         Fact("Also at", also, tuple(map(Quoted, aliases)), icon="globe"),
+                        Fact("Note", Quoted(site["note"]) if site and site["note"] else None),
                     )
                 ),
             ),

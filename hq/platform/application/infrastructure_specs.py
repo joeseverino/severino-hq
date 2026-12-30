@@ -78,12 +78,11 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             subject_resource="records",
             change=infrastructure.saved,
             label=adding("record"),
-            # A machine page's own create: details for a machine the tailnet's
-            # declaration names, or a machine declared from nothing. A service
-            # page offers each kind that could supply one of its parts.
+            # A machine page's own create: its role and place on the dashboard,
+            # which HQ reads nowhere. A service page offers each kind that
+            # could supply one of its parts.
             variants=(
                 (MACHINE_DETAILS, "Add machine details"),
-                (MACHINE_KIND, "Add this machine to HQ"),
                 *(
                     (kind, adding(lower_first(kind_label(kind))))
                     for kind, provider in PROVIDERS.items()

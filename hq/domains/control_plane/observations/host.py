@@ -508,6 +508,23 @@ def _boot(record: HostBootRecord) -> Phrase:
     return _wrong("Came back healthy", said, _failed(record.units_failed))
 
 
+def skipped_before_boot(before: Iterable[Mapping[str, Any]], records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """``records``, each unit systemd has checked no condition of since its
+    machine started as it was last skipped before that: a restart sets nothing up."""
+
+    skipped = {
+        each["unit"]: each["condition_at"]
+        for each in before
+        if each.get("condition") == "no" and each.get("condition_at")
+    }
+    return [
+        {**each, "condition": "no", "condition_at": skipped[each["unit"]]}
+        if each["unit"] in skipped and not each.get("condition_at")
+        else each
+        for each in records
+    ]
+
+
 def security_waiting_since(last: Iterable[Mapping[str, Any]], records: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Each health record with when its security upgrades were first stated
     waiting, from the same machine's record kept last."""
@@ -701,6 +718,7 @@ OBSERVATIONS = (
         title=lambda record: str(record.title or SystemdName(record.unit).said),
         relation="HQ units",
         credential="none",
+        from_last=skipped_before_boot,
     ),
     ObservationSpec(
         TAILNET_LOCK_KIND,

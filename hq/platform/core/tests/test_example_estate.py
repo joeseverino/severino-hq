@@ -335,6 +335,12 @@ class ExampleEstateTests(TestCase):
         )
         self.assertEqual([live(url) for url in (self.machine, self.procedure)], ["run", "run"])
 
+    def test_the_bell_is_drawn_again_while_a_row_it_counts_can_be_answered(self):
+        for url in (reverse("notifications"), reverse("dashboard")):
+            with self.subTest(url):
+                (bell,) = select(self.page(url), "id", "notification-count")
+                self.assertEqual(bell.attrs.get("data-fragment-live"), "notifications")
+
     def test_the_queue_keeps_only_the_urgency_it_is_asked_for(self):
         every = self.page(reverse("notifications")).context["view"].notified[0]
         self.assertTrue(every)

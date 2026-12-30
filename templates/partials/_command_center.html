@@ -1,9 +1,9 @@
 {% comment %}
 Command Center: the palette the header's search opens, drawn once in its
 dialog (base.html). Its results are the fragment `results`, which the search
-page answers as its `results` part while a person types (fragment.js), and which
-the dialog draws first as a loading line; each group of options in them is
-the fragment `group`. Scripts and tests find each piece by its
+page answers as its `results` part as the dialog opens and while a person
+types (fragment.js), and which the dialog draws first as a loading line; each
+group of options in them is the fragment `group`. Scripts and tests find each piece by its
 `data-command-center-*` hook; the classes are the stylesheet's alone.
 {% endcomment %}
 <form class="command-center-palette" action="{% url 'search' %}" method="get" data-command-center-form>
@@ -22,36 +22,12 @@ the fragment `group`. Scripts and tests find each piece by its
 </form>
 
 {% partialdef results %}
-<div class="command-center-results" data-command-center-results data-fragment="{% url 'search' %}" data-fragment-name="results" data-fragment-failure="Couldn't load results.">
+<div class="command-center-results" data-command-center-results data-fragment="{% url 'search' as search_url %}{% if q and not loading %}{% with_query search_url q=q %}{% else %}{{ search_url }}{% endif %}" data-fragment-name="results" data-fragment-load data-fragment-failure="Couldn't load results.">
   {% if loading %}
     {% muted element="p" css="command-center-loading" %}Loading…{% endmuted %}
-  {% elif palette_estate or palette_groups or palette_search_groups %}
+  {% elif palette_groups %}
     <p class="visually-hidden" role="status">{{ palette_count|counted:"result" }}</p>
     <div id="command-center-options" class="command-center-options" role="listbox" aria-label="Results">
-      {% for group in palette_estate %}{% partial group %}{% endfor %}
-      {% for group in palette_search_groups %}
-        {# The palette's search groups, the same listbox group as the group fragment below. #}
-        <div role="group" aria-labelledby="command-center-group-search-{{ group.scope }}">
-          <div class="command-center-group-label eyebrow" id="command-center-group-search-{{ group.scope }}">{{ group.label }}</div>
-          {% url 'core:audit_list' as audit_url %}{% with_query audit_url q=q as audit_hits %}{% for item in group.items %}
-            <a id="command-center-option-search-{{ group.scope }}-{{ forloop.counter }}"
-               class="command-center-option"{{ item.url|default:audit_hits|href }}
-               role="option" aria-selected="false" tabindex="-1" data-command-center-option>
-              <span class="command-center-copy">
-                <span class="command-center-title">
-                  <strong>{{ item.title }}</strong>
-                  {% if item.badge %}<code>{{ item.badge }}</code>{% endif %}
-                </span>
-                {% if item.snippet %}{% muted %}{% for text, hit in item.snippet %}{{ text }}{% endfor %}{% endmuted %}{% endif %}
-              </span>
-              <span class="command-center-evidence">
-                {% if item.timestamp %}<span class="command-center-destination">{{ item.timestamp|when }}</span>{% endif %}
-              </span>
-              <span class="command-center-arrow" aria-hidden="true">→</span>
-            </a>
-          {% endfor %}
-        </div>
-      {% endfor %}
       {% for group in palette_groups %}{% partial group %}{% endfor %}
     </div>
     {% if match_total > palette_count %}

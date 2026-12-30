@@ -209,7 +209,7 @@ APPLIED = StepSpec(
 )
 
 # The example estate's path and its machine (``example_estate.firewall_steps``).
-_KEY = "docker-host-01/photos-answer"
+_KEY = "docker-host-01/uptime-immich"
 
 FIREWALL = SequenceSpec(
     WORKFLOW,
@@ -238,7 +238,7 @@ FIREWALL = SequenceSpec(
             PREVIEW,
             IDLE,
             row="waiting",
-            says="Runs after “Empty a cache” on edge-01.",
+            says="Runs after “Clear a cache” on edge-01.",
         ),
         "taken-back": Example("firewall-taken-back", _KEY, row="yours", says="Never applied"),
         "undone": Example("firewall-undone", _KEY, row="yours", says="Reverted"),

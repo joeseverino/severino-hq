@@ -29,13 +29,27 @@ const maxRefusalBytes = 64 << 10
 type HTTPClient struct {
 	Transport http.RoundTripper
 	Timeout   time.Duration
+	roots     *x509.CertPool
 }
 
 // NewHTTPClient is a client that trusts a server's certificate by roots.
 func NewHTTPClient(roots *x509.CertPool) *HTTPClient {
+	return &HTTPClient{Transport: repeating{trusting(roots)}, Timeout: DefaultRequestTimeout, roots: roots}
+}
+
+func trusting(roots *x509.CertPool) *http.Transport {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots}
-	return &HTTPClient{Transport: repeating{transport}, Timeout: DefaultRequestTimeout}
+	return transport
+}
+
+// Direct is a client for what speaks HTTP itself (a signed request, a
+// library), which leaves a redirect as the answer: what it signed names one
+// host. Each request is bounded by timeout.
+func (h *HTTPClient) Direct(timeout time.Duration) *http.Client {
+	return &http.Client{Transport: h.Transport, Timeout: timeout, CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}
 }
 
 // learnCredential learns the credential a request header carries: every

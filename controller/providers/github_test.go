@@ -11,10 +11,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"io"
 	"maps"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -437,37 +434,6 @@ func TestAnAvatarIsFetchedOnlyFromGitHubsPictureHost(t *testing.T) {
 	}
 	if found, err := r.githubAvatar(t.Context(), ""); err != nil || found != "" {
 		t.Errorf("an account with no picture: %q %v", found, err)
-	}
-}
-
-// A picture is what its bytes say it is, small, and at the address asked.
-func TestFetchPictureKeepsOnlyASmallImageFromTheAddressAsked(t *testing.T) {
-	png := "\x89PNG\r\n\x1a\n" + strings.Repeat("x", 40)
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		switch req.URL.Path {
-		case "/picture":
-			// What the response calls itself is not what is believed.
-			w.Header().Set("Content-Type", "text/plain")
-			_, _ = io.WriteString(w, png)
-		case "/page":
-			w.Header().Set("Content-Type", "image/png")
-			_, _ = io.WriteString(w, "<html><body>not a picture</body></html>")
-		case "/elsewhere":
-			http.Redirect(w, req, "/picture", http.StatusFound)
-		}
-	}))
-	t.Cleanup(server.Close)
-	kind, data, err := fetchPicture(t.Context(), server.URL+"/picture", len(png))
-	if err != nil || kind != "image/png" || string(data) != png {
-		t.Fatalf("%q %d bytes %v", kind, len(data), err)
-	}
-	for name, attempt := range map[string]struct {
-		path  string
-		limit int
-	}{"too large": {"/picture", len(png) - 1}, "not an image": {"/page", 1000}, "a redirect": {"/elsewhere", 1000}} {
-		if _, _, err := fetchPicture(t.Context(), server.URL+attempt.path, attempt.limit); err == nil {
-			t.Errorf("%s was kept", name)
-		}
 	}
 }
 

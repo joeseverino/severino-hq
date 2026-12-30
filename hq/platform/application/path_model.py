@@ -508,12 +508,6 @@ class ServicePath:
         return frozenset(found)
 
     @property
-    def observed_line(self) -> Listed[str]:
-        """What the observing readings say about the name, once each."""
-
-        return dotted(*dict.fromkeys(hop.phrase for hop in self.observed))
-
-    @property
     def primary(self) -> Route | None:
         return self.routes[0] if self.routes else None
 

@@ -1,6 +1,5 @@
-"""The page parts a template writes as tags, each drawn by its ``page_parts``
-dataclass's partial, so a page built in a template and one built in code
-look the same.
+"""The section part, which a template writes as a tag and a page built in code
+(``section_tags``) draws through the same function, so the two look the same.
 
 Not ``Library.simple_block_tag``, which parses only up to its end tag and
 renders the body before the function runs, so a nested section could not head
@@ -17,8 +16,7 @@ from django.template.base import FilterExpression, Parser, Token
 from django.template.library import TagHelperNode, parse_bits
 from django.utils.safestring import SafeString, mark_safe
 
-from hq.platform.application.page_parts import LAST_LEVEL, SECTION_PARTIAL, TOP_LEVEL, SectionPart
-from hq.platform.application.ui import counted_forms
+from hq.platform.application.page_parts import LAST_LEVEL, TOP_LEVEL, SectionPart
 from hq.platform.core.part_examples import section
 from hq.platform.core.template_literals import choices_of
 from hq.platform.core.template_parts import Option, Part, Purpose
@@ -33,20 +31,12 @@ _IDS = "hq.part_tags.ids"
 
 
 # The fields of SectionPart the tag fills itself rather than take as options:
-# its heading first, its parts, its data_* options and its level, and the body
-# code draws in place of the tag's own.
-_FILLED = frozenset({"heading", "data", "level", "template", "context"})
+# its heading first, its data_* options and its level.
+_FILLED = frozenset({"heading", "data", "level"})
 
 
 def _option(field: Field[Any]) -> Option:
     return Option(default=field.default, choices=choices_of(field.type), about=field.doc or "")
-
-
-def _counted(noun: str, nouns: str) -> None:
-    """Refuse a noun written without the plural a rule cannot spell for it."""
-
-    if noun:
-        counted_forms(noun, nouns or None)
 
 
 def _section() -> Part:
@@ -77,16 +67,12 @@ def _section() -> Part:
         with no inset and no second border, as a card's flush list group does in Bootstrap. That is a
         table's region, a band of facts, a row of metrics, a month's grid, or a list whose rows carry
         their own padding. Prose, facts and the empty line sit in the frame's padding. With no body it
-        draws its empty part as the empty state's line, followed by the link that fills it when
-        `remedy_label` and `remedy_url` name one (`{% section "Receipts" remedy_label="Upload one"
-        remedy_url=url %}{% empty %}No receipts.{% endsection %}`), and with neither it draws nothing.
+        draws its empty part as the empty state's line, and with neither it draws nothing.
         When it counts nothing, its heading stands without a 0 over the line that says none, so that line
         is read under the name of what is missing; a closed fold keeps its 0.
 
         Its count is of what it holds: `counts` takes the rows themselves (a list, a table's `things`), never
-        their number, so the heading cannot say more or fewer than the body shows. `noun` words the count
-        where the number alone would not say what it counts (`counts=groups noun="image"`, "3 images"), and
-        `nouns` its plural, which a noun of more than one word is written with (`noun="key set" nouns="key sets"`).
+        their number, so the heading cannot say more or fewer than the body shows.
 
         `more_label` and `more_url` end the aside with the quiet link to the whole of what the section
         shows part of ("All records", "All runs"), after a dot when the aside says something too, never a
@@ -134,20 +120,18 @@ def _section() -> Part:
         it, and a template meets that only as it renders. A heading that names a moment gives it as
         `moment`, in the `when` form `|when` takes, and the part draws the `<time>`: after the heading's
         words, quieter than them (`{% section day.name moment=day.day when="day" %}`), or as the whole
-        heading when it has none (`{% section moment=month when="month" %}`). A page built in code builds
-        the same part as `page_parts.SectionPart`, its body drawn from `template` and `context`, and writes
-        `{{ part }}`. The part is the head, the frame and the spacing between, so a page states the
-        content and never the spacing, the frame or the count's look.
+        heading when it has none (`{% section moment=month when="month" %}`). The part is the head, the
+        frame and the spacing between, so a page states the content and never the spacing, the frame or
+        the count's look.
         """,
         classes=("section-edge", "section-fit", "section-fold", "section-line", "section-tracks"),
         pieces=("partials/_section_head.html",),
-        partial=SECTION_PARTIAL,
+        partial="partials/_part_section.html",
         about="A titled part of a page in its frame, its head on the page and its body in the frame.",
         parts=parts,
         ordered={"heading": _option(named["heading"])},
-        options={name: _option(field) for name, field in named.items() if name not in _FILLED | set(parts)},
+        options={name: _option(field) for name, field in named.items() if name not in _FILLED},
         data=True,
-        refuses=(_counted,),
         example='{% section "Agents" counts=agents %}<p>Body</p>{% aside %}A line.{% empty %}None yet.{% endsection %}',
         states=section.SECTION_STATES,
     )

@@ -44,7 +44,7 @@ class Testbed(StrEnum):
 TESTBEDS = {
     Testbed.REHEARSAL: "Rehearsal on production's copy",
     Testbed.PRODUCTION: "Production once it went live",
-    Testbed.MAC: "The Mac's report on its showcase seed",
+    Testbed.MAC: "The Mac's report on the example homelab",
 }
 
 
