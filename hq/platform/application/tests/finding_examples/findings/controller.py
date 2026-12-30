@@ -435,7 +435,7 @@ EXAMPLES = (
                 raises=(
                     Raised(
                         on("moved.example.com at 10.0.0.10", "It answers 10.0.0.99"),
-                        presses=(KEEP_LIVE, RECONCILE),
+                        presses=(KEEP_LIVE, RECONCILE, UPDATE),
                     ),
                 ),
             ),
@@ -493,13 +493,13 @@ EXAMPLES = (
                     ),
                 ),
             ),
-            # Applying again is known not to work, so the change is kept or the declaration edited.
+            # Changed since it was applied, the change is kept, written over or the declaration edited.
             estate(
                 held("moved", conditions=DRIFTED),
                 raises=(
                     Raised(
                         on("moved.example.com at 10.0.0.10", "It answers 10.0.0.99"),
-                        presses=(KEEP_LIVE, UPDATE),
+                        presses=(KEEP_LIVE, RECONCILE, UPDATE),
                     ),
                 ),
             ),

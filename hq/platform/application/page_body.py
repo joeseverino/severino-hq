@@ -334,6 +334,8 @@ class Section:
     aside: Said = None
     # What may be asked of it, beside its heading; one its reader may not press is None.
     presses: tuple[PageAction | Ask | None, ...] = ()
+    # What is rarely asked of it, behind the menu that ends its presses.
+    menu: tuple[PageAction, ...] = ()
     # What is open about this part of the page's thing, drawn over its body;
     # None where nothing is ever filed here.
     problems: tuple[Told, ...] | None = None
@@ -374,7 +376,14 @@ class Section:
         no more, which the title of a page it opens already says, or it opens on an
         account, whose own name is its title. A fold is opened by its heading."""
 
-        beside = self.folded or self.more or self.lede or any(self.presses) or not Cell.saying(self.aside).says_nothing
+        beside = (
+            self.folded
+            or self.more
+            or self.lede
+            or any(self.presses)
+            or self.menu
+            or not Cell.saying(self.aside).says_nothing
+        )
         account = any(isinstance(each, Piece) and each.partial is Partial.IDENTITY for each in self.bodies[:1])
         return not beside and (account or isinstance(self.body, Band) or _are_facts(self.body))
 

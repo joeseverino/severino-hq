@@ -40,13 +40,13 @@ and the notifications' count.
     <div class="page-actions"{% if split.0|length > 2 %} data-many{% endif %}>
       {% for action in split.0 %}{% include "partials/_page_action.html" with extra="" heard=True stands="head" %}{% endfor %}{% if refresh %}{% include "partials/_ask.html" with ask=refresh heard=True stands="head" place="head-refresh" %}{% endif %}
       {% if split.1 or split.2 or refresh %}
-        <div class="overflow-menu{% if not split.2 %} is-copies{% endif %}" data-menu>
-          {% button "" icon="more" popovertarget="page-actions-more" heard="More actions" %}
-          <div class="overflow-menu-panel" id="page-actions-more" popover>
-            {% if split.1 or refresh %}<div class="overflow-menu-copies">{% for action in split.1 %}{% include "partials/_page_action.html" with extra="menu" stands="menu" %}{% endfor %}{% if refresh %}{% include "partials/_ask.html" with ask=refresh extra="menu" stands="menu" place="head-refresh-menu" %}{% endif %}</div>{% endif %}
-            {% for action in split.2 %}{% include "partials/_page_action.html" with extra="menu" stands="menu" %}{% endfor %}
+        {% with id="page-actions-more" copies=split.1 rest=split.2 %}{% partialdef menu inline %}<div class="overflow-menu{% if not rest %} is-copies{% endif %}" data-menu>
+          {% button "" icon="more" popovertarget=id heard="More actions" %}
+          <div class="overflow-menu-panel" id="{{ id }}" popover>
+            {% if copies or refresh %}<div class="overflow-menu-copies">{% for action in copies %}{% include "partials/_page_action.html" with extra="menu" stands="menu" %}{% endfor %}{% if refresh %}{% include "partials/_ask.html" with ask=refresh extra="menu" stands="menu" place="head-refresh-menu" %}{% endif %}</div>{% endif %}
+            {% for action in rest %}{% include "partials/_page_action.html" with extra="menu" stands="menu" %}{% endfor %}
           </div>
-        </div>
+        </div>{% endpartialdef %}{% endwith %}
       {% endif %}
     </div>
   {% endif %}

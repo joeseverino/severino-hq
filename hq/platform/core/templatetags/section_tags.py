@@ -289,6 +289,9 @@ def _section(section: Section, context: Context) -> SafeString:
     def parts() -> dict[str, str]:
         whole = [body.whole for body in section.bodies if isinstance(body, History) and body.whole]
         said, presses = _aside(section.aside, context), _presses(section.presses, context)
+        if section.menu:
+            more = unique_id(context, f"{section.id}-more")
+            presses += Drawing(context).included("partials/_page_head.html#menu", id=more, rest=section.menu)
         return {
             "body": _bodies(section, context),
             "aside": safe(said, " " if said and presses else "", presses),
@@ -480,7 +483,7 @@ def page_sections(
 
 
 def _pressed(parts: Iterable[PagePart]) -> Iterable[Any]:
-    return (press for part in parts if isinstance(part, Section) for press in part.presses)
+    return (press for part in parts if isinstance(part, Section) for press in (*part.presses, *part.menu))
 
 
 def _dialog(press: Any) -> PageDialog | None:
@@ -542,7 +545,8 @@ PAGE_SECTIONS = Part(
     is that `DataTable`, or the `Form` it is, which its title heads, a list something narrows has its `Filters` over it, and one with nothing to show is an `Empty`, filled by
     the page's own way unless it names one. What may be asked of a
     section, and what is open about its part of the thing, are its `presses` and `problems`, whose
-    Refresh is the head's. A press is quiet beside its heading, unless what it does asks to be seen (`boxed`).
+    Refresh is the head's. A press is quiet beside its heading, unless what it does asks to be seen (`boxed`),
+    and one rarely asked is behind its `menu`.
     What cannot be taken back is a `Confirm`: what it does, the one press that does it and the way back.
     One thing with what is beside it on a wide page is a `Split`.
     One that `follows` a read set is named in the page's `regions`, and is built alone when it is asked for.

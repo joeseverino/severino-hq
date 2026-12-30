@@ -25,6 +25,7 @@ from ..labels import field_label, lower_first, plural, prose, say
 from ..moments import Span, length, when
 from ..reading_facts import OnEachConnection, refusals, vault_nodes
 from ..resource_capabilities import UPDATE_CAPABILITY
+from ..resource_operations import RESTORES
 from ..tone import Phrase, Tone
 from ..topology_model import TopologyNode, TopologyRecord
 from ..ui import counted, ended
@@ -372,8 +373,15 @@ def _controller(machine: str) -> LookInto:
     return LookInto(machine=machine, service_unit=CONTROLLER_UNIT)
 
 
-def _keep_live(node: TopologyRecord) -> Press:
-    return Press("infrastructure.resource.accept_observed", node.key)
+def _which_to_keep(node: TopologyRecord) -> tuple[Press, ...]:
+    """The choice a record changed outside HQ leaves its operator: the change,
+    which loses nothing and so comes first, HQ's version written over it, or another."""
+
+    return (
+        Press("infrastructure.resource.accept_observed", node.key),
+        Press(RECONCILE, node.key, variant=RESTORES),
+        *((Press(UPDATE_CAPABILITY, node.key),) if _editable(node) else ()),
+    )
 
 
 def drift_evidence(node: TopologyRecord) -> tuple[tuple[str, str], ...]:
@@ -448,19 +456,11 @@ def _fault_said(node: TopologyRecord, otherwise: tuple[str, str]) -> tuple[str, 
 
 
 def _fault_remedies(node: TopologyRecord) -> tuple[Press, ...]:
-    """Drift has two honest answers, and reconciling alone is the destructive one.
-
-    Something changed the live record outside HQ. Reconciling pushes HQ's copy
-    over it; keeping it copies the change into HQ. Which is right is the
-    operator's call, so both are offered, the one that loses nothing first.
-    """
+    """HQ's config applied, or the choice where the live record was changed outside HQ."""
 
     if _reports_itself(node):
         return ()
-    restore = reconcile_remedy(node)
-    if node.status_label != DRIFT_LABEL:
-        return restore
-    return (_keep_live(node), *restore)
+    return _which_to_keep(node) if node.status_label == DRIFT_LABEL else reconcile_remedy(node)
 
 
 def _reports_itself(node: TopologyRecord) -> bool:
@@ -550,7 +550,7 @@ def _reconciled_but_still_wrong(estate: FindingEstate) -> tuple[Finding, ...]:
             # Applying again is the one thing already known not to work, so its
             # declaration is changed. Where the live record was, the choice is
             # which side to keep.
-            steps=(_keep_live(node), Press(UPDATE_CAPABILITY, node.key))
+            steps=_which_to_keep(node)
             if node.status_label == DRIFT_LABEL and _editable(node)
             else reconcile_remedy(node)
             if certificate is not None and places_at_fault(certificate)

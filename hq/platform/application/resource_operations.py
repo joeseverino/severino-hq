@@ -833,6 +833,8 @@ def request_lifecycle(
 
 # The variant of reconcile that a record only reporting on itself offers: reading it again.
 READS_AGAIN = "reads_again"
+# And of one changed outside HQ: what HQ holds, written over that change.
+RESTORES = "restores"
 
 # The capability that asks for each verb, so a page asks for one by its verb
 # and runs it through the capability runner like every other caller. A run is

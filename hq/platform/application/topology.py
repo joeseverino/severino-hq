@@ -49,6 +49,7 @@ from .record_errors import RecordNotFound
 from .references import Kind
 from .resource_capabilities import REMOVAL_CAPABILITY, UPDATE_CAPABILITY, resource_capabilities
 from .resource_context import record_summary, shared_names
+from .resource_operations import RESTORES
 from .security import Capability, Principal
 from .tone import Tone
 from .topology_answer import TOPOLOGY_SCHEMA_VERSION, TopologyAnswer, TopologySummary
@@ -109,7 +110,9 @@ def _resource_presses(resource: ManagedResource, *, removal_pending: bool, manag
         presses.append(Press("infrastructure.resource.accept_observed", key, name="keep_live"))
     reconcile = capabilities.actions.get("reconcile")
     if reconcile and reconcile.enabled:
-        presses.append(Press("infrastructure.resource.reconcile", key, name="reconcile"))
+        presses.append(
+            Press("infrastructure.resource.reconcile", key, variant=RESTORES if drifted else "", name="reconcile")
+        )
     renew = capabilities.actions.get("renew")
     if renew and renew.enabled:
         presses.append(Press("certificate.renew", key, name="renew"))

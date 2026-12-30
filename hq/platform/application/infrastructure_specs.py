@@ -149,7 +149,10 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             change=infrastructure.applied,
             label=OperationRequest.Action.RECONCILE.label,
             # Applying a record that only reports on itself reads it again.
-            variants=((operations.READS_AGAIN, CONTROLLER_REFRESH.words()),),
+            variants=(
+                (operations.READS_AGAIN, CONTROLLER_REFRESH.words()),
+                (operations.RESTORES, "Restore HQ's version"),
+            ),
             wants="apply HQ's config to {target}",
         ),
         CapabilitySpec(
