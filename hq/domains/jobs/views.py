@@ -2,11 +2,10 @@
 
 from dataclasses import replace
 from functools import cached_property
-from typing import Any, Literal, override
+from typing import Literal, override
 
 from django.http import Http404
 from django.urls import reverse_lazy
-from django.utils.text import Truncator
 from django.views.generic import TemplateView, View
 
 from hq.platform.application.asks import AskMixin, declared_word
@@ -25,8 +24,8 @@ lazy from hq.platform.application import outbound_work, work_runs
 lazy from hq.platform.application.automation_findings import worker_problems
 lazy from hq.platform.application.automation_heads import again
 lazy from hq.platform.application.automation_runs import preview_actions
-lazy from hq.platform.application.labels import Listed, short_run
-lazy from hq.platform.application.moments import moment
+lazy from hq.platform.application.labels import dotted, short_run
+lazy from hq.platform.application.moments import moment, when
 lazy from hq.platform.application.outbound_work import SUBJECT_FIELD
 lazy from hq.platform.application.run_pages import run_sections, workflow_for
 lazy from hq.platform.application.run_reads import evidence_of
@@ -42,25 +41,28 @@ NOTICE_TONES: dict[Tone, Literal["error", "warning"]] = {Tone.SERIOUS: "error", 
 
 def _title(row: dict) -> Cell:
     """What the work is, linked to its page. In a narrow box, which has no
-    room for its column, when it started follows, telling runs of one name apart."""
+    room for its column, when it started is beneath, telling runs of one name apart."""
 
     began = Cell(moment=moment(row["created_at"]), muted=True, shows="narrow")
-    return Cell(row["title"], row["url"], role="data", parts=Listed(began, join="spaced"))
+    return Cell(row["title"], row["url"], role="data", lines=(began,))
 
 
-def _result(row: dict, **drawn: Any) -> Cell:
-    """What a workflow says of how it stands, held to three lines at most; its page has the whole."""
+def _result(row: dict) -> Cell:
+    """What a workflow says of how it stands, cut to its line; its page has the whole."""
 
-    return Cell(Truncator(row["said"]).chars(80), **drawn)
+    return Cell(row["said"], cut=True, tip=row["said"])
 
 
 def _workflow(row: dict) -> Cell:
-    """``_title``, with how it stands beneath it in a box too narrow for that
-    column, but for one that went well: that is in its open row."""
+    """``_title``, with how it stands after when it started, on that one line,
+    but for one that went well: that is in its open row."""
 
     told = row["said"] and (row["state"] == OPEN or row["tone"] != Tone.GOOD)
-    lines = (_result(row, muted=True, shows="narrow"),) if told else ()
-    return replace(_title({**row, "created_at": row["opened_at"]}), lines=lines)
+    title = _title({**row, "created_at": row["opened_at"]})
+    if not told:
+        return title
+    note = str(dotted(when(row["opened_at"]), row["said"]))
+    return replace(title, lines=(Cell(note, cut=True, tip=note, muted=True, shows="narrow"),))
 
 
 # The flag that shows the work behind the workflows, and Runs' columns without it.

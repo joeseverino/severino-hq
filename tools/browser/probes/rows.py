@@ -18,8 +18,8 @@ from tools.browser.widths import PHONE_SCREEN, WIDE
 # width, and either the cut draws no ellipsis, so nothing tells a reader there
 # is more to see, or nothing around it carries its whole text as a
 # tip (`data-tip`, app.js), or its box is narrow (`--whole`: 0, tables.css),
-# where no pointer hovers. A chip (`data-chip`, table_layout) is read whole
-# on the record's page its row links. Cut is read as `CUTS` reads it, up to
+# where no pointer hovers. A chip (`data-chip`, table_layout), and a row's name
+# that links its page, are read whole on that page. Cut is read as `CUTS` reads it, up to
 # the cell.
 CUT_AND_CLOSED = (
     "(unseen) => {"
@@ -47,6 +47,7 @@ CUT_AND_CLOSED = (
       for (const {node, boxes, marked} of cutsIn(cell, unseen)) {
         const by = boxes.at(-1);
         if (marked && cell.matches('[data-chip]') && node.parentElement.closest('code')) continue;
+        if (marked && node.parentElement.closest('a > strong[data-cell="name"], a[data-notification-title]')) continue;
         const why = !marked ? 'with no ellipsis' : narrow ? 'in a narrow box' : tipped(node, boxes[0], cell) ? '' : 'with no tip';
         if (why) found.push(`${describe(by)} "${by.textContent.trim().slice(0, 40)}" is cut ${why}, in a row that does not open`);
       }

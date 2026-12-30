@@ -370,6 +370,8 @@ foreignObject > .chart-cats > .chart-category { justify-self: center; inline-siz
 /* What names a value is sentence case in the muted voice; capitals are for a kicker over a group (`.eyebrow`), never a value's name. Its mark is quieter than its words, and a label too long for its cell wraps beside its mark, never under it. */
 .facts-band dt { display: flex; align-items: flex-start; gap: var(--space-3); min-width: 0; color: var(--muted); font-size: var(--text-xs); }
 .fact-label { min-width: 0; padding-block: 0; }
+/* A reading beside the greeting is named on one line: a longer name is cut, and the panel its press opens has it whole. */
+.facts-band.is-glance .fact-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* A target that stands close over the next (a label that opens a tip, a row's title) is a target tall by an area from above it, so nothing moves and it lies over no neighbor. */
 :is(.row-line > a, .fact-label[data-tip]) { position: relative; }
 :is(.row-line > a, .fact-label[data-tip])::before { content: ""; position: absolute; inset: min(0px, calc(1lh - var(--target-min))) 0 0; }

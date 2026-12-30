@@ -827,7 +827,8 @@ A chip on a row's line, in a row whose name links its record's page
 row), is one line, cut with an ellipsis where its column lacks room, open or not, since the
 record's page shows it whole. Its column asks for nothing at its narrowest and the whole chip at
 its widest, so it is whole wherever the table has the room. A chip in a row that links no record
-wraps whole and holds nothing back. *Gate:* `cut and closed`.
+wraps whole and holds nothing back. A name that links its page is held to two lines for the same
+reason, so no row is taller than three. *Gate:* `cut and closed`.
 
 A box set in a line that cuts what it holds (an inline block whose overflow is not visible) takes
 its bottom edge as its baseline, so its words ride above the line's. So it is set by its top
