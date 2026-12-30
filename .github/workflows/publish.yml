@@ -1,23 +1,21 @@
-name: Release
+name: Publish
 
-# The release a person installs: the public image of the commit production
-# runs, once a week, so what is offered has run somewhere first. It is named
-# YYYY.M.N, its page carries docs/Install.md's two blocks with its digest in
-# them, and `latest` is moved to it last. A run that stopped after the release
-# was made is finished by a new one.
+# Run by hand, to offer a version other people install: a GitHub release and its
+# tag, on the commit production runs, so what is offered has run somewhere
+# first. It is named YYYY.M.N, its page carries docs/Install.md's two blocks
+# with its digest in them, and `latest` is moved to it last. A run that stopped
+# after the release was made is finished by a new one.
 #
 # Nothing is built or signed here. The image is the one Compose signed on main
 # (compose.yml), checked again by the signature and commit a host checks, and
 # installed on a new server as the page says (Install) before it is offered.
 on:
-  schedule:
-    - cron: "17 14 * * 3"
   workflow_dispatch:
 
 permissions: {}
 
 concurrency:
-  group: release
+  group: publish
   cancel-in-progress: false
 
 jobs:
@@ -137,8 +135,8 @@ jobs:
       - name: Walk it
         run: mise run image:walk
 
-  release:
-    name: Release
+  publish:
+    name: Publish
     needs: [choose, walk]
     if: ${{ !cancelled() && needs.walk.result == 'success' }}
     runs-on: ubuntu-26.04
@@ -179,7 +177,7 @@ jobs:
           newest=$({ echo "$VERSION"; gh release list --limit 1000 --json tagName --jq '.[].tagName | select(test("^[0-9]{4}[.][0-9]+[.][0-9]+$"))'; } | sort -V | tail -n 1)
           if [ "$newest" != "$VERSION" ] || [ "${made:-$COMMIT}" != "$COMMIT" ]; then
             # An old run, run again: its names would move back.
-            echo "::error title=Not released::A later run released HQ. Start a new Release run."
+            echo "::error title=Not released::A later run released HQ. Start a new Publish run."
             exit 1
           fi
           if [ -z "$made" ]; then

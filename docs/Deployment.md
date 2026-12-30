@@ -43,8 +43,8 @@ lower case, and `hq-host` deploys either (`images` in
 On `main`, once every gate passed, Compose's Sign job signs them, attests
 their SBOMs, and only then tags each with its full commit.
 
-Release (`release.yml`), weekly and by hand, offers the public image of the
-commit production runs:
+Publish (`publish.yml`), run by hand when a version is worth offering to other
+people, makes a GitHub release of the public image production runs:
 
 1. It checks the image's signature and commit as a host does.
 2. A new Debian and a new Ubuntu server install it by [Install](Install.md)'s own

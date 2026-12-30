@@ -317,7 +317,7 @@ jobs:
       - name: Name the release
         # Last, so a release's name never says an image that is not yet signed.
         # Each is the verified manifest byte for byte, under its commit, by which
-        # a deploy finds the composition. Release (release.yml) moves `latest`.
+        # a deploy finds the composition. Publish (publish.yml) moves `latest`.
         if: github.ref == 'refs/heads/main'
         run: |
           set -euo pipefail
