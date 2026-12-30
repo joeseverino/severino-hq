@@ -256,7 +256,7 @@ def _change_lead(run: WorkRun) -> tuple[Cell, ...]:
     has its run's title, so the change is that it ran."""
 
     if not run.record:
-        return (Cell("Record ended", muted=True), *_run_lead(run))
+        return (Cell("Record deleted", muted=True), *_run_lead(run))
     change = OperationRequest.Action.RUN.label if run.procedure and not run.preview else run.title
     return (Cell.of(run.record), Cell(change, run.url))
 

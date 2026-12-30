@@ -27,7 +27,7 @@ from .forms import OTHER, FieldWords, ListField, OpenChoiceField, ReadAt, Upload
 from .input_errors import MISWRITTEN, SOMETHING, posted_field_error
 from .integration_specs import STALE_WRITE_KEYWORD, absent_fields, capability_schema, command_schema
 from .json_schemas import LOCAL, fields as whole_fields, labeled_choices
-from .labels import field_label, prose
+from .labels import field_label, lower_first, prose
 from .references import keeping_held, leave_off_unoffered, options_of
 from .tables import Fact
 from .ui import ended
@@ -569,7 +569,7 @@ def command_form_class(
             label=(
                 "I understand this changes a live system."
                 if effect is Effect.INFRASTRUCTURE_CHANGE
-                else "I understand this stops or deletes something."
+                else f"Yes, {lower_first(spec.words(variant))}"
             )
         )
         mark(controls[CONFIRMATION], confirms=True)

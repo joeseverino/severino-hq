@@ -743,7 +743,7 @@ OBSERVATIONS = (
     ObservationSpec(
         REBOOT_KIND,
         PROVIDER,
-        "Pending restart",
+        "Pending restart of HQ's machine",
         HostRebootRecord,
         title=lambda record: "Needs a restart" if record.pending else "No restart needed",
         relation="Restart",
@@ -752,7 +752,7 @@ OBSERVATIONS = (
     ObservationSpec(
         EDGE_REBOOT_KIND,
         "ssh",
-        "Pending restart on a server",
+        "Pending restart of other servers",
         HostEdgeRebootRecord,
         title=lambda record: "Needs a restart" if record.pending else "No restart needed",
         relation="Restart",

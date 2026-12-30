@@ -46,7 +46,7 @@ OBSERVATIONS = (
     ObservationSpec(
         MACHINE_KIND,
         PORTAINER,
-        "Machine figures",
+        "Machine load",
         MachineReading,
         title=lambda record: record.key,
         relation="Load and memory",

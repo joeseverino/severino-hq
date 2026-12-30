@@ -18,7 +18,7 @@ from .. import tailnet
 from ..absence import NotRead
 from ..checks import Standing
 from ..display_words import Code
-from ..labels import Listed, capfirst, dotted, human_bytes
+from ..labels import Listed, capfirst, dotted, human_bytes, system_name
 from ..pieces import Partial
 from ..reach import NETWORKS, network_of, on_link_networks
 from ..routes import reverse
@@ -376,7 +376,7 @@ class Connection:
                 "Device",
                 _named(
                     self.device_name,
-                    Cell(device.os, muted=True),
+                    Cell(system_name(device.os), muted=True),
                     Cell("From the proxy's header" if reported else "", muted=True),
                 )
                 if device
@@ -386,7 +386,7 @@ class Connection:
             Fact("Tags", codes(device.tags or ()) if device else None),
             Fact("Signed in via", who.route and Listed(capfirst(who.route), Code(who.provider), join="spaced")),
             Fact("Groups", codes(who.groups)),
-            Fact("Rights", "Superuser" if who.superuser else "Staff" if who.staff else "Standard"),
+            Fact("Role", who.role),
             Fact("Last sign-in", who.last_sign_in),
             Fact("Session until", who.session_expires),
         )

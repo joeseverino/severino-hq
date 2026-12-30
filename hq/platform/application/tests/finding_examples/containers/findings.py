@@ -131,7 +131,7 @@ def held(why: str, primary=("Open containers", LISTED), **said) -> Example:
     """A vulnerable app the internet reaches with no move worth making: said,
     not urged, and no step makes one."""
 
-    steps = (Do("Move it to a release that fixes it.", label="Upgrade release"),)
+    steps = (Do("Upgrade once a release has no advisory.", label="Upgrade release"),)
     away, here = on("app", f"{ADVISED}, and {why}")
     # On the page of a container HQ declares, it is said without the container's name.
     here = here if "declared" in said else away

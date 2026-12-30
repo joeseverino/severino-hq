@@ -102,7 +102,7 @@ def left_over(refusal: str, *, manages: bool = True, given: Callable[[], None] =
         given=held,
         raises=(
             Raised(
-                on("example.com", "1 left-over ACME challenge"),
+                on("example.com", "1 leftover ACME challenge"),
                 presses=("infrastructure.zone.challenges.delete",),
                 reason=refusal,
             ),
@@ -148,14 +148,14 @@ EXAMPLES = (
                 record("_acme-challenge.www.example.com", "TXT", '"example-token"', proxied=False),
                 raises=(
                     Raised(
-                        on("example.com", "2 left-over ACME challenges"),
+                        on("example.com", "2 leftover ACME challenges"),
                         evidence=(
                             ("Record", Code("_acme-challenge.example.com")),
                             ("Record", Code("_acme-challenge.www.example.com")),
                         ),
                         steps=(
                             Do(
-                                "Remove the left-over challenge records at the DNS provider.",
+                                "Remove the leftover challenge records at the DNS provider.",
                                 label="Remove challenge records",
                             ),
                         ),
@@ -226,7 +226,7 @@ EXAMPLES = (
                         steps=(
                             Do(
                                 "At Cloudflare, raise the domain's TLS settings to the strongest your other domains use.",
-                                label="Raise TLS settings",
+                                label="Strengthen TLS settings",
                             ),
                         ),
                     ),

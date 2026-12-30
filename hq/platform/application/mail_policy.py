@@ -179,10 +179,7 @@ DMARC_TAGS: tuple[PolicyTag, ...] = (
         kind="percent",
         default="100",
         # RFC 7489 §6.6.4, and RFC 9989 Appendix A.6, which removed the tag.
-        help=(
-            "Below 100%, the rest gets the next milder policy: spam instead of reject, delivery instead of spam. "
-            "The 2026 DMARC standard dropped this setting, so newer receivers ignore it."
-        ),
+        help="Newer receivers ignore this setting, so leave it at 100%.",
         sentence=_percent_sentence,
     ),
 )

@@ -478,9 +478,8 @@ _LINES = 160
 
 def change_said(held: ApprovalRequest, reader: Principal | None = None) -> Phrase:
     """What approving ``held`` moves, as ``reader`` may read it (``preview``),
-    in the one phrase its notification row says: its one value from and to, or how
-    many and then the names of a few (``_NAMED``), so a line cut short never
-    hides that there are more; every input of a run, or value of a record still to be made;
+    in the one phrase its notification row says: each value it moves, or how
+    many past a few (``_NAMED``); every input of a run, or value of a record still to be made;
     that nothing changes; else when it was asked, for an act its title says
     whole; and then what it does beside that (``ChangePreview.beside``). The
     lines of a file it moves come after its values, which a narrow row cuts
@@ -500,15 +499,12 @@ def change_said(held: ApprovalRequest, reader: Principal | None = None) -> Phras
 def _moves_said(held: ApprovalRequest, shown: ChangePreview) -> Phrase:
     if shown.leads:
         return Phrase(Quoted(", ".join(row.said for row in shown.leads)))
-    # A record that goes is its title's.
-    moves = [row for row in shown.changes if shown.amends or row.change != "removed"]
+    # A record that goes, or one to be made that leads with nothing, is its title's.
+    moves = [row for row in shown.changes if not _made(held) and (shown.amends or row.change != "removed")]
     if moves:
-        if len(moves) == 1:
-            return Phrase(Quoted(moves[0].said))
         if len(moves) > _NAMED:
             return Phrase(counted(len(moves), "change"))
-        names = Quoted(", ".join(lower_first(row.named) for row in moves))
-        return say(t"{len(moves)} changes: {names}")
+        return Phrase(Quoted("; ".join(row.said for row in moves)))
     if shown.empty and shown.nothing == NO_CHANGE:
         return Phrase(NO_CHANGE)
     return say(t"Requested {when(held.created_at)}")
@@ -561,8 +557,7 @@ def asked(
         # A handler that measures its own subject says the whole of it.
         phrase = said(held)
     elif spec is not None and moved is not None:
-        expected = "expected " if spec.subject_resource == DECLARATIONS else ""
-        phrase = _move_words(moved, f"the {expected}“{moved.label}” of {TARGET}")
+        phrase = _move_words(moved, f"the “{moved.label}” of {TARGET}")
     else:
         phrase = _wanted(spec, held)
     name = _named(held) or ", ".join(_about(held))

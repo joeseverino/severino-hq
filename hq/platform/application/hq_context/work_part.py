@@ -35,6 +35,7 @@ from ..tables import Cell, DataTable, Fact, Field, Piece
 from ..tone import Phrase, Tone
 from ..ui import counted, ended, measured
 lazy from .. import outbound_work, passes
+lazy from ..entity_links import entity_link
 lazy from ..facts import loaded, stored_snapshots
 lazy from ..findings.render_status import FAILURE_CLASSES, UNKNOWN_FAILURE, UNREAD_REASONS, rendering
 lazy from ..findings.unit import unit_state
@@ -125,7 +126,7 @@ class Work:
                     copy.uploaded_at or Cell("No copy yet", muted=True),
                     Listed(
                         f"{counted(copy.copies, 'copy kept', 'copies kept')} in" if copy.copies else None,
-                        Linked(copy.connection_ref, copy.url),
+                        Linked(entity_link("connection", copy.connection_ref).label, copy.url),
                         join="spaced",
                     ),
                 )

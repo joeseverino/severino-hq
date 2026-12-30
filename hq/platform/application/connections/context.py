@@ -167,7 +167,8 @@ class ConnectionRow:
 
         granted = {state.ability.name: state for state in self.connection.abilities}
         sights = self.sight.sights if self.sight is not None else ()
-        swept = set(fed_kinds(self.sight.provider)) if self.sight is not None else set()
+        fed = fed_kinds(self.sight.provider) if self.sight is not None else ()
+        swept = {*fed, *(sight.kind for sight in sights)}
         reads = (
             *(
                 Read(sight.label, sight=sight, ability=granted.get(sight.kind), **_newest(sight, self.instance))

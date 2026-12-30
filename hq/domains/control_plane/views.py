@@ -6,7 +6,8 @@ from typing import TYPE_CHECKING, Any, override
 
 from django.core.serializers.json import DjangoJSONEncoder
 from django.http import JsonResponse
-from django.shortcuts import get_object_or_404, render
+from django.shortcuts import get_object_or_404
+from django.urls import reverse_lazy
 from django.utils.text import get_text_list
 from django.views import View
 from django.views.generic import TemplateView
@@ -31,7 +32,7 @@ from hq.platform.application.machines import Serving, served_by, supervision
 from hq.platform.application.moments import moment
 from hq.platform.application.outward_links import site_press
 from hq.platform.application.page_body import Confirm, Filters, Notice, Problems, Readout, Section, Select
-from hq.platform.application.pages import PAGE, PageAction, page_context
+from hq.platform.application.pages import PageAction, PageMixin
 from hq.platform.application.payload_words import value_words
 from hq.platform.application.quoted import Quoted
 from hq.platform.application.record_errors import Refused
@@ -201,7 +202,27 @@ def _removal_rows(resource) -> dict[str, tuple[Fact, ...]]:
     }
 
 
-class ResourceRemoveView(CommandPress):
+class _ResourcePress(PageMixin):
+    """The page a press on one record is made from, once it says what it does."""
+
+    # The view it is mixed into sets it as it dispatches.
+    kwargs: dict[str, Any]
+    page_trail = (("All records", reverse_lazy("control_plane:list")),)
+
+    @cached_property
+    def resource(self) -> ManagedResource:
+        return get_object_or_404(ManagedResource, key=self.kwargs["key"])
+
+    @property
+    def named(self) -> str:
+        return record_name(self.resource.kind, self.resource.spec, self.resource.key)
+
+    @override
+    def get_page_trail(self):
+        return press_trail(self.resource, principal=web_principal(self.request.user))
+
+
+class ResourceRemoveView(_ResourcePress, CommandPress):
     """Ask first, then queue removal of the record itself, with why.
 
     Not a row delete. What this describes lives at a provider, so dropping the
@@ -215,16 +236,19 @@ class ResourceRemoveView(CommandPress):
     target_argument = "key"
     success_url_name = "control_plane:detail"
 
-    def get(self, request, key):
-        resource = get_object_or_404(ManagedResource, key=key)
-        capabilities = resource_capabilities(resource)
-        forget = capabilities.removal == "forget"
-        removal = PageAction.of(
-            Press(REMOVAL_CAPABILITY, key, confirms=True, variant=capabilities.removal_variant), primary=forget
-        )
-        named = record_name(resource.kind, resource.spec, resource.key)
+    @cached_property
+    def capabilities(self):
+        return resource_capabilities(self.resource)
+
+    @override
+    def get_page_title(self):
+        return f"{self.capabilities.removal_words} {self.named}?"
+
+    @override
+    def body(self):
+        resource, removal, variant = self.resource, self.capabilities.removal, self.capabilities.removal_variant
+        forget, refused = removal == "forget", removal == "unavailable"
         rows = _removal_rows(resource)
-        refused = capabilities.removal == "unavailable"
         does = (
             f"{'The records in it stop being tracked too. ' if PROVIDERS[resource.kind].contains else ''}"
             "Nothing live is deleted."
@@ -232,23 +256,17 @@ class ResourceRemoveView(CommandPress):
             else "The live record is deleted."
         )
         said = (
-            Notice("", capabilities.removal_reason, tone="error") if refused else Cell(does),
+            Notice("", self.capabilities.removal_reason, tone="error") if refused else Cell(does),
             *check_first(removed(None, resource).warnings),
             rows["primary"],
             # At equal weight, defaults nobody chose crowd the rows that say what is about to go.
             Section("Other settings", rows["advanced"], folded=True),
         )
-        press = None if refused else removal
-        # The reason travels with the press, so it is asked only beside it.
-        confirm = Confirm(
-            said,
-            press,
-            resource.get_absolute_url(),
-            asks=_removal_reason(capabilities.removal_variant) if press else None,
-        )
-        title = f"{capabilities.removal_words}: {named}?"
-        trail = press_trail(resource, principal=web_principal(request.user))
-        return render(request, PAGE, {**page_context(title, trail=trail), "sections": (confirm,)})
+        back = resource.get_absolute_url()
+        if refused:
+            return (Confirm(said, None, back),)
+        press = PageAction.of(Press(self.submits, resource.key, confirms=True, variant=variant), primary=forget)
+        return (Confirm(said, press, back, asks=_removal_reason(variant)),)
 
     def went_to(self, answer):
         # Its confirmation is where it was pressed: it goes to the record, or
@@ -279,10 +297,9 @@ class InfrastructureListView(RecordListMixin, TemplateView):
         what changed: a check that found what the one before it found is no row."""
 
         found = record_list(self.records, query=self.request.GET.get("q", ""), kind=self.request.GET.get("type", ""))
-        every = reverse("control_plane:list")
         return (
             Filters(
-                clear=every,
+                clear=reverse("control_plane:list"),
                 filtered=found.filtered,
                 shown=found.shown,
                 total=found.total,
@@ -298,7 +315,7 @@ class InfrastructureListView(RecordListMixin, TemplateView):
                     Group(group.label, tuple(Row(_record_cells(row)) for row in group.rows), counted=True)
                     for group in found.groups
                 ),
-                region={"empty": "No records yet.", "filtered": found.filtered, "clear": every},
+                region={"empty": "No records yet.", "filtered": found.filtered},
             ),
             Section(
                 "Recent changes",
@@ -739,7 +756,7 @@ def verb_action(
     return PageAction.of(Press(ACTION_CAPABILITY[verb], key, back, variant=variant), primary=primary)
 
 
-class OperationView(AskMixin, View):
+class OperationView(AskMixin, _ResourcePress, TemplateView):
     """Ask the controller for one action on one resource, answered as every
     ask is, back where the verb was pressed (`next`).
 
@@ -772,23 +789,24 @@ class OperationView(AskMixin, View):
         return asked
 
     def target(self) -> str:
-        return get_object_or_404(ManagedResource, key=self.kwargs["key"]).key
+        return self.resource.key
 
     def __init__(self, **kwargs) -> None:
         super().__init__(**kwargs)
         # A destructive verb's confirmation is a page of its own; any other verb only posts.
         self.http_method_names = ("get", "post", "options") if is_destructive(self.action) else ("post", "options")
 
-    def get(self, request, key):
+    @override
+    def get_page_title(self):
+        return f"{capability_words(self.capability)} {self.named}?"
+
+    @override
+    def body(self):
         """A destructive verb's confirmation, naming what stops."""
 
-        resource = get_object_or_404(ManagedResource, key=key)
-        name = record_name(resource.kind, resource.spec, resource.key)
-        label = f"{capability_words(ACTION_CAPABILITY[self.action])} {name}"
-        press = PageAction.of(Press(ACTION_CAPABILITY[self.action], key, request.GET.dict(), confirms=True))
-        confirm = Confirm(tuple(_stopped(resource)), press, safe_next(request, fallback=resource.get_absolute_url()))
-        trail = press_trail(resource, principal=web_principal(request.user))
-        return render(request, PAGE, {**page_context(f"{label}?", trail=trail), "sections": (confirm,)})
+        press = PageAction.of(Press(self.capability, self.resource.key, self.request.GET.dict(), confirms=True))
+        back = safe_next(self.request, fallback=self.resource.get_absolute_url())
+        return (Confirm(tuple(_stopped(self.resource)), press, back),)
 
 
 def _stopped(resource: ManagedResource) -> Iterator[Body]:

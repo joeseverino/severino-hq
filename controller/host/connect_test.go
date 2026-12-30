@@ -317,10 +317,10 @@ func TestTheControllerTriesAConnectionOnWhatItIsLent(t *testing.T) {
 	if said := connect("portainer", "url=https://127.0.0.1:9"); !strings.HasPrefix(said, "Portainer did not take it: ") || !strings.HasSuffix(said, ". Nothing was changed") {
 		t.Errorf("a provider that does not answer: %s", said)
 	}
-	if said := connect("cloudflare_events", "url=wss://events.example.com/socket"); !strings.HasPrefix(said, "Cloudflare inbound events cannot be asked first, so HQ finds out as it uses it.\nCloudflare inbound events is connected as cloudflare_events.\n") {
+	if said := connect("cloudflare_events", "url=wss://events.example.com/socket"); !strings.HasPrefix(said, "Events Worker cannot be asked first, so HQ finds out as it uses it.\nEvents Worker is connected as cloudflare_events.\n") {
 		t.Errorf("a provider no probe asks: %s", said)
 	}
-	if said := connect("cloudflare_events", "connection_ref=second", "url=https://events.example.com"); said != "Cloudflare inbound events did not take it: The url is not the Worker's socket, wss://NAME/socket. Nothing was changed" {
+	if said := connect("cloudflare_events", "connection_ref=second", "url=https://events.example.com"); said != "Events Worker did not take it: The url is not the Worker's socket, wss://NAME/socket. Nothing was changed" {
 		t.Errorf("an address the listener does not dial: %s", said)
 	}
 	given = false

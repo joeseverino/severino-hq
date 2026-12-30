@@ -64,7 +64,7 @@ class ManagedResourceItem(ManagedResourceRow):
     id: Annotated[str, Describe("The record's id in HQ's database.")]
     spec: Annotated[
         dict[str, Any],
-        Describe("What HQ expects of it, in the shape its type takes; empty for a type whose settings HQ withholds."),
+        Describe("Its settings, in the shape its type takes; empty for a type whose settings HQ withholds."),
     ]
     status: Annotated[
         dict[str, Any],

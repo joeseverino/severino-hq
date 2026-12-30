@@ -43,7 +43,6 @@ from .head_moves import (
     PREVIEW as PREVIEW_PRESS,
     Asked,
     Waits,
-    began,
     changes,
     compared,
     due,
@@ -175,12 +174,12 @@ class HeadWay:
 
     @cached_property
     def unpreviewed(self) -> bool:
-        """Whether its newest preview failed and nothing took its place, so a person may ask for it again."""
+        """Whether its newest preview failed, or is its playbook's no more (``outdated``) and HQ asks for
+        none, since the head was applied before it: a person may ask for it again."""
 
         preview = self.asked[0]
-        if preview is None or not spent(preview) or self.applied is not None or self.rejected is not None:
-            return False
-        return not self.behind
+        stale = preview is not None and (spent(preview) or self.outdated)
+        return stale and self.applied is None and self.rejected is None and not self.behind
 
     @property
     def applied(self) -> OperationRequest | None:
@@ -252,7 +251,8 @@ class HeadWay:
         preview = self.asked[0]
         if preview is None or preview.state != OperationRequest.State.SUCCEEDED or self.rejected is not None:
             return False
-        return outdated(preview.input or {}) and not began(preview)
+        apply = self.applied
+        return outdated(preview.input or {}) and (apply is None or apply.state == OperationRequest.State.QUEUED)
 
     @cached_property
     def rejected(self) -> Rejection | None:
@@ -340,7 +340,7 @@ def _preview(way: HeadWay) -> Read | None:
     if preview is None:
         return Read(Standing(IDLE))
     if way.outdated:
-        return Read(Standing(IDLE, OUTDATED, url=run_url(str(preview.pk))))
+        return Read(Standing(IDLE, OUTDATED, url=run_url(str(preview.pk))), yours=way.unpreviewed)
     standing = way.stands[0] or Standing(IDLE)
     match way.told:
         case None:

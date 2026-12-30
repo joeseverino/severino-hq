@@ -130,39 +130,6 @@
       }
     }
   },
-  "asked for a kind": {
-    "ok": true,
-    "due": true,
-    "reason": "A refresh was asked for adguard.rewrite.",
-    "read": {
-      "kinds": [
-        "adguard.rewrite"
-      ],
-      "asked": [
-        "adguard.rewrite"
-      ],
-      "subjects": {}
-    },
-    "steps": [],
-    "carry": [],
-    "plan": {
-      "opted_in": [],
-      "github_profiles": {
-        "accounts": []
-      },
-      "github_repositories": {
-        "held": []
-      },
-      "dependency_updates": {
-        "owners": [],
-        "due": false,
-        "last_started_at": ""
-      },
-      "calendar_feeds": {
-        "feeds": []
-      }
-    }
-  },
   "asked for one repository": {
     "ok": true,
     "due": true,
@@ -371,7 +338,7 @@
             "runs": [
               {
                 "id": 9,
-                "updated_at": "2026-03-02T08:58:07+00:00"
+                "updated_at": "2026-03-02T08:58:06+00:00"
               }
             ],
             "releases": [],

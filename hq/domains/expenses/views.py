@@ -66,7 +66,7 @@ class ExpenseListView(ListPageMixin, TemplateView):
         Field("Category", sort="category", value=lambda row: Cell(row["category_label"])),
         *COSTS,
     )
-    table_search_placeholder = "Search vendors, items, purpose, and notes…"
+    table_search_placeholder = "Search vendors and items…"
 
     @override
     def get_page_actions(self):

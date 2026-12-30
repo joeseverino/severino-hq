@@ -27,7 +27,7 @@ lazy from ..facts import last_held, records_of
 lazy from ..hq_self import is_own
 lazy from ..infrastructure import enabled_resources
 lazy from ..machines import connections_inside
-lazy from ..ui import ended
+lazy from ..ui import agreed, ended
 lazy from ..whereabouts import FRONT_DOOR_PORTS, front_door, holder, holders, ports_held
 
 # Host paths whose write access is the machine's, not the container's: the
@@ -440,12 +440,14 @@ def _required(container: Any, declared: Mapping[str, str]) -> dict[str, str]:
     answered = host_ports(container)
     for role in container.machine.roles:
         if owned := [str(port) for port in role.ports if port in answered]:
-            required["own-network"] = ended(f"{role.detail.removesuffix('.')} on port {get_text_list(owned, 'and')}")
+            required["own-network"] = ended(
+                f"{role.detail.removesuffix('.')} on {agreed(len(owned), 'port')} {get_text_list(owned, 'and')}"
+            )
             break
     runtime = _runtime(container)
     if doors := door_ports(container):
         on = get_text_list(sorted(doors, key=int), "and")
-        why = ended(f"Every site of the machine is reached through it, on port {on}")
+        why = ended(f"Every site of the machine is reached through it, on {agreed(len(doors), 'port')} {on}")
         if on_host:
             required["own-network"] = why
         if runtime and _open_ports(runtime) <= doors:

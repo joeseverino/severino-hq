@@ -559,7 +559,8 @@ EXAMPLES = (
                 readings={REBOOT_KIND: lapsed(OUT_OF_DATE)},
                 raises=(
                     Raised(
-                        on_host("Pending restart could not be read"), presses=("infrastructure.controller.refresh",)
+                        on_host("Pending restart of HQ's machine could not be read"),
+                        presses=("infrastructure.controller.refresh",),
                     ),
                 ),
             ),

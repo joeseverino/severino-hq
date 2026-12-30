@@ -290,7 +290,7 @@
       "address": "https://api.cloudflare.com/client/v4"
     },
     "cloudflare_events": {
-      "label": "Cloudflare inbound events",
+      "label": "Events Worker",
       "projection": "api_token"
     },
     "forgejo": {

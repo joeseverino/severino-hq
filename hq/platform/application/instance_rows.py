@@ -598,18 +598,20 @@ def past(failed: Iterable[OperationRequest], listed: Collection[str] = ()) -> se
         later = OperationRequest.objects.filter(Q(*since, _connector=Q.OR)).select_related("instance")
         for run in later.iterator(chunk_size=ROWS):
             told = run.instance is not None and bool(listed) and ref(run.instance) in listed
-            found |= {
-                was.pk
-                for was in some
-                if was.pk not in found and _follows(was, run) and (_did(was, run) or (told and _same_work(was, run)))
-            }
+            found |= {was.pk for was in some if was.pk not in found and _tells(was, run, listed=told)}
     return found
 
 
-def _follows(was: OperationRequest, run: OperationRequest) -> bool:
+def _tells(was: OperationRequest, run: OperationRequest, *, listed: bool) -> bool:
+    """Whether ``run`` ended after ``was`` and did what that was to, or, ``listed``, was asked for it since."""
+
     # Work nobody heard from again has no end of its own until HQ gives it one.
     ended = was.completed_at or was.updated_at
-    return run.pk != was.pk and (run.created_at >= ended or (run.completed_at is not None and run.completed_at > ended))
+    if run.pk == was.pk:
+        return False
+    if run.completed_at is not None and run.completed_at > ended and _did(was, run):
+        return True
+    return listed and run.created_at >= ended and _same_work(was, run)
 
 
 def _did(was: OperationRequest, run: OperationRequest) -> bool:
@@ -760,9 +762,9 @@ def _close(closing: list[tuple[WorkflowInstance, Sequence]]) -> None:
 
 def _passed(failed: list[tuple[WorkflowInstance, SequenceSpec[Any], Sequence]]) -> dict[UUID, Sequence]:
     """The way each of ``failed`` ends with, by its row, where its failure is
-    behind it: a later instance went through its work and ended done
-    (``SequenceSpec.again``), which it names, else the record it is a change
-    or a time through of is gone (``_gone``)."""
+    behind it: failed as its run did where a later instance went through its
+    work and ended done (``SequenceSpec.again``), superseded where the record
+    it is a change or a time through of is gone (``_gone``)."""
 
     if not failed:
         return {}
@@ -773,8 +775,8 @@ def _passed(failed: list[tuple[WorkflowInstance, SequenceSpec[Any], Sequence]]) 
     for row, spec, way in failed:
         later = (each for each in done if each.workflow == spec.name and each.opened_at > row.opened_at)
         by = next((each for each in later if spec.again is not None and spec.again(row, each)), None)
-        if by is not None and by.ended_at is not None:
-            found[row.pk] = _superseded(way, by.ended_at, spec.url(by))
+        if by is not None:
+            found[row.pk] = way
         elif (spec.record or spec.asks) and row.runs and _gone(row.runs[-1].resource):
             found[row.pk] = _superseded(way, work_ended(row, way.steps) or row.opened_at)
     return found

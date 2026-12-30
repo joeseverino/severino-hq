@@ -28,6 +28,7 @@ from .integration_specs import (
 )
 from .search_contracts import SearchDefinition
 from .security import Capability
+lazy from .command_forms import own_fields
 lazy from .web_addresses import link_url
 
 type IntegrationSpec = CapabilitySpec | ResourceSpec | ConnectionSpec
@@ -177,6 +178,13 @@ def _validate_capability_command(spec: CapabilitySpec) -> None:
         or (spec.target_initial_fields and not spec.target)
     ):
         raise ImproperlyConfigured(f"Capability {spec.name!r} has invalid target initial fields.")
+    # A form leaves a blank field out, so what its record holds there would be cleared unseen.
+    shows = spec.target_initial_fields or spec.keeps or spec.change
+    if spec.effect.changes and spec.target and not shows and own_fields(schema) - set(schema.get("required", ())):
+        raise ImproperlyConfigured(
+            f"Capability {spec.name!r} may clear a field unseen: require each, or declare target_initial_fields, "
+            "keeps or change."
+        )
 
 
 def _validate_capability_requirements(spec: CapabilitySpec) -> None:

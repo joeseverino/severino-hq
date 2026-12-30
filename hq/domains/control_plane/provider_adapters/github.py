@@ -67,9 +67,6 @@ def _from_record(record: readings.DeliveryRecord) -> dict[str, Any]:
     }
 
 
-GOAL = "Production runs each plugin at the commit main pins."
-
-
 def _plugin_state(item: Mapping[str, Any]) -> str:
     """One plugin's line: what runs, and what stands between it and the latest."""
 
@@ -81,13 +78,11 @@ def _plugin_state(item: Mapping[str, Any]) -> str:
 
 
 def _readout(_spec: dict[str, Any], status: dict[str, Any]) -> tuple[ReadoutRow, ...]:
-    rows = [ReadoutRow("Goal", GOAL, "")]
-    rows.extend(
+    return tuple(
         ReadoutRow(str(item.get("plugin", "")), "", _plugin_state(item))
         for item in status.get("extensions") or ()
         if isinstance(item, Mapping)
     )
-    return tuple(rows)
 
 
 def _console(record: dict[str, Any]) -> str:
@@ -117,7 +112,7 @@ class GitHubDeliverySpec(ProviderModel):
 
 DEFINITION = ProviderSpec(
     KIND,
-    "Checks that production runs each plugin at the commit main pins, and reports it on its pull request.",
+    "Checks that production runs the extension versions HQ's main branch pins.",
     GitHubDeliverySpec,
     actions={"reconcile": applies(automatic=True)},
     reports={"reconcile": readings.DeliveryRecord},
@@ -287,7 +282,7 @@ PROPOSAL = ProviderSpec(
     },
     reports={PROPOSE: GitHubProposalStatus},
     label="Proposed change",
-    name=lambda spec: f"{spec.get('repository', '')} {spec.get('branch', '')}",
+    name=lambda spec: str(spec.get("title", "")),
     connection_providers=(PROVIDER,),
     identity=lambda spec: (str(spec["repository"]), str(spec["branch"])),
     key_hint=lambda spec: f"{spec.get('repository', '')}-{spec.get('branch', '')}".replace("/", "-"),
@@ -340,7 +335,7 @@ class GitHubFirewallPathStatus(ProviderModel):
 
 FIREWALL_PATH = ProviderSpec(
     FIREWALL_PATH_KIND,
-    "A path of a server's firewall HQ changes in the list its repository keeps.",
+    "One allowed path in a server's firewall, kept in its git repository.",
     GitHubFirewallPathSpec,
     actions={"reconcile": locked("Nothing to apply. Change it from its machine."), SAVE: applies()},
     reports={SAVE: GitHubFirewallPathStatus},
@@ -391,7 +386,7 @@ class GitHubDeploymentSpec(ProviderModel):
 
 DEPLOYMENT = ProviderSpec(
     DEPLOYMENT_KIND,
-    "An app update's apply on one machine, as a deployment on GitHub at the commit it runs.",
+    "Reports an app update on one machine as a GitHub deployment.",
     GitHubDeploymentSpec,
     # Automatic, so a state written while its last ask was under way is asked again.
     actions={"reconcile": applies(automatic=True)},

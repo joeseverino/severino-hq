@@ -11,7 +11,7 @@ from .display_words import Code
 from .entity_links import EntityLink, entity_link
 from .freshness import NOT_READ, last_read
 from .hq_self import LABEL as HQ_LABEL
-from .labels import Listed, human_bytes, lower_first, say
+from .labels import Listed, human_bytes, lower_first, say, system_name
 from .linked import Linked
 from .machine_context import labeled_addresses, reached_through
 from .moments import expiry_words, moment, when
@@ -52,7 +52,7 @@ def _reached_hq(device: PresencePart) -> Said:
 def _runs(device: PresencePart) -> Said:
     """Its system, and the release of its client without the build it was cut from."""
 
-    system, version = Quoted(device["os"]), device["client_version"].partition("-")[0]
+    system, version = Quoted(system_name(device["os"])), device["client_version"].partition("-")[0]
     if not version:
         return system
     client = Cell(Quoted(f"Tailscale {version}"))

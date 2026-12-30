@@ -8662,7 +8662,7 @@
         "title": "Calendar entry ends on"
       },
       "CalendarEntryInterval": {
-        "description": "For every other week, choose Every week and 2. The gap between repeats.",
+        "description": "2 for every other week. The gap between repeats.",
         "maximum": 366,
         "minimum": 1,
         "type": "integer"
@@ -8825,7 +8825,7 @@
         "type": "string"
       },
       "CalendarEntryWeekdays": {
-        "description": "Used only with Every week. The days of the week it falls on, Monday as 0. Empty otherwise.",
+        "description": "The days of the week a weekly one falls on, Monday as 0. Empty otherwise.",
         "items": {
           "enum": [
             0,
@@ -9862,7 +9862,7 @@
       },
       "ChallengesCleared": {
         "additionalProperties": false,
-        "description": "The left-over challenge records whose deletion was asked for.",
+        "description": "The leftover challenge records whose deletion was asked for.",
         "properties": {
           "message": {
             "$ref": "#/components/schemas/CallMessage"
@@ -12237,13 +12237,13 @@
             "description": "The container and the hardening check whose fix to propose.",
             "properties": {
               "address": {
-                "description": "The container, as `machine:container`.",
+                "description": "Such as docker-host-01:immich.",
                 "maxLength": 200,
                 "pattern": "^[^:\\t-\\r \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]+:[^:\\t-\\r \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]+$",
                 "type": "string"
               },
               "check": {
-                "description": "The check it fails, by its id.",
+                "description": "Such as not-privileged.",
                 "maxLength": 60,
                 "pattern": "^[a-z][a-z-]*$",
                 "type": "string"
@@ -14810,7 +14810,7 @@
               "last_reviewed": {
                 "$ref": "#/components/schemas/LastReviewed",
                 "default": null,
-                "title": "Last changed"
+                "title": "Last reviewed"
               },
               "notes": {
                 "$ref": "#/components/schemas/DocNotes",
@@ -15351,7 +15351,7 @@
                 "title": "Confirm the delete"
               },
               "manifest": {
-                "description": "The documentation records to sync, one per doc.",
+                "description": "JSON, as the API reference shows it. The documentation records to sync, one per doc.",
                 "items": {
                   "$ref": "#/components/schemas/ManifestEntry"
                 },
@@ -15532,7 +15532,7 @@
               },
               "last_reviewed": {
                 "$ref": "#/components/schemas/LastReviewed",
-                "title": "Last changed"
+                "title": "Last reviewed"
               },
               "notes": {
                 "$ref": "#/components/schemas/DocNotes",
@@ -19257,6 +19257,7 @@
               "check_only": {
                 "default": false,
                 "description": "Check the import without saving anything.",
+                "title": "Preview",
                 "type": "boolean"
               },
               "projects": {
@@ -20085,7 +20086,7 @@
             "$ref": "#/components/schemas/OperationCommand"
           },
           "target": {
-            "description": "The Access name, by its hostname.",
+            "description": "The Access hostname, by its name.",
             "examples": [
               "example-slug"
             ],
@@ -22645,7 +22646,7 @@
             "$ref": "#/components/schemas/ManagedResourceRow/properties/public_effect"
           },
           "spec": {
-            "description": "What HQ expects of it, in the shape its type takes; empty for a type whose settings HQ withholds.",
+            "description": "Its settings, in the shape its type takes; empty for a type whose settings HQ withholds.",
             "type": "object"
           },
           "status": {
@@ -22767,7 +22768,7 @@
           "caddy.route": "Proxy host",
           "cloudflare.access_names": "Access application names",
           "cloudflare.dns_record": "Public DNS record",
-          "cloudflare.workers_dev": "Worker off workers.dev",
+          "cloudflare.workers_dev": "workers.dev address",
           "cloudflare.zone": "Domain",
           "cloudflare.zone_tls": "Domain TLS settings",
           "github.delivery": "HQ deploys",
@@ -23417,7 +23418,7 @@
         "type": "object"
       },
       "ManagedResourceSpec": {
-        "description": "What HQ expects of it, in the shape its type takes.",
+        "description": "Its settings, as JSON. The API reference lists each type's fields.",
         "type": "object"
       },
       "ManifestArticleDocType": {
@@ -36208,7 +36209,7 @@
           "cloudflare.redirect": "Redirect",
           "cloudflare.tunnel": "Tunnel",
           "cloudflare.worker": "Worker",
-          "cloudflare.workers_dev": "Worker off workers.dev",
+          "cloudflare.workers_dev": "workers.dev address",
           "cloudflare.zone": "Domain",
           "cloudflare.zone_tls": "Domain TLS settings",
           "dns.reverse": "Reverse DNS",
@@ -36228,18 +36229,18 @@
           "github.webhook": "GitHub App webhook",
           "github.workflow_run": "GitHub workflow run",
           "host.boot": "Restart check",
-          "host.edge_reboot": "Pending restart on a server",
+          "host.edge_reboot": "Pending restart of other servers",
           "host.filesystem": "Disk space",
           "host.firewall": "Host firewall",
           "host.health": "Host health",
           "host.perimeter": "Open-port test",
-          "host.reboot": "Pending restart",
+          "host.reboot": "Pending restart of HQ's machine",
           "host.rehearsal": "Release rehearsal",
           "host.render_status": "Credentials refresh",
           "host.tailnet_lock": "Tailnet lock",
           "host.unit": "HQ unit",
           "machine": "Machine",
-          "machine.telemetry": "Machine figures",
+          "machine.telemetry": "Machine load",
           "network": "Network",
           "nws.forecast": "Weather forecast",
           "pki.authority": "Certificate authority",
@@ -39633,7 +39634,7 @@
     }
   },
   "info": {
-    "description": "HQ's versioned machine API, over the same capabilities the web UI, CLI and MCP run. Derived from HQ's routes and its capability, resource and domain registries.\n\nWhat `x-hq-effect` says running it does:\n\n- `read`: Changes nothing.\n- `read_request`: Asks for a fresh reading, which the controller takes with its own credentials; changes nothing it reads.\n- `remote_write`: Changes a record in HQ or in a connected service.\n- `infrastructure_change`: Changes a live system HQ manages, such as a DNS record, a proxy route or a container.\n- `destructive`: Stops or deletes something; running it again does not bring it back.",
+    "description": "HQ's versioned machine API, over the same capabilities the web UI, CLI and MCP run. Derived from HQ's routes and its capability, resource and domain registries.\n\nWhat `x-hq-effect` says running it does:\n\n- `read`: Changes nothing.\n- `read_request`: Asks for a fresh reading, which the controller takes with its own credentials; changes nothing it reads.\n- `remote_write`: Changes a record in HQ or in a connected service.\n- `infrastructure_change`: Changes a live system HQ manages, such as a DNS record, a proxy host or a container.\n- `destructive`: Stops or deletes something; running it again does not bring it back.",
     "title": "Severino HQ machine API",
     "version": "2"
   },
@@ -41573,7 +41574,7 @@
             ]
           }
         ],
-        "summary": "Fix hardening check",
+        "summary": "Fix a hardening check",
         "tags": [
           "hq.records"
         ],
@@ -43449,7 +43450,7 @@
     },
     "/api/v2/capabilities/infrastructure.resource.remove/": {
       "post": {
-        "description": "Delete what this record describes where it runs, then the record in HQ.",
+        "description": "Delete it where it runs, then its record in HQ.",
         "operationId": "infrastructureResourceRemoveV2",
         "parameters": [
           {
@@ -44187,7 +44188,7 @@
             ]
           }
         ],
-        "summary": "Remove left-over challenge records",
+        "summary": "Remove leftover challenge records",
         "tags": [
           "hq.records"
         ],
@@ -44197,7 +44198,7 @@
     },
     "/api/v2/capabilities/infrastructure.zone.tls.update/": {
       "post": {
-        "description": "Raise a domain's encryption mode and minimum TLS version to the strongest another domain uses.",
+        "description": "Match a domain's encryption mode and minimum TLS version to your strongest domain's.",
         "operationId": "infrastructureZoneTlsUpdateV2",
         "parameters": [
           {
@@ -44262,7 +44263,7 @@
             ]
           }
         ],
-        "summary": "Raise a domain's TLS settings",
+        "summary": "Strengthen a domain's TLS settings",
         "tags": [
           "hq.records"
         ],
@@ -45898,7 +45899,7 @@
     },
     "/api/v2/capabilities/tailnet.reach.allow/": {
       "post": {
-        "description": "Allow a connection Tailscale blocks that a reading needs.",
+        "description": "Allow the connections Tailscale blocks when HQ checks a certificate.",
         "operationId": "tailnetReachAllowV2",
         "parameters": [
           {
@@ -45963,7 +45964,7 @@
             ]
           }
         ],
-        "summary": "Allow a blocked Tailscale connection",
+        "summary": "Allow a blocked certificate check",
         "tags": [
           "hq.records"
         ],

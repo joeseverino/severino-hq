@@ -410,6 +410,7 @@ CLIENT = Target(
     names=app_clients,
     reads=Capability.GOVERN_AGENTS,
     called=lambda client: by_name(client, client),
+    holds=lambda client: declared_api().grants.get(client, {}),
 )
 
 
@@ -874,6 +875,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
                 "Never give own_device, and keep it where an administrator gave it.",
                 "Set the grant rather than add to it, so asking twice changes nothing; neither removes it.",
             ),
+            target_initial_fields=("delegated", "machine"),
             label="Grant an agent",
             verb="Grant",
             variants=(("change", EDIT), ("remove", "Remove grant")),

@@ -7,15 +7,10 @@ from typing import Any, override
 from django import forms
 from django.shortcuts import redirect
 from django.urls import reverse_lazy
-from django.views.generic import FormView
 
 from hq.platform.application.command_forms import command_fields
-from hq.platform.application.instances import started
-from hq.platform.application.labels import SAVE_CHANGES
+from hq.platform.application.forms import mark
 from hq.platform.application.machines import containers_by_host
-from hq.platform.application.page_body import Form, Section
-from hq.platform.application.pages import PageMixin
-from hq.platform.application.records.commands import EDIT
 from hq.platform.application.routes import reverse
 from hq.platform.application.site_publish import CHANGE, PUBLISH, RETRY, PublishCommand, changing, stays
 from hq.platform.application.site_servers import (
@@ -28,9 +23,8 @@ from hq.platform.application.site_servers import (
 )
 from hq.platform.application.url_query import with_query
 from hq.platform.application.whereabouts import front_door, holder, ports_held
-from hq.platform.core.writes import CapabilityCommandMixin
 
-from .change_views import would_change
+from .change_views import ChangeForm
 from .names import normalized_hostname
 
 # The choice of an app HQ does not see, which asks for its server and port.
@@ -87,6 +81,9 @@ class SiteForm(forms.Form):
         for name, asked in {**asks, "app": not at, "server": not at}.items():
             if not asked:
                 self.fields[name].widget = forms.HiddenInput()
+        # An app HQ sees says its server and port.
+        for name in ("server", "upstream") if not at else ():
+            mark(self.fields[name], when=f"app={OTHER}")
 
     @staticmethod
     def holding(name: str, said: Mapping[str, str] = frozendict()) -> dict[str, Any]:
@@ -128,24 +125,22 @@ class SiteForm(forms.Form):
         return said | {"server": server, "upstream": upstream, "note": note}
 
 
-class SitePublishView(CapabilityCommandMixin, PageMixin, FormView):
+class SitePublishView(ChangeForm):
     """The one form that publishes a site or changes it, over the lines it would write."""
 
     submits = PUBLISH
     form_class = SiteForm
+    changing = staticmethod(changing)
+    adds = "Publish"
+    variants = ("", CHANGE, RETRY)
     success_url_name = "control_plane:services"
     page_trail = (("Services", reverse_lazy("control_plane:services")),)
-
-    @property
-    @override
-    def runs(self):
-        return (PUBLISH, (PUBLISH, CHANGE), (PUBLISH, RETRY))
 
     @override
     def dispatch(self, request, *args, **kwargs):
         """The address of a site's change says which it is of, whatever name is typed over it since."""
 
-        if request.method == "GET" and "renames" not in request.GET and self.changes:
+        if request.method == "GET" and "renames" not in request.GET and self.edits:
             return redirect(with_query(request.get_full_path(), {"renames": self.named}))
         return super().dispatch(request, *args, **kwargs)
 
@@ -154,39 +149,21 @@ class SitePublishView(CapabilityCommandMixin, PageMixin, FormView):
         return normalized_hostname(self.request.GET.get("renames") or self.request.GET.get("hostname", ""))
 
     @property
-    def changes(self) -> bool:
-        """Whether it was opened on a site a server serves already."""
+    @override
+    def edits(self):
+        """The site it was opened on, where a server serves it already."""
 
-        return server_of(self.named) is not None
+        return self.named if server_of(self.named) is not None else ""
+
+    @property
+    @override
+    def cancel(self):
+        return reverse("control_plane:service", args=[self.edits]) if self.edits else reverse("control_plane:services")
 
     @override
     def get_page_title(self):
-        return f"{EDIT} {self.named}" if self.changes else "Publish a site"
+        return super().get_page_title() if self.edits else "Publish a site"
 
     @override
     def get_initial(self):
         return SiteForm.holding(self.named, self.request.GET.dict())
-
-    @override
-    def payload(self, form):
-        return form.sends
-
-    @override
-    def went_to(self, answer):
-        return started(answer) or self.get_success_url()
-
-    def _lines(self) -> Section:
-        """What the form as it stands would write, and the file that goes in."""
-
-        asked = self.form if self.form.is_bound else SiteForm(self.get_initial(), initial=self.get_initial())
-        return would_change(asked, PublishCommand, changing)
-
-    regions = frozendict({"change": _lines})
-
-    @override
-    def body(self):
-        back = (
-            reverse("control_plane:service", args=[self.named]) if self.changes else reverse("control_plane:services")
-        )
-        verb = SAVE_CHANGES if self.changes else "Publish"
-        return (Form(self.form, verb, cancel=back, fields="control_plane/_site_fields.html"), self._lines())

@@ -458,30 +458,6 @@ class Page:
         return tuple(dict.fromkeys(dialog for dialog in found if dialog is not None))
 
 
-def page_context(
-    title: str,
-    lede: str = "",
-    *,
-    trail: Iterable[Crumb],
-    actions: Iterable[PageAction | Ask | None] = (),
-    navigation: PageNavigation | None = None,
-    reads: Iterable[str] = (),
-) -> dict[str, Page]:
-    """``{"page": Page(...)}``, for a function view's ``render`` context, which
-    names the pages above it (``trail``)."""
-
-    return {
-        "page": Page(
-            title=title,
-            lede=lede,
-            actions=tuple(actions),
-            navigation=navigation,
-            trail=tuple(trail),
-            reads=tuple(reads),
-        )
-    }
-
-
 # The one template of every page.
 PAGE = "page.html"
 
@@ -640,16 +616,14 @@ class PageMixin(FragmentMixin, ContextMixin):
         context = super().get_context_data(**kwargs)
         if self.alone is not None:
             return {**context, "sections": (self.alone,)}
-        context.update(
-            page_visit=self.visit(),
-            **page_context(
-                self.get_page_title(),
-                self.get_page_lede(),
-                actions=self.get_page_actions(),
-                navigation=self.get_page_navigation(),
-                trail=self.get_page_trail() or self.hangs_from(),
-                reads=self.page_reads,
-            ),
+        context["page_visit"] = self.visit()
+        context["page"] = Page(
+            title=self.get_page_title(),
+            lede=self.get_page_lede(),
+            actions=self.get_page_actions(),
+            navigation=self.get_page_navigation(),
+            trail=self.get_page_trail() or self.hangs_from(),
+            reads=self.page_reads,
         )
         here = self.problems()
         parts = self.parts

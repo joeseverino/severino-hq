@@ -186,7 +186,7 @@ def record_logins(operation: OperationRequest, records: list[dict[str, Any]]) ->
         keep(LOGIN_KIND, ("machine", "profile"), record, read_at=now)
     accounts = sorted({str(record.get("user") or profile) for record in records}) or [profile]
     let_in = sum(record.get("outcome") == REACHED for record in records)
-    said = dotted(get_text_list(accounts, "and"), f"{let_in} of {len(records)} let in")
+    said = dotted(get_text_list(accounts, "and"), f"{let_in} of {len(records)} logged in")
     return {"message": str(said), "changed": changed}
 
 

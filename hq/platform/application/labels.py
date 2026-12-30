@@ -208,6 +208,12 @@ def as_opening[W: str | Absent](words: W) -> W | Phrase:
     return Phrase(said, getattr(words, "tone", ""), figure=figure, ours=ours)
 
 
+def system_name(system: str) -> str:
+    """An operating system as a person writes it: Tailscale says "linux" beside "macOS"."""
+
+    return capfirst(system) if system.islower() else system
+
+
 def restates(said: str, word: str, *, opening: bool = False, inside: bool = False) -> bool:
     """Whether ``said`` is only ``word``'s words, case, stops and separators
     aside ("Waiting…", ``get_resource`` and "Get resource"), with

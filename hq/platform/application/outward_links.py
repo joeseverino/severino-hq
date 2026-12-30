@@ -27,7 +27,7 @@ OUTSIDE = "outside"
 def consoles() -> tuple[tuple[str, str], ...]:
     """Connections that are a thing you can open, as (label, url).
 
-    A console is reached at the host itself and an API at a path, so a proxy's
+    A console is reached at the host itself and an API at a path or a host named for it, so a proxy's
     web interface is offered and a DNS API is not, without a list naming either.
     A loopback address opens the reader's own machine, never the console.
     """
@@ -35,7 +35,8 @@ def consoles() -> tuple[tuple[str, str], ...]:
     found = []
     for connection in connection_rows():
         endpoint = web_url(connection.endpoint)
-        if not endpoint or urlsplit(endpoint).path.strip("/") or is_loopback(host_of(endpoint)):
+        host = host_of(endpoint)
+        if not endpoint or urlsplit(endpoint).path.strip("/") or is_loopback(host) or host.startswith("api."):
             continue
         found.append((provider_label(connection.provider) or connection.connection_ref, endpoint))
     return tuple(sorted(found))

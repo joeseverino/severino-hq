@@ -16,7 +16,7 @@ from django.utils.text import get_text_list
 from hq.domains.control_plane.names import is_hostname, normalized_hostname
 from hq.domains.control_plane.provider_adapters.tailscale import TAILNET_KIND
 from hq.domains.control_plane.providers import edge_operator
-from hq.platform.application.labels import Listed, capfirst, dotted
+from hq.platform.application.labels import Listed, capfirst, dotted, system_name
 from hq.platform.core.network import IGNORED, JUDGED, PROXY, split_host_port
 
 from .. import tailnet
@@ -130,7 +130,7 @@ def _whose(found: Connection, device: tailnet.Device) -> Listed[str]:
         owner = "yours"
     else:
         owner = owned_by(device)
-    return dotted(device.os, owner)
+    return dotted(system_name(device.os), owner)
 
 
 def _device_gap(found: Connection) -> str:

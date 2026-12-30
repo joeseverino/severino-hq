@@ -10213,7 +10213,7 @@
       "PrivilegeProfile": {
         "pattern": "^[a-z][a-z0-9_]*(?:\\.[a-z][a-z0-9_]*)*$",
         "type": "string",
-        "description": "A runner transport's privilege profile, as a procedure names its privilege."
+        "description": "What a playbook login may do: read, or the privilege its playbooks name."
       },
       "ProbePassOutput": {
         "additionalProperties": false,
@@ -11534,7 +11534,7 @@
       "RunnerMachine": {
         "pattern": "^[a-z0-9][a-z0-9.-]{0,252}$",
         "type": "string",
-        "description": "The machine a runner transport reaches, by its name in HQ."
+        "description": "The machine a playbook login signs in to, by its name in HQ."
       },
       "RunnerReach": {
         "additionalProperties": false,

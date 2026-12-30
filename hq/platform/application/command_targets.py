@@ -267,10 +267,17 @@ def with_requested_target(
 def capability_target_initial(spec: CapabilitySpec, target: str, *, principal: Principal) -> dict[str, Any]:
     """Hydrate declared command fields from one authorized local target."""
 
-    if not spec.subject_resource or not spec.target_initial_fields:
+    kind = spec.target
+    if kind is None or not spec.target_initial_fields:
         return {}
-    detail = get_resource(spec.subject_resource, target, principal=principal)
-    source = detail.get("resource", detail)
+    if kind.holds is not None:
+        record = kind.drawn(target) if principal.permits(kind.reads or Capability.READ) else None
+        source = kind.holds(record) if record is not None else {}
+    elif spec.subject_resource:
+        detail = get_resource(spec.subject_resource, target, principal=principal)
+        source = detail.get("resource", detail)
+    else:
+        return {}
     if not isinstance(source, dict):
         return {}
     initial = {field: source[field] for field in spec.target_initial_fields if field in source}

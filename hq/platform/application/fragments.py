@@ -44,11 +44,6 @@ _PROCESS = str(time.time_ns())
 # empty value, as HTML reads it.
 _REGION = re.compile(r'<[^>]*\sdata-fragment(?:="([^"]*)")?(?=[\s/>])[^>]*>')
 _REGION_NAME = re.compile(r'\sdata-fragment-name="([^"]*)"')
-# What a press is answered from in place: a notification row's panel (app.js),
-# and a link that names the region its answer belongs in.
-_OPENED = re.compile(r'\sdata-origin="([^"]+)"')
-_LINK = re.compile(r'<a\b[^>]*\shref="([^"]+)"[^>]*\sdata-fragment-target="([^"]+)"')
-_ID = re.compile(r'\sid="([^"]*)"')
 
 
 def regions(page: str, address: str) -> Iterator[tuple[str, str]]:
@@ -62,21 +57,6 @@ def regions(page: str, address: str) -> Iterator[tuple[str, str]]:
         found = unescape(region.group(1) or "") or address, unescape(named.group(1)) if named else ""
         if found != (address, ""):
             yield found
-
-
-def pressed(page: str) -> Iterator[tuple[str, str]]:
-    """Each answer a press on ``page`` places in a region of it, as ``regions`` says one."""
-
-    for opened in _OPENED.findall(page):
-        yield unescape(opened), ""
-    tags = [found.group(0) for found in _REGION.finditer(page)]
-    names = {
-        held.group(1): named.group(1)
-        for tag in tags
-        if (held := _ID.search(tag)) and (named := _REGION_NAME.search(tag))
-    }
-    for address, region in _LINK.findall(page):
-        yield unescape(address).partition("#")[0], unescape(names.get(region, ""))
 
 
 def requested(request: HttpRequest) -> str:

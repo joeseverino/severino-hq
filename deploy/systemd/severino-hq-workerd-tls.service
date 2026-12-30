@@ -1,5 +1,5 @@
 [Unit]
-Description=Severino HQ events Worker certificate renewal
+Description=Severino HQ Events Worker certificate renewal
 # The setup's tls tag alone (deploy/ansible/tls.yml), through the runner
 # image the tree pins, as an install applies it: it issues the certificate
 # again in its window, and the Worker is restarted on a new one, as on any

@@ -60,7 +60,7 @@ RELATIONS: dict[str, RelationKind] = {
     # its gate: the inverse is the fact a folded target leaves on that node.
     "stands_for": RelationKind("Stands for", "Reached as", 71, ""),
     # A connection to the container its endpoint is.
-    "answered_by": RelationKind("Answered by", "Answers connection", 40, "source"),
+    "answered_by": RelationKind("Answered by", "HQ connection", 40, "source"),
     # A name to the container a request for it passes through (``machines.PASSES_THROUGH``).
     "routes": RelationKind("Routed by", "Routes", 41, "source", {"runs_in": "Routed by"}),
     "resolves": RelationKind("Resolved by", "Resolves", 42, "source", {"runs_in": "Resolved by"}),

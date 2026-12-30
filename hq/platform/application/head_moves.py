@@ -251,13 +251,13 @@ def previews() -> dict[str, tuple[OperationRequest, OperationRequest | None, Ope
     return {each.resource.key: (each, applies.get(at), releases.get(at)) for at, each in found.items() if each.resource}
 
 
-def began(preview: OperationRequest) -> bool:
-    """Whether a run that acts at the head of ``preview``, on its machines, began after it and did not fail."""
+def applied(preview: OperationRequest) -> bool:
+    """Whether a run that acts at the head of ``preview``, on its machines, began in its
+    workflow and did not fail, before it too: a person may preview again what was applied."""
 
     states = (OperationRequest.State.CLAIMED, OperationRequest.State.SUCCEEDED)
-    at = {"instance__workflow": HEAD.name, "instance__key": preview.instance.key} if preview.instance else {}
-    since = OperationRequest.objects.filter(**at, resource=preview.resource_id, created_at__gt=preview.created_at)
-    began = since.filter(state__in=states).exclude(input__has_key=CHECK).values_list("input", flat=True)
+    runs = OperationRequest.objects.filter(instance=preview.instance_id, resource=preview.resource_id)
+    began = runs.filter(state__in=states).exclude(input__has_key=CHECK).values_list("input", flat=True)
     return any(ran_on(asked, preview.input["hosts"]) for asked in began)
 
 
@@ -286,14 +286,14 @@ def changes(manifest: AdoptedProcedure, before: Mapping[str, str], after: Mappin
 def due(manifest: AdoptedProcedure, head: str) -> bool:
     """Whether ``head`` changes a path of ``manifest`` since the head it was
     last previewed at, as the scans of the two read them, or the playbook
-    was adopted anew since its preview of ``head``, which nothing applied:
+    was adopted anew since its preview of ``head``, which nothing applied (``applied``):
     one preview for each head and each revision of its playbook. A head not
     yet scanned waits for its scan; one with no preview or scan before it is due."""
 
     since, revision = previewed(key := resource_key(manifest.id))
     if since == head:
         preview = previews()[key][0]
-        return revision != manifest.revision and not began(preview) and rejection(preview) is None
+        return revision != manifest.revision and not applied(preview) and rejection(preview) is None
     after = scanned_files(head)
     if after is None:
         return False

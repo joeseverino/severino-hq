@@ -203,7 +203,7 @@ class AppUpdate:
             counts = counted(len(self.brings), "serious vulnerability", "serious vulnerabilities")
             return Answer(Phrase(counts, Tone.SERIOUS), each=named(self.brings))
         if self.scanned:
-            return Answer(Phrase("Nothing serious", Tone.GOOD))
+            return Answer(Phrase("No serious vulnerabilities", Tone.GOOD))
         if self.proposed:
             return Answer(Phrase("None", Tone.GOOD), ("It changes only its Compose file",))
         if self.readable and not self.pins:

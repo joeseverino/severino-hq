@@ -211,11 +211,11 @@ type CalendarEntryRepeat = Annotated[
 type CalendarEntryInterval = Annotated[
     int,
     Field(ge=INTERVAL_MINIMUM, le=INTERVAL_MAXIMUM),
-    Describe("For every other week, choose Every week and 2.", api="The gap between repeats."),
+    Describe("2 for every other week.", api="The gap between repeats."),
 ]
 type CalendarEntryWeekdays = Annotated[
     Sequence[Annotated[int, Choices((int(day), month_lengths.day_abbr[day]) for day in month_lengths.Day)]],
-    Describe("Used only with Every week.", api="The days of the week it falls on, Monday as 0. Empty otherwise."),
+    Describe(api="The days of the week a weekly one falls on, Monday as 0. Empty otherwise."),
 ]
 type CalendarEntryRepeatUntil = Annotated[date | None, Describe(api="The last day it repeats. Null for no last day.")]
 

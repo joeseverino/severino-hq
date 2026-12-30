@@ -95,8 +95,8 @@ RESPONSE_CHECKS = (
     ResponseCheck("strict-transport-security", "Refuses plain HTTP for this host from now on"),
     ResponseCheck("x-content-type-options", "Stops the browser guessing a type it was not sent"),
     ResponseCheck("x-frame-options", "Refuses to be framed by another site"),
-    ResponseCheck("referrer-policy", "How much of this URL travels to anywhere you click"),
-    ResponseCheck("cross-origin-opener-policy", "Keeps other origins out of this browsing context"),
+    ResponseCheck("referrer-policy", "How much of this address other sites receive"),
+    ResponseCheck("cross-origin-opener-policy", "Other sites can't control this window"),
     ResponseCheck("cross-origin-resource-policy", "Refuses to be loaded as a subresource elsewhere"),
     ResponseCheck("permissions-policy", "Which device features this page may ask for"),
     ResponseCheck("reporting-endpoints", "Where the browser sends a policy it refused to follow"),
@@ -105,7 +105,7 @@ RESPONSE_CHECKS = (
     ),
     ResponseCheck("frame-ancestors 'none'", "Nothing may frame this page", directive=True),
     ResponseCheck("object-src 'none'", "No plugins or embedded objects", directive=True),
-    ResponseCheck("base-uri 'self'", "Injected markup cannot re-point every relative URL", directive=True),
+    ResponseCheck("base-uri 'self'", "Injected HTML can't change where links go", directive=True),
     ResponseCheck("form-action 'self'", "A form cannot be made to submit somewhere else", directive=True),
 )
 

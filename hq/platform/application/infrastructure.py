@@ -105,7 +105,9 @@ def _of_its_kind(spec: Any, validate: ValidatorFunctionWrapHandler, info: Valida
 
 
 type ManagedResourceSpec = Annotated[
-    dict[str, Any], Checked(_of_its_kind, mode="wrap"), Describe("What HQ expects of it, in the shape its type takes.")
+    dict[str, Any],
+    Checked(_of_its_kind, mode="wrap"),
+    Describe("Its settings, as JSON. The API reference lists each type's fields."),
 ]
 
 
@@ -361,7 +363,7 @@ def resource_health(resource: ManagedResource) -> HealthPart:
     current and no sweep has read its siblings without it."""
 
     if not resource.enabled:
-        return _health(ResourceState.OFF, "Disabled in HQ", message="HQ does not apply or check it.")
+        return _health(ResourceState.OFF, "Not managed", message="HQ does not apply or check it.")
     active = {condition.get("type"): condition for condition in holding(resource.conditions)}
     if (drift := active.get(DRIFTED)) is not None:
         return _health(ResourceState.DRIFTED, DRIFT_LABEL, drift.get("reason", ""), drift.get("message", ""))
@@ -414,7 +416,7 @@ def resource_health(resource: ManagedResource) -> HealthPart:
     # Nothing converges this kind, or nothing reads it back past the apply
     # that reported no state, so "not read yet" would never change.
     if kind_converges(resource.kind) is None or unswept(resource.kind):
-        return _health(ResourceState.DECLARED, NOT_CHECKED.head)
+        return _health(ResourceState.DECLARED, "Checked" if read_at else NOT_CHECKED.head)
     # The finding that says HQ could not check it keys on this head.
     absent = never_read(resource.kind)
     return _health(ResourceState.UNKNOWN, absent.head, message=ended(capfirst(absent.detail)))

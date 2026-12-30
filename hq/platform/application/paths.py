@@ -7,7 +7,7 @@ the machine alone where no name leads to it. How each hop is found, and stated
 when HQ cannot see it: docs/Derived-Facts.md#request-paths.
 """
 
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
@@ -362,36 +362,25 @@ def _unled(name: str) -> tuple[Route, ...]:
     return (Route(row.source.label, (*_machine_hop(at), *_ingress(name, behind_edge=False, on=at))),)
 
 
-def crossed() -> dict[tuple[str, str], frozenset[str]]:
-    """``{(machine, container): names}``: each container a request for a name
-    meets, a machine's reverse proxy and a sign-in on the way among them."""
-
-    return _met()[0]
-
-
-def signed_in_at() -> dict[tuple[str, str], frozenset[str]]:
-    """Those of ``crossed`` a request meets as the sign-in in front of its app."""
-
-    return _met()[1]
-
-
 @projected
-def _met() -> tuple[dict[tuple[str, str], frozenset[str]], dict[tuple[str, str], frozenset[str]]]:
-    """From the paths themselves, so a route HQ only reads (a line of a
-    server's own files) counts as much as one it declares."""
+def crossed() -> dict[tuple[str, str], dict[str, bool]]:
+    """``{(machine, container): {name: met as a sign-in}}``: each container a
+    request for a name meets, a machine's reverse proxy among them, and
+    whether it is the sign-in in front of the name's app.
 
-    found: dict[tuple[str, str], set[str]] = {}
-    asked: dict[tuple[str, str], set[str]] = {}
+    From the paths themselves, so a route HQ only reads (a line of a server's
+    own files) counts as much as one it declares."""
+
+    found: dict[tuple[str, str], dict[str, bool]] = {}
     for name in {*routed_names(), *(name for kind in _kinds("proxy") for name in _rows(kind))}:
         path = path_to(name)
         for route in (*path.routes, *path.unled):
             for machine, hop in route.on_machines:
                 met = hop.name if hop.step in CONTAINERS else front_door(machine) if hop.step == "ingress" else ""
                 if machine and met:
-                    for into in (found, asked) if hop.step == "sign_in" else (found,):
-                        into.setdefault((machine, met), set()).add(name)
-    whole, signs_in = ({place: frozenset(names) for place, names in each.items()} for each in (found, asked))
-    return whole, signs_in
+                    names = found.setdefault((machine, met), {})
+                    names[name] = names.get(name, False) or hop.step == "sign_in"
+    return found
 
 
 def _no_route() -> tuple[str, ...]:
@@ -711,20 +700,22 @@ def _ingress(name: str, *, behind_edge: bool, on: str = "") -> list[Hop]:
         at = runs_on or on
         # Named for what serves it, on the machine the request had reached.
         door = "" if row.link else front_door(at)
+        provider = PROVIDERS[row.kind]
+        handles = "" if forwards_to else _told(row, provider.handles) or ""
         hop = Hop(
             "ingress",
             row.source.label,
             door or row.declaration or row.source.declared or at or row.source.connection or row.source.label,
             _container_page(at, door) if door else pointing_at(row.link, forwards_to),
-            detail=dotted(at, forwards_to or _handles(row)) if door else forwards_to or _handles(row),
+            detail=dotted(at, forwards_to or handles) if door else forwards_to or handles,
             source=row.source,
             certificate=_served_certificate(name, row, "Origin" if behind_edge else "Served"),
-            admits=_admits(row),
-            does="" if forwards_to else _handles(row),
+            admits=admitted_network(_told(row, provider.admits)),
+            does=handles,
         )
         # A route is one proxy's line, so its loopback is one machine's. Where no
         # login says which, it is the one reached only if a container answers there.
-        asks, several = _asked_first(row), _several(row)
+        asks, several = _told(row, provider.sign_ins) or (), _told(row, provider.several) or ()
         if not runs_on and any(locate(each, on=on).container for each in (forwards_to, *asks, *several)):
             runs_on = on
         return [
@@ -738,11 +729,10 @@ def _ingress(name: str, *, behind_edge: bool, on: str = "") -> list[Hop]:
     return []
 
 
-def _admits(row: _Row) -> str:
-    """The network the proxy record admits requests from."""
+def _told[T](row: _Row, read: Callable[[Any], T] | None) -> T | None:
+    """What the proxy's provider reads of its record; None where it reads none."""
 
-    read = PROVIDERS[row.kind].admits
-    return admitted_network(read(row.record)) if read is not None and row.record is not None else ""
+    return read(row.record) if read is not None and row.record is not None else None
 
 
 def site_answered(name: str) -> tuple[bool, HopSource] | None:
@@ -754,27 +744,6 @@ def site_answered(name: str) -> tuple[bool, HopSource] | None:
         return None
     answered = read(row.record)
     return None if answered is None else (answered, row.source)
-
-
-def _asked_first(row: _Row) -> tuple[str, ...]:
-    """The addresses the proxy asks who is signed in, before it forwards."""
-
-    read = PROVIDERS[row.kind].sign_ins
-    return read(row.record) if read is not None and row.record is not None else ()
-
-
-def _handles(row: _Row) -> str:
-    """What the proxy does with a request it forwards to no one address, in a word or two."""
-
-    read = PROVIDERS[row.kind].handles
-    return read(row.record) if read is not None and row.record is not None else ""
-
-
-def _several(row: _Row) -> tuple[str, ...]:
-    """Each address the proxy forwards to, where no one of them is the app."""
-
-    read = PROVIDERS[row.kind].several
-    return read(row.record) if read is not None and row.record is not None else ()
 
 
 def _served_certificate(name: str, row: _Row, role: str) -> Certificate:

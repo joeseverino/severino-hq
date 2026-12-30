@@ -346,14 +346,12 @@ class CommandForm(CapabilityFormMixin, PageMixin):
 
     For ``CreateView`` and ``UpdateView``.
     ``field_order`` orders the fields where the command's order is not a
-    person's, ``form_fields`` names the template of ones that are more than the
-    form's own loop, and ``form_note`` says what saving does. It closes with
+    person's, and ``form_note`` says what saving does. It closes with
     its create's words and Cancel to where its records are ``listed`` for a new
     one, Save changes and Cancel to the record for an edit.
     """
 
     field_order: tuple[str, ...] = ()
-    form_fields = ""
     form_note = ""
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
@@ -378,7 +376,7 @@ class CommandForm(CapabilityFormMixin, PageMixin):
             if self.object is None
             else (SAVE_CHANGES, self.object.get_absolute_url())
         )
-        return (Form(self.form, verb, cancel=back, fields=self.form_fields, note=self.form_note),)
+        return (Form(self.form, verb, cancel=back, note=self.form_note),)
 
     def get_form_class(self) -> Any:
         return _command_form(self.request, self.creates, self.field_order)

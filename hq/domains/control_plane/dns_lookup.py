@@ -25,7 +25,7 @@ from hq.platform.application.url_query import with_query
 from hq.platform.core.errors import UpstreamUnavailable
 lazy from hq.platform.application.web_addresses import https_url
 
-from .observations.public_registry import PUBLIC_DNS, RDAP
+from .observations.public_registry import ADDRESS_KIND, PUBLIC_DNS, RDAP, REVERSE_DNS_KIND
 
 
 def connection_specs():
@@ -52,14 +52,14 @@ def connection_specs():
                 label="Public DNS resolver",
                 kind=PUBLIC_DNS,
                 setting="SEVERINO_LOOKUP_ENDPOINT",
-                abilities=("lookup.public_dns", "lookup.reverse_dns"),
+                abilities=("lookup.public_dns", REVERSE_DNS_KIND),
             ),
             configured_instance(
                 identifier="public-rdap",
                 label="Public address registry",
                 kind=RDAP,
                 setting="SEVERINO_RDAP_ENDPOINT",
-                abilities=("lookup.address_registry",),
+                abilities=(ADDRESS_KIND,),
             ),
         )
         return tuple(instance for instance in emitted if instance is not None)
@@ -80,15 +80,15 @@ def connection_specs():
                     capability="lookup.name.read",
                 ),
                 ConnectionAbility(
-                    "lookup.reverse_dns",
-                    "Reverse DNS lookup",
+                    REVERSE_DNS_KIND,
+                    "Reverse DNS",
                     "Read the public name an address publishes for itself.",
                     grant="none",
                     capability="lookup.address.read",
                 ),
                 ConnectionAbility(
-                    "lookup.address_registry",
-                    "Address ownership lookup",
+                    ADDRESS_KIND,
+                    "Address owner",
                     "Read who owns an address.",
                     grant="none",
                     capability="lookup.address.read",

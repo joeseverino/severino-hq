@@ -36,7 +36,7 @@ class Effect(StrEnum):
     INFRASTRUCTURE_CHANGE = (
         "infrastructure_change",
         "Changes a live system",
-        "Changes a live system HQ manages, such as a DNS record, a proxy route or a container.",
+        "Changes a live system HQ manages, such as a DNS record, a proxy host or a container.",
         Tone.ATTENTION,
     )
     DESTRUCTIVE = (

@@ -74,7 +74,7 @@ def _left_over(estate: FindingEstate) -> tuple[Finding, ...]:
         found.append(
             Finding(
                 subject=Kind.ZONE.of(zone.zone),
-                claim=f"{counted(len(stale), 'left-over ACME challenge', 'left-over ACME challenges')}",
+                claim=f"{counted(len(stale), 'leftover ACME challenge', 'leftover ACME challenges')}",
                 gist=ended(get_text_list(first_few(stale, 2), "and")),
                 evidence=tuple(("Record", Code(name)) for name in stale),
                 offers=zone.adopts,
@@ -235,7 +235,7 @@ def _zone_named(finding: Finding, node: TopologyRecord | None) -> str:
 
 
 def _dns_records(finding: Finding, node: TopologyRecord | None) -> ActionLink:
-    """The domain's DNS records at Cloudflare, where a left-over one is deleted."""
+    """The domain's DNS records at Cloudflare, where a leftover one is deleted."""
 
     return opens("Open its DNS records", cloudflare_zone(_zone_named(finding, node), "dns", "records"))
 
@@ -322,14 +322,14 @@ def _registration_lapsing(estate: FindingEstate) -> tuple[Finding, ...]:
 RULES: tuple[FindingRule, ...] = (
     FindingRule(
         ACME_LEFT_OVER,
-        "Left-over ACME challenges",
+        "Leftover ACME challenges",
         (Level(Tone.ATTENTION, "a challenge record outlived the issuance it was made for"),),
         _left_over,
         remedy=Runs(
             "infrastructure.zone.challenges.delete",
             target_of=_declared_zone,
             otherwise=Outside(
-                Do("Remove the left-over challenge records at the DNS provider.", label="Remove challenge records"),
+                Do("Remove the leftover challenge records at the DNS provider.", label="Remove challenge records"),
                 _dns_records,
             ),
         ),
@@ -359,7 +359,7 @@ RULES: tuple[FindingRule, ...] = (
             otherwise=Outside(
                 Do(
                     "At Cloudflare, raise the domain's TLS settings to the strongest your other domains use.",
-                    label="Raise TLS settings",
+                    label="Strengthen TLS settings",
                 ),
                 _tls_settings,
             ),
@@ -387,8 +387,7 @@ RULES: tuple[FindingRule, ...] = (
         claim="DMARC delivers mail that fails it",
         remedy=Yours(
             Do(
-                "Once DMARC reports show every real sender passing, set the policy to Send it to spam "
-                "or Reject it outright.",
+                "Once DMARC reports show every real sender passing, set the policy to quarantine or reject.",
                 label="Set DMARC policy",
             )
         ),

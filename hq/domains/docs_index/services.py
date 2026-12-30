@@ -133,7 +133,9 @@ type ConfirmPrune = Annotated[bool, Describe(api="Confirms the delete that prune
 @dataclass(frozen=True, slots=True)
 class DocumentationSyncCommand:
     manifest: Annotated[
-        list[ManifestEntry], Field(title="Docs"), Describe(api="The documentation records to sync, one per doc.")
+        list[ManifestEntry],
+        Field(title="Docs"),
+        Describe("JSON, as the API reference shows it.", api="The documentation records to sync, one per doc."),
     ]
     update_existing: UpdateExisting = True
     report_orphans: Annotated[
@@ -306,7 +308,7 @@ class DocumentationCommand:
     obsidian_path: ObsidianPath = ""
     github_path: Annotated[GithubPath, Field(title="GitHub path")] = ""
     external_url: ExternalUrl = ""
-    last_reviewed: Annotated[LastReviewed, Field(title="Last changed")] = None
+    last_reviewed: Annotated[LastReviewed, Field(title="Last reviewed")] = None
     published_at: PublishedAt = None
     notes: DocNotes = ""
     related_projects: Annotated[

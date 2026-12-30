@@ -71,6 +71,8 @@ class Target[Record]:
     # holds ``reads``, or may read HQ at all where it says none.
     names: Callable[[], Iterable[str]] | None = None
     reads: Capability | str | None = None
+    # What one holds now, by command field, for a kind no resource's detail says it of.
+    holds: Callable[[Record], Mapping[str, Any]] | None = None
     # What the command's page says beside the one it is opened for.
     beside: Callable[[Record], tuple[Fact, ...]] | None = None
     # What a person calls one, where that is not its ``str``.

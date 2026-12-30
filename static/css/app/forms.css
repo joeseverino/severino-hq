@@ -76,10 +76,8 @@ select.toned:not(.tone-neutral) { border-color: currentColor; }
 .field textarea { resize: vertical; min-height: 80px; }
 /* A field shown only when another field's value calls for it: data-when names
    the field ("repeat", any value) or the values ("repeat=weekly"). The
-   wrapper adds no box, so the fields inside keep their place in the grid, and
-   the stylesheet reads the chosen option, so the form is laid out once, from
-   its first frame, with or without script. */
-.form [data-when] { display: contents; }
+   stylesheet reads the chosen option, so the form is laid out once, from its
+   first frame, with or without script. */
 .form:has([name="repeat"] option[value=""]:checked) [data-when="repeat"],
 .form:not(:has([name="repeat"] option[value="weekly"]:checked)) [data-when="repeat=weekly"],
 .form:not(:has([name="app"] option[value="other"]:checked)) [data-when="app=other"] { display: none; }

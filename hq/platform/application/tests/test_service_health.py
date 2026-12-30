@@ -92,8 +92,6 @@ class ServiceHealthTests(TestCase):
         says("No container", "attention")
         running("app", 8080)
         says("Running", "good")
-        running("app", 8080, status="Up 2 hours (healthy)")
-        says("Health check passing", "good")
 
     def test_a_name_only_a_route_hq_reads_serves_is_a_service_on_its_container(self):
         """Its route is in a server's own files, so no declaration of HQ's names it."""

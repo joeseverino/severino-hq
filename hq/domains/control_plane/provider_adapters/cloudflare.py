@@ -691,12 +691,12 @@ class CloudflareWorkersDevStatus(ProviderModel):
 
 WORKERS_DEV = ProviderSpec(
     WORKERS_DEV_KIND,
-    "A Worker off workers.dev, so it answers only at its custom domains.",
+    "Disables a Worker's workers.dev address, so only its custom domains answer.",
     CloudflareWorkersDevSpec,
     actions={"reconcile": applies(automatic=True)},
     reports={"reconcile": CloudflareWorkersDevStatus},
-    label="Worker off workers.dev",
-    label_plural="Workers off workers.dev",
+    label="workers.dev address",
+    label_plural="workers.dev addresses",
     connection_providers=("cloudflare_api",),
     public_effect=True,
     # A second public address of the Worker, so each change waits for a person.
@@ -735,7 +735,7 @@ class CloudflareAccessNamesStatus(ProviderModel):
 
 ACCESS_NAMES = ProviderSpec(
     ACCESS_NAMES_KIND,
-    "Names HQ takes off a Cloudflare Access application, each one nothing answers at.",
+    "Removes dead hostnames from a Cloudflare Access application.",
     CloudflareAccessNamesSpec,
     # Applied once, when asked: a name routed again later is behind its gate
     # again, and nothing standing takes it off a second time.
@@ -890,12 +890,12 @@ CONNECTIONS = {
     # Worker's socket address (wss://, ending /socket) and the SOCKET_TOKEN
     # its deploy sets, which opens that socket and nothing else.
     "cloudflare_events": ConnectionKind(
-        "Cloudflare inbound events",
+        "Events Worker",
         "scoped",
         API_TOKEN,
-        create="A random token, set as the inbound-events Worker's SOCKET_TOKEN secret by its deploy.",
+        create="A random token, set as the Events Worker's SOCKET_TOKEN secret by its deploy.",
         create_url="https://developers.cloudflare.com/workers/configuration/secrets/",
-        address_is="The Worker's socket, wss://NAME/socket, by the name on your zone it answers on.",
+        address_is="wss://NAME/socket, where NAME is the Worker's hostname.",
         gives="Your providers' events as they happen.",
         observes=(
             Observes(

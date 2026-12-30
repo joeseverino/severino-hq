@@ -329,7 +329,8 @@ class TopologyView(PageMixin, TemplateView):
         standing, apart = said_once(node.held)
         return {
             "node": node,
-            "link": node_link(node),
+            "link": (link := node_link(node)),
+            "subtitle": "" if restates(node.subtitle, str(link.label)) else node.subtitle,
             "actions": (*node.actions, *filter(None, map(PageAction.of, node.presses))),
             "relations": sorted(
                 (

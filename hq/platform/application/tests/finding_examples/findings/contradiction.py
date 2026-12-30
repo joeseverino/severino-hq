@@ -291,8 +291,8 @@ EXAMPLES = (
                         presses=("container.hardening.apply",),
                         steps=(
                             Do(
-                                "If it is meant to be public, put a proxy route in front of it.",
-                                label="Add proxy route",
+                                "If it is meant to be public, put a proxy host in front of it.",
+                                label="Add proxy host",
                             ),
                         ),
                     ),

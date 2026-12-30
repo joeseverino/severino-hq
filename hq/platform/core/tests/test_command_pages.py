@@ -3,7 +3,7 @@
 Walked over the whole catalog, extensions' commands included when they are
 installed, so a command declared tomorrow is held to it without a test of its
 own: its effect stated, its buttons in its own words (a switch's as the two
-words that set it, or its checkbox and name where it declares none), no warning of a blank it cannot save, and, for one an
+words that set it, or its checkbox and name where it declares none), and, for one an
 agent may ask for, a held request said as what it wants done to its target.
 """
 
@@ -25,11 +25,9 @@ from hq.platform.application.command_forms import (
     NOTHING_TO_CHOOSE,
     SWITCH_VARIANTS,
     is_switch,
-    own_fields,
     switch_field,
 )
 from hq.platform.application.command_routes import command_url
-from hq.platform.application.command_targets import capability_target_options
 from hq.platform.application.dependency_updates import DEPENDENCY_UPDATES
 from hq.platform.application.effects import Effect
 from hq.platform.application.glance import DASHBOARD_MACHINE
@@ -41,14 +39,13 @@ from hq.platform.application.markup_testing import links, text, texts, within
 from hq.platform.application.notification_sources import rows as queued_rows
 from hq.platform.application.passkey import MAY_ASK
 from hq.platform.application.plugins import plugin_capability_specs
-from hq.platform.application.security import Capability, could_hold, web_principal
+from hq.platform.application.security import Capability, could_hold
 from hq.platform.application.tests.test_approvals import declare_policy
 from hq.platform.application.tests.test_github_estate import kept, store
 from hq.platform.application.tests.writers import drawn_key
 from hq.platform.application.web_writes import RETRY_KEY_FIELD
 from hq.platform.core import seeds
 from hq.platform.core.bindings import operation_context
-from hq.platform.core.command_views import SAVES_BLANKS
 from hq.platform.core.models import AgentAccess
 from hq.platform.core.testing import declare, managing_everything, operator
 
@@ -130,7 +127,7 @@ class EveryCommandPageTests(TestCase):
                     self.assertEqual(trail, [(label, reverse(route))])
                 leaves = [href for words, href in links(page) if words in ("Cancel", "Back")]
                 self.assertEqual(leaves, [trail[-1][1]])
-                if page.context["submit"].refusal:
+                if page.context["view"].submit.refusal:
                     # Refused whatever its form holds, so its button only says why.
                     self.assertFalse(buttons(page))
                 elif pressed_as_words(spec):
@@ -139,7 +136,9 @@ class EveryCommandPageTests(TestCase):
                     self.assertTrue(buttons(page), "no button")
                     self.assertLessEqual(set(buttons(page)), set(switch_words(spec)))
                 else:
-                    self.assertEqual(buttons(page), [spec.title])
+                    # One that destroys closes with its verb, as its own confirmation does.
+                    destroys = spec.effect is Effect.DESTRUCTIVE
+                    self.assertEqual(buttons(page), [spec.words() if destroys else spec.title])
 
     def test_every_switch_the_host_registers_declares_its_words(self):
         # An extension adopts the words in its own time, and keeps its
@@ -162,31 +161,8 @@ class EveryCommandPageTests(TestCase):
                     with self.subTest(command=spec.name, signs_in=signs_in):
                         page = self.page(spec.name)
                         # A press refused already says only why.
-                        may_ask = signs_in and not page.context["submit"].refusal
+                        may_ask = signs_in and not page.context["view"].submit.refusal
                         self.assertEqual(MAY_ASK in text(page), may_ask)
-
-    def test_only_a_form_that_can_blank_a_field_warns_of_it(self):
-        warned = set()
-        for spec in capability_registry():
-            schema = command_schema(spec.command_type)
-            with self.subTest(command=spec.name):
-                opened = self.page(spec.name)
-                self.assertNotIn(SAVES_BLANKS, text(opened), "nothing is chosen yet, so nothing can be cleared")
-                target = next(iter(capability_target_options(spec, principal=web_principal(self.user)) or ()), None)
-                if target is None or SAVES_BLANKS not in text(self.page(spec.name, target.value)):
-                    continue
-                warned.add(spec.name)
-                # It acts on a record, opens without its values, takes a field
-                # it may be sent without, and writes a default for one left out.
-                self.assertTrue(spec.target)
-                self.assertFalse(spec.target_initial_fields)
-                self.assertTrue(own_fields(schema) - set(schema.get("required", ())))
-                self.assertIsNone(spec.keeps)
-        # A record's update and a message's review keep a field left blank,
-        # so they warn of nothing.
-        self.assertTrue(warned)
-        self.assertNotIn("project.update", warned)
-        self.assertNotIn("contact.submission.review", warned)
 
 
 @tag("walk")
@@ -266,7 +242,6 @@ class SwitchPageTests(TestCase):
 
                     self.assertEqual(standing(page, spec), [state])
                     self.assertEqual(buttons(page), [offered])
-                    self.assertNotIn(SAVES_BLANKS, text(page))
 
 
 @dataclass(frozen=True, slots=True)

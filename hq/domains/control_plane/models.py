@@ -306,8 +306,8 @@ class InboundSource(models.TextChoices):
     Cloudflare's Worker or of the one on HQ's own host, or HQ's own host jobs.
     Each label is what every page calls the channel."""
 
-    WORKER = "worker", "Event listener"
-    LOCAL = "local", "Local event listener"
+    WORKER = "worker", "Events Worker"
+    LOCAL = "local", "Local Events Worker"
     HOST = "host", "Host"
 
 
@@ -921,11 +921,11 @@ class ApprovalRequest(TimestampedModel):
     # A request nobody answers lapses, so a click weeks later applies nothing.
     expires_at = models.DateTimeField()
     # Who decided is the audit row of the save that settled it.
-    decided_at = models.DateTimeField(null=True, blank=True)
+    decided_at = models.DateTimeField(null=True, blank=True, editable=False)
     decision_note = models.CharField(max_length=300, blank=True)
     # What the replayed call answered, so the queue can say what approving it
     # actually did without the reader having to go and find the operation.
-    result = models.JSONField(default=dict, blank=True)
+    result = models.JSONField(default=dict, blank=True, editable=False)
     # Each retry key it was asked under and the request that key named, so a
     # retry once its call ran is answered as it ran (``idempotency.keep``).
     asked_under = models.JSONField(default=dict, blank=True, editable=False)

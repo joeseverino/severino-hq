@@ -200,7 +200,7 @@ def _zone_edges(nodes, edges, resources, zones: tuple[str, ...]) -> None:
 
 
 # What a service node is called under its name, by the service's mark.
-_SERVICE_SUBTITLES = {"observed": "Service not in HQ"}
+_SERVICE_SUBTITLES = {"observed": "Service with no record"}
 
 
 def _services(nodes, edges, estate: _Estate, zones: tuple[str, ...]) -> None:

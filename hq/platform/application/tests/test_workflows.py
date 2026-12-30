@@ -150,7 +150,7 @@ if HYPOTHESIS:
             self.head, self.scanned = "", set()
             # The playbooks' repository, the commit its machine is at, and what git held as each save was pressed.
             self.git, self.machine, self.saw = Git(), ROOT, {}
-            # What each server's Caddy holds of its folder, and each port the machine's ever served the site at.
+            # What each server's Caddy holds of its folder, and each port the machine's ever served the site at, and when.
             self.serves, self.served = self.git.folders, set()
             # The sites it serves of that folder, by name.
             self.stood: dict[str, dict] = {MACHINE: {}, ELSEWHERE: {}}
@@ -592,7 +592,7 @@ if HYPOTHESIS:
             sent = {**sends, RETRY_KEY_FIELD: self._key(), "__confirm_effect": "on"}
             answer = self._acting(lambda: self.test.client.post(url, sent))
             assert not drawn or answer.status_code == HTTPStatus.FOUND, (
-                f"a press a preview's page draws is refused: {answer.context['submit'].refusal}"
+                f"a press a preview's page draws is refused: {answer.context['view'].submit.refusal}"
             )
 
         @rule()
@@ -851,7 +851,7 @@ if HYPOTHESIS:
                 status |= {"applied": {"at": at}, "answered": {"at": at, "sites": answered}}
                 self.serves, self.stood = {**self.serves, server: folder}, {**self.stood, server: dict(sites)}
                 if server == MACHINE:
-                    self.served |= {site["upstream"] for site in self.git.sites.values()}
+                    self.served |= {(site["upstream"], self.clock.at) for site in self.git.sites.values()}
                     self.serving = SITE in self.git.sites if ends == "loads" else None
             success = ends in ("loads", "forgets")
             report = ControllerReport(

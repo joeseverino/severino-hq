@@ -398,7 +398,7 @@ func asRepositoryRefusal(err error) error {
 		return err
 	}
 	return (&ProviderError{
-		Message: "not available on this repository (its plan or settings leave it off)",
+		Message: "not on the plan, or off in the settings",
 		Failure: runtime.FailureClassUnoffered,
 	}).Told(messageSaid(answered.Body))
 }

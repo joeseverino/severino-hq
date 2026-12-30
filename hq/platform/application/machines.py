@@ -40,7 +40,7 @@ lazy from .entity_links import entity_link
 lazy from .facts import Subject, emptied_through, kept_by, sightings
 lazy from .infrastructure import enabled_resources
 lazy from .machine_roles import role_context, roles_of
-lazy from .paths import crossed, signed_in_at
+lazy from .paths import crossed
 lazy from .reach import network_of
 lazy from .service_facets import DNS_FACET, connected_kinds
 lazy from .service_list import served_from
@@ -574,16 +574,16 @@ def served_by() -> dict[tuple[str, str], Serving]:
 
     names = {key: found for key, found in served_from().items() if key[1]}
     holders = {row.connection_ref: key for key, rows in connections_inside().items() for row in rows}
-    asked = {at: {*found} for at, found in signed_in_at().items()}
     through: dict[tuple[str, str], dict[str, set[str]]] = {
         at: held
         for at, met in crossed().items()
+        for asked in ({name for name, signs_in in met.items() if signs_in},)
         if (
             held := {
                 does: found
                 for does, found in (
-                    (ROUTES, {*met} - {*names.get(at, ())} - asked.get(at, set())),
-                    (SIGNS_IN, asked.get(at, set())),
+                    (ROUTES, {*met} - {*names.get(at, ())} - asked),
+                    (SIGNS_IN, asked),
                 )
                 if found
             }

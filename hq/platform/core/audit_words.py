@@ -82,7 +82,7 @@ def _rows(changes: dict[str, Any], titles: Mapping[str, str]) -> tuple[ChangeRow
         named = titles.get(field) or path_words((str(field),))
         if isinstance(change, dict):
             rows.extend(
-                _row(path_words((str(field), Entry(0, inner))) if inner else named, pair)
+                _row(path_words((Entry(0, inner),)) if inner else named, pair)
                 for inner, pair in change.items()
                 if isinstance(pair, list) and len(pair) == 2
             )

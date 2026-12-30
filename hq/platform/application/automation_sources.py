@@ -529,7 +529,7 @@ def playbook_table(
         "Playbooks",
         columns,
         tuple(replace(row, cells=row.cells[: len(columns)]) for _title, row in shown),
-        region={"empty": "No playbooks are adopted yet."},
+        region={"empty": "No playbooks are adopted yet." if every else "This scan changes no playbook."},
     )
 
 

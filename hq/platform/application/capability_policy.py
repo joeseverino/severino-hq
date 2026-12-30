@@ -471,7 +471,10 @@ class RuleCell:
 class PolicyCommand:
     """The cells a person submitted; those already as they hold change nothing."""
 
-    rules: Annotated[tuple[RuleCell, ...], Describe(api="The policy cells to set, each one rule.")]
+    rules: Annotated[
+        tuple[RuleCell, ...],
+        Describe("JSON, as the API reference shows it.", api="The policy cells to set, each one rule."),
+    ]
 
 
 class PolicyApplied(TypedDict):

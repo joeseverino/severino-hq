@@ -130,7 +130,7 @@ def _columns(ends: _Ends, machine: Machine, *, listed: bool, app: bool = False) 
         if not port["paths"]:
             state = PortState(port["state"])
             if state == PortState.OPEN:
-                return Cell("Managed by server setup", muted=True)
+                return Cell("Opened by the server's setup", muted=True)
             # The port's own mark says that its firewall blocks what the tailnet lets in.
             return Cell(capfirst(state.label), muted=True) if app and state != PortState.FIREWALL_BLOCKS else None
         who = Cell.saying(_together(ends.of(path["source"]) for path in port["paths"]))

@@ -541,7 +541,8 @@ PARTS = (
         confirmation and the actions take the row. A group of checkboxes reads across. Every box stands on
         the middle of the first line of its words, by one rule (`base.css`), so a form sets none. A field marked
         `starts_pair` (a range's start) begins a row and the field after it ends the pair there, so the
-        two read across together and a third column never splits them. A command's form is this grid too:
+        two read across together and a third column never splits them. A field another one calls for is
+        marked `when` (`repeat=weekly`), and forms.css shows it for that choice. A command's form is this grid too:
         `.form` is the one form layout. *Catalog:* `form/page-pairs`, `form/boxes`.
 
         **Every form a page is about is drawn one way.** A page that is a record's form or a command's
@@ -556,7 +557,7 @@ PARTS = (
         screen's foot once the form has changed, drawn in its place from the first draw so nothing moves.
         A field's help is its command's meaning (`records.described`), so the form and the command page
         say the same; a form writes its own only for what it alone asks. The view supplies the verb and
-        the way back, never a template (`form_fields`, `form_note` from the view). A form whose command would be refused
+        the way back, never a template (`form_note` from the view). A form whose command would be refused
         whatever it holds, or whose reader may run none of the commands its page `runs`, draws its verb
         refused, as any such press is, and leaves out its `note`, with nothing for the view to say. A form
         a script or test finds names its `data-` attributes as `hooks`.

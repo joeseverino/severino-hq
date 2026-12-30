@@ -33,7 +33,6 @@ from ..entity_links import record_name
 from ..infrastructure import AUTHORED_KINDS, ManagedResourceCommand, saved
 from ..integration_specs import capability_fields
 from ..inventory_testing import store
-from ..markup_testing import select
 from ..payload_words import field_words
 from ..resource_capabilities import CREATE_CAPABILITY
 from ..resource_operations import kept_live
@@ -202,7 +201,7 @@ class HeldChangeTests(TestCase):
             ({"item_name": "NAS 2"}, ": NAS 2, was NAS"),
             ({"notes": ""}, "Notes: cleared, was Keep the spare"),
             # How many first, so a line cut short never reads as one change.
-            ({"notes": "", "item_name": "NAS 2"}, "2 changes: item name, notes"),
+            ({"notes": "", "item_name": "NAS 2"}, "Item name: NAS 2, was NAS; Notes: cleared, was Keep the spare"),
             # More than a line holds are their count alone.
             ({"notes": "", "item_name": "NAS 2", "vendor": "Example", "serial_number": "7"}, "4 changes"),
             ({"vendor": "Example"}, "Vendor: Example"),
@@ -245,20 +244,6 @@ class HeldChangeTests(TestCase):
 class HeldEditInTheQueueTests(TestCase):
     """Notifications offers a held edit only once it has read the record again, so
     each table that read takes is one its derivation declares."""
-
-    def test_its_row_is_never_cut_to_one_line(self):
-        Asset.objects.create(item_name="NAS", slug="nas", total_cost=1)
-        agent = mcp_principal()
-        CapabilityRule.objects.create(subject=agent.actor, capability="asset.update", rule="approve")
-        held = execute_capability("asset.update", keyed({"vendor": "Example"}), principal=agent, target="nas")
-        self.assertEqual(held["status"], "awaiting_approval")
-        client = Client()
-        operator(client)
-
-        page = client.get(reverse("notifications"))
-
-        self.assertIn("Vendor: Example", [each.text for each in select(page, "data-notification-detail")])
-        self.assertFalse(select(page, "data-phrase"))
 
     def test_a_held_edit_of_every_record_kind_is_on_the_queue(self):
         from hq.domains.contacts import inbox

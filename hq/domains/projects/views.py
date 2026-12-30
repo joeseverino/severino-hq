@@ -87,7 +87,7 @@ class ProjectListView(ListPageMixin, TemplateView):
         ),
         Field("Repository", kind="status", value=lambda row: Cell(lines=_repository(row))),
     )
-    table_search_placeholder = "Search projects, technology, and notes…"
+    table_search_placeholder = "Search projects and notes…"
 
     @override
     def get_page_actions(self):

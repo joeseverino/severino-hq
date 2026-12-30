@@ -554,7 +554,7 @@ HARDENING_STANDARD = Standard(
     checks=tuple(check for check in STANDARD if check.raised_by == HARDENING),
     subjects=_on_machines,
     raises=Per.SUBJECT,
-    remedy=Yours(Do("Make the compose change on the container's page.", label="Edit compose file")),
+    remedy=Yours(Do("Make the compose change the container's page shows.", label="Edit compose file")),
     primary=_containers,
     helps=_hardening_help,
 )
@@ -564,14 +564,10 @@ RULES: tuple[FindingRule, ...] = (
     FindingRule(
         ADVISORY,
         "Image advisories",
-        (
-            Level(
-                Tone.ATTENTION, "a container the internet may reach has an advisory whose fixing release brings its own"
-            ),
-        ),
+        (Level(Tone.ATTENTION, "the release that fixes a container's advisory has one of its own"),),
         _images(ADVISORY),
         gathered=True,
-        remedy=Yours(Do("Move it to a release that fixes it.", label="Upgrade release")),
+        remedy=Yours(Do("Upgrade once a release has no advisory.", label="Upgrade release")),
         card=CONTAINERS_CARD,
         tools=("portainer",),
     ),

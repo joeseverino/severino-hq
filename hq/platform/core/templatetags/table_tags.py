@@ -123,7 +123,7 @@ def chart_table(chart: Any) -> DataTable:
     by it, a column per series, each value as its tooltip writes it."""
 
     columns = (
-        Field("Period" if chart.stacked else "Date", kind="status"),
+        Field(chart.heading, kind="status"),
         *(Field(heading, kind="numeric") for heading in chart.table_headings),
     )
     rows = tuple(Row((Cell(row.label), *map(Cell, row.cells))) for row in chart.table_rows)
@@ -458,8 +458,8 @@ DATA_TABLE = Part(
 
     A region whose tables hold no row draws the one empty state (`partials/_empty_state.html`) in their
     place, so no page draws headings over nothing. Its `empty=` says what is missing in the page's
-    words, with `remedy=` (or `action_url=` and `action_label=`). `filtered=` with `clear=` says its
-    filter emptied it, with the way back. A table whose rows open an editor (`Row(editor=)`) is a
+    words, with `remedy=` (or `action_url=` and `action_label=`). `filtered=` says its
+    filter emptied it, whose bar holds the way back. A table whose rows open an editor (`Row(editor=)`) is a
     region of the page's own (`data-fragment`, its id from its label), so an editor opens, saves and
     closes in place.
 
@@ -467,8 +467,8 @@ DATA_TABLE = Part(
     `note`, said once beneath its rows and never repeated in each row's open line. A state every row
     of two or more says alike (a column of states, or of pills, past the one naming the row, each
     cell the same one word or pill) is said once above the rows, for more than two as true of
-    every row ("All 6" before the value, and its column's heading where the value is words with no mark, as in
-    "All 13: TTL 1 hour"), its column gone (`DataTable.shared`), so no column repeats one word down
+    every row ("for all 6" after the last of them), led by its column's heading where the value is words with no mark
+    ("TTL: 1 hour for all 13"), its column gone (`DataTable.shared`), so no column repeats one word down
     the table and the line never reads as a state of the table itself.
     """,
     partial="partials/_data_table.html",

@@ -77,7 +77,7 @@ PROVEN_EVIDENCE = frozenset({"verified", "coarse", "not_applicable"})
 # the state.
 AUTHORITY_LABELS = {
     "proven": "Permissions checked",
-    "whole_account": "Credential has full account access",
+    "whole_account": "Full account access",
     "unknown": "Permissions not reported",
     "missing": "Permission missing",
     "none": "HQ reads nothing through it",
@@ -273,12 +273,13 @@ class ConnectionView:
         return bool(self.missing_scopes) and (self.lifecycle in WORKING or self.lifecycle == Lifecycle.UNAUTHORIZED)
 
     @property
-    def state_line_quiet(self) -> bool:
-        """Whether ``state_line`` is shown only in the expanded row."""
+    def quiet_name(self) -> str:
+        """What ``state_line`` is named by where it is shown only in the expanded row, "" where it stands."""
 
         # A use that proves it working is a current value, which the state's word says alone.
-        working = self.lifecycle == Lifecycle.REACHABLE and connection_use(self.instance) is not None
-        return not self.says_missing and (self.authority in QUIET_AUTHORITY or working)
+        if self.lifecycle == Lifecycle.REACHABLE and connection_use(self.instance) is not None:
+            return "Used"
+        return "Permissions" if self.authority in QUIET_AUTHORITY and not self.says_missing else ""
 
     @property
     def mixed_evidence(self) -> bool:

@@ -422,7 +422,11 @@ class AgentPolicyView(PageMixin, CapabilityCommandMixin, FormView):
                 "Latest entries",
                 History(
                     groups=tuple(
-                        history.HistoryGroup(tuple(history.entries(list(standing.activity.latest))), standing.label)
+                        history.HistoryGroup(
+                            tuple(history.entries(list(standing.activity.latest))),
+                            standing.label,
+                            id=agent_tables.entries_id(standing),
+                        )
                         for standing in self.standings
                         if standing.activity.latest
                     )

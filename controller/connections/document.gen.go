@@ -96,17 +96,21 @@ type GitRepository struct {
 type Login struct {
 	Password secret.Value `json:"password" setting:"PASSWORD"`
 	URL      string       `json:"url" setting:"URL"`
-	Username string       `json:"username" setting:"USERNAME"`
+
+	// Username The user to sign in as.
+	Username string `json:"username" setting:"USERNAME"`
 }
 
 // OAuthClient The settings a connection of the oauth_client shape arrives with.
 type OAuthClient struct {
+	// ClientID The OAuth client's ID.
 	ClientID     string       `json:"client_id" setting:"CLIENT_ID"`
 	ClientSecret secret.Value `json:"client_secret" setting:"CLIENT_SECRET"`
 }
 
 // S3Bucket The settings a connection of the s3_bucket shape arrives with.
 type S3Bucket struct {
+	// AccessKeyID The access key's ID.
 	AccessKeyID string `json:"access_key_id" setting:"ACCESS_KEY_ID"`
 
 	// Bucket The bucket's name.
@@ -126,13 +130,13 @@ type SSHTransport struct {
 	// Identity The ID or title of the SSH key item to sign in with, never the key itself.
 	Identity string `json:"identity" setting:"IDENTITY"`
 
-	// Machine The machine a runner transport reaches, by its name in HQ.
+	// Machine For a playbook login: the machine it signs in to, by its name in HQ.
 	Machine string `json:"machine,omitempty" setting:"MACHINE"`
 
 	// Port The port its SSH answers on, such as 22.
 	Port string `json:"port" setting:"PORT"`
 
-	// Profile The privilege profile a runner transport's login is: read, or a procedure's privilege.
+	// Profile For a playbook login: read, or the privilege its playbooks name.
 	Profile string `json:"profile,omitempty" setting:"PROFILE"`
 
 	// Role What HQ does there: caddy on a server whose Caddy HQ manages, or runner for a login playbooks run through.

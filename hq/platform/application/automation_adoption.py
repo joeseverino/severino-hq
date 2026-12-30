@@ -921,10 +921,7 @@ class RejectProposal:
     proposal: Annotated[ScanResult, Field(title="Scan result")]
     playbook: Annotated[
         PlaybookKey | None,
-        Describe(
-            "The id of the playbook whose change to reject, which keeps it as adopted. "
-            "Left out, the whole scan result is rejected."
-        ),
+        Describe("The playbook to reject, by its ID. Blank rejects the whole scan."),
     ] = None
 
 

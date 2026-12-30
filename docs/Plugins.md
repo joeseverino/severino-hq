@@ -649,6 +649,8 @@ Fields that shape the command's form in Search:
 - `target_initial_fields` names command fields HQ fills from the selected
   record's detail, with one authorized local read that also carries
   `updated_at` into the concurrency check; it never contacts the provider.
+  Where that detail lacks them, the target's `holds` says them of its record.
+  A command that could clear a field without showing it is refused as it registers.
 - `execution_notes` describe the registered read, queue and provider boundary
   in the zero-network preview.
 - `reached_from` is the route of the page a person starts the command from,

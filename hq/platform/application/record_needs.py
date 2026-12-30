@@ -88,7 +88,7 @@ PUBLIC_DNS = Need(
     "Public DNS changes are disabled on this server",
     applies=_seen_by_the_public,
 )
-SWITCHED_ON = Need("switched-on", lambda record: record.enabled, "It is disabled in HQ")
+SWITCHED_ON = Need("switched-on", lambda record: record.enabled, "Enable Managed by HQ in Edit")
 
 
 def _stays(record: ManagedResource | Declaration) -> Reading:
@@ -107,7 +107,7 @@ EDITED_HERE = Need("edited-here", lambda record: not spec_withheld(record.kind),
 OF_ITS_SOURCE = Need(
     "of-its-source",
     _as_its_source_wrote,
-    "Managed by HQ. You can only enable or disable it",
+    "HQ writes this record. You can only enable or disable it",
     applies=lambda each: (
         not each.anchors and not {each.kind, each.was.kind if each.was else each.kind} <= {*AUTHORED_KINDS}
     ),
@@ -192,7 +192,7 @@ REMOVABLE = (
     Need(
         "hqs-to-write",
         lambda record: (sourced := PROVIDERS[record.kind].sourced) is None or not sourced(record),
-        "Managed by HQ. You can only enable or disable it",
+        "HQ writes this record. You can only enable or disable it",
     ),
     replace(acting(OperationRequest.Action.DELETE)[0], applies=lambda record: not forgotten(record)),
 )

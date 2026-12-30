@@ -201,11 +201,15 @@ class Promises:
             ), f"{other.actor} is told who asked {first}, which nobody approved"
 
     @staticmethod
-    def _beside(listed) -> dict[str, str]:
-        """Each instance a step of which is work filed in another, and that other: the two have one row between them."""
+    def _beside(listed) -> dict[str, dict[str, None]]:
+        """Each instance a step of which is work filed in another, that other, and those beside
+        either: they have one row between them."""
 
-        pairs = [(name, step.within) for name, step in beside(listed)]
-        return dict(pairs) | {within: name for name, within in pairs}
+        together: dict[str, dict[str, None]] = {}
+        for name, step in beside(listed):
+            every = together.get(name, {name: None}) | together.get(step.within, {step.within: None})
+            together |= dict.fromkeys(every, every)
+        return together
 
     @staticmethod
     def _told_since(work: OperationRequest, listed) -> bool:
@@ -237,7 +241,7 @@ class Promises:
         assert all(count == 1 for pair in pairs for _name, count in pair), f"a row offers one decision twice: {pairs}"
         if reader is self.test.person:
             beside = self._beside(listed)
-            rowless = sorted(name for name in listed if not {name, beside.get(name)} & set(named))
+            rowless = sorted(name for name in listed if not {name, *beside.get(name, ())} & set(named))
             assert not rowless, f"an instance with no row in Notifications: {rowless}"
             left = (work for work in self._asked_work() if not self._listed(work, listed))
             unlisted = sorted(str(work.pk) for work in left if not self._told_since(work, listed))
@@ -270,7 +274,7 @@ class Promises:
         """No Caddyfile is a press of its own beside the setup its commit brings,
         nor once that was approved, unless its server refused it or someone cancelled its load."""
 
-        presses = [self.calls[url] for capability, url in offered if capability == CADDYFILE]
+        presses = [self.calls[url][1] for capability, url in offered if capability == CADDYFILE]
         assert not presses or APPLY_PREVIEW not in {capability for capability, _url in offered}, (
             f"a Caddyfile asks to be approved apart from the setup its commit brings: {presses}"
         )
@@ -448,8 +452,10 @@ class Promises:
         spec = named_spec("site")
         for row in filter(attrgetter("runs"), every_row().filter(workflow=spec.name, key=SITE)):
             undone = [step for step in way(spec, row, self.test.person).steps if step.standing.note == "Never applied"]
-            now = row.runs[-1].input["now"]
-            assert not undone or now is None or now["upstream"] not in self.served, f"{row} was applied"
+            now, over = row.runs[-1].input["now"], row.ended_at or self.clock.at
+            # The same port may be served again once it was taken back, by a later change.
+            served = [at for port, at in self.served if now and port == now["upstream"] and row.opened_at < at <= over]
+            assert not (undone and served), f"{row} was applied at {served}"
             if row.ended_at is not None or any(run.completed_at is None for run in row.runs):
                 continue
             if any(held.state == ApprovalState.PENDING for held in row.requests):
@@ -642,7 +648,8 @@ class Promises:
             if sequence is None or settled(sequence):
                 continue
             at = sequence.at
-            item = rows.get(name) or rows.get(self._beside(listed).get(name), {})
+            shared = (name, *self._beside(listed).get(name, ()))
+            item = next((rows[each] for each in shared if each in rows), {})
             # While its work moves the step it stands at, only its row's own words say so.
             moving = name in listed and sequence.under_way and under_way(listed[name].row)
             says = (

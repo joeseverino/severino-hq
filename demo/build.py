@@ -32,7 +32,7 @@ from demo import first_glance
 from demo.examples import own
 from hq.platform.application.command_center import command_center, connected
 from hq.platform.application.decisions import item_anchor
-from hq.platform.application.fragments import pressed, regions
+from hq.platform.application.fragments import regions
 from hq.platform.application.security import web_principal
 from hq.platform.core import seeds
 from hq.platform.core.example_estate import REQUEST, SSO, doors
@@ -142,7 +142,8 @@ class _Read(HTMLParser):
     its ``#``; each address a script reads, in whatever attribute holds one;
     the order its list is drawn in, which its filter and search send with
     them; and the words its search box suggests. A region's own address
-    (data-fragment) is saved as its part."""
+    (data-fragment) is saved as its part, as is each answer a press places
+    in a region."""
 
     def __init__(self, address: str, markup: str) -> None:
         super().__init__()
@@ -150,6 +151,9 @@ class _Read(HTMLParser):
         self.reads: list[str] = []
         self.sort = ""
         self.suggested: list[str] = []
+        # Each press answered in place: its address and the region it names, and each region's part.
+        self._presses: list[tuple[str, str]] = []
+        self._parts: dict[str, str] = {}
         self._address = address
         # The GET form around a field, and the select around an option.
         self._form: str | None = None
@@ -167,6 +171,12 @@ class _Read(HTMLParser):
             for attribute, held in given.items()
             if attribute.startswith("data-") and not attribute.startswith("data-fragment") and held.startswith("/")
         ]
+        if origin := given.get("data-origin"):
+            self._presses.append((origin, ""))
+        if tag == "a" and given.get("href") and (region := given.get("data-fragment-target")):
+            self._presses.append((urldefrag(given["href"]).url, region))
+        if "data-fragment" in given and "id" in given:
+            self._parts[given["id"]] = given.get("data-fragment-name", "")
         if tag == "form":
             asks = given.get("method", "get").lower() == "get"
             self._form = given.get("action") or urlsplit(self._address).path if asks else None
@@ -195,6 +205,11 @@ class _Read(HTMLParser):
         address = urldefrag(urljoin(self._address, href)).url
         if address.startswith("/"):
             self.links.append(address)
+
+    def pressed(self) -> list[tuple[str, str]]:
+        """Each answer a press places in a region, as ``regions`` says one."""
+
+        return [(address, self._parts.get(region, "")) for address, region in self._presses]
 
     def paths(self) -> list[str]:
         """The pages it leads to: each address without its query, which a
@@ -552,7 +567,7 @@ class DemoBuild(TestCase):
         pending = [(address, page)]
         while pending:
             at, body = pending.pop()
-            for url, name in (*regions(own(body), at), *pressed(own(body))):
+            for url, name in (*regions(own(body), at), *_Read(at, body).pressed()):
                 if not _wanted(urlsplit(url).path):
                     continue
                 answer = self._save_answer(client, url, name, fragments)

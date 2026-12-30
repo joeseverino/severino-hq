@@ -130,14 +130,14 @@ def _answered_by_nothing(estate: FindingEstate) -> tuple[Finding, ...]:
                     evidence=(
                         ("Name", entity_link("service", name)),
                         ("Path", route.line),
-                        ("Proxy route", "none"),
+                        ("Proxy host", "none"),
                         ("Container on a web port", "none"),
                     ),
                     steps=(
                         *(_update(key, intent="Edit target") for key in keys),
                         Do(
                             f"Remove the public record for {name} if nothing should answer "
-                            f"there, or add the proxy route on {last.name} that serves it.",
+                            f"there, or add the proxy host on {last.name} that serves it.",
                             label="Remove record",
                         ),
                     ),
@@ -179,8 +179,8 @@ def _start(machine: str, container: str) -> tuple[Advice, ...]:
     )
 
 
-_STOPPED = Level(Tone.SERIOUS, "a proxy route leads to a stopped container")
-_UNPUBLISHED = Level(Tone.ATTENTION, "a proxy route forwards to a port no container publishes")
+_STOPPED = Level(Tone.SERIOUS, "a proxy host leads to a stopped container")
+_UNPUBLISHED = Level(Tone.ATTENTION, "a proxy host forwards to a port no container publishes")
 
 
 def _routed_to_stopped(estate: FindingEstate) -> tuple[Finding, ...]:
@@ -322,13 +322,13 @@ def _unfronted_ports(_estate: FindingEstate) -> tuple[Finding, ...]:
                 evidence=(("Container", item.link),),
                 steps=(
                     bind,
-                    Do("If it is meant to be public, put a proxy route in front of it.", label="Add proxy route"),
+                    Do("If it is meant to be public, put a proxy host in front of it.", label="Add proxy host"),
                 )
                 if bind
                 else (
                     Do(
                         f"Bind {item.running.name}'s ports to 127.0.0.1 in its compose file, "
-                        "or put a proxy route in front of it.",
+                        "or put a proxy host in front of it.",
                         notes=(f"{item.running.name}'s page shows the exact change.",),
                         label="Bind ports",
                     ),
@@ -437,12 +437,12 @@ RULES: tuple[FindingRule, ...] = (
     FindingRule(
         "public-name-served-by-nothing",
         "No service behind this name",
-        (Level(Tone.ATTENTION, "a public name has no proxy route behind it"),),
+        (Level(Tone.ATTENTION, "a public name has no proxy host behind it"),),
         _answered_by_nothing,
         gathered=True,
         claim="No service behind this name",
         remedy=Yours(
-            Do("Remove the public record, or add the proxy route that serves the name.", label="Remove public record")
+            Do("Remove the public record, or add the proxy host that serves the name.", label="Remove public record")
         ),
         unserved_names=True,
     ),
@@ -487,7 +487,7 @@ RULES: tuple[FindingRule, ...] = (
         _unfronted_ports,
         gathered=True,
         remedy=Yours(
-            Do("Bind the published ports to 127.0.0.1, or put a proxy route in front of them.", label="Bind ports")
+            Do("Bind the published ports to 127.0.0.1, or put a proxy host in front of them.", label="Bind ports")
         ),
         tools=("portainer",),
     ),

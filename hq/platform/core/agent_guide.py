@@ -56,7 +56,7 @@ def _signed_in(address: str) -> Iterator[Section]:
     yield Section(
         "Another agent",
         _code(address),
-        lede="One with a metadata document needs it allowed in Pocket ID. One you wrote is registered by hand.",
+        lede="If Pocket ID refuses it, allow its client metadata URL there.",
         aside=Cell("An agent of your own", docs_url(*OWN), external=True),
     )
 
@@ -78,7 +78,9 @@ def guide(user: Any) -> tuple[Section | Empty, ...]:
     alone = "Service agent"
     itself = offered(pocket_id_manager.agent_steps(), web_principal(user))
     steps = _steps(alone, itself) if itself else Cell("Register HQ's manager client", pocket_id_manager.manager_url())
-    return *_signed_in(address), Section(alone, steps, id="add-itself", folded=True, lede="A nightly job, a bot")
+    return *_signed_in(address), Section(
+        alone, steps, id="add-itself", folded=True, lede="For scripts and scheduled jobs"
+    )
 
 
 def dialog(user: Any) -> PageDialog:

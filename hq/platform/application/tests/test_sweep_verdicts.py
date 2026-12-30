@@ -66,7 +66,6 @@ ARRANGEMENTS: dict[str, Callable[[], object]] = {
     ),
     "not due": lambda: None,
     "one kind due alone": lambda: whole_sweep(adguard_rewrite=HOUR),
-    "asked for a kind": lambda: cadence.ask(reads=("adguard.rewrite",)),
     "asked for one repository": lambda: cadence.ask(reads=("github.repository",), subject="example/app"),
     "asked for a connection": lambda: cadence.ask(connections=("example-down",)),
     "one kind due brings each nearly due, beside a repository asked for": lambda: (

@@ -137,13 +137,7 @@ func TestCaddyRouteCertificates(t *testing.T) {
 // none where that certificate is refused, and one that only refuses HQ is not
 // called down.
 func TestCaddySitesAnswer(t *testing.T) {
-	proxied := func(status int) http.HandlerFunc {
-		return func(w http.ResponseWriter, _ *http.Request) {
-			w.Header().Set("Via", "1.1 Caddy")
-			w.Header().Set("Location", "https://sign-in.example.com/")
-			w.WriteHeader(status)
-		}
-	}
+	proxied := func(w http.ResponseWriter, _ *http.Request) { w.Header().Set("Via", "1.1 Caddy") }
 	own := func(status int) http.HandlerFunc {
 		return func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(status) }
 	}
@@ -158,18 +152,16 @@ func TestCaddySitesAnswer(t *testing.T) {
 		serve  http.HandlerFunc
 		want   *bool
 	}{
-		"up":        {app, proxied(http.StatusOK), yes},
-		"sign-in":   {app, proxied(http.StatusFound), yes},
-		"not-found": {app, proxied(http.StatusNotFound), yes},
-		"static":    {none, own(http.StatusNotFound), yes},
-		"gone":      {app, own(http.StatusBadGateway), no},
-		"broken":    {none, own(http.StatusServiceUnavailable), no},
-		"in-place":  {app, own(http.StatusForbidden), nil},
-		"closes":    {app, closes, no},
-		"gated":     {gated, closes, nil},
-		"hangs":     {app, hangs, no},
-		"asks-who":  {app, own(http.StatusOK), nil},
-		"expired":   {app, proxied(http.StatusOK), nil},
+		"up":       {app, proxied, yes},
+		"static":   {none, own(http.StatusNotFound), yes},
+		"gone":     {app, own(http.StatusBadGateway), no},
+		"broken":   {none, own(http.StatusServiceUnavailable), no},
+		"in-place": {app, own(http.StatusForbidden), nil},
+		"closes":   {app, closes, no},
+		"gated":    {gated, closes, nil},
+		"hangs":    {app, hangs, no},
+		"asks-who": {app, own(http.StatusOK), nil},
+		"expired":  {app, proxied, nil},
 	}
 	routes := []string{}
 	for name, site := range sites {

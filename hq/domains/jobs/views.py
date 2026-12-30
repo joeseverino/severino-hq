@@ -17,7 +17,7 @@ from hq.platform.application.pages import PageAction, PageBadge
 from hq.platform.application.record_pages import RecordPageMixin
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import web_principal
-from hq.platform.application.sequence_reads import INSTANCES
+from hq.platform.application.sequence_reads import INSTANCES, OPEN
 from hq.platform.application.tables import Cell, Field, Row
 from hq.platform.application.tone import Tone
 lazy from hq.domains.control_plane.models import OperationRequest
@@ -55,11 +55,13 @@ def _result(row: dict, **drawn: Any) -> Cell:
 
 
 def _workflow(row: dict) -> Cell:
-    """``_title``, in a box too narrow for its result's column with that
-    beneath it, but for one that went well: that is in its open row."""
+    """``_title``, with how one still open stands beneath it, since it has no
+    result yet. In a box too narrow for the result's column that is beneath
+    it too, but for one that went well: that is in its open row."""
 
-    told = row["said"] and row["tone"] != Tone.GOOD
-    lines = (_result(row, muted=True, shows="narrow"),) if told else ()
+    waits = row["state"] == OPEN
+    told = row["said"] and (waits or row["tone"] != Tone.GOOD)
+    lines = (_result(row, muted=True, shows="" if waits else "narrow"),) if told else ()
     return replace(_title({**row, "created_at": row["opened_at"]}), lines=lines)
 
 
@@ -74,7 +76,7 @@ WORKFLOWS = (
         kind="status",
         value=lambda row: Cell.toned(declared_word(row["state_label"], row["tone"]), row["tone"]),
     ),
-    Field("Result", kind="prose", value=_result),
+    Field("Result", kind="prose", value=lambda row: _result(row) if row["state"] != OPEN else Cell()),
     Field("Requested", sort="opened_at", value=lambda row: Cell(moment=moment(row["opened_at"]))),
     Field("Duration", kind="numeric", value=lambda row: Cell(worked_for(row["duration_seconds"]))),
     Field("Requested by", kind="prose", value=lambda row: Cell(row["asked_by"] or "HQ")),
@@ -123,7 +125,7 @@ class JobListView(ListPageMixin, TemplateView):
     @override
     def table(self):
         table, on = super().table(), self.resource != INSTANCES
-        everything = {"name": EVERYTHING, "label": "Everything HQ did", "selected": on}
+        everything = {"name": EVERYTHING, "label": "Routine work", "selected": on}
         return {**table, "toggles": [everything, *table["toggles"]], "active_count": table["active_count"] + on}
 
     @override

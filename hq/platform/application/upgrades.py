@@ -118,7 +118,7 @@ class Plan:
             return Answer("Keeps no data", ("It has no writable mount",))
         sources = tuple(mount.called for mount in self.data)
         return Answer(
-            Phrase(counted(len(self.data), "mount"), Tone.ATTENTION), ("A new version may rewrite it",), each=sources
+            Phrase(counted(len(self.data), "mount"), Tone.ATTENTION), ("A new version may migrate it",), each=sources
         )
 
     @property

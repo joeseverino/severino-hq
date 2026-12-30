@@ -430,7 +430,7 @@ def _user(container, runtime, unmet):
             ("not-root", *({"no-powerful-capability"} & unmet)),
             "cap_drop",
             ROOT_HARDENING,
-            "Anything else it did as root then fails, such as changing file owners.",
+            "If the app then fails, add the capability it names to cap_add.",
         )
         return
     image = container.standing.image.short

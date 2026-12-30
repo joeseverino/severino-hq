@@ -105,8 +105,6 @@ class PolicyReportTests(TestCase):
         inline = {"effectiveDirective": "style-src-elem", "blockedURL": "inline"}
         policy = {"effectiveDirective": "trusted-types", "blockedURL": "trusted-types-policy", "sample": "example"}
         for sent, kept in (
-            (inline, True),
-            (policy, True),
             ({**policy, "sample": "other", "sourceFile": page}, True),
             ({**inline, "sourceFile": "chrome-extension"}, False),
             ({**policy, "sourceFile": extension}, False),

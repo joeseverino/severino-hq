@@ -107,7 +107,7 @@ and item names for you to fill in.
    ```
 
    On one that reads a vault, it is an item there, laid out as
-   [Connections](Connections.md#cloudflare-inbound-events) says. The listener
+   [Connections](Connections.md#events-worker) says. The listener
    starts as the renderer installs it.
 
 **Check:**

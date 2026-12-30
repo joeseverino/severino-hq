@@ -573,7 +573,7 @@ def _store_repositories(records: list[dict]) -> None:
         {
             "part": part.name,
             "refusal": UNOFFERED,
-            "reason": "not available on this repository (its plan or settings leave it off)",
+            "reason": "not on the plan, or off in the settings",
             "detail": f"{feature} is not enabled for this repository.",
             "scope": record["repository"],
             "connection_ref": GITHUB,

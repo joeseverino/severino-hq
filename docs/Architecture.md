@@ -1360,7 +1360,7 @@ A domain page states a zone's settings descriptively, not as drift. HQ's DNS
 credential reads and writes records and nothing else, so it cannot change a
 zone's TLS settings and holds no opinion on it. "DMARC: p=none" is true and
 useful; calling it drift would invent a policy nobody declared. The exception
-is a record wrong by its own definition: a left-over ACME challenge outlived
+is a record wrong by its own definition: a leftover ACME challenge outlived
 its issuance and is garbage whoever asks.
 
 Certificates arrive two ways. HQ issues one from Let's Encrypt over DNS-01 and

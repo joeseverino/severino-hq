@@ -184,7 +184,7 @@ RULES: tuple[FindingRule, ...] = (
     FindingRule(
         MISSING_PERMISSIONS,
         MISSING_PERMISSIONS_TITLE,
-        (Level(Tone.ATTENTION, "a token lacks a permission HQ uses, or holds a write it does not"),),
+        (Level(Tone.ATTENTION, "a token lacks a permission HQ uses, or can write where HQ never does"),),
         missing_permissions,
         gathered=True,
         remedy=Outside(

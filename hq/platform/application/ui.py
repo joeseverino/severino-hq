@@ -386,6 +386,8 @@ class Chart:
     plot_right: float = PLOT_LEFT + PLOT_WIDTH
     plot_top: float = PLOT_TOP
     plot_bottom: float = PLOT_TOP + PLOT_HEIGHT
+    # What each row of its table is.
+    heading: str = "Date"
     # Which marks partials/_chart.html draws: bars stacked from zero, or lines.
     stacked: ClassVar[bool] = False
     # A path in coordinates of its own is a ``PathChart``, which has no axis.
@@ -511,6 +513,7 @@ class StackedBarChart(Chart):
     series: tuple[ChartSeries, ...]
     bars: tuple[ChartBar, ...]
     stacked: ClassVar[bool] = True
+    heading: str = "Period"
 
     @override
     def _label_chars(self, label: str) -> int:
@@ -661,6 +664,7 @@ def line_chart(
         categories=plot.categories(),
         marks=tuple(LineMark(plot.x(day), label) for day, label in marks if plot.holds(day)),
         rows=_dated_rows(cleaned, plot),
+        heading="Release" if steps else "Date",
         empty=False,
     )
 

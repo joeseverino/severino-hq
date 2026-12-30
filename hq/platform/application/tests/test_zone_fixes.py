@@ -1,4 +1,4 @@
-"""A domain's TLS settings raised, and its left-over challenges cleared, as their findings name them."""
+"""A domain's TLS settings raised, and its leftover challenges cleared, as their findings name them."""
 
 from django.test import TestCase, override_settings
 

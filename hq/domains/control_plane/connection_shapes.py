@@ -92,13 +92,13 @@ LOGIN: ConnectionShape = ConnectionShape(
     (
         Setting("PASSWORD", item_field="password"),
         Setting("URL", url=0),
-        Setting("USERNAME", item_field="username"),
+        Setting("USERNAME", item_field="username", holds="The user to sign in as."),
     ),
 )
 OAUTH_CLIENT: ConnectionShape = ConnectionShape(
     "oauth_client",
     (
-        Setting("CLIENT_ID", item_field="username"),
+        Setting("CLIENT_ID", item_field="username", holds="The OAuth client's ID."),
         Setting("CLIENT_SECRET", item_field="credential"),
     ),
 )
@@ -107,7 +107,7 @@ OAUTH_CLIENT: ConnectionShape = ConnectionShape(
 S3_BUCKET: ConnectionShape = ConnectionShape(
     "s3_bucket",
     (
-        Setting("ACCESS_KEY_ID", item_field="username"),
+        Setting("ACCESS_KEY_ID", item_field="username", holds="The access key's ID."),
         Setting("BUCKET", label="bucket", holds="The bucket's name."),
         Setting("SECRET_ACCESS_KEY", item_field="credential"),
         Setting("URL", label="website"),
@@ -139,14 +139,14 @@ SSH_TRANSPORT: ConnectionShape = ConnectionShape(
             "MACHINE",
             label="machine",
             optional=True,
-            holds="The machine a runner transport reaches, by its name in HQ.",
+            holds="For a playbook login: the machine it signs in to, by its name in HQ.",
         ),
         Setting("PORT", label="port", holds="The port its SSH answers on, such as 22."),
         Setting(
             "PROFILE",
             label="profile",
             optional=True,
-            holds="The privilege profile a runner transport's login is: read, or a procedure's privilege.",
+            holds="For a playbook login: read, or the privilege its playbooks name.",
         ),
         Setting(
             "ROLE",
@@ -194,12 +194,12 @@ SHARED = (
     SharedValue(
         "RunnerMachine",
         Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9.-]{0,252}$")],
-        "The machine a runner transport reaches, by its name in HQ.",
+        "The machine a playbook login signs in to, by its name in HQ.",
     ),
     SharedValue(
         "PrivilegeProfile",
         Annotated[str, Field(pattern=DOTTED_NAME.pattern)],
-        "A runner transport's privilege profile, as a procedure names its privilege.",
+        "What a playbook login may do: read, or the privilege its playbooks name.",
     ),
     SharedValue("ConnectionsVersion", ConnectionsVersion, "The only connections document version either side accepts."),
     SharedValue(

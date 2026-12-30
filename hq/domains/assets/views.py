@@ -56,7 +56,7 @@ class AssetListView(ListPageMixin, TemplateView):
         *COSTS,
         Field("Status", sort="status", value=lambda row: Cell.state(Asset.Status(row["status"]))),
     )
-    table_search_placeholder = "Search assets, vendors, serials, and notes…"
+    table_search_placeholder = "Search assets and serials…"
 
     @override
     def get_page_actions(self):

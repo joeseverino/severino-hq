@@ -368,6 +368,7 @@ OPENINGS = {
         ("person_presses_the_first", "site:"),
         ("controller_publishes", "loads"),
         ("site_is_changed", "person", "publish"),
+        ("controller_publishes", "loads"),
     ),
     "a site undone once its Caddyfile was approved, before a worker loads it": (
         *_PUBLISHED,
@@ -523,6 +524,9 @@ OPENINGS = {
         ("worker_arrives",),
         ("a_commit_lands", "more"),
         ("person_rolls_back",),
+        # The second is cancelled, then the first ends too, which was never the second asked again.
+        ("person_cancels_a_run",),
+        ("worker_reports_what_hq_refuses",),
     ),
     "a path applied, whose report HQ refuses, then its next head applied, which leaves out what the machine has": (
         *_SAVED,
@@ -847,6 +851,12 @@ OPENINGS = {
         ("worker_arrives",),
         ("worker_reports_a_run", "succeeded"),
         ("preview_is_rejected", "person"),
+        # Previewed again by a person, its playbook then adopted anew: HQ previews it no more, and a person may.
+        ("person_previews_the_head",),
+        ("worker_arrives",),
+        ("worker_reports_a_run", "succeeded"),
+        ("person_decides_the_scan", "automation.source.adopt"),
+        ("person_presses_the_first", "head_apply:"),
     ),
     "a head's preview turned down while an agent's apply of it waits, its playbook then adopted anew": (
         ("github_reads_the_playbooks_head", HEADS[0]),

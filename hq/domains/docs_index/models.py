@@ -82,7 +82,7 @@ class DocumentationRecord(TimestampedModel):
     external_url = models.URLField("external URL", blank=True)
 
     # The vault stamps it on every edit of the doc, so it is when the doc last changed.
-    last_reviewed = models.DateField("last changed", null=True, blank=True)
+    last_reviewed = models.DateField(null=True, blank=True)
     published_at = models.DateField(null=True, blank=True)
     notes = private(models.TextField(blank=True), SENTENCE)
 

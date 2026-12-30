@@ -34,7 +34,7 @@ from .models import DocStatus, DocumentationRecord
 
 DOCS_TRAIL = (("Docs", reverse_lazy("docs_index:list")),)
 
-LAST_CHANGED = Field("Last changed", lambda row: stamp_day(row["last_reviewed"]), sort="last_reviewed", quiet=True)
+LAST_REVIEWED = Field("Last reviewed", lambda row: stamp_day(row["last_reviewed"]), sort="last_reviewed", quiet=True)
 
 
 class DocsListView(ListPageMixin, TemplateView):
@@ -55,9 +55,9 @@ class DocsListView(ListPageMixin, TemplateView):
         Field("Environment", sort="environment", value=lambda row: Cell(row["environment_label"])),
         Field("Status", sort="status", value=lambda row: Cell.state(row["state"])),
         Field("Sensitivity", sort="sensitivity", value=lambda row: Cell.chip(row["sensitivity_label"])),
-        LAST_CHANGED,
+        LAST_REVIEWED,
     )
-    table_search_placeholder = "Search IDs, titles, systems, paths, and notes…"
+    table_search_placeholder = "Search IDs and titles…"
 
     @override
     def get_page_actions(self):
@@ -109,7 +109,7 @@ class DocsDetailView(RecordPageMixin, TemplateView):
             Fact("Obsidian path", Code(record["obsidian_path"])),
             Fact("GitHub path", Code(record["github_path"])),
             Fact("External URL", Quoted(record["external_url"]), url=web_url(record["external_url"])),
-            LAST_CHANGED.fact(record),
+            LAST_REVIEWED.fact(record),
             Fact("Agents see it", "Yes" if found.is_safe_for_ai_export else Cell("No", name=True)),
         )
         return (

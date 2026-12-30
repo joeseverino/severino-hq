@@ -221,7 +221,7 @@ class EndedRunTests(LeasedRunTestCase):
 
         note = run_of(claimed["operation"]["id"])[0].note
         self.assertIn("example-read", note)
-        self.assertIn("2 of 3 let in", note)
+        self.assertIn("2 of 3 logged in", note)
 
     def test_the_logins_are_tried_daily_once_let_in_hourly_until_then_and_at_once_when_a_connection_moves(self):
         def found(edge: str) -> None:

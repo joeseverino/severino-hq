@@ -823,7 +823,6 @@ class Region(TypedDict, total=False):
     action_url: Annotated[str, Describe("With no rows, where the link that fills it leads.")]
     action_label: Annotated[str, Describe("That link's label.")]
     filtered: Annotated[bool, Describe("Its own search narrows it, so no rows says nothing matches.")]
-    clear: Annotated[str, Describe("The way back from that search.")]
 
 
 # Each of a box's options where a table names none.
@@ -837,7 +836,6 @@ _UNBOXED: Region = {
     "action_url": "",
     "action_label": "",
     "filtered": False,
-    "clear": "",
 }
 
 
@@ -896,10 +894,10 @@ class DataTable:
     # row's end rather than given to the column that names the rows: a
     # table of a few short values (a change's fields), each read beside its name.
     packed: bool = False
-    # Each column of states whose every row says the same, as the words for
-    # every row ("All 8: TTL"; none for two) and that one value: said once above the
-    # rows, its column gone. Found by the table itself (``_share``), and kept
-    # by a copy (``replace``).
+    # Each column of states whose every row says the same, as its heading where
+    # words alone need it ("TTL:") and that one value: said once above the rows,
+    # its column gone. Found by the table itself (``_share``), and kept by a copy
+    # (``replace``).
     shared: tuple[tuple[str, Cell], ...] = ()
     # Whether any row ends with a cell of controls, so every row keeps that
     # column: found once, since each drawn row asks it.
@@ -964,7 +962,7 @@ class DataTable:
         the table. Only a headed column past the one naming the row, of states
         or pills and never figures, whose value is one plain word or pill. A
         mark says what it is a state of; words alone need their heading
-        ("All 13: TTL 1 hour")."""
+        ("TTL: 1 hour for all 13")."""
 
         things = self.things
         width = len(self.columns)
@@ -979,10 +977,8 @@ class DataTable:
         }
         if not alike:
             return
-        # Two rows are seen whole, so the value is said with no count.
-        every = f"All {len(things):,}" if len(things) > 2 else ""
         found = tuple(
-            (every if cell.status or not label else f"{every}: {label}" if every else label, cell)
+            ("" if cell.status or not label else f"{label}:", cell)
             for at, cell in alike.items()
             for label in [self.columns[at].label]
         )

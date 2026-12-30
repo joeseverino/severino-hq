@@ -118,9 +118,9 @@ sudo hq-host connect ssh host='HOST' host_key='HOST_KEY' port='PORT' user='USER'
 | `host` | The machine's address, or a name the controller's machine resolves. |
 | `host_key` | The machine's own public key, its type and then the key, as its /etc/ssh/ssh_host_ed25519_key.pub says. |
 | `KEY_FILE` | The file holding the private key, which has no passphrase. |
-| `machine` | The machine a runner transport reaches, by its name in HQ. Optional. |
+| `machine` | For a playbook login: the machine it signs in to, by its name in HQ. Optional. |
 | `port` | The port its SSH answers on, such as 22. |
-| `profile` | The privilege profile a runner transport's login is: read, or a procedure's privilege. Optional. |
+| `profile` | For a playbook login: read, or the privilege its playbooks name. Optional. |
 | `role` | What HQ does there: caddy on a server whose Caddy HQ manages, or runner for a login playbooks run through. Optional. |
 | `user` | The account to sign in as: hq-controller on a server HQ gives certificates and sites. |
 | `connection_ref` | Optional. Its name in HQ, ssh when not given. A second connection needs a name of its own. |
@@ -135,9 +135,9 @@ In the 1Password vault, as an item of any type:
 | `host` | yours | The machine's address, or a name the controller's machine resolves. |
 | `host_key` | yours | The machine's own public key, its type and then the key, as its /etc/ssh/ssh_host_ed25519_key.pub says. |
 | `identity` | yours | The ID or title of the SSH key item to sign in with, never the key itself. |
-| `machine` | yours | The machine a runner transport reaches, by its name in HQ. Optional. |
+| `machine` | yours | For a playbook login: the machine it signs in to, by its name in HQ. Optional. |
 | `port` | yours | The port its SSH answers on, such as 22. |
-| `profile` | yours | The privilege profile a runner transport's login is: read, or a procedure's privilege. Optional. |
+| `profile` | yours | For a playbook login: read, or the privilege its playbooks name. Optional. |
 | `role` | yours | What HQ does there: caddy on a server whose Caddy HQ manages, or runner for a login playbooks run through. Optional. |
 | `user` | yours | The account to sign in as: hq-controller on a server HQ gives certificates and sites. |
 | `manages` | `1` | Needed with the role caddy, else optional. Lets HQ make changes. |
@@ -173,7 +173,7 @@ sudo hq-host connect tailscale client_id='CLIENT_ID'
 
 | Setting | What it is |
 | --- | --- |
-| `client_id` |  |
+| `client_id` | The OAuth client's ID. |
 | `client_secret` | Asked for, and not shown. |
 | `connection_ref` | Optional. Its name in HQ, tailscale when not given. A second connection needs a name of its own. |
 | `manages=yes` | Optional. Lets HQ make changes. |
@@ -208,7 +208,7 @@ sudo hq-host connect adguard url='URL' username='USERNAME'
 | --- | --- |
 | `password` | Asked for, and not shown. |
 | `url` | The service's address. |
-| `username` |  |
+| `username` | The user to sign in as. |
 | `connection_ref` | Optional. Its name in HQ, adguard when not given. A second connection needs a name of its own. |
 | `manages=yes` | Optional. Lets HQ make changes. |
 
@@ -356,7 +356,7 @@ sudo hq-host connect r2 access_key_id='ACCESS_KEY_ID' bucket='BUCKET' url='URL'
 
 | Setting | What it is |
 | --- | --- |
-| `access_key_id` |  |
+| `access_key_id` | The access key's ID. |
 | `bucket` | The bucket's name. |
 | `secret_access_key` | Asked for, and not shown. |
 | `url` | The account's S3 endpoint, https://ACCOUNT_ID.r2.cloudflarestorage.com, with no bucket. |
@@ -375,11 +375,11 @@ In the 1Password vault, as an API Credential item:
 | `website` | yours | The account's S3 endpoint, https://ACCOUNT_ID.r2.cloudflarestorage.com, with no bucket. |
 | `manages` | `1` | Needed to copy backups. Lets HQ make changes. |
 
-## Cloudflare inbound events
+## Events Worker
 
 Your providers' events as they happen.
 
-A random token, set as the inbound-events Worker's SOCKET_TOKEN secret by its deploy. [Setup page](https://developers.cloudflare.com/workers/configuration/secrets/)
+A random token, set as the Events Worker's SOCKET_TOKEN secret by its deploy. [Setup page](https://developers.cloudflare.com/workers/configuration/secrets/)
 
 Kept by the host:
 
@@ -390,7 +390,7 @@ sudo hq-host connect cloudflare_events url='URL'
 | Setting | What it is |
 | --- | --- |
 | `api_token` | Asked for, and not shown. |
-| `url` | The Worker's socket, wss://NAME/socket, by the name on your zone it answers on. |
+| `url` | wss://NAME/socket, where NAME is the Worker's hostname. |
 | `connection_ref` | Optional. Its name in HQ, cloudflare_events when not given. A second connection needs a name of its own. |
 | `manages=yes` | Optional. Lets HQ make changes. |
 
@@ -401,7 +401,7 @@ In the 1Password vault, as an API Credential item:
 | `connection_ref` | `cloudflare-events` | Unique among connections. |
 | `provider` | `cloudflare_events` |  |
 | `credential` | the secret |  |
-| `website` | yours | The Worker's socket, wss://NAME/socket, by the name on your zone it answers on. |
+| `website` | yours | wss://NAME/socket, where NAME is the Worker's hostname. |
 | `manages` | `1` | Optional. Lets HQ make changes. |
 
 ## Forgejo

@@ -202,7 +202,6 @@ class ListPageMixin(DrawnPage):
                 "why": self.table_empty_why,
                 "remedy": table["remedy"],
                 "filtered": bool(table["active_count"]),
-                "clear": "?",
             },
         )
 

@@ -841,8 +841,8 @@ page crawl, which fails any `.data-table` outside `.table-scroll`.
 
 A region whose tables hold no row draws the one empty state (`partials/_empty_state.html`) in their
 place, so no page draws headings over nothing. Its `empty=` says what is missing in the page's
-words, with `remedy=` (or `action_url=` and `action_label=`). `filtered=` with `clear=` says its
-filter emptied it, with the way back. A table whose rows open an editor (`Row(editor=)`) is a
+words, with `remedy=` (or `action_url=` and `action_label=`). `filtered=` says its
+filter emptied it, whose bar holds the way back. A table whose rows open an editor (`Row(editor=)`) is a
 region of the page's own (`data-fragment`, its id from its label), so an editor opens, saves and
 closes in place.
 
@@ -850,8 +850,8 @@ What holds for every row (how a figure was reckoned, what a test corrected for) 
 `note`, said once beneath its rows and never repeated in each row's open line. A state every row
 of two or more says alike (a column of states, or of pills, past the one naming the row, each
 cell the same one word or pill) is said once above the rows, for more than two as true of
-every row ("All 6" before the value, and its column's heading where the value is words with no mark, as in
-"All 13: TTL 1 hour"), its column gone (`DataTable.shared`), so no column repeats one word down
+every row ("for all 6" after the last of them), led by its column's heading where the value is words with no mark
+("TTL: 1 hour for all 13"), its column gone (`DataTable.shared`), so no column repeats one word down
 the table and the line never reads as a state of the table itself.
 
 #### filter_bar
@@ -949,10 +949,7 @@ as every table does. It reads, in order:
   facts that answer its title (a version, a count, an error, when), never why its rule matters,
   and nothing where the title says it all. At rest it takes two lines at most, at every width, and one
   longer than a line of words reads whole once its row's toggle opens it. A held request's says what is asked,
-  the whole change its buttons decide one press away. A row of work (a workflow's instance, or
-  one whose step stands somewhere) whose title links to the work's page has its phrase cut to
-  the room left there, whole on that page; where not even a few words fit, the presses take the
-  next line. Away from Notifications it folds nothing;
+  the whole change its buttons decide one press away. Away from Notifications a row of work folds nothing;
 - after the phrase, as its next words with no dot, once out of date, how old the reading it is drawn from is
   (`Finding.observed_at`). An out-of-date reading never asserts a live condition: its owner
   says what was read, in the past tense, as a notice. Since when (`Finding.since`) is said in
@@ -1517,7 +1514,8 @@ and a phone's is one. A textarea, a group of choices, a field marked wide, error
 confirmation and the actions take the row. A group of checkboxes reads across. Every box stands on
 the middle of the first line of its words, by one rule (`base.css`), so a form sets none. A field marked
 `starts_pair` (a range's start) begins a row and the field after it ends the pair there, so the
-two read across together and a third column never splits them. A command's form is this grid too:
+two read across together and a third column never splits them. A field another one calls for is
+marked `when` (`repeat=weekly`), and forms.css shows it for that choice. A command's form is this grid too:
 `.form` is the one form layout. *Catalog:* `form/page-pairs`, `form/boxes`.
 
 **Every form a page is about is drawn one way.** A page that is a record's form or a command's
@@ -1532,7 +1530,7 @@ and `method="get"` makes it a query with no write token. `bar=True` pins the clo
 screen's foot once the form has changed, drawn in its place from the first draw so nothing moves.
 A field's help is its command's meaning (`records.described`), so the form and the command page
 say the same; a form writes its own only for what it alone asks. The view supplies the verb and
-the way back, never a template (`form_fields`, `form_note` from the view). A form whose command would be refused
+the way back, never a template (`form_note` from the view). A form whose command would be refused
 whatever it holds, or whose reader may run none of the commands its page `runs`, draws its verb
 refused, as any such press is, and leaves out its `note`, with nothing for the view to say. A form
 a script or test finds names its `data-` attributes as `hooks`.

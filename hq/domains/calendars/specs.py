@@ -109,6 +109,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             delete_calendar_entry,
             ENTRY,
             label="Delete an event",
+            verb="Delete",
         ),
         CapabilitySpec(
             feeds.ADD,
@@ -145,6 +146,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             feeds.remove_subscription,
             feeds.SUBSCRIPTION,
             label="Unsubscribe from a calendar",
+            verb="Unsubscribe",
         ),
         CapabilitySpec(
             CHOOSE_SOURCE,

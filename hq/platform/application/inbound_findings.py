@@ -84,7 +84,7 @@ def _refusing(estate: FindingEstate) -> tuple[Finding, ...]:
         Finding(
             subject=subject,
             part=route.path,
-            claim=f"The events Worker refuses {route.named}'s {route.proof}",
+            claim=f"The Events Worker refuses {route.named}'s {route.proof}",
             gist=f"Refused {counted(route.unsigned_last_hour, 'request')} to {route.path} in the last hour: {route.secret} does not match.",
             evidence=(
                 ("Refused, last hour", str(route.unsigned_last_hour)),
@@ -113,7 +113,7 @@ RULES: tuple[FindingRule, ...] = (
         gathered=True,
         remedy=Yours(
             Do(
-                "Check that the event listener on HQ's machine is running and reaches the Worker.",
+                "Check that the event listener on HQ's machine is running and reaches the Events Worker.",
                 label="Check listener",
             )
         ),
@@ -122,18 +122,18 @@ RULES: tuple[FindingRule, ...] = (
     FindingRule(
         BEHIND,
         "Events Worker out of date",
-        (Level(Tone.ATTENTION, "the deployed Worker carries other routes than HQ generates"),),
+        (Level(Tone.ATTENTION, "the deployed Events Worker's routes differ from HQ's"),),
         _behind,
         gathered=True,
         reads=WORKER_KIND,
-        claim="The events Worker is out of date",
+        claim="The Events Worker is out of date",
         remedy=Yours(
             Do(
-                "Run Deploy Worker, which deploys the events Worker from the commit production runs.",
+                "Run Deploy Worker, which deploys the commit production runs.",
                 label="Deploy Worker",
             )
         ),
-        clears="the deployed Worker's version carries the routes HQ generates",
+        clears="the deployed Events Worker has HQ's routes",
         tools=("cloudflare_events",),
     ),
     FindingRule(
@@ -143,9 +143,7 @@ RULES: tuple[FindingRule, ...] = (
         _refusing,
         gathered=True,
         reads=WORKER_KIND,
-        remedy=Yours(
-            Do("Set the Worker's secret for the route to the one its sender uses.", label="Set Worker secret")
-        ),
+        remedy=Yours(Do("Set the route's secret to the one its sender uses.", label="Set Worker secret")),
         clears="the route accepts a request again",
         tools=("cloudflare_events",),
     ),

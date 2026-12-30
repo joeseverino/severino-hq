@@ -4,7 +4,8 @@ primary verb (`verb`, from the view: the create command's words, or Save
 changes), Cancel back to `cancel_url`, and `note`, what saving does where the
 page says so. A press the command would refuse whatever the form holds
 (`submit`, its `PageAction`) stands in the verb's place, saying why, and
-nothing then says what saving does.
+nothing then says what saving does. One that destroys is the command's verb in
+red, as its own confirmation draws it.
 
 A switch is pressed as the words that set it (`choices`, each a value and its
 words, posted as `choice_field`), and only the one of a single choice is
@@ -18,6 +19,8 @@ the bottom of the screen once the form has changed.
   {% if submit.refusal %}{% include "partials/_page_action.html" with action=submit only %}
   {% elif choices %}
     {% for value, words in choices %}{% if forloop.length == 1 %}{% button words submit=True name=choice_field value=value look="primary" %}{% else %}{% button words submit=True name=choice_field value=value %}{% endif %}{% endfor %}
+  {% elif submit.danger %}
+    {% button submit.label submit=True look="danger" %}
   {% else %}
     {% button verb submit=True look="primary" %}
   {% endif %}

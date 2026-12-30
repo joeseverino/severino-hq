@@ -210,7 +210,9 @@ def drawn(table: DataTable, context: Any, *, empty: str = "") -> dict[str, Any]:
         "footer": footer,
         "marks": mark_safe("".join(laid.marks)) + data_attributes(table.data),  # noqa: S308 - the layout's own attributes
         "rows": rows,
-        "shared": [(every, value_html(cell, None, drawing, own=False)) for every, cell in table.shared],
+        "shared": [(named, value_html(cell, None, drawing, own=False)) for named, cell in table.shared],
+        # Two rows are seen whole, so what they share is said with no count.
+        "every": f"for all {len(table.things):,}" if len(table.things) > 2 else "",
         # The open line a table whose rows hold cells back draws once, which tables.js clones.
         "frame": mark_safe(LINE_FRAME) if laid.held else "",  # noqa: S308 - the table's own literal markup
     }
@@ -247,7 +249,7 @@ def _empty(table: DataTable, empty: str) -> dict[str, Any]:
 
     region = table.region
     if region["filtered"]:
-        return {"message": "Nothing matches.", "action_url": region["clear"], "action_label": "Clear filters"}
+        return {"message": "Nothing matches."}
     remedy = region["remedy"]
     return {
         "message": empty or region["empty"] or f"{table.label}: none yet.",

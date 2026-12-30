@@ -14,6 +14,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from functools import partial
 from hashlib import blake2s
+from itertools import pairwise
 from typing import Any
 from uuid import UUID
 
@@ -192,8 +193,8 @@ class HistoryLine:
     steps: tuple[HistoryLine, ...] = ()
     # Where its title, and each row beneath it, opens (``_step_pages``).
     opens: str = ""
-    # A later step's: when its chain's first step was, so its time says how long after.
-    began: datetime | None = None
+    # A later step's: how long after its chain's first step it was, "" at the moment of the one before it.
+    later: str | None = None
 
     @property
     def own(self) -> tuple[Any, ...]:
@@ -423,6 +424,8 @@ class HistoryGroup:
     lines: tuple[HistoryLine, ...]
     label: str = ""
     folds: str = ""
+    # The id a link to its lines names.
+    id: str = ""
 
     @property
     def things(self) -> tuple[HistoryLine, ...]:
@@ -473,6 +476,7 @@ def table(
                 ),
                 counted=True,
                 folds=group.folds,
+                id=group.id,
             )
             for group in groups
         ),
@@ -515,8 +519,8 @@ def _row(line: HistoryLine, *, who: bool, folded: str, key: Any, here: str) -> R
         # The row's own text as stored, which an older release may have worded.
         said = Cell(Quoted(line.message), muted=True, role="data")
     when = (
-        Cell(Figure(f"+{Span(line.at - line.began)}", epoch(line.at)), muted=True)
-        if line.began is not None
+        Cell(Figure(line.later, epoch(line.page.created_at)) if line.later else "", muted=True, blank=not line.later)
+        if line.later is not None
         else Cell(moment=line.at, muted=True)
     )
     return Row((title, when, *((person,) if who else ()), outcome, said), key=key, folds=folds, folded=under)
@@ -618,7 +622,11 @@ def _chain(
     if len(lines) == 1 and not steps_alone:
         return lines[0]
     ordered = sorted(lines, key=lambda line: (line.events[-1].created_at, line.events[-1].pk))
-    ordered[1:] = [replace(line, began=ordered[0].at) for line in ordered[1:]]
+    since = [f"+{Span(line.page.created_at - ordered[0].page.created_at)}" for line in ordered]
+    ordered[1:] = [
+        replace(line, later="" if said == before else said)
+        for line, (before, said) in zip(ordered[1:], pairwise(since), strict=True)
+    ]
     if len(ordered) == 1:
         return ordered[0]
     every = tuple(sorted((row for line in lines for row in line.events), key=_newest))

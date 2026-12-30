@@ -1,5 +1,5 @@
 [Unit]
-Description=Severino HQ events Worker
+Description=Severino HQ Events Worker
 # The inbound-events Worker, unchanged, in workerd, for the senders beside HQ
 # (InboundSpec.sender HOST): it verifies each request as Cloudflare's copy
 # does and holds each event in its Hub's log for the listener, which reaches

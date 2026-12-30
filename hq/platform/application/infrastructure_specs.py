@@ -105,7 +105,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             target_initial_fields=("key", "kind", "spec", "enabled"),
             label=f"{EDIT} a record",
             verb=EDIT,
-            wants="change the expected settings of {target}",
+            wants="change the settings of {target}",
         ),
         CapabilitySpec(
             ADOPT_SERVICE,
@@ -155,7 +155,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
         ),
         CapabilitySpec(
             operations.ACTION_CAPABILITY[OperationRequest.Action.DELETE],
-            "Delete what this record describes where it runs, then the record in HQ.",
+            "Delete it where it runs, then its record in HQ.",
             Effect.DESTRUCTIVE,
             Capability.MANAGE_INFRASTRUCTURE,
             operations.OperationCommand,
@@ -243,7 +243,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
         ),
         CapabilitySpec(
             "tailnet.reach.allow",
-            "Allow a connection Tailscale blocks that a reading needs.",
+            "Allow the connections Tailscale blocks when HQ checks a certificate.",
             Effect.INFRASTRUCTURE_CHANGE,
             Capability.MANAGE_INFRASTRUCTURE,
             operations.OperationCommand,
@@ -259,9 +259,9 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
                 "Open only those the policy itself refuses.",
                 "Propose the change to the Tailscale policy. Nothing reaches the tailnet until an operator approves it.",
             ),
-            label="Allow a blocked Tailscale connection",
-            verb="Allow in policy",
-            wants="allow the connections Tailscale blocks for {target}",
+            label="Allow a blocked certificate check",
+            verb="Allow the check",
+            wants="allow the blocked check of {target}",
         ),
         CapabilitySpec(
             "tailnet.policy.remove_empty_groups",

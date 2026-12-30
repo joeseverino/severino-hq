@@ -29,7 +29,7 @@ from hq.domains.control_plane.provider_adapters.caddy import publish_title
 from hq.domains.jobs.models import LAPSE as JOB_LAPSE, Job, JobState
 from hq.platform.core.attribution import queued_with
 from hq.platform.core.database import newest
-lazy from hq.domains.control_plane.provider_adapters.github import DEPLOYMENT_KIND
+lazy from hq.domains.control_plane.provider_adapters.github import DEPLOYMENT_KIND, PROPOSAL_KIND
 lazy from hq.domains.control_plane.provider_adapters.github_account import ACCOUNT_KIND
 lazy from hq.domains.jobs.runner import AUDIT_TYPE as JOB_AUDIT_TYPE
 
@@ -272,6 +272,8 @@ def operation_name(operation: OperationRequest) -> str:
         return f"{operation.get_action_display()} {lower_first(record_words(record))}"
     if record.kind == ACCOUNT_KIND and (wants := (record.spec or {}).get("wants")):
         return f"{capfirst(wants)} {record_words(record)}"
+    if record.kind == PROPOSAL_KIND:
+        return record_name(record.kind, record.spec or {}, record.key)
     # Its record is the report itself, which its label names.
     if record.kind == DEPLOYMENT_KIND:
         return record_words(record)

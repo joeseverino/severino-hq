@@ -73,7 +73,7 @@ class _ContentSectionView(ListPageMixin, TemplateView):
     new_type = ""
     table_empty = "No writeups or pages yet."
     table_selectable = True
-    table_search_placeholder = "Search titles, descriptions, tags, and notes…"
+    table_search_placeholder = "Search titles and tags…"
 
     @override
     def get_page_actions(self):

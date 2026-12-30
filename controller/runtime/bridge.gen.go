@@ -4718,7 +4718,7 @@ type PortainerVolumeRecord struct {
 // PreviewText Ansible's output of what the run's playbook changes on one machine, or would change in check mode. With every other machine's in the run, at most maxLength bytes of UTF-8.
 type PreviewText = string
 
-// PrivilegeProfile A runner transport's privilege profile, as a procedure names its privilege.
+// PrivilegeProfile What a playbook login may do: read, or the privilege its playbooks name.
 type PrivilegeProfile = string
 
 // ProbePassOutput The line a probe pass prints on stdout.
@@ -5080,7 +5080,7 @@ type RunStated struct {
 	Readings map[string]map[string][]map[string]any `json:"readings,omitempty"`
 }
 
-// RunnerMachine The machine a runner transport reaches, by its name in HQ.
+// RunnerMachine The machine a playbook login signs in to, by its name in HQ.
 type RunnerMachine = string
 
 // RunnerReach One login the automation worker has: the machine it reaches, by its name in HQ, and the privilege profile the login is. Never its address, user or key.
