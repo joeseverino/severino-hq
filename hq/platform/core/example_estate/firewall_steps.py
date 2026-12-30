@@ -47,11 +47,11 @@ def _said(at: str) -> tuple[str, str, str]:
 
     match at:
         case "added":
-            return _ADDED, "added", "Nightly photo backup. The NAS to Immich, TCP 2283."
+            return _ADDED, "added", "Nightly photo backup. NAS to Immich, TCP 2283."
         case "removed":
-            return PATH, "removed", "The edge machine to Immich, TCP 2283."
+            return PATH, "removed", "edge-01 to Immich, TCP 2283."
         case _:
-            now = "Now: the edge machine to Immich, TCP 2284. Before: 2283."
+            now = "Now: edge-01 to Immich, TCP 2284. Before: 2283."
             return PATH, "changed", f"Uptime Kuma health check. {now}"
 
 

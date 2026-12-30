@@ -326,13 +326,13 @@ def _way(
 
 # What the list's own names stand for.
 _CALLED = {
-    "tailnet": "anyone on the tailnet",
-    "lan": "the LAN",
-    "nas": "the NAS",
-    "backup-sftp": "the backup SFTP server",
+    "tailnet": "Tailnet",
+    "lan": "LAN",
+    "nas": "NAS",
+    "backup-sftp": "Backup SFTP server",
     "edge": EDGE,
-    "internet": "the internet",
-    "honeypot": "the honeypot",
+    "internet": "Internet",
+    "honeypot": "Honeypot",
     "hq-web": "Severino HQ",
     "quad9": "Quad9",
 }
@@ -373,7 +373,7 @@ def _names() -> list[dict[str, Any]]:
 
     ports = {**{container: [port] for container, port, _image in CONTAINERS}, "caddy": [80, 443], "hq-web": [8000]}
     ends = {end["name"]: end for path in FIREWALL["paths"] for end in (path["source"], path["target"])}
-    ends["apps"] = {"name": "apps", "said": "every app", "app": False}
+    ends["apps"] = {"name": "apps", "said": "Every app", "app": False}
     asks = {"tailnet", "lan", "edge", "nas", "hq-web", "apps"}
     return [
         {
