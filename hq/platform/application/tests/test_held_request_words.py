@@ -74,10 +74,10 @@ class NewRecordTests(TestCase):
     """A request to make something says what it would make on the row it is decided from."""
 
     def told(self, held: ApprovalRequest) -> tuple[str, str]:
-        """The request's title, and the title with its row's phrase after it."""
+        """The request's title, and the title with its row's phrase after it. What the title names, the sentence does."""
 
         name = str(title(held))
-        self.assertIn(name.partition(": ")[2], str(asked(held)))
+        self.assertIn(name.partition(": ")[2] or name.partition(" on ")[2], str(asked(held)))
         return name, f"{name} {change_said(held)}"
 
     def test_a_new_record_of_every_kind_is_named_and_says_what_it_holds(self):

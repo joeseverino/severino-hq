@@ -377,12 +377,10 @@ class AgentPolicyView(PageMixin, CapabilityCommandMixin, FormView):
             if standing.devices
         ]
         within = f"In {the_last(agent_activity.RECENT)}"
-        # An audit row names the client, however many people signed it in.
-        by_client = {standing.identity.client_id: standing for standing in self.standings}
         return (
             Section(
                 "Access",
-                self._band(by_client.values()),
+                self._band(),
                 id="agent-access",
                 lede="Every agent call is refused." if paused else "",
                 aside=Cell.toned("Paused", "attention", dot=True)
@@ -401,8 +399,8 @@ class AgentPolicyView(PageMixin, CapabilityCommandMixin, FormView):
                 "Latest entries",
                 History(
                     groups=tuple(
-                        history.HistoryGroup(tuple(history.entries(list(standing.activity.latest))), standing.name)
-                        for standing in by_client.values()
+                        history.HistoryGroup(tuple(history.entries(list(standing.activity.latest))), standing.label)
+                        for standing in self.standings
                         if standing.activity.latest
                     )
                 ),
@@ -418,7 +416,7 @@ class AgentPolicyView(PageMixin, CapabilityCommandMixin, FormView):
             self._rules(),
         )
 
-    def _band(self, standings) -> Band:
+    def _band(self) -> Band:
         log = reverse("core:audit_list")
         return Band(
             (
@@ -430,7 +428,7 @@ class AgentPolicyView(PageMixin, CapabilityCommandMixin, FormView):
                 ),
                 Fact(
                     f"Refused in {the_last(agent_activity.RECENT)}",
-                    sum(standing.activity.refused for standing in standings),
+                    sum(standing.activity.refused for standing in self.standings),
                     url=with_query(log, {"action": "denied"}),
                 ),
             )

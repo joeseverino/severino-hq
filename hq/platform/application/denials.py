@@ -22,7 +22,7 @@ from hq.platform.core.write_bounds import Bound
 from .refusal_codes import Code
 from .ui import ended
 lazy from .capabilities import capability_title
-lazy from .security import WEB_INTERFACE
+lazy from .security import WEB_INTERFACE, Principal, agent_subject
 
 LABEL = "Access denied"
 COALESCE_WINDOW = timedelta(seconds=60)
@@ -101,24 +101,25 @@ _windows: dict[tuple[str, str, str], _Window] = {}
 _windows_lock = threading.Lock()
 
 
-def record_limited(*, interface: str, reason: Code, actor: str, source: str = "", device: str = "") -> None:
+def record_limited(principal: Principal, reason: Code, *, source: str = "") -> None:
     """A refusal for asking too much: one row per agent, door and reason a window, with its count.
+    An agent is its client as one person, as the limits count it (``security.agent_subject``).
 
     The first refusal in a window writes the row and the rest only count, so
     the row's count is written when the window has closed, by the next refusal
     of the agent or its next admitted call (``settle``).
     """
 
-    key = (interface, actor, reason)
+    key = (principal.interface, agent_subject(principal), reason)
     now = monotonic()
     metadata = {
-        "interface": interface,
-        "actor": actor,
+        "interface": principal.interface,
+        "actor": principal.actor,
         "reason": reason,
         "capability": "",
         "source": source,
         "authenticated": True,
-        **_device(device),
+        **_device(principal.device),
     }
     with _windows_lock:
         window = _windows.get(key)
@@ -134,7 +135,7 @@ def record_limited(*, interface: str, reason: Code, actor: str, source: str = ""
         return record_event(
             action=AuditLog.Action.DENIED,
             type_label=LABEL,
-            message=_message(reason, actor=actor, capability="", detail=""),
+            message=_message(reason, actor=principal.actor, capability="", detail=""),
             metadata={**metadata, COUNT: 1},
             required=True,
         )
@@ -151,8 +152,8 @@ def forget() -> None:
         _windows.clear()
 
 
-def settle(actor: str) -> None:
-    """Write the count of each of ``actor``'s closed windows and forget them; asked as it is
+def settle(subject: str) -> None:
+    """Write the count of each of the agent ``subject``'s closed windows and forget them; asked as it is
     admitted, so a window nothing refuses after still gets its count."""
 
     now = monotonic()
@@ -162,7 +163,7 @@ def settle(actor: str) -> None:
         closed = [
             key
             for key, window in _windows.items()
-            if key[1] == actor and now - window.opened >= COALESCE_WINDOW.total_seconds()
+            if key[1] == subject and now - window.opened >= COALESCE_WINDOW.total_seconds()
         ]
         windows = [_windows.pop(key) for key in closed]
     for window in windows:

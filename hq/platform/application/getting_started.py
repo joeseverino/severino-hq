@@ -13,7 +13,7 @@ lazy from django.utils.text import slugify
 from .labels import prose
 from .projection import projected
 from .routes import reverse
-from .security import Principal
+from .security import Capability, Principal
 lazy from . import cadence
 lazy from .connections.catalog import connection_added
 lazy from .connections.setup import docs_url
@@ -32,11 +32,13 @@ class SetupStep:
     why: str
     url: str
     done: bool
+    # What taking it asks of a person, so nobody is offered one they cannot take.
+    needs: Capability = Capability.MANAGE_INFRASTRUCTURE
 
 
 @projected
 def steps(principal: Principal) -> tuple[SetupStep, ...]:
-    """Every step offered, done or not; ``remaining`` is what a page shows.
+    """Every step ``principal`` may take, done or not; ``remaining`` is what a page shows.
     A step is offered once what it needs exists, and done by the fact the
     figure it leads to counts."""
 
@@ -68,6 +70,7 @@ def steps(principal: Principal) -> tuple[SetupStep, ...]:
             "",
             reverse("control_plane:machines"),
             bool(dashboard_machines()),
+            needs=Capability.ARRANGE_DASHBOARD,
         )
         if machines
         else None,
@@ -91,7 +94,7 @@ def steps(principal: Principal) -> tuple[SetupStep, ...]:
         else None,
         *_pocket_id_steps(),
     )
-    return tuple(step for step in found if step is not None)
+    return tuple(step for step in found if step is not None and principal.permits(step.needs))
 
 
 def remaining(principal: Principal) -> tuple[SetupStep, ...]:

@@ -290,9 +290,10 @@ def lately(owner=None):
     # From the viewer's own phone, theirs on the tailnet.
     viewing = assistant_claims(VIEWER_PERSON, VIEWER_ASSISTANT, agent_grantable() & roles.grants(Role.VIEWER))
     _calling(viewing, VIEWER_PHONE_NAME, joined, timedelta(hours=3))
-    listen(signed_in(assistant_claims(), MCP_INTERFACE), 1)
-    with on_day(now() - timedelta(minutes=30)), doors.mcp():
-        denials.record_limited(interface=MCP_INTERFACE, reason=Code.TOO_MANY_CALLS, actor=ASSISTANT)
+    coding = signed_in(assistant_claims(), MCP_INTERFACE)
+    listen(coding, 1)
+    with on_day(now() - timedelta(minutes=30)), doors.mcp(), agent_registry.as_its_caller(coding):
+        denials.record_limited(coding, Code.TOO_MANY_CALLS)
     # The agent reads as itself, and the viewer's assistant on their behalf.
     with on_day(signed_in_at):
         grant(owner, AGENT, {"machine": sorted(token_grant(CLAIMS))})

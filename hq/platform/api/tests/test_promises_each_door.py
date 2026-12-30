@@ -29,7 +29,7 @@ from hq.domains.docs_index.models import DocumentationRecord
 from hq.domains.projects.models import Project
 from hq.domains.receipts.services import ReceiptFile
 from hq.domains.receipts.validation import MAX_RECEIPT_BYTES
-from hq.platform.application import agent_limits
+from hq.platform.application import agent_activity, agent_limits
 from hq.platform.application.approvals import APPROVE
 from hq.platform.application.capabilities import command_spec, run_capability
 from hq.platform.application.command_fields import NonEmpty, RequiredText, Upload
@@ -531,6 +531,29 @@ class StoppedTests(TestCase):
         refused = [Client().get("/api/v2/", headers=READER.bearer()) for _ in range(5)][-1]
         self.assertEqual(refused.status_code, 429)
         self.assertGreaterEqual(int(refused["Retry-After"]), 1)
+
+    @override_settings(SEVERINO_AGENT_CALLS_AT_ONCE=1)
+    def test_what_a_client_did_for_one_person_is_counted_on_no_other_persons_row(self):
+        callers = {sign_in_subject(ISSUER, sub): replace(WRITER, claims={"sub": sub, **resolving()}) for sub in "ab"}
+        for name, key in enumerate(callers):
+            bind_sign_in(person(username=f"example-{name}"), key)
+        for door in each_door(self, WRITER, doors=(API, MCP)):
+            with door:
+                for key, caller in {"": WRITER, **callers}.items():
+                    its = door.as_(caller)
+                    made = its.capability(
+                        "project.create", PROJECT | {"slug": f"by-{key}"[:20], "idempotency_key": "a"}
+                    )
+                    self.assertTrue(made["ok"], made)
+                    with self.limits.occupy(subject_of(WRITER.client, key)):
+                        its.capability("project.create", PROJECT | {"idempotency_key": "b"})
+
+                rows = agent_activity.standings()
+                self.assertEqual({each.identity.person_key for each in rows}, {"", *callers})
+                for each in rows:
+                    did = each.activity
+                    self.assertEqual({entry.user for entry in did.latest}, {each.identity.person})
+                    self.assertEqual((did.refused, did.limited, did.changes), (1, 1, len(did.latest) - 1))
 
     @override_settings(SEVERINO_AGENT_CALLS_AT_ONCE=1, SEVERINO_AGENT_CALLS_AT_ONCE_OVERALL=2)
     def test_a_call_past_the_agents_calls_at_once_or_everyones_runs_nothing(self):

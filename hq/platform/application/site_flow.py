@@ -321,8 +321,9 @@ def _name(publishing: Publishing) -> Read | None:
     names = publishing.names
     if publishing.loads or publishing.stopped_at or publishing.undo is not None:
         return None
-    if (names.get("name") or names.get("answer")) and "names" not in then:
-        # What its publish started, which that says as it ends.
+    called_off = work is not None and work.state == OperationRequest.State.CANCELLED
+    if (names.get("name") or names.get("answer")) and "names" not in then and not called_off:
+        # What its publish started, which that says as it ends; one called off starts nothing.
         return Read(Standing(IDLE, since=work.completed_at if work is not None else None))
     return Read(Standing(DONE, needs, word=ACTION_NEEDED, own=True)) if needs else None
 

@@ -9,7 +9,7 @@ from django.urls import reverse
 
 from hq.platform.application.command_routes import runs_at
 from hq.platform.application.markup_testing import text
-from hq.platform.core.testing import NOBODY, OPERATOR, READER, SignedInTestCase, connection
+from hq.platform.core.testing import OPERATOR, READER, SignedInTestCase, connection
 
 from ..command_center import command_center
 from ..connections.catalog import connection_catalog
@@ -40,6 +40,7 @@ INFRA_OPERATOR = Principal(
     "test",
     frozenset({Capability.READ, Capability.MANAGE_INFRASTRUCTURE}),
 )
+FINANCE_AND_INFRA = replace(INFRA_OPERATOR, capabilities=INFRA_OPERATOR.capabilities | FINANCE_READER.capabilities)
 
 
 def _finance_spec() -> ConnectionSpec:
@@ -101,25 +102,26 @@ class ConnectionExecutionTests(TestCase):
         spec = _finance_spec()
         provider = mock.Mock(side_effect=spec.instance_provider)
         with offering(replace(spec, instance_provider=provider)), projection_scope():
-            steps = {step.id: step.done for step in getting_started.steps(FINANCE_READER)}
+            steps = {step.id: step.done for step in getting_started.steps(FINANCE_AND_INFRA)}
 
         self.assertTrue(steps["connection"])
         provider.assert_not_called()
 
-    def test_the_first_steps_only_count_connections_visible_to_each_principal(self):
+    def test_the_first_steps_only_count_connections_visible_to_each_principal_and_offer_a_reader_none(self):
         from .. import getting_started
         from ..projection import projection_scope
 
         spec = _finance_spec()
         provider = mock.Mock(side_effect=spec.instance_provider)
         with offering(replace(spec, instance_provider=provider)), projection_scope():
-            for principal, expected in ((NOBODY, False), (FINANCE_READER, True), (NOBODY, False)):
+            for principal, expected in ((INFRA_OPERATOR, False), (FINANCE_AND_INFRA, True), (INFRA_OPERATOR, False)):
                 with self.subTest(principal.actor):
                     provider.reset_mock()
                     steps = {step.id: step.done for step in getting_started.steps(principal)}
                     self.assertEqual(steps["connection"], expected)
                     if not expected:
                         provider.assert_not_called()
+            self.assertEqual(getting_started.steps(READER), ())
 
     def test_a_command_link_requires_scope_evidence_and_hq_authority(self):
         base = _finance_spec()

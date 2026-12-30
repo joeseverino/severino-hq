@@ -564,16 +564,17 @@ def asked(
         phrase = _move_words(moved, f"the {expected}“{moved.label}” of {TARGET}")
     else:
         phrase = _wanted(spec, held)
+    name = _named(held) or ", ".join(_about(held))
     if not held.target:
         phrase = phrase.replace(f" {TARGET}", "").replace(TARGET, "")
-        if said is None and _named(held):
+        if said is None and name:
             phrase = f"{phrase}: {TARGET}{_on(held)}"
     before, _, after = phrase.partition(TARGET)
     who = who if who is not None else asked_by(ApprovalRequest, (held,)).get(str(held.pk), NOBODY)
     return Asked(
         who.named,
         f"{'wants' if stands(held) == ApprovalState.PENDING else 'asked'} to {before}",
-        _named(held) if TARGET in phrase else "",
+        name if TARGET in phrase else "",
         after,
         whole=said is not None or moved is not None or (spec is not None and spec.effect is Effect.DESTRUCTIVE),
     )
@@ -683,7 +684,7 @@ def _of_kind(words: str, held: ApprovalRequest) -> str:
 
 # The fields that say what a request is about where it neither targets a
 # record HQ holds nor makes one.
-_ABOUT = ("app", "hostname", "zone", "login", "address")
+_ABOUT = ("app", "hostname", "zone", "login", "address", "server")
 
 
 def _about(held: ApprovalRequest) -> tuple[str, ...]:

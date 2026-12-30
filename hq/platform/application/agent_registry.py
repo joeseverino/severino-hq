@@ -91,15 +91,13 @@ def observe_ungranted(principal: Principal, *, source: str = "") -> None:
     the Agents page lists it, what was refused, and its grant's press."""
 
     _record(principal, None)
-    with _as_its_caller(principal):
-        denials.record_limited(
-            interface=principal.interface, reason=Code.INSUFFICIENT_SCOPE, actor=principal.actor, source=source
-        )
+    with as_its_caller(principal):
+        denials.record_limited(principal, Code.INSUFFICIENT_SCOPE, source=source)
 
 
 def _record(principal: Principal, device: Device | None) -> None:
     try:
-        with _as_its_caller(principal):
+        with as_its_caller(principal):
             row, person = _observe(principal)
             # What the token's groups resolved is the person's role, as a
             # sign-in's is, so a person who signs in only through agents has
@@ -118,9 +116,9 @@ def _record(principal: Principal, device: Device | None) -> None:
         )
 
 
-def _as_its_caller(principal: Principal) -> AbstractContextManager[None]:
-    """What a call shows of its agent and device, written as that agent's
-    through its door: admission records it before the door binds its caller."""
+def as_its_caller(principal: Principal) -> AbstractContextManager[None]:
+    """What a call does, written as that agent's and its person's, under the
+    operation its door opened before it knew the caller."""
 
     outer = bound()
     return bindings.audit_operation(operation=outer.operation if outer else OBSERVE_OPERATION, principal=principal)
