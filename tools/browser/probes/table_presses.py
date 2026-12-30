@@ -30,7 +30,7 @@ COLUMNS_SHOWN = """() => [...document.querySelectorAll('thead th')]
 # the open line), so a row holds back only what the probe plants. In the
 # first a narrow box drops a column: one row has something in it, one has a
 # dash there. One row's only clipped text is for screen readers, beside a
-# decoration hidden from them, and one row's value is longer than a line of
+# decoration hidden from them, and one row's value is longer than three lines of
 # its column. In the second a row folds part of a list, and a
 # row's value is that long too. In the third a run of parts (`Cell(fit=True)`)
 # holds only the parts that size its column, and another holds a rest past
@@ -59,7 +59,7 @@ def row_toggle_values() -> dict[str, DataTable]:
                 _probed("dropped", "Dropped", "Short", "Something too wide for a phone to keep"),
                 _probed("dropped-blank", "Blank", "Short", "–"),
                 _probed("screen-reader", "Chest", mark, "–"),
-                _probed("cut", "Name", _LONG, "–"),
+                _probed("cut", "Name", f"{_LONG}, {_LONG}", "–"),
             ),
         ),
         "folding": DataTable(

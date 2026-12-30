@@ -8,7 +8,6 @@ from hq.platform.application.interface_text import TEMPLATE_COMMENT
 # The layout classes no part owns, which any template may write.
 CLASSES = (
     "actions-col",
-    "cell-whole",
     "compact",
     "count",
     "danger",

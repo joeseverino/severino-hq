@@ -23,7 +23,6 @@ from hq.platform.core.templatetags.frame_tags import muted
 from hq.platform.core.templatetags.list_tags import LIST
 from hq.platform.core.templatetags.value_tags import (
     absence,
-    cell_line,
     code_spans,
     data_attributes,
     dated_mark,
@@ -46,7 +45,7 @@ SHOWN = {"more": "row-more", "narrow": "narrow-only", "narrow-more": "narrow-mor
 def linked(value: Cell) -> bool:
     """Whether a value's words are one plain link of HQ's."""
 
-    return bool(value.url) and not (value.link or value.external or value.cut or value.name)
+    return bool(value.url) and not (value.link or value.external or value.name)
 
 
 def bare(value: Cell) -> bool:
@@ -162,7 +161,7 @@ def lone_link(value: Cell, beside: tuple[Cell, ...]) -> bool:
     to the stylesheet, which underlines a link among them (base.css), and a
     link keeps its own color inside it, so a lone link is drawn without it."""
 
-    plain = value.url and not (value.link or value.external or value.cut or value.name or value.role)
+    plain = value.url and not (value.link or value.external or value.name or value.role)
     return bool(plain) and all((each.url or each.link or each.status) and not each.after for each in beside)
 
 
@@ -194,11 +193,8 @@ def value_html(
             '<span aria-hidden="true">{}</span><span class="visually-hidden">{}</span>', drawn, value.aloud
         )
     if gist:
-        # A gist is the quiet words after its row's title, a run of its own, its hooks on it,
-        # cut to its line by its own box, the run a box inside it the line can hide.
+        # A gist is the quiet words after its row's title, a run of its own, its hooks on it.
         drawn = joined(value, drawn, value.parts, cell, drawing, hushed=True)
-        if value.cut:
-            drawn = safe("<span>", drawn, "</span>")
         hooks = {f"data_{name.replace('-', '_')}": said or True for name, said in value.data.items()}
         drawn = muted(drawn, css=SHOWN["gist"], tip=value.tip, **hooks)
     elif value.muted and not hushed and not lone_link(value, beside):
@@ -219,7 +215,7 @@ def _named(value: Cell, cell: DrawnCell | None, drawing: Drawing, *, own: bool, 
     that only links, and in a span its role marks where it is one of a cell's parts."""
 
     names = ' data-cell="name"' if own and cell is not None and cell.named else ""
-    if value.name and value.url and not (value.link or value.external or value.cut):
+    if value.name and value.url and not (value.link or value.external):
         opened = safe("<a", href(value.url), data_attributes(value.data), ">")
         return safe(opened, "<strong", names, ">", _text(value), "</strong></a>")
     if value.name:
@@ -236,7 +232,7 @@ def _named(value: Cell, cell: DrawnCell | None, drawing: Drawing, *, own: bool, 
 
 def _words(value: Cell, cell: DrawnCell | None, drawing: Drawing, *, later: bool) -> SafeString:
     """A value's words as what it is draws them: a state, a piece, an entity,
-    a link, a cut line, a moment, an amount, text, or the empty value's mark.
+    a link, a moment, an amount, text, or the empty value's mark.
     A moment's words, or a phrase of HQ's, open its line with a capital."""
 
     context = drawing.context
@@ -252,8 +248,6 @@ def _words(value: Cell, cell: DrawnCell | None, drawing: Drawing, *, later: bool
         return entity(context, value.link, code=value.readout)
     if value.url and value.external:
         return entity(context, outside(value.url), code=in_code(value), label=value.text)
-    if value.cut and value.shows != "gist":
-        return cell_line(value.text, value.url)
     if value.url:
         hooks = data_attributes(value.data) if cell is None else ""
         return safe("<a", href(value.url), hooks, ">", _text(value), "</a>")

@@ -354,8 +354,8 @@ a:hover > .scope-chip { color: var(--ink); border-color: var(--muted-2); text-de
   .data-table > tbody > tr:has(> [data-kind] .narrow-more) .row-expand { display: grid; }
   /* It asks its column for nothing. */
   .data-table > tbody > tr.is-expanded [data-kind] .narrow-more { display: block; contain: inline-size; white-space: normal; }
-  /* A value its clamp holds here (`cell-clamp`, cuts.css) opens its row, which releases it in place. The toggle shows whether or not the value overran its clamp, since no CSS every engine has can tell. */
-  .data-table > tbody > tr:has(.cell-clamp) .row-expand { display: grid; }
+  /* A value held to its lines here (`data-held`, cuts.css) opens its row, which releases it in place. The toggle shows whether or not the value overran its clamp, since no CSS every engine has can tell. */
+  .data-table > tbody > tr:has(> [data-held-narrow]) .row-expand { display: grid; }
   .data-table[data-marks] > * > tr > * { padding: var(--space-3) var(--space-1); }
 }
 /* A narrow table whose rows hold labeled controls (`data-controls`, drawn_tables), or the narrowest one whose rows hold only icons, gives its controls a line of their own, one of crowded rows sooner, as a table of more columns lets them leave sooner (above): a row's controls take its last line, from where its name starts, rising past no words, so the row's whole pad stands under them; a control that wraps starts its line there too, and a quiet one opening it stands its pad out (page.css). Its items stand on one baseline, so a link a target tall by its padding (cuts.css) keeps its words on the line of the words beside it. */

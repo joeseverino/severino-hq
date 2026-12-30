@@ -118,7 +118,7 @@ def _sender(submission: Mapping[str, Any]) -> Cell:
     """Who sent it, linked to the message, their address beneath."""
 
     email = submission.get("email") or ""
-    lines = (Cell(email, muted=True, cut=True),) if email else ()
+    lines = (Cell(email, muted=True),) if email else ()
     return Cell(submission.get("name") or "", submission["url"], lines=lines)
 
 
@@ -137,7 +137,7 @@ _MESSAGE_COLUMNS = (
     Field(
         "Received", kind="status", drop=5, value=lambda each: Cell(moment=moment(each.get("created_at")), muted=True)
     ),
-    Field("Message", drop=4, value=lambda each: Cell(each.get("message_preview") or "", each["url"], cut=True)),
+    Field("Message", drop=4, value=lambda each: Cell(each.get("message_preview") or "", each["url"])),
     Field("Status", kind="status", value=_status),
     COUNTRY,
     Field("#", kind="identifier", drop=1, value=lambda each: Cell(str(each["id"]))),

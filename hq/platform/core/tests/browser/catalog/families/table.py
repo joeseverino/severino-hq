@@ -314,19 +314,6 @@ ENTRIES = {
             )
         },
     ),
-    # A fact on one line (``Cell(cut=True)``), as Jobs says who asked for
-    # each run; a cut of one is measured, and opened, by tables.js.
-    "table/one-line": Example(
-        _sectioned(runs="Example runs 2"),
-        lambda: {
-            "runs": table(
-                "Example runs 2",
-                (Field("Run", kind="identifier"), "Requested by"),
-                (Cell("example-01"), Cell("example-owner, on the web", cut=True)),
-                (Cell("example-02"), Cell("example-agent, over MCP", cut=True)),
-            )
-        },
-    ),
     # A row's actions: a POST and a destructive link side by side, a link
     # alone, one refused, and a row whose note takes several lines, each set
     # on its row's first line.

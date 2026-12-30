@@ -135,9 +135,9 @@ def _runs_on(service: Any) -> Cell:
             else ""
         )
         qualifier = Listed(*quiet(service.origin.qualifier), join="spaced")
-        return Cell(service.origin.headline, url, cut=True, parts=qualifier)
+        return Cell(service.origin.headline, url, parts=qualifier)
     if service.served_by:
-        return Cell(lines=tuple(Cell(name, cut=True) for name in service.served_by))
+        return Cell(lines=tuple(map(Cell, service.served_by)))
     return Cell.of(entity_link("machine", path.machine)) if path.machine else Cell()
 
 

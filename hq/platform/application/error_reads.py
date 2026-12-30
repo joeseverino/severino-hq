@@ -76,10 +76,8 @@ RAISED = Field[ServerErrorItem](
     brief=lambda e: Cell(exception_class(e["exception"]), e["url"], role="data"),
     kind="prose",
 )
-MESSAGE = Field[ServerErrorItem]("Message", lambda e: Quoted(e["message"]), kind="prose", cut=True)
-REQUEST = Field[ServerErrorItem](
-    "Request", lambda e: Listed(e["method"], Code(e["path"]), join="spaced"), kind="prose", cut=True
-)
+MESSAGE = Field[ServerErrorItem]("Message", lambda e: Quoted(e["message"]), kind="prose")
+REQUEST = Field[ServerErrorItem]("Request", lambda e: Listed(e["method"], Code(e["path"]), join="spaced"), kind="prose")
 BY = Field[ServerErrorItem]("By", lambda e: Quoted(e["by"]), kind="prose")
 # The release production ran when it failed.
 RELEASE = Field[ServerErrorItem](

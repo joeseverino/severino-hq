@@ -18,7 +18,7 @@ from typing import Any
 # empty value's own mark.
 SAYS_NOTHING = re.compile(r"[\s\u2013\u2014-]*")
 # The lines a closed row takes at most, at any width: a cell that may take more
-# is held to them (`cell-clamp`, cuts.css), whole where its row opens or on the
+# is held to them (`data-held`, cuts.css), whole where its row opens or on the
 # page its row's name links.
 LINES = 3
 # The characters of a line of a value past which it is longer than a line of words.
@@ -97,6 +97,10 @@ class CellFacts:
     wide: tuple[int, ...] = ()
     narrow: tuple[int, ...] = ()
     longest: int = 0
+    # How many lines stand beneath its first, in a wide box and in a narrow
+    # one, and how many it may take in all in a narrow one.
+    beneath: tuple[int, int] = (0, 0)
+    room: int = LINES
     # Whether it holds a control and a field a reader fills in, and in a
     # row's actions what its presses ask (``CONTROLS``).
     controls: bool = False
@@ -122,12 +126,12 @@ class CellFacts:
     said: list[bool] = field(default_factory=list)
 
     # What the layout gives it: what is written in its start tag, the classes
-    # added to its own, the box its value is held in, the toggle drawn last
+    # added to its own, whether it is held to its lines, the toggle drawn last
     # in it (whether its row is drawn open), and whether its leading bold
     # names the row.
     marks: list[str] = field(default_factory=list)
     added: list[str] = field(default_factory=list)
-    box: str = ""
+    held: bool = False
     toggle: bool | None = None
     named: bool = False
 
@@ -337,27 +341,40 @@ def _mark_cells(
 
 def _hold(row: RowFacts, kinds: dict[int, str], named: int, lined: set[int], share: int) -> None:
     """Hold each cell of the row that may take more than its lines
-    (`cell-clamp`, cuts.css), as many as ``LINES`` in all: a column on a line
-    of its own beneath the name (``lined``) takes one of them there. The row
-    says where it holds one in a wide box too (`data-clamped`): where a line of
-    ``share`` characters may not do, offering its toggle; or where its name
-    links the page that shows it whole (`page`), which owes a toggle there
-    only for a value long in any column. A fold's head is held to nothing,
-    since its toggle opens its rows."""
+    (`data-held`, cuts.css), as many as ``LINES`` in all: each line beneath
+    its first takes one, and its first the lines they leave. In a narrow box
+    a column on a line of its own beneath the name (``lined``) takes one of
+    the row's, and a line the cell has no room for waits for the open row
+    (`narrow-more`). The row says where it holds one in a wide box too
+    (`data-clamped`): where a line of ``share`` characters may not do,
+    offering its toggle; or where its name links the page that shows it whole
+    (`page`), which owes a toggle there only for a value long in any column."""
 
-    folds = any(cell.folds for cell in row.cells)
-    cells = [(at, cell) for at, cell in _placed(row) if not folds and _wraps(cell, _kind_at(at, kinds, named))]
+    cells = [(at, cell) for at, cell in _placed(row) if cell.line or _wraps(cell, _kind_at(at, kinds, named))]
     beneath = sum(at in lined for at, _ in cells)
-    page, wide = any(cell.record for cell in row.cells), False
+    page, wide = any(cell.record for cell in row.cells), any(GIST in cell.holds for cell in row.cells)
     for at, cell in cells:
-        room = 1 if at in lined else max(1, LINES - beneath) if at == named else LINES
-        over = _takes(cell.wide, SHORT if page else share) > LINES
+        if cell.line:
+            # A title longer than a line of words takes two, and what is said of it the rest.
+            if _takes(cell.narrow, SHORT) > LINES:
+                cell.held = True
+                cell.marks.append(f' data-held-narrow="{1 if cell.narrow[0] > LONG else 2}"')
+            continue
+        cell.room = 1 if at in lined else max(1, LINES - beneath) if at == named else LINES
+        over, tight = _takes(cell.wide, SHORT if page else share) > LINES, _takes(cell.narrow, TIGHT) > cell.room
         wide = wide or over
-        if over or _takes(cell.narrow, TIGHT) > room:
-            cell.box = "cell-clamp"
-    if wide or any(GIST in cell.holds for cell in row.cells):
+        # One value alone loses nothing by being held where its words may break short.
+        loose = page and not cell.beneath[0] and _takes(cell.wide, share // 2) > LINES
+        cell.held = over or tight or loose
+        if cell.held:
+            cell.marks.append(f' data-held="{LINES - cell.beneath[0]}"')
+        if tight:
+            if cell.beneath[1] >= cell.room:
+                cell.holds.add("narrow-more")
+            cell.marks.append(f' data-held-narrow="{max(1, cell.room - cell.beneath[1])}"')
+    if wide:
         row.marks.append(' data-clamped=""')
-    elif page and any(cell.box for _, cell in cells):
+    elif page and any(cell.held for _, cell in cells):
         row.marks.append(' data-clamped="page"')
 
 
@@ -549,7 +566,7 @@ def _holds_back(row: RowFacts) -> bool:
     a cell held to its lines, a part held for the open line, a block moved
     there, its editor, or a fold."""
 
-    return any(cell.box or cell.folds or cell.holds & HELD or cell.moved for cell in row.cells)
+    return any(cell.held or cell.folds or cell.holds & HELD or cell.moved for cell in row.cells)
 
 
 def _sorts(records: list[RowFacts]) -> bool:

@@ -4,7 +4,7 @@ by ``table_layout.lay_out``, and every mark it gives written where the
 template draws the element it belongs to. No markup is read back."""
 
 from dataclasses import dataclass, field, replace
-from typing import Any
+from typing import Any, Literal
 
 from django.utils.html import escape
 from django.utils.safestring import SafeString, mark_safe
@@ -41,10 +41,9 @@ from hq.platform.core.drawn_values import (
     values,
     words_html,
 )
-from hq.platform.core.templatetags.list_tags import KINDS, LINE_LEAD
+from hq.platform.core.templatetags.list_tags import KINDS
 from hq.platform.core.templatetags.table_tags import LINE_FRAME, table_heading
 from hq.platform.core.templatetags.value_tags import (
-    cell_line,
     data_attributes,
     money,
     when_text,
@@ -70,15 +69,14 @@ _SLOT = "\ue000"
 @dataclass(slots=True)
 class DrawnCell:
     """One cell as the template draws it: its declaration, its start tag's
-    attributes, the box its value is held in, the toggle drawn last in it
-    (whether its row is drawn open), and whether its bold names the row."""
+    attributes, the toggle drawn last in it (whether its row is drawn open),
+    and whether its bold names the row."""
 
     cell: Cell
     facts: CellFacts
     # What the value is to the stylesheet beyond its column's kind (``Cell.role``).
     role: str = ""
     attributes: SafeString = field(default_factory=SafeString)
-    box: str = ""
     toggle: bool | None = None
     named: bool = False
     # Saying nothing, it draws nothing, not the empty value's mark: a blank
@@ -468,7 +466,9 @@ def _mark(row: DrawnRow, width: int, drawing: Drawing, *, sorts: bool) -> None:
         # The tick-box's and the actions' partials write their own class.
         own = "select-column" if cell is row.select else "row-actions" if cell is row.actions else ""
         cell.attributes = _attributes(cell.facts, cell.role, own, cell.cell.sort_value if sorts else "")
-        cell.box, cell.toggle, cell.named = cell.facts.box, cell.facts.toggle, cell.facts.named
+        cell.toggle, cell.named = cell.facts.toggle, cell.facts.named
+        if cell.facts.room < LINES:
+            cell.cell = _held(cell.cell, cell.facts.room, "narrow-more")
     if row.in_line:
         row.presses = _presses(row, drawing)
     for at, cell in enumerate(row.cells):
@@ -524,28 +524,43 @@ def _attributes(facts: CellFacts, role: str, own: str = "", sort: str = "") -> S
     )
 
 
-def _held(cell: Cell) -> Cell:
-    """The cell with each line beneath it past the last its closed row draws
-    (``LINES``, its own value the first) kept for the row's open line."""
+def _held(cell: Cell, room: int, shows: Literal["more", "narrow-more"]) -> Cell:
+    """The cell with each line beneath it past the last its closed row has
+    room for, its own value the first, showing as ``shows`` says: only on the
+    row's open line, or not in a narrow box until the row is open."""
 
-    wide = narrow = int(not bare(cell) or bool(cell.parts))
+    wide, narrow = 0 if shows == "narrow-more" else int(_leads(cell)), int(_leads(cell))
     lines = []
     for line in cell.lines:
         if not line.says_nothing:
-            wide += line.shows not in _OFF_LINE
+            wide += line.shows not in _OFF_LINE and shows == "more"
             narrow += line.shows not in _OFF_NARROW
-        lines.append(replace(line, shows="more") if max(wide, narrow) > LINES else line)
+        past = max(wide, narrow) > room and line.shows != "more"
+        lines.append(replace(line, shows="more" if line.shows == "narrow" else shows) if past else line)
     return replace(cell, lines=tuple(lines))
+
+
+def _leads(cell: Cell) -> bool:
+    """Whether a value or a run stands over the cell's lines, not the first of them."""
+
+    return bool(cell.parts) or not bare(cell)
+
+
+def _lead(cell: Cell) -> int:
+    """How many of a fitted run's parts its row shows before how many more
+    there are, each on a line of its own at the worst."""
+
+    return max(1, LINES - 1 - (not bare(cell)) - len(cell.lines))
 
 
 def _cell(cell: Cell, context: Any) -> DrawnCell:
     """A cell's facts, read off its declaration."""
 
     # A fold's head opens its rows, never a line of its own.
-    cell = _held(cell) if len(cell.lines) >= LINES and not cell.fold else cell
+    cell = _held(cell, LINES, "more") if len(cell.lines) >= LINES and not cell.fold else cell
     # A run's parts past its lead ask its column for nothing, and it wraps
     # between its parts, so its line is its longest part (``_line_run``).
-    lead, rest = cut_after(tuple(cell.parts), LINE_LEAD) if cell.fit else ((), ())
+    lead, rest = cut_after(tuple(cell.parts), _lead(cell)) if cell.fit else ((), ())
     if cell.fit:
         on_line = _length(cell) + max((_length(part) + 1 for part in lead if part.shows not in _OFF_LINE), default=0)
     else:
@@ -557,6 +572,10 @@ def _cell(cell: Cell, context: Any) -> DrawnCell:
         (*own, *(_line_length(each) for each in cell.lines if each.shows not in off))
         for off in (_OFF_LINE, _OFF_NARROW)
     )
+    on_a_line = cell.lead or any(part.shows == "gist" for part in cell.parts)
+    if on_a_line:
+        said = sum(_JOINS["spaced"] + _length(part) + sum(map(_length, part.parts)) for part in cell.parts)
+        narrow = (_length(cell), said, *narrow[1:])
     fields = cell.field is not None or bool(cell.piece and cell.piece.field)
     tops = [bool(cell.status and cell.status.pill)] + [False] * (
         (bool(cell.parts) if cell.fit else len(cell.parts)) + bool(cell.lines) + (cell.count is not None) + cell.fold
@@ -566,6 +585,10 @@ def _cell(cell: Cell, context: Any) -> DrawnCell:
         wide=wide,
         narrow=narrow,
         longest=max((line, *wide[len(own) :])),
+        beneath=(
+            len(wide) - len(own) - (not _leads(cell) and len(wide) > len(own)),
+            len(narrow) - len(own) - (not _leads(cell) and len(narrow) > len(own)),
+        ),
         controls=bool(cell.url or (cell.link and cell.link.url) or cell.fold or fields),
         fields=fields,
         # A block with nothing in it would open a line that draws nothing.
@@ -573,8 +596,7 @@ def _cell(cell: Cell, context: Any) -> DrawnCell:
         holds={
             SHOWN[part.shows]
             for part in (cell, *cell.parts, *cell.lines)
-            if part.shows in ("more", "narrow-more")
-            or (part.shows == "gist" and not part.cut and _line_length(part) > LONG)
+            if part.shows in ("more", "narrow-more") or (part.shows == "gist" and _line_length(part) > LONG)
         }
         | ({"line-rest"} if rest else set())
         | ({SHOWN["more"]} if any(part.piece and part.piece.more for part in (cell, *cell.parts)) else set()),
@@ -583,7 +605,7 @@ def _cell(cell: Cell, context: Any) -> DrawnCell:
         record=cell.name and bool(address := cell.url or (cell.link.url if cell.link else "")) and "#" not in address,
         chip=any(in_code(part) and not part.link for part in (cell, *cell.parts, *cell.lines)),
         row_header=cell.header,
-        line=cell.lead or any(part.shows == "gist" for part in cell.parts),
+        line=on_a_line,
         folds=cell.fold,
         tops=tops,
         said=[not cell.says_nothing] + [True] * (len(tops) - 1),
@@ -631,7 +653,7 @@ def _presses(drawn_row: DrawnRow, drawing: Drawing) -> SafeString:
 
 
 def _whole(cell: DrawnCell, drawing: Drawing, presses: SafeString) -> SafeString:
-    """A cell whole: its fold's toggle, then its field or its value, held in its box, and
+    """A cell whole: its fold's toggle, then its field or its value, and
     its row's toggle last. A row's ``presses`` end its line."""
 
     value = cell.cell
@@ -639,8 +661,6 @@ def _whole(cell: DrawnCell, drawing: Drawing, presses: SafeString) -> SafeString
         inside = drawing.included("partials/_row_field.html", field=value.field)
     else:
         inside = _content(cell, drawing, presses)
-    if cell.box:
-        inside = safe('<div class="', cell.box, '">', inside, "</div>")
     # A fold's toggle is the cell's own child, outside the value's box, so it
     # stands in the gutter where the row's toggle does (tables.css) and the
     # value's words start where every row's do.
@@ -651,13 +671,13 @@ def _whole(cell: DrawnCell, drawing: Drawing, presses: SafeString) -> SafeString
     return safe("<", tag, cell.attributes, ">", inside, toggle, "</", tag, ">")
 
 
-def _line_run(drawn: list[SafeString]) -> SafeString:
+def _line_run(drawn: list[SafeString], lead: int) -> SafeString:
     """A fitted cell's parts, each drawn already, as a dotted run: the first
     few on the row's line and how many more there are, the rest only on its open line (table_layout.HELD)."""
 
     if not drawn:
         return safe()
-    css, (parts, tail) = KINDS["dots"].css, cut_after(drawn, LINE_LEAD)
+    css, (parts, tail) = KINDS["dots"].css, cut_after(drawn, lead)
     rest = '<li class="line-count muted">{}</li><li class="line-rest"><ul class="{} line-run">{}</ul></li>'
     more = format_html(rest, measured(len(tail), "more"), css, safe(*tail)) if tail else ""
     return format_html('<ul class="{} line-list">{}{}</ul>', css, safe(*parts), more)
@@ -673,11 +693,11 @@ def _content(cell: DrawnCell, drawing: Drawing, presses: SafeString) -> SafeStri
         return safe(line, block(value.lines, cell, drawing)) if value.lines else line
     drawn = [value_html(value, cell, drawing, beside=() if value.fit else tuple(value.parts))]
     if value.fit:
-        drawn.append(_line_run(fitted(value, cell, drawing)))
+        drawn.append(_line_run(fitted(value, cell, drawing), _lead(value)))
     else:
-        run = joined(value, drawn[0], value.parts, cell, drawing)
-        # A run cut whole: its own words, where it has any, are cut alone.
-        drawn = [cell_line(run) if value.cut and value.parts and bare(value) else run]
+        drawn = [joined(value, drawn[0], value.parts, cell, drawing)]
+    if cell.facts.held and _leads(value) and not value.field:
+        drawn = [safe('<div class="cell-clamp">', *drawn, "</div>")]
     if value.lines:
         drawn.append(block(value.lines, cell, drawing))
     return safe(*drawn)

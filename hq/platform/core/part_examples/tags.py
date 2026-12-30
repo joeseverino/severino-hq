@@ -794,7 +794,7 @@ def _every_kind() -> DataTable:
         return tables.Row(
             (
                 Cell(name, f"/example/{name}/", readout=True, name=True, fold=bool(options.get("folds"))),
-                Cell("example-operator, on the web", cut=True),
+                Cell("example-operator, on the web"),
                 Cell(moment=DRAWN_AT - timedelta(hours=2), muted=True),
                 Cell(amount=Decimal(12)),
                 Cell.state(MachineState.ONLINE),

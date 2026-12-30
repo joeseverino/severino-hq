@@ -234,7 +234,7 @@ class Attribution:
 
         approved = self.approved
         lines = (Cell(approved, self.approval_url),) if approved else ()
-        return Cell(self.asker, cut=True, lines=lines)
+        return Cell(self.asker, lines=lines)
 
 
 # Who did something no audit row records.

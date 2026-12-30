@@ -42,9 +42,6 @@
   --tracks-6-3-2-1: clamp(clamp(clamp(calc((100% - 5 * var(--tracks-gutter)) / 6 - .1px), (6 * var(--tracks-floor) + 5 * var(--tracks-gutter) - 100%) * 999, calc((100% - 2 * var(--tracks-gutter)) / 3 - .1px)), (3 * var(--tracks-floor) + 2 * var(--tracks-gutter) - 100%) * 999, calc((100% - 1 * var(--tracks-gutter)) / 2 - .1px)), (2 * var(--tracks-floor) + 1 * var(--tracks-gutter) - 100%) * 999, 100%);
   --tracks-6-4-3-2-1: clamp(clamp(clamp(clamp(calc((100% - 5 * var(--tracks-gutter)) / 6 - .1px), (6 * var(--tracks-floor) + 5 * var(--tracks-gutter) - 100%) * 999, calc((100% - 3 * var(--tracks-gutter)) / 4 - .1px)), (4 * var(--tracks-floor) + 3 * var(--tracks-gutter) - 100%) * 999, calc((100% - 2 * var(--tracks-gutter)) / 3 - .1px)), (3 * var(--tracks-floor) + 2 * var(--tracks-gutter) - 100%) * 999, calc((100% - 1 * var(--tracks-gutter)) / 2 - .1px)), (2 * var(--tracks-floor) + 1 * var(--tracks-gutter) - 100%) * 999, 100%);
 }
-/* A cell line's quiet second line (`{% cell_line %}`) is a line of its own under the first; either line that holds something to press is a target tall. */
-.cell-detail { display: block; }
-:is(.cell-line:has(+ .cell-detail), .cell-line + .cell-detail):is(a[href], :has(a[href], [tabindex])) { line-height: var(--target-min); }
 /* Actions outside a table read as several: the span gets the flex box. A table row's are its cell's (tables.css). */
 span.row-actions { display: inline-flex; flex-wrap: wrap; gap: var(--space-2) var(--space-6); }
 .chart-grid { stroke: var(--line-2); stroke-width: 1; }

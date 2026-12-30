@@ -28,7 +28,7 @@ def _event(item: dict[str, Any]) -> Cell:
     if item["subject"]:
         # Text HQ did not write: shown as the provider wrote it, and never a link.
         subject = Quoted(subject_words(item["provider"], item["subject"]))
-        beneath = Cell(subject, cut=True, parts=Listed(beneath))
+        beneath = Cell(subject, parts=Listed(beneath))
     return replace(Cell.toned(words, tone) if tone else Cell(words), lines=(beneath,))
 
 

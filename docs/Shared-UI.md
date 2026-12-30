@@ -310,14 +310,6 @@ part wraps whole to the next line.
 
 ### Values and words
 
-#### cell_line
-
-A fact in a cell with a quiet line under it (a name over its kind, a change over its risk) is `{%
-cell_line %}`. Its words alone are `{% cell_line text=... url=... %}`. Markup is its block, its
-second line after `{% detail %}`: `{% cell_line %}{% entity link %}{% detail %}Docker host{%
-endcell_line %}`. The part draws that line on its own, so no page writes a break or styles a line
-of its own. No template writes a `<br>`.
-
 #### dot
 
 A dot between two parts of a line is `{% dot %}` and a link's onward arrow `{% arrow %}`, each
@@ -721,9 +713,9 @@ at its end on its first line. *Gates:* the survey's `tables` (each cell a row sh
 its column's heading, and no row draws a column's label), `overlaps` (what two boxes draw never
 crosses) and `row state kept` (a key or a state never leaves early, and a field its row fills in is never hidden).
 
-**Opening a row moves no column.** An open row keeps its cells as they were, but for a clamp,
-which it releases in place, and, in a narrow box, its `narrow-more` parts, which it shows in
-place, each on a line of its own that asks its column for no width. What it holds back stands on
+**Opening a row moves no column.** An open row keeps its cells as they were, but for what a
+closed one holds to its lines, which it releases in place, and, in a narrow box, its
+`narrow-more` parts, which it shows in place, each on a line of its own that asks its column for no width. What it holds back stands on
 the line drawn after it (`tr.row-detail`), whose content asks its columns for no width: the blocks
 the server moves there, then an entry for each cell that holds something back, under its column's
 name. So every column keeps its edges and every other row its height. *Gate:*
@@ -772,17 +764,25 @@ the row at the table's width. Never a `<details>` inside a cell.
 `lint:js`). A table is a `DataTable` its view declares, never one
 a template writes.
 
-A long value in a cell (a line past `table_layout.LONG`) wraps, and in a narrow box is held to its
-third line by a clamp with its mark (`.cell-clamp`, cuts.css), its whole value where its row
-opens; a wide box holds it whole. The name a row is read by is never held, nor is a row with no
-toggle (a table with no headings, a fold's head), so their values wrap whole, and no cell carries
-its value again as a title. Only words are held: each part of words in it (`data-cell`) is clamped
-on its own, so a pill or a toggle beside them stays whole, and a cell holding such parts is the
-clamp itself, with no box drawn around them. Any other value wraps where the browser breaks it. A
-figure, a date or a control is never cut: its column is as wide as it is.
+**A closed row says three lines at most, at every width** (`table_layout.LINES`), and no table
+declares it. In a narrow box a column on a line of its own beneath the row's name takes one of the
+three; the row's presses are no line of it. Nothing is measured: the server reckons what a cell
+may take from the characters of each of its lines and how many columns share the row, and marks
+one that may take more (`data-held`, cuts.css).
 
-An identifier the row is read by, in a row of many columns (a container's image), is
-`code.cell-whole`, which the clamp never holds.
+- Each line beneath a held cell's first is one line, and its first wraps to as many as they leave.
+  A line past the third waits for the row's open line whole, so a cell of several lines leads with
+  what a person needs first.
+- An ellipsis stands only inside words that were cut. A run of parts (`Cell(fit=True)`) shows as
+  many as the lines hold and how many more there are, each whole on its line.
+- A row that may be cut offers its toggle, which releases it in place. In a wide box, a row whose
+  name links its record's page owes one only for a value long in any column (`data-clamped`), since
+  that page shows the rest whole.
+- A figure, a date or a control is never cut: its column is as wide as it is.
+- A row's title and what is said after it (Notifications) share the three: a title longer than a
+  line of words takes two of them.
+
+*Gate:* `cut and closed`.
 
 What each part of a cell is decides how it wraps, and the region marks it (`data-cell`,
 `table_layout`). The stylesheet keys its cuts, holds and wraps on that mark, never on a
@@ -818,8 +818,7 @@ A chip on a row's line, in a row whose name links its record's page
 row), is one line, cut with an ellipsis where its column lacks room, open or not, since the
 record's page shows it whole. Its column asks for nothing at its narrowest and the whole chip at
 its widest, so it is whole wherever the table has the room. A chip in a row that links no record
-wraps whole and holds nothing back. A name that links its page is held to two lines for the same
-reason, so no row is taller than three. *Gate:* `cut and closed`.
+wraps whole while its cell has the lines. *Gate:* `cut and closed`.
 
 A box set in a line that cuts what it holds (an inline block whose overflow is not visible) takes
 its bottom edge as its baseline, so its words ride above the line's. So it is set by its top
@@ -1099,14 +1098,12 @@ A cell of fixed width, so selecting moves nothing. A row with no key keeps the c
 #### partials/_row_toggle.html
 
 Every row that can open has its toggle drawn by the server. A table with headings whose rows can
-hold anything back (a column that leaves, by its rank or the region's, a long value a narrow box
-clamps, a part only the open line shows, a block moved there, an editor or a fold) keeps the
+hold anything back (a column that leaves, by its rank or the region's, a cell held to its lines, a part only the open line shows, a block moved there, an editor or a fold) keeps the
 gutter in the column that names each row: the region marks that column's cells `row-gutter` and
 draws each row's toggle last in its cell, so no table can hide a value without the way to read
 it whole; a table with no headings keeps it in its first column. It shows only where opening the row shows something now: a cell whose column has left, a
-`narrow-more` part in a narrow box, a `row-below` part, a part the row never shows, a clamp in a
-narrow box, or a fold. A wide box clamps nothing, so a row owes no toggle there for a long
-value.
+`narrow-more` part in a narrow box, a `row-below` part, a part the row never shows, a cell
+held to its lines at this width, or a fold.
 
 The toggle stands in a gutter every table keeps before its first column, whether or not a row of
 it opens, so the names of every table in a region share one edge. The gutter follows from the
