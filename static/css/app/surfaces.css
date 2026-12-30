@@ -226,7 +226,7 @@
      controls stand beside the title, and a menu holding nothing else
      (`is-copies`) with them. A head too narrow for its controls folds them in: one holding more
      than two keeps two, and one too narrow for three keeps the lead and the
-     menu (the head is the container, page.css). */
+     menu (the head is the container, page.css). Two and no more have no menu, and stand at every width. */
   .page-head .overflow-menu-copies { display: none; }
   .section-aside > .overflow-menu { --control-size: var(--control-compact); }
   .page-head .overflow-menu.is-copies { display: none; }
@@ -242,7 +242,7 @@
     .page-head .page-actions:where([data-many]) .overflow-menu-copies > :first-child { display: none; }
   }
   @container page-head (width < 30rem) {
-    .page-head .page-actions > :nth-child(n + 2):not(.overflow-menu) { display: none; }
+    .page-head .page-actions:has(> .overflow-menu) > :nth-child(n + 2):not(.overflow-menu) { display: none; }
     .page-head .page-actions .overflow-menu-copies { display: contents; }
     .page-head .overflow-menu.is-copies { display: flex; }
   }
