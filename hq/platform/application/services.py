@@ -13,7 +13,7 @@ from operator import itemgetter
 
 from hq.domains.control_plane.models import ManagedResource
 from hq.domains.control_plane.names import in_zone, normalized_hostname
-from hq.domains.control_plane.providers import PROVIDERS, edge_operator, registry_label, resource_home, service_facets
+from hq.domains.control_plane.providers import PROVIDERS, edge_operator, registry_label, service_facets
 from hq.platform.core.network import host_of
 
 from .containers.running import Running
@@ -226,19 +226,6 @@ class Service:
         return self.health.label
 
 
-def alias_summary(aliases: Sequence[str]) -> str:
-    """What to call the records behind a service's other names, in the reader's terms.
-
-    "Records behind the other names" is a description of the data structure
-    rather than of anything an operator has. There is almost always exactly
-    one alias, and its name is the useful word.
-    """
-
-    if len(aliases) == 1:
-        return f"Records for {aliases[0]}"
-    return f"Records for {len(aliases)} other names"
-
-
 def fault_rows(hostname: str, faults: Sequence[str], reader: Principal) -> list[Told]:
     """A service's faults as a notification row, in the words of the finding they raise."""
 
@@ -284,24 +271,22 @@ def service_catalog(favorites: tuple[str, ...] = ()) -> tuple[Service, ...]:
     return ordered_services(_service_catalog(), favorites)
 
 
-def home_url(resource: ManagedResource) -> str:
-    """The machine, service or domain page a declaration belongs to, else its own page."""
+def service_page(resource: ManagedResource) -> str:
+    """The page of the service that shows a record of a name, "" where HQ has none for it."""
 
-    provider = PROVIDERS.get(resource.kind)
-    if provider is not None and provider.home is not None:
-        return resource_home(resource)
-    service = _services_by_resource().get(resource.key)
-    return service.url if service is not None else resource_home(resource)
+    return _service_pages().get(resource.key, "")
 
 
 @projected
-def _services_by_resource() -> dict[str, Service]:
-    found: dict[str, Service] = {}
-    for service in service_catalog():
-        for facet in service.facets:
-            for claim in facet.claims:
-                found.setdefault(claim.resource_key, service)
-    return found
+def _service_pages() -> dict[str, str]:
+    """The page of the service each record names, by the record's key: its own
+    name's, or the one its name is an alias of; "" for a wildcard, which names no one service."""
+
+    return {
+        claim.resource_key: service.url
+        for service in service_catalog()
+        for claim in (*service.declared_claims, *(claim for _alias, claim in service.alias_claims))
+    }
 
 
 def find_service(hostname: str) -> Service | None:

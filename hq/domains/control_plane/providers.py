@@ -123,8 +123,10 @@ def unswept(kind: str) -> bool:
 def resource_home(resource: Any) -> str:
     """The URL of the page a resource lives on."""
     provider = PROVIDERS.get(resource.kind)
-    home = provider.home(resource) if provider is not None and provider.home is not None else ""
-    return home or page_url(Kind.RESOURCE, resource.key)
+    home = provider.home if provider is not None else None
+    if isinstance(home, str):
+        home = import_reference(home)
+    return (home(resource) if home else "") or page_url(Kind.RESOURCE, resource.key)
 
 
 def spec_withheld(kind: str) -> bool:

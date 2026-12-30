@@ -1,5 +1,6 @@
 """Services: the catalog, one service's page, publishing a new one, and the favorites order."""
 
+from dataclasses import replace
 from functools import cached_property
 from typing import override
 
@@ -41,9 +42,10 @@ from hq.platform.application.service_context import (
     service_badges,
     walked,
 )
+from hq.platform.application.service_declarations import Claim
 from hq.platform.application.service_facets import RUNTIME_FACET
 from hq.platform.application.service_list import listed_service, listed_services
-from hq.platform.application.services import alias_summary, alias_target, fault_rows
+from hq.platform.application.services import alias_target, fault_rows
 from hq.platform.application.site_flow import site_presses
 from hq.platform.application.site_publish import PUBLISH
 from hq.platform.application.site_servers import server_of
@@ -55,8 +57,8 @@ lazy from hq.platform.application.page_relations import for_service, relations
 from .models import ManagedResource
 from .observations.portainer import CONTAINER_KIND
 from .providers import PROVIDERS, service_facets
-from .service_tables import aliases_table, missing_part, services_table, summary_fact, unmanaged_table
-from .views import verb_action
+from .service_tables import missing_part, services_table, summary_fact, unmanaged_table
+from .views import records_section, verb_action
 
 
 def _arranged(items, reorderable: bool) -> list[tuple]:
@@ -186,6 +188,19 @@ class ServiceDetailView(RecordPageMixin, TemplateView):
         return None
 
     @cached_property
+    def held(self) -> dict[str, tuple[ManagedResource, Claim, str]]:
+        """Each record this page is the page of, by its own address, with the other name it is for."""
+
+        page = self.service
+        claims = (*((claim, "") for claim in page.claims), *((claim, alias) for alias, claim in page.alias_claims))
+        rows = ManagedResource.objects.in_bulk({claim.resource_key for claim, _alias in claims}, field_name="key")
+        return {
+            claim.url: (row, claim, alias)
+            for claim, alias in claims
+            if (row := rows.get(claim.resource_key)) is not None and row.get_absolute_url() == page.url
+        }
+
+    @cached_property
     def relationships(self):
         return for_service(self.service, self.sections, principal=web_principal(self.request.user))
 
@@ -271,14 +286,7 @@ class ServiceDetailView(RecordPageMixin, TemplateView):
             *self.sections,
             *related(*named),
             *relations(self.relationships, mapped=True),
-            # Apart from the path: an alias's record there would read as a second one competing for this name.
-            Section(
-                "Other names",
-                aliases_table(record["alias_records"]),
-                id="resources",
-                folded=True,
-                aside=alias_summary(aliases) if record["alias_records"] else None,
-            ),
+            records_section(tuple(self.held.values()), record["hostname"], self.relationships, self.request),
         )
 
     def _path(self, *, read_only: bool) -> Section:
@@ -292,7 +300,13 @@ class ServiceDetailView(RecordPageMixin, TemplateView):
         for route in routes:
             # Two answers of one kind (an A and an AAAA record) are two routes via the same DNS, so each says its answer too.
             to = f" to {route.hops[0].name}" if route.hops and route.hops[0].name else ""
-            way = Way(walked(service, route, here=here))
+            stops = walked(service, route, here=here)
+            # A record whose page this is leads nowhere else, and its row holds its presses.
+            hops = (
+                replace(hop, link=None, presses=()) if hop.link and hop.link.url in self.held else hop
+                for hop in stops.hops
+            )
+            way = Way(replace(stops, hops=tuple(hops)))
             held.append(Section(f"Via {route.via_phrase}{to}", way) if len(routes) > 1 else way)
         if not routes:
             held = [

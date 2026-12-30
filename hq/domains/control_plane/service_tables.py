@@ -10,7 +10,7 @@ from django.utils.text import get_text_list
 from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE_KIND
 from hq.platform.application.card_items import Answer
 from hq.platform.application.display_words import Code
-from hq.platform.application.entity_links import EntityLink, entity_link, kind_label
+from hq.platform.application.entity_links import EntityLink, entity_link
 from hq.platform.application.freshness import never_read
 from hq.platform.application.labels import Listed, lower_first
 from hq.platform.application.machines import Running
@@ -181,25 +181,6 @@ def summary_fact(part: Mapping[str, Any]) -> Fact:
     said = EntityLink(**part["link"]) if part["link"] else Phrase(part["value"], part["tone"] or "")
     backed = (line if isinstance(line, str) else Listed(*line, join="dots") for line in part["detail"])
     return Fact(part["label"], said, tuple(backed), icon=part["icon"])
-
-
-ALIAS_COLUMNS = (
-    Field("Record", kind="identifier", value=lambda each: Cell.of(EntityLink(**each["link"]))),
-    Field("Type", drop=2, value=lambda each: Cell(kind_label(each["kind"]))),
-    Field("For", kind="identifier", drop=1, value=lambda each: Cell(each["alias"])),
-    Field(
-        "Status",
-        kind="status",
-        css="key-col",
-        value=lambda each: Cell.toned(each["health"]["label"], each["health"]["state"]),
-    ),
-)
-
-
-def aliases_table(aliases: Sequence[Any]) -> DataTable:
-    """The declarations behind a service's other names, from its record."""
-
-    return DataTable.of("Other names", ALIAS_COLUMNS, aliases)
 
 
 def missing_part(facet: ServiceFacet) -> Fact:

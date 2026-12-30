@@ -237,6 +237,7 @@ DEFINITION = ProviderSpec(
     opens_named=True,
     connection_providers=("ssh",),
     facet="proxy",
+    home="hq.platform.application.services:service_page",
     hostnames=lambda spec: (spec["domain"],),
     origin=_origin,
     admits=lambda record: record.admits,

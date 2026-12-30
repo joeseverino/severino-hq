@@ -89,6 +89,7 @@ if TYPE_CHECKING:
     from hq.platform.application.answers.managed import ManagedResourceListed
     from hq.platform.application.command_routes import Runs
     from hq.platform.application.page_body import Body
+    from hq.platform.application.service_declarations import Claim
     from hq.platform.application.topology_model import RelationGroup
 
 
@@ -145,6 +146,109 @@ def _spec_rows(
         shown = advanced if name in provider.advanced_fields else primary
         shown.append(Fact(label, Cell(rendered, readout=True)))
     return {"primary": tuple(primary), "advanced": tuple(advanced)}
+
+
+def record_presses(
+    row: ManagedResource, *, here: str, beside: Iterable[PageAction | None] = ()
+) -> tuple[PageAction, ...]:
+    """What may be done to a record, each press coming back to ``here``: its
+    verbs, the choice once it was changed outside HQ, those ``beside`` them,
+    its edit and its removal, then what was done to it and what it is."""
+
+    key, provider, capabilities = row.key, PROVIDERS[row.kind], capabilities_of(row)
+    drifted, status = bool(holding(row.conditions, DRIFTED)), row.status or {}
+    # A press a step of the record's way takes is that way's, drawn in its card alone.
+    way = record_way(row.kind)
+    verbs = (
+        verb_action(
+            verb,
+            key,
+            origin=here,
+            # What a stopped one is waiting for leads its page.
+            primary=verb in ("renew", "start"),
+            # Applying a record that only reports on itself reads it again.
+            variant=READS_AGAIN if verb == "reconcile" and provider.reported_fields else "",
+        )
+        for verb in capabilities.page_verbs
+        if way is None or taken_by(ACTION_CAPABILITY[verb]) is not way
+    )
+    label = provider.console_label
+    console = web_url(provider.console({**row.spec, **status})) if provider.console and label else ""
+    found = (
+        PageAction(label, console, primary=not drifted) if console else None,
+        # Keeping a change made outside HQ loses nothing, so it leads, and restoring HQ's copy is the button beside it.
+        PageAction.of(Press("infrastructure.resource.accept_observed", key, {"next": here}), primary=True)
+        if drifted
+        else None,
+        *verbs,
+        *beside,
+        capabilities.offered.edit(key, next=here),
+        capabilities.offered.remove(key),
+        PageAction("Audit log", with_query(reverse("core:audit_list"), {"about": key}), keeps=True),
+        PageAction("Download JSON", reverse("control_plane:report_download", args=[key]), keeps=True),
+        PageAction("Download PEM", reverse("control_plane:certificate_download", args=[key]), keeps=True)
+        if status.get("certificate_available")
+        else None,
+    )
+    return tuple(press for press in found if press is not None)
+
+
+def raw_data(config: str, reading: str, *beside: Section) -> Section:
+    """HQ's config of a record and its last reading, where that says something the config does not."""
+
+    held = (
+        Section("HQ's config", Readout(config)),
+        Section("Last reading", Readout("" if reading == config else reading)),
+    )
+    return Section("Raw data", (*held, *beside), folded=True)
+
+
+def record_says(
+    row: ManagedResource,
+    title: str,
+    readout: tuple[ReadoutRow, ...],
+    relationships: Any,
+    on: Mapping[str, EntityLink] = frozendict(),
+) -> tuple[tuple[Fact, ...], Section]:
+    """A record's ``readout`` under ``title``, then its other settings in a fold."""
+
+    settings = _spec_rows(row.kind, row.key, row.spec, readout)
+    shown = tuple(each for each in readout if not _titled(each, title))
+    return (
+        _readout_facts(shown, relationships, on, changed_outside(row)),
+        Section("Other settings", (*settings["primary"], *settings["advanced"]), folded=True),
+    )
+
+
+def records_section(
+    held: tuple[tuple[ManagedResource, Claim, str], ...], title: str, relationships: Any, request: Any
+) -> Section:
+    """Each record the page of a name ``title`` is the page of, with the other
+    name it is for: how it stands, what may be done to it, what it is and what
+    was done to it. Drawn open while one was changed outside HQ, since that is a choice to make."""
+
+    def drawn(row: ManagedResource, claim: Claim, alias: str) -> Section:
+        stands = Fact("Status", Cell.toned(claim.health["label"], claim.health["state"]))
+        says, others = record_says(row, alias or title, readout_rows(row), relationships)
+        return Section(
+            f"{kind_label(row.kind)} for {alias}" if alias else kind_label(row.kind),
+            (
+                (stands, *says),
+                others,
+                raw_data(_json(shown_spec(row.kind, row.spec)), _json(row.status)),
+            ),
+            presses=record_presses(row, here=request.get_full_path()),
+        )
+
+    done = changes(OperationRequest.objects.filter(resource__in=[row for row, _claim, _alias in held]), 12)
+    history = operation_history(tuple(run_rows(done)), principal=web_principal(request.user))
+    return Section(
+        "Records",
+        (*(drawn(*each) for each in held), *((history,) if history else ())),
+        folded=True,
+        opened=any(holding(row.conditions, DRIFTED) for row, _claim, _alias in held),
+        counted=held,
+    )
 
 
 def _titled(row: ReadoutRow, title: str) -> bool:
@@ -374,10 +478,6 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
         return stored(self.record["key"])
 
     @cached_property
-    def capabilities(self):
-        return capabilities_of(self.row)
-
-    @cached_property
     def container(self):
         """What the sweep knows about a watched container, and nothing otherwise."""
 
@@ -415,64 +515,16 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
 
     @override
     def get_page_actions(self):
-        record = self.record
-        key = record["key"]
-        capabilities = self.capabilities
-        drifted = bool(holding(record["conditions"], DRIFTED))
-        provider = PROVIDERS[record["kind"]]
-        # A press a step of the record's way takes is that way's, drawn in its card alone.
-        way = record_way(record["kind"])
-        actions = [
-            verb_action(
-                verb,
-                key,
-                origin=self.request.get_full_path(),
-                # What a stopped one is waiting for leads its page.
-                primary=verb in ("renew", "start"),
-                # Applying a record that only reports on itself reads it again.
-                variant=READS_AGAIN if verb == "reconcile" and provider.reported_fields else "",
-            )
-            for verb in capabilities.page_verbs
-            if way is None or taken_by(ACTION_CAPABILITY[verb]) is not way
-        ]
-        if drifted:
-            # Changed outside HQ. Keeping that loses nothing, so it leads, and
-            # restoring HQ's copy is the button beside it rather than the only one.
-            actions.insert(
-                0,
-                PageAction.of(
-                    Press("infrastructure.resource.accept_observed", key, {"next": self.request.get_full_path()}),
-                    primary=True,
-                ),
-            )
-        console = (
-            web_url(provider.console({**record["spec"], **record["status"]}))
-            if provider.console and provider.console_label
-            else ""
+        container = self.container
+        presses = record_presses(
+            self.row,
+            here=self.request.get_full_path(),
+            beside=[PageAction.of(press) for press in app_presses(container.running)] if container else (),
         )
-        if console:
-            actions.insert(0, PageAction(provider.console_label, console, primary=not drifted))
-        if self.container:
-            # A site several apps answer is opened from its own page.
-            whole = [name for name in self.container.serves if not path_to(name).shared]
-            actions.insert(0, site_press(*whole))
-            actions += map(PageAction.of, app_presses(self.container.running))
-        if edit := capabilities.offered.edit(key, next=self.request.get_full_path()):
-            actions.append(edit)
-        if remove := capabilities.offered.remove(key):
-            actions.append(remove)
-        return (*actions, *self._copies())
-
-    def _copies(self) -> tuple[PageAction, ...]:
-        """What was done to it and what it is, to read or to keep, a removal under way or not; its PEM where there is one."""
-
-        key = self.record["key"]
-        pem = PageAction("Download PEM", reverse("control_plane:certificate_download", args=[key]), keeps=True)
-        return (
-            PageAction("Audit log", with_query(reverse("core:audit_list"), {"about": key}), keeps=True),
-            PageAction("Download JSON", reverse("control_plane:report_download", args=[key]), keeps=True),
-            *((pem,) if self.record["status"].get("certificate_available") else ()),
-        )
+        if container is None:
+            return presses
+        # A site several apps answer is opened from its own page.
+        return (site_press(*(name for name in container.serves if not path_to(name).shared)), *presses)
 
     def _certificate_facts(self, way) -> tuple[Fact, ...]:
         """When it expires is its way's row while that is listed; when HQ
@@ -570,15 +622,10 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
             self._saved_to(),
             *relations(related_here),
             *related(*referenced_by(record["kind"], record["key"], principal=web_principal(self.request.user))),
-            Section(
-                "Raw data",
-                (
-                    Section("HQ's config", Readout(config)),
-                    # The last reading, only where it says something HQ's config does not.
-                    Section("Last reading", Readout("" if reading == config else reading)),
-                    *(Section(label, Readout(said), folded=True) for label, said in found.readouts),
-                ),
-                folded=True,
+            raw_data(
+                config,
+                reading,
+                *(Section(label, Readout(said), folded=True) for label, said in found.readouts),
             ),
             self.region("history"),
         )
