@@ -1,7 +1,8 @@
 # Single Sign-On
 
 A new HQ signs people in with a password. It can sign them in through
-[Pocket ID](https://pocket-id.org), an identity provider you run, instead. That
+[Pocket ID](https://pocket-id.org) 3 or later ([upgrade an older one](https://pocket-id.org/docs/setup/upgrade-to-v3)),
+an identity provider you run, instead. That
 is where passkeys come from, and agents over MCP need it ([AI and HQ](AI.md)).
 HQ works with no other provider yet.
 
@@ -10,14 +11,9 @@ HQ's sign-in settings (`SEVERINO_OIDC_*`) go under `settings` in `host.json`
 
 ## Setting it up
 
-Where an authority of your own signed Pocket ID's certificate, have HQ's server
-trust it first, which HQ reads as it starts. `ca.crt` is the authority's
-certificate, for Caddy's `tls internal` the
-[`hq-root.crt`](Install-Without-Tailscale.md#4-trust-it) your devices trust:
-
-```sh
-sudo install -m 0644 ca.crt /usr/local/share/ca-certificates/example-ca.crt && sudo update-ca-certificates
-```
+Where an authority of your own signed Pocket ID's certificate, Caddy's `tls internal`
+included, have HQ's server [trust it](Install-Without-Tailscale.md#4-trust-it) first, which HQ
+reads as it starts.
 
 <a id="features"></a>In Pocket ID, each switch HQ uses is under Administration, Configuration,
 Features. Enable the ones you need now, since each shows screens the steps name:

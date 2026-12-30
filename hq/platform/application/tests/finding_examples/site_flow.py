@@ -13,13 +13,14 @@ from ...inventory_testing import store
 from ...site_flow import BEHIND
 from ...site_loads import APPROVE
 from ...site_publish import WORKFLOW
-from ...site_servers import folder_of
+from ...site_servers import file_of, folder_of
 from . import AT, NOW, Example, Examples, Raised, on
 
 REPOSITORY = "example/homelab"
 _HELD, _BEFORE = {"caddyfile": "a" * 40, "sites": "a" * 40}, {"caddyfile": "b" * 40, "sites": "a" * 40}
 _UNREAD = {"file": "sites.caddy", "line": 3, "said": "line 3 of sites.caddy is not a site, a comment or empty"}
 _REFUSED = {"file": "Caddyfile", "line": 12, "said": "caddy adapt failed at line 12 of Caddyfile"}
+_UNSHARED = {"file": "shared.caddy", "line": 4, "said": "caddy adapt failed at line 4 of shared.caddy"}
 _UNREADY = {"file": "", "line": 0, "said": "caddy adapt failed"}
 _SILENT = {"file": "", "line": 0, "said": "no answer through Caddy from app.example.com"}
 _ANSWERED = {"at": NOW.written(), "sites": [{"name": "app.example.com", "answers": False}]}
@@ -49,10 +50,10 @@ def site_server(
 
 
 def _pull(number: int, file: str) -> dict[str, Any]:
-    """An open pull request that changes ``file`` in the server's folder."""
+    """An open pull request that changes ``file`` of the server's."""
 
     url = f"https://github.com/{REPOSITORY}/pull/{number}"
-    files = [{"path": f"{folder_of(EDGE)}/{file}"}]
+    files = [{"path": file_of(EDGE, file)}]
     return {"connection_ref": "github", "repository": REPOSITORY, "number": number, "url": url, "files": files}
 
 
@@ -124,6 +125,16 @@ EXAMPLES = (
                 claim="No answer through Caddy from app.example.com. Needs a new commit. Still running the previous config.",
                 pulls=(_pull(8, "Caddyfile"), _pull(9, "sites.caddy"), _pull(10, "README.md")),
                 primary=("Open pull request", _pull(9, "")["url"]),
+            ),
+            # The file its Caddyfile shares with other servers is refused as its own is.
+            _stood(
+                _LOADED,
+                {"judged": _HELD, "refused": _UNSHARED},
+                refused="edge refused ccccccc: caddy adapt failed at line 4 of shared.caddy.",
+                holds=_BEFORE,
+                title="Config rejected",
+                claim="Caddy adapt failed at line 4 of shared.caddy. Needs a new commit. Still running the previous config.",
+                primary=("Open line 4", f"https://github.com/{REPOSITORY}/blob/main/reverse-proxy/shared.caddy#L4"),
             ),
             # What it says of itself may be put right with no commit, so HQ asks again.
             _stood(

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/joeseverino/severino-hq/controller/internal/bounded"
+	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
 	"github.com/joeseverino/severino-hq/controller/internal/mask"
 )
 
@@ -75,15 +76,32 @@ func timedOut(err error) bool {
 	return ok && netErr.Timeout()
 }
 
-// requestFailure classifies a request that got no answer. The address is
-// left out: it can carry a token in its query.
+// requestFailure says why a request got no answer, and what to do where this
+// server is what has to change. Of the address only its host is named: the
+// rest can carry a token.
 func requestFailure(err error) *ProviderError {
 	dialed, opening := errors.AsType[*net.OpError](err)
-	unsent := opening && dialed.Op == "dial"
-	if timedOut(err) {
-		return &ProviderError{Message: "the request timed out", Failure: FailureClassNetwork, Unsent: unsent}
+	failed := &ProviderError{Message: "the service is unreachable", Failure: FailureClassNetwork, Unsent: opening && dialed.Op == "dial"}
+	host := "the service"
+	if asked, ok := errors.AsType[*url.Error](err); ok {
+		if address, err := url.Parse(asked.URL); err == nil {
+			host = address.Hostname()
+		}
 	}
-	return &ProviderError{Message: "the service is unreachable", Failure: FailureClassNetwork, Unsent: unsent}
+	_, unnamed := errors.AsType[*net.DNSError](err)
+	_, unknown := errors.AsType[x509.UnknownAuthorityError](err)
+	refused, invalid := errors.AsType[*tls.CertificateVerificationError](err)
+	switch {
+	case unnamed:
+		failed.Message = "HQ's server can't find " + host + ": check its DNS there with 'getent hosts " + host + "'"
+	case unknown:
+		failed.Message = "HQ's server does not trust the certificate of " + host + ": " + hostcore.TrustAuthority
+	case invalid:
+		failed.Message = "the certificate of " + host + " is not valid: " + strings.TrimPrefix(refused.Err.Error(), "x509: ")
+	case timedOut(err):
+		failed.Message = "the request timed out"
+	}
+	return failed
 }
 
 func origin(u *url.URL) string {

@@ -53,6 +53,7 @@ from .site_publish import (
 from .site_servers import (
     GIT_HOSTS,
     LOADABLE,
+    SHARED,
     Behind,
     SiteServer,
     folder_of,
@@ -202,16 +203,16 @@ def _bring(behind: Behind, principal: Principal) -> None:
 
 
 def files_moved(work: OperationRequest, of: str = "") -> tuple[dict[str, str], dict[str, str]]:
-    """Its server's two files as they stand and as loading what ``work`` waits for would
-    leave them, each by its name after whose it is, ``of``."""
+    """Its server's files as they stand and as loading what ``work`` waits for would
+    leave them, each by its name after whose it is, ``of``: the shared one where either has it."""
 
     changes = status_of(work).changes
     before: Mapping[str, Any] = (changes.was if changes else None) or {}
     after: Mapping[str, Any] = changes.now if changes else {}
-    was, now = (
-        {f"{of}Caddyfile": each.get("caddyfile", ""), f"{of}sites.caddy": each.get("sites", "")}
-        for each in (before, after)
-    )
+    held = {"caddyfile": "Caddyfile", "shared": SHARED, "sites": "sites.caddy"}
+    if not (before.get("shared") or after.get("shared")):
+        del held["shared"]
+    was, now = ({f"{of}{name}": each.get(file, "") for file, name in held.items()} for each in (before, after))
     return was, now
 
 

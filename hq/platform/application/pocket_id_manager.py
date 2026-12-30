@@ -138,9 +138,13 @@ def _keyed_client(origin: str, *, name: str, client_id: str = "", then: str = ""
     )
 
 
-# An agent's key pair, made on its own machine as JWKs, the form Pocket ID
-# takes a public key in, with the key id it asks for.
-AGENT_KEY = "step crypto jwk create agent-public.jwk agent-private.jwk --no-password --insecure"
+# An agent's key pair, made on its own machine: the private half as PEM, which
+# programs sign with, and the public half as the JWK with a key id that Pocket
+# ID takes.
+AGENT_KEY = (
+    "step crypto keypair agent-public.pem agent-private.pem --kty EC --no-password --insecure && "
+    "step crypto jwk create agent-public.jwk /dev/null --from-pem agent-public.pem"
+)
 
 
 def agent_steps() -> tuple[Step | Press, ...]:
@@ -163,7 +167,7 @@ def agent_steps() -> tuple[Step | Press, ...]:
         Press(ACTION_CAPABILITY[OperationRequest.Action.RECONCILE], reading.resource.key),
         Do("Press Grant on its row in Agents.", label="Grant"),
         Do(
-            "Give the agent the values in its row."
+            "Give the agent agent-private.pem and the values in its row."
             + (" After its first call, approve its device." if placement_socket() else ""),
             label="Connect",
         ),

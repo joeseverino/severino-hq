@@ -35,6 +35,8 @@ const (
 	newer      = reviewed + "# newer\n"
 	moved      = "admin unix//run/caddy.sock\nimport sites.caddy\n"
 	broken     = "admin localhost:2019\nimport sites.caddy\nimport app health.example.com 9999\n"
+	sharing    = "admin localhost:2019\nimport shared.caddy\nimport sites.caddy\nresponds health.example.com\nimport health\n"
+	defaults   = "# Defaults\nimport app board.example.com 7070\n"
 	photos     = "import app photos.example.com 2342\n"
 	notes      = "import app notes.example.com 8080\n"
 	private    = "import app wiki.example.home 8081\n"
@@ -47,11 +49,11 @@ var sitesLogin = base64.StdEncoding.EncodeToString([]byte("x-access-token:" + si
 // and whose repository is held here.
 type server struct {
 	*edge
-	// caddyfile and sites are what the repository's next commit holds, signed as
-	// signing has git sign, and head the last one.
-	head, caddyfile, sites string
-	signing                []string
-	repository             string
+	// caddyfile, sites and shared, "" for no such file, are what the repository's
+	// next commit holds, signed as signing has git sign, and head the last one.
+	head, caddyfile, sites, shared string
+	signing                        []string
+	repository                     string
 	// home is root's own, trusts the authorities git trusts, moves whether the
 	// git host answers with a redirect, and asked each request it had.
 	home, trusts string
@@ -71,7 +73,7 @@ type server struct {
 	loaded func()
 
 	mu      sync.Mutex
-	running [2]string
+	running [3]string
 }
 
 func newServer(t *testing.T) *server {
@@ -79,7 +81,7 @@ func newServer(t *testing.T) *server {
 	s := &server{edge: newEdge(t), caddyfile: reviewed, sites: photos, breaks: map[string]string{}, loaded: func() {}}
 	s.write(CaddyfileName, reviewed)
 	s.write(SitesName, photos)
-	s.running = [2]string{reviewed, photos}
+	s.running = [3]string{reviewed, photos, ""}
 	s.host.Answer = s.program
 
 	served := issue(t, "*.example.com", time.Now().Add(time.Hour))
@@ -94,7 +96,7 @@ func newServer(t *testing.T) *server {
 	}
 	caddy.StartTLS()
 	t.Cleanup(caddy.Close)
-	s.Caddyfile, s.SitesFile = filepath.Join(s.dir, CaddyfileName), filepath.Join(s.dir, SitesName)
+	s.Caddyfile, s.SitesFile, s.SharedFile = filepath.Join(s.dir, CaddyfileName), filepath.Join(s.dir, SitesName), filepath.Join(s.dir, SharedName)
 	s.SourceFile = filepath.Join(s.dir, "source.json")
 	s.Roots, s.SiteWait = x509.NewCertPool(), time.Second
 	s.Roots.AppendCertsFromPEM([]byte(served.chain))
@@ -171,8 +173,12 @@ func (s *server) sshKey(path string) []string {
 // does not yet.
 func (s *server) commits() {
 	folder := filepath.Join(s.repository, "reverse-proxy", "example-edge")
-	if s.head != "" && s.read(filepath.Join(folder, CaddyfileName)) == s.caddyfile && s.read(filepath.Join(folder, SitesName)) == s.sites {
+	shared := filepath.Join(s.repository, "reverse-proxy", SharedName)
+	if s.head != "" && s.read(filepath.Join(folder, CaddyfileName)) == s.caddyfile && s.read(filepath.Join(folder, SitesName)) == s.sites && s.read(shared) == s.shared {
 		return
+	}
+	if s.shared != "" {
+		s.at(shared, s.shared)
 	}
 	s.at(filepath.Join(folder, CaddyfileName), s.caddyfile)
 	s.at(filepath.Join(folder, SitesName), s.sites)
@@ -208,7 +214,7 @@ func (s *server) serve(w http.ResponseWriter, request *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	w.Header().Set("Server", "Caddy")
-	for line := range strings.Lines(s.running[0] + s.running[1]) {
+	for line := range strings.Lines(strings.Join(s.running[:], "")) {
 		words := strings.Fields(line)
 		if len(words) != 4 || words[2] != request.Host {
 			continue
@@ -227,10 +233,10 @@ func (s *server) serve(w http.ResponseWriter, request *http.Request) {
 // adapted is the files as Caddy's adapter shapes them: a route for each line
 // that names a host, the path a file server at them hides, and here the text
 // itself, so no two files read alike.
-func (s *server) adapted(at string, files [2]string) string {
+func (s *server) adapted(at string, files [3]string) string {
 	type o = map[string]any
 	routes := []o{}
-	for line := range strings.Lines(files[0] + files[1]) {
+	for line := range strings.Lines(strings.Join(files[:], "")) {
 		words := strings.Fields(line)
 		handler, name := "reverse_proxy", ""
 		switch {
@@ -264,7 +270,7 @@ func (s *server) program(c hosttest.Call) error {
 	if said, broken := s.breaks[c.Args[4]]; broken {
 		return c.Fails(`{"level":"info","msg":"using config"}` + "\n" + `{"level":"error","msg":"` + said + `"}` + "\n")
 	}
-	files := [2]string{s.read(s.Caddyfile), s.read(s.SitesFile)}
+	files := s.holds()
 	if s.mounted != "" {
 		files[0] = s.mounted
 	}
@@ -290,11 +296,19 @@ func (s *server) program(c hosttest.Call) error {
 	return nil
 }
 
-// staged is the pair the container was handed.
-func (s *server) staged() (files [2]string) {
+// holds is the files installed, "" for none.
+func (s *server) holds() [3]string {
+	return [3]string{s.read(s.Caddyfile), s.read(s.SitesFile), s.read(s.SharedFile)}
+}
+
+// staged is the files the container was handed.
+func (s *server) staged() (files [3]string) {
 	archive := tar.NewReader(strings.NewReader(s.candidate))
-	for i, name := range []string{CaddyfileName, SitesName} {
+	for i, name := range []string{CaddyfileName, SitesName, SharedName} {
 		header, err := archive.Next()
+		if i == 2 && err == io.EOF {
+			break
+		}
 		if err != nil || header.Name != name {
 			s.t.Fatalf("the container was handed %v (%v)", header, err)
 		}
@@ -330,7 +344,7 @@ func sitesRequest(approved, must string) string {
 	return fmt.Sprintf(`{"token":%q,"approved":%q,"must":%q}`, sitesToken, approved, must)
 }
 
-// What a server ends at is the commit's two files or the two it had, never one
+// What a server ends at is the commit's files or the ones it had, never some
 // of each, on disk and in Caddy alike, whatever the commit holds and whatever
 // fails. A line that stood goes, changes or has its port opened another way only
 // once that is approved, by the name the server gave what it waits for.
@@ -341,8 +355,15 @@ func TestAServerStandsAtTheCommitOrWhereItStood(t *testing.T) {
 	const again = "import app photos.example.com 9999\n"
 	// losing is what is waited for where photos gives way to sites under a Caddyfile.
 	losing := func(caddyfile, sites string) string {
-		return Approval(Blob([]byte(caddyfile)), Loses(reviewed, photos, sites))
+		return Approval(named([3]string{caddyfile}), Loses(reviewed, photos, sites))
 	}
+	shares := func(shared string) string { return Approval(named([3]string{sharing, "", shared}), nil) }
+	stood := func(s *server) {
+		s.write(CaddyfileName, sharing)
+		s.write(SharedName, defaults)
+		s.running, s.caddyfile, s.shared = [3]string{sharing, photos, defaults}, sharing, defaults
+	}
+	board := []SiteAnswer{{photo, true, false}, {"board.example.com", true, false}, {health, true, false}}
 	lands := func(sites string) func(*server) { return func(s *server) { s.sites = sites } }
 	for name, c := range map[string]struct {
 		change   func(*server)
@@ -368,6 +389,27 @@ func TestAServerStandsAtTheCommitOrWhereItStood(t *testing.T) {
 			s.write(CaddyfileName, broken)
 			s.running[0], s.caddyfile, s.sites = broken, broken, photos+"import sso notes.example.com 9999\n"
 		}, "", SitesWait, "", nil},
+		"a shared file imported first":   {func(s *server) { s.caddyfile, s.shared = sharing, defaults }, "", SitesWait, "", nil},
+		"a shared file approved":         {func(s *server) { s.caddyfile, s.shared = sharing, defaults }, shares(defaults), SitesApplied, "", board},
+		"a shared file nobody imports":   {func(s *server) { s.sites, s.shared = photos+notes, defaults }, "", SitesApplied, "", both},
+		"a shared file that stands":      {stood, "", SitesApplied, "", board},
+		"a shared file changed":          {func(s *server) { stood(s); s.shared += "# newer\n" }, "", SitesWait, "", nil},
+		"another shared file approved":   {func(s *server) { stood(s); s.shared += "# newer\n" }, shares(defaults), SitesWait, "", nil},
+		"a shared file imported no more": {func(s *server) { stood(s); s.caddyfile = reviewed }, Blob([]byte(reviewed)), SitesApplied, "", []SiteAnswer{{photo, true, false}, {health, true, false}}},
+		"a port of the shared file's own, another way": {func(s *server) {
+			stood(s)
+			s.sites = photos + "import sso notes.example.com 7070\n"
+		}, "", SitesWait, "", nil},
+		"a shared file that is not there": {func(s *server) { s.caddyfile = sharing }, "", SitesRefused, "line 2 of Caddyfile imports shared.caddy, which is not in reverse-proxy", nil},
+		"a shared file Caddy refuses": {func(s *server) {
+			s.caddyfile, s.shared, s.breaks["adapt"] = sharing, defaults, "/tmp/shared.caddy:3 - Error during parsing: hunter2"
+		}, shares(defaults), SitesRefused, "caddy adapt failed at line 3 of shared.caddy", nil},
+		"a site that stops under a shared file": {
+			func(s *server) {
+				s.caddyfile, s.shared, s.down, s.must = sharing, defaults, []string{"7070"}, "board.example.com"
+			},
+			shares(defaults), SitesRefused, "from board.example.com", []SiteAnswer{{photo, true, false}, {"board.example.com", false, false}, {health, true, false}},
+		},
 		"standing sites that do not read": {func(s *server) {
 			s.write(SitesName, photos+"respond hello\n")
 			s.running[1] = photos + "respond hello\n"
@@ -419,8 +461,12 @@ func TestAServerStandsAtTheCommitOrWhereItStood(t *testing.T) {
 			want := s.stands()
 			if c.outcome == SitesApplied {
 				want[CaddyfileName], want[SitesName] = s.caddyfile, s.sites
+				delete(want, SharedName)
+				if Shares(s.caddyfile) {
+					want[SharedName] = s.shared
+				}
 			}
-			runs := [2]string{want[CaddyfileName], want[SitesName]}
+			runs := [3]string{want[CaddyfileName], want[SitesName], want[SharedName]}
 			// Asked again it ends the same, and changes nothing more.
 			breaks := maps.Clone(s.breaks)
 			waits := ""
@@ -431,13 +477,13 @@ func TestAServerStandsAtTheCommitOrWhereItStood(t *testing.T) {
 				if answer.Fault != nil {
 					why = answer.Fault.Said
 				}
-				if code != 0 || answer.Commit != s.head || answer.Version != Version || c.outcome == SitesWait && answer.Judged != named(s.caddyfile, s.sites) || (answer.WaitsFor == "") != (c.outcome != SitesWait) ||
+				if code != 0 || answer.Commit != s.head || answer.Version != Version || c.outcome == SitesWait && answer.Judged != named([3]string{s.caddyfile, s.sites, s.shared}) || (answer.WaitsFor == "") != (c.outcome != SitesWait) ||
 					(answer.ServedAt == "") != (c.outcome != SitesApplied) || answer.Outcome != c.outcome || !slices.Equal(answer.Sites, c.sites) ||
 					!strings.Contains(why, c.reason) || (why == "") != (c.outcome != SitesRefused) || strings.Contains(why, "hunter2") {
 					t.Fatalf("exit %d, answered %+v (%s): %s", code, answer, why, said)
 				}
 				delete(s.breaks, "adapt")
-				if held := s.installed(); held == nil || *held != named(want[CaddyfileName], want[SitesName]) {
+				if held := s.installed(); held == nil || *held != named(runs) {
 					t.Fatalf("says it holds %v, want %v", held, want)
 				}
 				if !maps.Equal(s.stands(), want) || s.running != runs {
@@ -448,16 +494,22 @@ func TestAServerStandsAtTheCommitOrWhereItStood(t *testing.T) {
 			if waits == "" {
 				return
 			}
-			if _, answer, said := s.apply(t.Context(), sitesRequest(waits, "")); answer.Outcome != SitesApplied || s.read(s.SitesFile) != s.sites {
+			if _, answer, said := s.apply(t.Context(), sitesRequest(waits, "")); answer.Outcome != SitesApplied || s.holds() != [3]string{s.caddyfile, s.sites, s.shared} {
 				t.Errorf("approved, answered %+v: %s", answer, said)
 			}
 		})
 	}
 }
 
-// named is what git names each of two files.
-func named(caddyfile, sites string) Files {
-	return pair{[]byte(caddyfile), []byte(sites)}.blobs()
+// named is what git names each of a server's files.
+func named(files [3]string) Files { return kept(files).blobs() }
+
+func kept(files [3]string) caddyFiles {
+	held := caddyFiles{Caddyfile: []byte(files[0]), Sites: []byte(files[1])}
+	if files[2] != "" {
+		held.Shared = []byte(files[2])
+	}
+	return held
 }
 
 // installed is the files routes says are installed.
@@ -478,13 +530,13 @@ func (s *server) installed() *Files {
 func TestFilesNobodyJudgedAreNotServed(t *testing.T) {
 	t.Parallel()
 	const note = "notes.example.com"
-	stood := [2]string{reviewed, photos}
+	stood := [3]string{sharing, photos, defaults}
 	fresh := issue(t, "new.example.test", now.Add(24*time.Hour))
 	for name, c := range map[string]struct {
 		change  func(*server)
 		deploys bool
 		outcome string
-		holds   [2]string
+		holds   [3]string
 		told    bool
 	}{
 		"asked again":                    {nil, false, SitesRefused, stood, true},
@@ -493,15 +545,15 @@ func TestFilesNobodyJudgedAreNotServed(t *testing.T) {
 		"put back and not loaded either": {func(s *server) { s.breaks["reload"] = "busy" }, false, SitesFailed, stood, false},
 		"what they replaced loads no more": {func(s *server) {
 			s.sites = photos
-			s.cutOff(moved, photos)
-		}, false, SitesApplied, stood, true},
+			s.cutOff([3]string{moved, photos})
+		}, false, SitesApplied, [3]string{reviewed, photos}, true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			s := newServer(t)
 			s.write(SitesName, photos+notes)
 			s.running[1], s.sites, s.down, s.must = photos+notes, photos+notes, []string{"8080"}, note
-			s.cutOff(stood[0], stood[1])
+			s.cutOff(stood)
 			if c.change != nil {
 				c.change(s)
 			}
@@ -516,10 +568,10 @@ func TestFilesNobodyJudgedAreNotServed(t *testing.T) {
 			} else {
 				code, answer, said = s.apply(t.Context(), sitesRequest(Blob([]byte(reviewed)), map[bool]string{false: s.must}[c.outcome == SitesApplied]))
 			}
-			if code != 0 || answer.Outcome != c.outcome || [2]string{s.read(s.Caddyfile), s.read(s.SitesFile)} != c.holds || c.told != (s.running == c.holds) {
+			if code != 0 || answer.Outcome != c.outcome || s.holds() != c.holds || c.told != (s.running == c.holds) {
 				t.Errorf("exit %d, answered %+v, holds %v and runs %v: %s", code, answer, s.stands(), s.running, said)
 			}
-			if held := s.installed(); (held != nil) != c.told || held != nil && *held != named(c.holds[0], c.holds[1]) {
+			if held := s.installed(); (held != nil) != c.told || held != nil && *held != named(c.holds) {
 				t.Errorf("says it holds %v", held)
 			}
 		})
@@ -528,8 +580,8 @@ func TestFilesNobodyJudgedAreNotServed(t *testing.T) {
 
 // cutOff leaves the server as a run does that was cut off before it judged
 // the files that replaced these.
-func (s *server) cutOff(caddyfile, sites string) {
-	replaced, _ := json.Marshal(pair{[]byte(caddyfile), []byte(sites)})
+func (s *server) cutOff(files [3]string) {
+	replaced, _ := json.Marshal(kept(files))
 	s.write(CaddyfileName+".replaced", string(replaced))
 }
 
@@ -541,6 +593,11 @@ func TestASiteImportsWhatTakesItsNameAndPort(t *testing.T) {
 	caddyfile := "{\n\tadmin off\n}\n(tailnet) {\n\trespond 403\n}\n(app)" + site + "(sso)" + site + "(Odd)" + site + "\nimport sites.caddy\n(private_ca)" + site + "import private_ca a.example.com 1\n"
 	if found := Snippets(caddyfile); !slices.Equal(found, []string{"app", "sso"}) {
 		t.Errorf("offers %v", found)
+	}
+	split, err := Whole("import shared.caddy\n{\n\timport options\n}\n(sso)"+site+"import sites.caddy\nimport health\n",
+		[]byte("(options) {\n\tadmin off\n}\n(health) {\n\thttp://127.0.0.1 {\n\t\trespond ok\n\t}\n}\n(app)"+site))
+	if found := Snippets(split); err != nil || !slices.Equal(found, []string{"app", "sso"}) {
+		t.Errorf("offers %v of the shared file's (%v)", found, err)
 	}
 	if found := Snippets(strings.ReplaceAll(caddyfile, "import sites.caddy", "")); len(found) != 0 {
 		t.Errorf("offers %v where nothing imports a site", found)
@@ -562,7 +619,7 @@ func TestAStoppedRunLeavesNothingHalfDone(t *testing.T) {
 	want := s.stands()
 	ctx, stop := context.WithCancel(t.Context())
 	s.loaded = stop
-	if code, answer, said := s.apply(ctx, sitesRequest(Blob([]byte(newer)), "")); answer.Outcome == SitesApplied || !maps.Equal(s.stands(), want) || s.running != [2]string{reviewed, photos} {
+	if code, answer, said := s.apply(ctx, sitesRequest(Blob([]byte(newer)), "")); answer.Outcome == SitesApplied || !maps.Equal(s.stands(), want) || s.running != [3]string{reviewed, photos} {
 		t.Errorf("exit %d, answered %+v, holds %v and runs %v: %s", code, answer, s.stands(), s.running, said)
 	}
 }
@@ -720,6 +777,11 @@ func TestALineOfSitesIsASiteACommentOrNothing(t *testing.T) {
 func TestAFolderIsJudgedWithoutAServer(t *testing.T) {
 	t.Parallel()
 	e := newEdge(t)
+	above := e.dir
+	e.dir = filepath.Join(above, "example-edge")
+	if err := os.Mkdir(e.dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	e.write(SitesName, photos)
 	if code, _, said := e.run("", CheckSites, e.dir); code == 0 || !strings.Contains(said, CaddyfileName) {
 		t.Errorf("no Caddyfile exits %d: %s", code, said)
@@ -730,6 +792,14 @@ func TestAFolderIsJudgedWithoutAServer(t *testing.T) {
 		if code, out, said := e.run("", CheckSites, e.dir); (code == 0) != (want == "") || out != "" || !strings.Contains(said, want) || len(e.host.Lines()) != 0 {
 			t.Errorf("%q exits %d, printed %q: %s", sites, code, out, said)
 		}
+	}
+	e.write(SitesName, photos)
+	e.write(CaddyfileName, sharing)
+	for _, want := range []string{"line 2 of Caddyfile imports shared.caddy", ""} {
+		if code, _, said := e.run("", CheckSites, e.dir); (code == 0) != (want == "") || !strings.Contains(said, want) {
+			t.Errorf("importing the shared file exits %d: %s", code, said)
+		}
+		e.write(filepath.Join("..", SharedName), defaults)
 	}
 }
 

@@ -34,8 +34,10 @@ OPEN_MESSAGE = with_config(
     extra="allow", use_attribute_docstrings=True, json_schema_extra={"additionalProperties": {"x-go-type": "any"}}
 )
 # What the controller's generator reads beside the schema: a member it holds
-# behind a pointer, an integer it holds in 64 bits, a day it holds as text.
+# behind a pointer, one it leaves out while empty, a record's too, an integer
+# it holds in 64 bits, a day it holds as text.
 POINTER = Field(json_schema_extra={"x-go-type-skip-optional-pointer": False})
+LEFT_OUT = Field(json_schema_extra={"x-go-type-skip-optional-pointer": True})
 Int64 = Annotated[int, Field(json_schema_extra={"format": "int64"})]
 Day = Annotated[str, Field(json_schema_extra={"format": "date", "x-go-type": "string"})]
 

@@ -101,6 +101,7 @@ refused.
 | :--- | :--- |
 | Back HQ up every night, and restore it | [Backup](Backup.md) |
 | Sign in through Pocket ID, with passkeys | [Single Sign-On](Single-Sign-On.md) |
+| See the server's containers | [Portainer](Install-Without-Tailscale.md#containers) |
 | Let an AI agent in | [AI and HQ](AI.md#let-an-agent-in) |
 | See a provider's change in seconds, not at the next reading | [Provider Events](Provider-Events.md) |
 | Read credentials from a 1Password vault | [Secrets](Secrets.md#setting-up-1password-connect) |

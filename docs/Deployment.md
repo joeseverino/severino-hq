@@ -1312,6 +1312,19 @@ with two files:
   accepted (`edge.ReadSites`), and the repository's lint asks the same of a
   folder before it merges: `hq-edge sites:check reverse-proxy/<machine>`.
 
+Servers whose `Caddyfile`s hold the same text can keep it once, in
+`reverse-proxy/shared.caddy`, beside their folders. It is optional. A
+`Caddyfile` takes it in with a line of its own, above `import sites.caddy`:
+
+```caddyfile
+import shared.caddy
+import sites.caddy
+```
+
+HQ puts it beside that `Caddyfile` on the server, and treats a change of it as a
+change of the `Caddyfile`: each server that imports it waits for approval. It
+takes receiver version 12 or later.
+
 HQ knows three snippets by name, those any site may use:
 
 | Snippet | Who can open it | Its certificate |
@@ -1369,9 +1382,9 @@ It is the only way HQ writes a server's Caddy. A server's first load, in order:
    differs from git's, or a site it serves would change or go, it waits, and the dashboard asks for it. Where the
    commit changes the machines' setup too, that setup's **Apply** approves it.
    Otherwise press
-   **Review**, which shows what changes in both files, or both whole where no
+   **Review**, which shows what changes in each file, or each whole where no
    commit ever held what the server has, then **Approve**. The server
-   loads both files and asks each site.
+   loads the files and asks each site.
 5. Delete any file of `/opt/apps/caddy/conf` the new `Caddyfile` no
    longer imports.
 
@@ -1389,7 +1402,7 @@ line and is given its DNS name, the old DNS record goes once the server serves
 the new name, and pins of it follow. The names HQ and its sign-in are reached at
 are never given up, by a removal or another name.
 
-The server installs both files in `/opt/apps/caddy/conf`,
+The server installs the files in `/opt/apps/caddy/conf`,
 reloads Caddy and asks every name through it,
 those of the `Caddyfile` as well. A name that stops answering, or the site the
 change is of where it never does, puts the old files back, and HQ then takes the
@@ -1446,22 +1459,22 @@ approval (`edge.Loses`):
 | a note | loads |
 | a site that goes, or whose name, port or snippet changes | waits |
 | a new site on a port that sites are served at by another snippet alone | waits |
-| any change of the `Caddyfile` | waits |
+| any change of the `Caddyfile`, or of the `shared.caddy` it imports | waits |
 
-The two files load together, so what loads waits with what waits. A change made
+The files load together, so what loads waits with what waits. A change made
 in HQ is approved there and does not wait again, unless something else would be
 lost beside it. The server compares lines and ranks no snippet, so turning
 sign-in on by hand waits too. A receiver before version 11 waits for a changed
 `Caddyfile` alone.
 
 A run that waits has not failed. One approval serves everything that waits on
-the servers of that repository. It names each `Caddyfile`'s content and the
+the servers of that repository. It names each `Caddyfile`'s content, the `shared.caddy` it imports and the
 lines lost (`edge.Approval`), so it holds whatever else is committed, and any
 other loss asks again. One that names other files than those that wait is
 refused for every server. While a setup from the same repository waits to be
 applied, its **Apply** is that approval
 ([Applying each head](Architecture.md#applying-each-head)), and its **Diff** shows
-the files. Otherwise **Review** shows how both files of each server differ from
+the files. Otherwise **Review** shows how the files of each server differ from
 the ones it holds. Once a playbook that changes the machine ends, HQ asks
 again with no approval, so a release that installs the same files ends the
 wait. The reviewer looks for what the server does not check:

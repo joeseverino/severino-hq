@@ -29,19 +29,19 @@
 //     for that address (checkHost in Caddy's admin.go), and reverse_proxy
 //     passes the site's name on. On a Unix socket no line can name it. A
 //     snippet that rewrites Host or forwards to a Unix address, or an admin
-//     endpoint on every interface, would undo that. A changed Caddyfile, which
-//     can do anything Caddy can, waits too. An approval names those bytes and
+//     endpoint on every interface, would undo that. A changed Caddyfile, or
+//     shared.caddy it imports, which can do anything Caddy can, waits too. An approval names those bytes and
 //     lines (Approval), whatever commit holds them. It is HQ's word: a
 //     controller that lies about it still loads only what the branch holds.
 //   - It fetches over HTTPS alone, follows no redirect and reads no proxy from
 //     its environment. It asks each name Caddy's configuration serves of this
 //     machine's own loopback, whatever address the name has, and verifies the
 //     certificate it is shown.
-//   - Outside Checkout it writes only the two certificate files, the Caddyfile
-//     and sites.caddy, each put in place whole through atomicfile with its
+//   - Outside Checkout it writes only the two certificate files, the Caddyfile,
+//     shared.caddy and sites.caddy, each put in place whole through atomicfile with its
 //     owner and mode set before the rename. One operation writes at a time
 //     (LockFile). A failed reload, or a site that stops answering, restores
-//     what stood, an absent file as absent. What the two Caddy files replaced
+//     what stood, an absent file as absent. What the Caddy files replaced
 //     is kept beside them (mark) until the new ones are judged, so the next
 //     operation that writes undoes one cut off in between. Root owns each; the
 //     private key is also readable by the group a host gives its directory
@@ -105,6 +105,9 @@ const NeededElsewhere = "9"
 // loses (Approval). One before names the Caddyfile alone.
 const NeededToWeigh = "11"
 
+// NeededToShare is the oldest that loads the shared file a Caddyfile imports.
+const NeededToShare = "12"
+
 // Redeploy is what to do about a receiver older than needed, worded once for
 // every finding that names one.
 func Redeploy(needed string) string {
@@ -146,10 +149,10 @@ const (
 type Receiver struct {
 	// CertDir holds the certificate Caddy serves, fullchain.pem and privkey.pem.
 	CertDir string
-	// Caddyfile and SitesFile are what sites:apply installs, in the directory
-	// Caddy's container reads its config from.
-	Caddyfile, SitesFile string
-	// SourceFile names the repository and folder those two come from, SSHKeys
+	// Caddyfile, SharedFile and SitesFile are what sites:apply installs, in the
+	// directory Caddy's container reads its config from.
+	Caddyfile, SharedFile, SitesFile string
+	// SourceFile names the repository and folder those come from, SSHKeys
 	// the allowed signers and PGPKeys the OpenPGP keys whose commits are taken,
 	// Checkout where one is fetched, gone when the run ends, and LockFile keeps
 	// one operation writing at a time.
@@ -185,6 +188,7 @@ func Defaults() Receiver {
 	return Receiver{
 		CertDir:    "/opt/apps/caddy/certs",
 		Caddyfile:  "/opt/apps/caddy/conf/" + CaddyfileName,
+		SharedFile: "/opt/apps/caddy/conf/" + SharedName,
 		SitesFile:  "/opt/apps/caddy/conf/" + SitesName,
 		SourceFile: "/etc/severino-hq-edge.json",
 		LockFile:   "/run/severino-hq-edge.lock",
@@ -311,11 +315,18 @@ type Caddy struct {
 	Running bool `json:"running"`
 }
 
-// Files is what git names the content of each of a server's two files, "" for
-// one that is not there.
+// Files is what git names the content of each of a server's files, "" for one
+// that is not there, or a shared one its Caddyfile does not import.
 type Files struct {
 	Caddyfile string `json:"caddyfile"`
+	Shared    string `json:"shared,omitempty"`
 	Sites     string `json:"sites"`
+}
+
+// Reviewed is the files whose every change a person approves: all but the sites.
+func (f Files) Reviewed() Files {
+	f.Sites = ""
+	return f
 }
 
 // Routes is Caddy and, where it runs, its adapted configuration, whose own

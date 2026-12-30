@@ -239,7 +239,8 @@ class Tailscale(Permission):
 
 class Portainer(Permission):
     """What a Portainer API key's user is granted. The key acts as its user,
-    who is given each environment under Environments, Manage access.
+    who has to be an administrator: Portainer hides from anyone else each
+    container it did not start itself.
 
     https://docs.portainer.io/admin/environments/environments#manage-access
     """

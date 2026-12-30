@@ -194,7 +194,7 @@ class CaddyPublishStatus(ProviderModel):
     put_back: GitMerge | None = None
     # Why the server refused what git holds.
     refused: CaddyFault | None = None
-    # What the server waits to have approved: the Caddyfile's git blob, or the name of that and the sites it loses.
+    # What the server waits to have approved: the Caddyfile's git blob, or the name of that, the shared file and the sites it loses.
     waits_for: str = ""
     # What that approval is given to.
     changes: CaddyFilesChange | None = None

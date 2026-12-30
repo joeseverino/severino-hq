@@ -242,8 +242,8 @@ def components(
         found[rename[inner]] = _clean(definition, rename, inline)
     for schema in found.values():
         if whole and mode == "serialization" and "properties" in schema:
-            # A model written out holds every field; one that may be null is
-            # left out instead, so unread is never a value.
+            # A model written out holds every field; one that may be null, or
+            # is ``LEFT_OUT``, is left out instead, so unread is never a value.
             schema["required"] = [
                 member
                 for member, said in schema["properties"].items()

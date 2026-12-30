@@ -42,7 +42,7 @@ MOVES, LEFT, UNWRITTEN, LED, UNTRUSTED = "moves", "left", "unwritten", "led", "u
 # again meanwhile, or is refused, or its file cannot be read, or its approved load failed, which HQ tried again.
 LOAD_WAITS, LOAD_AGAIN, LOAD_REFUSED, UNREADABLE = "load-waits", "load-again", "load-refused", "unreadable"
 LOAD_RETRIED = "load-retried"
-# Both machines' folders, moved by a commit that changes nothing else.
+# Both machines' folders, one's snippets moved to a shared file, by a commit that changes nothing else.
 LOADS_WAIT = "loads-wait"
 # One machine's Caddyfile and the other's sites, moved by a commit whose setup waits too, is being applied, or is done
 # and its apps' release runs, or all of it is and one machine refused its files.
@@ -63,7 +63,7 @@ _TOLD = f"{EDGE}'s Caddy files changed. They load once they are approved in HQ."
 _REASON = f"{EDGE} refused {MERGED[:7]}: no answer through Caddy from {SITE}. It was put back in git as #{_NUMBER + 1}."
 _UNADAPTED = {"file": "Caddyfile", "line": 12, "said": "caddy adapt failed at line 12 of Caddyfile"}
 _UNREAD = {"file": "sites.caddy", "line": 2, "said": "line 2 of sites.caddy is not a site, a comment or empty"}
-# Its server's two files as they stood, by what git names each, and the sites with this one.
+# Its server's files as they stood, by what git names each, and the sites with this one.
 STOOD = next(folder["files"] for folder in CADDY_FOLDERS if folder["server"] == EDGE)
 WITH_SITE = hexed("sites", SITE, length=40)
 # What its server last served, and what waits: sign-in told who may enter.
@@ -91,6 +91,9 @@ import sites.caddy
 _LINE = f"import app {EDGE_NAME} {EDGE_PORT}\n"
 _OPENED, _REMOVED = _LINE.replace("app", "sso"), f"import app old-{EDGE_NAME} {EDGE_PORT + 1}\n{_LINE}"
 _CHANGED = _SERVES.replace("forward-auth\n", "forward-auth\n\t\t\tcopy_headers Remote-User Remote-Groups\n")
+# The same, its snippets moved to the file each server's Caddyfile may import.
+_SHARED = _CHANGED[_CHANGED.index("(app)") : _CHANGED.index("import sites.caddy")]
+_SHARES = _CHANGED.replace(_SHARED, "import shared.caddy\n")
 
 
 def loaded(owner=None) -> None:
@@ -260,7 +263,9 @@ def _changed_on(server: str) -> str:
 
 def _moved(folder: dict[str, Any]) -> dict[str, str]:
     server = folder["server"]
-    return {**folder["files"], "sites" if server == EDGE else "caddyfile": _changed_on(server)}
+    if server == EDGE:
+        return {**folder["files"], "sites": _changed_on(server)}
+    return {**folder["files"], "caddyfile": _changed_on(server), "shared": hexed("shared", length=40)}
 
 
 def _judged(said: dict[str, Any], passes: Passes) -> None:
@@ -429,7 +434,8 @@ def _waits(said: dict[str, Any], passes: Passes, files: dict[str, str], was: str
     passes(timedelta(seconds=2))
     caddyfile = _SERVES if files["caddyfile"] == STOOD["caddyfile"] else _CHANGED
     sites = f"{_LINE}# {_NOTE}\nimport {_SNIPPET} {SITE} {_UPSTREAM}\n" if files["sites"] == WITH_SITE else _LINE
-    changes = {"was": {"caddyfile": _SERVES, "sites": was}, "now": {"caddyfile": caddyfile, "sites": sites}}
+    now = {"caddyfile": _SHARES, "shared": _SHARED} if "shared" in files else {"caddyfile": caddyfile}
+    changes = {"was": {"caddyfile": _SERVES, "sites": was}, "now": {**now, "sites": sites}}
     said.update(waits_for=CADDYFILE, judged=files, changes=changes)
 
 

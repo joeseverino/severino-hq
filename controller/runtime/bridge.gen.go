@@ -2435,15 +2435,16 @@ type CaddyFault struct {
 	Said string `json:"said"`
 }
 
-// CaddyFiles One thing of each of a server's two Caddy files, the name git gives its content or its text; empty for a file that is not there.
+// CaddyFiles One thing of each of a server's Caddy files, the name git gives its content or its text; empty for a file that is not there.
 type CaddyFiles struct {
 	Caddyfile string `json:"caddyfile"`
+	Shared    string `json:"shared,omitempty"`
 	Sites     string `json:"sites"`
 }
 
 // CaddyFilesChange The text of a server's files as it holds them, null where no commit ever held those, and as git does.
 type CaddyFilesChange struct {
-	// Now One thing of each of a server's two Caddy files, the name git gives its content or its text; empty for a file that is not there.
+	// Now One thing of each of a server's Caddy files, the name git gives its content or its text; empty for a file that is not there.
 	Now CaddyFiles  `json:"now"`
 	Was *CaddyFiles `json:"was"`
 }
@@ -2453,7 +2454,7 @@ type CaddyFolder struct {
 	Certificates map[string]string `json:"certificates"`
 	Fault        *CaddyFault       `json:"fault"`
 
-	// Files One thing of each of a server's two Caddy files, the name git gives its content or its text; empty for a file that is not there.
+	// Files One thing of each of a server's Caddy files, the name git gives its content or its text; empty for a file that is not there.
 	Files    CaddyFiles  `json:"files"`
 	Server   string      `json:"server"`
 	Sites    []CaddySite `json:"sites"`

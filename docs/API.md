@@ -150,9 +150,8 @@ after it. Who it acts for decides how it signs in:
 | with someone at it | as that person: authorization code with PKCE | what its grant holds, within that person's role |
 | with nobody at it | as itself: client credentials, proved with a key | the permissions you choose |
 
-**As the person using it.** In Pocket ID, add a client. Give it an ID you choose,
-its callback address (`http://127.0.0.1:8765/callback` for a program on a
-laptop), **Public client** on, and the groups that may sign in. In HQ, under
+**As the person using it.** In Pocket ID, add a client of type **Public**. Give it an
+ID you choose, its callback address and the groups that may sign in. In HQ, under
 **Connections**, press **Apply HQ's config** on Pocket ID's **Manager client** card, so HQ
 knows it. Then open **Agents** and press **Grant** on its row, under **Other clients in
 Pocket ID**. It is listed there as an agent from then on.
@@ -166,13 +165,14 @@ the client does not hold, so ask for the row's **Scope** and no more.
 
 With the [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk), from 2.4 on:
 
-- the first is `BrowserAuth`, set up as [a pre-registered client](https://py.sdk.modelcontextprotocol.io/client/oauth/#a-pre-registered-client),
-  which says what callback address to give Pocket ID;
+- the first is `BrowserAuth`, set up as [a pre-registered client](https://py.sdk.modelcontextprotocol.io/client/oauth/#a-pre-registered-client).
+  Its `ServerSettings` takes `http://127.0.0.1:8765/{issuer_hash}/callback` as `redirect_uri`
+  and HQ's address with `/api` after it as `resource`. The callback address to give Pocket ID has,
+  in place of `{issuer_hash}`, what `issuer_hash("https://id.example.com")` from `mcp.client.oauth` returns;
 - the second is `ClientCredentialsAuth`, with Pocket ID's address as `issuer`, the row's
-  **Scope** as `scopes` and an [`assertion_provider`](https://py.sdk.modelcontextprotocol.io/client/oauth-migration/#with-a-private-key)
-  that signs with the key.
-
-Each takes HQ's address with `/api` after it as `resource`.
+  **Scope** as `scopes`, the same `resource`, and an [`assertion_provider`](https://py.sdk.modelcontextprotocol.io/client/oauth-migration/#with-a-private-key)
+  made by `SignedJWTParameters`: the row's **Assertion issuer** as `issuer`, its client ID as `subject`, the
+  text of `agent-private.pem` as `signing_key` and `ES256` as `signing_algorithm`.
 
 Where your own authority signed HQ's certificate, a program trusts it only once told. For Python set
 `SSL_CERT_FILE`, and for Node `NODE_EXTRA_CA_CERTS`, to the authority's certificate,
@@ -251,7 +251,7 @@ for a minute and for one use. With the key the Agents page has it make, and
 [step](https://smallstep.com/docs/step-cli/):
 
 ```bash
-ASSERTION="$(step crypto jwt sign --key agent-private.jwk \
+ASSERTION="$(step crypto jwt sign --key agent-private.pem \
   --iss https://hq.example.com --sub example-agent --aud https://sso.example.com \
   --jti "$(uuidgen)" --exp "$(($(date +%s) + 60))")"
 ```

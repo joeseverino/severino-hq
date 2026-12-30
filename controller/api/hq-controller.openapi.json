@@ -1987,10 +1987,14 @@
       },
       "CaddyFiles": {
         "additionalProperties": false,
-        "description": "One thing of each of a server's two Caddy files, the name git gives its content or its text; empty for a file that is not there.",
+        "description": "One thing of each of a server's Caddy files, the name git gives its content or its text; empty for a file that is not there.",
         "properties": {
           "caddyfile": {
             "type": "string"
+          },
+          "shared": {
+            "type": "string",
+            "x-go-type-skip-optional-pointer": true
           },
           "sites": {
             "type": "string"

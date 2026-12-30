@@ -27,6 +27,8 @@ const (
 	// caddyfileBlob is what git names the Caddyfile.
 	caddyfileBlob = "e612144659b8c954df1d0e35a7ceaf64360d8edb"
 	caddyfileText = "import sites.caddy"
+	// sharingText is a Caddyfile that imports the shared file.
+	sharingText = "import shared.caddy\nimport sites.caddy"
 )
 
 // repository is a repository of two servers' sites and the server edge, which
@@ -45,6 +47,9 @@ type repository struct {
 	// compares that HQ asks only what a load would wait for.
 	caddyfile, version string
 	compares           bool
+	// shares is git's shared file and shared the server's, "" for none: with one,
+	// the Caddyfile of each imports it.
+	shares, shared string
 	// restless is that the server takes no approval, naming another each time.
 	restless bool
 	// refuses is why the server refuses a file, "" where it takes it.
@@ -113,6 +118,23 @@ func (g *repository) commit(parent string, files map[string]string) string {
 	return sha
 }
 
+// judged is what git names the files the server edge is to load.
+func (g *repository) judged() edge.Files {
+	if g.shares == "" {
+		return edge.Files{Caddyfile: caddyfileBlob, Sites: blobOf(g.commits[g.main]["edge"])}
+	}
+	return edge.Files{Caddyfile: blobOf(sharingText), Shared: blobOf(g.shares), Sites: blobOf(g.commits[g.main]["edge"])}
+}
+
+// stood is what git names the files the server holds.
+func (g *repository) stood() edge.Files {
+	files := edge.Files{Caddyfile: blobOf(g.caddyfile), Sites: blobOf(g.serving)}
+	if g.shared != "" {
+		files.Shared = blobOf(g.shared)
+	}
+	return files
+}
+
 func (g *repository) pushes(server, text string) {
 	files := maps.Clone(g.commits[g.main])
 	files[server] = text
@@ -157,7 +179,7 @@ func (g *repository) reads(at string, asks url.Values) *answered {
 	type o = map[string]any
 	switch {
 	case at == "ssh edge "+edge.OperationRoutes:
-		return says(200, o{"version": g.version, "running": true, "installed": edge.Files{Caddyfile: blobOf(g.caddyfile), Sites: blobOf(g.serving)}})
+		return says(200, o{"version": g.version, "running": true, "installed": g.stood()})
 	case at == "GET pulls":
 		open := []o{}
 		for _, p := range g.pulls {
@@ -167,7 +189,7 @@ func (g *repository) reads(at string, asks url.Values) *answered {
 		}
 		return says(200, open)
 	case asks.Has("b0"):
-		held := o{"b0": o{"text": g.caddyfile}, "b1": o{"text": g.serving}}
+		held := o{"b0": o{"text": g.caddyfile}, "b1": o{"text": g.serving}, "b2": o{"text": g.shared}}
 		if g.unheld {
 			held["b0"] = nil
 		}
@@ -184,11 +206,15 @@ func (g *repository) reads(at string, asks url.Values) *answered {
 		}
 		return says(200, o{"data": o{"repository": o{"defaultBranchRef": o{"name": "main", "target": o{"oid": g.main}}, "pullRequest": pull}}})
 	case asks.Has("folder"):
-		servers := []o{}
+		servers, caddyfile := []o{}, caddyfileText
+		if g.shares != "" {
+			caddyfile = sharingText
+			servers = append(servers, o{"name": edge.SharedName, "object": o{"oid": blobOf(g.shares), "text": g.shares}})
+		}
 		for server, text := range g.commits[strings.TrimSuffix(asks.Get("folder"), ":"+edge.ReverseProxy)] {
 			servers = append(servers, o{"name": server, "object": o{"entries": []o{
 				{"name": edge.SitesName, "object": o{"oid": blobOf(text), "text": text}},
-				{"name": edge.CaddyfileName, "object": o{"oid": caddyfileBlob, "text": caddyfileText}},
+				{"name": edge.CaddyfileName, "object": o{"oid": blobOf(caddyfile), "text": caddyfile}},
 			}}})
 		}
 		return says(200, o{"data": o{"repository": o{"files": o{"entries": servers}}}})
@@ -282,22 +308,26 @@ func (g *repository) writes(at, sent string) *answered {
 	case at == "ssh edge "+edge.OperationSitesApply:
 		text := g.commits[g.main]["edge"]
 		g.must = body.Must
-		answer := edge.SitesAnswer{Commit: g.main, Judged: edge.Files{Caddyfile: caddyfileBlob, Sites: blobOf(text) + g.folder},
-			Stood: edge.Files{Caddyfile: blobOf(g.caddyfile), Sites: blobOf(g.serving)}, ServedAt: "2030-01-01T00:00:02Z", AnsweredAt: "2030-01-01T00:00:03Z"}
+		answer := edge.SitesAnswer{Version: g.version, Commit: g.main, Judged: g.judged(), Stood: g.stood(), ServedAt: "2030-01-01T00:00:02Z", AnsweredAt: "2030-01-01T00:00:03Z"}
+		reviewed := answer.Judged.Reviewed() == answer.Stood.Reviewed()
+		answer.Judged.Sites += g.folder
 		outcome, reason := g.refuses(text)
 		lost := edge.Loses("", g.serving, text)
-		name := edge.Approval(caddyfileBlob, lost)
+		name := edge.Approval(g.judged(), lost)
 		if g.restless {
 			name = blobOf(strconv.Itoa(len(g.sent)))
 		}
-		if body.Approved != name && (g.caddyfile != caddyfileText || len(lost) != 0) {
+		if body.Approved != name && (!reviewed || len(lost) != 0) {
 			outcome, reason, answer.WaitsFor = edge.SitesWait, "", name
 		}
 		if answer.Outcome = outcome; reason != "" {
 			answer.Fault = &edge.Fault{Said: reason}
 		}
 		if answer.Outcome == edge.SitesApplied {
-			g.serving, g.caddyfile = text, caddyfileText
+			g.serving, g.shared, g.caddyfile = text, g.shares, caddyfileText
+			if g.shares != "" {
+				g.caddyfile = sharingText
+			}
 		}
 		sites, err := edge.ReadSites([]byte(text))
 		if err != nil {
@@ -504,15 +534,22 @@ func TestWhatAnotherTookFromTheSitesWaitsBesideAChange(t *testing.T) {
 		pushed   string
 		was, now *runtime.CaddySite
 		waits    bool
+		// shares and shared are git's shared file and the server's.
+		shares, shared string
 	}{
-		"another site gone, beside a change":  {albumLine, album("2342"), album("1111"), true},
-		"another site gone, beside a removal": {albumLine, album("2342"), nil, true},
-		"the site itself moved since":         {repointed, album("1111"), album("3333"), true},
-		"the change in git already":           {repointed, album("2342"), album("1111"), false},
+		"another site gone, beside a change":  {albumLine, album("2342"), album("1111"), true, "", ""},
+		"another site gone, beside a removal": {albumLine, album("2342"), nil, true, "", ""},
+		"the site itself moved since":         {repointed, album("1111"), album("3333"), true, "", ""},
+		"the change in git already":           {repointed, album("2342"), album("1111"), false, "", ""},
+		"the shared file changed beside it":   {repointed, album("2342"), album("1111"), true, "# newer", "# older"},
+		"the shared file as it stood":         {repointed, album("2342"), album("1111"), false, "# older", "# older"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			g := newRepository(t, stood)
+			if g.shares, g.shared = c.shares, c.shared; c.shared != "" {
+				g.caddyfile = sharingText
+			}
 			g.pushes("edge", c.pushed)
 			status, err := g.publishes(c.was, c.now)
 			if err != nil || (status.WaitsFor != "") != c.waits || (g.serving == stood) != c.waits {
@@ -521,14 +558,24 @@ func TestWhatAnotherTookFromTheSitesWaitsBesideAChange(t *testing.T) {
 			if !c.waits {
 				return
 			}
+			if status.Changes.Now.Shared != c.shares || status.Changes.Was.Shared != c.shared {
+				t.Errorf("shows %+v", status.Changes)
+			}
 			g.compares = true
 			compared, err := g.publishes(nil, nil)
 			if err != nil || compared.WaitsFor != status.WaitsFor || *compared.Changes.Was != *status.Changes.Was || compared.Applied != nil || g.serving != stood {
 				t.Errorf("compared: %v, told %+v, serves %q", err, compared, g.serving)
 			}
 			g.version = "10"
-			if compared, err = g.publishes(nil, nil); err != nil || compared.WaitsFor != caddyfileBlob {
+			if compared, err = g.publishes(nil, nil); err != nil || compared.WaitsFor != g.judged().Caddyfile {
 				t.Errorf("compared with an older receiver: %v, told %+v", err, compared)
+			}
+			if c.shares != "" {
+				g.compares = false
+				if _, err = g.publishes(nil, nil); err == nil || !strings.Contains(err.Error(), "cannot load shared.caddy yet: install the receiver") {
+					t.Errorf("asked of an older receiver: %v", err)
+				}
+				g.version = edge.Version
 			}
 			g.compares, g.approved = false, status.WaitsFor
 			if status, err = g.publishes(c.was, c.now); err != nil || status.Applied == nil || g.serving != g.commits[g.main]["edge"] {
@@ -625,24 +672,36 @@ func TestAServerWhoseSitesCannotBeReadSaysWhy(t *testing.T) {
 	file := func(name, text string) any {
 		return map[string]any{"name": name, "object": map[string]any{"oid": blobOf(text), "text": text}}
 	}
+	const app = "(app) {\n\t{args[0]} {args[1]}\n}\n"
+	alone := app + "import sites.caddy\n"
+	// The shared file holds the options, a whole site and the certificate, and either file a kind of site.
+	const either = "import shared.caddy\n{\n\timport options\n}\n(sso) {\n\t{args[0]} {args[1]}\n\timport https\n}\nimport sites.caddy\nimport health\n"
+	const shared = "(options) {\n\tadmin off\n}\n(health) {\n\thttp://127.0.0.1 {\n\t\trespond ok\n\t}\n}\n(https) {\n\ttls /certs/a.pem /certs/a.key\n}\n" + app
 	for name, c := range map[string]struct {
-		files []any
-		fault *runtime.CaddyFault
+		files     []any
+		fault     *runtime.CaddyFault
+		caddyfile string
+		// above is each file beside the servers' folders.
+		above    []any
+		snippets []string
 	}{
-		"read":     {[]any{file(edge.SitesName, albumLine)}, nil},
-		"unread":   {[]any{file(edge.SitesName, albumLine+"import app Notes.example.com 8080\n")}, &runtime.CaddyFault{File: edge.SitesName, Line: 2, Said: "line 2 of sites.caddy is not a site, a comment or empty"}},
-		"no sites": {nil, &runtime.CaddyFault{Said: "sites.caddy is missing from its folder"}},
+		"read":     {[]any{file(edge.SitesName, albumLine)}, nil, alone, nil, []string{"app"}},
+		"shared":   {[]any{file(edge.SitesName, albumLine)}, nil, either, []any{file(edge.SharedName, shared)}, []string{"app", "sso"}},
+		"unshared": {[]any{file(edge.SitesName, albumLine), file(edge.SharedName, app)}, &runtime.CaddyFault{File: edge.CaddyfileName, Line: 1, Said: "line 1 of Caddyfile imports shared.caddy, which is not in reverse-proxy: add the file there, or take out the line"}, sharingText, nil, []string{}},
+		"unread":   {[]any{file(edge.SitesName, albumLine+"import app Notes.example.com 8080\n")}, &runtime.CaddyFault{File: edge.SitesName, Line: 2, Said: "line 2 of sites.caddy is not a site, a comment or empty"}, alone, nil, []string{"app"}},
+		"no sites": {nil, &runtime.CaddyFault{Said: "sites.caddy is missing from its folder"}, alone, nil, []string{"app"}},
 	} {
-		said, _ := json.Marshal(map[string]any{"object": map[string]any{"entries": []any{
-			map[string]any{"name": "edge", "object": map[string]any{"entries": append(c.files, file(edge.CaddyfileName, "(app) {\n\t{args[0]} {args[1]}\n}\nimport sites.caddy\n"))}},
+		said, _ := json.Marshal(map[string]any{"object": map[string]any{"entries": append(c.above,
+			map[string]any{"name": "edge", "object": map[string]any{"entries": append(c.files, file(edge.CaddyfileName, c.caddyfile))}},
 			map[string]any{"name": "docs", "object": map[string]any{"entries": []any{}}},
-		}}})
+		)}})
 		var folders serverFolders
 		if err := json.Unmarshal(said, &folders); err != nil {
 			t.Fatal(err)
 		}
 		servers := folders.servers()
-		if len(servers) != 1 || !reflect.DeepEqual(servers[0].Fault, c.fault) || !slices.Equal(servers[0].Snippets, []string{"app"}) || servers[0].Files.Caddyfile == "" {
+		if len(servers) != 1 || !reflect.DeepEqual(servers[0].Fault, c.fault) || !slices.Equal(servers[0].Snippets, c.snippets) || servers[0].Files.Caddyfile == "" || (servers[0].Files.Shared == "") != (c.above == nil) ||
+			(servers[0].Certificates["sso"] == "/certs/a.pem") != (c.above != nil) {
 			t.Errorf("%s: %+v", name, servers)
 		}
 	}

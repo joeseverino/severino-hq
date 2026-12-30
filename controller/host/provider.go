@@ -63,7 +63,7 @@ func providerFault(said []byte, then string) (string, error) {
 		return "", errors.New("couldn't tell whether HQ can reach Pocket ID")
 	}
 	if answer.Untrusted {
-		answer.Failed += "; put its CA certificate in /usr/local/share/ca-certificates as a .crt file, then run 'sudo update-ca-certificates' and " + then
+		answer.Failed += "; " + hostcore.TrustAuthority + " and " + then
 	}
 	return answer.Failed, nil
 }

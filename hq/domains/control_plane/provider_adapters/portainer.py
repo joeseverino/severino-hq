@@ -165,7 +165,7 @@ CONNECTIONS = {
         "Portainer",
         "coarse",
         API_TOKEN,
-        create="An access token in Portainer, under My account, Access tokens.",
+        create="A Portainer administrator's access token, under My account, Access tokens.",
         create_url="https://docs.portainer.io/api/access",
         gives="Every container on your machines, with its image, stack, volumes and networks.",
     )

@@ -97,6 +97,9 @@ def _served(_record: object) -> Reading:
     )
 
 
+# The file a server's Caddyfile may import beside its own, one for every server that does.
+SHARED: Final = "shared.caddy"
+
 # What any site is published through.
 SERVED = Need("site-server", _served, "Needs a git repository with your server's sites")
 
@@ -105,6 +108,12 @@ def folder_of(server: str) -> str:
     """Its folder in the repository, as ``controller/providers/caddy_publish.go`` names it."""
 
     return f"reverse-proxy/{server}"
+
+
+def file_of(server: str, file: str) -> str:
+    """Where the repository holds a file of ``server``'s: in its folder, or beside each server's for the one they share."""
+
+    return f"reverse-proxy/{file}" if file == SHARED else f"{folder_of(server)}/{file}"
 
 
 def loads(names: Mapping[str, str]) -> bool:
@@ -183,7 +192,7 @@ def line_url(repository: str, server: str, fault: CaddyFault) -> str:
         return ""
     host, held = _kept()[repository]
     at = f"#L{fault['line']}" if fault["line"] else ""
-    return web_url(f"{held.url}/{host.shows}/{held.default_branch}/{folder_of(server)}/{fault['file']}{at}")
+    return web_url(f"{held.url}/{host.shows}/{held.default_branch}/{file_of(server, fault['file'])}{at}")
 
 
 def _commit(server: SiteServer, fault: CaddyFault | None) -> ActionLink | None:
@@ -198,8 +207,10 @@ def pull_url(repository: str, server: str, fault: CaddyFault | None) -> str:
     one that is at ``fault`` where one is; "" for none."""
 
     held = repositories().get(repository)
-    files = [fault["file"]] if fault and fault["file"] else ["Caddyfile", "sites.caddy"]
-    paths = {f"{folder_of(server)}/{file}" for file in files}
+    ours = site_servers().get(server)
+    shared = [SHARED] if ours and ours.files.get("shared") else []
+    files = [fault["file"]] if fault and fault["file"] else ["Caddyfile", *shared, "sites.caddy"]
+    paths = {file_of(server, file) for file in files}
     moves = [each for each in held.pull_requests if paths & {file.path for file in each.files or ()}] if held else []
     return web_url(max(moves, key=lambda each: each.number).url) if moves else ""
 
@@ -267,7 +278,7 @@ class SiteServer:
     name: str
     connection_ref: str
     repository: str
-    # Its two files as git holds them, and when HQ read that.
+    # Its files as git holds them, and when HQ read that.
     files: CaddyFiles
     files_at: datetime | None
     snippets: tuple[str, ...]

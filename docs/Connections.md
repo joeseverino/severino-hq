@@ -70,7 +70,7 @@ In the 1Password vault, as an API Credential item:
 
 Every container on your machines, with its image, stack, volumes and networks.
 
-An access token in Portainer, under My account, Access tokens. [Setup page](https://docs.portainer.io/api/access)
+A Portainer administrator's access token, under My account, Access tokens. [Setup page](https://docs.portainer.io/api/access)
 
 Reaches the whole account.
 

@@ -87,13 +87,15 @@ sudo systemctl restart caddy
 ## 4. Trust it
 
 `tls internal` has Caddy sign with an authority of its own, which each device is
-told to trust. Put its certificate in your home on the server:
+told to trust. Put its certificate in your home on the server, and have the server trust
+it too, since HQ reads your Forgejo and Pocket ID through Caddy:
 
 ```sh
 sudo install -m 0644 /var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt ~/hq-root.crt
+sudo install -m 0644 ~/hq-root.crt /usr/local/share/ca-certificates/ && sudo update-ca-certificates
 ```
 
-From a Caddy in a container: `sudo docker exec caddy cat /data/caddy/pki/authorities/local/root.crt > ~/hq-root.crt`.
+From a Caddy in a container, the first line is `sudo docker exec caddy cat /data/caddy/pki/authorities/local/root.crt > ~/hq-root.crt`.
 
 Copy it to your laptop and trust it there, with one of:
 
@@ -103,8 +105,7 @@ Copy it to your laptop and trust it there, with one of:
 | Windows, as administrator | `certutil -addstore Root hq-root.crt` |
 | Linux, in Chrome | open `chrome://settings/certificates` and import `hq-root.crt` as trusted |
 
-Whoever holds the server could then vouch for any site to that laptop. For
-more than a laptop or two, use a certificate whose authority's key is not on the server.
+Whoever holds the server could then vouch for any site to that laptop.
 
 ## 5. Sign in
 
@@ -154,7 +155,7 @@ sudo sed -i 's|tls internal|tls /etc/caddy/hq.crt /etc/caddy/hq.key|' /etc/caddy
 sudo systemctl reload caddy
 ```
 
-Trust `hq-ca.crt` on each device as step 4 trusts `hq-root.crt`. For Firefox on Linux,
+Trust `hq-ca.crt` on the server and each device as step 4 trusts `hq-root.crt`. For Firefox on Linux,
 put it in `/etc/ssl`, and `{"policies": {"Certificates": {"Install": ["/etc/ssl/hq-ca.crt"]}}}`
 in `/etc/firefox/policies/policies.json`.
 
@@ -184,15 +185,38 @@ sudo docker run -d --name adguard --restart unless-stopped \
 3. In HQ, open **Infrastructure**, **All records**, press **Add a record**, and add an internal
    DNS record for each name the server serves already, HQ's own among them. HQ writes the
    record of each site you publish from here on.
-4. Have your router hand out `10.0.0.5` as the network's DNS server.
+4. Have your router hand out `10.0.0.5` as the network's DNS server, and the server itself
+   ask it for your domain. The last line prints `10.0.0.5`:
 
-Where the server's address changes, start the container again with the new one.
+   ```sh
+   sudo install -d /etc/systemd/resolved.conf.d
+   printf '[Resolve]\nDNS=10.0.0.5\nDomains=~example.com\n' | sudo tee /etc/systemd/resolved.conf.d/hq.conf
+   sudo systemctl restart systemd-resolved
+   getent hosts hq.example.com
+   ```
 
-## When it does not work
+Where the server's address changes, start the container again and repeat step 4 with the new one.
 
-| What you see | What to do |
-| :--- | :--- |
-| `This server does not accept connections from this device's network` | let it in, as above |
-| The browser finds no such site | the name does not lead to the server from this device |
-| The browser does not trust the certificate | trust its authority on this device, as step 4 does |
-| Anything else | `sudo hq-host check`, then [Install's own list](Install.md#when-it-does-not-work) |
+## Containers
+
+HQ reads containers, images, networks and volumes through [Portainer](https://docs.portainer.io), and
+shows none without it. This one answers the server alone:
+
+```sh
+sudo docker run -d --name portainer --restart unless-stopped --publish 127.0.0.1:9000:9000 \
+  --volume /var/run/docker.sock:/var/run/docker.sock --volume portainer:/data \
+  portainer/portainer-ce:lts --http-enabled --host unix:///var/run/docker.sock
+```
+
+1. On your laptop, run `ssh -L 9000:127.0.0.1:9000 ana@10.0.0.5` and open `http://localhost:9000`. Make its
+   administrator with the last setup token `sudo docker logs portainer` shows. After five
+   minutes it takes none: run `sudo docker restart portainer` and use the new one.
+2. Under **My account**, **Access tokens**, add one. It has to be the administrator's, since Portainer
+   hides from anyone else the containers it did not start.
+3. Give it to HQ, which only reads with it. To have HQ start and stop containers too, add `manages=yes`:
+
+   ```sh
+   sudo hq-host connect portainer url=http://127.0.0.1:9000
+   ```
+
+When something does not work, run `sudo hq-host check`, then see [Install's list](Install.md#when-it-does-not-work).

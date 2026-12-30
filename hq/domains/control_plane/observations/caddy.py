@@ -1,7 +1,9 @@
 """What a server's Caddy configuration is read as."""
 
 import re
-from typing import Any, TypedDict
+from typing import Annotated, Any, NotRequired, TypedDict
+
+from hq.platform.application.json_schemas import LEFT_OUT
 
 from .contract import ObservationRecord, ObservationSpec, ProxyCertificate
 from .join_keys import Hostname, Upstream
@@ -31,10 +33,12 @@ class CaddySite(TypedDict):
 
 
 class CaddyFiles(TypedDict):
-    """One thing of each of a server's two Caddy files, the name git gives its
+    """One thing of each of a server's Caddy files, the name git gives its
     content or its text; empty for a file that is not there."""
 
     caddyfile: str
+    shared: NotRequired[Annotated[str, LEFT_OUT]]
+    """The ``shared.caddy`` its Caddyfile imports, left out where it imports none."""
     sites: str
 
 
