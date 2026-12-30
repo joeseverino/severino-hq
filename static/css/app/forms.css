@@ -7,8 +7,8 @@
 
 /* A form's fields flow in reading order across as many columns as hold a
    field of 18rem, so a wide frame gains columns rather than stretching each
-   input. Anything that is not a single short field (a textarea, a group of
-   boxes, a field marked wide, a command's confirmation, errors, the
+   input. Anything that is not a single short field (a textarea, a box to tick,
+   a group of them, a field marked wide, a command's confirmation, errors, the
    actions) takes the row. */
 .form {
   display: grid;
@@ -19,7 +19,7 @@
   padding: var(--surface-inset, var(--space-10));
   text-align: start;
 }
-.form > :not(.field), .form > .field:has(textarea), .form > .field:has(> div > * + *), .form .field:is(.is-wide, .command-confirm) { grid-column: 1 / -1; }
+.form > :not(.field), .form > .field:has(textarea), .form > .field:has(> div > * + *), .form > .field:has(> label > input[type=checkbox]), .form .field:is(.is-wide, .command-confirm) { grid-column: 1 / -1; }
 /* A form's hidden fields come first and take no room, so the first thing seen
    in it starts at its edge. */
 form > :nth-child(1 of :not([type="hidden"])) { margin-block-start: 0; }

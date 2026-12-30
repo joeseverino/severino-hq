@@ -231,9 +231,16 @@ def _said(item: Mapping[str, Any], title: Cell, where: Where, refused: frozenset
 
 
 def read_facts(read: Iterable[Mapping[str, Any]]) -> tuple[Fact, ...]:
-    """What was read (``decisions._facts``): each label once, every value it was given beside it."""
+    """What was read (``decisions._facts``): each label once, every value it was given beside it, a line each where they are words."""
 
-    return tuple(Fact(fact["label"], Listed(*map(_read_value, fact["values"]), join="dots")) for fact in read)
+    return tuple(map(_read_fact, read))
+
+
+def _read_fact(fact: Mapping[str, Any]) -> Fact:
+    said = [_read_value(value) for value in fact["values"]]
+    if said[1:] and any(not value["link"] and " " in value["text"] for value in fact["values"]):
+        return Fact(fact["label"], None, tuple(map(Cell.saying, said)), own_row=True)
+    return Fact(fact["label"], Listed(*said, join="dots"))
 
 
 def _read_value(value: Mapping[str, Any]) -> Said:

@@ -1510,7 +1510,7 @@ through the form's own loop, so no page writes its markup.
 
 **A form's fields take as many columns as fit.** Fields flow in reading order across as many
 columns as hold a field of 18rem, so a wide frame gains columns rather than stretching each input,
-and a phone's is one. A textarea, a group of choices, a field marked wide, errors, a command's
+and a phone's is one. A textarea, a checkbox, a group of choices, a field marked wide, errors, a command's
 confirmation and the actions take the row. A group of checkboxes reads across. Every box stands on
 the middle of the first line of its words, by one rule (`base.css`), so a form sets none. A field marked
 `starts_pair` (a range's start) begins a row and the field after it ends the pair there, so the

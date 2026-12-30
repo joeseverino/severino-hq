@@ -166,7 +166,7 @@ class BuiltTests(TestCase):
                     [
                         item["key"]
                         for item in notified
-                        if doing(item) == Doing.WAITING
+                        if doing(item) == Doing.WAIT
                         and any(link.capability and not link.refusal for link in decision(item)["actions"])
                     ],
                     [],

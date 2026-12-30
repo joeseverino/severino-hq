@@ -15645,12 +15645,12 @@
         "type": "string"
       },
       "Doing": {
-        "description": "What a notification asks of the person it waits on, the group Notifications\nlists it under, in that order: `run` a command HQ carries out,\n`approve` a change, `yours` to do outside HQ, or `waiting` on work under\nway or on a time it settles by itself.",
+        "description": "What a notification asks of its reader, the group Notifications lists\nit under, in that order: `approve` a change, `do` what its press or its\nwords say, `wait` on work under way or on a time it settles by itself, or\nnothing, its work being `done`.",
         "enum": [
-          "run",
           "approve",
-          "yours",
-          "waiting"
+          "do",
+          "wait",
+          "done"
         ],
         "type": "string"
       },

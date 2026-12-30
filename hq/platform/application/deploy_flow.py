@@ -362,10 +362,10 @@ DEPLOYS = SequenceSpec(
     explains=frozenset({"NotDelivered", REPORTED}),
     examples={
         "held": Example("deploy-held", _DELIVERY, APPROVAL, QUEUED),
-        "composing": Example("deploy-running", _DELIVERY, COMPOSE, RUNNING, row="waiting"),
-        "not-composed": Example("deploy-failed", _DELIVERY, COMPOSE, FAILED, row="yours"),
-        "not-rehearsed": Example("deploy-rehearsal-failed", _DELIVERY, REHEARSAL, FAILED, row="yours"),
-        "deploying": Example("deploy-approved-late", _DELIVERY, DEPLOY, RUNNING, row="waiting"),
+        "composing": Example("deploy-running", _DELIVERY, COMPOSE, RUNNING, row="wait"),
+        "not-composed": Example("deploy-failed", _DELIVERY, COMPOSE, FAILED, row="do"),
+        "not-rehearsed": Example("deploy-rehearsal-failed", _DELIVERY, REHEARSAL, FAILED, row="do"),
+        "deploying": Example("deploy-approved-late", _DELIVERY, DEPLOY, RUNNING, row="wait"),
         "live": Example("deploy-live", _DELIVERY),
     },
 )

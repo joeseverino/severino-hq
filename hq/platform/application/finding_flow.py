@@ -342,13 +342,13 @@ FINDING_RUN = SequenceSpec(
     needs=_asks_still,
     examples={
         "still-found": Example(
-            "fix-from-finding", "finding:filesystem-nearly-full:machine:docker-host-01", SETTLED, FAILED, row="run"
+            "fix-from-finding", "finding:filesystem-nearly-full:machine:docker-host-01", SETTLED, FAILED, row="do"
         ),
         # A container a route reaches, asked to start from its finding: the work, then its next reading.
-        "start-queued": Example("start-queued", _STOPPED, RUN, QUEUED, row="waiting"),
-        "start-running": Example("start-running", _STOPPED, RUN, RUNNING, row="waiting"),
-        "start-done": Example("start-done", _STOPPED, SETTLED, RUNNING, row="waiting"),
-        "start-failed": Example("start-failed", _STOPPED, RUN, FAILED, row="run"),
+        "start-queued": Example("start-queued", _STOPPED, RUN, QUEUED, row="wait"),
+        "start-running": Example("start-running", _STOPPED, RUN, RUNNING, row="wait"),
+        "start-done": Example("start-done", _STOPPED, SETTLED, RUNNING, row="wait"),
+        "start-failed": Example("start-failed", _STOPPED, RUN, FAILED, row="do"),
     },
 )
 

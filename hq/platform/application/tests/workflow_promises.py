@@ -266,7 +266,7 @@ class Promises:
             assert not (presses and item["asked"]), f"{item['key']} offers a press beside the request that asks it"
             if usable:
                 group = doing(item)
-                assert group in (Doing.RUN, Doing.APPROVE), (
+                assert group in (Doing.DO, Doing.APPROVE), (
                     f"{item['key']} offers {reader.actor} {[link.capability for link in usable]} under {group}"
                 )
 

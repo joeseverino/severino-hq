@@ -45,7 +45,7 @@ EXAMPLES = (
             # Two weeks out. One HQ does not issue is renewed where it is held.
             edges(
                 edge(14, "app.example.com"),
-                raises=(Raised("Edge certificate example.com expires in 15\xa0days", asks=Doing.YOURS),),
+                raises=(Raised("Edge certificate example.com expires in 15\xa0days", asks=Doing.DO),),
             ),
             # Past expiry.
             edges(

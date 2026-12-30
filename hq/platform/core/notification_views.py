@@ -126,14 +126,14 @@ class NotificationsView(PageMixin, TemplateView):
 
     def _doing(self, filtered: bool) -> Section | None:
         """What needs doing, titled by what it holds, since the page is titled
-        Notifications: the one group's words, else that it is a list of what to do."""
+        Notifications: the one group's words, else that it is what stands open."""
 
         if not self.groups:
             return None
         away = self.dismiss_all("doing") if any(map(notifications.sortable, self.waiting[0])) else None
         alone = len(self.groups) == 1
         return Section(
-            self.groups[0]["label"] if alone else "Matches" if filtered else "To do",
+            self.groups[0]["label"] if alone else "Matches" if filtered else "Open",
             self._rows(self.groups, "notification", away, titled=not alone),
             counted=tuple(notifications.asking(self.waiting[0])),
             # Counted down as its rows are dismissed.

@@ -44,7 +44,7 @@ EXAMPLES = (
         "certificate-renewal",
         fires=(
             # Inside its window HQ renews it on its own, so it waits, offering nothing.
-            raising(expiring(20), "Renewal due", asks=Doing.WAITING),
+            raising(expiring(20), "Renewal due", asks=Doing.WAIT),
             # Inside a week of expiry, it has not run: the person renews it.
             raising(expiring(5), "Renewal not run", severity=Tone.SERIOUS, presses=("certificate.renew",)),
         ),

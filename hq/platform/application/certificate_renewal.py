@@ -162,12 +162,12 @@ RENEWALS = SequenceSpec(
     explains=frozenset({"ExpiringSoon"}),
     press=lambda _certificate: Press(RENEW),
     examples={
-        "due": Example("certificate-due", _CERTIFICATE, RENEWAL, QUEUED, row="waiting"),
+        "due": Example("certificate-due", _CERTIFICATE, RENEWAL, QUEUED, row="wait"),
         "waiting": Example("standard", _CERTIFICATE, RENEWAL, IDLE),
-        "not-run": Example("certificate-overdue", _CERTIFICATE, RENEWAL, FAILED, RENEWAL, row="run"),
-        "renewing": Example("certificate-renewing", _CERTIFICATE, RENEWAL, RUNNING, row="waiting"),
-        "stuck": Example("certificate-renewal-stuck", _CERTIFICATE, RENEWAL, FAILED, RENEWAL, row="run"),
-        "failed": Example("certificate-renewal-failed", _CERTIFICATE, RENEWAL, FAILED, RENEWAL, row="run"),
+        "not-run": Example("certificate-overdue", _CERTIFICATE, RENEWAL, FAILED, RENEWAL, row="do"),
+        "renewing": Example("certificate-renewing", _CERTIFICATE, RENEWAL, RUNNING, row="wait"),
+        "stuck": Example("certificate-renewal-stuck", _CERTIFICATE, RENEWAL, FAILED, RENEWAL, row="do"),
+        "failed": Example("certificate-renewal-failed", _CERTIFICATE, RENEWAL, FAILED, RENEWAL, row="do"),
         # Renewed, it waits for its next window.
         "renewed": Example("certificate-renewed", _CERTIFICATE, RENEWAL, IDLE),
     },

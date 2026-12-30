@@ -152,12 +152,12 @@ FORM = SequenceSpec(
     needs=lambda sent, _capability: sent.writes[0] is None,
     examples={
         "asked": Example("form-asked", _NEW, APPROVAL, IDLE, APPROVAL, row="approve"),
-        "writing": Example("form-writing", _NEW, FILES, RUNNING, row="waiting"),
-        "refused": Example("form-refused", _NEW, FILES, FAILED, row="yours", says="Notes is taken"),
-        "removing": Example("form-removing", _GONE, PULL_REQUEST, RUNNING, row="waiting"),
-        "checks-failed": Example("form-checks-failed", _NEW, PULL_REQUEST, FAILED, row="yours"),
+        "writing": Example("form-writing", _NEW, FILES, RUNNING, row="wait"),
+        "refused": Example("form-refused", _NEW, FILES, FAILED, row="do", says="Notes is taken"),
+        "removing": Example("form-removing", _GONE, PULL_REQUEST, RUNNING, row="wait"),
+        "checks-failed": Example("form-checks-failed", _NEW, PULL_REQUEST, FAILED, row="do"),
         "waits": Example("form-waits", _MERGED, APPLY, IDLE, APPLY, says="Needs approval"),
-        "done": Example("form-done", _MERGED, row="yours"),
+        "done": Example("form-done", _MERGED, row="done"),
     },
 )
 

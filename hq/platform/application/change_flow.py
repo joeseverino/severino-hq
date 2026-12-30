@@ -176,9 +176,9 @@ CHANGE = SequenceSpec(
     stands_on=None,
     examples={
         "asked": Example("held-run-asked", _UPGRADE, DECISION, IDLE, DECISION, row="approve"),
-        "running": Example("held-run-running", _UPGRADE, RUN, RUNNING, row="waiting"),
-        "failed": Example("held-run-failed", _UPGRADE, RUN, FAILED, row="yours"),
-        "done": Example("held-run-done", _UPGRADE, row="yours"),
+        "running": Example("held-run-running", _UPGRADE, RUN, RUNNING, row="wait"),
+        "failed": Example("held-run-failed", _UPGRADE, RUN, FAILED, row="do"),
+        "done": Example("held-run-done", _UPGRADE, row="done"),
     },
 )
 
