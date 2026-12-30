@@ -57,6 +57,10 @@ git.example.com {
 }
 ```
 
+```sh
+sudo docker exec caddy caddy reload --config /etc/caddy/Caddyfile
+```
+
 `tls internal` needs [your devices to trust it](Install-Without-Tailscale.md#4-trust-it).
 With a certificate of your own, name it there and in the new `Caddyfile`.
 

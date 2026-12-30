@@ -1209,16 +1209,25 @@ receiver's operations, so no deploy can replace the receiver.
    server mounted: `/opt/apps/caddy/conf` at `/etc/caddy`, and
    `/opt/apps/caddy/certs` where its `Caddyfile` loads `fullchain.pem` and
    `privkey.pem`, if HQ gives it a certificate. It need not have started yet.
+   A Caddy that runs already [moves into it](#a-caddy-that-runs-already).
    A server that has none starts one so, here with HQ's own site. Caddy's
    authority, which `tls internal` signs with, is kept in the volume `caddy`.
    With the `admin` line, only root can change what Caddy serves. Without it,
-   any program on the server can:
+   any program on the server can. The lines under it have Caddy's own certificates
+   renewed at once when it starts after weeks off
+   ([a fault in Caddy](https://github.com/caddyserver/caddy/issues/8533)):
 
    ```sh
    sudo install -d /opt/apps/caddy/conf /opt/apps/caddy/certs
    sudo tee /opt/apps/caddy/conf/Caddyfile >/dev/null <<'EOF'
    {
      admin unix//run/caddy-admin.sock
+     storage_clean_interval off
+     pki {
+       ca {
+         intermediate_lifetime 365d
+       }
+     }
    }
 
    hq.example.com {
@@ -1252,6 +1261,36 @@ receiver's operations, so no deploy can replace the receiver.
 Until Caddy starts, a deploy installs the pair and reloads nothing, and the
 certificate's page names the server under "Not serving yet". Once it has
 started, **Apply HQ's config** on that page checks it at once.
+
+### A Caddy that runs already
+
+It moves into the container HQ needs and keeps its authority, so every device
+goes on trusting it. Its sites stop for the few seconds of step 4.
+
+1. Copy what it keeps into the volume `caddy`, its authority among it. `DATA` is
+   `/var/lib/caddy/.local/share` for Caddy's own package. For a container named
+   `NAME` it is what the first command prints:
+
+   ```sh
+   sudo docker inspect --format '{{range .Mounts}}{{if eq .Destination "/data"}}{{or .Name .Source}}{{end}}{{end}}' NAME
+   ```
+
+   ```sh
+   sudo docker run --rm --volume DATA:/from:ro --volume caddy:/to caddy:2 cp -a /from/. /to
+   ```
+
+2. Copy its `Caddyfile`, and each file that one names, to `/opt/apps/caddy/conf`,
+   which the container sees as `/etc/caddy`. Open the copy: put the block
+   above with `admin` at its top, in place of any it has, and add HQ's site.
+3. On the server's own network, Caddy finds an app at `127.0.0.1` and its port, never
+   by its container's name. For each site that says `reverse_proxy app:1411`, publish
+   the port in that app's compose file, `ports: ["127.0.0.1:1411:1411"]`, run
+   `sudo docker compose up -d` there, and write `127.0.0.1:1411` in the copy.
+4. Stop the old one, `sudo systemctl disable --now caddy` or
+   `sudo docker rm --force NAME`, and start the new one with the `docker run` above.
+   Where a compose file started the old one, take it out of that file.
+
+**Check:** a device opens each site as before, with no new warning.
 
 ### Sites from git
 

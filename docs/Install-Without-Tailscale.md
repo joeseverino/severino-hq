@@ -10,7 +10,8 @@ answers for it, and only devices on the network you name can open it
 - **The server and Docker Engine** that [Install](Install.md#what-you-need) asks for.
 - **A name for HQ**, here `hq.example.com`, that your devices find the server by.
   Have the network's DNS answer it with the server's address. For your laptop
-  alone, add both to its hosts file instead, as `10.0.0.5 hq.example.com`.
+  alone, add both to its hosts file instead, as `10.0.0.5 hq.example.com`. With no DNS
+  server of your own, [run one here](#dns-on-the-same-server).
 - **A certificate your devices trust** for that name: one your own authority issued,
   or one [you make](#7-use-a-certificate-of-your-own). For a laptop or two, the proxy
   makes its own.
@@ -48,12 +49,20 @@ It ends with `HQ is healthy`. Where it stops, run it again: it goes on from ther
 Install [Caddy's own package](https://caddyserver.com/docs/install#debian-ubuntu-raspbian).
 Then give it HQ, in place of the sample page a new Caddy serves. With the
 `admin` line, only root and Caddy's own account can change what Caddy serves. Without
-it, any program on the server can.
+it, any program on the server can. The lines under it have Caddy's own certificates
+renewed at once when it starts after weeks off
+([a fault in Caddy](https://github.com/caddyserver/caddy/issues/8533)).
 
 ```sh
 sudo tee /etc/caddy/Caddyfile >/dev/null <<'EOF'
 {
 	admin unix//var/lib/caddy/admin.sock
+	storage_clean_interval off
+	pki {
+		ca {
+			intermediate_lifetime 365d
+		}
+	}
 }
 
 hq.example.com {
@@ -148,6 +157,35 @@ sudo systemctl reload caddy
 Trust `hq-ca.crt` on each device as step 4 trusts `hq-root.crt`. For Firefox on Linux,
 put it in `/etc/ssl`, and `{"policies": {"Certificates": {"Install": ["/etc/ssl/hq-ca.crt"]}}}`
 in `/etc/firefox/policies/policies.json`.
+
+## DNS on the same server
+
+AdGuard Home answers your network's names, and once connected HQ writes them as
+it publishes sites. Ubuntu's own resolver holds port 53 at `127.0.0.53`, so give AdGuard the server's
+address and leave that one as it is:
+
+```sh
+sudo docker run -d --name adguard --restart unless-stopped \
+  --publish 10.0.0.5:53:53/tcp --publish 10.0.0.5:53:53/udp \
+  --publish 10.0.0.5:3000:3000 --publish 127.0.0.1:3080:80 \
+  --volume adguard-work:/opt/adguardhome/work --volume adguard-conf:/opt/adguardhome/conf \
+  adguard/adguardhome
+```
+
+1. Open `http://10.0.0.5:3000` and go through its steps with the ports as they
+   are. Press the last button, **Open dashboard**, which saves them. The page it opens
+   does not load, since its settings are now at `127.0.0.1:3080`, for the server alone.
+2. Connect it to HQ, which asks for its password. `manages=yes` is what lets HQ write names:
+
+   ```sh
+   sudo hq-host connect adguard url=http://127.0.0.1:3080 username=ana manages=yes
+   ```
+
+3. In HQ, open **Infrastructure**, **All records**, and add an internal DNS record for HQ's
+   own name. With the next site you publish, HQ writes the others its Caddy serves.
+4. Have your router hand out `10.0.0.5` as the network's DNS server.
+
+Where the server's address changes, start the container again with the new one.
 
 ## When it does not work
 

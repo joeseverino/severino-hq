@@ -6,7 +6,6 @@ from typing import Any, override
 from django.urls import reverse_lazy
 from django.views.generic import TemplateView
 
-from hq.platform.application import agent_activity
 from hq.platform.application.agent_devices import placement_socket
 from hq.platform.application.connections.setup import docs_url
 from hq.platform.application.findings.steps import ByHand
@@ -23,6 +22,8 @@ lazy from hq.platform.mcp import address as mcp_address
 TITLE = "Add an agent"
 # Where the steps that enable agent access are written down.
 ENABLING = ("AI.md", "let-an-agent-in")
+# Where one the operator wrote is registered, and what its author has to know.
+OWN = ("API.md", "an-agent-of-your-own")
 
 
 def off() -> Empty:
@@ -55,8 +56,8 @@ def _signed_in(address: str) -> Iterator[Section]:
     yield Section(
         "Another agent",
         _code(address),
-        lede="Pocket ID must allow the agent's metadata document.",
-        aside=Cell("Caller guide", docs_url(*agent_activity.CLIENT_SETUP), external=True),
+        lede="One with a metadata document needs it allowed in Pocket ID. One you wrote is registered by hand.",
+        aside=Cell("An agent of your own", docs_url(*OWN), external=True),
     )
 
 

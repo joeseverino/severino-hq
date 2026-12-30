@@ -512,9 +512,9 @@ def _refresh(kind: str, began: datetime, *, force: bool) -> bool:
     # report would replace every image's stored reading.
     if refusals and len(refusals) == len(taken.subjects) and all(record.get("unread") for record in kept.values()):
         report = {"ok": False, "records": [], "error": refusals[0]}
-    # A reading of what never changes is stored again as its list is checked,
-    # so its age says when HQ last checked it held all of it.
-    checked = taken.listing and kind in _UNCHANGING
+    # A reading of what never changes, or of nothing, is stored again as its list
+    # is checked, so its age says when HQ last checked it held all of it.
+    checked = taken.listing and (kind in _UNCHANGING or not subjects)
     outdated = stored is None or stored.connected != connected or not (stored.reachable or subjects)
     store = bool(taken.subjects or held.keys() - set(subjects) or checked or outdated)
     answered = set(taken.subjects) - again.keys()

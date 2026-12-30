@@ -53,7 +53,7 @@ def _last_answer(name: str) -> Health | None:
     for site, at, answered, _led in sites_answered():
         if site == name:
             asked = say(t"Last asked {when(at)}.")
-            return Health(None, "Answered", asked) if answered else Health(Tone.ATTENTION, "Did not answer", asked)
+            return Health(None, "Answered" if answered else "Did not answer", asked)
     return None
 
 

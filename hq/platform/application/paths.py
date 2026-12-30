@@ -21,6 +21,7 @@ from hq.domains.control_plane.provider_spec import expiry_phrase
 from hq.domains.control_plane.providers import PROVIDERS, edge_operator, read_spec, record_spec
 from hq.domains.control_plane.reading_parts import WHOLE, RefusedPart
 from hq.platform.core.network import host_of, join_endpoint, split_endpoint
+lazy from hq.domains.control_plane.observations.caddy import SERVER_KIND
 lazy from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
 lazy from hq.platform.core.network import split_host_port
 
@@ -36,9 +37,11 @@ from .projection import projected, read_once
 from .reach import NETWORKS, admitted_network, network_of
 from .record_errors import worded
 lazy from . import machines
+lazy from .answer_clock import reached
 lazy from .certificate_expiry import served_by_proxies, serving_of
 lazy from .certificates import certificate_expires, served
 lazy from .containers.running import container_on, container_watchers
+lazy from .derived_inputs import sites_answered
 lazy from .expiry import days_until
 lazy from .exposure import public_name
 lazy from .hq_self import hq_service, listens_at
@@ -329,10 +332,23 @@ def _path(name: str) -> ServicePath:
     if not is_hostname(name.removeprefix("*.")):
         return ServicePath(name, (), ("Not a host name.",))
     observed = observers(name)
-    routes = _to_hq(name, tuple(route for route in _routes(name, depth=0) if route.hops))
+    routes = _to_hq(name, tuple(route for route in _routes(name, depth=0) if route.hops) or _found(name))
     if routes:
         return ServicePath(name, routes, observed=observed)
     return ServicePath(name, (), _no_route(), observed=observed, unled=_unled(name))
+
+
+def _found(name: str) -> tuple[Route, ...]:
+    """The route to a site its server serves at a name no DNS record HQ reads
+    leads anywhere, from where the name led as that server last asked its sites."""
+
+    found = next(((led, at) for site, at, _answered, led in sites_answered() if site == name and led), None)
+    if found is None:
+        return ()
+    led, at = found
+    through = next((row.source.connection for row in routing(name, "proxy")), "")
+    dns = Hop("dns", "DNS", led, answer=led, source=HopSource(SERVER_KIND, through, at))
+    return (Route("DNS", (dns, *_from_answer(name, led, fronted=False, depth=0))),)
 
 
 def _unled(name: str) -> tuple[Route, ...]:
@@ -758,13 +774,16 @@ def _served_certificate(name: str, row: _Row, role: str) -> Certificate:
     if served is not None and served.unread:
         return Certificate(role, unread=f"{capfirst(role)} certificate not read: {served.unread}")
     if served is not None:
+        # One valid under a day is always about to end, and its server renews it.
+        renews = served.life is not None and served.life < timedelta(days=1)
+        brief = renews and served.expires_on is not None and not reached(served.expires_on)
         return Certificate(
             role,
             name=served.name,
             issuer=served.issuer,
             expiry=expiry_phrase(served.expires_on) if served.expires_on else "",
             source=row.source,
-            left=_days_left(served.expires_on),
+            left="" if brief else _days_left(served.expires_on),
         )
     reason = (
         f"{row.source.label} does not report the certificate it serves"

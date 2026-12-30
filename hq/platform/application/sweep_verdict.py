@@ -391,18 +391,19 @@ def _repositories(report: Mapping[str, Any], began: datetime) -> None:
 def probed(payload: Iterable[Mapping[str, Any]], began: datetime) -> None:
     """The connections the pass that ``began`` then probed are stored. One
     that logs in to a machine and answered is left alone for its
-    interval, and one that did not is tried again as any read is."""
+    interval, and any that did not is tried again as any read is."""
 
     logs_in = ProviderConnection.objects.filter(provider__in=LOGS_IN, probed=True, unreported_at=None)
     refs = set(logs_in.values_list("connection_ref", flat=True))
-    reading_due.sync(SweepStep.CONNECTIONS, refs)
     answers = {
         each["connection_ref"].strip(): each["ok"] for each in payload if each["probed"] and not each.get("carried")
     }
+    down = [ref for ref, ok in answers.items() if not ok]
+    reading_due.sync(SweepStep.CONNECTIONS, refs.union(down))
     clock = subject_clocks()[SweepStep.CONNECTIONS]
     if well := [ref for ref, ok in answers.items() if ref in refs and ok]:
         _settle(of(SweepStep.CONNECTIONS, well), began, clock)
-    if down := [ref for ref, ok in answers.items() if ref in refs and not ok]:
+    if down:
         reading_due.failed(of(SweepStep.CONNECTIONS, down), began, clock)
 
 

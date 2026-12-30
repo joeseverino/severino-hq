@@ -12,7 +12,7 @@ from hq.platform.application.card_items import Answer
 from hq.platform.application.display_words import Code
 from hq.platform.application.entity_links import EntityLink, entity_link, kind_label
 from hq.platform.application.freshness import never_read
-from hq.platform.application.labels import Listed
+from hq.platform.application.labels import Listed, lower_first
 from hq.platform.application.machines import Running
 from hq.platform.application.pages import PageAction, RowMark, RowOrder
 from hq.platform.application.quoted import Quoted
@@ -212,7 +212,7 @@ def missing_part(facet: ServiceFacet) -> Fact:
         return _found_running(facet, facet.observed)
     if facet.not_visible:
         return Fact(facet.label, "Not visible", facet.not_visible, press=facet.additions)
-    unavailable = tuple(f"{kind} {reason}" for kind, reason in facet.unavailable)
+    unavailable = tuple(f"{kind}: {lower_first(reason)}" for kind, reason in facet.unavailable)
     return Fact(facet.label, facet.absent, unavailable, press=facet.additions)
 
 

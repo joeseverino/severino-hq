@@ -14,7 +14,7 @@ from hq.platform.core.testing import declare
 
 from .. import readings
 from ..projection import projection_scope
-from ..service_context import walked
+from ..service_context import missing_facets, walked
 from ..service_declarations import _aliases
 from ..services import find_service
 
@@ -108,13 +108,29 @@ class ServiceHealthTests(TestCase):
     def test_a_site_nothing_reads_stands_as_its_server_last_found_it(self):
         self.proxy()
         at = timezone.now() - timedelta(minutes=5)
-        for answers, label, state in ((True, "Answered", None), (False, "Did not answer", "attention")):
+        for answers, label in ((True, "Answered"), (False, "Did not answer")):
             site = {"name": "app.example.com", "answers": answers}
             readings.record(f"{readings.SITES_ANSWERED}lab-1", {"at": at.isoformat(), "sites": [site]}, observed_at=at)
             with self.subTest(label), projection_scope():
                 health = find_service("app.example.com").health
-                self.assertEqual((health.label, health.state), (label, state))
+                self.assertEqual((health.label, health.state), (label, None))
                 self.assertIn("5\xa0minutes ago", str(health.detail))
+
+    def test_a_site_no_dns_record_hq_reads_names_is_reached_where_its_server_found_it_led(self):
+        ManagedResource.objects.filter(key="app-dns").delete()
+        self.proxy()
+        declare("example-app", "caddy.route", {"connection_ref": "lab-1", "domain": "app.example.com"})
+        site = {"name": "app.example.com", "answers": True, "address": "198.51.100.10"}
+        with projection_scope():
+            self.assertIn("dns", [facet.id for facet in missing_facets(find_service("app.example.com"))])
+        readings.record(f"{readings.SITES_ANSWERED}lab-1", {"at": timezone.now().isoformat(), "sites": [site]})
+        with projection_scope():
+            service = find_service("app.example.com")
+            self.assertEqual(
+                [hop.step for hop in service.path.primary.hops][:4], ["dns", "network", "machine", "ingress"]
+            )
+            self.assertEqual(service.path.machine, "lab-1")
+            self.assertNotIn("dns", [facet.id for facet in missing_facets(service)])
 
     def test_a_health_read_from_an_out_of_date_reading_says_so_and_asserts_nothing_live(self):
         self.proxy(8080)

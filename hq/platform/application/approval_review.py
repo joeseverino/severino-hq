@@ -326,9 +326,9 @@ def compared_with(held: ApprovalRequest, reader: Principal | None = None) -> Cha
         shown = grouped(before, after, label=_headed(held, before, after, compared["label"]), schema=schema)
         if provider is not None and schema is not None and _made(held):
             shown = replace(shown, leads=_leads(held, reader, _settings(provider, after), schema))
-        if spec is None or _SETTINGS not in held.payload:
+        if spec is None or _SETTINGS not in capability_fields(spec):
             return shown
-        # What it sends beside the settings: whether HQ keeps the record, its key and its type.
+        # What it sends beside the settings, or without them: whether HQ keeps the record, its key and its type.
         filed = {"key": held.target, "kind": held.resource_kind, "enabled": held.baseline.get("enabled", UNREAD)}
         sent = _record_preview(spec, held, filed, reader)
         return replace(shown, amends=True, rows=(*shown.rows, *sent.rows), leads=(*shown.leads, *sent.leads))
@@ -471,6 +471,8 @@ def _leads(
 
 # The most changes named after their count; more are a wall no line holds.
 _NAMED = 3
+# The longest a file's moved lines are said whole in a phrase.
+_LINES = 160
 
 
 def change_said(held: ApprovalRequest, reader: Principal | None = None) -> Phrase:
@@ -479,10 +481,18 @@ def change_said(held: ApprovalRequest, reader: Principal | None = None) -> Phras
     many and then the names of a few (``_NAMED``), so a line cut short never
     hides that there are more; every input of a run, or value of a record still to be made;
     that nothing changes; else when it was asked, for an act its title says
-    whole; and then what it does beside that (``ChangePreview.beside``)."""
+    whole; and then what it does beside that (``ChangePreview.beside``). The
+    lines of a file it moves come after its values, which a narrow row cuts
+    last, or whose file it is where they are more than a phrase holds."""
 
     shown = preview(held, reader)
     said = _moves_said(held, shown)
+    if shown.lines:
+        if len(shown.changes) <= _NAMED:
+            said = Phrase(Quoted(", ".join(row.said for row in shown.changes)))
+        moved = " ".join(each for each in shown.lines if each[:1] in ("+", "-") and each[:4] not in ("+++ ", "--- "))
+        lines = Phrase(Quoted(moved) if len(moved) <= _LINES else shown.label)
+        said = say(t"{said} · {lines}") if shown.changes else lines
     return say(t"{said}\N{NO-BREAK SPACE}· {Phrase(shown.beside)}") if shown.beside else said
 
 
@@ -498,8 +508,6 @@ def _moves_said(held: ApprovalRequest, shown: ChangePreview) -> Phrase:
             return Phrase(counted(len(moves), "change"))
         names = Quoted(", ".join(lower_first(row.named) for row in moves))
         return say(t"{len(moves)} changes: {names}")
-    if shown.lines:
-        return Phrase(shown.label)
     if shown.empty and shown.nothing == NO_CHANGE:
         return Phrase(NO_CHANGE)
     return say(t"Requested {when(held.created_at)}")

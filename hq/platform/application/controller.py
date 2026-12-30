@@ -134,6 +134,8 @@ class ControllerReport:
     """Whom a change to git was merged on GitHub as; work that merged nothing there reports none."""
     renewal: Annotated[CertificateRenewal | MISSING, POINTER] = MISSING
     """When the certificate it is about is due, whether or not the work succeeded; other work reports none."""
+    unreachable: bool = False
+    """Nothing answered, so what failed may answer again with nobody acting on it."""
     limited: bool = False
     """Refused only because an allowance is spent, the provider's or HQ's own: the work is queued again for the next
     round of reads instead of ending.
@@ -897,8 +899,9 @@ def _settle_report(operation: OperationRequest, report: ControllerReport) -> dic
         if report.success:
             reading_due.settle(row, began, began + every)
         else:
-            # It is work somebody acts on, so its clock tries it no sooner.
-            reading_due.failed(row, began, Clock(every), soonest=every)
+            # What was refused is work somebody acts on, so its clock tries it no sooner.
+            soonest = reading_due.RETRY_SOONEST if report.unreachable else every
+            reading_due.failed(row, began, Clock(every), soonest=soonest)
     resource.conditions = stamped(resource.conditions, report.conditions)
     resource_fields: tuple[str, ...] = ("conditions",)
     if report.renewal is not MISSING:

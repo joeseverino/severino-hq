@@ -38,7 +38,7 @@ lazy from hq.platform.core.testing import thrown_away
 
 # Where a site published at the edge machine is left, and where that machine stands to its folder in git.
 _SETUPS = ("setup-lands", "setup-waits", "setup-releasing", "setup-refused")
-_SITES = ("going", "waits", "taken-back", "put-back", "done", "moves", "left", "unwritten", "untrusted")
+_SITES = ("going", "waits", "taken-back", "put-back", "done", "moves", "left", "unwritten", "led", "untrusted")
 _SERVERS = ("load-waits", "load-again", "load-refused", "load-retried", "unreadable", "loads-wait")
 _FIREWALLS = (
     *("done", "added", "removed", "agent-asked", "agent-done", "undone", "rejected", "waits", "waiting"),

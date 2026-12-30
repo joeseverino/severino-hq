@@ -4149,6 +4149,11 @@
             "description": "When the certificate it is about is due, whether or not the work succeeded; other work reports none.",
             "x-go-type-skip-optional-pointer": false
           },
+          "unreachable": {
+            "default": false,
+            "description": "Nothing answered, so what failed may answer again with nobody acting on it.",
+            "type": "boolean"
+          },
           "limited": {
             "default": false,
             "description": "Refused only because an allowance is spent, the provider's or HQ's own: the work is queued again for the next round of reads instead of ending.",

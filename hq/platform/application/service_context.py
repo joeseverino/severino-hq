@@ -368,7 +368,7 @@ def _certificate(path) -> Fact | None:
     certificate = next(
         (
             hop.certificate
-            for route in path.routes[:1]
+            for route in (*path.routes, *path.unled)[:1]
             for hop in route.hops
             if hop.certificate is not None and not hop.certificate.unread and hop.certificate.name
         ),

@@ -121,7 +121,7 @@ A group of Pocket ID's gives each of its members a role in HQ:
 | Role | May |
 | :--- | :--- |
 | `operator` | read and change everything, approve what an agent asks for, and add agents |
-| `viewer` | read everything, and change only their own theme, calendar and GitHub account |
+| `viewer` | read everything, and change only their own theme, which calendars they see and their GitHub account |
 
 For someone who should only look:
 
@@ -135,7 +135,10 @@ For someone who should only look:
    ```
 
 4. Pocket ID's menu for that person makes a login code, a link that has them add
-   a passkey. Send it to them, and then HQ's address.
+   a passkey. Send it to them, and then HQ's address. On a network of your own, their
+   computer first has to find both names in its DNS and
+   [trust the certificate](Install-Without-Tailscale.md#4-trust-it): a browser makes no passkey
+   on a page it does not trust.
 
 A person in several groups holds the highest role. One moved to another group
 holds what it gives from their next sign-in, and so do their agents

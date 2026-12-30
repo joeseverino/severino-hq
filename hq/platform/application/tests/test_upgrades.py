@@ -16,7 +16,7 @@ from hq.domains.control_plane.reading_due import ReadingDue
 from hq.platform.application.inventory_testing import store
 from hq.platform.core.testing import declare
 
-from .. import public_registry
+from .. import public_registry, reading_due
 from ..containers.running import LABEL, PROVENANCE, REGISTRY, VULNERABLE, containers
 from ..derivation_testing import frozen
 from ..public_registry import vulnerability_reader, wanted_images
@@ -296,6 +296,16 @@ class CadenceTests(TestCase):
         self.assertEqual([call.args[0] for call in asked.call_args_list], ["B"])
         self.assertIn("A", [each["id"] for each in record["findings"]])
         self.assertEqual(record["unresolved"], ["C"])
+
+    def test_a_reading_with_nothing_to_look_up_stays_current(self):
+        kinds = {each for each in public_registry.SOURCES if each.startswith("registry.")}
+        with frozen() as clock:
+            reading_due.declare(dict.fromkeys(kinds, reading_due.Clock(timedelta(days=1))))
+            for _ in range(2):
+                public_registry.refresh(principal=cli_principal())
+                clock.shift(timedelta(days=60))
+            old = ProviderInventory.objects.filter(kind__in=kinds, observed_at__lt=timezone.now() - timedelta(days=61))
+            self.assertFalse(old.values_list("kind", flat=True))
 
     def test_a_sweep_owes_a_read_only_of_what_hq_has_not_read_as_it_runs_now(self):
         images, digests = {}, []

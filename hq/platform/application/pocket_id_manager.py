@@ -170,11 +170,12 @@ def agent_steps() -> tuple[Step | Press, ...]:
     )
 
 
-def agent_values(client_id: str, mcp_address: str) -> tuple[tuple[str, str], ...]:
+def agent_values(client_id: str, mcp_address: str, holds: tuple[str, ...]) -> tuple[tuple[str, str], ...]:
     """What an agent that signs in as itself is set up with, each by its
     label: where it calls, and what its token request says (RFC 7523). Its
     authentication is set by hand, since Pocket ID's metadata lists no
-    ``private_key_jwt``."""
+    ``private_key_jwt``, and its scope too, since HQ's metadata offers every
+    permission and Pocket ID refuses a request for one it does not hold."""
 
     if (reading := pocket_id_reading()) is None:
         return ()
@@ -185,6 +186,7 @@ def agent_values(client_id: str, mcp_address: str) -> tuple[tuple[str, str], ...
         ("Client ID", client_id),
         ("Assertion issuer", str(spec.get("origin") or "")),
         ("Authentication", "private_key_jwt"),
+        ("Scope", " ".join(holds)),
     )
     return tuple((label, value) for label, value in values if value)
 

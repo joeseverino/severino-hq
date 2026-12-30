@@ -3051,6 +3051,9 @@ type ControllerReport struct {
 	// Status The provider's status for the resource; its shape belongs to the kind.
 	Status  any  `json:"status,omitempty"`
 	Success bool `json:"success"`
+
+	// Unreachable Nothing answered, so what failed may answer again with nobody acting on it.
+	Unreachable bool `json:"unreachable,omitempty"`
 }
 
 // DeliveredExtension The commit of one extension production runs and the one main pins, and where its delivery stands: “stage“ in words, “stage_state“ as HQ reads it, None for one production already runs.

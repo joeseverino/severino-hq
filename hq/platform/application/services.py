@@ -341,6 +341,10 @@ def _assemble(hostname: str) -> Service:
     certificates = names.covering(hostname) if served_here(origin, by_name) else ()
     declared = found.declared.get(hostname, {})
     runtime = runtime_claim(origin)
+    shown = {
+        CERTIFICATE_FACET: any(each.name for route in (*path.routes, *path.unled) for each in route.certificates),
+        DNS_FACET: any(hop.step == "dns" for route in path.routes for hop in route.hops),
+    }
     facets = tuple(
         ServiceFacet(
             id=facet_id,
@@ -352,8 +356,7 @@ def _assemble(hostname: str) -> Service:
             machine=(machine_for(origin) if facet_id == RUNTIME_FACET else None),
             context=context,
             readings=tuple(item for item in by_name if item.facet == facet_id),
-            on_path=facet_id == CERTIFICATE_FACET
-            and any(each.name for route in path.routes for each in route.certificates),
+            on_path=shown.get(facet_id, False),
         )
         for facet_id, label in service_facets()
     )

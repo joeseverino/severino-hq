@@ -23,12 +23,13 @@ from hq.platform.core import seeds
 from hq.platform.core.example_estate.automation import PACKAGE_UPGRADE
 from hq.platform.core.example_estate.names import EDGE, GITHUB, MACHINE
 from hq.platform.core.example_estate.testing import as_production
-from hq.platform.core.testing import claimed
+from hq.platform.core.testing import claimed, declare, thrown_away
 
 from .. import cadence, read_requests, reading_due, sweep, sweep_verdict
 from ..asks import DONE, QUEUED
 from ..automation_runs import resource_key
 from ..claims import release_lapsed
+from ..controller import ControllerReport, report_operation, schedule_automatic_operations
 from ..derivation_testing import frozen
 from ..host_work import declare_readings, read_here
 from ..inbound_flow import LANDED, Arrived
@@ -482,3 +483,33 @@ class PassWeekTests(TestCase):
             hours[(began - estate.began) // HOUR] += spent
             self.assertLessEqual(spent, CEILING + COST)
         self.assertLessEqual(max(hours.values()), HOURLY)
+
+
+class NothingAnsweredTests(TestCase):
+    """What gave no answer is read again within minutes, since it may answer with nobody's act."""
+
+    def test_a_connection_that_did_not_answer_is_probed_again_until_it_does(self):
+        with frozen() as clock:
+            declare_readings()
+            for ok, again in ((False, True), (False, True), (True, False)):
+                begun = sweep_verdict.begin(CONTROLLER)
+                probe = connection_record(connection_ref="forgejo", provider="forgejo", ok=ok, probed=True)
+                bridged("connections", [probe], controller_id=CONTROLLER)
+                self.assertIn(SweepStep.CONNECTIONS, begun["steps"])
+                clock.shift(2 * RETRY_SOONEST)
+                steps = {row.kind for row in reading_due.due(sweep_verdict.reach(), timezone.now())}
+                self.assertEqual(SweepStep.CONNECTIONS in steps, again)
+
+    def test_an_apply_nothing_answered_is_tried_again_and_a_refused_one_waits_for_its_interval(self):
+        for unreachable in (True, False):
+            with self.subTest(unreachable=unreachable), thrown_away(), frozen() as clock:
+                declare("pocket-id-api", "pocket_id.api", generation=1)
+                schedule_automatic_operations(CONTROLLER)
+                queued = OperationRequest.objects.get()
+                OperationRequest.objects.filter(pk=queued.pk).update(**claimed(CONTROLLER))
+                report = ControllerReport(success=False, observed_generation=1, unreachable=unreachable)
+                report_operation(str(queued.pk), report, controller_id=CONTROLLER)
+                clock.shift(2 * RETRY_SOONEST)
+                schedule_automatic_operations(CONTROLLER)
+                waiting = OperationRequest.objects.filter(state=OperationRequest.State.QUEUED)
+                self.assertEqual(waiting.exists(), unreachable)

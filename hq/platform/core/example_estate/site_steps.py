@@ -28,6 +28,7 @@ from .names import (
     SSH,
     ZONE,
     hexed,
+    tailnet_v4,
 )
 from .sweep import amend
 from .update_steps import Passes
@@ -35,8 +36,8 @@ from .work import APPS
 
 GOING, WAITS, TAKEN_BACK, PUT_BACK, DONE = "going", "waits", "taken-back", "put-back", "done"
 # Served, but its name led elsewhere, was moved again since, is not HQ's to
-# write, or shows a certificate its server does not trust.
-MOVES, LEFT, UNWRITTEN, UNTRUSTED = "moves", "left", "unwritten", "untrusted"
+# write, and by its own DNS leads there already, or shows a certificate its server does not trust.
+MOVES, LEFT, UNWRITTEN, LED, UNTRUSTED = "moves", "left", "unwritten", "led", "untrusted"
 # The edge machine's own folder: its load waits, a site let in without signing in or one gone, and HQ has it load
 # again meanwhile, or is refused, or its file cannot be read, or its approved load failed, which HQ tried again.
 LOAD_WAITS, LOAD_AGAIN, LOAD_REFUSED, UNREADABLE = "load-waits", "load-again", "load-refused", "unreadable"
@@ -298,7 +299,7 @@ def publishing(owner, at: str, *, passes: Passes = lambda _by: None) -> None:
     from hq.platform.application.security import web_principal
     from hq.platform.application.site_publish import PUBLISH
 
-    name = ELSEWHERE if at == UNWRITTEN else SITE
+    name = ELSEWHERE if at in (UNWRITTEN, LED) else SITE
     if at in (MOVES, LEFT):
         _leads(LAN)
     site = {"snippet": _SNIPPET, "upstream": _UPSTREAM, "note": _NOTE}
@@ -318,10 +319,27 @@ def publishing(owner, at: str, *, passes: Passes = lambda _by: None) -> None:
     elif at == PUT_BACK:
         doors.settled(_CLAIMS, said, works=partial(_undone, said, passes), refused=_REASON)
     else:
-        doors.settled(_CLAIMS, said, works=partial(_served, said, passes, name, untrusted=at == UNTRUSTED))
+        doors.settled(_CLAIMS, said, works=partial(_served, said, passes, name, at))
         _edge(lambda folder: _with(site | {"name": name}, folder))
         holds(EDGE, {**STOOD, "sites": WITH_SITE})
+        if name == ELSEWHERE:
+            _own_authority(name)
         doors.settled(("adguard.rewrite", "reconcile"), {}, works=partial(passes, timedelta(seconds=1)))
+
+
+def _own_authority(name: str) -> None:
+    """The site as the edge machine's next read has it, with the certificate its Caddy signs itself."""
+
+    expires = _now(timedelta(hours=11))
+    own = {
+        "name": name,
+        "provider": "Caddy Local Authority",
+        "domains": [name],
+        "not_before": _now(),
+        "expires_on": expires,
+    }
+    route = {"connection_ref": EDGE, "domain": name, "upstream": f"127.0.0.1:{_UPSTREAM}", "to_requested_host": False}
+    amend("caddy.route", {**route, "admits": ["0.0.0.0/0", "::/0"], "certificate": own})
 
 
 def _taken_back(person: Any, passes: Passes) -> None:
@@ -364,8 +382,8 @@ def _with(site: dict[str, str], folder: dict[str, Any], **files: str) -> dict[st
     return {**folder, "files": {**STOOD, "sites": WITH_SITE, **files}, "sites": [*folder["sites"], site]}
 
 
-def _now() -> str:
-    return timezone.now().isoformat()
+def _now(later: timedelta = timedelta()) -> str:
+    return (timezone.now() + later).isoformat()
 
 
 def _pull(number: int, commit: str) -> dict[str, Any]:
@@ -387,14 +405,15 @@ def _under_way(said: dict[str, Any], passes: Passes) -> None:
         renew_operation(claimed["id"], controller_id=CONTROLLER, status=said)
 
 
-def _served(said: dict[str, Any], passes: Passes, name: str, *, untrusted: bool) -> None:
+def _served(said: dict[str, Any], passes: Passes, name: str, at: str) -> None:
     _in_git(said, passes)
     passes(timedelta(seconds=6))
     said.update(applied={"at": _now()}, judged={**STOOD, "sites": WITH_SITE})
-    _answered(said, passes, name, answers=not untrusted, untrusted=untrusted)
+    untrusted, led = at == UNTRUSTED, tailnet_v4(EDGE) if at == LED else ""
+    _answered(said, passes, name, answers=not untrusted, untrusted=untrusted, address=led)
 
 
-def _answered(said: dict[str, Any], passes: Passes, name: str = SITE, **answer: bool) -> None:
+def _answered(said: dict[str, Any], passes: Passes, name: str = SITE, **answer: Any) -> None:
     passes(timedelta(seconds=2))
     said.update(answered={"at": _now(), "sites": [{"name": EDGE_NAME, "answers": True}, {"name": name, **answer}]})
 

@@ -15,7 +15,7 @@ from django.db.models import Q, QuerySet
 
 from hq.config.networks import is_loopback
 from hq.domains.control_plane.models import UNENDED, ManagedResource, OperationRequest, OperationState
-from hq.domains.control_plane.names import certificate_covers, is_hostname, normalized_hostname
+from hq.domains.control_plane.names import certificate_covers, in_zone, is_hostname, normalized_hostname
 from hq.domains.control_plane.observations.adguard import RewriteRecord
 from hq.domains.control_plane.observations.caddy import (
     SERVER_KIND,
@@ -62,6 +62,7 @@ lazy from .instance_rows import waiting
 lazy from .locate import machines_index, observed_answers
 lazy from .reading_due import RETRY_SOONEST, waited
 lazy from .service_declarations import declared_names
+lazy from .zones import zone_names
 
 # What a publish acts on, by its kind.
 ROUTE_KIND = CADDY_ROUTE_KIND
@@ -456,11 +457,21 @@ class Resolves:
 NOWHERE = Resolves("", "")
 
 
+def _writes(name: str, kept: Mapping[str, object]) -> bool:
+    """Whether HQ may write ``name``: an AdGuard Home lets it, and the name is
+    beside one HQ has ``kept`` in its domain, or is the first it keeps and in
+    no domain it reads from another provider."""
+
+    if not any(row.provider in REWRITE.connection_providers and row.manages for row in connection_rows()):
+        return False
+    beside = {each.partition(".")[2] for each in kept}
+    return name.partition(".")[2] in beside if beside else not any(in_zone(name, zone) for zone in zone_names())
+
+
 def resolves(name: str, server: SiteServer) -> Resolves:
     """Where ``name`` leads, and where it is to so ``server`` serves it. HQ
-    writes a name only beside others it wrote in the same domain, and never
-    over one that only AdGuard Home holds or one of another family, which is
-    another record."""
+    writes a name only where it may (``_writes``), and never over one that only
+    AdGuard Home holds or one of another family, which is another record."""
 
     index = machines_index()
     declared = {each: [*map(_answer, records)] for each, records in names_kept().items()}
@@ -478,7 +489,7 @@ def resolves(name: str, server: SiteServer) -> Resolves:
     here = there.most_common(1)[0][0] if there else endpoints.get(server.connection_ref, "")
     if name in live and name not in declared:
         return Resolves(held, "", f"AdGuard Home has {name} at {held}, set by hand. Point it to {here} there")
-    if not any(each.partition(".")[2] == domain for each in declared):
+    if not _writes(name, declared):
         # Another DNS provider HQ reads may lead it there already, by its own record or its domain's wildcard,
         # else one it does not read, by where the name led as its server last answered for it.
         seen = observed_answers().get(name) or observed_answers().get(f"*.{domain}", ())

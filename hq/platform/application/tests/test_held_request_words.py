@@ -389,18 +389,21 @@ class EveryCapabilityPreviewTests(TestCase):
                         for name, schema in sends.items():
                             self.assertIn(field_words(name, schema), told)
 
-    def test_a_declaration_s_edit_tells_what_it_sends_beside_its_settings(self):
+    def test_a_declaration_s_edit_tells_what_it_sends_beside_its_settings_or_without_them(self):
         settings = {"domain": "photos.example.com", "answer": "192.0.2.10"}
-        sent = {"key": "photos", "kind": "adguard.rewrite", "spec": settings, "enabled": False}
-        change = saved(ManagedResourceCommand(**sent), declare("photos", "adguard.rewrite", settings))
-        shown = preview(
-            ApprovalRequest(
-                capability="infrastructure.resource.update",
-                target="photos",
-                resource_kind="adguard.rewrite",
-                payload=sent,
-                baseline=change.baseline,
+        record = declare("photos", "adguard.rewrite", settings)
+        whole = {"key": "photos", "kind": "adguard.rewrite", "spec": settings, "enabled": False}
+        change = saved(ManagedResourceCommand(**whole), record)
+        for sent in (whole, {"enabled": False}):
+            shown = preview(
+                ApprovalRequest(
+                    capability="infrastructure.resource.update",
+                    target="photos",
+                    resource_kind="adguard.rewrite",
+                    payload=sent,
+                    baseline=change.baseline,
+                )
             )
-        )
-
-        self.assertEqual([(row.label, row.before, row.after) for row in shown.rows], [("Managed by HQ", "yes", "no")])
+            with self.subTest(sent=sent):
+                rows = [(row.label, row.before, row.after) for row in shown.rows]
+                self.assertEqual(rows, [("Managed by HQ", "yes", "no")])

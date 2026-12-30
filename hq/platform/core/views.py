@@ -444,7 +444,7 @@ class AgentPolicyView(PageMixin, CapabilityCommandMixin, FormView):
                     standing,
                     agent_actions(standing, here),
                     grant_editor(standing, form),
-                    pocket_id_manager.agent_values(standing.identity.client_id, address)
+                    pocket_id_manager.agent_values(standing.identity.client_id, address, standing.in_force)
                     if standing.page and not standing.identity.person_key
                     else (),
                 )

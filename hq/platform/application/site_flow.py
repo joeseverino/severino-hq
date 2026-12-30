@@ -454,6 +454,7 @@ SITE = SequenceSpec(
         "moves": Example("site-moves", _MONITOR, row="yours"),
         "left": Example("site-left", _MONITOR, row="yours"),
         "unwritten": Example("site-unwritten", "monitor.example.org", row="yours"),
+        "led": Example("site-led", "monitor.example.org", row="yours"),
         "untrusted": Example("site-untrusted", _MONITOR, row="yours"),
         "load-waits": Example("site-load-waits", _EDGE, CADDYFILE, IDLE, CADDYFILE, row="approve"),
         "load-again": Example("site-load-again", _EDGE, CADDYFILE, IDLE, CADDYFILE, row="approve"),

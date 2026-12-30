@@ -124,9 +124,17 @@ else
     case $hq in '' | *.ts.net) ;; *) set -- "$hq=8000" "$@" ;; esac
     caddyfile=$(base64 -w0 <<CADDY
 # With this, only root can change what Caddy serves. Without it, any program
-# on the server can.
+# on the server can. The rest brings Caddy's own certificates back after
+# weeks shut down: cleaning would delete the ones it is renewing, and what
+# signs them, a week long by default, would have expired with them.
 {
 	admin unix//run/caddy-admin.sock
+	storage_clean_interval off
+	pki {
+		ca {
+			intermediate_lifetime 365d
+		}
+	}
 }
 
 # A site any device that reaches this server may open. sites.caddy has a line

@@ -113,6 +113,8 @@ WITHIN: Final = "within"
 LET_AT: Final = "let_at"
 # The workflow each is a step of (``site_flow``), by its name.
 WORKFLOW: Final = "site"
+# What a change calls the name its site is reached at.
+DNS_NAME = "DNS name"
 PUBLISH: Final[str] = ACTION_CAPABILITY[OperationRequest.Action.PUBLISH]
 # Its presses beside the form's own, by the words each says.
 CHANGE, AGAIN, RETRY, REVIEW = "change", "again", "retry", "review"
@@ -237,13 +239,15 @@ class SiteChange:
     back: HeldBack | None = None
 
     def written(self, site: CaddySite | None, leads: str, left: str) -> dict[str, str]:
-        """``site`` as the server's file holds it, by that file's name, and
+        """``site`` as the server's file holds it, by that file's name, who it
+        lets in, which its line says only to a reader of its Caddyfile, and
         where its name ``leads``, as the one it gives up does (``left``).
         One HQ writes none of is a person's to move (``warnings``)."""
 
-        named = {} if self.dns.unwritten else {"DNS name": leads}
+        lets_in = {"Access": LETS_IN.get(site["snippet"], site["snippet"])} if site and self.now else {}
+        named = {} if self.dns.unwritten or not leads else {DNS_NAME: leads}
         gives_up = {self._old: left} if self.renames and not self.left.unwritten else {}
-        return {self.server.file: f"{text_of(site)}\n" if site else "", **named, **gives_up}
+        return {self.server.file: f"{text_of(site)}\n" if site else "", **lets_in, **named, **gives_up}
 
     @property
     def _old(self) -> str:
@@ -302,10 +306,14 @@ class SiteChange:
         if self.back is not None and (row := self.back.work.instance) is not None:
             # A step of the change it takes back, which stays what that instance is of.
             return Flow(WORKFLOW, row.key, hands=hands(self.back))
-        move = Move(what=self.name, before=line_of(self.was), after=line_of(self.now))
+        before, after = line_of(self.was), line_of(self.now)
+        if self.was and self.now and before == after:
+            # Its note alone moves, which its line does not hold.
+            before, after = self.was["note"], self.now["note"]
+        move = Move(what=self.name, before=before, after=after)
         server = entity_link("machine", self.server.name)
         on = (Place(name=server.label, url=server.url),)
-        ways = {"DNS name": self.dns, **({self._old: self.left} if self.left.was != self.left.now else {})}
+        ways = {DNS_NAME: self.dns, **({self._old: self.left} if self.left.was != self.left.now else {})}
         weighed = tuple(
             Weighed(label=label, said=way.moves, because=way.unwritten) for label, way in ways.items() if way.moves
         )
@@ -588,6 +596,12 @@ def site_answers(operation: OperationRequest) -> dict[str, Any]:
     # A change asked before names could change says none.
     if renames := names.get("renames"):
         follow(renames, names["hostname"])
+    if (row := operation.instance) is not None and not resolves(names["hostname"], server).unwritten:
+        # What was a person's to point leads there now.
+        held = carried(row)
+        weighed = [each for each in held.weighed if each.label != DNS_NAME or not each.because]
+        row.carries = held.model_copy(update={"weighed": weighed}).stored
+        row.save(update_fields=["carries"])
     moved = _moved_since(names, server)
     named = _named(operation, {**names, **dict.fromkeys(moved, "")}, server)
     _go_on(server, loaded=True)

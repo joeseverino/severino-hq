@@ -140,6 +140,39 @@ under **Allowed groups** on the **Access** tab. Pocket ID refuses anyone else
 before HQ ever sees a token, and a client made in the admin UI admits nobody
 until a group is chosen.
 
+### An agent of your own
+
+A program you wrote is an MCP client over HTTP, at HQ's address with `/api/mcp/`
+after it. Who it acts for decides how it signs in:
+
+| It runs | It signs in | It may do |
+|---|---|---|
+| with someone at it | as that person: authorization code with PKCE | what its grant holds, within that person's role |
+| with nobody at it | as itself: client credentials, proved with a key | the permissions you choose |
+
+**As the person using it.** In Pocket ID, add a client. Give it an ID you choose,
+its callback address (`http://127.0.0.1:8765/callback` for a program on a
+laptop), **Public client** on, and the groups that may sign in. Press **Apply HQ's config** on
+Pocket ID's card in **Connections**, so HQ knows it. Then grant it in HQ at `/commands/agent.grant.set/`, with
+**On behalf of people**. It is on the Agents page from its first call.
+
+**As itself.** Press **Add an agent** and open **Service agent**. Its row in
+Agents then lists each value to copy. Its assertion is a JWT signed with its
+key: `iss` is the row's **Assertion issuer**, `sub` its client ID, `aud` the
+issuer Pocket ID's metadata names, with a new `jti` each time and an `exp` a minute ahead.
+HQ's metadata offers every permission, and Pocket ID refuses a request for one
+the client does not hold, so ask for the row's **Scope** and no more.
+
+With the [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk),
+the first is `OAuthClientProvider` and the second `PrivateKeyJWTOAuthProvider`,
+whose `select_scopes` returns the row's **Scope**. Both read every other address from HQ.
+
+**For a model with a small context,** give it each tool's name, description and
+input schema, about 3,000 tokens in all. The output schemas are six times that, and HQ's
+answers read without them. The input schemas use `$ref`, `anyOf` with `null`
+and `pattern`: where a model's function calling refuses one, resolve the
+references, drop the rest, and HQ still checks each call and says what is wrong with it.
+
 ## What policy can do to a call
 
 An operator can allow, hold, or deny each capability per client. Handle all three:

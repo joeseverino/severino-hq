@@ -10,6 +10,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from hq.domains.control_plane.models import (
+    ApprovalRequest,
     ManagedResource,
     OperationHost,
     OperationRequest,
@@ -29,8 +30,10 @@ from hq.platform.core.models import Pin
 from hq.platform.core.testing import connection, declare, thrown_away
 
 from ..action_links import Press
+from ..approval_review import change_said
 from ..automation_heads import HEAD
 from ..cadence import ControllerSweepCommand, request_controller_sweep
+from ..capabilities import execute_capability
 from ..checks import require
 from ..dashboard import readable_notifications
 from ..facts import records_of
@@ -38,12 +41,13 @@ from ..history import asked_by
 from ..instance_rows import ref
 from ..instances import instances
 from ..plugin_testing import form_keyed
+from ..projection import projection_scope
 from ..reading_due import next_due
 from ..record_errors import HostRefusal, PolicyError
 from ..report_testing import refused_part
 from ..resource_operations import end
 from ..run_outcome import OUTCOME, Ending, ended_as
-from ..security import internal_principal, web_principal
+from ..security import internal_principal, mcp_principal, web_principal
 from ..sequence_reads import get_instance
 from ..site_flow import BEHIND, SITE, putting, site_presses
 from ..site_publish import (
@@ -70,6 +74,7 @@ from ..site_servers import (
 from ..whereabouts import holder
 from ..work_runs import call_work, standing
 from ..workflow_pages import workflow_page
+from .writers import keyed
 
 _NAME = ("adguard.rewrite", "reconcile")
 _NAME_GONE = ("adguard.rewrite", "delete")
@@ -344,6 +349,30 @@ class SitePublishTests(TestCase):
                 row = self.site(name)
                 page = workflow_page(f"{SITE.name}:{row.key}", SITE.url(row), user=owner)
                 self.assertEqual(page.state.label, says)
+
+    def test_a_held_publish_says_on_its_row_the_port_it_opens_and_to_whom(self):
+        with self.sites.holding("site-done"):
+            sent = keyed({"hostname": "vault.example.com", "server": EDGE, "upstream": "8200"})
+            answer = execute_capability(PUBLISH, sent, principal=mcp_principal())
+            said = str(change_said(ApprovalRequest.objects.get(pk=answer["approval"]["id"])))
+            self.assertRegex(said, r"^Access: Anyone on the network, DNS name: .+vault\.example\.com 8200$")
+
+    def test_hq_writes_a_name_only_through_an_adguard_home_and_in_no_domain_another_provider_holds(self):
+        with self.sites.holding("site-done"):
+            server = site_servers()[EDGE]
+            beside = "first." + site_steps.SITE.partition(".")[2]
+            adguard = ProviderConnection.objects.filter(provider="adguard")
+            for manages in (False, True):
+                adguard.update(manages=manages)
+                with projection_scope():
+                    self.assertEqual(bool(resolves(beside, server).writes), manages)
+            ManagedResource.objects.filter(kind="adguard.rewrite").delete()
+            self.assertTrue(resolves("first.example.net", server).writes)
+            # Its domain is one the connected Cloudflare account answers for.
+            self.assertFalse(resolves(beside, server).writes)
+            adguard.update(manages=False)
+            with projection_scope():
+                self.assertFalse(resolves("first.example.net", server).writes)
 
     def test_a_name_kept_at_another_family_of_answer_is_never_given_an_address_beside_it(self):
         """AdGuard follows a CNAME, or an IPv6 answer, whatever address stands beside it."""

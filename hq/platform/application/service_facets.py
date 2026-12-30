@@ -68,8 +68,8 @@ class ServiceFacet:
     # Readings joined to the name that supply this facet: an edge certificate,
     # a tunnel. Observed, never a claim.
     readings: tuple[Joined, ...] = ()
-    # Whether the name's own path shows it with no record to name: the
-    # certificate a proxy serves of its own.
+    # Whether the name's own path shows it with no record to name: the certificate
+    # a proxy serves of its own, or where its server found the name leading.
     on_path: bool = False
 
     @property

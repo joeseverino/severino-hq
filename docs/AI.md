@@ -48,12 +48,16 @@ The steps are the same with Tailscale and without it:
 3. **Let HQ manage agents in Pocket ID.** This takes
    [two steps there](API.md#setting-up-a-client), once.
 4. **Add the agent.** In HQ, open **Agents** and press **Add an agent**. It lists
-   each step, with the command to copy. The agent's device has to be on a network
+   each step, with the command to copy. For a program you wrote, see
+   [An agent of your own](API.md#an-agent-of-your-own). The agent's device has to be on a network
    HQ lets in: your tailnet, or [one you named](Install-Without-Tailscale.md#6-let-others-in).
    Where its very first call is refused with a 401, have it call again: HQ was
    reading the key Pocket ID had just made to sign its token.
 5. **Choose what it may do.** On **Agents**, set each action to
-   [Allow, Ask or Block](#holds-approvals-and-the-pause-switch).
+   [Allow, Ask or Block](#holds-approvals-and-the-pause-switch). Until you do, what the
+   public sees, what lets someone in and every removal wait for you, and the rest runs: an
+   agent adds an internal DNS record at once. To be asked first, set **Add a record** and
+   **Edit a record** to Ask.
 
 ### Reads and one write
 

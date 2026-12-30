@@ -409,6 +409,7 @@ foreignObject > .chart-cats > .chart-category { justify-self: center; inline-siz
 .fact-detail > .dot-list:not(:has(a, button, summary)) { --dot-gap: .85em; }
 .facts-list .fact-detail > .dot-list:not(:has(a, button, summary)) { font-size: smaller; }
 :is(.facts-band, .facts-list) .fact-detail > small + small { margin-block-start: var(--space-1); }
+:is(.facts-band, .facts-list) .fact-detail > small:has(+ :is(.btn:not(.link, .quiet, .ghost), form)) { margin-block-end: var(--space-4); }
 /* A detail's words that open a tip, and in a band its link, run in the words beside them and set their line a target tall (`--target-min`), however few words share it: a box of its own as wide as its words, WebKit can lay them out a fraction of a pixel wider and break the last one off. */
 .facts-band .fact-detail a, .fact-detail [tabindex] { line-height: var(--target-min); }
 .facts-band .fact-value [tabindex] { padding-block: 0; }
