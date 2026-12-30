@@ -95,11 +95,11 @@ def _assistant(first_seen) -> None:
             agents.observe_from(caller, device)
     # A minute of refusals, written as the one row that counts them.
     counted = {"created_at": now() - timedelta(minutes=14), "metadata": {denials.COUNT: RATE_LIMITED_TIMES}}
-    with stamped(lambda *_: counted), doors.mcp():
+    with stamped(lambda *_: counted), doors.mcp(), agent_registry.as_its_caller(caller):
         denials.record_denial(interface=MCP_INTERFACE, reason=Code.RATE_LIMITED, actor=ASSISTANT)
     # Stopped at its admission: the tailnet placed the address on no device.
     stopped = agent_admission.Stopped(caller, agent_access.unplaced(Code.DEVICE_UNKNOWN))
-    with doors.mcp():
+    with doors.mcp(), agent_registry.as_its_caller(caller):
         agent_admission.refused(stopped, source=tailnet_v4(None))
     agents.listen(caller, settings.SEVERINO_AGENT_STREAMS_AT_ONCE)
 
