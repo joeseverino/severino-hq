@@ -447,16 +447,17 @@ def person_clients() -> frozenset[str]:
 
 def callers() -> dict[str, AgentIdentity]:
     """Every agent that has called HQ or may, by its subject: those seen, and,
-    unsaved, each client HQ grants as itself, and each it grants for people as
-    each person who may sign in, with what its grant would carry."""
+    unsaved, each client HQ grants as itself, and each it grants for people that
+    nobody has used yet as each person who may sign in, with what its grant
+    would carry."""
 
-    api = drawn_api()
+    api, seen = drawn_api(), identities()
     may = [
         AgentIdentity(client_id=client, granted=sorted(machine_grantable().intersection(grant["machine"])))
         for client, grant in api.grants.items()
         if grant.get("machine")
     ]
-    if delegated := person_clients():
+    if unused := person_clients() - {identity.client_id for identity in seen.values()}:
         may += [
             AgentIdentity(
                 client_id=client,
@@ -465,9 +466,9 @@ def callers() -> dict[str, AgentIdentity]:
                 granted=sorted(agent_grant(api.allowed(client, key) or (), roles.grants(roles.role_of(user)))),
             )
             for key, user in sign_ins().items()
-            for client in sorted(delegated)
+            for client in sorted(unused)
         ]
-    return {_subject(identity): identity for identity in may} | identities()
+    return {_subject(identity): identity for identity in may} | seen
 
 
 type GrantStanding = Literal["granted", "granting", "absent", "none", ""]

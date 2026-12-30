@@ -5399,6 +5399,11 @@
         },
         "type": "object"
       },
+      "AcceptedReason": {
+        "pattern": "[^\\t-\\r \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]",
+        "title": "Reason",
+        "type": "string"
+      },
       "ActionLink": {
         "additionalProperties": false,
         "description": "One safe route from observed state to an existing HQ use case.",
@@ -27162,7 +27167,7 @@
         "properties": {
           "by_design": {
             "additionalProperties": {
-              "$ref": "#/components/schemas/Reason"
+              "$ref": "#/components/schemas/AcceptedReason"
             },
             "description": "Each check its job requires it to fail, by its id, and why, such as It binds port 53.",
             "propertyNames": {
@@ -30136,10 +30141,6 @@
           }
         },
         "type": "object"
-      },
-      "Reason": {
-        "pattern": "[^\\t-\\r \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]",
-        "type": "string"
       },
       "ReceiptAsset": {
         "anyOf": [

@@ -32,7 +32,7 @@ from ..works_with import WorksWith
 type HardeningCheck = Annotated[
     str, OneOf(sorted(CHECK_IDS)), Field(json_schema_extra=choices(sorted((c.id, str(c.unmet)) for c in STANDARD)))
 ]
-type Reason = Annotated[str, Field(pattern=r"\S")]
+type AcceptedReason = Annotated[str, Field(title="Reason", pattern=r"\S")]
 
 
 class PortainerContainerSpec(ProviderModel):
@@ -55,7 +55,7 @@ class PortainerContainerSpec(ProviderModel):
         title="Container",
     )
     by_design: Annotated[
-        dict[HardeningCheck, Reason],
+        dict[HardeningCheck, AcceptedReason],
         Describe(api="Each check its job requires it to fail, by its id, and why, such as It binds port 53."),
     ] = Field(default_factory=dict, title="Accepted failures")
 

@@ -2150,6 +2150,9 @@ func (e WorkerAnswersDataset) Valid() bool {
 	}
 }
 
+// AcceptedReason defines model for AcceptedReason.
+type AcceptedReason = string
+
 // AccessAppRef defines model for AccessAppRef.
 type AccessAppRef struct {
 	ID   string `json:"id"`
@@ -4600,7 +4603,7 @@ type PortainerContainerRecord struct {
 // PortainerContainerSpec One container HQ is responsible for keeping up, not for defining. Identity and nothing else: its definition lives in whatever compose file created it, which HQ does not see, so declaring one says "this is mine to watch and to cycle", and reconciliation is locked with nothing to converge.
 type PortainerContainerSpec struct {
 	// ByDesign Each check its job requires it to fail, by its id, and why, such as It binds port 53.
-	ByDesign map[string]Reason `json:"by_design"`
+	ByDesign map[string]AcceptedReason `json:"by_design"`
 
 	// ConnectionRef The Portainer that manages this machine.
 	ConnectionRef string `json:"connection_ref"`
@@ -4843,9 +4846,6 @@ type ReadProfile string
 
 // ReadingPartName A part a reading is read in, as HQ's registry declares them; empty for the whole reading. HQ stores a refusal only for a part the kind declares.
 type ReadingPartName string
-
-// Reason defines model for Reason.
-type Reason = string
 
 // Refusal Why a provider refused a read: the credential itself, or one permission it lacks. Empty when the reason is unclassified.
 type Refusal string

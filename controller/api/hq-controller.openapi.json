@@ -935,6 +935,10 @@
   },
   "components": {
     "schemas": {
+      "AcceptedReason": {
+        "pattern": "\\S",
+        "type": "string"
+      },
       "AccessAppRef": {
         "properties": {
           "id": {
@@ -9666,7 +9670,7 @@
           },
           "by_design": {
             "additionalProperties": {
-              "$ref": "#/components/schemas/Reason"
+              "$ref": "#/components/schemas/AcceptedReason"
             },
             "description": "Each check its job requires it to fail, by its id, and why, such as It binds port 53.",
             "propertyNames": {
@@ -10691,10 +10695,6 @@
           "PartVariables",
           "PartWorkflowPins"
         ]
-      },
-      "Reason": {
-        "pattern": "\\S",
-        "type": "string"
       },
       "Refusal": {
         "type": "string",

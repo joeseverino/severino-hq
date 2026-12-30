@@ -534,7 +534,7 @@ OPENINGS = {
         ("worker_reports_a_run", "succeeded"),
         ("time_passes", 6 * 60),
     ),
-    "a path rolled back twice while its preview waits past its time": (
+    "a path rolled back twice while its preview waits past its time, then changed by an agent": (
         *_SAVED,
         ("person_rolls_back",),
         ("worker_scans_the_head",),
@@ -546,6 +546,10 @@ OPENINGS = {
         # The second is cancelled, then the first ends too, which was never the second asked again.
         ("person_cancels_a_run",),
         ("worker_reports_what_hq_refuses",),
+        # The request waits on, past when how the last change ended has been shown.
+        ("path_is_changed", "agent", "port"),
+        ("worker_arrives",),
+        ("time_passes", 16),
     ),
     "a path applied, whose report HQ refuses, then its next head applied, which leaves out what the machine has": (
         *_SAVED,

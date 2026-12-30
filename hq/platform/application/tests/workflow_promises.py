@@ -666,9 +666,12 @@ class Promises:
         # has been shown, whichever finding its row is. One that stands on a
         # reading out of date waits on HQ's next read alone. Another opened
         # under its name since is not it, nor one HQ alone asked in, listed while a press of it waits.
+        # What an instance's earlier work came to leaves as any outcome does while a
+        # request made in it since waits: that has a row of its own, where it is decided.
+        decided = {item["asked"] for item in notified if {link.capability for link in pressable(item)} & {*DECISIONS}}
         gone = every_row().filter(pk__in=self.listed - {each.row.pk for each in listed.values()})
         for row in gone.exclude(asked_by=""):
             left = way(named_spec(row.workflow), row, self.test.person)
-            assert left is None or left.unread or settled(left), (
+            assert left is None or left.unread or settled(left) or left.at.held in decided - {""}, (
                 f"{row.name} left Notifications with a step left: {left.at}"
             )

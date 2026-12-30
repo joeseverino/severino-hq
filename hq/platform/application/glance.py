@@ -621,14 +621,15 @@ def dashboard_panels(
             empty="Not read yet." if resource.pk in routes else "No way to read this machine yet.",
         )
         found = machine_named(named)
+        count = found.container_count if found and found.containers else None
         panels.append(
             _panel(
-                spec,
+                spec if count is not None else replace(spec, link=None),
                 MACHINE_KIND,
                 payload=machine_words(
                     reading,
                     found.name if found else named,
-                    found.container_count if found and found.containers else None,
+                    count,
                 )
                 if reading
                 else {},
