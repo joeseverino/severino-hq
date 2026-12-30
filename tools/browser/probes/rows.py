@@ -24,7 +24,8 @@ from tools.browser.widths import PHONE_SCREEN, WIDE
 # row that says more than three lines, or one for its name and each column
 # stacked under it where those are more, however it opens: the most any of its
 # cells says beside its name, and each column on a line of its own beneath it
-# in a narrow box. A drawing says no line, and neither does what a reader
+# in a narrow box. A drawing says no line, a note across the table is no
+# record, and neither is a line what a reader
 # presses or fills in.
 CUT_AND_CLOSED = (
     "(unseen) => {"
@@ -69,7 +70,7 @@ CUT_AND_CLOSED = (
     const beneath = (cell) => narrow && cell.matches('[data-lined]');
     const cells = [...row.cells].filter((cell) => cell.checkVisibility());
     const said = Math.max(0, ...cells.filter((cell) => !beneath(cell)).map(lines)) + cells.filter(beneath).reduce((sum, cell) => sum + lines(cell), 0);
-    if (row.closest('.data-table') && !row.querySelector('th[colspan]') && said > Math.max(3, 1 + cells.filter((cell) => beneath(cell) && lines(cell)).length)) found.push(`${describe(row)} "${row.textContent.trim().replace(/\\s+/g, ' ').slice(0, 40)}" says ${said} lines closed`);
+    if (row.closest('.data-table') && !row.querySelector(':scope > [colspan]') && said > Math.max(3, 1 + cells.filter((cell) => beneath(cell) && lines(cell)).length)) found.push(`${describe(row)} "${row.textContent.trim().replace(/\\s+/g, ' ').slice(0, 40)}" says ${said} lines closed`);
     if ([...row.querySelectorAll('[aria-expanded]')].some((toggle) => toggle.checkVisibility())) continue;
     for (const cell of row.querySelectorAll(':scope > :is(td, th)')) {
       for (const {node, boxes, marked} of cutsIn(cell, unseen)) {

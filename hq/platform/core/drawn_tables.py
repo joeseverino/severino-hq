@@ -318,7 +318,7 @@ def _shape(cell: Cell) -> tuple[Any, ...]:
     which it is, whether it says anything, and how long a line it is."""
 
     length = _length(cell)
-    said = (length > SHORT, *(min(-(-length // width), LINES + 1) for width in (SHORT, TIGHT))) if length else cell.text
+    said = (length > SHORT, min(length // TIGHT[-1], LINES * SHORT // TIGHT[-1])) if length else cell.text
     return cell.header, cell.name, cell.role, type(cell.text), said
 
 

@@ -31,9 +31,10 @@ SHORT = 32
 # so a line of one of many columns holds fewer than ``SHORT``; and of one
 # narrower than 56rem.
 ACROSS, SNUG = 112, 80
-# The characters a line of a column is reckoned to hold in a narrow box, and a
-# line across the whole of one.
-TIGHT, PHONE = 14, 24
+# The characters a line is reckoned to hold in a narrow box that draws one
+# column, two, or more, where words break short. A table with no headings
+# gives its names the room its other values leave.
+TIGHT = (24, 12, 5)
 _HELD_KINDS = frozenset({"status", "numeric", "control"})
 # What a cell holds that its row shows only on its open line: at any width
 # (`row-more`, a list's rest), or once a narrow box lets it go (`narrow-more`).
@@ -263,8 +264,10 @@ def lay_out(rows: list[RowFacts], *, sorts: bool = True, unheaded: Sequence[str]
     if fielded or lined:
         table.marks.append(" data-apart")
     shares = [min(SHORT, across // max(1, width - len(empty))) for across in (ACROSS, SNUG)]
+    apart = {*empty, *_left(levels), *lined, *fielded, *wide, *does, *pressed}
+    tight = TIGHT[min(len(TIGHT), max(1, width - len(apart))) - 1 if heads else 0]
     for row in records:
-        _hold(row, kinds, named, set(lined), *shares)
+        _hold(row, kinds, named, set(lined), *shares, tight)
     # A table whose rows can hold anything back (a column that leaves, a
     # value held to its lines, a part only the open line shows, a fold)
     # keeps the gutter in the column that names each row, so every such
@@ -340,7 +343,7 @@ def _mark_cells(
         cell.marks.extend(marks)
 
 
-def _hold(row: RowFacts, kinds: dict[int, str], named: int, lined: set[int], share: int, snug: int) -> None:
+def _hold(row: RowFacts, kinds: dict[int, str], named: int, lined: set[int], share: int, snug: int, tight: int) -> None:
     """Hold each cell of the row that may take more than its lines
     (`data-held`, cuts.css), as many as ``LINES`` in all: each line beneath
     its first takes one, and its first the lines they leave. In a narrow box
@@ -360,19 +363,19 @@ def _hold(row: RowFacts, kinds: dict[int, str], named: int, lined: set[int], sha
     for at, cell in cells:
         if cell.line:
             # A title longer than a line of words takes two, and what is said of it the rest.
-            if _takes(cell.narrow[:1], PHONE) + _takes(cell.narrow[1:], TIGHT) > LINES:
+            if _takes(cell.narrow[:1], TIGHT[0]) + _takes(cell.narrow[1:], TIGHT[1]) > LINES:
                 cell.held = True
                 cell.marks.append(f' data-held-narrow="{1 if cell.narrow[0] > LONG else 2}"')
             continue
         cell.room = 1 if at in lined else max(1, LINES - beneath) if at == named else LINES
         over = _takes(cell.wide, SHORT if page else share) > LINES
-        tight = folds or _takes(cell.narrow, TIGHT) > cell.room
+        narrow = folds or _takes(cell.narrow, tight) > cell.room
         # One value alone loses nothing by being held where its words may break short.
         loose = _takes(cell.wide, share // 2 if page and not cell.beneath[0] else snug) > LINES
-        wide, close, cell.held = wide or over, close or loose, over or tight or loose
+        wide, close, cell.held = wide or over, close or loose, over or narrow or loose
         if cell.held:
             cell.marks.append(f' data-held="{LINES - cell.beneath[0]}"')
-        if tight:
+        if narrow:
             if cell.beneath[1] >= cell.room:
                 cell.holds.add("narrow-more")
             cell.marks.append(f' data-held-narrow="{max(1, cell.room - cell.beneath[1])}"')
