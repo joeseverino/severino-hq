@@ -140,7 +140,7 @@ class SectionsOffTests(Crawl, TestCase):
                 )
                 waits = f"{switch.group} is disabled. Enable it to approve this."
                 with self.subTest(switch.group):
-                    self.assertNotContains(self.client.get(request_url(asked.pk)), waits)
+                    self.assertNotContains(self.client.get(request_url(asked.pk), follow=True), waits)
                     self.switch(switch.group, on=False)
                     gone = sections - {each.id for each in host_domains()}
                     self.assertEqual(len(gone), len(switch.sections))
@@ -153,7 +153,7 @@ class SectionsOffTests(Crawl, TestCase):
                     (self.assertLess if serves else self.assertEqual)(through_connections(), connected)
                     self.assertFalse(gone & (ALWAYS | {rule.domain for rule in finding_rules()}))
                     self.assertEqual(estate_findings(), findings)
-                    self.assertContains(self.client.get(request_url(asked.pk)), waits)
+                    self.assertContains(self.client.get(request_url(asked.pk), follow=True), waits)
                     self.assertContains(self.client.get(reverse("notifications")), str(asked.pk))
                     self.assertNotContains(self.client.get(entry.get_absolute_url()), linked_name)
                     cards = operating_snapshot(principal=web_principal(owner))["cards"]

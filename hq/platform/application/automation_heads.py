@@ -364,8 +364,9 @@ def _approve(way: HeadWay) -> Read | None:
         return found.read
     if apply is not None:
         return Read.approved(apply)
-    # Its preview's page shows what would change, or all it left, beside the press that applies it.
-    return Read(Standing(IDLE, way.told.said, url=run_url(str(preview.pk))), yours=True)
+    # Its own page shows what would change, beside the press that applies it.
+    url = HEAD.url(way.row) if way.row is not None else run_url(str(preview.pk))
+    return Read(Standing(IDLE, way.told.said, url=url), yours=True)
 
 
 def _apply(way: HeadWay) -> Read | None:

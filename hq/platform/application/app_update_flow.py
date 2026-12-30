@@ -8,7 +8,6 @@ update's identity."""
 
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
-from functools import partial
 from operator import attrgetter
 from typing import TYPE_CHECKING, Any
 
@@ -48,9 +47,9 @@ from .facts import snapshots_of
 from .failure_causes import NO_CAUSE
 from .freshness import Freshness, freshness
 from .github_estate import CommitChecks, PullChecks, check_state, check_step, repository_for
-from .instance_rows import Carried, Move, Place, Said, Weighed, beside, carried, handed, refusal, released_by
+from .instance_rows import Carried, Move, Place, Said, Weighed, asked_beside, carried, handed, refusal, released_by
 from .labels import capfirst, dotted, lower_first
-from .projection import projected, read_once
+from .projection import projected
 from .quoted import Quoted
 from .routes import reverse
 from .sequence_steps import PERSON, Step
@@ -68,7 +67,6 @@ lazy from .app_update_approval import (
     releasing,
     rows_naming,
 )
-lazy from .history import asked_by
 lazy from .resource_operations import OperationAsked, operation_asked
 lazy from .work_runs import run_rows, standing_of
 
@@ -103,8 +101,6 @@ class _Asked:
     apply: OperationRequest | None = None
     proposal: OperationRequest | None = None
     rows: Mapping[str, WorkRun] = field(default_factory=dict)
-    # Who pressed Approve, as the audit row that queued the merge records it.
-    approver: str = ""
 
     def run(self, operation: OperationRequest) -> WorkRun:
         return self.rows[str(operation.pk)]
@@ -140,11 +136,7 @@ def _of(row: WorkflowInstance, head: str, *, listed: bool) -> _Asked:
     found = [each for each in (merge, apply, proposal) if each is not None]
     if not found:
         return _Asked()
-    every = dict.fromkeys((*beside(found[0]), *found))
-    who = read_once(f"app_update_flow.askers.{next(iter(every)).pk}", partial(asked_by, OperationRequest, every))
-    rows = run_rows(found, who)
-    approver = who.get(str(merge.pk)) if merge is not None else None
-    return _Asked(merge, apply, proposal, {row.id: row for row in rows}, approver.named if approver else "")
+    return _Asked(merge, apply, proposal, {row.id: row for row in run_rows(found, asked_beside(*found))})
 
 
 def _ended_badly(asked: _Asked) -> bool:
@@ -223,7 +215,7 @@ def checks_read(on: CommitChecks, checks: PullChecks) -> Read:
 def _approve(state: UpdateState) -> Read:
     asked = _asked(state)
     if asked.merge is not None and (state.action is None or not _ended_badly(asked)):
-        return Read.approved(asked.merge, asked.approver)
+        return Read.approved(asked.merge)
     if asked.merge is None and (fixed := _fixed(state)) is not None:
         return fixed
     if state.update is None and asked.proposal is not None:

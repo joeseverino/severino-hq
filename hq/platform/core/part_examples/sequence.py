@@ -6,6 +6,7 @@ saying why, and one whose person's step folds its parts."""
 
 from dataclasses import replace
 from datetime import timedelta
+from functools import partial
 
 from django.utils import timezone
 
@@ -167,4 +168,5 @@ STATES = {
     "sequence-stopped": Example(_DRAWN, _stopped),
     "sequence-retry": Example(_DRAWN, _retry),
     "sequence-listed": Example(_LISTED, _held),
+    "sequence-unoffered": Example(_DRAWN, partial(_at_approve, *_waiting(*_AFTER, *_LATER))),
 }

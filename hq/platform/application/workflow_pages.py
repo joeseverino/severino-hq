@@ -3,15 +3,18 @@
 its reader may read it, what it changes and where, who asked for it and when,
 the press its row offers, and every audit entry of its chain."""
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
 from typing import Any
 
 from hq.domains.control_plane.models import ApprovalState, OperationRequest, WorkflowInstance
+from hq.domains.control_plane.provider_adapters.automation import OPERATION_KIND
 
 from .action_links import READ_NOW_CAPABILITY, Press, offer
-from .app_update_approval import reach_fact
+from .app_releases import APPLIES, CARRIED, UNKNOWN
+from .app_update_approval import COMMITS, THEN_RELEASES, reach_fact
 from .approval_review import check_first, review, title
+from .automation_heads import RELEASE
 from .decisions import decision
 from .entity_links import EntityLink, declared_link, entity_link, record_link
 from .held_answer import stands
@@ -27,7 +30,7 @@ from .projection import projection_scope
 from .quoted import Quoted
 from .routes import reverse
 from .run_pages import run_diffs
-from .security import web_principal
+from .security import INTERNAL_INTERFACE, web_principal
 from .sequence_reads import addressed, state_word
 from .sequence_steps import Step
 from .tables import Fact
@@ -58,7 +61,13 @@ def workflow_page(address: str, url: str, *, user: Any) -> WorkflowPage:
         asked = [each for each in row.requests if reads(str(each.pk), principal)] if row else []
         waits = [review(each, principal) for each in reversed(asked) if stands(each) == ApprovalState.PENDING]
         # Each of several is decided beside what it asks, never in the head, which would not say which.
-        lone = waits[0] if len(waits) == 1 else None
+        # What a decided one asked stays, its rows saying how that ended, as any does that ended its instance.
+        decided = (ApprovalState.APPROVED, ApprovalState.REJECTED)
+        last = [each for each in asked[:1] if row and (row.ended_at or stands(each) in decided)]
+        # One HQ asked itself only records who turned a preview down.
+        last = [each for each in last if each.requested_interface != INTERNAL_INTERFACE]
+        shown = waits or [review(each, principal) for each in last]
+        lone = shown[0] if len(shown) == 1 else None
         listed = decision(item) if item is not None and not (len(waits) > 1 and item["asked"]) else None
         # What is moved by name says what it changes already.
         changed = _changed(row.runs) if row is not None and row.runs and not held.moves else None
@@ -76,18 +85,28 @@ def workflow_page(address: str, url: str, *, user: Any) -> WorkflowPage:
         if spec.once_ended and row is not None and (over or back) and (again := spec.once_ended(row)) is not None:
             actions = (*actions, PageAction.of(again))
         log = chains_made(*asked, *row.runs) if row and offered(user, reverse("core:audit_list")) else ()
-        steps = replace(sequence, steps=tuple(map(_decided_here, sequence.steps)))
-        facts = _facts(held, changed, row, asker(row, principal) if row else "")
+        steps = replace(sequence, steps=tuple(_decided_here(step, url) for step in sequence.steps))
+        changes = _changes_by_machine(changed) if changed is not None else ()
+        facts = _facts(held, row, asker(row, principal) if row else "")
+        # What a run was asked with is a change only while it waits: then the change is what it did.
+        ran = lone is not None and not waits and lone["held"].resource_kind == OPERATION_KIND
         if lone and row:
-            facts = _with(lone, facts, opens=not row.runs)
+            facts = _with(lone, facts, sequence.about, inputs=bool(changes) or ran)
+        # What a step of the page says is said there, once it was reached or whatever it waits on.
         titles = {step.title for step in steps.steps}
+        if any(step.title == RELEASE.title and step not in steps.later for step in steps.steps):
+            titles.add(THEN_RELEASES)
         return WorkflowPage(
             (
-                *(_weighed(lone) if lone else ()),
+                *(_weighed(waits[0]) if len(waits) == 1 else ()),
                 Section("Steps", Steps(steps, takes)),
-                *((Section("Requested change", Change(lone["preview"])),) if lone else map(_request, waits)),
-                # What a step of the page says is said there.
-                Section("Details", tuple(fact for fact in facts if fact.label not in titles)),
+                *(() if lone else map(_request, waits)),
+                Section(
+                    "Requested change" if lone and lone["state"] != ApprovalState.APPROVED else "Changes",
+                    changes or (Change(lone["preview"]) if lone and not ran else ()),
+                    counted=False,
+                ),
+                Section("Details", _one_commits(fact for fact in facts if fact.label not in titles)),
                 *(run_diffs(changed or row.runs[0]) if row is not None and row.runs and not held.moves else ()),
                 Section(ENTRIES, History(log), folded=True),
             ),
@@ -97,14 +116,10 @@ def workflow_page(address: str, url: str, *, user: Any) -> WorkflowPage:
         )
 
 
-def _decided_here(step: Step) -> Step:
-    """``step`` as the page its request is decided on draws it: no link to
-    itself, and what one that waits asks left to the change under it."""
+def _decided_here(step: Step, url: str) -> Step:
+    """``step`` as the page at ``url`` its request is decided on draws it: with no link to itself."""
 
-    if not step.held:
-        return step
-    note = "" if step.standing.word is ApprovalState.PENDING else step.standing.note
-    return replace(step, standing=replace(step.standing, url="", note=note))
+    return replace(step, standing=replace(step.standing, url="")) if step.held or step.standing.url == url else step
 
 
 def _weighed(card: Mapping[str, Any]) -> tuple[Notice, ...]:
@@ -122,13 +137,44 @@ def _request(card: Mapping[str, Any]) -> Section:
     return Section(title(card["held"]), body, presses=tuple(map(PageAction.of, card["offer"].actions)))
 
 
-def _with(card: Mapping[str, Any], facts: tuple[Fact, ...], *, opens: bool) -> tuple[Fact, ...]:
-    """``facts`` with those of the one request that waits, each said once: what
-    its change says is left out, and when the instance was opened where that is when it was asked."""
+# What a run's title and the machine over its changes say already, of what it was asked with.
+_SAID = frozenset({"Effect", "Machines"})
 
-    said = {fact.label for fact in card["facts"] if not fact.said.says_nothing}
-    said |= {row.label for row in card["preview"].changes} | ({"Opened"} if opens else set())
-    return (*(fact for fact in facts if fact.label not in said), *card["facts"])
+
+def _with(card: Mapping[str, Any], facts: tuple[Fact, ...], title: str, *, inputs: bool) -> tuple[Fact, ...]:
+    """``facts`` with those of the one request it is drawn with, each said once: what
+    its change, its steps or the page's ``title`` says is left out. Where its
+    change is what its run or its preview found, its ``inputs`` are said here, where nothing else says them."""
+
+    state = card["state"]
+    # When and by whom it was settled, and what that started, are its steps'.
+    steps = set() if state == ApprovalState.PENDING else {f"{state.label} by", state.label, "Note", "Run"}
+    own = [each for each in card["facts"] if not each.said.says_nothing and each.said.text != title]
+    own = [each for each in own if each.label not in steps]
+    rows = card["preview"].rows if inputs else ()
+    said = {"Opened", *(fact.label for fact in own)}
+    said |= set() if inputs else {"Changes", *(row.label for row in card["preview"].changes)}
+    own = [*(fact for fact in facts if fact.label not in said), *own]
+    words = " ".join((title, *(fact.said.text for fact in own)))
+    return (*own, *(Fact(row.label, row.after) for row in rows if row.label not in _SAID and row.after not in words))
+
+
+def _one_commits(facts: Iterable[Fact]) -> tuple[Fact, ...]:
+    """``facts`` with the commits a head brings, or why HQ compares none, said under the link that compares them."""
+
+    found = tuple(facts)
+    link = next((fact for fact in found if fact.label == COMMITS), None)
+    under = [fact for fact in found if fact.label in (CARRIED[APPLIES], CARRIED[UNKNOWN])]
+    if link is None or not under:
+        return found
+    one = replace(link, detail=tuple(line for fact in under for line in fact.said.lines), own_row=True)
+    return tuple(one if fact is link else fact for fact in found if fact not in under)
+
+
+def _changes_by_machine(run: OperationRequest) -> tuple[Fact, ...]:
+    """What ``run`` changes, each machine's under its name."""
+
+    return tuple(replace(fact, label=host) for host, fact in zip(changed_on(run), change_facts(run), strict=True))
 
 
 def _changed(runs: tuple[OperationRequest, ...]) -> OperationRequest | None:
@@ -141,7 +187,7 @@ def _changed(runs: tuple[OperationRequest, ...]) -> OperationRequest | None:
     return told if told is not None and changed_on(told) else None
 
 
-def _facts(held: Any, changed: OperationRequest | None, row: Any, asked_by: str) -> tuple[Fact, ...]:
+def _facts(held: Any, row: Any, asked_by: str) -> tuple[Fact, ...]:
     """What it changes and acts on, and who asked; none before it is asked with nothing of its own to say."""
 
     on = _acts_on(held, row)
@@ -150,7 +196,6 @@ def _facts(held: Any, changed: OperationRequest | None, row: Any, asked_by: str)
     return (
         *(Fact(each.what, Quoted(each.after)) for each in held.moves if _new(each)),
         Fact("Changes", _changes(held)),
-        *(change_facts(changed) if changed is not None else ()),
         *(reach_fact(each.label, each.answer) for each in held.weighed),
         Fact("Target", Listed(*on)),
         Fact("Requested by", Quoted(asked_by)),

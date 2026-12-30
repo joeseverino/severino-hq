@@ -396,7 +396,7 @@ class BuiltTests(TestCase):
         reader = signed_in()
         drawn = {}
         for address in pages:
-            page = reader.get(address)
+            page = reader.get(address, follow=True)
             with self.subTest(seed=seed, page=address):
                 self.assertEqual(page.status_code, 200)
             drawn[address] = (page.content.decode(),)

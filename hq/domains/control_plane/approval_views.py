@@ -18,6 +18,7 @@ class HeldRequestView(RedirectView):
     """
 
     required_capability = Capability.READ_AUDIT_LOG
+    http_method_names = ("get", "head")
 
     @override
     def get_redirect_url(self, *args: Any, **kwargs: Any) -> str:

@@ -32,12 +32,13 @@ lazy from . import integration_specs
 lazy from .app_update_approval import NAMED_WHOLE
 lazy from .command_routes import command_url
 lazy from .domains import host_specs
+lazy from .doors import NOBODY
 lazy from .entity_links import entity_link
 lazy from .findings import model as finding_model
 lazy from .freshness import last_read
 lazy from .held_answer import holds_of
 lazy from .infrastructure import enabled_resources
-lazy from .instance_rows import open_row, open_rows
+lazy from .instance_rows import asked_beside, open_row, open_rows
 lazy from .moments import Span, when_at
 lazy from .plugins import plugin_sequences
 lazy from .projection import projection_scope, read_once
@@ -109,12 +110,14 @@ class Read:
         return cls(approval_of(held), held=str(held.pk))
 
     @classmethod
-    def approved(cls, work: OperationRequest, by: str = "") -> Read:
+    def approved(cls, work: OperationRequest) -> Read:
         """The person's step as ``work``, which their approval queued, settled
-        it: who took it, where that is known, and the held request they approved, if any."""
+        it: who took it, and the held request they approved, if any."""
 
-        at = work.created_at
-        return cls(Standing(DONE, by=by, since=at, word="Approved", ended=at), approval=str(work.approval_id or ""))
+        at, who = work.created_at, asked_beside(work).get(str(work.pk), NOBODY)
+        return cls(
+            Standing(DONE, by=who.approver, since=at, word="Approved", ended=at), approval=str(work.approval_id or "")
+        )
 
     def reached(self, moment: datetime) -> bool:
         """Whether ``moment`` had come when the record was read: a fact of the

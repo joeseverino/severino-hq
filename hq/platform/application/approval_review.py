@@ -31,7 +31,7 @@ from .security import Principal, is_interactive
 from .tables import Cell, Fact, Piece
 from .tone import Phrase, Tone
 lazy from . import capabilities
-lazy from .asks import DONE, Standing, decided
+lazy from .asks import DONE, Standing, decided, decider
 lazy from .automation_heads import brings
 lazy from .automation_runs import PREVIEWED, manifest_of
 lazy from .automation_verdict import preview_of
@@ -40,7 +40,7 @@ lazy from .command_forms import switch_field, switched
 lazy from .command_targets import item_name
 lazy from .entity_links import entity_link, kind_label, record_name
 lazy from .facts import records_of
-lazy from .history import asked_by, asking, who_did_each
+lazy from .history import asked_by
 lazy from .infrastructure import managed
 lazy from .instance_rows import carried
 lazy from .integration_specs import ADD, TARGET, CapabilitySpec, capability_fields, capability_schema
@@ -774,23 +774,18 @@ def review(held: ApprovalRequest, principal: Principal) -> dict[str, Any]:
     work = call_work(held)
     standing = work.standing if work is not None else None
     shown, warnings = marked(settled(preview(held, principal), held, standing), _warnings(held))
-    asker, settler = who_did_each(asking(ApprovalRequest, (held,)), asking(ApprovalRequest, (held,), changed="state"))
-    who = asker.get(str(held.pk), NOBODY)
-    # Whoever settled an approval or a rejection decided it; any other end
-    # (lapsed, superseded, withdrawn) nobody decided.
+    who = asked_by(ApprovalRequest, (held,)).get(str(held.pk), NOBODY)
     state = stands(held)
-    by_person = state in (ApprovalState.APPROVED, ApprovalState.REJECTED)
     sentence = asked(held, principal, shown=shown, who=who)
     found = ManagedResource.objects.filter(key=held.resource_key).first() if held.resource_kind else None
     # The card opens the page the record lives on, which its own page would redirect to.
     record = replace(entity_link("resource", held.resource_key), url=found.get_absolute_url()) if found else None
-    decided_by = settler.get(str(held.pk), NOBODY) if by_person else NOBODY
     shown, label, url = applies_to(shown, _resource_label(held, record, sentence), record.url if record else "")
     entry = {
         "held": held,
         "state": state,
         "who": who,
-        "decided_by": decided_by,
+        "decided_by": decider(held),
         # A settled request offers nothing, and its facts say how it ended.
         "offer": offers(principal, (held,))[held.pk] if state == ApprovalState.PENDING else NO_OFFER,
         "preview": shown,

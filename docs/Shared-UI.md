@@ -1667,14 +1667,15 @@ never in columns, so nothing in it moves sideways as a step opens or gains a
 line, and the room a wide frame leaves beside it stays empty, each step led
 by its mark in its tone (done, failed, under way, waiting) where a number would stand. A step says
 in words only what its mark and its place cannot (`Step.words`), and says it once. A done step is
-its title, linked to the page that holds it, and at most one fact (`#58`, `2 of 2 passed`), then when it finished (`Standing.ended`), as a failed step's word is. The
+its title, linked to the page that holds it, and at most one fact (`#58`, `2 of 2 passed`), then when it finished (`Standing.ended`) and how long it took, as a failed step's word is. An approval names who gave it. The
 step it stands at says its word where the word is more than its state, and its sentence under it:
 why a step stopped is said once wherever it is drawn.
 A step not reached yet (`Sequence.later`) is its title alone, quiet: no step narrates the order
 ("After you approve"), so a `StepSpec` declares `waiting` words only for what a step waits on that
 its place does not say ("Once it is due"). The press that takes the person's step (`Sequence.yours`)
 is drawn once on a page, by its row or in the page's head, offered or refused, never in the step's
-line: where the head offers it (`listed`), the step is its mark and title alone. The line a page
+line: where the head offers it (`listed`), the step says "Waiting for you", and one with no words of
+its own that this reader may not take, "Waiting for an operator". The line a page
 leads a workflow with names its subject, never the step state its steps draw. While it may
 move (`Sequence.moves`) it is drawn again as its read set (`Sequence.follows`) commits, found by the id its
 key gives it (`Sequence.anchor`), on every page that draws it, so no page says when it is live and

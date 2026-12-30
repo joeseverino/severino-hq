@@ -280,9 +280,7 @@ def _caddyfile(publishing: Publishing) -> Read | None:
     let = next((each for each in publishing.told if (each.input or {}).get("approved")), None)
     if let is None:
         return None
-    # One HQ asked for again still rests on whoever approved it, whom its own asker no longer names.
-    by = "" if let.approval_id else let.requested_actor
-    read, given = Read.approved(let, by), handed(let)
+    read, given = Read.approved(let), handed(let)
     if at := moment(given.get(LET_AT)):
         read = replace(read, standing=replace(read.standing, since=at, ended=at))
     # A site has its name to settle still, on a row of its own.
