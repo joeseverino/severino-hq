@@ -361,7 +361,7 @@ def _publish(roots: Iterable[JsonSchemaValue], definitions: Mapping[Any, JsonSch
 
     for name, definition in definitions.items():
         if is_bare_composition(definition) and "title" not in definition:
-            definition["title"] = _said(name)
+            definition["title"] = type_words(name)
     for root in roots:
         for value in schema_nodes(root):
             if isinstance(inherited := value.get(_INHERITED), str) and "$ref" in value:
@@ -380,10 +380,10 @@ def _title_branch(branch: Any, definitions: Mapping[str, JsonSchemaValue]) -> No
     ref = branch.get("$ref", "") if isinstance(branch, dict) else ""
     name = ref.rsplit("/", 1)[-1].replace("~1", "/").replace("~0", "~")
     if "properties" in definitions.get(name, {}) and "title" not in branch:
-        branch["title"] = _said(name)
+        branch["title"] = type_words(name)
 
 
-def _said(name: str) -> str:
+def type_words(name: str) -> str:
     """A definition's name as words: ``AssetSaved`` is "Asset saved"."""
 
     return field_label(re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", name).lower())

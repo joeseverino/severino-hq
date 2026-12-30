@@ -429,22 +429,27 @@ document.addEventListener("keydown", (event) => {
 // runs (one spare row is always rendered) so this only adds the
 // convenience of more rows and of dropping one without clearing it by hand.
 const ROWS = ".name-list-row:not([hidden])";
+const typedIn = (row) => [...row.querySelectorAll("input, select, textarea")];
 document.addEventListener("click", (event) => {
   const add = event.target.closest("[data-name-list-add]");
   if (add) {
     const list = add.closest("[data-name-list]");
     const last = [...list.querySelectorAll(ROWS)].at(-1);
     const row = last.cloneNode(true);
-    const input = row.querySelector("input");
-    input.defaultValue = input.value = "";
+    const inputs = typedIn(row);
+    inputs.forEach((input) => {
+      if (input.matches("select")) [...input.options].forEach((option, at) => { option.defaultSelected = option.selected = !at; });
+      else input.defaultValue = input.value = "";
+    });
     row.dataset.row = "added";
+    row.classList.remove("is-spare");
     // The spare row has nothing to remove; a row added here does.
     if (!row.querySelector("[data-name-list-remove]")) {
       row.append(list.querySelector("template[data-name-list-remover]").content.firstElementChild.cloneNode(true));
     }
     last.after(row);
-    input.focus();
-    reviewed(input.form);
+    inputs[0].focus();
+    reviewed(inputs[0].form);
     return;
   }
   const remove = event.target.closest("[data-name-list-remove]");
@@ -452,14 +457,15 @@ document.addEventListener("click", (event) => {
   const list = remove.closest("[data-name-list]");
   const row = remove.closest(".name-list-row");
   // Never leave nothing to type in: the last row empties rather than going.
-  const input = row.querySelector("input");
-  const { form } = input;
-  if (list.querySelectorAll(ROWS).length < 2) input.value = "";
+  const inputs = typedIn(row);
+  const { form } = inputs[0];
+  if (list.querySelectorAll(ROWS).length < 2) inputs.forEach((input) => { input.value = ""; });
   else if (row.dataset.row) row.remove();
   else {
     // One the server drew stands aside, unsent, so a form put back holds it.
     row.dataset.row = "removed";
-    row.hidden = input.disabled = true;
+    row.hidden = true;
+    inputs.forEach((input) => { input.disabled = true; });
   }
   reviewed(form);
 });

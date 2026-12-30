@@ -103,12 +103,7 @@ run = "redocly lint --config=tools/lint/redocly.yaml --format=stylish hq/platfor
 description = "The version of the receiver on a server's Caddy moves past main's whenever its code changes"
 hide = true
 tags = ["fast"]
-sources = [
-  "controller/**/*.go",
-  "go.mod",
-  "deploy/targets/severino-hq-edge-*",
-  "tools/edge_version.py",
-]
+sources = ["controller/**/*.go", "go.mod", "tools/edge_version.py"]
 outputs = []
 usage = 'arg "[base]" env="CHECK_BASE" help="The ref to compare with where no main branch is; default the base of the fast run it is part of"'
 run = 'uv run python -m tools.edge_version "${usage_base:-${HQ_FAST_BASE:-}}"'
@@ -311,7 +306,7 @@ outputs = []
 usage = 'flag "--fix" help="Format, modernize and regenerate the controller instead of checking: fast runs it first"'
 # The bridge contract's fix writes the specs go generate reads.
 wait_for = ["lint:drift-bridge-contract"]
-# go generate's outputs, which fix:derived writes after every derived file.
+# go generate's outputs, which lint:drift-server-contract's fix writes too.
 vars = { writes = "controller/**/*.gen.go" }
 run = "controller/scripts/check.sh"
 
@@ -337,6 +332,16 @@ description = "The controller's contracts are the ones the registry derives"
 hide = true
 extends = "drift"
 vars = { command = "bridge_contract", writes = "controller/api/hq-controller.openapi.json controller/api/hq-connections.openapi.json hq/config/controller-connections.json" }
+
+["lint:drift-server-contract"]
+description = "deploy/contract.json is the fixed values HQ's Go and Python declare, for a servers' repository to read"
+hide = true
+extends = "django"
+tags = ["derived"]
+usage = 'flag "--fix" help="Run go generate, then rewrite the file: mise run fix runs it"'
+vars = { writes = "deploy/contract.json" }
+# The writer reads the fix flag itself.
+run = "uv run python -m tools.server_contract"
 
 ["lint:drift-connections-reference"]
 description = "docs/Connections.md and README.md's table of providers are what the providers declare"

@@ -57,11 +57,12 @@ lazy from .effects import Effect
 lazy from .entity_links import entity_link, kind_label, record_name
 lazy from .history import Acts, asked_by, asking, who_did_each
 lazy from .instance_rows import does, filed_after, past, refusal, taken_on, waits
-lazy from .labels import Commit, capfirst, dotted, lower_first, say
+lazy from .labels import Commit, capfirst, dotted, lower_first, one, say
 lazy from .moments import Span
 lazy from .outbound_work import job_names
 lazy from .read_requests import read_request_lifetime
 lazy from .references import Kind
+lazy from .resource_capabilities import controller_capability_registry
 lazy from .resource_operations import ACTION_CAPABILITY, FOLLOWED
 lazy from .run_reads import work_item
 lazy from .web_addresses import commit_page
@@ -277,7 +278,19 @@ def operation_name(operation: OperationRequest) -> str:
     # Its record is the report itself, which its label names.
     if record.kind == DEPLOYMENT_KIND:
         return record_words(record)
+    if operation.action == OperationRequest.Action.RECONCILE and not record.observed_generation and _makes(record.kind):
+        added = one(lower_first(kind_label(record.kind)))
+        return f"Add {added}{_BETWEEN}{record_name(record.kind, record.spec or {}, record.key)}"
     return f"{operation.get_action_display()}{_BETWEEN}{record_words(record)}"
+
+
+def _makes(kind: str) -> bool:
+    """Whether HQ makes what a record of ``kind`` declares, as it removes or
+    renews it, so its first apply adds it."""
+
+    capability = controller_capability_registry().capabilities.get(kind)
+    made = {OperationRequest.Action.DELETE, OperationRequest.Action.RENEW}
+    return capability is not None and not made.isdisjoint(capability.actions)
 
 
 def verbs() -> Case:

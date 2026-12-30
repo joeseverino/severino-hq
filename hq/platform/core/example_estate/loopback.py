@@ -22,6 +22,8 @@ from .names import (
     EDGE_PORT,
     EDGE_PROXY,
     GITHUB_LOGIN,
+    HOME_NAME,
+    HOME_PORT,
     LAN,
     MACHINE,
     PORTAINER,
@@ -42,6 +44,10 @@ from .work import APPS
 LOOPBACK = "127.0.0.1"
 # An app on the port the edge machine's app answers on too, whose site its Caddy asks the sign-in about first.
 TWIN, TWIN_NAME = "grafana", f"graphs.{ZONE}"
+# The port it is published at on the machine's own address, beside the app on loopback there.
+SHARED_PORT = next(port for _name, app, port, _image in SERVICES if app == "forgejo")
+# A device a name leads to that serves nothing HQ knows of.
+DEVICE, DEVICE_NAME, DEVICE_ADDRESS = "printer", f"printer.{ZONE}", "10.100.200.60"
 # A sign-in in front of the DNS server's own page, both on the machine's
 # network: git alone says where each answers, and that one leads to the other.
 # Its name is a level below the wildcard HQ issues, so Caddy serves its own.
@@ -94,6 +100,8 @@ def behind_loopback():
         run = {"network_mode": "host", "port_bindings": [], "exposed_ports": [80, 443, 2019]}
         amend(RUNTIME_KIND, change=run, container=proxy)
     amend(RUNTIME_KIND, change=_on_loopback, host=MACHINE)
+    beside = {"container_port": "3000/tcp", "host_ip": LAN, "host_port": str(SHARED_PORT)}
+    amend(RUNTIME_KIND, change=lambda held: {**held, "port_bindings": [*held["port_bindings"], beside]}, container=TWIN)
     amend(NETWORK_KIND, change=lambda held: {**held, "containers": [*({*held["containers"]} - {docker.FRONT_DOOR})]})
     _routes()
     _records()
@@ -165,6 +173,7 @@ def _routes():
 
     for hostname, _container, port, _image in SERVICES:
         amend("caddy.route", change={"upstream": f"{LOOPBACK}:{port}"}, domain=hostname)
+    amend("caddy.route", change={"upstream": f"{LOOPBACK}:{HOME_PORT}"}, domain=HOME_NAME)
     added = {
         TWIN_NAME: (SSH, EDGE_PORT),
         DOWN_NAME: (SSH, DOWN_PORT),
@@ -186,12 +195,16 @@ def _routes():
     amend("caddy.route", change={"sign_ins": [f"{LOOPBACK}:{GATE_PORT}"]}, domain=TWIN_NAME)
     ports = {container: port for _name, container, port, _image in SERVICES}
     amend("caddy.route", change={"several": [f"{LOOPBACK}:{ports[each]}" for each in SHARED]}, domain=SHARED_NAME)
-    infra.observe([network.declare_rewrite(FORMER_PROXY, network.rewrite(FORMER_NAME))])
+    device = network.rewrite(DEVICE_NAME) | {"answer": DEVICE_ADDRESS}
+    infra.observe(
+        [network.declare_rewrite(FORMER_PROXY, network.rewrite(FORMER_NAME)), network.declare_rewrite(DEVICE, device)]
+    )
     own = {"name": GATE_NAME, "domains": [GATE_NAME]}
     amend("caddy.route", change=lambda held: {**held, "certificate": held["certificate"] | own}, domain=GATE_NAME)
     amend(
         "adguard.rewrite",
         network.rewrite(FORMER_NAME),
+        device,
         *(
             {"connection_ref": ADGUARD, "domain": hostname, "answer": LAN if ref == SSH else tailnet_v4(EDGE)}
             for hostname, (ref, _port) in added.items()

@@ -147,6 +147,18 @@ class Service:
         return _without_tls({facet.id: facet for facet in self.facets}, self.hostname)
 
     @property
+    def only_a_record(self) -> bool:
+        """Whether it is a name a DNS record gives a device HQ knows nothing
+        of: no proxy forwards it and no reading or project says what serves it."""
+
+        origin = self.origin
+        return bool(
+            origin
+            and origin.qualifier
+            and not (origin.routed or origin.serving or self.observed or self.served_by or self.project or self.faults)
+        )
+
+    @property
     def claims(self) -> tuple[Claim, ...]:
         return tuple(claim for facet in self.facets for claim in facet.claims)
 
@@ -236,9 +248,10 @@ def fault_rows(hostname: str, faults: Sequence[str], reader: Principal) -> list[
 
 @derivation("infrastructure.services", reads=ESTATE_READS, vary=estate_variant)
 def _service_catalog() -> tuple[Service, ...]:
-    """Every hostname HQ declares, assembled from the resources that name it."""
+    """Every hostname HQ declares that is more than a record, assembled from the resources that name it."""
 
-    return tuple(_assemble(hostname) for hostname in sorted(declarations().declared))
+    found = map(_assemble, sorted(declarations().declared))
+    return tuple(service for service in found if not service.only_a_record)
 
 
 def ordered_services(found: tuple[Service, ...], favorites: tuple[str, ...]) -> tuple[Service, ...]:

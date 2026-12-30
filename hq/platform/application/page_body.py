@@ -400,7 +400,7 @@ class Section:
             case (DataTable(groups=()) as table,):
                 return table.things
             case (History(groups=(group,)),):
-                return group.things
+                return group.lines
             case (Asked() as asked,):
                 return asked.counts
             case (Change(of=preview),):

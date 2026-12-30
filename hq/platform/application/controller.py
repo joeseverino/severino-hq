@@ -3,7 +3,7 @@
 import hashlib
 import logging
 from collections.abc import Mapping
-from dataclasses import field
+from dataclasses import field, replace
 from datetime import datetime, timedelta
 from functools import partial
 from itertools import chain
@@ -50,7 +50,7 @@ lazy from hq.domains.control_plane.secret_shapes import struck
 from . import agent_access
 from .adoption import manages_through, observes_only
 from .automation_catalog import SourceCatalog
-from .claims import QUEUE_ORDER, Claiming, release_lapsed, stopped
+from .claims import QUEUE_ORDER, Claiming, own_ending, release_lapsed, stopped
 from .conditions import DRIFTED, PROBLEMS, Condition, holding, stamped
 from .infrastructure import controller_contract, resolved_spec, serialize_resource
 from .inventory import keep_stated, read_as, reads_since, strike_removed, tried_since
@@ -886,6 +886,9 @@ def _settle_report(operation: OperationRequest, report: ControllerReport) -> dic
 
     if report.limited:
         return _next_round(operation, report)
+    if report.success and (own := own_ending(operation)):
+        # Its worker read the container it stopped, which HQ runs again since.
+        report = replace(report, message=own, conditions=[])
     result = {
         "message": report.message,
         "detail": report.detail,

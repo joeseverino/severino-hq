@@ -26,6 +26,8 @@ const (
 	// host's own address (confinement.rules).
 	AutomationNetwork = "severino-hq-automation"
 	AutomationSubnet  = "10.231.1.0/24"
+	// AutomationBridge is that network's interface on the host.
+	AutomationBridge = "hq-automation0"
 	// ListenerNetwork is the inbound-events listener's, which reaches public
 	// addresses alone.
 	ListenerNetwork = "severino-hq-listener"
@@ -46,7 +48,7 @@ var listenerEgress = confinement{network: ListenerNetwork, bridge: "hq-listener0
 
 // automationEgress is the automation worker's network, before the runner
 // connections it reaches are added.
-var automationEgress = confinement{network: AutomationNetwork, bridge: "hq-automation0", subnet: AutomationSubnet, table: "severino_hq_automation"}
+var automationEgress = confinement{network: AutomationNetwork, bridge: AutomationBridge, subnet: AutomationSubnet, table: "severino_hq_automation"}
 
 // PublicResolvers are what a confined container resolves names with, public
 // so its lookups take the only path it is allowed: Docker's embedded resolver

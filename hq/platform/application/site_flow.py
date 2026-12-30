@@ -33,8 +33,9 @@ from .caddy_files import contents
 from .change_flow import UNDO, Landed, approval, merged_said, never_started, undone
 from .findings.model import Finding, FindingEstate, FindingRule, Level
 from .findings.steps import ByHand, Do, Yours
-from .labels import capfirst, dotted
+from .labels import capfirst, dotted, say
 from .moments import moment
+from .quoted import Quoted
 from .references import Kind
 from .sequence_steps import PERSON, Step
 from .sequences import Example, HeldBack, Read, SequenceSpec, StepSpec, Then
@@ -308,9 +309,11 @@ def _name(publishing: Publishing) -> Read | None:
     if works and needs and at == DONE:
         return Read(Standing(DONE, needs, word=ACTION_NEEDED, own=True), parts)
     if len(works) == 1:
-        return Read(standing(works[0]))
+        stands = standing(works[0])
+        return Read(replace(stands, note=_answers(publishing)) if at == DONE else stands)
     if works:
-        return Read(Standing(at, counted(len(parts), "name"), own=True), parts)
+        note = (at == DONE and _answers(publishing)) or counted(len(parts), "name")
+        return Read(Standing(at, note, own=True), parts)
     if publishing.status.applied and (refused := refusal(work)) is not None:
         return Read(refused)
     names = publishing.names
@@ -321,6 +324,14 @@ def _name(publishing: Publishing) -> Read | None:
         # What its publish started, which that says as it ends; one called off starts nothing.
         return Read(Standing(IDLE, since=work.completed_at if work is not None else None))
     return Read(Standing(DONE, needs, word=ACTION_NEEDED, own=True)) if needs else None
+
+
+def _answers(publishing: Publishing) -> str:
+    """What a site published is done by; "" for one that did not answer, or was removed."""
+
+    said, name = publishing.status.answered, publishing.names["hostname"]
+    answers = said is not None and any(each.answers for each in said.sites if each.name == name)
+    return say(t"{Quoted(name)} answers") if answers else ""
 
 
 def _unwritten(publishing: Publishing) -> str:

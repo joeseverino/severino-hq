@@ -6,7 +6,6 @@ lazy from urllib.parse import urlsplit
 
 lazy from hq.config.networks import is_loopback
 lazy from hq.domains.control_plane.providers import PROVIDERS
-lazy from hq.platform.application.routes import reverse
 lazy from hq.platform.core.network import host_of, split_endpoint
 
 from .derivations import derivation
@@ -18,10 +17,6 @@ lazy from .pages import PageAction
 lazy from .service_list import listed_service, listed_services
 lazy from .services import Service
 lazy from .web_addresses import web_url
-
-# Where an offered link leads: a page HQ serves, or a web address elsewhere.
-HQ_OWN = "hq"
-OUTSIDE = "outside"
 
 
 def consoles() -> tuple[tuple[str, str], ...]:
@@ -94,14 +89,9 @@ def offered_links() -> list[dict[str, str]]:
     """Every link HQ can offer, derived once per change of what it is read from.
 
     The same for every reader: which of them a person chose is applied after.
-    Each says whether it leads to a page of HQ's own (``where``), which opens
-    in place, or outside, which only a web address can.
     """
 
     outside: dict[tuple[str, str], dict[str, str]] = {}
     for label, href in (*consoles(), *served_sites()):
-        outside.setdefault(_site(href), {"label": label, "href": href, "where": OUTSIDE})
-    return [
-        {"label": "Health endpoint", "href": reverse("health_ready"), "where": HQ_OWN},
-        *outside.values(),
-    ]
+        outside.setdefault(_site(href), {"label": label, "href": href})
+    return [*outside.values()]

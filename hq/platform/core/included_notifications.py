@@ -141,9 +141,9 @@ NOTIFICATIONS = _part(
     **The Notifications page is grouped by what each item asks of its reader** (`decisions.doing`, read from
     the item's own presses, hold and wait, never its rule's fallback remedy): the urgent first,
     whatever they ask, then Run (a press HQ carries out), Approve (a held request or a press that
-    approves a change), Yours (only the reader can do it, outside HQ) and Waiting (work under way, or
-    a time it settles by itself, whatever it offers meanwhile), each headed by its short noun and count
-    (`notifications.by_doing`), their order in Notifications kept within each. A refused press asks nothing, so
+    approves a change), Yours (only the reader can do it, outside HQ), Waiting (work under way, or
+    a time it settles by itself, whatever it offers meanwhile) and Done (work that ended well), each
+    headed by its short noun and how many of it wait on their reader (`notifications.by_doing`), their order in Notifications kept within each. A refused press asks nothing, so
     its row is Yours, and a request decided elsewhere (a deploy held for its reviewer) is held, so
     Approve. No action needed, then Dismissed, follow as one list each. The machine reads carry the
     same class as `doing`. Filters that match nothing offer a way back; they never say

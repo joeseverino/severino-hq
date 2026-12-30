@@ -51,17 +51,16 @@ class RewriteCase(TestCase):
         managing_everything()
         connection("adguard", manages=True, observed_at=self.now)
 
-    def rewrite(self, key, seen: timedelta | None = timedelta(0)):
+    def rewrite(self, key, seen=timedelta(0), **said):
         resource = declare(key, "adguard.rewrite", {"domain": f"{key}.example.test", "answer": "192.0.2.10"})
-        if seen is not None:
-            observed(resource, self.now - seen)
+        observed(resource, self.now - seen, **said)
 
 
 class NarrowedAnswerTests(RewriteCase):
     def test_a_floor_and_a_limit_narrow_what_is_returned_and_never_the_totals(self):
         self.rewrite("skipped", timedelta(hours=9))
         self.rewrite("swept")
-        self.rewrite("never", None)
+        self.rewrite("half", status={"domain": "half.example.test"})
 
         whole = findings(principal=MANAGER)
         floored = findings(principal=MANAGER, severity="serious")

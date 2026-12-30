@@ -33,9 +33,10 @@ from .projection import projected
 from .tone import Tone
 from .ui import counted, ended
 lazy from .adoption import unmanaged
+lazy from .app_updates import managed_containers
 lazy from .containers.hardening import adopts
 lazy from .containers.running import containers
-lazy from .hq_self import own_container
+lazy from .hq_self import is_own, own_container
 lazy from .inventory import record_token
 lazy from .topology_estate import machine_node
 
@@ -129,14 +130,16 @@ def _removed_by(record: ImageRecord) -> tuple[str, ...]:
 
 
 def unrecognized_containers(estate: FindingEstate) -> tuple[Finding, ...]:
-    """A container a sweep found that no compose project declares.
+    """A container a sweep found that no compose project declares, on a
+    machine a connected repository declares containers of.
 
-    Every container that belongs on a machine is created by a compose project,
-    and HQ takes those on by itself. Anything else was started by hand or by
-    something HQ does not know, so it is reported rather than adopted: a
-    container nobody declared must never look like one somebody did.
+    There, every container that belongs is in a Compose file, and HQ takes
+    those on by itself, so one started by hand is reported rather than
+    adopted. Where no repository says what belongs, nothing is out of place,
+    and HQ's own container never is.
     """
 
+    declared = {machine_node(item.machine.name) for item, _managed in managed_containers()}
     nodes = {node.id: node for node in estate.nodes()}
     found: list[Finding] = []
     seen: set[tuple[str, str, str]] = set()
@@ -145,7 +148,10 @@ def unrecognized_containers(estate: FindingEstate) -> tuple[Finding, ...]:
             continue
         name, host = str(item.spec.get("name", "")), str(item.spec.get("host", ""))
         # The sweep did not adopt it, so it has no node of its own; its machine stands for it.
-        if (node := nodes.get(machine_node(host))) is not None and (node.id, name, host) not in seen:
+        node = nodes.get(machine_node(host))
+        if node is None or node.id not in declared or is_own(node.label, name):
+            continue
+        if (node.id, name, host) not in seen:
             seen.add((node.id, name, host))
             found.append(
                 Finding(
@@ -283,7 +289,11 @@ RULES: tuple[FindingRule, ...] = (
     FindingRule(
         "unrecognized-container",
         "Container started outside compose",
-        (Level(Tone.SERIOUS, "a container runs that no compose project started"),),
+        (
+            Level(
+                Tone.SERIOUS, "a container runs that no Compose file declares, where a repository declares the others"
+            ),
+        ),
         unrecognized_containers,
         gathered=True,
         remedy=Yours(Do("Manage it in HQ, or remove it on its machine.", label="Manage or remove")),

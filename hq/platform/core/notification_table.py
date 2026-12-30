@@ -77,14 +77,15 @@ def table(context: Any, items: Iterable[Told], where: Where, *, fold: bool = Fal
 
 def in_groups(context: Any, groups: Iterable[Any], where: Where, *, titled: bool = True) -> DataTable:
     """Notifications under what each item asks (``notifications.by_doing``), a
-    group each, headed with its count unless the card around it is."""
+    group each, headed with how many of it wait on their reader, as every
+    count of them is (``notifications.count_waiting``), unless the card around it is."""
 
     # Untitled, a lone group's words head the section around it.
     bodies = tuple(
         Group(
             group["label"] if titled else "",
             tuple(_entries(context, group["entries"], replace(where, heading=group["label"]))),
-            counted=True,
+            counted=tuple(notifications.asking(group["items"])),
         )
         for group in groups
     )

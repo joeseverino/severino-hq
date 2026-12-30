@@ -135,6 +135,7 @@ func newLaunch(t *testing.T) *launch {
 		DependencyRun:  at("state", "renovate", "dependency-run.json"),
 		MountTable:     at("absent-mounts"),
 		Statfs:         func(string) (free, total uint64, err error) { return 59 << 20, 29 << 30, nil },
+		OwnAddress:     func(context.Context, string) (string, error) { return "192.0.2.10", nil },
 		RebootRequired: at("reboot-required"),
 		Born:           func(string) (time.Time, error) { return time.Date(2029, 12, 31, 18, 0, 0, 0, time.UTC), nil },
 		Mounted:        func(string) error { return nil },

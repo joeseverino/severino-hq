@@ -9,6 +9,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from hq.domains.control_plane.models import ManagedResource, NotManaged, OperationRequest, ProviderConnection
+from hq.domains.control_plane.observations.host import SystemdName
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.control_plane.providers import PROVIDERS, controller_action_policy, validate_spec
 from hq.platform.application.plugin_testing import form_keyed
@@ -21,10 +22,12 @@ from ..adoption import ADOPT, ADOPT_SERVICE, adopt_discovered, manages_through, 
 from ..controller import ControllerReport, claim_next_operation, report_operation
 from ..infrastructure import ManagedResourceCommand, ResourceState, managed, resource_health, save_managed_resource
 from ..inventory import record_inventory
+from ..notifications import PRESS_EACH
 from ..record_errors import PolicyError
 from ..report_testing import bridged, refused_part
 from ..resource_operations import OperationCommand, request_removal
 from ..security import cli_principal
+from ..url_query import with_query
 from ..zones import adopt_zone_records, find_zone
 from .inventory_records import A_RECORD, A_REWRITE, ANOTHER, a_sweep
 
@@ -289,6 +292,24 @@ A_STRAY_CONTAINER = {
 }
 
 
+class OnePressTests(TestCase):
+    def test_one_press_on_several_says_one_toast_naming_each(self):
+        operator(self.client)
+        connection("portainer", "example-portainer", manages=True)
+        swept(**{"portainer.container": [{**CONTAINER, "stack": "", "name": f"example-{n}"} for n in ("cache", "web")]})
+        presses = [
+            reverse("control_plane:adopt_record", args=["portainer.container", item.token]) for item in unmanaged()
+        ]
+
+        url = with_query(reverse(PRESS_EACH, kwargs={"name": ADOPT}), {"press": presses})
+        answered = self.client.post(url, form_keyed({}), follow=True)
+
+        self.assertEqual(
+            [str(message) for message in answered.context["messages"]],
+            ["HQ now manages “example-cache” and “example-web”."],
+        )
+
+
 class AContainerIsWhatAComposeProjectDeclaresTests(TestCase):
     """A container is forgotten once its machine lists it no more: HQ cannot
     create one, so a declaration of a deleted one could never be met."""
@@ -399,6 +420,11 @@ class HQsOwnUnitsAreTheInstalledSetTests(TestCase):
 
         self.sweep(*(a_unit(name, **failed) for name in names))
         self.assertEqual(health(), dict.fromkeys(names, ResourceState.DEGRADED))
+        # All records still opens on what a person declared.
+        declare("example-host", "machine", {"name": "example-host", "addresses": ["192.0.2.10"]})
+        operator(self.client)
+        listed = self.client.get(reverse("control_plane:list")).content.decode()
+        self.assertLess(listed.index("example-host"), listed.index(SystemdName(names[0]).said))
         # Each said once, by the rule that says why and how to start it again.
         rules = [finding["rule"] for finding in findings(principal=cli_principal())["findings"]]
         self.assertEqual((rules.count("unit-failed"), rules.count("reporting-a-fault")), (len(names), 0))

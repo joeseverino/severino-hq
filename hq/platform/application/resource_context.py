@@ -470,8 +470,14 @@ def _grouped(rows: list[Any]) -> tuple[RecordGroup, ...]:
     for kind, members in found.items():
         shown = sorted(members, key=lambda row: (not _unsettled(row), row["name"].casefold()))
         groups.append(RecordGroup(kind, kind_label(kind), tuple(shown), sum(map(_unsettled, members))))
-    # A type with something to look at leads; the rest by name.
-    return tuple(sorted(groups, key=lambda group: (not group.unsettled, group.label.casefold())))
+    # HQ's own units come after what a person has; a type with something to look at leads the rest, then by name.
+    return tuple(sorted(groups, key=lambda group: (_hqs_own(group.kind), not group.unsettled, group.label.casefold())))
+
+
+def _hqs_own(kind: str) -> bool:
+    """Whether records of ``kind`` are the parts HQ itself runs as, on its own machine."""
+
+    return (provider := PROVIDERS.get(kind)) is not None and provider.controller_machine
 
 
 def record_list(rows: list[ManagedResourceListed], *, query: str = "", kind: str = "") -> RecordList:

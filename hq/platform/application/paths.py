@@ -872,8 +872,8 @@ def _upstream(address: str, *, on: str, by: str = "") -> list[Hop]:
         return []
     origin = locate(address, on=on)
     hops = [Hop("upstream", "Forwards to", address), *_machine_hop(origin.host)]
-    port = split_endpoint(address)[1]
-    if origin.host and not origin.container and (said := holders(origin.host, port)):
+    host, port = split_endpoint(address)
+    if origin.host and not origin.container and (said := holders(origin.host, port, at=host)):
         hops.append(
             Hop("container", "Container", unread=f"{get_text_list(list(said), 'and')} each answer on port {port}")
         )

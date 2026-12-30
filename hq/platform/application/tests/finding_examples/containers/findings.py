@@ -78,10 +78,15 @@ def box(*, reach=None, runtimes=(), declared: dict | None = None, compose=(), ra
     return Example(given=given, raises=raises)
 
 
-def started(reference: str, *digests: str, registry: dict | None = None, raises=()) -> Example:
-    """proxy on example-box, started from ``reference``, its image held under ``digests``."""
+def started(reference: str, *digests: str, registry: dict | None = None, held=True, raises=()) -> Example:
+    """proxy on example-box, started from ``reference``, its image held under
+    ``digests`` and, where ``held``, its Compose file in a repository HQ reads."""
 
     def given():
+        if held:
+            project = {"host": "example-box", "name": "proxy", "config_files": ["/srv/apps/proxy/compose.yaml"]}
+            store("portainer.compose_project", project)
+            github(compose=["compose/proxy/compose.yaml"], updater=UPDATER)
         store("portainer.container", *[running("proxy", reference)])
         image = {"connection_ref": "example-portainer", "host": "example-box", "id": DIGEST}
         user = {"container": "proxy", "reference": reference, "service": "proxy"}
@@ -109,16 +114,16 @@ SET_APP = Do(
     value="image: ghcr.io/example/app:v1.3.0",
     label="Set image",
 )
-COMPOSED = ["/opt/apps/kuma/compose.yaml", "/opt/apps/kuma/compose.override.yaml"]
-SET_KUMA = Do(
-    f"On example-box, set the image of kuma in {COMPOSED[1]}.",
-    value="image: docker.io/example/kuma:2",
+COMPOSED = ["/opt/apps/app/compose.yaml", "/opt/apps/app/compose.override.yaml"]
+SET_IN_FILE = Do(
+    f"On example-box, set the image of app in {COMPOSED[1]}.",
+    value="image: ghcr.io/example/app:v1.3.0",
     label="Set image",
 )
-START_KUMA = ByHand.on(
+START_APP = ByHand.on(
     "example-box",
     "Start container",
-    f"docker compose -f {COMPOSED[0]} -f {COMPOSED[1]} up -d kuma-web",
+    f"docker compose -f {COMPOSED[0]} -f {COMPOSED[1]} up -d app-web",
     Why.NO_COMMAND,
 )
 PINNED = f"ghcr.io/example/app:v1.2.1@{TARGET}"
@@ -140,7 +145,6 @@ def held(why: str, primary=("Open containers", LISTED), **said) -> Example:
 
 BOX, EDGE = "example-box", "example-edge"
 APPROVE, APPLY, OPEN_PR = "app_update.approve", "app_update.apply", "app_update.open"
-KUMA = "Update kuma"
 APP = "Update app"
 REPOSITORY = {"compose": ["compose/app/compose.yaml"], "updater": UPDATER}
 # The digest the new pin names, as its publisher attached nothing to it.
@@ -212,7 +216,7 @@ def update(
             return worker_silent(applied_on(*on))
         return applied_on(*on) if on is not None else None
 
-    return Example(given=given, raises=(*raises, KUMA))
+    return Example(given=given, raises=raises)
 
 
 def on_both(changed: Example) -> Example:
@@ -366,7 +370,7 @@ def ahead(*held: str, raises=None) -> Example:
             waiting=waiting,
         )
 
-    return Example(given=given, raises=(AHEAD, KUMA) if raises is None else raises)
+    return Example(given=given, raises=(AHEAD,) if raises is None else raises)
 
 
 # Its release deploys it, which no press of HQ's does.
@@ -664,84 +668,67 @@ EXAMPLES = (
                 reach=OPEN,
                 raises=(f"app: ghcr.io/example/app:v1.2.0 has 2 known vulnerabilities, and {OWN}",),
             ),
-        ),
-        # What no release fixes is said, never raised, wherever it is reached;
-        # one a move fixes, as its update.
-        quiet=(
-            box(),
-            box(advisories=[HIGH], app_tags=("v1.2.0",), reach=OPEN),
-            box(advisories=[UNFIXED], reach=OPEN),
-            box(advisories=[HIGH], reach=OPEN),
-        ),
-    ),
-    Examples(
-        "container-image-update",
-        fires=(
-            # No repository holds them: a person moves each by hand, and a major move says so where the card leads.
-            box(
-                raises=(
-                    Raised(
-                        APP,
-                        gist="v1.2.0 to v1.3.0\xa0· No connected repository has its Compose files.",
-                        steps=(SET_APP,),
-                    ),
-                    Raised(KUMA, primary=("Upgrade to 2 (major)", LISTED)),
-                )
-            ),
-            # The vulnerability a move fixes is a fact of the move, which is as urgent as what reaches it,
-            # where HQ does not know what reaches it as if anyone may, and never less than a move.
-            # A watched one leads with the move on its page, and says how to make it; its title opens
-            # its page, and an unwatched one's its machine's.
+            # Where no repository holds it, the release that fixes it is a person's to move to, as urgent as what reaches it.
             box(
                 advisories=[HIGH],
+                runtimes=(runtime("app", **KEPT),),
                 declared={"app": {}},
                 raises=(
                     Raised(
-                        APP,
+                        on("app", f"{ADVISED}, and v1.3.0 fixes it"),
                         severity=Tone.SERIOUS,
-                        opens="/infrastructure/example-box-app/",
-                        primary=("Upgrade to v1.3.0 (fixes 1)", PLANNED),
+                        primary=("Upgrade plan", PLANNED),
                         steps=(SET_APP,),
-                        evidence=(
-                            ("Container", "app"),
-                            ("Machine", BOX),
-                            ("Fixes", "1 known vulnerability"),
-                            ("Worst severity", "High"),
-                            ("Exposure", "Reach not checked."),
-                        ),
                     ),
-                    Raised(KUMA, opens="/infrastructure/machines/example-box/"),
                 ),
             ),
             # Where its project was read, the file that sets its image is named, and the command that starts it again.
             Example(
                 given=lambda: (
-                    estate(),
-                    store("portainer.runtime", {"host": BOX, "container": "kuma", "service": "kuma-web"}),
-                    store("portainer.compose_project", {"host": BOX, "name": "kuma", "config_files": COMPOSED}),
+                    estate(advisories=[HIGH]),
+                    store("portainer.runtime", {"host": BOX, "container": "app", "service": "app-web"}),
+                    store("portainer.compose_project", {"host": BOX, "name": "app", "config_files": COMPOSED}),
                 ),
-                raises=(APP, Raised(KUMA, steps=(SET_KUMA, *START_KUMA))),
+                raises=(
+                    Raised(
+                        f"app: {ADVISED}, and v1.3.0 fixes it", severity=Tone.SERIOUS, steps=(SET_IN_FILE, *START_APP)
+                    ),
+                ),
             ),
-            box(advisories=[HIGH], reach=OPEN, raises=(Raised(APP, severity=Tone.SERIOUS), KUMA)),
-            box(advisories=[HIGH], reach=PRIVATE, raises=(APP, KUMA)),
-            box(advisories=[HIGH], reach=UNROUTED, raises=(APP, KUMA)),
-            # A newer release that brings a vulnerability is no update to make.
-            box(advisories=[BROUGHT], raises=(KUMA,)),
-            *STATES,
+        ),
+        # What no release fixes, or nothing reaches, is said, never raised.
+        quiet=(
+            box(),
+            box(advisories=[HIGH], app_tags=("v1.2.0",), reach=OPEN),
+            box(advisories=[UNFIXED], reach=OPEN),
+            box(advisories=[HIGH], reach=PRIVATE),
+            box(advisories=[HIGH], reach=UNROUTED),
+        ),
+    ),
+    Examples(
+        "container-image-update",
+        fires=(
+            *(state for state in STATES if state.raises),
             # An image its host builds is moved by the pull request that changes what it is built from.
             local(pull(app="thumb")),
             ahead(),
             # A run of an older commit held for a reviewer leaves the newer one to say.
             ahead("0ld"),
-            # The run held for the commit it deploys is its approval's to say, with the one decision.
-            ahead("abc", raises=(KUMA,)),
         ),
-        # With none open, it is current: no registry says otherwise.
-        quiet=(NEWEST, local()),
-        # The release is out whatever its project, its repository or its
-        # vulnerabilities would say; unable to match its Compose files, it says
-        # HQ has not read them.
-        unread=frozenset({"github.repository", "portainer.compose_project", "registry.upstream"}),
+        # With none open, it is current: no registry says otherwise. A newer
+        # release no repository holds, or that brings a vulnerability, is its page's to say, and the run held
+        # for the commit it deploys is its approval's, with the one decision.
+        quiet=(
+            NEWEST,
+            local(),
+            box(),
+            box(advisories=[HIGH]),
+            box(advisories=[BROUGHT]),
+            ahead("abc", raises=()),
+            *(state for state in STATES if not state.raises),
+        ),
+        # Unable to match its Compose files, it says HQ has not read them.
+        unread=frozenset({"portainer.compose_project"}),
     ),
     Examples(
         "container-image-unpinned",
@@ -763,6 +750,8 @@ EXAMPLES = (
             NEWEST,
             # Pulled under another name, there is nothing to pin to.
             started(f"{PROXY}:1.13.1", f"example/other@{OTHER}"),
+            # With no repository to pin it in, its page says it.
+            started(f"{PROXY}:1.13.1", f"{PROXY}@{DIGEST}", held=False),
             # A registry that does not answer for it is never asked to pin it.
             started(f"{PROXY}:1.13.1", f"{PROXY}@{DIGEST}", registry={"unread": "the registry returned HTTP 401."}),
         ),

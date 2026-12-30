@@ -100,25 +100,29 @@ func widened(held, more string) string {
 	return strings.Join(named, ",")
 }
 
-// LocalNetwork is the network this machine reaches others through, "" where it
-// is not a private one. Connecting a UDP socket picks the route and sends
+// routedFrom is the address this machine reaches others from, the zero one
+// where it has no route. Connecting a UDP socket picks the route and sends
 // nothing.
-func LocalNetwork(ctx context.Context) string {
+func routedFrom(ctx context.Context) netip.Addr {
 	route, err := new(net.Dialer).DialContext(ctx, "udp4", "192.0.2.1:9")
 	if err != nil {
-		return ""
+		return netip.Addr{}
 	}
 	defer route.Close()
-	from, ok := route.LocalAddr().(*net.UDPAddr)
-	if !ok {
-		return ""
-	}
+	from, _ := netip.ParseAddrPort(route.LocalAddr().String())
+	return from.Addr()
+}
+
+// LocalNetwork is the network this machine reaches others through, "" where it
+// is not a private one.
+func LocalNetwork(ctx context.Context) string {
+	from := routedFrom(ctx)
 	addresses, err := net.InterfaceAddrs()
 	if err != nil {
 		return ""
 	}
 	for _, address := range addresses {
-		if held, ok := address.(*net.IPNet); ok && held.IP.Equal(from.IP) {
+		if held, ok := address.(*net.IPNet); ok && held.IP.Equal(from.AsSlice()) {
 			if found, err := networks(held.String()); err == nil && !found[0].IsSingleIP() {
 				return found[0].String()
 			}

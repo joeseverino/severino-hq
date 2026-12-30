@@ -9666,10 +9666,9 @@
           },
           "by_design": {
             "additionalProperties": {
-              "pattern": "\\S",
-              "type": "string"
+              "$ref": "#/components/schemas/Reason"
             },
-            "description": "Such as {\"not-root\": \"It binds port 53.\"}, each check with its reason.",
+            "description": "Each check its job requires it to fail, by its id, and why, such as It binds port 53.",
             "propertyNames": {
               "enum": [
                 "confined",
@@ -9685,7 +9684,23 @@
                 "own-network",
                 "own-process-namespace",
                 "ports-bound"
-              ]
+              ],
+              "type": "string",
+              "x-enumDescriptions": {
+                "confined": "Not confined by seccomp and AppArmor",
+                "health-checked": "No health check",
+                "memory-limited": "No memory limit",
+                "no-devices": "Has a host device",
+                "no-docker-socket": "Mounts the Docker socket",
+                "no-new-privileges": "Can gain privileges",
+                "no-powerful-capability": "Has an extra kernel capability",
+                "no-system-path-writable": "Can write a system path",
+                "not-privileged": "Runs privileged",
+                "not-root": "Runs as root",
+                "own-network": "On the host network",
+                "own-process-namespace": "Shares the host's process list",
+                "ports-bound": "Publishes a port on every interface"
+              }
             },
             "type": "object"
           }
@@ -10676,6 +10691,10 @@
           "PartVariables",
           "PartWorkflowPins"
         ]
+      },
+      "Reason": {
+        "pattern": "\\S",
+        "type": "string"
       },
       "Refusal": {
         "type": "string",

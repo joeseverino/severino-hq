@@ -28,13 +28,13 @@ import (
 //     that site as whoever asked saw it;
 //   - only a site edge.Site.Holds admits, in a file edge.ReadSites accepts,
 //     which is what the server judges it by again;
-//   - only from a branch under sitesBranch, onto the head it read.
+//   - only from a branch under SitesBranch, onto the head it read.
 //
 // The server reads the repository for itself (edge's sites:apply), so nothing
 // this action tells it can put another text there.
 
-// sitesBranch begins every branch a site's change is merged from.
-const sitesBranch = "hq/sites/"
+// SitesBranch begins every branch a site's change is merged from.
+const SitesBranch = "hq/sites/"
 
 // sitesFile is a server's file of sites.
 func sitesFile(server string) string { return edge.ReverseProxy + "/" + server + "/" + edge.SitesName }
@@ -301,7 +301,7 @@ func (p *publishing) run(ctx context.Context, asked runtime.PublishInput) (chang
 	default:
 		title = "Serve " + now.Name + " on " + p.server
 	}
-	merged, at, err := p.landing(sitesBranch, title, asked.Body, was, now).land(ctx)
+	merged, at, err := p.landing(SitesBranch, title, asked.Body, was, now).land(ctx)
 	if err != nil {
 		return false, "", err
 	}
@@ -542,7 +542,7 @@ func (p *publishing) putBack(ctx context.Context, asked runtime.PublishInput, co
 		if held.Changed != commit {
 			err = &ProviderError{Message: sitesFile(p.server) + " changed again since"}
 		} else {
-			merged, _, err = p.landing(sitesBranch+"back/", "Put back: "+title, asked.Body, now, was).land(ctx)
+			merged, _, err = p.landing(SitesBranch+"back/", "Put back: "+title, asked.Body, now, was).land(ctx)
 		}
 	}
 	if err != nil {

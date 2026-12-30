@@ -9,9 +9,9 @@ from typing import Annotated, Any, TypedDict
 from pydantic import Field, field_validator
 
 from hq.platform.application.command_fields import RequiredText, checked
-from hq.platform.application.containers.standard import CHECK_IDS
+from hq.platform.application.containers.standard import CHECK_IDS, STANDARD
 from hq.platform.application.describe import Describe
-from hq.platform.application.json_schemas import MESSAGE
+from hq.platform.application.json_schemas import MESSAGE, choices
 from hq.platform.application.records.fields import OneOf
 
 from ..connection_shapes import API_TOKEN, ConnectionRef
@@ -28,8 +28,11 @@ from ..provider_spec import (
 )
 from ..works_with import WorksWith
 
-# A check of the container standard, by id.
-CheckId = Annotated[str, OneOf(sorted(CHECK_IDS))]
+# A check of the container standard, by id, chosen by what a container that fails it does.
+type HardeningCheck = Annotated[
+    str, OneOf(sorted(CHECK_IDS)), Field(json_schema_extra=choices(sorted((c.id, str(c.unmet)) for c in STANDARD)))
+]
+type Reason = Annotated[str, Field(pattern=r"\S")]
 
 
 class PortainerContainerSpec(ProviderModel):
@@ -51,11 +54,10 @@ class PortainerContainerSpec(ProviderModel):
         max_length=200,
         title="Container",
     )
-    by_design: dict[CheckId, Annotated[str, Field(pattern=r"\S")]] = Field(
-        default_factory=dict,
-        title="Accepted failures",
-        description='Such as {"not-root": "It binds port 53."}, each check with its reason.',
-    )
+    by_design: Annotated[
+        dict[HardeningCheck, Reason],
+        Describe(api="Each check its job requires it to fail, by its id, and why, such as It binds port 53."),
+    ] = Field(default_factory=dict, title="Accepted failures")
 
     @field_validator("by_design")
     @classmethod

@@ -15,6 +15,8 @@ from .findings.steps import ByHand, Why
 from .hq_self import WEB_UNITS, hq_hostnames, is_own, kept_by_systemd, sign_in_hostname
 from .machines import RESOLVES, ROUTES, SIGNS_IN, Serving, connections_inside, served_by, supervision
 
+START_AGAIN = "To start it again, run:"
+
 
 def stopping(_command: object, resource: ManagedResource) -> Change:
     """A stop of the container ``resource`` declares, and what goes with it."""
@@ -30,8 +32,9 @@ def _takes_with_it(resource: ManagedResource) -> Iterator[str | ToRun]:
 
     at = host, name = resource.spec.get("host", ""), resource.spec.get("name", "")
     if is_own(*at) and kept_by_systemd():
-        yield "systemd starts HQ again."
-        yield from _by_hand(host, "To keep it stopped, run:", f"systemctl stop {' '.join(WEB_UNITS)}")
+        yield "HQ stops, then systemd starts it again."
+        for said, verb in (("To keep it stopped, run:", "stop"), (START_AGAIN, "start")):
+            yield from _by_hand(host, said, f"systemctl {verb} {' '.join(WEB_UNITS)}")
         return
     held, ours = served_by().get(at, Serving()), {*hq_hostnames()}
     does = dict(held.through)
@@ -51,7 +54,7 @@ def _takes_with_it(resource: ManagedResource) -> Iterator[str | ToRun]:
         return
     unit = supervision(resource)
     start = f"systemctl start {shlex.quote(unit.unit)}" if unit else f"docker start {shlex.quote(name)}"
-    yield from _by_hand(host, "To start it again, run:", start)
+    yield from _by_hand(host, START_AGAIN, start)
 
 
 def _by_hand(host: str, said: str, command: str) -> Iterator[ToRun]:

@@ -3,14 +3,14 @@
 // It is also the wire the two share: the version, the operation names, the
 // answers and the certificate bundle.
 //
-// The receiver runs as root. The controller's key has the forced command
-// deploy/targets/severino-hq-edge-dispatch, which hands the client's command
-// to it through sudo as one argument, so what it trusts is fixed here:
+// The receiver runs as root. The controller's key is forced to run it through
+// sudo with the client's command as one argument (docs/Deployment.md,
+// Installing the receiver), so what it trusts is fixed here:
 //
 //   - It takes exactly one argument, the operation, matched whole against
 //     Operations. Anything else is refused with exit 126 before anything is
-//     read or started. CheckSites is two arguments, which the dispatcher
-//     cannot hand it, and reads a folder with its caller's own rights.
+//     read or started. CheckSites is two arguments, which the forced
+//     command cannot hand it, and reads a folder with its caller's own rights.
 //   - It reads standard input only for deploy and sites:apply, at
 //     most MaxBody bytes. A deploy body is a Bundle of exactly fullchain.pem and
 //     privkey.pem, both regular files, whose key is the leaf's and whose leaf
@@ -114,6 +114,10 @@ func Redeploy(needed string) string {
 	return "install the receiver of release hq-edge-v" + needed + " or later"
 }
 
+// Program is where a server keeps the receiver, which the controller's key and
+// its account's sudo rule both name.
+const Program = "/usr/local/sbin/severino-hq-edge-controller"
+
 // The operations a receiver answers.
 const (
 	OperationVersion   = "version"
@@ -138,7 +142,7 @@ const refused = 126
 // The container Caddy runs in, where it reads its config from inside it, and
 // where files are validated there first.
 const (
-	caddyContainer = "caddy"
+	CaddyContainer = "caddy"
 	configDir      = "/etc/caddy"
 	candidateDir   = "/tmp"
 	caddyfile      = configDir + "/" + CaddyfileName
@@ -343,7 +347,7 @@ type Routes struct {
 // fails only where Docker cannot answer.
 func (r Receiver) state(ctx context.Context) (Caddy, error) {
 	var said bytes.Buffer
-	out, err := r.dockerOutput(ctx, &said, "ps", "--quiet", "--filter", "name=^"+caddyContainer+"$", "--filter", "status=running")
+	out, err := r.dockerOutput(ctx, &said, "ps", "--quiet", "--filter", "name=^"+CaddyContainer+"$", "--filter", "status=running")
 	if err != nil {
 		return Caddy{}, refuse("Docker did not say whether Caddy is running: %v: %s", err, bytes.TrimSpace(said.Bytes()))
 	}
@@ -389,7 +393,7 @@ func (r Receiver) routes(ctx context.Context, stdout, stderr io.Writer) error {
 		answer.Installed = new(stood.blobs())
 	}
 	if state.Running {
-		if answer.Config, err = r.dockerOutput(ctx, stderr, "exec", caddyContainer, "caddy", "adapt", "--config", caddyfile); err != nil {
+		if answer.Config, err = r.dockerOutput(ctx, stderr, "exec", CaddyContainer, "caddy", "adapt", "--config", caddyfile); err != nil {
 			return err
 		}
 	}
@@ -414,7 +418,7 @@ func (r Receiver) snapshot(stdout io.Writer) error {
 // stage copies files to where Caddy's container has them checked, readable by
 // whichever account Caddy runs as there.
 func (r Receiver) stage(ctx context.Context, stdout, stderr io.Writer, files ...tarFile) error {
-	copyIn := r.Command(ctx, "docker", "exec", "-i", caddyContainer, "tar", "-x", "-C", candidateDir)
+	copyIn := r.Command(ctx, "docker", "exec", "-i", CaddyContainer, "tar", "-x", "-C", candidateDir)
 	hostcore.Feed(copyIn.Cmd, archive(0o644, files...))
 	copyIn.Stdout, copyIn.Stderr = stdout, stderr
 	return copyIn.Run()

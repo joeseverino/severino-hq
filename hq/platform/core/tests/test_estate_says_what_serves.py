@@ -20,11 +20,11 @@ from hq.platform.application.service_context import missing_facets
 from hq.platform.application.service_list import listed_service, listed_services, serialize_service
 from hq.platform.application.topology import topology_as_told
 from hq.platform.application.topology_lenses import apply_lens, lens_for
-from hq.platform.application.whereabouts import ports_held
+from hq.platform.application.whereabouts import holders, ports_held
 from hq.platform.core import seeds
 from hq.platform.core.example_estate.docker import FRONT_DOOR
-from hq.platform.core.example_estate.loopback import TRAPPED_PORT
-from hq.platform.core.example_estate.names import BUILT, EDGE, EDGE_PROXY, MACHINE
+from hq.platform.core.example_estate.loopback import DEVICE_NAME, LOOPBACK, SHARED_PORT, TRAPPED_PORT, TWIN
+from hq.platform.core.example_estate.names import BUILT, EDGE, EDGE_PROXY, LAN, MACHINE
 from hq.platform.core.example_estate.testing import sign_in, throwaway_media
 
 ANSWERED = {"served", "external", "redirect", "ingress"}
@@ -47,7 +47,10 @@ class WhatServesWhatTests(TestCase):
         serving = {at: found.names for at, found in served_by().items()}
         sites = dict(served_sites())
         apps = {(item.machine.name, item.running.name): item for item in running_containers()}
-        for service in listed_services():
+        listed = listed_services()
+        with self.subTest("a name for a device nothing serves is a record alone"):
+            self.assertNotIn(DEVICE_NAME, {service.hostname for service in listed})
+        for service in listed:
             route = service.path.primary
             if route is None:
                 continue
@@ -128,8 +131,11 @@ class WhatServesWhatTests(TestCase):
                     self.assertEqual([rule for rule, part in raised if part == at[1]], [])
                 self.assertNotContains(self.client.get(item.url), "Mark as intended")
         self.assertTrue(stopped)
-        with self.subTest("one port, one container"):
-            self.assertEqual({at: names for at, names in held.items() if len(names) > 1}, {})
+        for (machine, port), names in held.items():
+            with self.subTest("one port of one address, one container", machine=machine, port=port):
+                self.assertEqual({*holders(machine, port, at=LOOPBACK), *holders(machine, port, at=LAN)}, names)
+                self.assertLessEqual(len(holders(machine, port, at=LOOPBACK)), 1)
+                self.assertLessEqual(len(holders(machine, port, at=LAN)), 1)
         named = {name for _machine, name in records}
         for at, port in tailnet_ports().items():
             with self.subTest(port=at):
@@ -146,6 +152,8 @@ class WhatServesWhatTests(TestCase):
         self.assertEqual([port["containers"] for port in opened], [[]] * len(opened))
         (own,) = of_container(machine, BUILT).ports
         self.assertEqual((own["port"], own["state"], own["paths"]), (TRAPPED_PORT, "this machine only", []))
+        shared = [port["containers"] for port in ports if port["port"] == SHARED_PORT]
+        self.assertEqual(shared, [[TWIN], ["forgejo"]])
         # A path from the machine itself reaches loopback.
         (panel,) = of_container(machine, "portainer").ports
         self.assertEqual({path["target"]["container"] for path in panel["paths"]}, {"portainer"})

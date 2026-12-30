@@ -13,7 +13,7 @@ from hq.domains.control_plane.observations.caddy import SERVER_KIND
 from hq.platform.application.action_links import Press
 from hq.platform.application.containers.state import ContainerCount, ContainerState
 from hq.platform.application.entity_links import entity_link
-from hq.platform.application.glance import DASHBOARD_MACHINE, dashboard_machine_selected
+from hq.platform.application.glance import DASHBOARD_MACHINE, dashboard_machine_selected, several_machines
 from hq.platform.application.hq_self import own_machine
 from hq.platform.application.labels import Listed, lower_first, say
 from hq.platform.application.linked import Linked
@@ -418,12 +418,12 @@ class MachineDetailView(RecordPageMixin, TemplateView):
         record = self.record
         if record["declaration"]:
             # The machine's declaration is edited from its own page.
-            actions: list[PageAction | None] = [*declaration_actions(self.declarations.get(record["declaration"]))]
+            declared = self.declarations.get(record["declaration"])
+            actions: list[PageAction | None] = [*declaration_actions(declared)]
             # Whether the dashboard's header shows its telemetry, said by where it stands.
-            shown = dashboard_machine_selected(record["declaration"])
-            actions.append(
-                PageAction.of(Press(DASHBOARD_MACHINE, record["declaration"], variant="off" if shown else "on"))
-            )
+            if declared is not None and several_machines():
+                shown = "off" if dashboard_machine_selected(declared) else "on"
+                actions.append(PageAction.of(Press(DASHBOARD_MACHINE, declared.key, variant=shown)))
         else:
             # Seeded with the name and addresses HQ knows, and back here after
             # saving. What it adds is what HQ cannot read: a role, and a place on the dashboard.

@@ -87,6 +87,19 @@ def _unheard(operation: OperationRequest, message: str = "", reason: str = "", *
 _ACTS_ONCE: Final = {OperationRequest.Action.STOP: "stopped", OperationRequest.Action.RESTART: "restarted"}
 
 
+def own_ending(operation: OperationRequest) -> str:
+    """How a stop or a restart of HQ's own container ended, which HQ having
+    started since it was claimed tells; "" for any other work."""
+
+    did, claimed_at = _ACTS_ONCE.get(OperationRequest.Action(operation.action)), operation.claimed_at
+    if did is None or operation.resource is None or claimed_at is None or claimed_at >= settings.BOOTED_AT:
+        return ""
+    spec = operation.resource.spec
+    if not is_own(spec.get("host", ""), spec.get("name", "")):
+        return ""
+    return "HQ stopped, then started again." if operation.action == OperationRequest.Action.STOP else "HQ restarted."
+
+
 def _repeats(work: OperationRequest) -> bool:
     if work.action == OperationRequest.Action.RUN:
         return work.resource is not None and work.resource.spec.get("retry") == "safe"
@@ -101,11 +114,10 @@ def _untold(operation: OperationRequest) -> None:
     if did is None or operation.resource is None:
         _unheard(operation, lapsed=True)
         return
-    spec, claimed_at = operation.resource.spec, operation.claimed_at
-    if claimed_at and claimed_at < settings.BOOTED_AT and is_own(spec.get("host", ""), spec.get("name", "")):
-        end(operation, OperationRequest.State.SUCCEEDED, {"message": ended(f"HQ {did}"), "changed": True}, lapsed=True)
+    if own := own_ending(operation):
+        end(operation, OperationRequest.State.SUCCEEDED, {"message": own, "changed": True}, lapsed=True)
         return
-    name = record_name(operation.resource.kind, spec, operation.resource.key)
+    name = record_name(operation.resource.kind, operation.resource.spec, operation.resource.key)
     stopped(operation, {}, f"HQ can't tell whether {name} {did}", lapsed=True)
 
 

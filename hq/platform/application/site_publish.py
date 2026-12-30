@@ -65,6 +65,7 @@ from .site_servers import (
     git_host,
     leads_to,
     leaving,
+    led,
     line_of,
     loads,
     machine_behind,
@@ -96,8 +97,8 @@ lazy from .whereabouts import holder
 
 # The workflow each is a step of (``site_flow``), by its name.
 WORKFLOW: Final = "site"
-# What a change calls the address its site's name leads to.
-DNS_NAME = "Name points to"
+# What a change calls each name it moves, with where that leads.
+DNS_NAME = "DNS name"
 PUBLISH: Final[str] = ACTION_CAPABILITY[OperationRequest.Action.PUBLISH]
 # Its presses beside the form's own, by the words each says.
 CHANGE, AGAIN, RETRY, REVIEW = "change", "again", "retry", "review"
@@ -222,13 +223,10 @@ class SiteChange:
         One HQ writes none of is a person's to move (``warnings``)."""
 
         lets_in = {"Access": LETS_IN.get(site["snippet"], site["snippet"])} if site and self.now else {}
-        named = {} if self.dns.unwritten or not leads else {DNS_NAME: leads}
-        gives_up = {self._old: left} if self.renames and not self.left.unwritten else {}
-        return {self.server.file: f"{text_of(site)}\n" if site else "", **lets_in, **named, **gives_up}
-
-    @property
-    def _old(self) -> str:
-        return f"{self.renames} points to"
+        ways = (self.name, self.dns, leads), (self.renames, self.left, left)
+        at = [led(name, address) for name, way, address in ways if address and not way.unwritten]
+        named = {DNS_NAME: get_text_list(at, "and")} if at else {}
+        return {self.server.file: f"{text_of(site)}\n" if site else "", **lets_in, **named}
 
     @property
     def _behind(self) -> str:
@@ -299,9 +297,9 @@ class SiteChange:
         move = Move(what=self.name, before=before, after=after)
         server = entity_link("machine", self.server.name)
         on = (Place(name=server.label, url=server.url),)
-        ways = {DNS_NAME: self.dns, **({self._old: self.left} if self.left.was != self.left.now else {})}
+        ways = (self.name, self.dns), *([(self.renames, self.left)] if self.left.was != self.left.now else [])
         weighed = tuple(
-            Weighed(label=label, said=way.moves, because=way.unwritten) for label, way in ways.items() if way.moves
+            Weighed(label=DNS_NAME, said=said, because=way.unwritten) for name, way in ways if (said := way.moves(name))
         )
         return Flow(WORKFLOW, self.name, Carried(names=self.names, moves=(move,), on=on, weighed=weighed))
 
@@ -404,13 +402,14 @@ def _gives_up(name: str) -> None:
 
 
 def _snippet(asked: str, name: str, server: SiteServer, was: CaddySite | None, before: CaddySite | None) -> str:
-    """The snippet that serves ``name``: its site's own, or the one it had
-    ``before`` what is undone; else, of those any site may use, one that lets
+    """The snippet that serves ``name``: the one its line had ``before`` what
+    is undone, or its site's own; else, of those any site may use, one that lets
     in who is ``asked`` and has a certificate for it (``LETS_IN``)."""
 
     its = [site["snippet"] for site in (was, before) if site]
     asked = asked or next(iter(its), "")
-    if asked in its and asked in server.snippets and asked not in LETS_IN:
+    back = before is not None and asked == before["snippet"]
+    if asked in its and asked in server.snippets and (back or asked not in LETS_IN):
         return asked
     lets_in = [each for each in server.offered if not asked or LETS_IN[each] == LETS_IN.get(asked)]
     if not lets_in:
@@ -599,7 +598,8 @@ def _names_settled(operation: OperationRequest, server: SiteServer) -> dict[str,
     if (row := operation.instance) is not None and not resolves(names["hostname"], server).unwritten:
         # What was a person's to point leads there now.
         held = carried(row)
-        weighed = tuple(each for each in held.weighed if each.label != DNS_NAME or not each.because)
+        its = f"{names['hostname']} "
+        weighed = tuple(each for each in held.weighed if not (each.because and each.said.startswith(its)))
         row.carries = held.model_copy(update={"weighed": weighed}).stored
         row.save(update_fields=["carries"])
     moved = _moved_since(names, server)

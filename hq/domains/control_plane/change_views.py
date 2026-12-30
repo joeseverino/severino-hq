@@ -14,6 +14,7 @@ from hq.platform.application.action_links import Press
 from hq.platform.application.approval_review import check_first, compare
 from hq.platform.application.approval_subjects import Change as AskedChange
 from hq.platform.application.capabilities import command_spec
+from hq.platform.application.change_flow import UNDO
 from hq.platform.application.entity_links import page_url
 from hq.platform.application.input_errors import MISWRITTEN, problem
 from hq.platform.application.instances import started
@@ -149,9 +150,13 @@ class AskedPress(PageMixin, QueuedPress):
             back, read = page_url(change.kind, change.key), {**read, **change.read}
             # It sends what its page shows, whatever a link drawn before named.
             named |= {name: value for name, value in change.read.items() if name in fields}
-            pressed = Press(self.submits, dict(self.kwargs), filed, sends=named, confirms=True)
+            # One route takes several of its command's modes: one that names what it undoes is that.
+            mode = UNDO if named.get("undoes") else next(each for each in self.variants if each != UNDO)
+            pressed = Press(self.submits, dict(self.kwargs), filed, variant=mode, sends=named, confirms=True)
             press = PageAction.of(pressed, primary=True)
-            said = (*_compared(change), *((Cell(self.note),) if self.note else ()))
+            # With nothing before it there is no earlier state to go back to.
+            note = self.note if any((change.before or {}).values()) else ""
+            said = (*_compared(change), *((Cell(note),) if note else ()))
         except HostRefusal as refused:
             said = (Notice("Not possible", str(refused)),)
         of = read.get(self.of, "")

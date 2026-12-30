@@ -13,7 +13,7 @@ name: HQ Edge
 on:
   push:
     branches: [main]
-    paths: [go.mod, "controller/**.go", "deploy/targets/severino-hq-edge-*"]
+    paths: [go.mod, "controller/**.go"]
   # To finish a release a failed run left out.
   workflow_dispatch:
 

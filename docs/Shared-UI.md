@@ -900,13 +900,13 @@ Every table of audit events is this part, its rows the ones the audit log draws 
 drawn by `{% data_table %}`): the audit log, an event's other events, a record's recent
 changes and a run's chain. On a phone only What and When stay, so What's second line says how it
 came out. Each group (`history.HistoryGroup`) is a `tbody` under its heading row where it has a
-label, its count every row of history it draws (`HistoryGroup.count`, which a section heading
-the table reads too), and a group that starts folded away (`folds`) marks each of its rows as
+label, its count every row of history it draws; a section's heading counts its lines alone, never
+what is folded beneath one; and a group that starts folded away (`folds`) marks each of its rows as
 folded under its heading. An event that changed things heads them: its gutter holds the fold
 rather than the row's own toggle. A fold carries at most `history.SHOWN` of what the event
 changed, and a last row counts the others and links to the list of them all. Each row's User,
 Action and Message are one audit row's: the line's own row, else its newest, so a row names who
-did what it says, its "approved by" opening the approval's entry where one was decided. A chain's
+did what it says, but a chain's title, which is its first step's: what was asked; its "approved by" opening the approval's entry where one was decided. A chain's
 steps run oldest first, each later one's time how long after the first it came; each step and
 the rows beneath it open the one page that holds the whole step (a run's, an approval's entry,
 else its record's), and a title opening the page the table is drawn on is no link. Its headings
@@ -1055,9 +1055,9 @@ each item says of itself.
 **The Notifications page is grouped by what each item asks of its reader** (`decisions.doing`, read from
 the item's own presses, hold and wait, never its rule's fallback remedy): the urgent first,
 whatever they ask, then Run (a press HQ carries out), Approve (a held request or a press that
-approves a change), Yours (only the reader can do it, outside HQ) and Waiting (work under way, or
-a time it settles by itself, whatever it offers meanwhile), each headed by its short noun and count
-(`notifications.by_doing`), their order in Notifications kept within each. A refused press asks nothing, so
+approves a change), Yours (only the reader can do it, outside HQ), Waiting (work under way, or
+a time it settles by itself, whatever it offers meanwhile) and Done (work that ended well), each
+headed by its short noun and how many of it wait on their reader (`notifications.by_doing`), their order in Notifications kept within each. A refused press asks nothing, so
 its row is Yours, and a request decided elsewhere (a deploy held for its reviewer) is held, so
 Approve. No action needed, then Dismissed, follow as one list each. The machine reads carry the
 same class as `doing`. Filters that match nothing offer a way back; they never say

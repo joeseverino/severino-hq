@@ -561,7 +561,7 @@ def _pocket_id_reading(state: PocketIDState, grants: dict) -> dict:
             "found": True,
             "device_code": not itself,
             "restricted": right,
-            "groups": ["admins" if itself else "family"] if right else [],
+            "groups": ["family"] if right and not itself else [],
             "itself": itself,
             "keys": [EXAMPLE_OTHER_THUMBPRINT] if itself else [],
             "replay": itself,

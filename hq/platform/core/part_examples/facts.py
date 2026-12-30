@@ -708,6 +708,7 @@ FACTS_STATES = {
             Fact(Counted(1, "Example draft", "Example drafts"), detail="22 published", url="/example/drafts/"),
             Fact("Example expenses", "$1,204.50", "All deductible est.", url="/example/expenses/"),
             Fact(Counted(3, "Example image", "Example images"), detail=_CUT),
+            Fact(Counted(10, "Example host", "Example hosts"), drawing=hosts()),
         ),
         premise=(_WHOLE, ".fact"),
     ),

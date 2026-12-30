@@ -10,13 +10,14 @@ from django.utils import timezone
 
 from hq.domains.control_plane.certificate_authorities import authority_name
 from hq.domains.control_plane.dns_lookup import LookupNotFound, LookupUnavailable
-from hq.domains.control_plane.observations.public_registry import ADDRESS_KIND, DOMAIN_KIND
+from hq.domains.control_plane.observations.public_registry import ADDRESS_KIND, DOMAIN_KIND, RDAP
 from hq.domains.control_plane.permissions import Cloudflare
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.control_plane.reading_due import ReadingDue
 from hq.platform.application.report_testing import certificate_served, refused_part
 from hq.platform.core.testing import READER, connection, declare, operator
 
+from ..connections.credential_sight import Standing, read_through
 from ..estate import estate_reading
 from ..facts import Subject, readings
 from ..inventory_testing import store
@@ -450,8 +451,13 @@ class PublicRegistryRefreshTests(TestCase):
             self.refresh(addresses=("203.0.113.7",), allocations=answers, force=True)
             return ProviderInventory.objects.get(kind=ADDRESS_KIND).records[0]
 
+        def works():
+            return [Standing.of(seen).failed for seen in read_through(RDAP, "").sights if seen.kind == ADDRESS_KIND]
+
         answered = look(self.allocation)
+        self.assertEqual(works(), [False])
         refused = look(mock.Mock(side_effect=LookupUnavailable("Too many requests.")))
+        self.assertEqual(works(), [True], "a connection stands as its last read went")
         again = mock.Mock(side_effect=AssertionError("asked again at once"))
 
         self.assertEqual({**refused, "refused_at": None}, {**answered, "refused_at": None})

@@ -238,7 +238,8 @@ if HYPOTHESIS:
                 lambda: self.test.ask(playbook, *hosts, principal=asker, flow=flow, preview=preview), at_once=at_once
             )
             self.steps.setdefault(run.pk, flow)
-            assert [run] == same or (not same and run not in waiting), f"{run} answers an ask {same} waits for"
+            # Two alike wait once a run is let go by a worker gone silent, after another was asked for.
+            assert run in same or (not same and run not in waiting), f"{run} answers an ask {same} waits for"
             assert {*waiting, run} == {*self._runs(State.QUEUED, RUN)}, "an ask ended a run that waits"
 
         @rule(playbook=sampled_from((CHECK.id, LOOK.id)), host=sampled_from((APP, DB)), flow=sampled_from(STEPS))

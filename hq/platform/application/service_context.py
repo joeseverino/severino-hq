@@ -85,12 +85,13 @@ def _activity(service, _project) -> Section | None:
     """What has recently happened to the things behind this name.
 
     Audit entries name the object they changed, and the objects behind a service
-    are its resources, so the tie is the key each already carries. Kept to the
-    resources rather than the whole log: this answers "what changed here", not
-    "what changed".
+    are its resources and the workflows of its name, so the tie is the key each
+    already carries. Kept to those rather than the whole log: this answers
+    "what changed here", not "what changed".
     """
 
-    return recent_changes(record_timeline(*(claim.resource_key for claim in service.claims)), limit=6, hide_who=True)
+    keys = (claim.resource_key for claim in service.claims)
+    return recent_changes(record_timeline(service.hostname, *keys), limit=6, hide_who=True)
 
 
 def recent_changes(
@@ -134,7 +135,7 @@ def recent_work(
         return None
     # The page or the Machines column names each run's machines.
     said = [replace(run, evidence=replace(run.evidence, machines_said=True)) for run in runs]
-    leads = ("Playbook",) if by_machine else ("Requested", "Machines")
+    leads = ("Action",) if by_machine else ("Requested", "Machines")
     return Section(
         "Recent runs",
         _work_table(leads, _run_lead if by_machine else _playbook_lead, said, principal=principal),
@@ -253,11 +254,14 @@ def _playbook_lead(run: WorkRun) -> tuple[Cell, ...]:
 def _change_lead(run: WorkRun) -> tuple[Cell, ...]:
     """The record it was of and the change. A record a change ended (a pull
     request its merge closed) is gone, the change kept. A playbook's record
-    has its run's title, so the change is that it ran."""
+    has its run's title and a publish keeps none, so the change is that it ran."""
 
+    ran = OperationRequest.Action.RUN.label
+    if run.kind == OperationRequest.Action.PUBLISH:
+        return (*_run_lead(run), Cell(ran))
     if not run.record:
         return (Cell("Record deleted", muted=True), *_run_lead(run))
-    change = OperationRequest.Action.RUN.label if run.procedure and not run.preview else run.title
+    change = ran if run.procedure and not run.preview else run.title
     return (Cell.of(run.record), Cell(change, run.url))
 
 

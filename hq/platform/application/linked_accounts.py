@@ -332,6 +332,15 @@ def signed_in_as(key: str) -> User | None:
     return people.filter(linked_accounts__provider=LinkedAccount.Provider.SIGN_IN, linked_accounts__login=key).first()
 
 
+def sign_ins() -> dict[str, User]:
+    """Each person who may sign in and holds a role, with it, by their sign-in key."""
+
+    links = LinkedAccount.objects.filter(
+        provider=LinkedAccount.Provider.SIGN_IN, user__is_active=True, user__person_role__isnull=False
+    )
+    return {link.login: link.user for link in links.select_related("user__person_role")}
+
+
 def bind_sign_in(user, key: str) -> None:
     """Hold ``user`` to the subject that signed in as them, from now on."""
 

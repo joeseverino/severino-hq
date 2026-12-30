@@ -204,7 +204,8 @@ class Cell:
     # It leads with the toggle that opens the rows folded under its row.
     fold: bool = False
     # What follows it on its line, a run its value leads as the run's first
-    # item; then its lines beneath, each one value.
+    # item; then its lines beneath, each one value. Any given with more of its
+    # own is opened there (``_open``).
     parts: Listed[Cell] = Listed()
     # Its parts, a dotted run (``drawn_tables._line_run``):
     # the first few size the column, the rest show as far as the line holds.
@@ -241,12 +242,11 @@ class Cell:
         values += [self.status is not None, self.piece is not None]
         if sum(values) + (self.field is not None) > 1:
             raise ValueError("A cell's value is one of words, a moment, an amount, a state, a piece or a field.")
+        if any(map(_holds_more, self.parts)) or any(line.lines or line.below for line in self.lines):
+            self._open()
         within = (*self.parts, *self.lines, *(line for block in self.below for line in block.lines))
-        nested = [part.parts for part in self.parts if part.shows != "gist"] + [
-            part.lines or part.below for part in within
-        ]
-        held = [part.fold or part.field is not None for part in within]
-        if any(nested) or any(held) or (self.fit and any(join != "dots" for join, _ in self.parts.joined())):
+        held = [part.fold or part.field is not None or part.lines or part.below for part in within]
+        if any(held) or (self.fit and any(join != "dots" for join, _ in self.parts.joined())):
             raise ValueError(
                 "A cell's parts are each one value or its gist's run, a fitted run's dotted, and each of its lines one value and its parts."
             )
@@ -254,6 +254,17 @@ class Cell:
         apart = (*(self.parts if self.fit else ()), *beneath, *(part for line in beneath for part in line.parts))
         if any(part.shows == "gist" for part in apart):
             raise ValueError("A gist follows the words of its cell's own line, never in a run or a line beneath.")
+
+    def _open(self) -> None:
+        """Take what each cell on its line and beneath it holds as its own: what
+        follows one there follows on, and its lines and blocks go beneath."""
+
+        each = (*self.parts, *self.lines)
+        beneath = [line for part in self.parts for line in part.lines]
+        beneath += [one for line in self.lines for one in (replace(line, lines=(), below=()), *line.lines)]
+        object.__setattr__(self, "below", (*self.below, *(block for one in each for block in one.below)))
+        object.__setattr__(self, "parts", _on_a_line(self.parts))
+        object.__setattr__(self, "lines", tuple(beneath))
 
     @classmethod
     def saying(cls, said: Said) -> Cell:
@@ -453,6 +464,28 @@ class Cell:
         return "" if words else next((said for each in (*self.parts, *self.lines) if (said := each.sort_value)), "")
 
 
+def _holds_more(part: Cell) -> bool:
+    """Whether a part of a line is more than one value, or its gist's run."""
+
+    return bool(part.lines or part.below or (part.parts and part.shows != "gist"))
+
+
+def _on_a_line(run: Listed[Cell]) -> Listed[Cell]:
+    """``run`` with each part one value, those that followed it a run it leads."""
+
+    def one(part: Cell | Listed[Cell]) -> Cell | Listed[Cell]:
+        if isinstance(part, Listed):
+            return _on_a_line(part)
+        if not _holds_more(part):
+            return part
+        if part.shows == "gist":
+            return replace(part, lines=(), below=())
+        value = replace(part, parts=Listed(), lines=(), below=())
+        return Listed(None if value.says_nothing else value, part.parts, join=part.parts.join)
+
+    return Listed(*map(one, run.items), join=run.join)
+
+
 # The words drawn as written wherever they stand; a ``Phrase`` or an ``Age`` opens on a capital.
 _WORDS = frozenset({str, Figure, Code, Quoted})
 # What a plain cell declares beside its words: that it heads or names its row, and its role.
@@ -507,9 +540,8 @@ def _run(said: Listed[Any], *, opens: bool = True) -> Listed[Cell]:
         elif not (cell := Cell.saying(each)).says_nothing:
             # HQ's words that join a thing to its line are quieter than the thing.
             joins = names and type(each) is str and each[:1].islower()
-            itself = replace(cell, parts=Listed(), muted=cell.muted or joins)
-            shown = itself if first else _cased(itself, as_later)
-            kept.append(Listed(None if itself.says_nothing else shown, *cell.parts, join=cell.parts.join))
+            itself = replace(cell, muted=cell.muted or joins)
+            kept.append(itself if first else _cased(itself, as_later))
     return Listed(*kept, join=said.join)
 
 
@@ -770,8 +802,9 @@ class Group:
     label: str
     rows: tuple[Row, ...]
     _: KW_ONLY
-    # Its heading says how many things its rows show (``things``).
-    counted: bool = False
+    # Its heading says how many things its rows show (``things``), or, given
+    # them, how many of those are what is counted.
+    counted: bool | tuple[Any, ...] = False
     # What holds for its rows alike, said once beside its name.
     shares: Listed[Cell] = field(default_factory=Listed)
     folds: str = ""
@@ -795,7 +828,7 @@ class Group:
     def count(self) -> int | None:
         """What its heading counts, when it counts."""
 
-        return len(self.things) if self.counted else None
+        return len(self.things if self.counted is True else self.counted) if self.counted else None
 
     @property
     def says_more(self) -> bool:

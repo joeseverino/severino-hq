@@ -43,7 +43,7 @@ def steps(principal: Principal) -> tuple[SetupStep, ...]:
     A step is offered once what it needs exists, and done by the fact the
     figure it leads to counts."""
 
-    machines = bool(machine_catalog())
+    choice = len(machine_catalog()) > 1
     manager = registration()
     controlled = cadence.controller_possible()
     found = (
@@ -73,7 +73,7 @@ def steps(principal: Principal) -> tuple[SetupStep, ...]:
             bool(dashboard_machines()),
             needs=Capability.ARRANGE_DASHBOARD,
         )
-        if machines
+        if choice
         else None,
         SetupStep(
             "pocket-id-manager",

@@ -21,7 +21,7 @@ from hq.domains.control_plane.providers import PROVIDERS
 from hq.platform.application.infrastructure import AUTHORED_KINDS
 from hq.platform.application.markup_testing import all_elements, text
 from hq.platform.application.plugin_testing import form_keyed
-from hq.platform.core.testing import declare, managing_everything, operator
+from hq.platform.core.testing import connection, declare, managing_everything, operator
 
 from ..approval_subjects import Declaration
 from ..checks import broken
@@ -158,7 +158,6 @@ class ResourceFormViewTests(TestCase):
 
     def test_a_refused_save_rerenders_the_form_with_the_reason(self):
         from hq.platform.application.adoption import write_gap
-        from hq.platform.core.testing import connection
 
         connection("adguard", manages=False)
         gap = write_gap("adguard.rewrite", {})
@@ -207,7 +206,10 @@ class HeldChoiceTests(TestCase):
             answer = self.client.post(url, {**posted, **chosen})
             return answer.status_code, ManagedResource.objects.get(key="app-dns").spec["answer"]
 
-        self.assertIn("example-host", text(self.client.get(url).content.decode()))
+        connection("portainer", endpoint="http://10.0.0.53:9000")
+        offered = text(self.client.get(url).content.decode())
+        self.assertIn("example-host", offered)
+        self.assertIn("10.0.0.53", offered, "an address HQ reads a service at, on no machine it knows")
         # Drawn holding an address no machine has, and sent back untouched.
         self.assertEqual(held(), (302, "10.0.0.10"))
         self.assertEqual(held(answer="192.0.2.10"), (302, "192.0.2.10"))

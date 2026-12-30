@@ -257,9 +257,10 @@ class StopTests(Estate):
             offline = self.said("example-web")
             with mock.patch.dict("os.environ", {HANDOFF: "3"}):
                 restarts = self.said("example-web")
-        self.assertEqual((offline[0], restarts[0]), ("HQ goes offline.", "systemd starts HQ again."))
+        self.assertEqual((offline[0], restarts[0]), ("HQ goes offline.", "HQ stops, then systemd starts it again."))
         self.assertIn("docker start example-web", offline[1])
         self.assertIn("systemctl stop", restarts[1])
+        self.assertIn("systemctl start", restarts[2])
 
     def test_an_approval_and_a_container_chosen_on_the_command_page_say_it_before_the_press(self):
         agent = Principal("example-agent", "mcp", frozenset(Capability))

@@ -210,21 +210,36 @@ def panel_specs(
 
 @projected
 def dashboard_machines() -> tuple[ManagedResource, ...]:
-    """The machines chosen for the dashboard, read once per page: the panels and
+    """The machines the dashboard shows, read once per page: the panels and
     the first steps both ask."""
 
     return chosen_machines()
 
 
 def chosen_machines() -> tuple[ManagedResource, ...]:
-    """Enabled declared machines selected for the dashboard, in operator order."""
+    """The enabled declared machines selected for the dashboard, in operator
+    order, or the one there is where nothing is to choose between."""
 
-    return tuple(
+    placed = tuple(
         placement.machine
         for placement in DashboardMachine.objects.select_related("machine").filter(
             machine__kind="machine", machine__enabled=True
         )
     )
+    return placed or (() if several_machines() else _first_machines())
+
+
+def several_machines() -> bool:
+    """Whether which machine the dashboard shows is a choice: with one, it is that one."""
+
+    return len(_first_machines()) > 1
+
+
+@projected
+def _first_machines() -> tuple[ManagedResource, ...]:
+    """Enough of the enabled declared machines to tell one from several."""
+
+    return tuple(ManagedResource.objects.filter(kind="machine", enabled=True)[:2])
 
 
 def machine_routes(
@@ -243,8 +258,8 @@ def machine_routes(
     return routes
 
 
-def dashboard_machine_selected(key: str) -> bool:
-    return DashboardMachine.objects.filter(machine__key=key, machine__kind="machine", machine__enabled=True).exists()
+def dashboard_machine_selected(resource: ManagedResource) -> bool:
+    return resource in chosen_machines()
 
 
 DASHBOARD_MACHINE = "dashboard.machine.select"
@@ -270,18 +285,16 @@ class DashboardMachineSet(TypedDict):
 def select_dashboard_machine(command: DashboardMachineCommand, *, current: ManagedResource) -> DashboardMachineSet:
     resource = current
     shown = DashboardMachine.objects.filter(machine=resource).exists()
-    if command.selected == shown:
-        return {"ok": True, "machine": resource.key if shown else ""}
-    if command.selected:
+    if command.selected and not shown:
         last = DashboardMachine.objects.aggregate(value=Max("position"))["value"]
         placement = DashboardMachine(machine=resource, position=(last + 1) if last is not None else 0)
         say_on_save(placement, f"{record_name(resource.kind, resource.spec, resource.key)} shown on the dashboard")
         placement.save()
-    else:
+    elif shown and not command.selected:
         placement = DashboardMachine.objects.select_related("machine").get(machine=resource)
         say_on_delete(placement, f"{record_name(resource.kind, resource.spec, resource.key)} taken off the dashboard")
         placement.delete()
-    return {"ok": True, "machine": resource.key if command.selected else ""}
+    return {"ok": True, "machine": resource.key if dashboard_machine_selected(resource) else ""}
 
 
 @cache

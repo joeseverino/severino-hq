@@ -24,12 +24,12 @@ import (
 //     none of its name;
 //   - never a path marked fixed, and never one into fixed;
 //   - only a path judged admits, in a list that then reads as before but for it;
-//   - only from a branch under firewallBranch, onto the head it read.
+//   - only from a branch under FirewallBranch, onto the head it read.
 //
 // The servers take it from git by a playbook of their own, which a preview
 // says first, so nothing this action tells reaches a firewall.
 
-const firewallBranch = "hq/firewall/"
+const FirewallBranch = "hq/firewall/"
 
 func (r *Registry) firewallSave(ctx context.Context, spec runtime.GitHubFirewallPathSpec, _ Object) (Result, error) {
 	asked, err := runtime.AskedFrom(ctx, runtime.Pending_Input.AsSaveInput)
@@ -46,7 +46,7 @@ func (r *Registry) firewallSave(ctx context.Context, spec runtime.GitHubFirewall
 	}
 	merged, at, err := landing{
 		r, git, firewallFolder, firewallFolder + "/" + spec.Server + "/" + firewallPathsFile,
-		firewallBranch, saveTitle(asked) + " " + spec.Server + "'s firewall", asked.Body,
+		FirewallBranch, saveTitle(asked) + " " + spec.Server + "'s firewall", asked.Body,
 		func(files serverFolders) (*string, error) {
 			return files.firewallList(spec.Server).changed(asked.Was, asked.Now)
 		},

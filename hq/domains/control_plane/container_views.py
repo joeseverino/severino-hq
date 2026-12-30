@@ -218,10 +218,10 @@ class WatchedContainer:
 
 
 class ContainerListView(PageMixin, TemplateView):
-    """Led by what to act on: a version with an update (``has_update``, as
-    its row, its finding and every count judge it), or a vulnerable one the
-    internet may reach (``asks_you``), each once however many containers run
-    it. Then every container, one row each."""
+    """Led by what to act on, as its finding judges it: a version with an
+    update a repository holds, or a vulnerable one the internet may reach
+    (``asks_you``), each once however many containers run it. Then every
+    container, one row each."""
 
     page_title = "Containers"
     page_reads = ("portainer.container",)
@@ -259,16 +259,18 @@ class ContainerListView(PageMixin, TemplateView):
         needs: dict[str, list[dict[str, Any]]] = {"Update now": [], "No update yet": []}
         for running in by_image.values():
             lead, standing = running[0], running[0].standing
-            if standing.state != VULNERABLE and not has_update(lead):
+            state, moves = update_state(lead), has_update(lead)
+            asks = standing.state == VULNERABLE and asks_you(running)
+            # A newer release no repository holds is its row's to say, below.
+            if not asks and (state is None or not moves or state.kind == UpdateKind.BY_HAND):
                 continue
-            state = update_state(lead)
             group = {
                 "standing": standing,
                 "containers": running,
                 "state": state,
                 "plan": state.plan if state is not None else None,
             }
-            if state is not None and has_update(lead):
+            if state is not None and moves:
                 act, working = state.control(back), state.working
                 # With no step to offer and no work under way, why it offers none.
                 unoffered = "" if act or working else state.unoffered
@@ -276,7 +278,7 @@ class ContainerListView(PageMixin, TemplateView):
                 needs["Update now"].append(
                     {**group, "said": said, "act": act, "working": working, "unoffered": unoffered}
                 )
-            elif standing.state == VULNERABLE and asks_you(running):
+            else:
                 needs["No update yet"].append(group)
         return needs
 

@@ -3,7 +3,7 @@
 A push to main releases the receiver under the version it prints, once
 (``.github/workflows/hq-edge.yml``), so code that changed under a released
 version would reach no server. Its code is the packages of this module its
-binary is built from and the files released beside it."""
+binary is built from."""
 
 import re
 import subprocess
@@ -24,7 +24,7 @@ def sources() -> list[str]:
         cwd=ROOT, capture_output=True, text=True, check=True,
     )  # fmt: skip
     folders = {Path(each).relative_to(ROOT.resolve()).as_posix() for each in built.stdout.split()}
-    return [f":(glob){folder}/*.go" for folder in sorted(folders)] + ["deploy/targets/severino-hq-edge-*"]
+    return [f":(glob){folder}/*.go" for folder in sorted(folders)]
 
 
 def version(source: str) -> int:

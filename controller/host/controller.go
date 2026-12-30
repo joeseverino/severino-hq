@@ -68,6 +68,8 @@ type Controller struct {
 	// Statfs what asks a filesystem its space (hostcore.Statfs).
 	MountTable string
 	Statfs     func(path string) (free, total uint64, err error)
+	// OwnAddress is this server's own network address (OwnAddress).
+	OwnAddress func(ctx context.Context, address string) (string, error)
 	// RebootRequired is the flag an update leaves when it waits on a restart
 	// (hostcore.RebootRequired), and Born when a file was created
 	// (born.At).

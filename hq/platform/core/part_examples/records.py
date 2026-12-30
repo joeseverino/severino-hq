@@ -9,7 +9,6 @@ lazy from django.templatetags.static import static
 
 from hq.platform.application.action_links import read_link
 from hq.platform.application.linked import Linked
-from hq.platform.application.outward_links import HQ_OWN, OUTSIDE
 from hq.platform.application.tables import Fact
 from hq.platform.application.tone import Tone
 from hq.platform.core.part_examples import NARROW, NUMBERED, Framed, hosts, runs, table
@@ -326,8 +325,8 @@ LINK_CHIPS = Example(
     '{% section "Example links" %}{% include "partials/_link_chips.html" %}{% endsection %}',
     lambda: {
         "links": (
-            {"label": "Example page", "sub": "an example of HQ's own", "href": "/example/", "where": HQ_OWN},
-            {"label": "Example site", "sub": "", "href": "https://example.com/", "where": OUTSIDE},
+            {"label": "Example console", "href": "https://console.example.com/"},
+            {"label": "Example site", "href": "https://example.com/"},
         )
     },
 )

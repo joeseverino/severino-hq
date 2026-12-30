@@ -483,7 +483,7 @@ def _look_up(
             if subject in kept and not kept[subject].get("unread"):
                 kept[subject]["refused_at"] = taken.at.isoformat()
                 continue
-            record = {"unread": str(exc)}
+            record = {"unread": str(exc), "refused_at": taken.at.isoformat()}
         else:
             # A digest an upgrade would pin is worth the extra read.
             if record.get("unresolved"):

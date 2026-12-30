@@ -38,8 +38,7 @@ from .security import (
 )
 from .tone import Tone
 lazy from . import capabilities, tables
-lazy from .agent_access import agent_label, client_names
-lazy from .agent_registry import identities, identity_of
+lazy from .agent_access import agent_label, callers, client_names
 lazy from .entity_links import kind_label
 lazy from .integrations import held_graph
 lazy from .ui import counted
@@ -158,9 +157,9 @@ def set_rule(*, subject: str, spec, rule: str | None) -> bool:
     if rule == Rule.ALLOW and no_rule_allows(spec):
         raise ValueError(f"{spec.title} always waits for approval when an agent asks, so no agent can be allowed it.")
     if rule is not None:
-        identity = identity_of(subject).first()
+        identity = callers().get(subject)
         if identity is None:
-            raise ValueError(f"No agent named {subject} has connected yet.")
+            raise ValueError(f"No agent named {subject} may call HQ.")
         if not _held_by_grant(spec, identity.granted):
             raise ValueError(f"The sign-in service does not allow {subject} to use {spec.title}.")
         if not _usable_by(spec, identity):
@@ -363,7 +362,7 @@ def columns() -> tuple[Column, ...]:
             str(dotted(*(interface_label(interface) for interface in identity.interfaces))),
             identity,
         )
-        for identity in identities().values()
+        for identity in sorted(callers().values(), key=lambda each: agent_label(each, names).casefold())
     )
 
 
@@ -473,7 +472,7 @@ class PolicyCommand:
 
     rules: Annotated[
         tuple[RuleCell, ...],
-        Describe("JSON, as the API reference shows it.", api="The policy cells to set, each one rule."),
+        Describe(api="The policy cells to set, each one rule."),
     ]
 
 

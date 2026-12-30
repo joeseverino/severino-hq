@@ -98,7 +98,8 @@ const connectBound = 2 * time.Minute
 // Connect keeps the connection an operator gives for provider, once the
 // provider takes its credential: given is each setting said on the command
 // line, as name=value, and operator is asked for the rest. One that is kept
-// already keeps every setting that is not said again.
+// already keeps every setting that is not said again. A Caddy with no server
+// named is this server's own, which is set up for it (ownLogin).
 func (c *Controller) Connect(ctx context.Context, operator Operator, provider string, given []string) error {
 	registry, err := c.keeps()
 	if err != nil {
@@ -116,7 +117,16 @@ func (c *Controller) Connect(ctx context.Context, operator Operator, provider st
 	if err != nil {
 		return err
 	}
+	own, err := c.ownLogin(ctx, operator, kept, said)
+	if err != nil {
+		return err
+	}
 	ref := cmp.Or(said[namedRef], provider)
+	undone := func(err error) error { return fmt.Errorf("%w. Nothing was changed", err) }
+	if own != nil {
+		ref, operator = own.name, Operator{Piped: strings.NewReader(own.key)}
+		undone = func(err error) error { return c.withdraw(ctx, own, err) }
+	}
 	if !connections.ValidRef(ref) {
 		return errors.New(namedRef + " can only have letters, digits, dots, dashes and underscores")
 	}
@@ -145,13 +155,18 @@ func (c *Controller) Connect(ctx context.Context, operator Operator, provider st
 	if _, err := rendering(registry, kept); err != nil {
 		return err
 	}
+	if own != nil {
+		if err := c.admit(ctx, own); err != nil {
+			return undone(err)
+		}
+	}
 	answer, err := c.try(ctx, declared.Label, alone)
 	if err != nil {
-		return fmt.Errorf("%w. Nothing was changed", err)
+		return undone(err)
 	}
 	fmt.Fprintln(c.Out, answer)
 	if err := c.keep(ctx, c.KeptDir, ref, wanted); err != nil {
-		return fmt.Errorf("%w. Nothing was changed", err)
+		return undone(err)
 	}
 	fmt.Fprintf(c.Out, "%s is connected as %s.\n", declared.Label, ref)
 	return c.reread(ctx)

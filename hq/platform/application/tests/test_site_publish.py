@@ -34,12 +34,14 @@ from ..approval_review import change_said
 from ..automation_heads import HEAD
 from ..cadence import ControllerSweepCommand, request_controller_sweep
 from ..capabilities import execute_capability
+from ..change_flow import UNDO
 from ..checks import require
 from ..dashboard import readable_notifications
 from ..facts import records_of
 from ..history import asked_by
 from ..instance_rows import ref
 from ..instances import instances
+from ..markup_testing import elements, with_class
 from ..plugin_testing import form_keyed
 from ..projection import projection_scope
 from ..reading_due import next_due
@@ -88,15 +90,27 @@ class SitePublishTests(TestCase):
         cls.sites = cls.enterClassContext(seeds.shared("site-done"))
 
     def pressed(self, press, owner):
-        """``press`` made on the page it opens, else as its button posts it."""
+        """``press`` made as the page it opens posts it, by that page's own words, else as its button does."""
 
         sign_in(self.client, owner)
         url, method = press.reach
         if method == "GET":
-            self.assertContains(self.client.get(url, secure=True), "Cancel")
-        named = {**press.given, **(press.target or {})}
-        sends = press.sends or {name: value for name, value in named.items() if name != "instance"}
-        answer = self.client.post(url, form_keyed(sends), secure=True)
+            page = self.client.get(url, secure=True)
+            button = next(each for each in with_class(page, "primary") if each.tag == "button")
+            named = button.attrs.get("form", "")
+            form = next(
+                each for each in elements(page, "form") if each in button.ancestors or named == each.attrs.get("id")
+            )
+            if press.variant == UNDO:
+                self.assertEqual(button.words, press.label)
+            fields = [each.attrs for each in elements(page, "input") if form in each.ancestors]
+            sends = {each["name"]: each["value"] for each in (*fields, button.attrs) if "name" in each}
+            url = button.attrs.get("formaction") or form.attrs["action"]
+        else:
+            named = {**press.given, **(press.target or {})}
+            sends = press.sends or {name: value for name, value in named.items() if name != "instance"}
+            sends = form_keyed(sends)
+        answer = self.client.post(url, sends, secure=True)
         self.assertIn("/workflows/", answer.headers["Location"])
 
     def site(self, key=site_steps.SITE):
@@ -168,6 +182,22 @@ class SitePublishTests(TestCase):
                 self.assertEqual(self.waiting(), follows)
                 said = {each["title"]: each.get("note", "") for each in self.site().steps}
                 self.assertEqual(elsewhere in said.get("DNS name", ""), leads == elsewhere)
+
+    def test_undo_puts_back_the_line_as_it_was_whatever_snippet_it_had(self):
+        name = "pictures.example.com"
+        for snippet in ("private_ca", "made_for_it"):
+            stood = {"name": name, "snippet": snippet, "upstream": "2283", "note": ""}
+            held = {"files": _MOVED, "holds": _MOVED, "snippets": ["app", "sso", "private_ca", "made_for_it"]}
+            for change in ({**stood, "upstream": "9000"}, None):
+                with self.subTest(snippet=snippet, change=change), self.sites.holding("site-done") as owner:
+                    self.swept(sites=[stood], **held)
+                    self.pressed(putting(name, EDGE, change, AGAIN if change else ""), owner)
+                    now = self.queued().input["now"]
+                    doors.settled(_LOAD, _applied(EDGE_NAME, *([name] if now else [])))
+                    OperationRequest.objects.filter(state=OperationRequest.State.QUEUED).delete()
+                    self.swept(sites=[now] if now else [], **held)
+                    self.pressed(SITE.once_ended(self.site(name)), owner)
+                    self.assertEqual(self.queued().input["now"], stood)
 
     def test_a_renamed_site_takes_its_dns_name_and_pins_with_it_and_undo_gives_them_back(self):
         old, new = site_steps.SITE, "watch.example.com"
@@ -339,7 +369,9 @@ class SitePublishTests(TestCase):
             sent = keyed({"hostname": "vault.example.com", "server": EDGE, "upstream": "8200"})
             answer = execute_capability(PUBLISH, sent, principal=mcp_principal())
             said = str(change_said(ApprovalRequest.objects.get(pk=answer["approval"]["id"])))
-            self.assertRegex(said, r"^Access: Anyone on the network, Name points to: .+vault\.example\.com 8200$")
+            self.assertRegex(
+                said, r"^Access: Anyone on the network, DNS name: vault.example.com at .+vault\.example\.com 8200$"
+            )
 
     def test_hq_writes_a_name_only_through_an_adguard_home_and_in_no_domain_another_provider_holds(self):
         with self.sites.holding("site-done"):

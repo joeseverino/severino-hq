@@ -24,7 +24,7 @@ from hq.platform.core.audit import audited_labels
 from hq.platform.core.models import AgentAccess, AgentDevice, AgentIdentity, AuditLog
 from hq.platform.core.testing import GROUPS_GIVE_ROLES, declare, operator, person, resolving, thrown_away
 
-from .. import roles
+from .. import capability_policy, roles
 from ..agent_access import (
     API_KIND,
     API_RECORD,
@@ -116,6 +116,21 @@ class BrakeTests(TestCase):
             unreadable = mock.patch.object(model.objects, "filter", side_effect=DatabaseError("locked"))
             with self.subTest(code), unreadable:
                 self.assertEqual(refusal(agent).code, code)
+
+    def test_a_granted_agent_takes_a_rule_before_its_first_call(self):
+        """Its first call may write, so the rule that holds it is set before HQ has seen it."""
+
+        self.agent.delete()
+        grants = {OTHER: {"machine": ["write_projects"]}, AGENT: {"delegated": True}}
+        permissions = {"read": "", "write_projects": ""}
+        spec = {"issuer": settings.OIDC_ISSUER, "permissions": permissions, "grants": grants}
+        declare(API_RECORD, API_KIND, spec)
+        columns, _groups = capability_policy.matrix()
+        self.assertEqual({column.subject for column in columns}, {self.subject, OTHER})
+        for client, key in ((OTHER, ""), (AGENT, KEY)):
+            cell = {"subject": subject_of(client, key), "capability": "project.create", "rule": "approve"}
+            answer = pressed(SET_POLICY, principal=web_principal(self.person), rules=[cell])
+            self.assertEqual((answer["changed"], answer["problems"]), (1, []))
 
     def test_a_removed_agent_takes_its_devices_and_its_own_rules_and_no_other_agents(self):
         AgentIdentity.objects.create(client_id=OTHER, granted=["read"])

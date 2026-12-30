@@ -54,7 +54,7 @@ lazy from .app_update_open import OPEN, open_standing
 lazy from .containers.findings import BY_HAND
 lazy from .dependency_updates import last_run
 lazy from .deploy_flow import deploy_from
-lazy from .findings.model import Fact, opens
+lazy from .findings.model import Fact
 lazy from .labels import capfirst, dotted, lower_first, say, short_commit
 lazy from .pages import PageAction
 lazy from .sequence_steps import Lines, Sequence
@@ -565,8 +565,7 @@ class UpdateState(Placed):
     plan: Plan | None = None
     # A later release in the target's line (``images.later_in_line``), its row's second fact.
     later: str = ""
-    # Where its step is taken while it offers no press: the plan of a move
-    # a person makes, the deploy of an image its repository deploys.
+    # Where its step is taken while it offers no press: the deploy of an image its repository deploys.
     step: ActionLink | None = None
     # What it moves its app from and to (``move_of``).
     move: Move = field(default_factory=lambda: Move(what=""))
@@ -785,7 +784,7 @@ def state_as(item: Container, stands: Placed) -> UpdateState:
             approval=Approval(Refused(why), clears="Match its Compose files"),
         )
     if managed is None:
-        return replace(state, words=BY_HAND, step=_planned(item, plan))
+        return replace(state, words=BY_HAND)
     app = {"repository": managed.repository, "app": managed.app}
     if branch is None:
         head = head_of(managed.repository)
@@ -845,13 +844,6 @@ def _offered(upgrade: Upgrade) -> ImageRef | None:
 
     named = ImageRef.parse(upgrade.image)
     return replace(named, tag=upgrade.tag, digest=upgrade.digest) if named is not None else None
-
-
-def _planned(item: Container, plan: Plan | None) -> ActionLink | None:
-    """The plan of the move a person makes, on its container's page, which
-    HQ draws only for a container it watches."""
-
-    return opens(plan.upgrade_said, f"{item.url}#upgrade") if plan is not None and item.running.watcher else None
 
 
 def _ahead(standing: ImageStanding) -> bool:

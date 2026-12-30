@@ -49,7 +49,7 @@ from .standard import HARDENING, STANDARD
 lazy from ..app_update_approval import beside_said, releasing, releasing_now
 lazy from ..app_update_flow import UPDATE as UPDATE_FLOW, moves_of
 lazy from ..app_update_open import OPEN as OPENS_PULL
-lazy from ..app_updates import UpdateKind, UpdateState, has_update, update_state
+lazy from ..app_updates import UpdateKind, UpdateState, has_update, managed_by, update_state
 lazy from ..instances import instances
 lazy from ..sequence_steps import UNLESS_STALLED
 lazy from ..topology_estate import machine_node
@@ -103,13 +103,15 @@ def _of(running: list[Container], subject: str) -> Iterator[tuple[str, Finding]]
     lead = _lead(running)
     state = update_state(lead)
     plan = state.plan if state is not None else None
-    # An update of its settings alone leaves the image, so it answers no advisory.
-    if state is not None and has_update(lead) and not state.settings:
+    # An update of its settings alone leaves the image, so it answers no advisory,
+    # and one no repository holds is a fact its page says: only what is known
+    # against what runs is raised.
+    if state is not None and has_update(lead) and not state.settings and state.kind != UpdateKind.BY_HAND:
         if not state.workflow:
             yield from _offered(running, subject)
     elif standing.state == VULNERABLE and asks_you(running):
         yield ADVISORY, _advisory(running, subject, plan)
-    if by_tag := [item for item in running if _unpinned(item.standing)]:
+    if by_tag := [item for item in running if _unpinned(item.standing) and managed_by(item) is not None]:
         yield UNPINNED, _unpinned_finding(by_tag, subject)
 
 
@@ -165,8 +167,7 @@ def _update(running: list[Container], subject: str, state: UpdateState) -> Findi
     vulnerable = [item.standing for item in running if item.standing.state == VULNERABLE]
     if vulnerable and not state.settings:
         standing = next((each for each in vulnerable if each.serious), vulnerable[0])
-        exposed, reached = _reach(running)
-        severity = Tone.worst((severity, status_at(Tone.SERIOUS if standing.serious else Tone.ATTENTION, exposed)))
+        severity, reached = _urgency(running, standing)
         # An open pull request's facts already say what it fixes.
         labels = {label for label, _value in upgrade["evidence"]}
         upgrade["evidence"] = (
@@ -200,6 +201,16 @@ def _update(running: list[Container], subject: str, state: UpdateState) -> Findi
         instance=f"{UPDATE_FLOW.name}:{state.way}" if state.workflow else "",
         look_into=LookInto(revision=merged),
         **upgrade,
+    )
+
+
+def _urgency(running: list[Container], standing: ImageStanding) -> tuple[Tone, str]:
+    """How urgent what a move fixes of ``standing`` is, by what reaches ``running``, and that reach."""
+
+    exposed, reached = _reach(running)
+    return (
+        Tone.worst((Tone.ATTENTION, status_at(Tone.SERIOUS if standing.serious else Tone.ATTENTION, exposed))),
+        reached,
     )
 
 
@@ -336,8 +347,7 @@ def _upgrade(running: list[Container], plan: Plan | None, state: UpdateState | N
         *_way(state),
     )
     if state.kind == UpdateKind.BY_HAND and plan is not None:
-        planned = state.step or opens(plan.upgrade_said, page.url)
-        return {"primary": planned, "steps": _by_hand(running, plan), "evidence": evidence}
+        return {"primary": page, "steps": _by_hand(running, plan), "evidence": evidence}
     primary = state.opens if state.workflow else state.step
     if state.flow.at_work and state.lines:
         # Its own work's line says where it stands; the row opens the whole update.
@@ -373,10 +383,14 @@ def _way_said(state: UpdateState) -> str:
     return prose(ended(lines.claim), lines.explanation) if lines is not None else ""
 
 
-def _held_back(standing: ImageStanding) -> str:
-    """Why a vulnerable version has no upgrade to make, as the end of its title."""
+def _held_back(standing: ImageStanding, plan: Plan | None) -> str:
+    """The release that fixes a vulnerable version, else why it has no
+    upgrade to make, as the end of its title."""
 
-    them = agreed(len(standing.known_vulnerabilities), "it", "them")
+    known = len(standing.known_vulnerabilities)
+    them = agreed(known, "it", "them")
+    if plan is not None and plan.fixes and not standing.held_back:
+        return f", and {plan.target_tag} fixes {them if len(plan.fixes) == known else len(plan.fixes)}"
     return f", and {standing.held_back or f'no release fixes {them} yet'}"
 
 
@@ -388,11 +402,11 @@ def _risk(plan: Plan) -> tuple[tuple[str, str], ...]:
 
 def _advisory(running: list[Container], subject: str, plan: Plan | None) -> Finding:
     """What is known against a version whose fixing release is no move to
-    make, said once however many advisories."""
+    make, or one a person makes by hand, said once however many advisories."""
 
     standing = running[0].standing
     fixed = fixed_in(patched for advisory in standing.advisories for _vulnerable, patched in advisory.vulnerabilities)
-    _level, reached = _reach(running)
+    urgency, reached = _urgency(running, standing)
     upgrade = _upgrade(running, plan)
     upgrade["evidence"] = (
         *upgrade.get("evidence", ()),
@@ -402,10 +416,17 @@ def _advisory(running: list[Container], subject: str, plan: Plan | None) -> Find
     return _found(
         running,
         subject,
-        claim=f"{standing.label} has {standing.summary}{_held_back(standing)}",
+        crossed=level_at(_ADVISORY_LEVELS, urgency if has_update(_lead(running)) else Tone.ATTENTION),
+        claim=f"{standing.label} has {standing.summary}{_held_back(standing, plan)}",
         gist=reached,
         **upgrade,
     )
+
+
+_ADVISORY_LEVELS = (
+    Level(Tone.ATTENTION, "a container's vulnerable version has no pull request that moves it"),
+    Level(Tone.SERIOUS, "a container anyone may reach has a serious vulnerability a newer release fixes"),
+)
 
 
 def _unpinned(standing: ImageStanding) -> bool:
@@ -564,7 +585,7 @@ RULES: tuple[FindingRule, ...] = (
     FindingRule(
         ADVISORY,
         "Image advisories",
-        (Level(Tone.ATTENTION, "the release that fixes a container's advisory has one of its own"),),
+        _ADVISORY_LEVELS,
         _images(ADVISORY),
         gathered=True,
         remedy=Yours(Do("Upgrade once a release has no advisory.", label="Upgrade release")),
@@ -584,7 +605,7 @@ RULES: tuple[FindingRule, ...] = (
     FindingRule(
         UNPINNED,
         "Image run by tag alone",
-        (Level(Tone.ATTENTION, "a container runs a registry image by its tag, with no digest"),),
+        (Level(Tone.ATTENTION, "a container a repository declares runs a registry image by its tag, with no digest"),),
         _images(UNPINNED),
         gathered=True,
         remedy=Yours(Do("Pin it by digest in its compose file, then recreate it.", label="Pin digest")),

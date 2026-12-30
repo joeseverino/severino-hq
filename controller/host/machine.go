@@ -45,6 +45,8 @@ type Machine struct {
 	Runs string
 	// Sudoers is where the runner's sudo rule is installed.
 	Sudoers string
+	// SSH is sshd's own directory.
+	SSH string
 	// WorkerdDir is where the runtime of the events Worker on this host is
 	// installed (WorkerdDir on a host).
 	WorkerdDir string

@@ -1,0 +1,27 @@
+{
+  "automation_bridge": "hq-automation0",
+  "events_ca_file": "/var/lib/severino-hq/local-events/ca.pem",
+  "events_senders": {
+    "pocket_id": {
+      "key_file": "/var/lib/severino-hq/local-events/POCKET_ID_WEBHOOK_SECRET",
+      "paths": {
+        "logout_url": "/pocket-id/logout",
+        "url": "/pocket-id"
+      }
+    }
+  },
+  "firewall_branch_prefix": "hq/firewall/",
+  "hq_health_path": "/health/ready/",
+  "hq_port": 8000,
+  "hq_uid": 10001,
+  "preview_dir_variable": "HQ_PREVIEW_DIR",
+  "receiver_caddy_container": "caddy",
+  "receiver_certificate_dir": "/opt/apps/caddy/certs",
+  "receiver_config_dir": "/opt/apps/caddy/conf",
+  "receiver_path": "/usr/local/sbin/severino-hq-edge-controller",
+  "receiver_pgp_keys_file": "/etc/severino-hq-edge.asc",
+  "receiver_source_file": "/etc/severino-hq-edge.json",
+  "receiver_ssh_keys_file": "/etc/severino-hq-edge.allowed_signers",
+  "sites_branch_prefix": "hq/sites/",
+  "unit_label": "severino-hq.unit"
+}

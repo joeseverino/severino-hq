@@ -18279,6 +18279,39 @@
         ],
         "type": "object"
       },
+      "HardeningCheck": {
+        "enum": [
+          "confined",
+          "health-checked",
+          "memory-limited",
+          "no-devices",
+          "no-docker-socket",
+          "no-new-privileges",
+          "no-powerful-capability",
+          "no-system-path-writable",
+          "not-privileged",
+          "not-root",
+          "own-network",
+          "own-process-namespace",
+          "ports-bound"
+        ],
+        "type": "string",
+        "x-enumDescriptions": {
+          "confined": "Not confined by seccomp and AppArmor",
+          "health-checked": "No health check",
+          "memory-limited": "No memory limit",
+          "no-devices": "Has a host device",
+          "no-docker-socket": "Mounts the Docker socket",
+          "no-new-privileges": "Can gain privileges",
+          "no-powerful-capability": "Has an extra kernel capability",
+          "no-system-path-writable": "Can write a system path",
+          "not-privileged": "Runs privileged",
+          "not-root": "Runs as root",
+          "own-network": "On the host network",
+          "own-process-namespace": "Shares the host's process list",
+          "ports-bound": "Publishes a port on every interface"
+        }
+      },
       "HeaderAddressPart": {
         "additionalProperties": false,
         "properties": {
@@ -27129,26 +27162,11 @@
         "properties": {
           "by_design": {
             "additionalProperties": {
-              "pattern": "[^\\t-\\r \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]",
-              "type": "string"
+              "$ref": "#/components/schemas/Reason"
             },
-            "description": "Such as {\"not-root\": \"It binds port 53.\"}, each check with its reason.",
+            "description": "Each check its job requires it to fail, by its id, and why, such as It binds port 53.",
             "propertyNames": {
-              "enum": [
-                "confined",
-                "health-checked",
-                "memory-limited",
-                "no-devices",
-                "no-docker-socket",
-                "no-new-privileges",
-                "no-powerful-capability",
-                "no-system-path-writable",
-                "not-privileged",
-                "not-root",
-                "own-network",
-                "own-process-namespace",
-                "ports-bound"
-              ]
+              "$ref": "#/components/schemas/HardeningCheck"
             },
             "title": "Accepted failures",
             "type": "object"
@@ -30118,6 +30136,10 @@
           }
         },
         "type": "object"
+      },
+      "Reason": {
+        "pattern": "[^\\t-\\r \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]",
+        "type": "string"
       },
       "ReceiptAsset": {
         "anyOf": [

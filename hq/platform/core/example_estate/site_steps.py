@@ -55,6 +55,7 @@ MOVED_TO = "198.51.100.77"
 _NUMBER = 71
 _SNIPPET, _NOTE = "sso", "The uptime page, once signed in"
 _UPSTREAM = str(EDGE_PORT)
+EDGE_NOTE = "Uptime of every site"
 MERGED = hexed("site-merged", SITE, length=40)
 # What waits, by the name an approval gives it.
 CADDYFILE = hexed("caddyfile", SITE, length=40)
@@ -105,6 +106,30 @@ def loaded(owner=None) -> None:
         with frozen(timezone.now() - timedelta(days=6)) as clock:
             said: dict[str, Any] = {}
             _load(owner, folder["server"], said, works=partial(_loads, folder, said, clock.shift))
+    with frozen(timezone.now() - timedelta(days=2)) as clock:
+        _renoted(owner, clock.shift)
+
+
+def _renoted(owner, passes: Passes) -> None:
+    """The note of the edge machine's site changed by ``owner``, days ago."""
+
+    from hq.platform.application.security import web_principal
+    from hq.platform.application.site_publish import PUBLISH
+
+    site = {"hostname": EDGE_NAME, "server": EDGE, "upstream": str(EDGE_PORT)}
+    automation.pressed(PUBLISH, {**site, "note": EDGE_NOTE}, person=web_principal(owner), key="example-site-noted")
+    said: dict[str, Any] = {}
+
+    def works() -> None:
+        passes(timedelta(seconds=7))
+        said["merged"] = _pull(_NUMBER - 1, hexed("site-noted", EDGE_NAME, length=40))
+        passes(timedelta(seconds=6))
+        said.update(applied={"at": _now()}, judged=STOOD)
+        passes(timedelta(seconds=2))
+        said.update(answered={"at": _now(), "sites": [{"name": EDGE_NAME, "answers": True}]})
+
+    doors.settled(_CLAIMS, said, works=works)
+    _edge(lambda folder: {**folder, "sites": [{**each, "note": EDGE_NOTE} for each in folder["sites"]]})
 
 
 def _home() -> None:

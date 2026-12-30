@@ -35,6 +35,7 @@ from hq.platform.application.security import (
     NEEDS_A_PERSON,
     Capability,
     Principal,
+    agent_grant,
     agent_grantable,
     declared_capabilities,
     host_capabilities,
@@ -45,7 +46,7 @@ from hq.platform.core.models import AgentAccess, AgentIdentity
 lazy from hq.platform.core import sign_in_key
 lazy from hq.platform.core.audit import say_on_delete, say_on_save
 
-from . import agent_devices
+from . import agent_devices, roles
 from .agent_devices import DeviceStanding
 from .agent_registry import identities, identity_of
 from .capability_policy import SET_POLICY, PolicyCommand, apply_changes, narrowed, widens
@@ -54,6 +55,7 @@ from .command_fields import REGISTERED, Describe
 from .command_target import Target
 from .contracts import Effect
 from .integration_specs import CapabilitySpec
+from .linked_accounts import sign_ins
 from .moments import moment
 from .projection import projected
 from .record_errors import InputError, Refused
@@ -441,6 +443,31 @@ def person_clients() -> frozenset[str]:
     """Each client HQ grants on behalf of the people who sign in through it, called yet or not."""
 
     return frozenset(client for client, grant in drawn_api().grants.items() if grant.get("delegated"))
+
+
+def callers() -> dict[str, AgentIdentity]:
+    """Every agent that has called HQ or may, by its subject: those seen, and,
+    unsaved, each client HQ grants as itself, and each it grants for people as
+    each person who may sign in, with what its grant would carry."""
+
+    api = drawn_api()
+    may = [
+        AgentIdentity(client_id=client, granted=sorted(machine_grantable().intersection(grant["machine"])))
+        for client, grant in api.grants.items()
+        if grant.get("machine")
+    ]
+    if delegated := person_clients():
+        may += [
+            AgentIdentity(
+                client_id=client,
+                person_key=key,
+                person=user,
+                granted=sorted(agent_grant(api.allowed(client, key) or (), roles.grants(roles.role_of(user)))),
+            )
+            for key, user in sign_ins().items()
+            for client in sorted(delegated)
+        ]
+    return {_subject(identity): identity for identity in may} | identities()
 
 
 type GrantStanding = Literal["granted", "granting", "absent", "none", ""]

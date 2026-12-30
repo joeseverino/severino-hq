@@ -351,7 +351,8 @@ class _Names:
         held: dict[str, set[str]] = {}
         for path in paths:
             if path["leads"] != "out" and not path["target"]["app"]:
-                found = (holder(machine.name, port, away=path["leads"] == "in") for port in path["ports"])
+                at = machine.name if path["leads"] == "in" else ""
+                found = (holder(machine.name, port, at=at) for port in path["ports"])
                 held.setdefault(path["target"]["name"], set()).update(found)
         self.held = {name: next(iter(found)) for name, found in held.items() if len(found) == 1}
 
@@ -383,16 +384,32 @@ def _state(port: Port, paths: list[FirewallPathPart], *, listed: bool) -> PortSt
 
 
 def _listeners(port: Port, opened: list[FirewallPathPart]) -> list[tuple[Port, list[FirewallPathPart]]]:
-    """A port with the paths to it, twice where what holds it does so on
-    loopback alone: what a path from elsewhere opens there is another listener."""
+    """A port with the paths to it, twice where a container holds it on
+    loopback alone and another, or a path from elsewhere, is at its other addresses."""
 
-    away = [path for path in opened if path["leads"] == "in" and path["target"]["container"] not in port.containers]
-    here = [on_loopback(port.machine, each, port.number) for each in port.containers]
-    if not away or not here or not all(here):
+    here = tuple(each for each in port.containers if on_loopback(port.machine, each, port.number))
+    there = tuple(each for each in port.containers if each not in here)
+    away = [
+        path
+        for path in opened
+        if path["target"]["container"] in there or (path["leads"] == "in" and path["target"]["container"] not in here)
+    ]
+    if not here or not (there or away):
         return [(port, opened)]
+    local = tuple(each for each in port.bound if is_loopback(each.address))
+    elsewhere = tuple(each for each in port.bound if each not in local)
     return [
-        (replace(port, serves=(), containers=(), bound=()), away),
-        (replace(port, open_to=()), [path for path in opened if path not in away]),
+        (replace(port, serves=there, containers=there, bound=elsewhere), away),
+        (
+            replace(
+                port,
+                open_to=(),
+                serves=tuple(each for each in port.serves if each not in there),
+                containers=here,
+                bound=local,
+            ),
+            [path for path in opened if path not in away],
+        ),
     ]
 
 

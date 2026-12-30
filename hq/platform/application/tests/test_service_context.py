@@ -34,7 +34,11 @@ from ..topology import derive_topology
 
 def a_service(hostname="probe.example.com"):
     declare(
-        "probe-dns", "adguard.rewrite", {"domain": hostname, "answer": "10.0.0.1"}, generation=1, observed_generation=1
+        "probe-dns",
+        "adguard.rewrite",
+        {"domain": hostname, "answer": "203.0.113.1"},
+        generation=1,
+        observed_generation=1,
     )
     return prospects((hostname,))[0]
 

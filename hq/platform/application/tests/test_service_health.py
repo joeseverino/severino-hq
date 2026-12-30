@@ -91,7 +91,7 @@ class ServiceHealthTests(TestCase):
         running("other", 9000)
         says("No container", "attention")
         running("app", 8080)
-        says("Running", "good")
+        says("Up", "good")
 
     def test_a_name_only_a_route_hq_reads_serves_is_a_service_on_its_container(self):
         """Its route is in a server's own files, so no declaration of HQ's names it."""
@@ -113,13 +113,13 @@ class ServiceHealthTests(TestCase):
         now, old = timezone.now(), timezone.now() - timedelta(days=30)
         for answers, at, behind, label, state in (
             (None, now, None, "Not checked", None),
-            (True, now, None, "Answered", "good"),
+            (True, now, None, "Up", "good"),
             (False, now, None, "Did not answer", None),
             (True, old, None, "Out of date", "attention"),
             (False, old, None, "Out of date", "attention"),
-            (True, now, container, "Running", "good"),
+            (True, now, container, "Up", "good"),
             (False, now, container, "Did not answer", None),
-            (False, now, checked, "Health check passing", "good"),
+            (False, now, checked, "Up", "good"),
         ):
             route = {"connection_ref": "lab-1", "domain": "app.example.com", "upstream": "198.51.100.10:8080"}
             store("caddy.route", {**route, "answers": answers}, observed_at=at)
@@ -140,7 +140,7 @@ class ServiceHealthTests(TestCase):
         readings.record(f"{readings.SITES_ANSWERED}lab-1", {"at": old.isoformat(), "sites": [site]}, observed_at=old)
         with projection_scope():
             health = find_service("app.example.com").health
-        self.assertEqual((health.label, health.state), ("Answered", "good"))
+        self.assertEqual((health.label, health.state), ("Up", "good"))
 
     def test_a_site_no_dns_record_hq_reads_names_is_reached_where_its_server_found_it_led(self):
         ManagedResource.objects.filter(key="app-dns").delete()

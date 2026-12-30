@@ -345,7 +345,7 @@ class HistoryLine:
 
     @property
     def title(self) -> str:
-        """What the event was: its own row's name, else its operation's words, else what it changed."""
+        """What the event was: a chain's first step, else its own row's name, its operation's words or what it changed."""
 
         name, after = self.named
         return f"{name}{after}"
@@ -355,6 +355,8 @@ class HistoryLine:
         """``title`` as what it names and the words after that name, so a page
         draws the name in bold and the words after it as text."""
 
+        if self.steps:
+            return self.steps[0].named
         if self.burst and (like := self.burst[0].like):
             noun, nouns, happened = like
             return f"{counted(self.total, noun, nouns)} {happened}", ""
@@ -372,7 +374,7 @@ class HistoryLine:
 
     @property
     def type_label(self) -> str:
-        head = self.head
+        head = self.steps[0].head if self.steps else self.head
         # Said once, where its title is no more than its kind.
         return head.type_label if head is not None and called(head) not in ("", head.type_label) else ""
 
@@ -403,11 +405,12 @@ class HistoryLine:
 
     @property
     def message(self) -> str:
-        """What its own row said, else what it changed, by type."""
+        """What its own row said beyond its action, else what it changed, by type."""
 
         head = self.head
         if head is not None:
-            return message_of(head)
+            said = message_of(head)
+            return "" if said == self.action_label else said
         return ", ".join(
             counted(count, lower_first(object_type_label(kind)), lower_first(object_type_plural(kind)))
             if kind
@@ -426,13 +429,6 @@ class HistoryGroup:
     folds: str = ""
     # The id a link to its lines names.
     id: str = ""
-
-    @property
-    def things(self) -> tuple[HistoryLine, ...]:
-        """The lines its table draws as things: each line and those folded
-        beneath it, never the row counting what a fold leaves out."""
-
-        return tuple(line for event in self.lines for line in event.lines if line.rest is None)
 
 
 def columns(*, hide_who: bool = False) -> tuple[Field[Any], ...]:

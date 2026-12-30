@@ -1100,10 +1100,9 @@ a deploy cannot rewrite its own remote authorization.
 - A server whose Caddy HQ manages runs `hq-edge`
   ([`controller/edge`](../controller/edge), which states what it trusts),
   installed root-owned as `/usr/local/sbin/severino-hq-edge-controller`. The
-  controller's key there is forced to
-  [`deploy/targets/severino-hq-edge-dispatch`](../deploy/targets/severino-hq-edge-dispatch),
-  and its account may sudo only the receiver
-  ([`severino-hq-edge-sudoers`](../deploy/targets/severino-hq-edge-sudoers)).
+  controller's key there is forced to run it, and its account may sudo nothing
+  else. The receiver takes the whole request as its one argument, runs as root,
+  and refuses what is not on its list.
   Every JSON answer carries the receiver's version, and `edge.Operations` is
   every operation it answers.
   The certificate's private key belongs to root, which alone reads it (0600). A
@@ -1118,63 +1117,61 @@ a deploy cannot rewrite its own remote authorization.
 
 ### Installing the receiver
 
-The receiver ships in the signed image, so the root-owned tree on HQ's server
-holds the one this HQ was built with, proven with the rest of the release
-before a deploy installs it:
-
-| File in `/usr/local/lib/severino-hq/deploy` | Installed as |
-| --- | --- |
-| `bin/hq-edge` | `/usr/local/sbin/severino-hq-edge-controller`, root's, 0755 |
-| `targets/severino-hq-edge-dispatch` | `/usr/local/sbin/severino-hq-edge-dispatch`, root's, 0755: the forced command |
-| `targets/severino-hq-edge-sudoers` | `/etc/sudoers.d/severino-hq-edge-controller`, root's, 0440 |
+The receiver ships in the signed image, so HQ's server holds the one this HQ
+was built with, root-owned: `/usr/local/lib/severino-hq/deploy/bin/hq-edge`.
 
 For a server set up without HQ's tree, such as by an Ansible role, the same
-files are a release of this repository, as `hq-edge-linux-amd64`,
-`hq-edge-dispatch` and `hq-edge-sudoers`. It is tagged `hq-edge-v<n>` by the
-version the receiver prints, and appears when that version moves on main
+program is a release of this repository, as `hq-edge-linux-amd64`. It is tagged
+`hq-edge-v<n>` by the version the receiver prints, and appears when that version
+moves on main
 ([`hq-edge.yml`](../.github/workflows/hq-edge.yml)). A change of the receiver's
 code moves it (`lint:edge-version`). The release adds `hq-edge-darwin-arm64`,
 which checks a folder on a Mac (`sites:check`), and `SHA256SUMS`. GitHub attests
 that the workflow built each file from main, and the builds are reproducible:
-`mise run edge:build` at the release's commit gives the same bytes.
+`mise run edge:build` at the release's commit gives the same bytes. The values
+of HQ's that such a role relies on (its account and port, the receiver's
+folders, the events senders' key files) are in
+[`deploy/contract.json`](../deploy/contract.json), whose keys are its contract:
+renaming or removing one breaks what reads it.
 
-A server needs these, in this order, whether a person or an Ansible role does
-them:
+On HQ's own server, [one command](#connecting-a-caddy-server) does these steps.
+Another needs them in this order, whether a person or an Ansible role does them:
 
-1. The three files, in a folder made on HQ's server:
+1. The program, copied on HQ's server:
 
    ```sh
-   mkdir -p hq-edge && cp /usr/local/lib/severino-hq/deploy/bin/hq-edge /usr/local/lib/severino-hq/deploy/targets/severino-hq-edge-* hq-edge/
+   cp /usr/local/lib/severino-hq/deploy/bin/hq-edge hq-edge
    ```
 
-2. A key for HQ alone, made beside the folder:
+2. A key for HQ alone, made beside it:
 
    ```sh
    ssh-keygen -q -t ed25519 -N '' -C hq-controller -f hq-controller
    ```
 
-   Where the Caddy is on another server, copy `hq-edge` and `hq-controller.pub`
-   there. The key itself stays on HQ's server.
+   Copy `hq-edge` and `hq-controller.pub` to the Caddy's server. The key itself
+   stays on HQ's.
 3. On the Caddy's server, the account HQ signs in as:
 
    ```sh
    sudo useradd --system --no-create-home --home-dir / --shell /bin/sh hq-controller
    ```
 
-4. The three files installed, the sudo rule last:
+4. The program installed, then the sudo rule, once `visudo` has read it:
 
    ```sh
-   sudo install -o root -g root -m 0755 hq-edge/hq-edge /usr/local/sbin/severino-hq-edge-controller &&
-   sudo install -o root -g root -m 0755 hq-edge/severino-hq-edge-dispatch /usr/local/sbin/severino-hq-edge-dispatch &&
-   sudo install -o root -g root -m 0440 hq-edge/severino-hq-edge-sudoers /etc/sudoers.d/severino-hq-edge-controller
+   sudo install -o root -g root -m 0755 hq-edge /usr/local/sbin/severino-hq-edge-controller &&
+   echo 'hq-controller ALL=(root) NOPASSWD: /usr/local/sbin/severino-hq-edge-controller' >hq-edge.sudoers &&
+   sudo visudo -cf hq-edge.sudoers &&
+   sudo install -o root -g root -m 0440 hq-edge.sudoers /etc/sudoers.d/severino-hq-edge-controller
    ```
 
-5. The key, held to the forced command, in a file only root writes, so the
-   account cannot loosen it:
+5. The key, held to the receiver, in a file only root writes, so the account
+   cannot loosen it. The inner quotes keep the whole request one argument:
 
    ```sh
    sudo install -d -o root -g root -m 0755 /etc/ssh/authorized_keys &&
-   echo "restrict,command=\"/usr/local/sbin/severino-hq-edge-dispatch\" $(cat hq-controller.pub)" |
+   printf '%s %s\n' 'restrict,command="/usr/bin/sudo -n /usr/local/sbin/severino-hq-edge-controller \"$SSH_ORIGINAL_COMMAND\""' "$(cat hq-controller.pub)" |
      sudo tee /etc/ssh/authorized_keys/hq-controller >/dev/null
    ```
 
@@ -1187,21 +1184,15 @@ them:
    sudo sshd -t && sudo systemctl reload ssh
    ```
 
-7. **Check**, from HQ's server with the Caddy server's address for `HOST`: it
-   prints the receiver's version, `<n>`.
-
-   ```sh
-   ssh -i hq-controller hq-controller@HOST version
-   ```
-
-HQ reads that version with the server's sites, and says on the machine's page
-when it is older than HQ needs, which is version 9 where the sites are in
-Forgejo. Until it is updated HQ offers no change of the server's sites. To
-update one, do steps 1 and 4 again.
+HQ reads the receiver's version with the server's sites, and says on the
+machine's page when it is older than HQ needs, which is version 9 where the
+sites are in Forgejo. Until it is updated HQ offers no change of the server's
+sites. Each install of HQ updates the one its command set up, and no other: for
+those, do steps 1 and 4 again.
 
 What the server trusts is its administrator and this repository's main, whose
 signed image the files came in. The controller's key reaches only the
-receiver's operations, so no deploy can replace the receiver.
+receiver's operations, so it cannot replace the receiver.
 
 ### Connecting a Caddy server
 
@@ -1240,21 +1231,27 @@ receiver's operations, so no deploy can replace the receiver.
      --volume caddy:/data caddy:2
    ```
 
-2. [Install the receiver](#installing-the-receiver), its login with it.
-3. Connect it, on HQ's server beside the key. `SERVER` is a name you
-   choose for it, which HQ shows and its [folder in git](#sites-from-git) has too, `HOST` its address,
-   and `HOST_KEY` what `cut -d' ' -f1,2 /etc/ssh/ssh_host_ed25519_key.pub`
-   prints on it. [Connections](Connections.md#ssh) says what each setting is.
+2. Connect it. On HQ's own server, run this, and again if its address changes:
 
    ```sh
-   sudo hq-host connect ssh connection_ref='SERVER' host='HOST' host_key='HOST_KEY' port='22' user='hq-controller' role='caddy' manages=yes < hq-controller
+   sudo hq-host connect ssh role=caddy manages=yes
    ```
 
-   HQ keeps the key, so delete the file: `rm hq-controller`. A Caddy whose sites
-   have certificates of their own, `tls internal` among them, is done.
-4. Under Infrastructure, add a **Certificate target** of the type Caddy that
+   For another, [install the receiver](#installing-the-receiver), then run this
+   beside the key. `HOST` is its address, and `HOST_KEY` what
+   `cut -d' ' -f1,2 /etc/ssh/ssh_host_ed25519_key.pub` prints on it.
+
+   ```sh
+   sudo hq-host connect ssh connection_ref='SERVER' host='HOST' host_key='HOST_KEY' port='22' user='hq-controller' role='caddy' manages=yes < hq-controller && rm hq-controller
+   ```
+
+   With either, `connection_ref` is the server's name in HQ and its
+   [folder in git](#sites-from-git). HQ's own goes by its hostname where none is
+   given. A Caddy whose sites have certificates of their own,
+   `tls internal` among them, is done.
+3. Under Infrastructure, add a **Certificate target** of the type Caddy that
    names the connection, the server and the certificate.
-5. Edit the certificate and add the target to **Install it on**. A server is
+4. Edit the certificate and add the target to **Install it on**. A server is
    given a certificate only once it is there, and is given it as that change is
    saved.
 

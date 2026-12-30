@@ -35,7 +35,12 @@
    or not a row has one (the spare row has nothing to remove). */
 .name-list-row[hidden] { display: none; }
 .name-list-row:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr) 5.5rem; gap: var(--space-3); width: 100%; }
-.name-list-row input { width: 100%; min-width: 0; }
+.name-list-row :is(input, select, textarea) { width: 100%; min-width: 0; }
+/* A row of several values, side by side where they fit. */
+.name-list-row.has-parts:not([hidden]) { display: flex; flex-wrap: wrap; align-items: end; }
+.name-list .name-list-row .name-list-cell { flex: 1 1 12rem; min-width: 0; margin-bottom: 0; }
+.name-list-cell :is(input, select, textarea) { font-weight: 400; }
+@media (scripting: enabled) { .name-list-row.is-spare:not([hidden]) { display: none; } }
 .name-list-add { margin-top: var(--space-1); }
 /* Says which values HQ can see for itself, beside the ones only this field
    records. Wraps under the input on a narrow screen rather than squeezing it. */

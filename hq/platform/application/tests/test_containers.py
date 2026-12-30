@@ -10,7 +10,7 @@ from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.application.inventory_testing import store
 from hq.platform.core.testing import SignedInTestCase, connection, declare
 
-from ..containers.findings import ADVISORY, UPDATE
+from ..containers.findings import ADVISORY
 from ..containers.reads import serialize_container
 from ..containers.running import BEHIND, CURRENT, UNKNOWN, VULNERABLE, containers
 from ..containers.tally import Tally, tally
@@ -36,18 +36,11 @@ def exposed(level):
     )
 
 
-def queued(rule=""):
-    """The containers' findings as Notifications carries them, each keyed by its rule."""
+def queued(rule):
+    """The containers' findings of ``rule`` as Notifications carries them."""
 
     with uncached():
-        found = [item for item in raised(INFRASTRUCTURE) if rule_of(finding_key(item)) in {ADVISORY, UPDATE}]
-    return tuple(item for item in found if not rule or rule_of(finding_key(item)) == rule)
-
-
-def named(item, label):
-    """The words of each of ``item``'s facts under ``label``, a linked record's included."""
-
-    return [str(value) for each, value in item.evidence if each == label]
+        return [item for item in raised(INFRASTRUCTURE) if rule_of(finding_key(item)) == rule]
 
 
 def running(name, image, host="example-box"):
@@ -289,16 +282,6 @@ class ToneTests(TestCase):
                 self.assertEqual((check.said, check.tone), (words, tone))
         self.assertIsNone(ContainerRecord.model_validate({**record, "status": "Up 11 hours"}).check)
 
-    def test_a_tally_counts_the_containers_its_update_findings_name(self):
-        # One a release fixes, and one whose next release brings its own.
-        brought = {**HIGH, "id": "GHSA-brought", "vulnerabilities": [[">= 1.3.0", ""]]}
-        for advisories in ([HIGH], [brought]):
-            with self.subTest(advisories[0]["id"]):
-                estate(advisories=advisories)
-                with uncached(), exposed(OPEN):
-                    named_by_updates = sum(len(named(item, "Container")) for item in queued(UPDATE))
-                    self.assertEqual(tally(containers()).update_available, named_by_updates)
-
     def test_a_tally_leads_with_what_asks_something_of_a_reader(self):
         from ..containers.state import ContainerCount
 
@@ -376,7 +359,9 @@ class PageTests(SignedInTestCase):
         response = self.client.get(reverse("control_plane:containers"))
 
         listed = [label for held in _needs(response).values() for label in held]
-        self.assertEqual(sorted(listed), ["example/kuma:1", "ghcr.io/example/app:v1.2.0"])
+        # kuma's newer release, which no repository holds, is its row's to say.
+        self.assertEqual(listed, ["ghcr.io/example/app:v1.2.0"])
+        self.assertContains(response, "2 have an update")
         self.assertContains(response, "GHSA-high")
         counted = tally(containers())
         self.assertEqual((counted.pinned, counted.checkable), (2, 1))
@@ -396,7 +381,7 @@ class PageTests(SignedInTestCase):
         with exposed(OPEN):
             found = _needs(self.client.get(reverse("control_plane:containers")))
 
-        self.assertEqual(found, {"Update now": ["example/kuma:1"], "No update yet": ["ghcr.io/example/app:v1.2.0"]})
+        self.assertEqual(found, {"Update now": [], "No update yet": ["ghcr.io/example/app:v1.2.0"]})
 
     def test_all_is_called_current_only_once_a_registry_answered_for_every_container(self):
         page = reverse("control_plane:containers")

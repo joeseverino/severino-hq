@@ -195,6 +195,7 @@ class GroupTests(SimpleTestCase):
                 # One that settles on its own at a time, with a press to call it off, waits too.
                 item("scheduled", presses=press(run), until="2026-12-18T08:00:00+00:00"),
                 item("held", held=True),
+                item("ended", standing={"state": "done", "tone": "good"}),
             ]
         )
 
@@ -206,6 +207,7 @@ class GroupTests(SimpleTestCase):
                 ("Approve", ["approve", "held"]),
                 ("Yours", ["yours", "refused"]),
                 ("Waiting", ["waiting", "checking", "scheduled"]),
+                ("Done", ["ended"]),
             ],
         )
 

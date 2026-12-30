@@ -477,7 +477,8 @@ that holds it, in `mise-tasks/lint.toml`: the gate is tagged `derived`, and its
 table `connections_reference` writes into it, so no gate names it. Adding one is
 its writer and that gate; everything else reads the declaration:
 
-- `mise run fix` (`fix:derived`) runs every derived gate's fix mode, then
+- `mise run fix` (`fix:derived`) runs every derived gate's fix mode. That of
+  `lint:drift-server-contract`, which runs a Go program, starts with
   `go generate` for the Go types the controller's contracts feed, which
   `lint:controller` holds and declares in its own `vars.writes`. The
   writers declared with `vars.command` share one Django process, and the

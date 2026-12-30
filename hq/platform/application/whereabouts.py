@@ -209,7 +209,7 @@ def locate(address: str, *, on: str) -> Origin:
 
     host_address, port = split_endpoint(address)
     if machine := _machine_at(host_address, on):
-        return Origin(address, machine, holder(machine, port))
+        return Origin(address, machine, holder(machine, port, at=host_address))
     named = _named().get((on, host_address), frozenset())
     return Origin(address, on, next(iter(named))) if len(named) == 1 else Origin(address)
 
@@ -312,30 +312,52 @@ def _is_hq(record: ContainerRecord) -> bool:
     )
 
 
-def holders(machine: str, port: str | int, *, away: bool = False) -> tuple[str, ...]:
-    """The containers said to answer on a port of ``machine``: the running
-    ones, else those that would once started; several where nothing tells them
-    apart. From ``away``, none published on the machine's loopback alone."""
+def holders(machine: str, port: str | int, *, at: str = "") -> tuple[str, ...]:
+    """The containers said to answer on a port of ``machine``, reached ``at``
+    the address or name given ("" for any): the running ones, else those that
+    would once started; several where nothing tells them apart."""
 
     if not str(port).isdigit():
         return ()
-    at, ports = (machine, int(port)), _ports()
-    names = ports.held.get(at) or ports.kept.get(at) or ()
-    return tuple(sorted(name for name in names if not (away and on_loopback(machine, name, port))))
+    there, ports = (machine, int(port)), _ports()
+    names = ports.held.get(there) or ports.kept.get(there) or ()
+    return tuple(sorted(name for name in names if not at or _bound_at(at, machine, name, port)))
+
+
+def _bound_to(machine: str, container: str, port: str | int) -> list[str]:
+    """The addresses Docker binds a port of ``machine`` at for a container; none where that was not read."""
+
+    runtime = _runtimes().get((machine, container))
+    return [each.host_ip for each in runtime.port_bindings if each.host_port == str(port)] if runtime else []
+
+
+# What Docker says of a port bound at every address.
+_EVERYWHERE = frozenset({"", "0.0.0.0", "::"})  # noqa: S104 - read, never bound
+
+
+def _bound_at(at: str, machine: str, container: str, port: str | int) -> bool:
+    """Whether what is asked for ``at`` reaches a container's port: a name's
+    address is not known here, so only what loopback alone holds is ruled out for one."""
+
+    bound = _bound_to(machine, container, port)
+    if not bound or not _EVERYWHERE.isdisjoint(bound):
+        return True
+    if is_loopback(at):
+        return any(map(is_loopback, bound))
+    return at in bound if network_of(at) else not all(map(is_loopback, bound))
 
 
 def on_loopback(machine: str, container: str, port: str | int) -> bool:
     """Whether a container publishes a port on its machine's loopback alone."""
 
-    runtime = _runtimes().get((machine, container))
-    bound = [each.host_ip for each in runtime.port_bindings if each.host_port == str(port)] if runtime else []
+    bound = _bound_to(machine, container, port)
     return bool(bound) and all(map(is_loopback, bound))
 
 
-def holder(machine: str, port: str | int, *, away: bool = False) -> str:
+def holder(machine: str, port: str | int, *, at: str = "") -> str:
     """The one of ``holders``, "" where none is known, or several are."""
 
-    names = holders(machine, port, away=away)
+    names = holders(machine, port, at=at)
     return names[0] if len(names) == 1 else ""
 
 

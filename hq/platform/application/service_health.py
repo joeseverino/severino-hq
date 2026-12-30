@@ -35,9 +35,12 @@ class Health:
         return self.state or Tone.NEUTRAL
 
 
+# One word for what works, whether its site answered, its health check passes
+# or its container runs with none to ask.
+UP = "Up"
 # What a site said when its server's routes were last read. One that is silent
 # is told, and raises nothing.
-_ANSWERED = Health(Tone.GOOD, "Answered")
+_ANSWERED = Health(Tone.GOOD, UP)
 _SILENT = Health(None, "Did not answer")
 
 
@@ -47,7 +50,7 @@ def service_health(service: Any) -> Health:
     if not service.is_hq and (down := _down(service.container)) is not None:
         return _as_last_read(down, service)
     if service.is_hq and not service.declared_claims:
-        return Health(Tone.GOOD, "Up")
+        return Health(Tone.GOOD, UP)
     return _as_last_read(_declared(service) if service.declared_claims else _as_read(service), service)
 
 
@@ -117,11 +120,11 @@ def _running(service: Any) -> Health:
         return Health(None, NOT_READ, ended(running.status))
     check = running.check if running is not None else None
     if check is not None:
-        return Health(check.tone, capfirst(check.said))
+        return Health(check.tone, UP if check.tone is Tone.GOOD else capfirst(check.said))
     answered = _answered(service)
     if running is None or not running.state.running:
         return answered or Health(None, NOT_CHECKED.head)
-    return _SILENT if answered is _SILENT else Health(Tone.GOOD, "Running")
+    return _SILENT if answered is _SILENT else Health(Tone.GOOD, UP)
 
 
 def _as_last_read(found: Health, service: Any) -> Health:

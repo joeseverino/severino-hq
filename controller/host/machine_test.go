@@ -524,6 +524,7 @@ func newFakeHost(t *testing.T) *fakeHost {
 		Systemd:    filepath.Join(root, "systemd"),
 		Tmpfiles:   filepath.Join(root, "tmpfiles.d"),
 		Sudoers:    filepath.Join(root, "sudoers.d"),
+		SSH:        filepath.Join(root, "ssh"),
 		LogDir:     filepath.Join(root, "log"),
 		State:      filepath.Join(root, "state"),
 		Seal:       filepath.Join(root, "kept", "seal"),

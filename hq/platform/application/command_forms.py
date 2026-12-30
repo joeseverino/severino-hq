@@ -23,10 +23,10 @@ from .command_fields import (
 from .command_targets import CommandTargetOption
 from .contracts import Effect
 from .describe import meanings
-from .forms import OTHER, FieldWords, ListField, OpenChoiceField, ReadAt, UploadField, mark
+from .forms import OTHER, FieldWords, ListField, OpenChoiceField, ReadAt, RowsField, UploadField, mark
 from .input_errors import MISWRITTEN, SOMETHING, posted_field_error
 from .integration_specs import STALE_WRITE_KEYWORD, absent_fields, capability_schema, command_schema
-from .json_schemas import LOCAL, fields as whole_fields, labeled_choices
+from .json_schemas import LOCAL, fields as whole_fields, labeled_choices, type_words
 from .labels import field_label, lower_first, prose
 from .references import keeping_held, leave_off_unoffered, options_of
 from .tables import Fact
@@ -54,7 +54,7 @@ def one_type(schema: dict[str, Any]) -> dict[str, Any]:
 
 
 class JSONText(forms.JSONField):
-    """A value of no declared shape, written as JSON; blank while it holds none."""
+    """A document written elsewhere, or a value of no declared shape, as JSON; blank while it holds none."""
 
     widget = forms.Textarea(attrs={"rows": 10, "spellcheck": "false", "class": "code"})
 
@@ -190,9 +190,10 @@ def _field_for_schema(
             )
         if item_type in {"string", "integer", "number", "boolean"}:
             return ListField(item_type=item_type, **options)
-        return JSONText(**options)
+        return _rows(item_schema, None, options) or JSONText(**options)
     if kind == "object":
-        return JSONText(**options)
+        keys = {"title": "Key", "type": "string", **effective.get("propertyNames", {})}
+        return _rows(one_type(effective.get("additionalProperties") or {}), keys, options) or JSONText(**options)
     if effective.get("format") == "date":
         return forms.DateField(widget=forms.DateInput(attrs={"type": "date"}), **options)
     if effective.get("format") == "date-time":
@@ -223,6 +224,49 @@ def _field_for_schema(
             **options,
         )
     )
+
+
+def _rows(item: dict[str, Any], keys: dict[str, Any] | None, options: dict[str, Any]) -> RowsField | None:
+    """Items of the schema ``item``, a row of plain controls each, led by the
+    key ``keys`` describes in a mapping; None where an item holds more than
+    those say, so what is sent is a document written elsewhere."""
+
+    if _is_closed(item):
+        asked = item.get("required", ())
+        parts = {name: _part(name, field, required=name in asked) for name, field in item["properties"].items()}
+    elif keys is not None and item.get("type") == "string":
+        parts = {RowsField.WHOLE: _part("value", item, required=True)}
+    else:
+        return None
+    if keys is not None:
+        parts = {RowsField.KEY: _part("key", keys, required=True), **parts}
+    held = {name: part for name, part in parts.items() if part is not None}
+    return RowsField(held, **options) if len(held) == len(parts) else None
+
+
+def _part(name: str, schema: dict[str, Any], *, required: bool) -> forms.Field | None:
+    """One value of a row as the one control that posts it, None for a value that takes more."""
+
+    if not one_type(schema).get("type") and "enum" not in schema:
+        return None
+    field = _field_for_schema(name, schema, required=required)
+    if isinstance(field, _Switch):
+        # A box posts nothing while it is clear, and a row is read by its values' places.
+        return forms.TypedChoiceField(
+            choices=(("false", "No"), ("true", "Yes")),
+            coerce=lambda sent: sent == "true",
+            label=field.label,
+            initial=bool(field.initial),
+            required=False,
+        )
+    if isinstance(field, ListField):
+        field.widget = forms.TextInput(attrs={**_TYPED, "placeholder": "Separated by commas"})
+        return field
+    if isinstance(field, forms.ChoiceField) and field.initial is None:
+        field.choices = [("", "Choose one…"), *options_of(field)]
+    plain = isinstance(field, forms.CharField | forms.IntegerField | forms.ChoiceField)
+    many = getattr(field.widget, "allow_multiple_selected", False)
+    return field if plain and not many and not isinstance(field, forms.JSONField) else None
 
 
 _TYPED = {"spellcheck": "false", "autocomplete": "off"}
@@ -482,9 +526,12 @@ def schema_fields(
             for arm in whole.get("anyOf", ())
         ]
         field = {**whole, "anyOf": arms} if arms else whole
-        # A list of a named type (a grade point) is a list of that type.
-        if (ref := field.get("items", {}).get("$ref", "")).startswith(LOCAL):
-            field = {**field, "items": definitions[ref.removeprefix(LOCAL)]}
+        # A list of a named type (a grade point) is a list of that type, and a
+        # mapping's keys and values are of theirs, which name them where nothing else does.
+        for part in ("items", "additionalProperties", "propertyNames"):
+            if isinstance(held := field.get(part), dict) and (ref := held.get("$ref", "")).startswith(LOCAL):
+                of = ref.removeprefix(LOCAL)
+                field = {**field, part: {"title": type_words(of), **definitions[of]}}
         if name not in offered and _is_closed(field):
             fields |= _inside(name, field, definitions, required=name in required, nested=nested)
             continue

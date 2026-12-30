@@ -253,11 +253,15 @@ if HYPOTHESIS:
                 self.sweep()
 
         @rule(
-            verb=sampled_from(("stop", "restart")), own=sampled_from((False, True)), since=sampled_from((False, True))
+            verb=sampled_from(("stop", "restart")),
+            own=sampled_from((False, True)),
+            since=sampled_from((False, True)),
+            answered=sampled_from((False, True)),
         )
-        def acts_once(self, verb, own, since):
-            """A stop or a restart whose answer never came: of HQ's own container
-            or another, and with HQ started again ``since`` its claim or not."""
+        def acts_once(self, verb, own, since, answered):
+            """A stop or a restart whose answer never came, or came once HQ was
+            back: of HQ's own container or another, and with HQ started again
+            ``since`` its claim or not."""
 
             app, _ = ManagedResource.objects.get_or_create(key="app", kind=CONTAINER_KIND, defaults={"spec": CONTAINER})
             request_lifecycle(
@@ -267,10 +271,20 @@ if HYPOTHESIS:
             started = timezone.now() + timedelta(seconds=1 if since else -1)
             mine = mock.patch.object(claims, "is_own", lambda *at: own and at == ("edge", "app"))
             with mine, override_settings(BOOTED_AT=started):
-                self._let_go(None, "lapsed")
+                if answered:
+                    generation = OperationRequest.objects.get(pk=asked).input["generation"]
+                    read = ControllerReport(success=True, observed_generation=generation, message="app is exited.")
+                    report_operation(asked, read, controller_id=CONTROLLER)
+                else:
+                    self._let_go(None, "lapsed")
             ended = OperationRequest.objects.get(pk=asked)
             assert ended.attempt_count == 1 and ended.completed_at, f"a {verb} that lapsed is {ended.state}"
-            assert ended.state == ("succeeded" if own and since else "cancelled"), f"it ended {ended.state}"
+            known = answered or (own and since)
+            assert ended.state == ("succeeded" if known else "cancelled"), f"it ended {ended.state}"
+            if known:
+                # HQ runs again, whatever the worker read of the container it stopped.
+                said = {"stop": "HQ stopped, then started again.", "restart": "HQ restarted."}
+                assert ended.result["message"] == (said[verb] if own and since else "app is exited.")
             again = claim_next_operation(CONTROLLER, capabilities=((CONTAINER_KIND, verb),))
             assert not again["operation"], f"HQ asked for a {verb} again"
 

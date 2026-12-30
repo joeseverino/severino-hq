@@ -1,5 +1,5 @@
 #!/bin/sh
-#MISE description="Build the receiver's release into var/hq-edge, as its workflow publishes it: both platforms' hq-edge, its sudo rule and dispatcher, and their SHA256SUMS; the same commit and Go give the same bytes anywhere, so a release is checked by building it again"
+#MISE description="Build the receiver's release into var/hq-edge, as its workflow publishes it: both platforms' hq-edge and their SHA256SUMS; the same commit and Go give the same bytes anywhere, so a release is checked by building it again"
 #MISE hide=true
 
 set -eu
@@ -15,7 +15,5 @@ for platform in linux/amd64 darwin/arm64; do
         -trimpath -buildvcs=false -ldflags='-s -w -buildid=' \
         -o "${out}/hq-edge-${platform%/*}-${platform#*/}" ./controller/cmd/hq-edge
 done
-cp deploy/targets/severino-hq-edge-dispatch "${out}/hq-edge-dispatch"
-cp deploy/targets/severino-hq-edge-sudoers "${out}/hq-edge-sudoers"
 cd "${out}"
 shasum -a 256 hq-edge-* >SHA256SUMS

@@ -711,7 +711,7 @@ var caddyPlace = regexp.MustCompile(`(` + CaddyfileName + `|` + regexp.QuoteMeta
 // wrote, a log record's message or the line itself, may quote a secret.
 func (r Receiver) caddy(ctx context.Context, args ...string) ([]byte, error) {
 	var said bytes.Buffer
-	out, err := r.dockerOutput(ctx, &said, append([]string{"exec", caddyContainer, "caddy"}, args...)...)
+	out, err := r.dockerOutput(ctx, &said, append([]string{"exec", CaddyContainer, "caddy"}, args...)...)
 	if _, exited := errors.AsType[*exec.ExitError](err); !exited || ctx.Err() != nil {
 		return out, cmp.Or(ctx.Err(), err)
 	}

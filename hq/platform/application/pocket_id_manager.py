@@ -347,6 +347,14 @@ class Card:
     raw: str
 
 
+def _signs_in(client: PocketIDClient) -> str:
+    """Who may sign in through ``client``."""
+
+    if not client.restricted:
+        return "Any user"
+    return f"Groups {get_text_list(list(client.groups), 'and')}" if client.groups else "No users"
+
+
 def _client(client: PocketIDClient, called: str) -> Fact:
     """A client by its role or its name, its id beneath."""
 
@@ -359,7 +367,7 @@ def _client(client: PocketIDClient, called: str) -> Fact:
             ("Replay protection on" if client.replay else "Replay protection off") if credential else None,
             counted(len(client.secrets), "secret") if client.secrets else "No secret",
             "Device code on" if client.device_code else "Device code off",
-            f"Groups {get_text_list(list(client.groups), 'and')}" if client.restricted else "Any user",
+            _signs_in(client),
             f"Policy {client.policy.name}" if client.policy.name else None,
             "Own device" if client.own_device else None,
         ),

@@ -454,15 +454,20 @@ class Resolves:
 
         return self.now if self.now != self.was else ""
 
-    @property
-    def moves(self) -> str:
-        """What becomes of it, in words."""
+    def moves(self, name: str) -> str:
+        """What becomes of ``name``, in words."""
 
         if self.unwritten:
-            return "Not managed"
-        if self.now and self.was and self.now != self.was:
-            return f"{self.was} to {self.now}"
-        return self.now or (f"{self.was} is removed too" if self.was else "")
+            return f"{name} is not managed"
+        if self.now:
+            return led(name, self.now) + (f", was {self.was}" if self.was not in ("", self.now) else "")
+        return f"{name} is removed" if self.was else ""
+
+
+def led(name: str, address: str) -> str:
+    """``name`` and where it leads."""
+
+    return f"{name} at {address}"
 
 
 NOWHERE = Resolves("", "")

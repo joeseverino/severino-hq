@@ -65,28 +65,29 @@ const (
 
 // setupVars are the playbook's variables, each declared here once.
 type setupVars struct {
-	Tree           string   `json:"tree"`
-	SystemdDir     string   `json:"systemd_dir"`
-	TmpfilesDir    string   `json:"tmpfiles_dir"`
-	SudoersDir     string   `json:"sudoers_dir"`
-	WorkerdDir     string   `json:"workerd_dir"`
-	KeysDir        string   `json:"keys_dir"`
-	Shipped        []string `json:"shipped"`
-	Verified       []string `json:"verified"`
-	Wanted         []string `json:"wanted"`
-	PassStarters   []string `json:"pass_starters"`
-	RunOnce        []string `json:"one_shots"`
-	UnitNames      string   `json:"unit_names"`
-	PrefixDropIns  string   `json:"prefix_drop_ins"`
-	Background     []string `json:"background"`
-	SecretsUnit    string   `json:"secrets_unit"`
-	WebUnit        string   `json:"web_unit"`
-	WebSocketUnit  string   `json:"web_socket_unit"`
-	AutomationUnit string   `json:"automation_unit"`
-	HostProgram    string   `json:"host_program"`
-	KeptLoad       string   `json:"kept_load"`
-	Container      string   `json:"container"`
-	Host           hostVars `json:"host"`
+	Tree           string       `json:"tree"`
+	SystemdDir     string       `json:"systemd_dir"`
+	TmpfilesDir    string       `json:"tmpfiles_dir"`
+	SudoersDir     string       `json:"sudoers_dir"`
+	WorkerdDir     string       `json:"workerd_dir"`
+	KeysDir        string       `json:"keys_dir"`
+	Shipped        []string     `json:"shipped"`
+	Verified       []string     `json:"verified"`
+	Wanted         []string     `json:"wanted"`
+	PassStarters   []string     `json:"pass_starters"`
+	RunOnce        []string     `json:"one_shots"`
+	UnitNames      string       `json:"unit_names"`
+	PrefixDropIns  string       `json:"prefix_drop_ins"`
+	Background     []string     `json:"background"`
+	SecretsUnit    string       `json:"secrets_unit"`
+	WebUnit        string       `json:"web_unit"`
+	WebSocketUnit  string       `json:"web_socket_unit"`
+	AutomationUnit string       `json:"automation_unit"`
+	HostProgram    string       `json:"host_program"`
+	KeptLoad       string       `json:"kept_load"`
+	Container      string       `json:"container"`
+	Receiver       receiverVars `json:"receiver"`
+	Host           hostVars     `json:"host"`
 }
 
 // hostVars is what the playbook renders of host.json.
@@ -147,7 +148,7 @@ func (m *Machine) SetupVariables(ctx context.Context, tree string) ([]byte, erro
 		Tree: tree, SystemdDir: m.Systemd, TmpfilesDir: m.Tmpfiles, SudoersDir: m.Sudoers, WorkerdDir: m.WorkerdDir, KeysDir: LocalEventsKeys,
 		Shipped: shipped, Verified: verified, Wanted: wanted, PassStarters: starters, RunOnce: once, UnitNames: "severino-hq[^/]*" + suffix + "$", PrefixDropIns: "severino-hq[^/]*-" + suffix + `\.d(/|$)`,
 		Background: background, SecretsUnit: SecretsUnit, WebUnit: hostcore.WebUnit, WebSocketUnit: WebSocketUnit, AutomationUnit: AutomationUnit,
-		HostProgram: HostProgram, KeptLoad: project.KeptLoad, Container: hostcore.Container,
+		HostProgram: HostProgram, KeptLoad: project.KeptLoad, Container: hostcore.Container, Receiver: m.receiverVars(),
 		Host: hostVars{
 			Vault: config.Vault, EnvItem: config.EnvItem, Settings: config.Settings.names(), Connect: config.Connect, Runner: runner,
 			Automation: config.Automation != nil, LocalEvents: config.LocalEvents.Address(),
@@ -206,7 +207,12 @@ func (m *Machine) Setup(ctx context.Context, image, tree, log string, tags ...st
 		return err
 	}
 	began := time.Now()
-	if err := m.apply(ctx, image, tree, log, tags...); err != nil || len(tags) > 0 {
+	label, play := "Host setup", []string{}
+	if len(tags) > 0 {
+		label += " (" + strings.Join(tags, ", ") + ")"
+		play = append(play, "--tags", strings.Join(tags, ","))
+	}
+	if err := m.apply(ctx, image, tree, label, log, play...); err != nil || len(tags) > 0 {
 		return err
 	}
 	if err := m.restartChanged(ctx, began); err != nil {
@@ -231,20 +237,17 @@ func (m *Machine) RenewTLS(ctx context.Context, tree string) error {
 		return err
 	}
 	began := time.Now()
-	if err := m.apply(ctx, image, tree, "tls", "tls"); err != nil {
+	if err := m.apply(ctx, image, tree, "Host setup (tls)", "tls", "--tags", "tls"); err != nil {
 		return err
 	}
 	return m.restartChanged(ctx, began)
 }
 
-// apply runs the playbook in tree with image through nsenter, tags narrowing
-// it, its output in the private log named log.
-func (m *Machine) apply(ctx context.Context, image, tree, log string, tags ...string) error {
-	label, play := "Host setup", []string{"--connection", "community.docker.nsenter"}
-	if len(tags) > 0 {
-		label += " (" + strings.Join(tags, ", ") + ")"
-		play = append(play, "--tags", strings.Join(tags, ","))
-	}
+// apply runs the playbook in tree with image through nsenter, narrowed by the
+// arguments narrows holds, its output in the private log named log and what
+// became of it in the public one, as label.
+func (m *Machine) apply(ctx context.Context, image, tree, label, log string, narrows ...string) error {
+	play := append([]string{"--connection", "community.docker.nsenter"}, narrows...)
 	playbook := filepath.Join(tree, filepath.Dir(SetupPlaybook))
 	// The log ends with each task's seconds, slowest first (ansible.posix's
 	// profile_tasks), which a check's report, written to stdout, cannot carry.
@@ -253,7 +256,7 @@ func (m *Machine) apply(ctx context.Context, image, tree, log string, tags ...st
 		"ANSIBLE_CALLBACKS_ENABLED=ansible.posix.profile_tasks"}}
 	// Only a whole apply installs the events Worker's runtime, which is too
 	// large for nsenter, whose connection holds a file whole to send it.
-	if len(tags) == 0 {
+	if len(narrows) == 0 {
 		box.lend(writable(m.WorkerdDir, m.WorkerdDir))
 	}
 	return m.setupRun(ctx, image, tree, box, play, func(ctx context.Context, args []string) error {
