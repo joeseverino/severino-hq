@@ -19,7 +19,7 @@ from hq.domains.control_plane.observations.caddy import SERVER_KIND
 from hq.domains.control_plane.observations.forgejo import REPOSITORY_KIND
 from hq.domains.control_plane.observations.host import UNIT_KIND
 from hq.domains.control_plane.providers import STORED_KINDS, record_spec
-from hq.platform.application import cadence, inventory_testing, page_reads, readings
+from hq.platform.application import cadence, inventory_testing, page_reads
 from hq.platform.application.report_testing import report_connections
 from hq.platform.core.network import SOCKET_PEER
 
@@ -86,6 +86,7 @@ def seed(owner):
                     "upstream": upstream,
                     "to_requested_host": False,
                     "certificate": _certificate(name),
+                    "answers": None if name == LATE else True,
                 }
                 for name, upstream in SITES.items()
             ),
@@ -110,7 +111,7 @@ def _certificate(name):
 
 
 def _served_from_git() -> None:
-    """The machine's Caddy folder in the home's own Forgejo, loaded, and each site as it then answered."""
+    """The machine's Caddy folder in the home's own Forgejo, loaded."""
 
     files = {name: hexed(name, MACHINE, length=40) for name in ("caddyfile", "sites")}
     sites = [
@@ -139,9 +140,6 @@ def _served_from_git() -> None:
         },
     )
     store(SERVER_KIND, {"connection_ref": MACHINE, "running": True, "installed": files})
-    asked = timezone.now() - timedelta(minutes=17)
-    answered = {"at": asked.isoformat(), "sites": [{"name": name, "answers": True} for name in SITES]}
-    readings.record(f"{readings.SITES_ANSWERED}{MACHINE}", answered, observed_at=asked)
 
 
 def _signs_in(owner) -> None:

@@ -25,7 +25,6 @@ class Partial(StrEnum):
     CALENDAR_SWATCH = "partials/_calendar_sources.html#swatch"
     MONTH_GRID = "partials/_month_grid.html"
     LINK_CHIPS = "partials/_link_chips.html"
-    PAGE_NAVIGATION = "partials/_page_navigation.html"
     WEEK_PLAN = "partials/_week_plan.html"
     CADENCE = "partials/_cadence.html"
     INSIGHT_GRID = "partials/_insight_grid.html"

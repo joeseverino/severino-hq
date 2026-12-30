@@ -192,14 +192,14 @@ def renewals_pending() -> tuple[tuple[str, str, bool], ...]:
     )
 
 
-# A site nothing else reads the health of stands as its server found it (``service_health``).
+# A site no DNS record HQ reads names is reached where its server found it led (``paths``).
 @derivation("infrastructure.sites_answered", reads=("core.UpstreamReading",), compared=True)
-def sites_answered() -> tuple[tuple[str, datetime, bool, str], ...]:
+def sites_answered() -> tuple[tuple[str, datetime, str], ...]:
     """Each site by its name, when its server last asked it through its
-    Caddy, which each load ends with, whether it answered, and the address its name led to."""
+    Caddy, which each load ends with, and the address its name led to."""
 
     return tuple(
-        (site.name, load.observed_at, site.answers or site.untrusted, site.address)
+        (site.name, load.observed_at, site.address)
         for load in kept(SITES_ANSWERED)
         for site in CaddyAnswered.model_validate(load.value).sites
     )

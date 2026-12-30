@@ -101,7 +101,7 @@ def _row(field: str, pair: list[Any]) -> ChangeRow:
 
 
 def changes_said(object_type: str, changes: Any) -> str:
-    """What a row's ``changes`` moved, in one short line: "State: queued to claimed"."""
+    """What a row's ``changes`` moved, in one short line: "State: claimed, was queued"."""
 
     return _said(change_rows(object_type, changes))
 

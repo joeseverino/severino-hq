@@ -343,7 +343,7 @@ def _found(name: str) -> tuple[Route, ...]:
     """The route to a site its server serves at a name no DNS record HQ reads
     leads anywhere, from where the name led as that server last asked its sites."""
 
-    found = next(((led, at) for site, at, _answered, led in sites_answered() if site == name and led), None)
+    found = next(((led, at) for site, at, led in sites_answered() if site == name and led), None)
     if found is None:
         return ()
     led, at = found
@@ -743,6 +743,17 @@ def _admits(row: _Row) -> str:
 
     read = PROVIDERS[row.kind].admits
     return admitted_network(read(row.record)) if read is not None and row.record is not None else ""
+
+
+def site_answered(name: str) -> tuple[bool, HopSource] | None:
+    """Whether the site answered through the proxy that serves ``name`` as its
+    record was read, and that reading; None where it was not asked, or that does not tell."""
+
+    row = next(routing(normalized_hostname(name), "proxy"), None)
+    if row is None or row.record is None or (read := PROVIDERS[row.kind].site_answered) is None:
+        return None
+    answered = read(row.record)
+    return None if answered is None else (answered, row.source)
 
 
 def _asked_first(row: _Row) -> tuple[str, ...]:

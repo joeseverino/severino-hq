@@ -200,11 +200,11 @@ def value_html(
         if value.cut:
             drawn = safe("<span>", drawn, "</span>")
         hooks = {f"data_{name.replace('-', '_')}": said or True for name, said in value.data.items()}
-        drawn = muted(drawn, css=SHOWN["gist"], tip=value.tip, title=value.title, **hooks)
+        drawn = muted(drawn, css=SHOWN["gist"], tip=value.tip, **hooks)
     elif value.muted and not hushed and not lone_link(value, beside):
-        drawn = muted(drawn, tip=value.tip, title=value.title)
-    elif value.tip or value.title:
-        drawn = safe("<span", html_attributes({"title": value.title, **tipped(value.tip)}), ">", drawn, "</span>")
+        drawn = muted(drawn, tip=value.tip)
+    elif value.tip:
+        drawn = safe("<span", html_attributes(tipped(value.tip)), ">", drawn, "</span>")
     if value.shows and not (whole or gist):
         drawn = safe('<span class="', SHOWN[value.shows], '">', drawn, "</span>")
     if value.count is not None:

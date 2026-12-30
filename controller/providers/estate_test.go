@@ -658,12 +658,13 @@ func (e *estate) ran(command string, stdin []byte) ([]byte, []byte, int, error) 
 func (e *estate) Reaches(machine string) bool { return machine == estateMachine }
 
 // Peer is the leaf an address serves for a name, from the chain the estate answers.
-func (e *estate) Peer(_ context.Context, domain, address string) (*x509.Certificate, error) {
+func (e *estate) Peer(_ context.Context, domain, address string, _ question) TLSPeer {
 	given, err := e.answer(asked{request: "TLS " + address + " " + domain})
 	if err != nil || given.Status != http.StatusOK {
-		return nil, &tlsReadError{reason: "connection refused"}
+		return TLSPeer{err: &tlsReadError{reason: "connection refused"}}
 	}
-	return edge.FirstCertificate(given.Body)
+	leaf, err := edge.FirstCertificate(given.Body)
+	return TLSPeer{leaf: leaf, err: err}
 }
 
 // Act asks the machine's systemd for verb on a unit.

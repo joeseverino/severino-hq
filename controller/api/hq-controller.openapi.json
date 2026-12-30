@@ -2129,6 +2129,14 @@
             "default": "",
             "type": "string"
           },
+          "answers": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false,
+            "default": null
+          },
           "admits": {
             "items": {
               "type": "string"

@@ -392,9 +392,6 @@ func (r Receiver) verify(ctx context.Context, commit string) error {
 	return cmp.Or(ctx.Err(), refusal("no key in %s signed the commit. Merge the change on the git host, or add the key it signs with there", keys))
 }
 
-// notFollowed leaves a redirect as the answer: it is the site answering.
-func notFollowed(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-
 // Blob is the name git gives content, "" for no file.
 func Blob(content []byte) string {
 	if content == nil {
@@ -753,13 +750,13 @@ func forwards(routes []caddyRoute, served map[string]bool) bool {
 func (r Receiver) ask(ctx context.Context, hosts []host, must map[string]bool) []SiteAnswer {
 	ctx, stop := context.WithTimeout(ctx, r.SiteWait)
 	defer stop()
-	door := &http.Client{Timeout: siteTry, CheckRedirect: notFollowed, Transport: &http.Transport{
+	door := &http.Transport{
 		DisableKeepAlives: true,
 		TLSClientConfig:   &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: r.Roots},
 		DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
 			return (&net.Dialer{}).DialContext(ctx, network, net.JoinHostPort("127.0.0.1", r.Port))
 		},
-	}}
+	}
 	answers := make([]SiteAnswer, len(hosts))
 	var asking sync.WaitGroup
 	for i, each := range hosts {
@@ -775,25 +772,39 @@ func (r Receiver) ask(ctx context.Context, hosts []host, must map[string]bool) [
 	return answers
 }
 
-// answered is whether a name answered. Caddy adds "Via: 1.1 Caddy" to a
-// response it forwards (finalizeResponse in its reverseproxy.go) and to none it
-// makes itself: its 502, 503 and 504 for a service it cannot reach, and its
-// empty 200 for a name it has no site for. So a service answers with any
-// status, and a name that forwards to none with any but a server's error.
-func answered(ctx context.Context, door *http.Client, each host) SiteAnswer {
-	said := SiteAnswer{Name: each.name}
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+each.name+"/", http.NoBody)
+// answered is whether a name answered within siteTry.
+func answered(ctx context.Context, door http.RoundTripper, each host) SiteAnswer {
+	ctx, stop := context.WithTimeout(ctx, siteTry)
+	defer stop()
+	answers, err := Ask(ctx, door, each.name, each.forwards)
+	_, untrusted := errors.AsType[x509.UnknownAuthorityError](err)
+	return SiteAnswer{Name: each.name, Answers: answers != nil && *answers, Untrusted: untrusted}
+}
+
+// Ask is whether name answers one request through door, and why the request
+// failed. A redirect is the answer and is not followed, and no body is read.
+//
+// Caddy adds "Via: 1.1 Caddy" to a response it forwards (finalizeResponse in
+// its reverseproxy.go) and to none it makes itself: its 502, 503 and 504 for a
+// service it cannot reach, and its empty 200 for a name it has no site for. So
+// a service answers with any status, and a name that forwards to none with any
+// but a server's error. Where a name forwards and Caddy answered in its
+// service's place with no error, as it refuses an address, nothing is known: nil.
+func Ask(ctx context.Context, door http.RoundTripper, name string, forwards bool) (*bool, error) {
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+name+"/", http.NoBody)
 	if err != nil {
-		return said
+		return nil, err
 	}
-	request.Header.Set("User-Agent", "severino-hq-edge")
-	answer, err := door.Do(request)
+	request.Header.Set("User-Agent", "severino-hq")
+	answer, err := door.RoundTrip(request)
 	if err != nil {
-		_, said.Untrusted = errors.AsType[x509.UnknownAuthorityError](err)
-		return said
+		return new(false), err
 	}
 	_ = answer.Body.Close()
-	said.Answers = !each.forwards && answer.StatusCode < http.StatusInternalServerError ||
-		slices.ContainsFunc(answer.Header.Values("Via"), func(via string) bool { return strings.HasSuffix(via, " Caddy") })
-	return said
+	failed := answer.StatusCode >= http.StatusInternalServerError
+	served := slices.ContainsFunc(answer.Header.Values("Via"), func(via string) bool { return strings.HasSuffix(via, " Caddy") })
+	if forwards && !served && !failed {
+		return nil, nil
+	}
+	return new(served || !failed), nil
 }

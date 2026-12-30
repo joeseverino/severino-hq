@@ -1,7 +1,9 @@
 """Operator discovery across HQ's declared resources and commands."""
 
 import re
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
+from typing import Any
 
 from hq.domains.control_plane.names import normalized_hostname
 from hq.platform.application.url_query import with_query
@@ -10,6 +12,7 @@ from .capabilities import CapabilitySpec, capability_registry
 from .command_routes import command_url
 from .command_targets import as_here, page_named, starting_page
 from .connections.catalog import connection_catalog
+from .connections.lifecycle import UNREADABLE
 from .connections.reachable import ConnectionAbility, ConnectionSpec
 from .contracts import route_url
 from .effects import Effect
@@ -19,9 +22,12 @@ from .findings.rule_table import rule_url
 from .findings.rules import finding_rules
 from .integrations import held_graph
 from .labels import dotted
+from .machines import UNANSWERED
+from .moments import when
 from .page_reads import here
 from .pages import Offering
 from .security import Capability, Principal
+from .tone import Toned
 from .topology_lenses import topology_lenses
 from .ui import counted
 lazy from .estate import estate_reading
@@ -31,6 +37,8 @@ lazy from .service_list import served_on
 
 _MATCHING_ABILITY_BADGE_LIMIT = 3
 _SEARCH_WORD = re.compile(r"[a-z0-9]+")
+# An exact name or address outranks any number of partial word matches.
+_EXACT = 1000
 
 
 @dataclass(frozen=True, slots=True)
@@ -43,12 +51,44 @@ class DiscoveryItem:
     destination_label: str
     badges: tuple[str, ...]
     search_terms: tuple[str, ...] = ()
+    # What else it is asked for as whole: an address, or the state that sets it apart.
+    aliases: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class Results:
+    """One group of what a search found, best first: each match as the box
+    offers it, and for records as the page draws it."""
+
+    key: str
+    label: str
+    options: tuple[DiscoveryItem, ...]
+    rows: Sequence[Any] = ()
 
 
 def _matches(item: DiscoveryItem, query: str) -> bool:
     # An item is found by its own words. Its badges are its state and effect,
-    # which many items share, so a search for one would find them all.
-    return _contains_all((_own_name(item), item.label, item.summary, *item.search_terms), query)
+    # which many items share, so a search for one would find them all: only one
+    # that does not answer is found by it (``_troubled``).
+    return _holds_name(item, query) or _contains_all(
+        (_own_name(item), item.label, item.summary, *item.search_terms, *item.aliases), query
+    )
+
+
+def _troubled(state: Toned) -> tuple[str, ...]:
+    """The words a machine or connection that does not answer is looked for by."""
+
+    return ("unreachable", state.label) if state in UNREADABLE or state in UNANSWERED else ()
+
+
+def _holds_name(item: DiscoveryItem, query: str) -> bool:
+    """A domain holds every hostname under it."""
+
+    return item.kind == "zone" and in_zone(query, normalized_hostname(item.name))
+
+
+def _exact(item: DiscoveryItem, query: str) -> bool:
+    return normalized_hostname(query) in map(normalized_hostname, (_own_name(item), item.label, *item.aliases))
 
 
 def _own_name(item: DiscoveryItem) -> str:
@@ -81,14 +121,14 @@ def _term_score(value: str, term: str) -> int:
 
 
 def _match_score(item: DiscoveryItem, query: str) -> int:
-    """Prefer what an operator named over incidental supporting evidence."""
+    """Prefer what an operator named over incidental supporting evidence, its whole name over all."""
 
     terms = _SEARCH_WORD.findall(query.casefold())
-    return sum(
+    return _EXACT * _exact(item, query) + sum(
         max(
             *(_term_score(value, term) * 4 for value in (item.label, _own_name(item))),
             _term_score(item.summary, term) * 2,
-            *(_term_score(value, term) for value in item.search_terms),
+            *(_term_score(value, term) for value in (*item.search_terms, *item.aliases)),
         )
         for term in terms
     )
@@ -100,6 +140,43 @@ def _ranked(items: tuple[DiscoveryItem, ...], query: str) -> tuple[DiscoveryItem
     if not query:
         return items
     return tuple(sorted(items, key=lambda item: _match_score(item, query), reverse=True))
+
+
+def ranked_results(groups: Iterable[Results], query: str) -> tuple[Results, ...]:
+    """The groups that found something, the one holding the best match first:
+    the one order the search page, its box and the API list what they find in."""
+
+    found = [group for group in groups if group.options]
+    if query:
+        found.sort(key=lambda group: max(_match_score(item, query) for item in group.options), reverse=True)
+    return tuple(found)
+
+
+def record_results(found: Mapping[str, Any]) -> tuple[Results, ...]:
+    """The records ``global_search`` found, a group for each scope. One with no
+    page of its own, an audit entry, opens the log at the same search."""
+
+    log = with_query(route_url("core:audit_list"), {"q": found["query"]})
+    return tuple(
+        Results(
+            f"scope-{group['scope']}",
+            group["label"],
+            tuple(
+                DiscoveryItem(
+                    kind=group["scope"],
+                    name=str(row["id"]),
+                    label=row["title"],
+                    summary="".join(text for text, _matched in row["snippet"]),
+                    url=row["url"] or log,
+                    destination_label=when(row["timestamp"]) if row["timestamp"] else "",
+                    badges=(row["badge"],),
+                )
+                for row in group["items"]
+            ),
+            group["items"],
+        )
+        for group in found["groups"]
+    )
 
 
 def _matching(items: tuple[DiscoveryItem, ...], query: str) -> tuple[DiscoveryItem, ...]:
@@ -198,6 +275,7 @@ def _live_connection_item(group, connection) -> DiscoveryItem:
         url=link.url or route_url(group.spec.web_route),
         destination_label="",
         badges=(connection.lifecycle.label,),
+        aliases=_troubled(connection.lifecycle),
         search_terms=(
             instance.label,
             group.spec.label,
@@ -217,14 +295,8 @@ def _live_connection_item(group, connection) -> DiscoveryItem:
     )
 
 
-# Among equally good matches: the machine, then the service, then the domain.
-_ESTATE_ORDER = {"machine": 0, "service": 1, "zone": 2}
-# An exact name or address outranks any number of partial word matches.
-_EXACT = 1000
-
-
 def _estate_items() -> tuple[DiscoveryItem, ...]:
-    """Machines, services and domains, from the catalogs their pages read."""
+    """Machines, services and domains, in that order among equal matches, from the catalogs their pages read."""
 
     estate = estate_reading()
     machines = tuple(
@@ -242,10 +314,11 @@ def _estate_items() -> tuple[DiscoveryItem, ...]:
             url=machine.url,
             destination_label="Machine",
             badges=(machine.state.label,),
-            search_terms=tuple(
+            aliases=tuple(
                 term
                 for term in (
                     *machine.aliases,
+                    *_troubled(machine.state),
                     machine.declaration,
                     *((machine.presence.name, machine.presence.dns_name) if machine.presence else ()),
                     *machine.addresses,
@@ -265,7 +338,7 @@ def _estate_items() -> tuple[DiscoveryItem, ...]:
             url=service.url,
             destination_label="Service",
             badges=(),
-            search_terms=tuple(service.aliases),
+            aliases=tuple(service.aliases),
         )
         for service in estate.services
     )
@@ -284,39 +357,12 @@ def _estate_items() -> tuple[DiscoveryItem, ...]:
     return (*machines, *services, *domains)
 
 
-def _exact(item: DiscoveryItem, query: str) -> bool:
-    wanted = normalized_hostname(query)
-    return wanted in {normalized_hostname(value) for value in (item.name, item.label, *item.search_terms)}
-
-
-def _holds_name(item: DiscoveryItem, query: str) -> bool:
-    """A domain holds every hostname under it."""
-
-    return item.kind == "zone" and in_zone(query, normalized_hostname(item.name))
-
-
-def _matching_estate(items: tuple[DiscoveryItem, ...], query: str) -> tuple[DiscoveryItem, ...]:
-    if not query.strip():
-        return ()
-    scored = [
-        (
-            (_EXACT if _exact(item, query) else 0) + _match_score(item, query),
-            item,
-        )
-        for item in items
-        if _matches(item, query) or _holds_name(item, query)
-    ]
-    return tuple(
-        item for _score, item in sorted(scored, key=lambda pair: (-pair[0], _ESTATE_ORDER.get(pair[1].kind, 9)))
-    )
-
-
 def estate_search(query: str, *, principal: Principal) -> tuple[DiscoveryItem, ...]:
     """Machines, services and domains matching ``query``, best first."""
 
     if not query.strip() or not principal.permits(Capability.READ):
         return ()
-    return _matching_estate(_estate_items(), query)
+    return _matching(_estate_items(), query)
 
 
 def command_center(query: str, *, principal: Principal) -> dict[str, tuple[DiscoveryItem, ...]]:

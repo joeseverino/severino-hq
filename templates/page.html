@@ -46,7 +46,7 @@ What the view's `body` returns stands between the toolbar and the table, what is
 The view's `table_empty` says what an empty list means ("No assets yet."), with
 `table_empty_why` beside it and `get_table_empty_remedy()` where the derived remedy
 is not the one, drawn by the one empty state with what would fill it; a list emptied by its
-own search or filters says so here instead, with the way out, so a page never
+own search or filters says so instead, with the way out, so a page never
 has to tell the two apart. An empty list draws no table: headings over no rows
 say nothing.
 Everything a search, filter, sort or page turn changes is inside
@@ -59,12 +59,8 @@ way, when that read set changes.
 {% include "partials/_table_toolbar.html" %}
 <div data-table-results data-fragment-entries data-fragment-failure="Couldn't load results."{% if table.live %} id="table-results"{% live_region table.live at="" %}{% endif %}>
 {% page_sections sections %}
-{% if not object_list %}
-{% if table.active_count %}{% include "partials/_empty_state.html" with message="Nothing matches." remedy=table.clear %}{% elif table.empty_link %}{% include "partials/_empty_state.html" with message=table.empty why=table.empty_why remedy=table.empty_link %}{% elif table.empty_remedy %}{% include "partials/_empty_state.html" with message=table.empty why=table.empty_why remedy=page.remedy %}{% else %}{% include "partials/_empty_state.html" with message=table.empty why=table.empty_why %}{% endif %}
-{% else %}
 {% data_table table.drawn %}
 {% include "partials/_pagination.html" %}
-{% endif %}
 </div>
 {% page_sections below under=True %}
 {% endpartialdef %}

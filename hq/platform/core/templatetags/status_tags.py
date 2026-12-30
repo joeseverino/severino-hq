@@ -29,7 +29,6 @@ def status(
     tone: Annotated[str, Describe("The tone of the quoted words it is written beside."), Reads(tone_of)] = "",
     css: Annotated[str, Describe("The classes of where it stands.")] = "",
     href: Annotated[Any, Describe("Where it leads.")] = "",
-    title: Annotated[Any, Describe("Its `title`.")] = "",
     tip: Annotated[Any, Describe("What a press or a hover shows.")] = "",
     pill: Annotated[bool, Describe("A declared state's pill; with `False`, its words in its tone.")] = True,
     chip: Annotated[bool, Describe("A neutral chip for a name, never a state.")] = False,
@@ -51,7 +50,6 @@ def status(
         *parts,
         css=css,
         href=str(href or ""),
-        title=str(title or ""),
         tip=str(tip or ""),
         pill=bool(pill),
         chip=bool(chip),
@@ -98,7 +96,7 @@ slotted(
         a quoted tone beside quoted words (`{% status "Problem" tone="attention" %}`), or the tone of the
         value the words are read from (`{% status verdict.label tone=verdict.tone %}`), as an answer's part
         holds both. The tag refuses any other: a tone set on words from data, or read from another value. Several parts are one label (`{% status "HQ
-        expects" desired tone="serious" %}`); `href`, `title`, `tip`, `css` and `data_*` say the rest. No template or module writes a pill by hand. A pill or a chip sets its own
+        expects" desired tone="serious" %}`); `href`, `tip`, `css` and `data_*` say the rest. No template or module writes a pill by hand. A pill or a chip sets its own
         line height (cards.css), so it is one height wherever it stands, in a cell or beside a run of links
         whose line is a target tall; that line keeps its height around it. With `chip=True` it is one of
         a record's names (a technology, a domain, a role) as a neutral chip, said as written and taking no

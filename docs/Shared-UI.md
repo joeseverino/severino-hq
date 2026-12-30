@@ -584,7 +584,7 @@ is drawn only in the tone of the words it leads with: words from data carry thei
 a quoted tone beside quoted words (`{% status "Problem" tone="attention" %}`), or the tone of the
 value the words are read from (`{% status verdict.label tone=verdict.tone %}`), as an answer's part
 holds both. The tag refuses any other: a tone set on words from data, or read from another value. Several parts are one label (`{% status "HQ
-expects" desired tone="serious" %}`); `href`, `title`, `tip`, `css` and `data_*` say the rest. No template or module writes a pill by hand. A pill or a chip sets its own
+expects" desired tone="serious" %}`); `href`, `tip`, `css` and `data_*` say the rest. No template or module writes a pill by hand. A pill or a chip sets its own
 line height (cards.css), so it is one height wherever it stands, in a cell or beside a run of links
 whose line is a target tall; that line keeps its height around it. With `chip=True` it is one of
 a record's names (a technology, a domain, a role) as a neutral chip, said as written and taking no

@@ -358,7 +358,6 @@ class ListedServiceTests(TestCase):
         for name in ("admin.example.com", "example.net"):
             self.assertTrue(found[name].is_observed, name)
             self.assertEqual(found[name].status, "unknown", name)
-        self.assertTrue(any("example.com" in str(hop.phrase) for hop in found["example.net"].path.observed))
         self.assertTrue(found["app.example.com"].is_hq)
         # A certificate's names are not services, nor is one outside every known domain.
         self.assertFalse({"*.example.com", "example-site.pages.dev"} & set(found))

@@ -238,26 +238,29 @@ class ChangeRow:
     @property
     def said(self) -> str:
         """The move as one phrase, its name apart from what it did, since a
-        field's title may be no noun: "Points at: 192.0.2.1 to 192.0.2.2",
-        "Notes: cleared, was Spare", "Notes: Spare"."""
+        field's title may be no noun, and what it will hold before what it
+        held, so a line cut short still says it: "Points at: 192.0.2.2, was
+        192.0.2.1", "Notes: cleared, was Spare", "Notes: Spare"."""
 
-        before, after = _inline(self.before), _inline(self.after)
+        before, after = _inline(self.before), _inline(self.after, _NEW)
         if self.change in ("cleared", "removed") and not self.redacted:
-            moved = f"{self.change}{f', was {before}' if before else ''}"
+            after = self.change
         elif self.redacted or not after:
-            moved = "set" if self.change == "added" else "changed"
-        else:
-            moved = f"{before} to {after}" if before else after
-        return f"{self.named}: {moved}{f' ({lower_first(self.note)})' if self.note else ''}"
+            before, after = "", "set" if self.change == "added" else "changed"
+        was, note = f", was {before}" if before else "", f" ({lower_first(self.note)})" if self.note else ""
+        return f"{self.named}: {after}{was}{note}"
 
 
 # How much of a value a phrase says, no wider than a table's cell of words, so
 # a value with no space to break at stays on one line; the whole of it is the table's.
 _INLINE = 40
+# How much of what it will hold: a digest or the longest name a record points
+# at stands whole on a row's two lines.
+_NEW = 64
 
 
-def _inline(words: str) -> str:
-    return Truncator(" ".join(words.split())).chars(_INLINE)
+def _inline(words: str, most: int = _INLINE) -> str:
+    return Truncator(" ".join(words.split())).chars(most)
 
 
 # Between the names of a value inside a document, outermost first.

@@ -16,7 +16,7 @@ from tools.browser.widths import PHONE_SCREEN, WIDE
 
 # A value cut short that nothing shows whole: its row does not open at this
 # width, and either the cut draws no ellipsis, so nothing tells a reader there
-# is more to see, or nothing around it carries its whole text as a title or a
+# is more to see, or nothing around it carries its whole text as a
 # tip (`data-tip`, app.js), or its box is narrow (`--whole`: 0, tables.css),
 # where no pointer hovers. A chip (`data-chip`, table_layout) is read whole
 # on the record's page its row links, and so is a row of work's latest word
@@ -30,12 +30,12 @@ CUT_AND_CLOSED = (
     + """
   const found = [];
   const plain = (text) => (text || '').replace(/[\\s\\u00ad\\u200b\\u2060]+/g, '');
-  // Hover text over the cut run that holds the whole of what its innermost
+  // A tip over the cut run that holds the whole of what its innermost
   // cutting box holds.
-  const titled = (node, inner, cell) => {
+  const tipped = (node, inner, cell) => {
     const whole = plain(inner.textContent);
     for (let up = node.parentElement; up && up !== cell.parentElement; up = up.parentElement) {
-      const said = up.getAttribute('title') ?? up.dataset.tip;
+      const said = up.dataset.tip;
       if (said && plain(said).includes(whole)) return true;
     }
     return false;
@@ -50,7 +50,7 @@ CUT_AND_CLOSED = (
         const by = boxes.at(-1);
         if (marked && cell.matches('[data-chip]') && node.parentElement.closest('code')) continue;
         if (marked && node.parentElement.closest('[data-phrase]') && cell.querySelector('.row-line > a[href][data-notification-title]')) continue;
-        const why = !marked ? 'with no ellipsis' : narrow ? 'in a narrow box' : titled(node, boxes[0], cell) ? '' : 'with no title';
+        const why = !marked ? 'with no ellipsis' : narrow ? 'in a narrow box' : tipped(node, boxes[0], cell) ? '' : 'with no tip';
         if (why) found.push(`${describe(by)} "${by.textContent.trim().slice(0, 40)}" is cut ${why}, in a row that does not open`);
       }
     }
@@ -125,15 +125,15 @@ FOLDED_ROWS_SHOWN = (
 
 
 # A table of cut values, their column kept on the row as a key, each the
-# word its row is probed by then more: one with no title, one carrying its
-# whole text as a title, two past the line a clamp ends with an ellipsis (a
+# word its row is probed by then more: one with no tip, one carrying its
+# whole text as a tip, two past the line a clamp ends with an ellipsis (a
 # block and a link set in its line, as a cell's name is), one cut where no
 # ellipsis can land, and a name's chip in the muted line under a row's name,
 # as a unit's page drew one, which draws its own. The first table's columns
 # all stay, so its rows hold nothing back and cannot open; the second's row
 # opens for its long value, offering its toggle. A note wider than a phone
 # puts each table in a narrow box there, where a row that cannot open breaks
-# the chip whole; a wide box shows each titled value whole on hover, and a
+# the chip whole; a wide box shows each tipped value whole on hover, and a
 # cut with no ellipsis tells no one to hover. Each cut is the style
 # ``_CUT_THEM`` gives the value its name marks.
 _CHIP = "chip-" + "-".join(["example-unit-name-long-enough-to-be-cut"] * 4) + ".timer"
@@ -149,8 +149,8 @@ def _cut_values() -> dict[str, DataTable]:
     note = Cell("A note wider than a phone", data={"note": "wide"})
     columns = (Field("Name"), Field("Value", css="key-col"), Field("Note", css="key-col"))
     rows = (
-        ("Untitled", cut("untitled")),
-        ("Titled", cut("titled", title="titled value far too long to fit")),
+        ("Untipped", cut("untipped")),
+        ("Tipped", cut("tipped", tip="tipped value far too long to fit")),
         ("Clamped", cut("clamped")),
         ("Inline", cut("inline", url="#")),
         ("Unmarked", cut("unmarked")),
@@ -176,8 +176,8 @@ _CUT_THEM = """() => {
   const ellipsis = 'max-width: 40px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap';
   const clamp = '-webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; max-width: 80px';
   const styles = {
-    untitled: `display: block; ${ellipsis}`,
-    titled: `display: block; ${ellipsis}`,
+    untipped: `display: block; ${ellipsis}`,
+    tipped: `display: block; ${ellipsis}`,
     clamped: `display: -webkit-box; ${clamp}`,
     inline: `display: -webkit-inline-box; ${clamp}`,
     unmarked: `display: block; ${ellipsis}`,
@@ -286,7 +286,7 @@ CHECKS = {
         table=True,
         reader_sees="a cut value with no way to read it whole",
         # Touch has no hover, so in a narrow box only an opening row shows a
-        # cut value whole, where a wide box also shows a titled one on hover;
+        # cut value whole, where a wide box also shows a tipped one on hover;
         # a cut that draws no ellipsis is found at any width. A chip is read
         # whole on the record's page its row links, as a row of work's latest
         # word is on the work's page its title links.
@@ -297,7 +297,7 @@ CHECKS = {
                 scripted=True,
                 values=_cut_values(),
                 setup=_CUT_THEM,
-                finds=('"untitled', '"titled', '"clamped', '"inline', '"unmarked'),
+                finds=('"untipped', '"tipped', '"clamped', '"inline', '"unmarked'),
             ),
             Plant(
                 _CUT_TABLE,
@@ -305,7 +305,7 @@ CHECKS = {
                 scripted=True,
                 values=_cut_values(),
                 setup=_CUT_THEM,
-                finds=('"untitled', '"clamped', '"inline', '"unmarked'),
+                finds=('"untipped', '"clamped', '"inline', '"unmarked'),
             ),
         ),
         # A panel shown from a cell is no part of the column, so what it

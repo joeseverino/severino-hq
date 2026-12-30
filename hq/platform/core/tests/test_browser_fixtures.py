@@ -184,7 +184,7 @@ def _urgent_dashboard():
         subject=str(held),
         crossed=Level(Tone.SERIOUS),
         claim="example-agent wants to change the expected “Points at” of photos.example.com from 192.0.2.10 to 198.51.100.20",
-        gist="Points at: 192.0.2.10 to 198.51.100.20",
+        gist="Points at: 198.51.100.20, was 192.0.2.10",
         primary=opens("", reverse("approvals:request", kwargs={"approval_id": held})),
         held=True,
     )

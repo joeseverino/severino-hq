@@ -76,12 +76,12 @@ def capability_target_options(
     """List local authorized targets, or ``None`` when the spec is not listable."""
 
     if (kind := spec.target) is not None and kind.names is not None:
-        names = kind.names() if principal.permits(kind.reads or Capability.READ) else None
-        return (
-            None
-            if names is None
-            else tuple(CommandTargetOption(name, kind.called(name) if kind.called else name) for name in sorted(names))
-        )
+        if not principal.permits(kind.reads or Capability.READ):
+            return None
+        called = kind.called or str
+        offered = tuple(CommandTargetOption(name, called(name)) for name in sorted(kind.names()))
+        # One HQ takes by any name (``find=str``) is typed where HQ read none to offer.
+        return offered or (None if kind.find is str else ())
     if kind is None or not spec.subject_resource:
         return None
     resource = held_graph().resources.get(spec.subject_resource)

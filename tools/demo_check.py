@@ -8,14 +8,16 @@ import json
 import os
 import re
 import unittest
+from collections.abc import Iterator
+from contextlib import suppress
 from html import unescape
+from ipaddress import ip_address
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit
+from urllib.parse import parse_qsl, unquote, urlencode, urljoin, urlsplit
 
 from playwright.sync_api import Browser, Page, expect, sync_playwright
 
-from demo.examples import examples, own
 from demo.serve import serving
 from hq.platform.core.source import REPOSITORY
 from tools import demo_pages
@@ -28,12 +30,11 @@ OUT = Path(os.environ.get("HQ_DEMO_OUT") or Path(__file__).resolve().parents[1] 
 # The policy a saved page carries, and each script tag it holds.
 _POLICY = re.compile(r'<meta http-equiv="Content-Security-Policy" content="([^"]*)">')
 _SCRIPT = re.compile(r"<script\b[^>]*>", re.IGNORECASE)
-_ADDRESS = re.compile(r'(?:href|src)="(/[^"#?]*)')
-# What a script reads, in whatever attribute holds it. An example's names a record there is none of.
-_READS = re.compile(r'\sdata-(?!fragment)[\w-]+="(/[^"#?]*)')
-# Where a form sends a press. A page's own form posts nowhere in the demo,
-# since its scripts answer the press, but they never reach an example's.
-_SENDS = re.compile(r'\s(?:action|formaction)="(/[^"#?]*)')
+# What the demo says to a press, to a question it has no answer to and to an example's link.
+_UNCHANGED = "This is a demo, so nothing was changed."
+_NO_ANSWER = "The demo has no saved answer for that, so it shows what it has."
+_EXAMPLE = "That address is an example, so there is nothing to open."
+_SAID = "#content > .messages"
 # The main pages.
 _VISITED = ("/", "/hq/", "/infrastructure/findings/", "/notifications/", "/infrastructure/records/", "/connection/")
 # What a healthy homelab never says on its dashboard.
@@ -64,10 +65,57 @@ def _engine(playwright):
     return getattr(playwright, _ENGINE)
 
 
-def _most_pages() -> int:
-    """The pages of a list demo/build.py saves, from its first."""
+def _saved(name: str) -> dict[str, Any]:
+    """What demo/build.py saved each address as: its copies (variants), or the
+    answers a page's own regions ask for (index)."""
 
-    return json.loads((OUT / "__fragments__" / "variants.json").read_text(encoding="utf-8"))["most_pages"]
+    return json.loads((OUT / "__fragments__" / f"{name}.json").read_text(encoding="utf-8"))
+
+
+def _nowhere(address: str) -> bool:
+    """Whether an outside address is one nothing answers: a name RFC 2606 keeps
+    for examples, one with no domain, a bare IP address, or an example's
+    repository."""
+
+    parts = urlsplit(address)
+    host = parts.hostname or parts.path.rpartition("@")[2]
+    with suppress(ValueError):
+        return bool(ip_address(host))
+    labels = host.split(".")
+    return (
+        len(labels) == 1
+        or labels[-1] == "example"
+        or labels[-2:] in (["example", "com"], ["example", "net"], ["example", "org"])
+        or (host == "github.com" and parts.path.split("/")[1:2] == ["example"])
+    )
+
+
+# Each press a page offers, asked of the page as a browser asks it, the
+# Design page's examples included, and the theme buttons left out: the forms
+# nothing answered, which the browser would send, and what was said.
+_PRESS_ALL = """() => {
+  const roots = [document, ...[...document.querySelectorAll('.specimen')].map((host) => host.shadowRoot).filter(Boolean)];
+  const unanswered = [], said = new Set();
+  for (const button of roots.flatMap((root) => [...root.querySelectorAll('[type=submit]:not([name=theme])')])) {
+    const form = button.form;
+    if (!form || (button.getAttribute('formmethod') || form.getAttribute('method')) !== 'post') continue;
+    const press = new SubmitEvent('submit', { bubbles: true, cancelable: true, submitter: button });
+    if (form.dispatchEvent(press) || form.getAttribute('aria-busy')) unanswered.push(form.outerHTML.slice(0, 200));
+    document.querySelectorAll('.messages').forEach((line) => said.add(line.textContent.trim()));
+  }
+  return { unanswered, said: [...said] };
+}"""
+# Whether the demo answers a press on a link to each address itself.
+_FOLLOW_EACH = """(addresses) => {
+  const kept = [];
+  window.addEventListener('click', (event) => { if (event.defaultPrevented) kept.push(event.target.getAttribute('href')); event.preventDefault(); });
+  for (const address of addresses) {
+    const link = document.body.appendChild(Object.assign(document.createElement('a'), { href: address }));
+    link.click();
+    link.remove();
+  }
+  return kept;
+}"""
 
 
 # The widths HQ's browser gate reads, and a small phone's.
@@ -122,31 +170,24 @@ def sample(site: Path = OUT) -> list[str]:
     return picked
 
 
-def _queries_linked(here: str, page: str) -> set[str]:
-    """The saved-copy key of each page with a query that ``page``, shown at
-    ``here``, links: a sort and a list's pages past those the build keeps
-    are left out, and so is a download, which the static host serves
-    whatever its query."""
+def _key(address: str) -> str:
+    """An address as its saved copy is named: its pairs in order, empty ones left out."""
 
-    keys = set()
-    for href in re.findall(r'href="((?:/[^"#?]*)?\?[^"#]*)"', own(page)):
-        address = urlsplit(urljoin(here, unescape(href)))
-        pairs = sorted((name, value) for name, value in parse_qsl(address.query) if value)
-        asked = dict(pairs)
-        if not pairs or "sort" in asked or not asked.get("page", "1").isdigit():
-            continue
-        if int(asked.get("page", "1")) > _most_pages() or (OUT / address.path.lstrip("/")).is_file():
-            continue
-        keys.add(f"{address.path}?{urlencode(pairs)}")
-    return keys
+    parts = urlsplit(address)
+    pairs = sorted((name, value) for name, value in parse_qsl(parts.query) if value)
+    return f"{parts.path}?{urlencode(pairs)}" if pairs else parts.path
 
 
-def _shown_at(file: Path, text: str) -> str:
-    """The address a saved page is shown at: a copy's own, else its folder."""
+def _drawn() -> Iterator[tuple[str, Path, str]]:
+    """Each saved page, copy and answer: the address it is shown at, its file and its markup."""
 
-    shown = re.search(r'name="hq-demo-address" content="([^"]+)"', text)
-    saved = file.parent.relative_to(OUT).as_posix()
-    return unescape(shown.group(1)) if shown else ("/" if saved == "." else f"/{saved}/")
+    answers = {file.lstrip("/"): asked.rpartition("|")[0] for asked, file in _saved("index").items()}
+    for file in sorted(OUT.rglob("*.html")):
+        text = file.read_text(encoding="utf-8")
+        name = file.relative_to(OUT).as_posix()
+        shown = re.search(r'name="hq-demo-address" content="([^"]+)"', text)
+        folder = name.removesuffix("index.html")
+        yield (unescape(shown.group(1)) if shown else answers.get(name, f"/{folder}")), file, text
 
 
 def _script_sources(page: str) -> list[str]:
@@ -190,16 +231,67 @@ class DemoSiteTests(unittest.TestCase):
         self.addCleanup(page.close)
         return page, waiting
 
-    def test_every_address_a_page_names_is_in_the_demo(self):
-        # The examples the Design page draws in shadow roots included, and
-        # where each of their forms would send a press.
-        missing = set()
-        for page in OUT.rglob("*.html"):
-            text = page.read_text(encoding="utf-8")
-            for address in [*_ADDRESS.findall(text), *_READS.findall(own(text)), *_SENDS.findall(examples(text))]:
-                if not _exists(unescape(address)):
-                    missing.add(f"{page.relative_to(OUT)} -> {address}")
+    def test_every_address_a_page_names_opens_what_it_names(self):
+        # Each address a page links, a script reads or a form asks, the
+        # Design page's examples included, is a file of the demo. One with a
+        # query a page itself links, each choice of its filters, and each one
+        # the copies of those, the searches and the command center's answers
+        # link in turn (the months either side of today, a command a search
+        # found) opens a saved copy; Next and Prev under a list do on every
+        # copy. A sort and a list's further pages have none, and say so.
+        copies, answers = _saved("variants"), _saved("index")
+        missing: set[str] = set()
+        linked: dict[str, dict[str, str]] = {}
+        for here, _, text in _drawn():
+            asked = linked.setdefault(here, {})
+            for ask in demo_pages.asks(text):
+                address = urljoin(here, ask.address)
+                if not address.startswith("/"):
+                    continue
+                if not _exists(unquote(urlsplit(address).path)):
+                    missing.add(f"{here} -> {address}")
+                pairs = dict(parse_qsl(urlsplit(address).query))
+                page = pairs.get("page", "1")
+                if (
+                    not pairs
+                    or ask.example
+                    or (ask.choice and "?" in here)
+                    or "sort" in pairs
+                    or not page.isdigit()
+                    or int(page) > copies["most_pages"]
+                    or (OUT / urlsplit(address).path.lstrip("/")).is_file()
+                ):
+                    continue
+                asked[_key(address)] = address
         self.assertEqual(sorted(missing)[:20], [])
+
+        near = {key for here, asked in linked.items() if "?" not in here for key in asked}
+        near |= {key for key in copies["variants"] if key.startswith("/search/?")}
+        # A trace of the Map a page links is saved; one a copy links says it is not.
+        unsaved: dict[str, str] = {}
+        for here, asked in linked.items():
+            a_page = "?" not in here or _key(here) in near
+            for key, address in asked.items():
+                saved = key in copies["variants"] or f"{key}|" in answers
+                if "?" in here and "focus" in dict(parse_qsl(urlsplit(key).query)):
+                    continue
+                if not saved and (a_page or "page" in dict(parse_qsl(urlsplit(key).query))):
+                    unsaved.setdefault(key, f"{here} -> {address}")
+        self.assertEqual(sorted(unsaved.values())[:20], [], f"{len(unsaved)} addresses open no copy")
+
+    def test_a_link_out_of_the_demo_leads_somewhere_or_says_it_is_an_example(self):
+        outside = {
+            ask.address
+            for _, _, text in _drawn()
+            for ask in demo_pages.asks(text)
+            if re.match(r"(?:https?|mailto):", ask.address)
+        }
+        self.assertTrue(any(map(_nowhere, outside)))
+        page, waiting = self._visiting()
+        waiting.goto(self.origin + "/")
+        kept = page.evaluate(_FOLLOW_EACH, sorted(outside))
+        self.assertEqual(sorted(kept), sorted(filter(_nowhere, outside)))
+        self.assertEqual(page.locator(_SAID).inner_text(), _EXAMPLE)
 
     def test_every_script_is_one_its_page_s_policy_runs(self):
         """A static page's policy admits same-origin files by 'self': a nonce
@@ -310,8 +402,8 @@ class DemoSiteTests(unittest.TestCase):
         # A filter ticked in a list's toolbar, which sends the order the list
         # is drawn in with it, opens its saved copy with the box still ticked;
         # typing in the list's own search or in a typed filter says the demo
-        # can't, and leaves the page and what was typed where they are.
-        lists = json.loads((OUT / "__fragments__" / "variants.json").read_text(encoding="utf-8"))["sorts"]
+        # has no answer, and leaves the page and what was typed where they are.
+        lists = _saved("variants")["sorts"]
         self.assertTrue(lists, "the demo has lists with a toolbar")
 
         def opened(control):
@@ -339,7 +431,7 @@ class DemoSiteTests(unittest.TestCase):
                         choice.check()
                     page.wait_for_url(re.compile(rf"[?&]{re.escape(name)}="))
                     page.wait_for_function("() => !document.querySelector('main[aria-busy]')")
-                    self.assertEqual(page.locator("#content > .messages").count(), 0, "the filter was saved")
+                    self.assertEqual(page.locator(_SAID).count(), 0, "the filter was saved")
                     ticked = page.locator(f'[data-table-toolbar] input[name="{name}"][value="{value}"]')
                     self.assertTrue(ticked.is_checked(), "the copy shows the filter it answers")
                     filtered.append(path)
@@ -350,66 +442,64 @@ class DemoSiteTests(unittest.TestCase):
                     waiting.goto(self.origin + path)
                     field = opened(page.locator(f'[data-table-toolbar] input[type=search][name="{name}"]'))
                     field.press_sequentially("example", delay=40)
-                    page.wait_for_timeout(400)
+                    expect(page.locator(_SAID)).to_have_text(_NO_ANSWER)
                     self.assertEqual(page.url, self.origin + path, f"typing in {name} reloads nothing")
                     self.assertEqual(field.input_value(), "example")
-                    self.assertIn("Find anything", page.locator("#content > .messages").inner_text())
                     typed += [path] if name != "q" else []
 
         self.assertTrue(filtered, "a list's toolbar filters")
         self.assertTrue(typed, "a list's toolbar has a typed filter")
 
-    def test_what_a_page_or_its_copies_link_with_a_query_is_saved(self):
-        # Each address with a query a page links (a day, a filter, a search
-        # result's command) opens a saved copy, and so does each one those
-        # copies, the searches and the command center's answers link in turn:
-        # the months either side of today, a command a search found. Next and
-        # Prev under a list open one on every saved page, a copy's included.
-        saved = json.loads((OUT / "__fragments__" / "variants.json").read_text(encoding="utf-8"))
-        variants = saved["variants"]
-        answers = json.loads((OUT / "__fragments__" / "index.json").read_text(encoding="utf-8"))
-        first: set[str] = {key for key in variants if key.startswith("/search/?")}
-        offered: dict[str, str] = {}
-        for file in (page for page in OUT.rglob("index.html") if "__fragments__" not in page.parts):
-            text = file.read_text(encoding="utf-8")
-            here = _shown_at(file, text)
-            linked = _queries_linked(here, text)
-            offered.update(
-                (key, f"{here} -> {key}") for key in linked if "page" in dict(parse_qsl(urlsplit(key).query))
-            )
-            if "__q" not in file.parts:
-                first |= linked
-        self.assertTrue(offered, "a list of the demo has more pages than one")
-        offered.update((key, f"{key} (linked)") for key in first)
-        for key in sorted(first & variants.keys()):
-            text = (OUT / variants[key].strip("/") / "index.html").read_text(encoding="utf-8")
-            offered.update((linked, f"{key} -> {linked}") for linked in _queries_linked(key, text))
-        for asked, file in answers.items():
-            if asked.endswith("|results"):
-                text = (OUT / file.lstrip("/")).read_text(encoding="utf-8")
-                offered.update((linked, f"palette {asked} -> {linked}") for linked in _queries_linked("/search/", text))
-        missing = sorted(why for key, why in offered.items() if key not in variants and key not in saved["refused"])
-        self.assertEqual(missing[:20], [])
-        refused = sorted(key for key in offered if key in saved["refused"])
-        self.assertEqual(refused[:20], [], "a linked address HQ refused is never offered")
-
-    def test_asking_for_a_reading_again_says_the_demo_cannot(self):
-        # A row's Refresh and a dashboard panel's say so where each was
-        # pressed, never that the request failed or as a message.
+    def test_a_question_is_answered_where_it_was_asked(self):
+        # A press that asks for a reading leaves its control as it stood. A
+        # form's change the demo cannot preview leaves the form to be sent.
+        # The policy test stays open. Each says so once. A question with
+        # nothing chosen is the page itself, which says nothing.
         page, waiting = self._visiting(viewport={"width": 1360, "height": 900})
         waiting.goto(self.origin + "/infrastructure/connections/")
-        # A locator, found again once the press is answered with the control drawn again.
-        row = page.locator("tbody [data-ask]").first
-        row.locator("[data-ask-button]").click()
-        expect(row.locator("[data-ask-note]")).to_contain_text("demo")
-        self.assertEqual(page.locator("#content > .messages").count(), 0, "said once, in the row")
+        page.locator("tbody [data-ask-button]:visible").first.click()
+        expect(page.locator(_SAID)).to_have_text(_UNCHANGED)
+
         waiting.goto(self.origin + "/")
-        refresh = page.locator("[data-glance] [data-ask]").first
-        panel = refresh.locator("xpath=ancestor::*[@popover][1]")
-        page.locator(f'[popovertarget="{panel.get_attribute("id")}"]').click()
-        refresh.locator("[data-ask-button]").click()
-        expect(refresh.locator("[data-ask-note]")).to_contain_text("demo")
-        self.assertEqual(page.locator("#content > .messages").count(), 0, "said once, at the panel")
+        page.get_by_role("link", name="About the demo").click()
+        page.locator("#modal-demo-about").get_by_role("link", name="Edit one").click()
+        page.wait_for_function("() => document.querySelector('meta[name=hq-demo-address]')")
+        waiting.settle("the site's form")
+        save = page.locator("main form.form [type=submit]")
+        expect(save).to_be_disabled()
+        field = page.locator("main form.form input:is([type=text], [type=number], :not([type])):visible").last
+        field.fill("8099")
+        expect(save).to_be_enabled()
+        self.assertEqual(page.locator(_SAID).count(), 0)
+        save.click()
+        expect(page.locator(_SAID)).to_have_text(_UNCHANGED)
+        self.assertEqual(field.input_value(), "8099", "what was typed stays")
+
+        waiting.goto(self.origin + "/infrastructure/tailnet/")
+        page.locator('[data-modal-open="whatif"]:visible').first.click()
+        dialog = page.locator("dialog:modal")
+        dialog.locator("#whatif-source").select_option(index=2)
+        dialog.get_by_role("button", name="Check").click()
+        expect(dialog.locator(".messages")).to_have_text(_NO_ANSWER)
+
+        # A Map card shows its own details, and one step further, which no page
+        # links, keeps the map it was asked on.
+        waiting.goto(self.origin + "/infrastructure/topology/")
+        card = page.locator("[data-topology-select]").first
+        card.click()
+        picked = dict(parse_qsl(urlsplit(card.get_attribute("href") or "").query))["focus"]
+        expect(page.locator("#topology-detail")).to_have_attribute("data-topology-detail", picked)
+        self.assertEqual(page.locator(_SAID).count(), 0)
+        waiting.goto(self.origin + min(key for key in _saved("variants")["variants"] if "focus=" in key))
+        shown = page.locator("#trace").inner_text()
+        page.locator("#trace").get_by_role("link", name="5 steps").click()
+        expect(page.locator(_SAID)).to_have_text(_NO_ANSWER)
+        self.assertEqual(page.locator("#trace").inner_text(), shown)
+
+        waiting.goto(self.origin + "/audit/?q=")
+        self.assertEqual(page.locator(_SAID).count(), 0)
+        waiting.goto(self.origin + "/audit/?q=xyzzy")
+        self.assertEqual(page.locator(_SAID).inner_text(), _NO_ANSWER)
 
     def test_every_expense_has_its_receipt(self):
         # The README's account of the showcase: a year of costs, each receipted.
@@ -508,19 +598,21 @@ class DemoSiteTests(unittest.TestCase):
         waiting = demo_pages.Visit(page)
         # Every address with a query is opened through the one saved-copy
         # lookup in demo-theme.js, so one of them stands for all.
-        queried = min(json.loads((OUT / "__fragments__" / "variants.json").read_text(encoding="utf-8"))["variants"])
+        queried = min(_saved("variants")["variants"])
         for path in dict.fromkeys([*_VISITED, *sample(), queried]):
             at[0] = path
             waiting.goto(self.origin + path)
             errors += [line for document, line in cut if document == documents[0]]
             cut.clear()
+            pressed = page.evaluate(_PRESS_ALL)
+            errors += [f"{path}: nothing answers {form}" for form in pressed["unanswered"]]
+            self.assertEqual(pressed["said"], [_UNCHANGED], path)
             if path not in _VISITED:
                 continue
             with self.subTest(path=path):
                 self.assertTrue(page.locator(".demo-reset").count(), "Reset demo is in the user menu")
                 switch = page.locator('[role="switch"][formaction="/demo/"]')
                 self.assertEqual(switch.get_attribute("aria-checked"), "true")
-                self.assertTrue(switch.is_disabled(), "Demo data can't be turned off")
                 # The demo keeps the theme itself, with no account to keep it on.
                 page.locator('[popovertarget="user-menu"]').click()
                 page.locator('.menu-theme-option[value="dark"]').click()
@@ -617,9 +709,9 @@ class DemoSiteTests(unittest.TestCase):
         # About the demo's Find anything and ⌘K open it; it lists what it
         # offers, and finds each thing it offers by the first word of its
         # name, and each word its box suggests, as it is typed. A word the
-        # demo has no search for is answered, in the palette, after Enter and
-        # in the search page's own box, by saying so about the word typed,
-        # never by HQ's answer that nothing matches.
+        # demo has no search for is answered, in the palette and after Enter,
+        # by saying so,
+        # never that nothing matches.
         page, waiting = self._visiting(viewport={"width": 1360, "height": 800})
         waiting.goto(self.origin + "/")
         names: list[str] = []
@@ -640,27 +732,25 @@ class DemoSiteTests(unittest.TestCase):
                 page.keyboard.press("Escape")
                 page.keyboard.press("Escape")
         page.keyboard.press("Meta+k")
+        palette = page.locator("#modal-command-center")
         box = page.locator("#command-center-query")
         first_words = {words[0] for name in names if (words := re.findall(r"[a-z0-9]{3,}", name.lower()))}
         for word in sorted(first_words | set(_suggested(box.get_attribute("placeholder")))):
             with self.subTest(word=word):
                 found = self._answer_to(page, lambda typed=word[:4]: box.fill(typed))
                 self.assertTrue(found, f"typing {word[:4]} finds something")
-        self._answer_to(page, lambda: box.fill("xyzzy"))
-        self._assert_no_search_for("xyzzy", page.locator("[data-command-center-empty]"))
+        box.fill("xyzzy")
+        expect(palette.locator(".messages")).to_have_text(_NO_ANSWER)
         box.press("Enter")
-        page.wait_for_function("() => document.readyState === 'complete' && window.hqDemo?.answeredAs")
+        page.wait_for_url(re.compile(r"/search/\?q=xyzzy"))
         waiting.settle("the search page")
-        self.assertEqual(page.locator('main input[name="q"]').input_value(), "xyzzy")
-        self._assert_no_search_for("xyzzy", page.locator("[data-empty-state]"))
-        self.assertNotIn(self._nothing(), page.locator("body").inner_text())
+        self.assertEqual(page.locator(_SAID).inner_text(), _NO_ANSWER)
         # The search page's own box asks as it is typed into, as the palette does.
         search = page.locator('main input[name="q"]')
         search.fill("")
         search.press_sequentially("certificate", delay=40)
         page.wait_for_url(re.compile(r"[?&]q=certificate"))
         page.wait_for_function("() => !document.querySelector('main[aria-busy]')")
-        self.assertEqual(page.locator("#content > .messages").count(), 0, "the search page says nothing of a list")
         self.assertEqual(page.locator("[data-empty-state]").count(), 0, "certificate finds something")
 
     def test_a_query_address_opens_its_copy_before_its_page_asks_for_anything(self):
@@ -677,7 +767,7 @@ class DemoSiteTests(unittest.TestCase):
                 def note(request, asked=asked, opened=opened):
                     if request.is_navigation_request():
                         opened.append(request.url)
-                    elif "/static/" not in request.url and len(opened) < 2:
+                    elif "/static/" not in request.url and "variants.json" not in request.url and len(opened) < 2:
                         asked.append(request.url)
 
                 page.on("request", note)
@@ -686,19 +776,6 @@ class DemoSiteTests(unittest.TestCase):
                 page.remove_listener("request", note)
                 self.assertEqual(len(opened), 2, "the address, then its copy")
                 self.assertEqual(asked, [], "the page at the address asks for nothing")
-
-    def test_a_form_that_posts_settles_with_what_the_demo_did(self):
-        # A read's form (a lookup) says the demo can't run it, a write's that
-        # nothing was saved, and neither is left sending.
-        page, waiting = self._visiting(viewport={"width": 1360, "height": 800})
-        for path, said in (("/commands/lookup.name.read/", "can't run"), ("/commands/project.create/", "nothing")):
-            with self.subTest(path=path):
-                waiting.goto(self.origin + path)
-                form = page.locator("main form[method=post]").first
-                form.evaluate("form => { form.noValidate = true; form.requestSubmit(); }")
-                page.locator("#content > .messages").wait_for()
-                self.assertIn(said, page.locator("#content > .messages").inner_text())
-                self.assertIsNone(form.get_attribute("aria-busy"), "the form is not left sending")
 
     def test_an_export_is_saved_as_a_file(self):
         # Each export HQ sends as an attachment downloads under HQ's name for
@@ -713,11 +790,6 @@ class DemoSiteTests(unittest.TestCase):
                 link.click()
             self.assertEqual(download.value.suggested_filename, link.get_attribute("download"))
             self.assertEqual(page.url, self.origin + "/reports/")
-
-    def _assert_no_search_for(self, word: str, empty) -> None:
-        said = empty.inner_text()
-        self.assertIn(f"“{word}”", said)
-        self.assertIn("demo", said)
 
     @staticmethod
     def _answer_to(page, act) -> int:
@@ -735,10 +807,6 @@ class DemoSiteTests(unittest.TestCase):
         if "Couldn't load results" in results.inner_text():
             return 0
         return results.locator("[data-command-center-option]").count()
-
-    @staticmethod
-    def _nothing() -> str:
-        return json.loads((OUT / "__fragments__" / "variants.json").read_text(encoding="utf-8"))["nothing"]
 
     def test_a_missing_address_is_answered_by_hq_s_own_not_found_page(self):
         # GitHub Pages serves 404.html for an address it has no file for.

@@ -133,7 +133,7 @@ def _insight_facts(domain, principal) -> tuple[Fact, ...]:
             Listed(group["label"], Listed(*(EntityLink(**link) for link in group["links"])), join="spaced")
             for group in insight["links"]
         )
-        beneath = (insight["detail"], *served, Cell(insight["note"], title=insight["note_title"]))
+        beneath = (insight["detail"], *served, insight["note"])
         shown.append(Fact(insight["label"], said, beneath, url=insight["url"]))
     return tuple(shown)
 
@@ -530,9 +530,7 @@ def _records_read() -> Said:
 
     for swept in inventory_state():
         if swept["kind"] == RECORD_KIND:
-            return (
-                Cell.reading(reading=swept["age"]) if swept["read"] else Cell(swept["state_label"], title=swept["tip"])
-            )
+            return Cell.reading(reading=swept["age"]) if swept["read"] else Cell(swept["state_label"], tip=swept["tip"])
     return None
 
 

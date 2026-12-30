@@ -77,7 +77,7 @@ def status_cell(container: Any, up: str) -> Cell:
         )
     check = container.check
     up = up or container.status
-    checked = Listed(Cell(str(check), muted=True, title=capfirst(check.said)) if check else None, join="spaced")
+    checked = Listed(Cell(str(check), muted=True) if check else None, join="spaced")
     said = Cell(up, after="," if check else "", parts=checked)
     return replace(Cell.state(container.state), lines=(said,)) if not container.state.running else said
 

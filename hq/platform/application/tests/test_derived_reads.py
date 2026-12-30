@@ -12,7 +12,7 @@ class ApplicationTests(TestCase):
     def setUp(self):
         estate(2)
 
-    def test_search_puts_the_estate_first(self):
+    def test_search_puts_what_is_named_first(self):
         found = list_resource("search", {"query": "example-host-0"}, principal=READER)
 
         self.assertEqual(found["items"][0]["kind"], "machine")

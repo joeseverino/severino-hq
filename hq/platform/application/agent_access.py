@@ -270,15 +270,6 @@ AGENT = Target(
     called=lambda row: by_name(str(row), row.client_id),
     named_by="client ID",
 )
-# A client is registered in Pocket ID, so HQ may not have seen the one a grant names.
-CLIENT = Target(
-    noun="client",
-    find=str,
-    sent_as="client_id",
-    names=lambda: app_clients() or None,
-    reads=Capability.GOVERN_AGENTS,
-    called=lambda client: by_name(client, client),
-)
 
 
 def _subject(row: AgentIdentity) -> str:
@@ -409,6 +400,17 @@ def app_clients() -> frozenset[str]:
     status = drawn_api().status
     own = {status.sign_in_client.client, status.manager_client.client}
     return frozenset(client for client in status.names if REGISTERED.fullmatch(client)) - own
+
+
+# A client is registered in Pocket ID, so HQ may not have seen the one a grant names.
+CLIENT = Target(
+    noun="client",
+    find=str,
+    sent_as="client_id",
+    names=app_clients,
+    reads=Capability.GOVERN_AGENTS,
+    called=lambda client: by_name(client, client),
+)
 
 
 def client_read(client_id: str) -> PocketIDClient | None:

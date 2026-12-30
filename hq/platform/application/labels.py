@@ -231,7 +231,7 @@ def short_commit(sha: object) -> Code:
 
 class Commit(Linked):
     """A commit by its whole hash, as a record holds it: a value drawn in its
-    short form wherever it is said (``tables.Cell.saying``), whole on a hover,
+    short form wherever it is said (``tables.Cell.saying``),
     a link where it has a page."""
 
 

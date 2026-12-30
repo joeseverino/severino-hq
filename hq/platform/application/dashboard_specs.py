@@ -3,12 +3,11 @@
 from pydantic import Field, create_model
 
 from hq.domains.control_plane.provider_adapters.declarations import MACHINE_KIND
-from hq.platform.core.demo_mode import showing_demo
 
 from . import dashboard_reads, derived_reads, glance, glance_refresh, notifications, pins
 from .appearance import SET_THEME, ThemeCommand, set_theme
 from .contracts import Effect
-from .demo import SET_DEMO, DemoCommand, set_demo
+from .demo import SET_DEMO, DemoCommand, set_demo, switched_on
 from .domains import notifying_domains
 from .findings.told import NOTIFICATION
 from .freshness import READ_AGAIN
@@ -143,7 +142,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             execution_notes=("Set the mode rather than cycle it, so asking twice changes nothing.",),
             label="Show or hide demo data",
             variants=(("on", "Show demo data"), ("off", "Show real data")),
-            state=showing_demo,
+            state=switched_on,
         ),
         CapabilitySpec(
             glance_refresh.DASHBOARD_REFRESH,

@@ -61,7 +61,6 @@ class ServingDeviceResolution:
     device: tailnet.Device | None
     _: KW_ONLY
     verified: bool
-    basis: str
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -90,7 +89,7 @@ class RequestFacts:
     # proxy, so display knowledge never quietly becomes authorization.
     reported_device: tailnet.Device | None = None
     reported_address: str = ""
-    serving: ServingDeviceResolution = ServingDeviceResolution(None, verified=False, basis="not found")
+    serving: ServingDeviceResolution = ServingDeviceResolution(None, verified=False)
     observer: tailnet.Device | None = None
     # The caller device's tailnet presence, as the machine page reads it.
     presence: Any = None
@@ -868,9 +867,7 @@ def _example(record: Mapping[str, Any]) -> RequestFacts:
         known=known,
         device=known.get(record["caller"]),
         forwarder=known.get(record["forwarder"]),
-        serving=ServingDeviceResolution(
-            known.get(record["serves"]), verified=record["placed"], basis="its own address"
-        ),
+        serving=ServingDeviceResolution(known.get(record["serves"]), verified=record["placed"]),
         observer=known.get(record["observer"]),
         lock=dict(record["lock"]),
         edge=record["edge"],

@@ -10,6 +10,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"net/http"
 	"slices"
 	"strconv"
 	"syscall"
@@ -18,36 +19,65 @@ import (
 	"github.com/joeseverino/severino-hq/controller/runtime"
 )
 
-// TLSDialer returns the leaf certificate a host serves for one name, verified
-// against the system roots and the controller's CA bundle.
+// TLSDialer reads the leaf certificate a host serves for one name, verified
+// against the system roots and the controller's CA bundle, and has question,
+// where there is one, asked over the same connection.
 type TLSDialer interface {
-	Peer(ctx context.Context, domain, connectHost string) (*x509.Certificate, error)
+	Peer(ctx context.Context, domain, connectHost string, question question) TLSPeer
 }
+
+// question is what a site is asked through its open connection: whether it
+// answers, nil where that does not tell.
+type question func(ctx context.Context, door http.RoundTripper) *bool
 
 // NetTLSDialer reads a peer certificate over TCP.
 type NetTLSDialer struct {
 	Roots *x509.CertPool
 }
 
-func (d NetTLSDialer) Peer(ctx context.Context, domain, connectHost string) (*x509.Certificate, error) {
-	return d.peerAt(ctx, domain, net.JoinHostPort(connectHost, strconv.Itoa(tlsPort)))
+func (d NetTLSDialer) Peer(ctx context.Context, domain, connectHost string, question question) TLSPeer {
+	return d.peerAt(ctx, domain, net.JoinHostPort(connectHost, strconv.Itoa(tlsPort)), question)
 }
 
-// peerAt reads the leaf address serves for domain, verified chain and name.
-func (d NetTLSDialer) peerAt(ctx context.Context, domain, address string) (*x509.Certificate, error) {
-	dialer := &net.Dialer{Timeout: tlsDialTimeout}
+// peerAt reads the leaf address serves for domain, verified chain and name. A
+// site whose certificate is refused is asked nothing, so whether it answers is
+// not known.
+func (d NetTLSDialer) peerAt(ctx context.Context, domain, address string, question question) TLSPeer {
 	ctx, cancel := context.WithTimeout(ctx, tlsDialTimeout)
 	defer cancel()
-	conn, err := dialer.DialContext(ctx, "tcp", address)
+	conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", address)
 	if err != nil {
-		return nil, dialFailure(err)
+		return TLSPeer{err: dialFailure(err), answers: new(false)}
 	}
 	defer conn.Close()
-	client := tls.Client(conn, &tls.Config{ServerName: domain, RootCAs: d.Roots, MinVersion: tls.VersionTLS12})
+	asksWho := false
+	client := tls.Client(conn, &tls.Config{
+		ServerName: domain, RootCAs: d.Roots, MinVersion: tls.VersionTLS12,
+		GetClientCertificate: func(*tls.CertificateRequestInfo) (*tls.Certificate, error) {
+			asksWho = true
+			return &tls.Certificate{}, nil
+		},
+	})
+	peer := TLSPeer{answers: new(false)}
 	if err := client.HandshakeContext(ctx); err != nil {
-		return nil, handshakeFailure(err)
+		peer.err = handshakeFailure(err)
+		if refused, ok := errors.AsType[*tls.CertificateVerificationError](err); ok {
+			peer.leaf, peer.answers = refused.UnverifiedCertificates[0], nil
+		}
+	} else {
+		peer.leaf = client.ConnectionState().PeerCertificates[0]
+		if question != nil {
+			peer.answers = question(ctx, &http.Transport{
+				DisableKeepAlives: true, MaxResponseHeaderBytes: siteHeaderLimit,
+				DialTLSContext: func(context.Context, string, string) (net.Conn, error) { return client, nil },
+			})
+		}
 	}
-	return client.ConnectionState().PeerCertificates[0], nil
+	// A server that asks for a client's certificate may be refusing HQ alone.
+	if asksWho && peer.answers != nil && !*peer.answers {
+		peer.answers = nil
+	}
+	return peer
 }
 
 // tlsReadError is a failed TLS reading: why, in a few words, with the cause.
@@ -115,24 +145,31 @@ type tlsReading struct {
 	pem, notBefore string
 }
 
-// tlsPeer is the certificate a server showed for one name, or why none is
-// trusted for it.
-type tlsPeer struct {
-	leaf *x509.Certificate
-	err  error
+// TLSPeer is the certificate a server showed for one name, nil for none, why
+// it is not trusted for it, and whether the name's site answered, nil where
+// that is not known.
+type TLSPeer struct {
+	leaf    *x509.Certificate
+	err     error
+	answers *bool
 }
 
 // peersAt is what the machine ref connects to serves for each of domains,
-// whatever each resolves to, and that machine's address. They are read at once,
-// so one that stopped answering costs one timeout.
-func (r *Registry) peersAt(ctx context.Context, ref string, domains []string) (string, []tlsPeer, error) {
+// whatever each resolves to, and that machine's address, each asked its own of
+// questions where there are any. They are read at once, so one that stopped
+// answering costs one timeout.
+func (r *Registry) peersAt(ctx context.Context, ref string, domains []string, questions ...question) (string, []TLSPeer, error) {
 	target, err := r.Supplied.SSH(ref)
 	if err != nil {
 		return "", nil, err
 	}
-	peers := make([]tlsPeer, len(domains))
+	peers := make([]TLSPeer, len(domains))
 	_ = eachTogether(len(domains), func(i int) error {
-		peers[i].leaf, peers[i].err = r.TLS.Peer(ctx, domains[i], target.Host)
+		var asks question
+		if len(questions) > 0 {
+			asks = questions[i]
+		}
+		peers[i] = r.TLS.Peer(ctx, domains[i], target.Host, asks)
 		return nil // each keeps its own error in peers
 	})
 	return target.Host, peers, nil

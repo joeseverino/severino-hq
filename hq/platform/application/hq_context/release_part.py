@@ -99,9 +99,7 @@ class Release:
         ahead = None if self.behind is None else "Ahead of production" if self.behind else "In production"
         if self.image:
             pinned = Cell("pinned by digest", muted=True, tip=Code(self.digest)) if self.digest else None
-            named = (
-                Cell(Code(container.standing.image.short), readout=True, title=Code(self.image)) if container else None
-            )
+            named = Cell(Code(container.standing.image.short), readout=True) if container else None
             image = Listed(named, pinned, join="spaced")
         unread = self.vulnerabilities_unread
         known = Cell.reading(unread=unread, muted=True) if unread else capfirst(self.vulnerabilities)

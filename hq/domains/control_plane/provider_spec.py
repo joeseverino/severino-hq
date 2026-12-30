@@ -572,6 +572,9 @@ class ProviderSpec[R: ObservationRecord = Any]:
     # its ``origin``, and each it forwards to where they are several and so no origin.
     sign_ins: Callable[[R], tuple[str, ...]] | None = None
     several: Callable[[R], tuple[str, ...]] | None = None
+    # From an observed record: whether the site it serves answered as it was
+    # read, None where that is not known.
+    site_answered: Callable[[R], bool | None] | None = None
     # From an observed record with no ``origin``: what it does with a request, in a word or two.
     handles: Callable[[R], str] | None = None
     # From an observed record: the certificate it serves its names with, as a

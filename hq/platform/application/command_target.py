@@ -68,9 +68,8 @@ class Target[Record]:
     resource: str | None = None
     query: tuple[tuple[str, str | int | float | bool], ...] = ()
     # The name of each, for a kind no resource lists, offered to a reader who
-    # holds ``reads``, or may read HQ at all where it says none; None while
-    # nothing was read to list them by.
-    names: Callable[[], Iterable[str] | None] | None = None
+    # holds ``reads``, or may read HQ at all where it says none.
+    names: Callable[[], Iterable[str]] | None = None
     reads: Capability | str | None = None
     # What the command's page says beside the one it is opened for.
     beside: Callable[[Record], tuple[Fact, ...]] | None = None

@@ -148,10 +148,6 @@ class Connection:
         return self.facts.untrusted_forwarding
 
     @property
-    def serving_basis(self) -> str:
-        return self.facts.serving.basis
-
-    @property
     def presence(self) -> Any:
         return self.facts.presence
 
@@ -400,7 +396,7 @@ class Connection:
         """How the request is carried, each part left out where no reading says it."""
 
         peering, presence = self.peering, self.presence
-        measured_by = Cell(self.measurement_label, name=True, title=capfirst(self.serving_basis))
+        measured_by = Cell(self.measurement_label, name=True)
         carriage = Cell(piece=Piece(Partial.CARRIAGE, {"peering": peering}, words=peering.label)) if peering else None
         return (
             Fact("Path", Cell(self.path_label, name=True)),
@@ -528,20 +524,13 @@ def _serving_device_resolution(
     for address in own_addresses(served):
         device = tailnet.device_at(address, known)
         if device is not None:
-            return ServingDeviceResolution(device, verified=True, basis="found by an address on this machine")
+            return ServingDeviceResolution(device, verified=True)
     placed = hq_machine(machines_index(), (), {}, served_at=served, devices=known.values())
-    for machine, basis in (
-        (machine_index().named(placed), "found by the machine HQ is recorded on"),
-        (own_machine(), "found by the machine HQ's hostnames point to"),
-    ):
+    # The machine HQ is recorded on, else the one its hostnames point to.
+    for machine in (machine_index().named(placed), own_machine()):
         if machine is not None and machine.presence is not None:
-            return ServingDeviceResolution(machine.presence, verified=True, basis=basis)
-    observer = tailnet.observer(known)
-    return ServingDeviceResolution(
-        observer,
-        verified=False,
-        basis="assumed from the machine that read the tailnet" if observer else "not found",
-    )
+            return ServingDeviceResolution(machine.presence, verified=True)
+    return ServingDeviceResolution(tailnet.observer(known), verified=False)
 
 
 def machine_at(addresses: Iterable[str]) -> str:

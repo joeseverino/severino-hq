@@ -5,11 +5,17 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
+	"fmt"
 	"io"
 	"log"
+	"maps"
 	"net"
+	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strconv"
+	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -97,8 +103,8 @@ func TestCaddyRouteCertificates(t *testing.T) {
 	root, _ := testRoot()
 	roots := x509.NewCertPool()
 	roots.AddCert(root)
-	dialer := peers(func(ctx context.Context, domain string) (*x509.Certificate, error) {
-		return NetTLSDialer{Roots: roots}.peerAt(ctx, domain, server.Listener.Addr().String())
+	dialer := peers(func(ctx context.Context, domain string, question question) TLSPeer {
+		return NetTLSDialer{Roots: roots}.peerAt(ctx, domain, server.Listener.Addr().String(), question)
 	})
 
 	read := certificatesRead(t, `{"apps":{"http":{"servers":{
@@ -118,7 +124,7 @@ func TestCaddyRouteCertificates(t *testing.T) {
 		if route.Certificate != nil {
 			shown = *route.Certificate
 		}
-		if _, err := dialer(t.Context(), domain); err != nil {
+		if err := dialer(t.Context(), domain, nil).err; err != nil {
 			refused = err.Error()
 		}
 		if shown.Provider != want.issuer || shown.ExpiresOn != want.expires || route.CertificateUnread != want.unread || refused != want.delivery {
@@ -127,13 +133,111 @@ func TestCaddyRouteCertificates(t *testing.T) {
 	}
 }
 
+// A site is asked one request over the connection its certificate is read by,
+// none where that certificate is refused, and one that only refuses HQ is not
+// called down.
+func TestCaddySitesAnswer(t *testing.T) {
+	proxied := func(status int) http.HandlerFunc {
+		return func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Via", "1.1 Caddy")
+			w.Header().Set("Location", "https://sign-in.example.com/")
+			w.WriteHeader(status)
+		}
+	}
+	own := func(status int) http.HandlerFunc {
+		return func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(status) }
+	}
+	closes := func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) }
+	hangs := func(_ http.ResponseWriter, request *http.Request) { <-request.Context().Done() }
+	const app, gated, none = `[{"handler":"reverse_proxy","upstreams":[{"dial":"127.0.0.1:1"}]}]`,
+		`[{"handler":"subroute","routes":[{"match":[{"not":[{"remote_ip":{"ranges":["192.0.2.0/24"]}}]}],"handle":[{"handler":"static_response","abort":true}]},{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"127.0.0.1:1"}]}]}]}]`,
+		`[{"handler":"static_response"}]`
+	yes, no := new(true), new(false)
+	sites := map[string]struct {
+		handle string
+		serve  http.HandlerFunc
+		want   *bool
+	}{
+		"up":        {app, proxied(http.StatusOK), yes},
+		"sign-in":   {app, proxied(http.StatusFound), yes},
+		"not-found": {app, proxied(http.StatusNotFound), yes},
+		"static":    {none, own(http.StatusNotFound), yes},
+		"gone":      {app, own(http.StatusBadGateway), no},
+		"broken":    {none, own(http.StatusServiceUnavailable), no},
+		"in-place":  {app, own(http.StatusForbidden), nil},
+		"closes":    {app, closes, no},
+		"gated":     {gated, closes, nil},
+		"hangs":     {app, hangs, no},
+		"asks-who":  {app, own(http.StatusOK), nil},
+		"expired":   {app, proxied(http.StatusOK), nil},
+	}
+	routes := []string{}
+	for name, site := range sites {
+		routes = append(routes, fmt.Sprintf(`{"match":[{"host":["%s.example.com"]}],"handle":%s}`, name, site.handle))
+	}
+	var mu sync.Mutex
+	asked := map[string]int{}
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
+		mu.Lock()
+		asked[request.Host+" "+request.RemoteAddr]++
+		mu.Unlock()
+		sites[strings.TrimSuffix(request.Host, ".example.com")].serve(w, request)
+	}))
+	server.Config.ErrorLog = log.New(io.Discard, "", 0)
+	certificate := func(until time.Time) tls.Certificate {
+		chain, key := issuedUntil(until, "*.example.com")
+		return must(tls.X509KeyPair([]byte(chain), []byte(key)))
+	}
+	valid, expired := certificate(time.Now().AddDate(0, 0, 30)), certificate(time.Now().AddDate(0, 0, -1))
+	server.TLS = &tls.Config{GetConfigForClient: func(hello *tls.ClientHelloInfo) (*tls.Config, error) {
+		config := &tls.Config{Certificates: []tls.Certificate{valid}}
+		if hello.ServerName == "expired.example.com" {
+			config.Certificates[0] = expired
+		}
+		if hello.ServerName == "asks-who.example.com" {
+			config.ClientAuth = tls.RequireAnyClientCert
+		}
+		return config, nil
+	}}
+	server.StartTLS()
+	defer server.Close()
+	root, _ := testRoot()
+	roots := x509.NewCertPool()
+	roots.AddCert(root)
+
+	read := certificatesRead(t, `{"apps":{"http":{"servers":{"srv0":{"listen":[":443"],"routes":[`+strings.Join(routes, ",")+`]}}}}}`, func(ctx context.Context, domain string, question question) TLSPeer {
+		if domain == "hangs.example.com" {
+			var stop context.CancelFunc
+			ctx, stop = context.WithTimeout(ctx, time.Second)
+			defer stop()
+		}
+		return NetTLSDialer{Roots: roots}.peerAt(ctx, domain, server.Listener.Addr().String(), question)
+	})
+	said := func(answers *bool) string {
+		if answers == nil {
+			return "not known"
+		}
+		return strconv.FormatBool(*answers)
+	}
+	for name, site := range sites {
+		route := read[name+".example.com"]
+		if said(route.Answers) != said(site.want) || route.Certificate == nil {
+			t.Errorf("%s: answers %s, not %s, its certificate %v", name, said(route.Answers), said(site.want), route.Certificate)
+		}
+	}
+	// Neither the expired one nor the one that asks who its client is gets a request.
+	if len(asked) != len(sites)-2 || slices.Max(slices.Collect(maps.Values(asked))) != 1 {
+		t.Errorf("asked %v", asked)
+	}
+}
+
 // A server that stopped answering costs one timeout, however many names it has.
 func TestAStoppedServerIsWaitedForOnce(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		start := time.Now()
-		read := certificatesRead(t, `{"apps":{"http":{"servers":{"srv0":{"routes":[{"match":[{"host":["a.example.com","b.example.com"]}]}]}}}}}`, func(context.Context, string) (*x509.Certificate, error) {
+		read := certificatesRead(t, `{"apps":{"http":{"servers":{"srv0":{"routes":[{"match":[{"host":["a.example.com","b.example.com"]}]}]}}}}}`, func(context.Context, string, question) TLSPeer {
 			time.Sleep(tlsDialTimeout)
-			return nil, dialFailure(context.DeadlineExceeded)
+			return TLSPeer{err: dialFailure(context.DeadlineExceeded)}
 		})
 		if waited := time.Since(start); waited != tlsDialTimeout || read["a.example.com"].CertificateUnread != "timed out" || read["b.example.com"].CertificateUnread != "timed out" {
 			t.Errorf("%+v took %s", read, waited)

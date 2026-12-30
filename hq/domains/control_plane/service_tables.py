@@ -69,11 +69,11 @@ def _service_cells(service: Any, facets: list[str], *, projects: bool) -> tuple[
     by_id = {facet.id: facet for facet in service.facets}
     return (
         Cell.of(entity_link("service", service.hostname)),
-        Cell.toned(exposure.short, exposure.tone, title=exposure.sentence, data={"exposure": exposure.level}),
+        Cell.toned(exposure.short, exposure.tone, data={"exposure": exposure.level}),
         *(_facet(service, by_id[facet_id]) if facet_id in by_id else Cell() for facet_id in facets),
         _runs_on(service),
         *((_project(service),) if projects else ()),
-        Cell.toned(service.health.label, service.tone, title=str(service.health.detail)),
+        Cell.toned(service.health.label, service.tone, tip=str(service.health.detail)),
     )
 
 
@@ -96,13 +96,12 @@ def _facet(service: Any, facet: Any) -> Cell:
             lines.append(
                 Cell(
                     certificate.role,
-                    title=certificate.statement,
                     parts=Listed(Cell(note, muted=True) if note else None),
                 )
             )
     else:
         lines += [
-            Cell(line.label, title=line.hint, parts=Listed(Cell(line.detail, muted=True) if line.detail else None))
+            Cell(line.label, parts=Listed(Cell(line.detail, muted=True) if line.detail else None))
             for line in facet.reading_lines
         ]
         if not facet.claims and not facet.readings and service.is_observed and facet.id == DNS_FACET:

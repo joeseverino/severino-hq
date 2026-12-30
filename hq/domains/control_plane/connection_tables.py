@@ -147,7 +147,7 @@ def _name(row: Any, *, starts: bool) -> Cell:
     instance, spec, sight = row.connection.instance, row.group.spec, row.sight
     lines: list[Cell] = []
     if instance.endpoint:
-        lines.append(Cell(Code(instance.endpoint), readout=True, title=instance.endpoint))
+        lines.append(Cell(Code(instance.endpoint), readout=True))
     if starts:
         head, *rest = Listed(
             Cell(spec.label) if spec.label != instance.label else None,

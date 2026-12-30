@@ -493,7 +493,7 @@ def resolves(name: str, server: SiteServer) -> Resolves:
         # Another DNS provider HQ reads may lead it there already, by its own record or its domain's wildcard,
         # else one it does not read, by where the name led as its server last answered for it.
         seen = observed_answers().get(name) or observed_answers().get(f"*.{domain}", ())
-        seen = seen or tuple(led for site, _at, _answered, led in sites_answered() if site == name and led)
+        seen = seen or tuple(led for site, _at, led in sites_answered() if site == name and led)
         if seen and not held and all(index.resolve(answer) == server.name for answer in seen):
             return Resolves(seen[0], seen[0])
         return Resolves(held, "", f"HQ doesn't manage DNS for {domain}, so point {name} to {here} there")

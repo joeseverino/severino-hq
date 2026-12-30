@@ -239,6 +239,7 @@ DEFINITION = ProviderSpec(
     admits=lambda record: record.admits,
     sign_ins=lambda record: record.sign_ins,
     several=lambda record: record.several,
+    site_answered=lambda record: record.answers,
     handles=_handles,
     served_certificate=served_certificate,
     identity=_identity,

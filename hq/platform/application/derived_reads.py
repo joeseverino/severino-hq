@@ -30,7 +30,7 @@ lazy from .answers.path import HopRow, ObservedPart, PathRecord, RequestPathPage
 lazy from .answers.reading import ReadingItem, ReadingRecord, RecordItem, RecordsPage, record_filter
 lazy from .answers.relationship import JoinedReadingPart, RelationshipsRecord
 lazy from .arrivals import last_from
-lazy from .command_center import estate_search
+lazy from .command_center import Results, estate_search, ranked_results, record_results
 lazy from .connections.answers import CredentialRecord, TallyPart
 lazy from .connections.credential_sight import credential_sight, standing
 lazy from .entity_links import entity_link, provider_label
@@ -465,12 +465,20 @@ def get_credential(provider: str) -> CredentialRecord:
 
 
 def search(query: str = "", *, limit: int = 20, principal: Principal) -> ResourceCollection:
-    """Machines, services and domains first, then records, as the search page ranks them."""
+    """Machines, services, domains and records, ranked as the search page ranks them."""
 
     if not query.strip():
         return page_of([])
     with projection_scope():
         estate = estate_search(query, principal=principal)
+        # Each scope is cut one past the page before merging, so a full page
+        # says whether more follow, though the merged length counts nothing.
+        records = global_search(
+            query,
+            principal=principal,
+            limit_per_scope=page_size(limit) + 1,
+            found=frozenset(item.url for item in estate),
+        )
         items = [
             {
                 "kind": item.kind,
@@ -478,25 +486,9 @@ def search(query: str = "", *, limit: int = 20, principal: Principal) -> Resourc
                 "label": item.label,
                 "summary": item.summary,
                 "url": item.url,
-                "group": item.destination_label,
+                "group": group.label or item.destination_label,
             }
-            for item in estate
+            for group in ranked_results((Results("estate", "", estate), *record_results(records)), query)
+            for item in group.options
         ]
-        # Each scope is cut one past the page before merging, so a full page
-        # says whether more follow, though the merged length counts nothing.
-        found = frozenset(item.url for item in estate)
-        for group in global_search(query, principal=principal, limit_per_scope=page_size(limit) + 1, found=found)[
-            "groups"
-        ]:
-            items.extend(
-                {
-                    "kind": group["scope"],
-                    "name": str(hit["id"]),
-                    "label": hit["title"],
-                    "summary": "".join(text for text, _marked in hit["snippet"]),
-                    "url": hit["url"],
-                    "group": group["label"],
-                }
-                for hit in group["items"]
-            )
     return page_of(items, limit)

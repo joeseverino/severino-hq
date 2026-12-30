@@ -292,7 +292,7 @@ class ApproveUpdateTests(TestCase):
         opened, others = [pull(moves=[moved()])], {"kuma": "example/kuma:2"}
         on_main(pulls=opened, **others)
         self.press(principal=AGENT)
-        self.assertEqual(str(change_said(held())), "app: v1.2.0 to v1.2.1")
+        self.assertEqual(str(change_said(held())), "app: v1.2.1, was v1.2.0")
 
         # Web's own update merges on GitHub between the look and the press.
         others["web"] = "example/web:1.1.0"

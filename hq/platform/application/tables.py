@@ -106,11 +106,10 @@ class StatusMark:
 
 class Look(TypedDict, total=False):
     """How a state's words are drawn beside their tone, as ``status_pill`` takes
-    it: a ``tip`` or ``title``, a steady ``dot`` or an ``icon`` before them in
+    it: a ``tip``, a steady ``dot`` or an ``icon`` before them in
     ``ink``, the words ``shown`` or said only aloud, a class, ``data-`` attributes."""
 
     tip: str
-    title: str
     dot: bool
     icon: str
     ink: Ink
@@ -217,9 +216,8 @@ class Cell:
     sort: str = ""
     # A state drawn as ``status_pill`` draws it, standing in for its words.
     status: StatusMark | None = None
-    # What a press or a hover shows of it, and its ``title``.
+    # What a press, a focus or a hover shows of it.
     tip: str = ""
-    title: str = ""
     # What a screen reader hears in place of its words ("ending in 1234").
     aloud: str = ""
     # The blocks its row shows only on its open line.
@@ -276,7 +274,7 @@ class Cell:
                 each = (Below("", tuple(map(cls.saying, said.each))),) if said.each else ()
                 return replace(cls.saying(said.lead), lines=tuple(map(cls.saying, said.because)), below=each)
             case Commit():
-                return cls(short_commit(said), readout=True, title=Code(said)).leading_to(said.href)
+                return cls(short_commit(said), readout=True).leading_to(said.href)
             case Code():
                 return cls(said, readout=True)
             case Linked():
@@ -376,10 +374,10 @@ class Cell:
         return replace(cls.toned(standing.label, standing.tone, standing.url), parts=Listed(note))
 
     @classmethod
-    def chip(cls, name: str, title: str = "") -> Cell:
+    def chip(cls, name: str, tip: str = "") -> Cell:
         """A record's name in no tone and its own case."""
 
-        return cls(status=StatusMark(name, chip=True, title=title))
+        return cls(status=StatusMark(name, chip=True, tip=tip))
 
     @classmethod
     def reading(
@@ -819,6 +817,7 @@ class Region(TypedDict, total=False):
     chart: Annotated[bool, Describe("A chart's table, read whole in the chart's order and scrolled.")]
     pane: Annotated[bool, Describe("A box of its own height, which scrolls.")]
     empty: Annotated[str, Describe("With no rows, what is missing.")]
+    why: Annotated[str, Describe("With no rows, a sentence beside it.")]
     # Asked only while the table is empty, so one that reads the database may be handed uncalled.
     remedy: Annotated[Filling | Callable[[], Filling], Describe("With no rows, what would fill it.")]
     action_url: Annotated[str, Describe("With no rows, where the link that fills it leads.")]
@@ -833,6 +832,7 @@ _UNBOXED: Region = {
     "chart": False,
     "pane": False,
     "empty": "",
+    "why": "",
     "remedy": None,
     "action_url": "",
     "action_label": "",

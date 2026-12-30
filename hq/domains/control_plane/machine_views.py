@@ -499,7 +499,7 @@ class MachineDetailView(RecordPageMixin, TemplateView):
         return (
             replace(Cell.state(MachineState(record["state"])), parts=_since(last)),
             # HQ judged the caller's address for the network gate, and the record carries every one the machine answers at.
-            Cell.toned("This device", Tone.GOOD, title="You are viewing this page from this machine")
+            Cell.toned("This device", Tone.GOOD)
             if forwarding_of(self.request).reported in record["addresses"]
             else None,
             record["role"],

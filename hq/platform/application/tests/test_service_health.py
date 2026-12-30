@@ -105,16 +105,44 @@ class ServiceHealthTests(TestCase):
             service = find_service("git.example.com")
         self.assertEqual((service.origin.container, service.container.name), ("app", "app"))
 
-    def test_a_site_nothing_reads_stands_as_its_server_last_found_it(self):
-        self.proxy()
-        at = timezone.now() - timedelta(minutes=5)
-        for answers, label, state in ((True, "Answered", "good"), (False, "Did not answer", None)):
-            site = {"name": "app.example.com", "answers": answers}
-            readings.record(f"{readings.SITES_ANSWERED}lab-1", {"at": at.isoformat(), "sites": [site]}, observed_at=at)
-            with self.subTest(label), projection_scope():
+    def test_a_site_stands_as_it_answered_when_its_route_was_read(self):
+        """Never as its server's last publish found it, however its name is led to it."""
+
+        site = {"name": "app.example.com", "answers": True}
+        readings.record(f"{readings.SITES_ANSWERED}lab-1", {"at": timezone.now().isoformat(), "sites": [site]})
+        container = {"host": "lab-1", "name": "app", "ports": [8080], "state": "running"}
+        checked = {**container, "status": "Up 2 hours (healthy)"}
+        now, old = timezone.now(), timezone.now() - timedelta(days=30)
+        for answers, at, behind, label, state in (
+            (None, now, None, "Not checked", None),
+            (True, now, None, "Answered", "good"),
+            (False, now, None, "Did not answer", None),
+            (True, old, None, "Out of date", "attention"),
+            (False, old, None, "Out of date", "attention"),
+            (True, now, container, "Running", "good"),
+            (False, now, container, "Did not answer", None),
+            (False, now, checked, "Health check passing", "good"),
+        ):
+            route = {"connection_ref": "lab-1", "domain": "app.example.com", "upstream": "198.51.100.10:8080"}
+            store("caddy.route", {**route, "answers": answers}, observed_at=at)
+            if behind:
+                store("portainer.container", behind)
+            with self.subTest(answers=answers, at=at, behind=behind), projection_scope():
                 health = find_service("app.example.com").health
                 self.assertEqual((health.label, health.state), (label, state))
-                self.assertIn("5\xa0minutes ago", str(health.detail))
+
+    def test_a_sites_answer_is_as_old_as_its_own_reading(self):
+        """Where only a server's last publish says where the name led, that publish may be long ago."""
+
+        ManagedResource.objects.filter(key="app-dns").delete()
+        route = {"connection_ref": "lab-1", "domain": "app.example.com", "upstream": "198.51.100.10:8080"}
+        store("caddy.route", {**route, "answers": True})
+        old = timezone.now() - timedelta(days=30)
+        site = {"name": "app.example.com", "answers": True, "address": "198.51.100.10"}
+        readings.record(f"{readings.SITES_ANSWERED}lab-1", {"at": old.isoformat(), "sites": [site]}, observed_at=old)
+        with projection_scope():
+            health = find_service("app.example.com").health
+        self.assertEqual((health.label, health.state), ("Answered", "good"))
 
     def test_a_site_no_dns_record_hq_reads_names_is_reached_where_its_server_found_it_led(self):
         ManagedResource.objects.filter(key="app-dns").delete()

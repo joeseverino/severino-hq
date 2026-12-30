@@ -12,10 +12,12 @@ from hq.domains.control_plane.models import DashboardMachine
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.projects.models import Project
 from hq.platform.application.cadence_testing import controller_arrived
+from hq.platform.application.capabilities import command_spec
 from hq.platform.application.command_routes import command_url
 from hq.platform.application.domains import domain_navigation, page_name
+from hq.platform.application.entity_links import entity_link
 from hq.platform.application.inventory_testing import asked_kinds
-from hq.platform.application.markup_testing import followed, hrefs, select
+from hq.platform.application.markup_testing import followed, hrefs, select, within
 from hq.platform.application.plugin_testing import form_keyed
 from hq.platform.core.context_processors import nav
 from hq.platform.core.models import AuditLog
@@ -32,6 +34,34 @@ class SearchPageTests(SignedInTestCase):
 
         self.assertLessEqual(named | {project.get_absolute_url(), item.get_absolute_url()}, found)
         self.assertNotIn(command_url("expense.create"), found)
+
+    def test_a_thing_searched_by_its_name_leads_the_box_and_the_page_alike(self):
+        managing_everything()
+        declare("example-host", "machine", {"name": "example-host"})
+        named = Project.objects.create(name="Example ledger")
+        for each in range(12):
+            Project.objects.create(
+                name=f"Example ledger {each}", description="Example ledger. Example host. Controller."
+            )
+        connection("adguard", "example-dns", reachable=False)
+
+        for query, url in (
+            ("controller", reverse("control_plane:controller")),
+            ("Example ledger", named.get_absolute_url()),
+            ("example-host", reverse("control_plane:machine", args=["example-host"])),
+            (command_spec("project.create").title, command_url("project.create")),
+            ("unreachable", entity_link("connection", "example-dns").url),
+        ):
+            with self.subTest(query):
+                box = self.client.get("/search/", {"q": query}, HTTP_X_FRAGMENT="results")
+                page = self.client.get("/search/", {"q": query})
+                offered = [option.attrs["href"] for option in select(box, "data-command-center-option")]
+                listed = [each.attrs["href"] for each in within(page, "class", "section") if each.tag == "a"]
+
+                self.assertEqual((offered[0], listed[0]), (url, url))
+                self.assertEqual(
+                    [each for each in dict.fromkeys(listed) if each in offered], list(dict.fromkeys(offered))
+                )
 
     def test_the_empty_palette_offers_every_page_and_nothing_to_do(self):
         response = self.client.get("/search/", HTTP_X_FRAGMENT="results")

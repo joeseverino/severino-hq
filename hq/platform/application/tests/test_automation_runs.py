@@ -267,8 +267,8 @@ class RunPageTests(RunTestCase):
             if field.attrs.get("name") == "__confirm_effect"
         ]
         self.assertNotIn("required", confirmation.attrs)
-        (button,) = [found for found in select(page.content.decode(), "type", "submit") if "btn" in found.classes]
-        self.assertEqual(button.words, command_spec(RESTART_RUN).words("preview"))
+        (said,) = select(page.content.decode(), "data-says", "preview")
+        self.assertEqual(said.words, command_spec(RESTART_RUN).words("preview"))
 
         self.assertEqual(self.post(RESTART_RUN, APP, check="on").status_code, 200)
         self.assertIs(OperationRequest.objects.get().input["check"], True)

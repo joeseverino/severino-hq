@@ -392,7 +392,7 @@ class PageBadge:
 
     state: Toned | str
     tone: Tone | None = None
-    title: str = ""
+    tip: str = ""
 
 
 @dataclass(frozen=True, slots=True)

@@ -16,9 +16,8 @@ from .freshness import NOT_READ, OUT_OF_DATE
 from .labels import say
 from .tone import Phrase, Tone
 from .ui import counted, ended
-lazy from .derived_inputs import sites_answered
 lazy from .moments import when
-lazy from .paths import reads_every_route, unserved
+lazy from .paths import reads_every_route, site_answered, unserved
 lazy from .whereabouts import nothing_on
 
 
@@ -36,6 +35,12 @@ class Health:
         return self.state or Tone.NEUTRAL
 
 
+# What a site said when its server's routes were last read. One that is silent
+# is told, and raises nothing.
+_ANSWERED = Health(Tone.GOOD, "Answered")
+_SILENT = Health(None, "Did not answer")
+
+
 def service_health(service: Any) -> Health:
     """The health of one listed service."""
 
@@ -43,18 +48,7 @@ def service_health(service: Any) -> Health:
         return _as_last_read(down, service)
     if service.is_hq and not service.declared_claims:
         return Health(Tone.GOOD, "Up")
-    return _as_last_read(_declared(service) if service.declared_claims else _as_routed(service), service)
-
-
-def _last_answer(name: str) -> Health | None:
-    """How a site nothing reads the health of answered as its server last
-    asked it, None where none did: up where it answered, and said with when."""
-
-    for site, at, answered, _led in sites_answered():
-        if site == name:
-            asked = say(t"Last asked {when(at)}.")
-            return Health(Tone.GOOD, "Answered", asked) if answered else Health(None, "Did not answer", asked)
-    return None
+    return _as_last_read(_declared(service) if service.declared_claims else _as_read(service), service)
 
 
 def _down(running: Any) -> Health | None:
@@ -82,63 +76,65 @@ def _declared(service: Any) -> Health:
         # Which parts, so the word comes with the thing to go and look at.
         waiting = [facet.label for facet in service.facets if facet.state == Tone.ATTENTION]
         return Health(Tone.ATTENTION, "Not checked yet", ", ".join(waiting))
-    return _as_routed(service)
-
-
-def _as_routed(service: Any) -> Health:
-    """What the name's path was read leading to, else how its site last answered."""
-
-    found = _as_read(service)
-    # A container that is read says more, the last of it included.
-    silent = found.state is None and service.container is None
-    return (_last_answer(service.hostname) if silent else None) or found
+    return _as_read(service)
 
 
 def _as_read(service: Any) -> Health:
     """What the name's path leads to, as HQ last read it.
 
-    Green is only for something read running, and what HQ reads nothing of is
-    not checked.
+    Green is only for something read running or a site that answered, and what
+    HQ reads nothing of is not checked.
     """
 
     route = service.path.primary
     if route is None:
         if reads_every_route("dns", name=service.hostname):
             return Health(None, "No DNS record")
-        return Health(None, NOT_READ, " ".join(map(ended, service.path.gaps[-1:])))
+        return _answered(service) or Health(None, NOT_READ, " ".join(map(ended, service.path.gaps[-1:])))
     if machine := unserved(service.hostname, route):
         return Health(Tone.ATTENTION, "No proxy host", f"On {machine}")
     end = route.forwards[-1] if route.forwards else None
     if end is not None and end.container:
-        return _running(service.container)
+        return _running(service)
     if end is not None and end.machine and nothing_on(end.machine, end.address):
         return Health(Tone.ATTENTION, "No container", f"{end.address} on {end.machine}")
-    return Health(None, NOT_CHECKED.head)
+    return _answered(service) or Health(None, NOT_CHECKED.head)
 
 
-def _running(running: Any) -> Health:
+def _answered(service: Any) -> Health | None:
+    """Whether the site answered as its server's routes were last read, None where that is not known."""
+
+    found = site_answered(service.hostname)
+    return found and (_ANSWERED if found[0] else _SILENT)
+
+
+def _running(service: Any) -> Health:
     """What the container behind the proxy was last read doing: its own health
-    check where it has one, else whether it runs."""
+    check where it has one, else whether it runs and its site answers."""
 
+    running = service.container
     if running is not None and running.state is ContainerState.NOT_READ:
         return Health(None, NOT_READ, ended(running.status))
     check = running.check if running is not None else None
     if check is not None:
         return Health(check.tone, capfirst(check.said))
-    return (
-        Health(Tone.GOOD, "Running")
-        if running is not None and running.state.running
-        else Health(None, NOT_CHECKED.head)
-    )
+    answered = _answered(service)
+    if running is None or not running.state.running:
+        return answered or Health(None, NOT_CHECKED.head)
+    return _SILENT if answered is _SILENT else Health(Tone.GOOD, "Running")
 
 
 def _as_last_read(found: Health, service: Any) -> Health:
-    """A health whose route was read from an out-of-date reading
-    (``freshness``) is what it was when last read, never a live state."""
+    """A health read from an out-of-date reading (``freshness``) is what it
+    was when last read, never a live state: a site's answer is as old as the
+    reading it came in, and any other as the oldest its route was read from."""
 
-    route = service.path.primary
-    stale = route.stale_reading if route is not None else None
-    if stale is None or found.state is None:
+    if (found is _ANSWERED or found is _SILENT) and (asked := site_answered(service.hostname)) is not None:
+        stale = asked[1] if asked[1].stale else None
+    else:
+        route = service.path.primary
+        stale = route.stale_reading if route is not None and found.state is not None else None
+    if stale is None:
         return found
     said = say(t"{Phrase(found.label)} when last read, {when(stale.observed_at)}.")
     return Health(

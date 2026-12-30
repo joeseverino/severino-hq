@@ -473,8 +473,18 @@ read a delivered certificate is checked by (`peersAt`). One that has expired, or
 whose authority the controller does not trust, still states its name, issuer and
 expiry, though it never proves a delivery. A route with none says why
 (`ServedCertificate.unread`): a wildcard, a site without TLS, a server that does
-not answer, or a certificate that does not cover the name. A
-proxy host whose upstream is a placeholder (`{http.request.host}:443`)
+not answer, or a certificate that does not cover the name.
+
+The same connection carries one request to the site, and the route says whether
+it answered (`CaddyRouteRecord.answers`), by the rule a publish checks its sites
+by (`edge.Ask`): a sign-in page, a redirect or a 404 is an answer, and Caddy's
+own error for an app it cannot reach is not. It is unset where the site was not
+asked, as when its certificate has expired or is not trusted, or where what came
+back does not tell, as when Caddy refuses HQ's own address. A service with no
+health check of its own stands as that (`service_health`), as old as the reading
+of its route.
+
+A proxy host whose upstream is a placeholder (`{http.request.host}:443`)
 forwards to whichever host the request names: its record keeps the placeholder
 and has no origin, so its path ends at the proxy. A route is a line of its server's own files, so it is observed, never adopted
 ([Sites from git](Deployment.md#sites-from-git)). An

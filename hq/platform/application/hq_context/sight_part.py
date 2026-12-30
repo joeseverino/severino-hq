@@ -198,7 +198,7 @@ def _reading(row: Standing) -> Cell:
             lines = (_unread_by(row.sight.kind),)
         elif left.why:
             lines = (Cell(left.why, muted=True),)
-    return Cell(seen.label, title=seen.kind, fold=bool(seen.part_reasons), lines=lines)
+    return Cell(seen.label, fold=bool(seen.part_reasons), lines=lines)
 
 
 # Why a reading only a playbook's run states is not current, where no adopted

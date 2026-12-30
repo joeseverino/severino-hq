@@ -49,7 +49,7 @@ def _connection(
         address="192.0.2.10",
         channel=channel,
         device=laptop if tailnet else None,
-        serving=ServingDeviceResolution(hq if tailnet else None, verified=tailnet, basis="example"),
+        serving=ServingDeviceResolution(hq if tailnet else None, verified=tailnet),
         identity=Identity(username="example", tailnet_user=(laptop.user or "") if tailnet else ""),
         secure=True,
         host="hq.example.com",

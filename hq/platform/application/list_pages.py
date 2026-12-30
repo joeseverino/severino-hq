@@ -165,7 +165,9 @@ class ListPageMixin(DrawnPage):
         context = super().get_context_data(**kwargs)
         rows = self.rows(self.collection["items"])
         table = self.table()
-        table["drawn"] = self.drawn(context["page"].title, table, rows)
+        page, derived = context["page"], self.table_empty_remedy
+        table["remedy"] = lambda: self.get_table_empty_remedy() or (page.remedy if derived else None)
+        table["drawn"] = self.drawn(page.title, table, rows)
         return {
             **context,
             "object_list": rows,
@@ -176,7 +178,9 @@ class ListPageMixin(DrawnPage):
 
     def drawn(self, label: str, table: dict[str, Any], rows: list[Any]) -> DataTable:
         """The page's rows as its columns declare each cell, one page of the
-        list's own order, each keyed for its tick-box where rows are selected."""
+        list's own order, each keyed for its tick-box where rows are selected, and
+        with none, why: nothing matches what narrows it, or what the page's
+        ``table_empty`` says and what would fill it."""
 
         if undrawn := [column.label for column in table["columns"] if column.value is None]:
             raise ImproperlyConfigured(f"{type(self).__name__}'s columns {undrawn} declare no cell.")
@@ -193,6 +197,13 @@ class ListPageMixin(DrawnPage):
             ),
             selectable=table["selectable"],
             sorted_by=table["selected_sort"],
+            region={
+                "empty": self.table_empty or ended(f"No {self.spec.label.lower()}"),
+                "why": self.table_empty_why,
+                "remedy": table["remedy"],
+                "filtered": bool(table["active_count"]),
+                "clear": "?",
+            },
         )
 
     def table_row(self, row: Any, cells: tuple[Cell, ...]) -> Row:
@@ -233,7 +244,7 @@ class ListPageMixin(DrawnPage):
         return [found[pk] for pk in ids]
 
     def table(self) -> dict[str, Any]:
-        """What the toolbar, the headings and the empty state draw."""
+        """What the toolbar and the headings draw."""
 
         listing, asked, offered = self.listing, self.list_query(), self.sorts()
         names = {sort.name for sort in listing.sorts}
@@ -286,11 +297,6 @@ class ListPageMixin(DrawnPage):
             "active_count": sum(item["selected_count"] for item in filters)
             + sum(bool(toggle["selected"]) for toggle in toggles)
             + bool(query.strip()),
-            "empty": self.table_empty or ended(f"No {self.spec.label.lower()}"),
-            "empty_why": self.table_empty_why,
-            "empty_remedy": self.table_empty_remedy,
-            "empty_link": self.get_table_empty_remedy(),
-            "clear": Remedy("Clear filters", "?"),
             "live": self.table_live,
         }
 

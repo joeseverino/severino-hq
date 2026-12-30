@@ -351,7 +351,7 @@ def _record_cells(row: dict) -> tuple[Cell, ...]:
     return (
         replace(Cell.of(entity_link("resource", row["key"], label=row["name"])), lines=lines),
         replace(
-            Cell.toned(standing["label"], standing["tone"], title=standing.get("detail", "")),
+            Cell.toned(standing["label"], standing["tone"], tip=standing.get("detail", "")),
             lines=(Cell(moment=since, muted=True),) if since else (),
         ),
         Cell(piece=reading_age(at=moment(row["last_observed_at"])), muted=True),

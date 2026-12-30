@@ -3,10 +3,9 @@ package providers
 import (
 	"cmp"
 	"context"
-	"crypto/tls"
 	"encoding/json"
-	"errors"
 	"iter"
+	"net/http"
 	"net/netip"
 	"slices"
 	"strconv"
@@ -146,7 +145,7 @@ func (r *Registry) caddyRoutes(ctx context.Context) ([]runtime.CaddyRouteRecord,
 			return nil, nil
 		}
 		routes := caddyRouteRecords(config, ref)
-		return routes, r.caddyCertificates(ctx, ref, config, routes)
+		return routes, r.caddyShown(ctx, ref, config, routes)
 	})
 }
 
@@ -235,10 +234,10 @@ func toRequestedHost(upstream string) bool {
 	return requestedHost.MatchString(strings.TrimSpace(upstream))
 }
 
-// caddyCertificates gives each route the certificate its server shows for its
-// name, or why there is none.
-func (r *Registry) caddyCertificates(ctx context.Context, ref string, config caddyConfig, routes []runtime.CaddyRouteRecord) error {
-	names, asked := []string{}, []*runtime.CaddyRouteRecord{}
+// caddyShown gives each route the certificate its server shows for its name, or
+// why there is none, and whether the site answered over the same connection.
+func (r *Registry) caddyShown(ctx context.Context, ref string, config caddyConfig, routes []runtime.CaddyRouteRecord) error {
+	names, asked, questions := []string{}, []*runtime.CaddyRouteRecord{}, []question{}
 	for i := range routes {
 		route := &routes[i]
 		switch {
@@ -247,14 +246,29 @@ func (r *Registry) caddyCertificates(ctx context.Context, ref string, config cad
 		case config.withoutTLS(route.Domain):
 			route.CertificateUnread = caddyWithoutTLS
 		default:
-			names, asked = append(names, route.Domain), append(asked, route)
+			names, asked, questions = append(names, route.Domain), append(asked, route), append(questions, answersFor(route))
 		}
 	}
-	_, peers, err := r.peersAt(ctx, ref, names)
+	_, peers, err := r.peersAt(ctx, ref, names, questions...)
 	for i, peer := range peers {
 		asked[i].Certificate, asked[i].CertificateUnread = shownCertificate(names[i], peer)
+		asked[i].Answers = peer.answers
 	}
 	return err
+}
+
+// answersFor asks a route's site as a publish does (edge.Ask). One that lets
+// in only some addresses may close the connection on HQ alone, which says
+// nothing of the site.
+func answersFor(route *runtime.CaddyRouteRecord) question {
+	forwards := route.Upstream != "" || len(route.Several)+len(route.SignIns) > 0
+	return func(ctx context.Context, door http.RoundTripper) *bool {
+		answers, err := edge.Ask(ctx, door, route.Domain, forwards)
+		if err != nil && ctx.Err() == nil && route.Admits != nil && !slices.Equal(*route.Admits, anywhere) {
+			return nil
+		}
+		return answers
+	}
 }
 
 // withoutTLS is whether each server that answers host listens on port 80 alone,
@@ -272,11 +286,8 @@ func (c caddyConfig) withoutTLS(host string) bool {
 // shownCertificate is the public facts of the certificate a server showed for
 // domain, one that has expired or whose authority is not trusted included, since
 // that is when a person needs them.
-func shownCertificate(domain string, peer tlsPeer) (*runtime.ProxyCertificate, string) {
+func shownCertificate(domain string, peer TLSPeer) (*runtime.ProxyCertificate, string) {
 	leaf := peer.leaf
-	if refused, ok := errors.AsType[*tls.CertificateVerificationError](peer.err); ok {
-		leaf = refused.UnverifiedCertificates[0]
-	}
 	if leaf == nil {
 		return nil, peer.err.Error()
 	}

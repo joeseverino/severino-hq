@@ -578,7 +578,7 @@ def demo_facts() -> tuple[Fact, ...]:
         Fact("Firewall", "Add a path", url=reverse("control_plane:firewall_add", args=["docker-host-01"]), icon="lock"),
         Fact("Approval", "Agent DNS change", url=held, icon="shield"),
         Fact("Playbooks", "Read a run", url=reverse("control_plane:playbooks"), icon="deploy"),
-        Fact("Notifications", "Dismiss a notification", url=reverse("notifications"), icon="check-circle"),
+        Fact("Notifications", "See what waits", url=reverse("notifications"), icon="check-circle"),
         Fact("Search", search, icon="search"),
     )
 

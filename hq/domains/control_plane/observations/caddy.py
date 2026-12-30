@@ -78,6 +78,9 @@ class CaddyRouteRecord(ObservationRecord):
     # What it is served with, or why that could not be read.
     certificate: ProxyCertificate | None = None
     certificate_unread: str = ""
+    # Whether its site answered a request made as this was read; None where it
+    # was not asked, or where what came back does not tell.
+    answers: bool | None = None
     # The addresses it answers, as ranges: every address where it refuses
     # none, empty where it refuses all, and None where HQ could not read whom
     # its configuration lets in.

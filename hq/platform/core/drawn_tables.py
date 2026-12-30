@@ -251,6 +251,7 @@ def _empty(table: DataTable, empty: str) -> dict[str, Any]:
     remedy = region["remedy"]
     return {
         "message": empty or region["empty"] or f"{table.label}: none yet.",
+        "why": region["why"],
         "remedy": remedy() if callable(remedy) else remedy,
         "action_url": region["action_url"],
         "action_label": region["action_label"],

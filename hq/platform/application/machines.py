@@ -61,6 +61,10 @@ class MachineState(Toned):
     NOT_READ = "not read", Tone.NEUTRAL
 
 
+# The states of a machine that should answer and does not.
+UNANSWERED = frozenset(state for state in MachineState if state.tone is Tone.SERIOUS)
+
+
 def in_states(states: Iterable[str]) -> str:
     """How many machines are in each state, in the order the states first
     appear ("2 online, 1 away"): what the dashboard and the machines page say."""

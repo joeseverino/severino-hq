@@ -168,6 +168,13 @@ class DemoSet(TypedDict):
     message: Annotated[str, Describe("Whether demo data is on or off now.")]
 
 
+def switched_on() -> bool:
+    """Whether this browser's demo data is on, as the menu's switch draws it: a
+    saved copy's is, though its example data has nothing to stand in for."""
+
+    return getattr(request_context.current(), "showing_demo", False)
+
+
 def set_demo(command: DemoCommand) -> DemoSet:
     """Set, not cycle, so a repeated request cannot undo itself.
 

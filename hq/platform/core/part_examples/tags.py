@@ -962,9 +962,7 @@ def _every_kind() -> DataTable:
             *head.cells[1:4],
             Cell(
                 parts=Listed(
-                    Listed(
-                        Cell("Up 1 week,"), Cell("healthy", muted=True, title="An example health check"), join="spaced"
-                    ),
+                    Listed(Cell("Up 1 week,"), Cell("healthy", muted=True), join="spaced"),
                     Cell("example check", muted=True, shows="narrow-more"),
                 )
             ),
@@ -984,7 +982,6 @@ def _every_kind() -> DataTable:
         (
             Cell(
                 "example-host-04",
-                title="An example host",
                 parts=Listed(Cell.chip("Edge"), join="spaced"),
                 below=(
                     tables.Below("", (Cell("An example note kept for the open line."),)),

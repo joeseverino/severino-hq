@@ -12,7 +12,7 @@ from hq.platform.application import notifications
 from hq.platform.application.action_links import offer, read_now
 from hq.platform.application.asks import Ask, Standing, read_ask
 from hq.platform.application.cadence import CONTROLLER_REFRESH, ControllerSweepCommand
-from hq.platform.application.decisions import decision
+from hq.platform.application.decisions import Doing, decision
 from hq.platform.application.derived_inputs import region
 from hq.platform.application.display_words import Code
 from hq.platform.application.findings.model import rule_of
@@ -204,8 +204,9 @@ def _said(item: Mapping[str, Any], title: Cell, where: Where, refused: frozenset
         and item["claim"].casefold().endswith(standing.label.casefold())
     )
     work = _of_work(item)
-    # A row that says how its work stands says that alone. A row of work's latest word is cut to the room its line leaves,
-    # whole in its title, only where the row links to the page that says it.
+    # A row that says how its work stands says that alone. A row of work's latest word is cut to the room its line leaves
+    # only where the row links to the page that says it whole, and never while it waits to be approved: it is then what
+    # the press approves.
     line = [
         *(() if standing and standing.label else (mark,)),
         *((Cell(asker, muted=True),) if (asker := item.get("asked_by")) else ()),
@@ -213,14 +214,13 @@ def _said(item: Mapping[str, Any], title: Cell, where: Where, refused: frozenset
     ]
     late = Cell.reading(reading=item["late"]) if item.get("late") else None
     if detail := item["gist"]:
-        cut = work and bool(title.url)
+        cut = work and bool(title.url) and item["doing"] != Doing.APPROVE
         # Its age follows as the next words, so what was read ends its sentence.
         words = ended(detail) if late else detail
         said = Cell(
             words,
             shows="gist",
             data={"notification-detail": "", **({"phrase": ""} if cut else {})},
-            title=words if cut else "",
             cut=cut,
             parts=Listed(late, join="spaced"),
         )

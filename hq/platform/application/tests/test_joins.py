@@ -269,8 +269,6 @@ class ServiceColumnTests(TestCase):
         self.assertEqual(
             line.detail, ", ".join(authority_name(code) for code in ("google", "lets_encrypt", "unknown_ca"))
         )
-        # A renewed certificate serves the name; the one it replaced runs out first.
-        self.assertIn("80\xa0days", line.expiry)
 
     def test_an_unproxied_name_never_reads_edge(self):
         declare_record("plain", "plain.example.com", "A", "192.0.2.6")

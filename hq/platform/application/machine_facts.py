@@ -55,7 +55,7 @@ def _runs(device: PresencePart) -> Said:
     system, version = Quoted(device["os"]), device["client_version"].partition("-")[0]
     if not version:
         return system
-    client = Cell(Quoted(f"Tailscale {version}"), title=device["client_version"])
+    client = Cell(Quoted(f"Tailscale {version}"))
     behind = Cell("(update available)", name=True) if device["update_available"] else None
     itself = device["auto_update"]
     return Listed(

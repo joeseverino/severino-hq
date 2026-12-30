@@ -15,8 +15,12 @@ const (
 	// on every device, whatever the estate declares.
 	dnsPort  = 53
 	httpPort = 80
-	// tlsDialTimeout bounds one TLS handshake reading a served certificate.
+	// tlsDialTimeout bounds one connection reading a served certificate, the
+	// request its site is asked over it included.
 	tlsDialTimeout = 15 * time.Second
+	// siteHeaderLimit bounds what is read of a site's answer: its headers,
+	// since no body is.
+	siteHeaderLimit = 64 << 10
 	// perimeterDialTimeout bounds one "does this port answer" dial.
 	perimeterDialTimeout = 3 * time.Second
 )

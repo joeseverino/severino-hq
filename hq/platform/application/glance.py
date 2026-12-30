@@ -674,7 +674,7 @@ def _said_under(panel: dict[str, Any]) -> tuple[Said, ...]:
         stands = Cell.reading(reading=found) if panel["outdated"] else None
     if panel["lead"]:
         caption = (
-            Cell(f"{each['unit']} {lower_first(each['value'])}" if each["unit"] else each["value"], title=each["tip"])
+            f"{each['unit']} {lower_first(each['value'])}" if each["unit"] else each["value"]
             for each in panel["caption"]
         )
         return panel["alert"], dotted(*caption), stands

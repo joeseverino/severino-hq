@@ -2466,6 +2466,7 @@ type CaddyRequestedHost = string
 // CaddyRouteRecord One hostname a server's Caddy answers for.
 type CaddyRouteRecord struct {
 	Admits            *[]string         `json:"admits,omitempty"`
+	Answers           *bool             `json:"answers,omitempty"`
 	Certificate       *ProxyCertificate `json:"certificate,omitempty"`
 	CertificateUnread string            `json:"certificate_unread"`
 	ConnectionRef     string            `json:"connection_ref"`

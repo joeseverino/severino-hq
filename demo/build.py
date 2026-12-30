@@ -18,8 +18,10 @@ from contextlib import contextmanager, suppress
 from email.message import Message
 from functools import cache
 from html import escape, unescape
+from html.parser import HTMLParser
 from pathlib import Path
-from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit
+from typing import override
+from urllib.parse import parse_qsl, urldefrag, urlencode, urljoin, urlsplit
 
 from django.conf import settings
 from django.core.management import call_command
@@ -28,11 +30,8 @@ lazy from django.contrib.staticfiles.storage import staticfiles_storage
 
 from demo import first_glance
 from demo.examples import own
-from hq.platform.application.capabilities import capability_registry
 from hq.platform.application.command_center import command_center, connected
-from hq.platform.application.command_routes import command_url
 from hq.platform.application.decisions import item_anchor
-from hq.platform.application.effects import Effect
 from hq.platform.application.fragments import pressed, regions
 from hq.platform.application.security import web_principal
 from hq.platform.core import seeds
@@ -50,13 +49,6 @@ _SKIPPED = ("/accounts/", "/oidc/", "/api/v2/", "/static/", "/csp-report/", "/ad
 # every address a page names must be in the demo; the estate's pages are far
 # fewer.
 _MOST_PAGES = 5000
-# Links, and addresses a script reads from the page, in whatever attribute
-# holds one. A region's own (data-fragment) is saved as its part, and the
-# stream of live changes (data-live) never ends.
-_HREF = re.compile(r'(?:href|data-(?!fragment|live)[\w-]+)="(/[^"#?]*)')
-# A workflow step's press opens its form only from the link of an instance
-# (``sequences.taken_by``), so its page is saved from the first one named.
-_PRESS = re.compile(r'href="(/commands/[^"#?]*\?[^"#]*\bflow=[^"#]*)"')
 # An image a page draws from one of HQ's own addresses, not a static file.
 _PICTURE = re.compile(r'(<img\b[^>]*\ssrc=")(/(?!static/)[^"#?]*/)(")')
 # Inserted right after the charset tag, before HQ's own scripts.
@@ -76,41 +68,28 @@ _CHARSET = '<meta charset="utf-8">'
 _LIVE_STREAM = re.compile(r'\sdata-live="[^"]*"')
 # Directives a meta tag can't carry; browsers ignore them there and say so.
 _HEADER_ONLY = ("frame-ancestors", "report-uri", "report-to", "sandbox")
-# Links with a query, from the root or from the page they are on ("?page=2").
-_QUERY_HREF = re.compile(r'href="((?:/[^"#?]*)?\?[^"#]*)"')
-# A filter's choices: each checkbox and each option of a form that asks by GET.
-_GET_FORM = re.compile(r'<form\b(?=[^>]*\bmethod="get")([^>]*)>(.*?)</form>', re.DOTALL)
-_ACTION = re.compile(r'\saction="([^"]*)"')
-_CHECKBOX = re.compile(r'<input type="checkbox" name="([^"]+)" value="([^"]*)"')
-_SELECT = re.compile(r'<select\b[^>]*\sname="([^"]+)"[^>]*>(.*?)</select>', re.DOTALL)
-_OPTION = re.compile(r'<option value="([^"]*)"')
-# A sort is the same rows again: not saved, and demo.js says so.
+# A sort is the same rows again: not saved, and demo.js says it has no answer.
 _SAME_ROWS = {"sort"}
-# The order a list's toolbar says it is drawn in, which its filter and search
-# send with them: the same rows as no sort at all.
-_SORT_SELECT = re.compile(r'<select name="sort">(.*?)</select>', re.DOTALL)
-_SELECTED = re.compile(r'<option value="([^"]*)" selected>')
-# The pages of a list saved, from its first; demo.js says the rest are not.
+# The pages of a list saved, from its first.
 _MOST_PAGES_OF_A_LIST = 6
 # The most query answers kept, so a page of many links cannot fill the demo.
-_MOST_VARIANTS = 2000
+_MOST_VARIANTS = 2500
 # How many saved copies from a page an address with a query is still saved:
 # the copies a page links, and those they link in turn (the months either
-# side of today, a command a search found). demo.js says what lies further.
+# side of today, a command a search found).
 _COPY_DEPTH = 2
+# A trace of the Map links one more for each card, way and step, each a map of
+# its own, so those a page links are saved, and none that a copy does.
+_ON_PAGES_ALONE = {"focus"}
 # Searches answered, past each word the command center offers or suggests:
 # each word of a page's name, up to this many.
 _MOST_SEARCHES = 200
 _TITLE = re.compile(r"<title>(.*?)(?: · [^<]*)?</title>", re.DOTALL)
 _WORD = re.compile(r"[a-z0-9][a-z0-9.-]{2,}")
 # The words the command center suggests trying, quoted in its box's placeholder.
-_SEARCH_BOX = re.compile(r"<input\b[^>]*\bdata-command-center-input\b[^>]*>")
-_PLACEHOLDER = re.compile(r'\splaceholder="([^"]*)"')
 _SUGGESTED = re.compile(r"“([^”]+)”")
 _FORMS = {"Add", "Delete", "Edit", "Import", "Look", "New", "Publish", "Refresh", "Remove", "Sync", "Upload", "What"}
 _FILLER = {"and", "but", "the", "you", "your", "for", "off", "has", "why", "every", "actually", "itself", "finds"}
-# What HQ answers a search that finds nothing, for a word the demo has no answer for.
-_NOTHING = "zz-nothing"
 # What the API reference says of the server it names.
 _NO_SERVER = "The example HQ this demo was saved from. It does not exist, so a request sent from here is not answered."
 # Headers that describe one response, not HQ's policy.
@@ -129,48 +108,20 @@ def query_key(path: str, query: str) -> str:
     return f"{path}?{urlencode(pairs)}" if pairs else path
 
 
+def _pairs(address: str) -> list[tuple[str, str]]:
+    return parse_qsl(urlsplit(address).query)
+
+
 def _variant_worth_saving(address: str) -> bool:
-    parts = urlsplit(address)
-    pairs = dict(parse_qsl(parts.query))
-    if not _wanted(parts.path) or not pairs or pairs.keys() & _SAME_ROWS:
+    pairs = dict(_pairs(address))
+    if not _wanted(address) or not pairs or pairs.keys() & _SAME_ROWS:
         return False
     page = pairs.get("page", "1")
     return page.isdigit() and int(page) <= _MOST_PAGES_OF_A_LIST
 
 
-def _list_pages(address: str, page: str) -> list[str]:
-    """The pages beside it of the list ``page`` draws at ``address``: each
-    address it links that asks the same but for the page, as Prev and Next do."""
-
-    linked = (urljoin(address, unescape(href)) for href in _QUERY_HREF.findall(own(page)))
-    return [each for each in linked if _variant_worth_saving(each) and _but_its_page(each) == _but_its_page(address)]
-
-
 def _but_its_page(address: str) -> str:
-    parts = urlsplit(address)
-    return query_key(parts.path, urlencode([pair for pair in parse_qsl(parts.query) if pair[0] != "page"]))
-
-
-def _filter_choices(path: str, page: str) -> set[str]:
-    """Each choice a GET form on ``page`` offers, one at a time: a checkbox
-    ticked, or an option of a select chosen."""
-
-    choices: set[str] = set()
-    for attributes, body in _GET_FORM.findall(page):
-        action = _ACTION.search(attributes)
-        target = unescape(action.group(1)) if action and action.group(1) else path
-        pairs = _CHECKBOX.findall(body)
-        pairs += [(name, value) for name, options in _SELECT.findall(body) for value in _OPTION.findall(options)]
-        choices.update(f"{target}?{urlencode({name: unescape(value)})}" for name, value in pairs if value)
-    return choices
-
-
-def _drawn_sort(page: str) -> str:
-    """The order the list on ``page`` is drawn in, as its toolbar names it."""
-
-    select = _SORT_SELECT.search(page)
-    selected = _SELECTED.search(select.group(1)) if select else None
-    return unescape(selected.group(1)) if selected else ""
+    return query_key(urlsplit(address).path, urlencode([pair for pair in _pairs(address) if pair[0] != "page"]))
 
 
 def _offered_words(owner) -> set[str]:
@@ -184,14 +135,75 @@ def _offered_words(owner) -> set[str]:
     return {word for items in offered for item in items for word in _WORD.findall(item.label.lower())}
 
 
-def _suggested(page: str) -> set[str]:
-    """The words the command center on ``page`` suggests trying."""
+class _Read(HTMLParser):
+    """What ``markup``, shown at ``address``, asks HQ for: each address it
+    links, and each choice of a filter, one at a time (a checkbox ticked, an
+    option of a select chosen), resolved as a browser resolves it and without
+    its ``#``; each address a script reads, in whatever attribute holds one;
+    the order its list is drawn in, which its filter and search send with
+    them; and the words its search box suggests. A region's own address
+    (data-fragment) is saved as its part."""
 
-    words: set[str] = set()
-    for box in _SEARCH_BOX.findall(page):
-        placeholder = _PLACEHOLDER.search(box)
-        words.update(_SUGGESTED.findall(unescape(placeholder.group(1))) if placeholder else ())
-    return words
+    def __init__(self, address: str, markup: str) -> None:
+        super().__init__()
+        self.links: list[str] = []
+        self.reads: list[str] = []
+        self.sort = ""
+        self.suggested: list[str] = []
+        self._address = address
+        # The GET form around a field, and the select around an option.
+        self._form: str | None = None
+        self._select = ""
+        self.feed(_LIVE_STREAM.sub("", own(markup)))
+
+    @override
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        given = {name: value or "" for name, value in attrs}
+        name, value = given.get("name", ""), given.get("value", "")
+        if "href" in given:
+            self._link(given["href"])
+        self.reads += [
+            held
+            for attribute, held in given.items()
+            if attribute.startswith("data-") and not attribute.startswith("data-fragment") and held.startswith("/")
+        ]
+        if tag == "form":
+            asks = given.get("method", "get").lower() == "get"
+            self._form = given.get("action") or urlsplit(self._address).path if asks else None
+        elif tag == "select":
+            self._select = name
+        elif tag == "option":
+            self._choice(self._select, value)
+            if self._select == "sort" and "selected" in given:
+                self.sort = value
+        elif tag == "input" and given.get("type") == "checkbox":
+            self._choice(name, value)
+        if "data-command-center-input" in given:
+            self.suggested += _SUGGESTED.findall(given.get("placeholder", ""))
+
+    @override
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "form":
+            self._form = None
+
+    def _choice(self, name: str, value: str) -> None:
+        # A copy's filter sends what it already holds too, one of too many pairs to save.
+        if self._form is not None and name and value and "?" not in self._address:
+            self._link(f"{self._form}?{urlencode({name: value})}")
+
+    def _link(self, href: str) -> None:
+        address = urldefrag(urljoin(self._address, href)).url
+        if address.startswith("/"):
+            self.links.append(address)
+
+    def paths(self) -> list[str]:
+        """The pages it leads to: each address without its query, which a
+        saved copy answers. A workflow step's press opens its form only from
+        the link of an instance (``sequences.taken_by``), so its page is saved
+        from the first one named."""
+
+        flows = [link for link in self.links if link.startswith("/commands/") and "flow" in dict(_pairs(link))]
+        return [*(urlsplit(address).path for address in (*self.links, *self.reads)), *flows]
 
 
 # Icons a browser asks for at the site root, by their own names.
@@ -367,7 +379,7 @@ def _hold_copies(routes: dict) -> None:
             "sorts": {path: routes["sorts"][path]} if path in routes["sorts"] else {},
         }
         if path == "/search/":
-            own |= {"searches": routes["searches"], "nothing": routes["nothing"]}
+            own |= {"searches": routes["searches"]}
         if (own["variants"] or own["sorts"]) and page.is_file():
             meta = f'<meta name="hq-demo-copies" content="{escape(json.dumps(own))}">'
             page.write_text(page.read_text(encoding="utf-8").replace(_INJECT, meta + _INJECT, 1), encoding="utf-8")
@@ -387,28 +399,26 @@ class _Offered:
         # Each word the command center's own offers are named with.
         self.searched = searched
         self.sorts: dict[str, str] = {}
-        # Addresses HQ answered with something other than a page, with its status.
-        self.refused: dict[str, int] = {}
         # The files HQ sends as attachments, by address: where each is saved and its name.
         self.downloads: dict[str, dict[str, str]] = {}
 
-    def read(self, path: str, page: str, *, depth: int = 1) -> None:
-        """What ``page`` at ``path`` offers; ``depth`` is how many copies from
-        a page its addresses with a query are, one for a page's own."""
+    def read(self, address: str, page: str, *, depth: int = 1) -> _Read:
+        """What ``page`` at ``address`` offers; ``depth`` is how many copies
+        from a page its addresses with a query are, one for a page's own."""
 
-        page = _LIVE_STREAM.sub("", own(page))
-        links = {urljoin(path, unescape(address)) for address in _QUERY_HREF.findall(page)}
-        for address in links | _filter_choices(path, page):
-            if _variant_worth_saving(address):
-                self.variants[address] = min(depth, self.variants.get(address, depth))
-        self.suggested.update(_suggested(page))
-        if drawn := _drawn_sort(page):
-            self.sorts.setdefault(path, drawn)
+        found = _Read(address, page)
+        for link in found.links:
+            if _variant_worth_saving(link) and (depth == 1 or not _ON_PAGES_ALONE & dict(_pairs(link)).keys()):
+                self.variants[link] = min(depth, self.variants.get(link, depth))
+        self.suggested.update(found.suggested)
+        if found.sort:
+            self.sorts.setdefault(urlsplit(address).path, found.sort)
         title = _TITLE.search(page)
         name = unescape(title.group(1)) if title else ""
         # A form's name is what it does ("Edit app-host"); what it is about is named on its own page.
         if name and name.split()[0] not in _FORMS:
             self.words.update(word for word in _WORD.findall(name.lower()) if word not in _FILLER)
+        return found
 
 
 def _unsaved_copies(offered: _Offered, tried: dict[str, int]) -> list[str]:
@@ -453,7 +463,7 @@ class DemoBuild(TestCase):
             # Through the sign-in's own door, as the owner's browser signs in.
             with doors.page(doors.SIGN_IN):
                 client.force_login(owner, backend=SSO)
-            # Demo data on for every page; demo.js keeps the switch from turning it off.
+            # Demo data on for every page.
             session = client.session
             session[DEMO_SESSION_KEY] = True
             session.save()
@@ -513,12 +523,10 @@ class DemoBuild(TestCase):
         page = response.content.decode()
         links: list[str] = []
         for fragment in self._save_fragments(client, path, page, fragments):
-            links.extend(unescape(href) for href in _HREF.findall(own(fragment)))
-            offered.read(path, fragment)
-        offered.read(path, page)
+            links += offered.read(path, fragment).paths()
+        links += offered.read(path, page).paths()
         page = _PICTURE.sub(lambda found: self._save_picture(client, found), page)
         _write(path, _inject(page, response))
-        links.extend(unescape(href) for href in (*_HREF.findall(own(page)), *_PRESS.findall(own(page))))
         return links
 
     def _save_picture(self, client: Client, found: re.Match) -> str:
@@ -589,40 +597,34 @@ class DemoBuild(TestCase):
                 *sorted(offered.words - offered.suggested - offered.searched)[:_MOST_SEARCHES],
             }
         )
-        for word in [*searches, _NOTHING]:
+        for word in searches:
             offered.variants.setdefault(f"/search/?{urlencode({'q': word})}", 1)
         variants: dict[str, str] = {}
         # Each address asked for, and how far from a page it was then: one
         # found nearer later (a page reached from a copy links it) is read again.
         tried: dict[str, int] = {}
-        palette: list[str] = []
+        # The command center's answers come once, after the first copies.
+        palette = searches
         while pending := _unsaved_copies(offered, tried):
             tried.update((address, offered.variants[address]) for address in pending)
-            copies = self._save_copies(client, pending, variants, fragments, offered)
-            if not palette:
-                palette = [self._save_palette(client, word, fragments, offered) for word in [*searches, _NOTHING]]
-                copies += palette
-            links = [unescape(href) for copy in copies for href in _HREF.findall(own(copy))]
+            links = self._save_copies(client, pending, variants, fragments, offered)
+            for word in palette:
+                links += self._save_palette(client, word, fragments, offered)
+            palette = []
             self._walk(client, links, seen, fragments, offered)
         return {
             "variants": variants,
             "searches": searches,
-            "nothing": _NOTHING,
             "sorts": offered.sorts,
-            "refused": offered.refused,
             "most_pages": _MOST_PAGES_OF_A_LIST,
-            # The forms of the commands that only read, which have nothing to save.
-            "reads": sorted(
-                url for spec in capability_registry() if spec.effect is Effect.READ if (url := command_url(spec.name))
-            ),
         }
 
-    def _save_palette(self, client: Client, word: str, fragments: dict[str, str], offered: _Offered) -> str:
-        """The command center's answer for ``word``, a copy's worth from a page."""
+    def _save_palette(self, client: Client, word: str, fragments: dict[str, str], offered: _Offered) -> list[str]:
+        """Save the command center's answer for ``word``, a copy's worth from
+        a page, and return the pages it leads to."""
 
         answer = self._save_answer(client, f"/search/?{urlencode({'q': word})}", "results", fragments) or ""
-        offered.read("/search/", answer, depth=2)
-        return answer
+        return offered.read("/search/", answer, depth=2).paths()
 
     def _save_copies(
         self, client: Client, asked: list[str], variants: dict[str, str], fragments: dict[str, str], offered: _Offered
@@ -630,15 +632,15 @@ class DemoBuild(TestCase):
         """Save each address in ``asked`` not saved yet, and the pages of each
         list it draws, as a page under ``__q/``, up to the most the demo
         keeps. What each copy offers goes to ``offered``, a copy further from
-        a page than it; each copy and its answers are returned."""
+        a page than it; the pages each copy and its answers lead to are returned."""
 
-        saved: list[str] = []
+        links: list[str] = []
         for address in asked:
             parts = urlsplit(address)
             key = query_key(parts.path, parts.query)
             further = offered.variants.get(address, _COPY_DEPTH) + 1
             if key in variants:
-                offered.read(parts.path, (OUT / variants[key].strip("/") / "index.html").read_text(), depth=further)
+                offered.read(address, (OUT / variants[key].strip("/") / "index.html").read_text(), depth=further)
                 continue
             if len(variants) >= _MOST_VARIANTS:
                 continue
@@ -647,20 +649,21 @@ class DemoBuild(TestCase):
             if a_file and _save_download(address, response, offered.downloads):
                 continue
             if response.status_code != 200 or not _is_page(response):
-                offered.refused[key] = response.status_code
                 continue
             target = f"/__q/{len(variants)}/"
             page = response.content.decode()
-            for answer in [*self._save_fragments(client, address, page, fragments), page]:
-                offered.read(parts.path, answer, depth=further)
-                saved.append(answer)
+            for answer in self._save_fragments(client, address, page, fragments):
+                links += offered.read(address, answer, depth=further).paths()
+            read = offered.read(address, page, depth=further)
+            links += read.paths()
             _write(target, _inject(page, response, address=key))
             variants[key] = target
             # A filtered list has pages of its own, as far from a page as it.
-            for number in _list_pages(address, page):
-                offered.variants[number] = min(further - 1, offered.variants.get(number, further))
-                asked.append(number)
-        return saved
+            for number in read.links:
+                if _variant_worth_saving(number) and _but_its_page(number) == _but_its_page(address):
+                    offered.variants[number] = min(further - 1, offered.variants.get(number, further))
+                    asked.append(number)
+        return links
 
     def _copy_static(self, collected: Path) -> None:
         """HQ's collected static files, as production names them, plus demo.js.

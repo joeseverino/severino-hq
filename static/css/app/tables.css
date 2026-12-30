@@ -342,7 +342,7 @@ a:hover > .scope-chip { color: var(--ink); border-color: var(--muted-2); text-de
   /* A value flows as words, beside its column's name and beneath it once it wraps, whatever boxes it is drawn in. */
   .data-table > tbody > tr > [data-lined] { display: flow-root; text-align: start; }
   /* A link's target stands past its line, so the line that opens on one keeps that room above it, clear of the name's. */
-  .data-table > tbody > tr > [data-lined]:has(a[href]:not(.btn)) { padding-block-start: calc((var(--target-min) - 1lh) / 2); }
+  .data-table > tbody > tr > [data-lined]:has(a[href]:not(.btn), span[data-tip][tabindex]) { padding-block-start: calc((var(--target-min) - 1lh) / 2); }
   .data-table > tbody > tr > [data-lined]::before { float: inline-start; margin-inline-end: var(--space-4); }
   .data-table[data-apart] > tbody > tr > :is([data-field], [data-lined]) > * { inline-size: auto; min-inline-size: auto; max-inline-size: 100%; }
   .data-table > tbody > tr > :is([data-field], [data-lined])::before { content: attr(data-label) / ""; color: var(--muted); white-space: normal; }
