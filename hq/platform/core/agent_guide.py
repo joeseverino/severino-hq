@@ -13,7 +13,7 @@ from hq.platform.application.page_body import Empty, Section
 from hq.platform.application.page_reads import Remedy
 from hq.platform.application.pages import PageDialog, PageMixin
 from hq.platform.application.pieces import Partial
-from hq.platform.application.security import web_principal
+from hq.platform.application.security import Capability, web_principal
 from hq.platform.application.tables import Cell, Piece
 lazy from hq.platform.application import pocket_id_manager
 lazy from hq.platform.application.findings.derived import offered
@@ -91,6 +91,7 @@ class AddAgentView(PageMixin, TemplateView):
     """The guide on a page of its own, for a new tab or a link from the docs."""
 
     page_title = TITLE
+    required_capability = Capability.GOVERN_AGENTS
     page_trail = (("Agents", reverse_lazy("agent_policy")),)
 
     @override

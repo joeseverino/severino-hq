@@ -16,6 +16,8 @@ from hq.platform.application.site_publish import CHANGE, PUBLISH, RETRY, Publish
 from hq.platform.application.site_servers import (
     LETS_IN,
     PLAIN,
+    SIGNED_IN,
+    SSO,
     SiteServer,
     machine_behind,
     server_of,
@@ -30,7 +32,7 @@ from .names import normalized_hostname
 # The choice of an app HQ does not see, which asks for its server and port.
 OTHER = "other"
 # What its command takes of a person, in the order it asks.
-_ASKED = ("hostname", "server", "upstream", "snippet", "note", "renames")
+_ASKED = ("hostname", "server", "upstream", "note", "renames")
 
 
 def _apps(server: SiteServer) -> dict[str, str]:
@@ -54,8 +56,6 @@ class SiteForm(forms.Form):
         super().__init__(*args, **kwargs)
         said, servers = command_fields(PublishCommand, *_ASKED), site_servers().values()
         has, keeps = {LETS_IN[each] for server in servers for each in server.offered}, self.initial.get("renames", "")
-        # Each answer once, by the first snippet that gives it, had or not: HQ picks among those that do.
-        answers = {words: each for each, words in reversed(LETS_IN.items()) if words in has}
 
         def chosen(name: str, choices: list[tuple[str, str]]) -> forms.ChoiceField:
             return forms.ChoiceField(label=said[name].label, choices=choices, required=False)
@@ -66,7 +66,9 @@ class SiteForm(forms.Form):
             "app": forms.ChoiceField(label="App", choices=[("", "Choose an app"), *apps, (OTHER, "Another app")]),
             "server": chosen("server", [(each.name, each.name) for each in servers]),
             "upstream": said["upstream"],
-            "snippet": chosen("snippet", [(each, words) for words, each in reversed(answers.items())]),
+            "snippet": forms.BooleanField(
+                label="Require SSO", required=False, widget=forms.CheckboxInput({"value": SSO})
+            ),
             "note": said["note"],
             "renames": said["renames"],
         }
@@ -74,10 +76,12 @@ class SiteForm(forms.Form):
         self.fields["upstream"].widget.attrs["inputmode"] = "numeric"
         # What is not chosen is not asked: one way in is no choice, and a snippet
         # made for its site stays. One that hands it to another machine takes a port there.
-        own, at = self.initial.get("snippet") == "", self.initial.get("at")
+        if len(has) < 2 or self.initial.get("snippet") is None:
+            del self.fields["snippet"]
+        at = self.initial.get("at")
         if at:
             self.fields["upstream"].label = f"Port on {at}"
-        asks = {"renames": False, "snippet": len(answers) > 1 and not own, "hostname": not stays(keeps)}
+        asks = {"renames": False, "hostname": not stays(keeps)}
         for name, asked in {**asks, "app": not at, "server": not at}.items():
             if not asked:
                 self.fields[name].widget = forms.HiddenInput()
@@ -92,16 +96,17 @@ class SiteForm(forms.Form):
 
         served = server_of(name)
         site = served.site(name) if served is not None else None
-        held: dict[str, Any] = {"snippet": PLAIN, "hostname": name}
+        held: dict[str, Any] = {"snippet": SSO, "hostname": name}
         if served is not None and site is not None:
             held |= {**site, "server": served.name, "renames": name}
             if (at := machine_behind(served, name)) != served.name:
                 held |= {"app": OTHER, "at": at}
-        held |= said
-        if (lets_in := LETS_IN.get(held["snippet"])) is None:
-            held["snippet"] = ""
-        elif lets_in == LETS_IN[PLAIN]:
+        # A form asked again as it is filled, which says its note, leaves out a box that is not ticked.
+        if "note" in said and held["snippet"] in LETS_IN:
             held["snippet"] = PLAIN
+        held |= said
+        lets_in = LETS_IN.get(held["snippet"])
+        held["snippet"] = None if lets_in is None else lets_in == SIGNED_IN
         server = site_servers().get(held.get("server", ""))
         if "app" not in held and server is not None and "upstream" in held:
             listed = f"{server.name} {held['upstream']}"
@@ -112,11 +117,10 @@ class SiteForm(forms.Form):
     def sends(self) -> dict[str, Any]:
         """The command's payload, of a form that is valid."""
 
-        # A port left out is said to be missing, never to be malformed, and a snippet
-        # made for its site is one HQ keeps.
-        said = {
-            name: said for name in _ASKED if (said := self.cleaned_data[name]) or name not in ("upstream", "snippet")
-        }
+        # A port left out is said to be missing, never to be malformed.
+        said = {name: self.cleaned_data[name] for name in _ASKED if self.cleaned_data[name] or name != "upstream"}
+        if "snippet" in self.fields:
+            said["snippet"] = SSO if self.cleaned_data["snippet"] else PLAIN
         server, _, upstream = self.cleaned_data["app"].partition(" ")
         if server == OTHER:
             return said

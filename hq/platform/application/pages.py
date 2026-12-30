@@ -208,10 +208,14 @@ class PageAction:
         return _followed(link.capability, link.target, cls._built(**values))
 
     @classmethod
-    def copy(cls, command: str) -> PageAction:
+    def copy(cls, command: str) -> PageAction | None:
         """The control that copies ``command``, said as what it does: a
-        command a person runs by hand is copied, never pressed."""
+        command a person runs by hand is copied, never pressed. None for a
+        reader who runs none, who does not operate what it runs on."""
 
+        reader = page_reader()
+        if reader is None or not reader.permits(Capability.MANAGE_INFRASTRUCTURE):
+            return None
         return cls._built(label=COPY_COMMAND, url="", primary=True, copies=command)
 
     @classmethod

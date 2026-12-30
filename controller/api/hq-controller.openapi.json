@@ -1968,6 +1968,16 @@
         ],
         "type": "object"
       },
+      "CaddyCertificateUnread": {
+        "type": "string",
+        "description": "What a caddy.route record says of its certificate where the server showed one for another name.",
+        "enum": [
+          "the server shows a certificate that does not cover this name"
+        ],
+        "x-enum-varnames": [
+          "CaddyAnothersName"
+        ]
+      },
       "CaddyFault": {
         "additionalProperties": false,
         "description": "Why a server's files could not be used, and the line that is why.",
@@ -3737,7 +3747,7 @@
       },
       "ComposeImage": {
         "additionalProperties": false,
-        "description": "One service's image in an app's Compose files, ``path`` its first. ``build`` is whether the service builds it on its host, where ``image`` is the name the build tags and no registry holds. ``health`` is the address its health is asked at, \"\" where the files say none, and ``upstreams`` those a sign-in in front of other apps sends whom it let in to: each a scheme, a host and a port, and the one environment value read.",
+        "description": "One service's image in an app's Compose files, ``path`` its first. ``build`` is whether the service builds it on its host, where ``image`` is the name the build tags and no registry holds. ``health`` is the address its health is asked at, a scheme, a host and a port, \"\" where the files say none, and ``sign_in_client`` the client a sign-in proxy signs people in as, the one environment value read, \"\" where they do not say it.",
         "properties": {
           "path": {
             "type": "string"
@@ -3754,11 +3764,8 @@
           "health": {
             "type": "string"
           },
-          "upstreams": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
+          "sign_in_client": {
+            "type": "string"
           }
         },
         "type": "object",
@@ -3768,7 +3775,7 @@
           "image",
           "build",
           "health",
-          "upstreams"
+          "sign_in_client"
         ]
       },
       "ComposedExtension": {
@@ -8615,6 +8622,26 @@
             },
             "type": "object"
           },
+          "callbacks": {
+            "additionalProperties": {
+              "items": {
+                "maxLength": 350,
+                "pattern": "^https://[^/\\s]+/oauth2/callback$",
+                "type": "string"
+              },
+              "maxItems": 1000,
+              "minItems": 1,
+              "type": "array"
+            },
+            "description": "The callback URLs a sign-in proxy's client is to hold, one for each site, by its client id.",
+            "maxProperties": 200,
+            "propertyNames": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9._-]+$"
+            },
+            "type": "object"
+          },
           "signing": {
             "enum": [
               "RS256",
@@ -8638,6 +8665,7 @@
           "reads",
           "permissions",
           "grants",
+          "callbacks",
           "signing"
         ],
         "type": "object"
@@ -8736,6 +8764,11 @@
             "description": "When an apply changed it, as an RFC 3339 instant; empty while none has.",
             "type": "string"
           },
+          "callbacks_unpermitted": {
+            "default": false,
+            "description": "Whether a site's callback URL is missing in Pocket ID because the manager client may not write clients.",
+            "type": "boolean"
+          },
           "key_command": {
             "default": "",
             "description": "The command on the host that makes the manager's key usable again, when it is not.",
@@ -8792,6 +8825,7 @@
           "signing",
           "signed_before",
           "signing_since",
+          "callbacks_unpermitted",
           "key_command",
           "read",
           "sign_in_client",
@@ -9067,12 +9101,14 @@
       },
       "PocketIDScope": {
         "type": "string",
-        "description": "The scope the manager client's token asks Pocket ID's own API for, and nothing else.",
+        "description": "The scope a token of the manager client's asks Pocket ID's own API for, and nothing else.",
         "enum": [
-          "apis:read apis:write claim-mapping-policies:read clients:read config:read groups:read"
+          "apis:read apis:write claim-mapping-policies:read clients:read config:read groups:read",
+          "clients:write"
         ],
         "x-enum-varnames": [
-          "PocketIDManagerScopes"
+          "PocketIDManagerScopes",
+          "PocketIDClientScope"
         ]
       },
       "PocketIDSecret": {

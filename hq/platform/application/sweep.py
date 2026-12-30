@@ -36,7 +36,6 @@ from .read_requests import askers
 from .security import Principal
 from .zones import RECORD_KIND, adopt_discovered_records
 lazy from . import (
-    agent_access,
     app_update_open,
     automation_adoption,
     plugins,
@@ -109,13 +108,12 @@ def _after(
     # The adopted playbooks' records, as the catalog adopted now says.
     derive = partial(automation_adoption.derive_records, principal=principal)
     yield automation_adoption.ADOPT, partial(serialized, derive)
-    # HQ's API in Pocket ID, as the catalog this release composes says.
-    yield agent_access.DECLARE, partial(serialized, partial(agent_access.declare, principal=principal))
     # What each host section derives from the readings just stored, and a
     # playbook source whose branch moved is scanned again and previewed.
     for descriptor in plugins.composition().sections:
         if descriptor.swept:
-            yield "", partial(section, descriptor.swept)
+            act = load(descriptor.swept_as) if descriptor.swept_as else ""
+            yield act, partial(section, descriptor.swept)
     if REPOSITORY_KIND in payload:
         yield SCAN, partial(serialized, partial(scan_when_due, principal=principal))
         # And a playbook that previews each head is previewed at a new one.

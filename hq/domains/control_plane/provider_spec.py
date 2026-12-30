@@ -4,7 +4,7 @@ so a provider imports its vocabulary without the registry in
 """
 
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from functools import cache
@@ -583,6 +583,8 @@ class ProviderSpec[R: ObservationRecord = Any]:
     # From an observed record: the certificate it serves its names with, as a
     # ``provider_adapters.contracts.ServedCertificate``, or None.
     served_certificate: Callable[[R], ServedCertificate | None] | None = None
+    # What HQ takes as it stores a sweep's records (``ObservationSpec.from_last``).
+    from_last: Callable[[Iterable[Mapping[str, Any]], list[dict[str, Any]]], list[dict[str, Any]]] | None = None
     # Whether a sweep may take on a record it found without asking. None: every
     # record, the default for any kind whose records only exist because a
     # connection HQ was given created them. A kind that can also see things

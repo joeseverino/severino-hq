@@ -11,7 +11,7 @@ A change git holds and its server has yet to apply is asked again whole
 (``Behind``) is brought there by the same action, with nothing to change first."""
 
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Set
 from dataclasses import dataclass, fields, replace
 from functools import partial
 from typing import Annotated, Any, Final, cast
@@ -58,6 +58,7 @@ from .site_servers import (
     ROUTE_KIND,
     SERVED,
     SIGNED_IN,
+    SSO,
     Resolves,
     SiteServer,
     certified,
@@ -414,7 +415,9 @@ def _snippet(asked: str, name: str, server: SiteServer, was: CaddySite | None, b
     lets_in = [each for each in server.offered if not asked or LETS_IN[each] == LETS_IN.get(asked)]
     if not lets_in:
         raise RecordNotFound(
-            "That server's Caddyfile has no such snippet. Choose a listed snippet.",
+            "That server has no SSO. Clear Require SSO, or add an sso snippet to its Caddyfile."
+            if asked == SSO
+            else "That server's Caddyfile has no such snippet. Choose a listed snippet.",
             details={"snippets": [*server.offered]},
         )
     if was is not None and was["name"] == name and was["snippet"] in lets_in:
@@ -551,7 +554,8 @@ def site_answers(operation: OperationRequest) -> dict[str, Any]:
     applied what git holds, have each name lead where it is served, that of each
     change that waited on it too (``settled_by``). The name it was to settle is
     ``left`` where it was moved to since, and work that takes a change back
-    settles none of that change's. One its server has yet to apply
+    settles none of that change's. A name it serves no more goes, whichever
+    commit took its line. One its server has yet to apply
     waits for that, however it ended, until git is read holding something else (``end_settled``)."""
 
     if operation.completed_at is None:
@@ -565,14 +569,20 @@ def site_answers(operation: OperationRequest) -> dict[str, Any]:
         if said.put_back or undoes or operation.state == OperationRequest.State.CANCELLED or rejected(operation):
             return {}
         return {WAITS: NEEDS_APPROVAL if said.waits_for else "Retrying"}
+    left: set[str] = set()
     if said.answered:
-        answered = said.answered.model_dump(mode="json")
-        readings.record(readings.SITES_ANSWERED + names["server"], answered, observed_at=operation.completed_at)
+        key, answered = readings.SITES_ANSWERED + names["server"], said.answered.model_dump(mode="json")
+        if (before := readings.stored(key)) is not None:
+            left = {each["name"] for each in before.value["sites"]} - {each["name"] for each in answered["sites"]}
+        readings.record(key, answered, observed_at=operation.completed_at)
     if server is None:
         return {}
-    # Each name is filed with the change that put it there, so those go before what else the server answered for.
+    # Each name is filed with the change that put it there or took it away, so
+    # those go before what else the server answered for.
+    for work in (operation, *waiting_on(server)):
+        left -= {named_by(work).get(each, "") for each in ("hostname", "renames")}
     carry_on_waiting(server, loaded=True)
-    return _names_settled(operation, server)
+    return _names_settled(operation, server, left)
 
 
 def _names_back(operation: OperationRequest, names: Mapping[str, str], server: SiteServer) -> dict[str, str]:
@@ -586,8 +596,9 @@ def _names_back(operation: OperationRequest, names: Mapping[str, str], server: S
     return {**names, "led": names["answer"], "renames": "", "back": "", **settles}
 
 
-def _names_settled(operation: OperationRequest, server: SiteServer) -> dict[str, Any]:
-    """Have the name a change is of lead where ``server``, which loaded that, serves it."""
+def _names_settled(operation: OperationRequest, server: SiteServer, left: Set[str] = frozenset()) -> dict[str, Any]:
+    """Have the name a change is of lead where ``server``, which loaded that,
+    serves it, and take away each it ``left`` out, as a removal of its site would."""
 
     names = named_by(operation)
     if takes_back(operation):
@@ -603,8 +614,17 @@ def _names_settled(operation: OperationRequest, server: SiteServer) -> dict[str,
         row.carries = held.model_copy(update={"weighed": weighed}).stored
         row.save(update_fields=["carries"])
     moved = _moved_since(names, server)
-    named = _named(operation, {**names, **dict.fromkeys(moved, "")}, server)
+    gone = {name for name in left if not stays(name) and not _kept(name, server) and leaving(name, server)[1]}
+    named = _named(operation, {**names, **dict.fromkeys(moved, "")}, server, gone)
     return {"names": [str(each.pk) for each in named], "left": get_text_list([*moved.values()], "and")}
+
+
+def _kept(name: str, server: SiteServer) -> bool:
+    """Whether a line in git still has ``name``, or another server serves it.
+    ``server``'s own routes may be as they were read before it loaded."""
+
+    taken = served_by(name, but=server)
+    return server_of(name) is not None or (taken is not None and taken[0] != server.name)
 
 
 def _moved_since(names: Mapping[str, str], server: SiteServer) -> dict[str, str]:
@@ -623,10 +643,12 @@ def _moved_since(names: Mapping[str, str], server: SiteServer) -> dict[str, str]
     return {what: leads for what, (leads, its) in known.items() if leads not in ("", *its)}
 
 
-def _named(operation: OperationRequest, names: Mapping[str, str], server: SiteServer) -> list[OperationRequest]:
+def _named(
+    operation: OperationRequest, names: Mapping[str, str], server: SiteServer, gone: Set[str]
+) -> list[OperationRequest]:
     """The work that writes the name of each site of ``server`` that answered
     and has none, where HQ writes names in its domain, and of the one
-    ``operation`` put there, or that takes away the name of the one it took out."""
+    ``operation`` put there, or that takes away the name of the one it took out and each ``gone``."""
 
     answered = status_of(operation).answered
     writes = {
@@ -648,8 +670,9 @@ def _named(operation: OperationRequest, names: Mapping[str, str], server: SiteSe
         ]
     # A name's every record goes with it, the one of each family.
     record = ManagedResource.objects.filter(key=names["name"]).first() if names["name"] else None
-    gone = ManagedResource.objects.filter(kind=NAME_KIND, spec__domain=record.spec["domain"]) if record else ()
-    records += [(each, OperationRequest.Action.DELETE) for each in gone]
+    goes = gone | ({record.spec["domain"]} if record else set())
+    leaves = ManagedResource.objects.filter(kind=NAME_KIND, spec__domain__in=goes)
+    records += [(each, OperationRequest.Action.DELETE) for each in leaves]
     return [
         queue_carried(record, action, asked=operation, once=f"name:{operation.pk}:{record.pk}", flow=flow)
         for record, action in records

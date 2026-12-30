@@ -305,6 +305,29 @@ class SitePublishTests(TestCase):
             held = SiteForm.holding("new.example.com", {"server": MACHINE, "app": OTHER, "upstream": "9000"})
             self.assertEqual(SiteForm(held, initial=held).errors, {})
 
+    def test_the_form_asks_whether_people_sign_in_first(self):
+        """Ticked for a new site, as a site stands, never asked of one whose snippet was made for it, and as the form stands since."""
+
+        made = {"name": "board.example.com", "snippet": "made_for_it", "upstream": "2283", "note": ""}
+        with self.sites.holding("site-done"):
+            self.swept(sites=[*site_servers()[EDGE].sites, made], snippets=["app", "sso", "made_for_it"])
+            to = {"app": OTHER, "server": EDGE, "upstream": "9000"}
+            filled = {**to, "note": ""}
+            for name, said, sends in (
+                ("new.example.com", to, "sso"),
+                ("new.example.com", filled, "app"),
+                ("new.example.com", {**filled, "snippet": "sso"}, "sso"),
+                (site_steps.SITE, {}, "sso"),
+                (site_steps.SITE, filled, "app"),
+                (EDGE_NAME, {}, "app"),
+                (made["name"], {}, None),
+                (made["name"], filled, None),
+            ):
+                with self.subTest(name=name, said=said):
+                    held = SiteForm.holding(name, said)
+                    form = SiteForm(held, initial=held)
+                    self.assertEqual((form.errors, form.sends.get("snippet")), ({}, sends))
+
     def test_a_new_site_said_nothing_of_is_noted_as_its_app(self):
         with self.sites.holding("site-done"):
             app = next(each for each, _words in SiteForm().fields["app"].choices if each not in ("", OTHER))
@@ -500,6 +523,35 @@ class SitePublishTests(TestCase):
             self.assertEqual(self.swept(files=_MOVED), [_LOAD])
             doors.settled(_LOAD, _applied(EDGE_NAME, site_steps.SITE, _HAND))
             self.assertEqual((self.waiting(), self.queued().resource.spec["domain"]), ([_NAME], _HAND))
+
+    def test_a_name_goes_with_its_line_whichever_commit_took_that(self):
+        """As one HQ removes does: never one another server's line has, or HQ is reached at."""
+
+        loads, hand = [_LOAD], "left.example.com"
+        for name, elsewhere, follows in (
+            (hand, False, [_NAME_GONE]),
+            (hand, True, []),
+            (HQ, False, []),
+        ):
+            with (
+                self.subTest(name=name, elsewhere=elsewhere),
+                self.sites.holding("site-done"),
+                self.settings(SEVERINO_SITE_HOST=HQ),
+            ):
+                sites = [site for site in site_servers()[EDGE].sites if site["name"] != name]
+                there = resolves(site_steps.SITE, site_servers()[EDGE]).now
+                ManagedResource.objects.filter(kind=_NAME[0], spec__domain=name).delete()
+                declare("left-dns", _NAME[0], {"domain": name, "answer": there})
+                served = [site["name"] for site in sites]
+                self.assertEqual(self.swept(files=_MOVED), loads)
+                doors.settled(_LOAD, _applied(EDGE_NAME, *served, name))
+                OperationRequest.objects.filter(state=OperationRequest.State.QUEUED).delete()
+                if elsewhere:
+                    amend("caddy.route", {"connection_ref": MACHINE, "domain": name})
+                gone = {**_MOVED, "sites": "d" * 40}
+                self.assertEqual(self.swept(files=gone, sites=sites, holds=_MOVED), loads)
+                doors.settled(_LOAD, {**_applied(EDGE_NAME, *served), "judged": gone})
+                self.assertEqual(self.waiting(), follows)
 
     def test_a_server_behind_is_asked_again_as_its_waits_grow(self):
         """At once where either side moved or a playbook changed the machine,

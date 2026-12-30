@@ -555,6 +555,8 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
         description="What each agent may do, and the brakes on it.",
         navigation=(NavigationItem("agent_policy", HOST_ORDER_MACHINERY + 4, "System"),),
         integration=PluginIntegration(capabilities=_provider("hq.platform.application.agent_access:capabilities")),
+        swept="hq.platform.application.sign_in_addresses:declare_api",
+        swept_as="hq.platform.application.agent_access:DECLARE",
     ),
     DomainDescriptor(
         id="hq.api",

@@ -948,8 +948,8 @@ as every table does. It reads, in order:
 - what HQ read of this one (`row-gist`, `Finding.gist`), quiet: a short sentence of the one or two
   facts that answer its title (a version, a count, an error, when), never why its rule matters,
   and nothing where the title says it all. At rest it takes two lines at most, at every width, and one
-  longer than a line of words reads whole once its row's toggle opens it. A held request's says what is asked,
-  the whole change its buttons decide one press away. Away from Notifications a row of work folds nothing;
+  longer than a line of words reads whole once its row's toggle opens it. An approval's says what is asked,
+  whole at every width. Away from Notifications a row of work folds nothing;
 - after the phrase, as its next words with no dot, once out of date, how old the reading it is drawn from is
   (`Finding.observed_at`). An out-of-date reading never asserts a live condition: its owner
   says what was read, in the past tense, as a notice. Since when (`Finding.since`) is said in

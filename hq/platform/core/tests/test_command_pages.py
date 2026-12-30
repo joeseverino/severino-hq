@@ -54,15 +54,14 @@ def buttons(page) -> list[str]:
     return [element.words for element in within(page, "data-command-form") if element.attrs.get("type") == "submit"]
 
 
-def standing(page, spec) -> list[str]:
-    """Where the form says the switch ``spec`` stands: each value of a fact
-    its title names."""
+def standing(page) -> list[str]:
+    """Where the form says its switch stands now."""
 
     drawn = within(page, "data-command-form")
     return [
         next(later.words for later in drawn[index + 1 :] if later.tag == "dd")
         for index, element in enumerate(drawn)
-        if element.tag == "dt" and element.words == spec.title
+        if element.tag == "dt" and element.words == "Now"
     ]
 
 
@@ -234,13 +233,13 @@ class SwitchPageTests(TestCase):
         self.client.force_login(self.user)
         for name in (DEPENDENCY_UPDATES, DASHBOARD_MACHINE, SET_AGENT_ACCESS):
             spec = command_spec(name)
-            for on, state, offered in ((True, "On", spec.words("off")), (False, "Off", spec.words("on"))):
+            for on, state, offered in ((True, "on", spec.words("off")), (False, "off", spec.words("on"))):
                 AgentAccess.objects.update_or_create(pk=1, defaults={"paused": on})
                 with self.subTest(command=name, on=on):
-                    target = f"example-{state.lower()}" if spec.target else ""
+                    target = f"example-{state}" if spec.target else ""
                     page = self.client.get(command_url(name, target))
 
-                    self.assertEqual(standing(page, spec), [state])
+                    self.assertEqual(standing(page), [spec.states[not on]])
                     self.assertEqual(buttons(page), [offered])
 
 

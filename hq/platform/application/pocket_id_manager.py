@@ -390,9 +390,7 @@ def card(reading: PocketIDReading) -> Card | None:
             Fact(
                 "Default policy",
                 Quoted(status.policy.name),
-                f"Left out: {get_text_list(list(status.policy.missing), 'and')}"
-                if status.policy.missing
-                else "In access tokens",
+                () if status.policy.missing else "In access tokens",
             ),
             *(_client(client, role) for role, client in pocket_id_roles(status) if client.found),
             *(_client(client, status.names.get(client.client, "")) for client in status.agents),

@@ -465,6 +465,9 @@ def _faults(facets: tuple[ServiceFacet, ...], origin: Origin | None, hostname: s
 
     if _without_tls(by_id, hostname):
         faults.append("Served without TLS. No certificate in HQ covers this name.")
+    # Twice in a row, so a server's restart is no fault.
+    if any(each.certificate.anothers and each.certificate.again for each in served_by_proxies().get(hostname, ())):
+        faults.append("Shows another name's certificate.")
     if proxy.declared and origin is not None and origin.routed and not origin.known:
         faults.append(
             f"The proxy forwards to {origin.address}, which matches no known machine."
@@ -480,7 +483,9 @@ def _without_tls(by_id: dict[str, ServiceFacet], hostname: str) -> bool:
         and proxy.declared
         and certificate
         and not certificate.declared
-        and all(each.certificate.unread for each in served_by_proxies().get(hostname, ()))
+        and all(
+            each.certificate.unread and not each.certificate.anothers for each in served_by_proxies().get(hostname, ())
+        )
     )
 
 

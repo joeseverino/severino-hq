@@ -59,6 +59,8 @@ class DomainDescriptor:
     # What it derives from a sweep just stored, as a ``module:attribute``
     # taking the reading kinds the sweep held and the principal it ran as.
     swept: str = ""
+    # The act of HQ's own that is, as a ``module:attribute`` naming its operation; "" for part of the sweep's.
+    swept_as: str = ""
     # What it draws on the dashboard beside the calendar, a ``module:attribute``
     # taking its reader as ``principal`` and answering a ``page_body.Section``.
     panel: str = ""

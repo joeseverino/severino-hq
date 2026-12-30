@@ -49,7 +49,7 @@ lazy from .inventory import record_identity
 lazy from .known_hosts import operator
 lazy from .request import path as request_path
 lazy from .service_declarations import declared_names
-lazy from .whereabouts import Origin, front_door, hands_on, holders, locate, machine_link, opened_by
+lazy from .whereabouts import Origin, front_door, holders, locate, machine_link, opened_by
 lazy from .zones import zone_names
 
 # How deep an alias chain is followed before the path stops saying more.
@@ -864,9 +864,8 @@ def _shared(addresses: tuple[str, ...], *, on: str) -> list[Hop]:
     return [Hop("container", "Container", detail=get_text_list(named, "and"), unread=unread, shared=tuple(named))]
 
 
-def _upstream(address: str, *, on: str, by: str = "") -> list[Hop]:
-    """What a proxy on the machine ``on`` forwards to: through a sign-in, on to
-    the app behind it, once (``by`` is the sign-in it came from)."""
+def _upstream(address: str, *, on: str) -> list[Hop]:
+    """What a proxy on the machine ``on`` forwards to."""
 
     if not address:
         return []
@@ -878,8 +877,7 @@ def _upstream(address: str, *, on: str, by: str = "") -> list[Hop]:
             Hop("container", "Container", unread=f"{get_text_list(list(said), 'and')} each answer on port {port}")
         )
     if origin.container:
-        app = "" if by else hands_on(origin.host, origin.container)
-        hops += [_container_hop(origin, signs_in=bool(app)), *_upstream(app, on=origin.host, by=origin.container)]
+        hops.append(_container_hop(origin, signs_in=False))
     return hops
 
 

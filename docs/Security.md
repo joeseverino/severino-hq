@@ -876,6 +876,23 @@ is refused the audit log (`read_audit_log`) and the calendar
       are what HQ shows of Pocket ID beside them.
       None of them decides who holds admin access (`admin-access:write`), and
       nothing grants HQ's sign-in client anything on Pocket ID's API.
+    - Where sites sign people in through OAuth2 Proxy, it may hold
+      `clients:write` too, which only HQ's connection page asks for, once a
+      site needs it. In Pocket ID that permission reaches every client but
+      those allowed Pocket ID's own API, HQ's sign-in client among them: it
+      can make one, delete one, and change its callback URLs, its secrets and
+      keys, its allowed groups and where it sends people's accounts (SCIM).
+      Pocket ID has none narrower. HQ asks for it alone, in a token of its
+      own (`PocketIDClientScope`), only when a list differs, and the one
+      request it sends with that can say a client's callback URLs and no
+      other field.
+    - That list is each guarded site's `https://<site>/oauth2/callback`,
+      whole, on the client the proxy's Compose file in git names
+      (`sign_in_addresses.callbacks`), never one of HQ's own. HQ derives none
+      while a server's routes, the containers or the repository are unread,
+      a guarded site's proxy is one it cannot place, or that file leaves the
+      client to the host. The list declared before then stands, and an empty
+      one cannot be declared.
     - It can grant `own_device` on HQ's API, so nothing a person or an agent
       sends reaches that: a grant HQ declares refuses `own_device`, and the
       controller keeps it only where an administrator gave it. The API's

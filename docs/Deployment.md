@@ -1335,6 +1335,13 @@ else `private_ca` where the server has it. Any other snippet is made for the sit
 whose lines have it, by hand first: it takes the same two arguments, its site
 keeps it through every change, and no other site is offered it.
 
+The form asks this as one box, Require SSO, ticked for a new site. Where the
+sign-in is OAuth2 Proxy with a Pocket ID client, and its Compose file in git holds
+`OAUTH2_PROXY_CLIENT_ID` as plain text, HQ keeps the client's callback URLs as
+the list of the sites that ask for it. It replaces the whole list, so an address
+added there by hand for any other name goes. The first site that needs it has the
+Connections page name the permission HQ's manager client takes for this.
+
 It is the only way HQ writes a server's Caddy. A server's first load, in order:
 
 1. Commit the server's two files to its folder. Its `Caddyfile` is the one it
@@ -1415,7 +1422,8 @@ name that leads to another address now is said in the change before it is
 approved, as is one HQ does not write, with where to point it. A removal takes
 the line out first, and the name once the server serves the site no more. A
 name HQ keeps a DNS record of that leads to a server with no site for it is
-removed the same way, with no line to take. Undo
+removed the same way, with no line to take, and so is the name of a line any
+other commit took out, once the server has loaded that. Undo
 puts the line back as it was, and gives a name the publish moved its former
 address. Remove, and the Undo of a site that was new, ask first.
 

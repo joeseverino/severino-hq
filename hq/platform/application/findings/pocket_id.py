@@ -9,6 +9,7 @@ from hq.domains.control_plane.models import ManagedResource
 from hq.domains.control_plane.provider_adapters.pocket_id import (
     API_RECORD as POCKET_ID_API,
     BUILT_IN_POLICY,
+    CALLBACK_SCOPE,
     PocketIDAPIStatus,
     PocketIDClient,
     PocketIDPolicy,
@@ -191,6 +192,15 @@ def pocket_id_left(status: PocketIDAPIStatus, sign_in: sign_in_key.Standing) -> 
                 *_pocket_id_replay(client, subject, owner),
                 *_pocket_id_secrets(client, subject, owner),
             ]
+    if status.callbacks_unpermitted:
+        step = Do(
+            "On the client's Access tab, open Advanced, choose Pocket ID, select this permission As itself, and press "
+            "Save access. HQ needs it to let people sign in to your SSO sites.",
+            value=CALLBACK_SCOPE.api,
+            label="Permission",
+        )
+        claim = "Some SSO sites can't sign people in"
+        found.append(PocketIDLeft("manager:callbacks", POCKET_ID_MANAGER, claim, (step,), drifted=False))
     found += _pocket_id_claims(status.policy, "default-policy", POCKET_ID_DEFAULT_POLICY)
     for agent in status.agents:
         found += _pocket_id_claims(agent.policy, f"agent:{agent.client}", f"{agent.client}'s claim-mapping policy")

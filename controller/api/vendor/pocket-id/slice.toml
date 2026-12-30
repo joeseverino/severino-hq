@@ -7,11 +7,17 @@ strip = ["format"]
 answers = true
 sends = [
   "PATCH_/api/admin/apis/:id",
+  "PATCH_/api/admin/clients/:id",
   "POST_/api/admin/apis",
   "PUT_/api/admin/apis/:id/cimd-access",
   "PUT_/api/admin/apis/:id/clients/:clientId",
   "PUT_/api/admin/apis/:id/permissions",
 ]
+
+# A client's callback URLs are all HQ writes of it: the body can say no other
+# field, since one said null is one Pocket ID clears.
+[bodies]
+"PATCH_/api/admin/clients/:id" = ["callbackURLs"]
 
 # HQ's API is found by its resource, and its clients' grants are read page by page.
 [queries]

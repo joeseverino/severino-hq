@@ -576,6 +576,7 @@ def _pocket_id_reading(state: PocketIDState, grants: dict) -> dict:
         "sign_in_client": client(settings.OIDC_RP_CLIENT_ID or "severino-hq", sign_in, EXAMPLE_CARRIED_SECRET)
         | ({"keys": [EXAMPLE_OTHER_THUMBPRINT]} if state == "unset" else {}),
         "manager_client": client(MANAGER_ID, EXAMPLE_KEY_ID, EXAMPLE_SECRET),
+        "callbacks_unpermitted": not right,
         "policy": {"name": "Agents" if right else BUILT_IN_POLICY, "missing": missing, "held": right},
         "agents": [agent(client_id) for client_id in sorted(grants)],
         "settings": [

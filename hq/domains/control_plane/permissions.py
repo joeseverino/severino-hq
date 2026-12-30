@@ -265,6 +265,7 @@ class PocketID(Permission):
     APIS_WRITE = "apis:write"
     CLAIM_MAPPING_POLICIES_READ = "claim-mapping-policies:read"
     CLIENTS_READ = "clients:read"
+    CLIENTS_WRITE = "clients:write"
     CONFIG_READ = "config:read"
     GROUPS_READ = "groups:read"
 

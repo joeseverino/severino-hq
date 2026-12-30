@@ -20,6 +20,7 @@ from ..github_estate_testing import check_runs
 from ..hq_context import hq_context
 from ..inventory_testing import store
 from ..projection import projection_scope
+from ..tone import Tone
 
 DIGEST = "sha256:" + "a" * 64
 PREVIOUS = "sha256:" + "b" * 64
@@ -355,9 +356,24 @@ class PageTests(TestCase):
             UNIT_KIND,
             {**unit, "unit": "example-a.service", "read_at": stamp()},
             {**unit, "unit": "example-b.service", "condition_at": stamp(), "read_at": stamp()},
+            # Nothing has asked for its work yet, which is what a path unit waits for.
+            {**unit, "unit": "example-c.service", "read_at": stamp()},
+            {
+                **unit,
+                "unit": "example-c.path",
+                "activates": "example-c.service",
+                "read_at": stamp(),
+                "active": "active",
+                "sub": "waiting",
+                "file_state": "enabled",
+                "condition": "yes",
+            },
         )
 
-        self.assertEqual([each.result for each in work().jobs], ["Not run since restart", "Skipped"])
+        self.assertEqual(
+            [(each.result, each.tone) for each in work().jobs],
+            [("Not run since restart", Tone.NEUTRAL), ("Skipped", Tone.NEUTRAL), ("Waiting", Tone.GOOD)],
+        )
 
     def test_the_machine_page_says_hq_is_up_to_date(self):
         estate()

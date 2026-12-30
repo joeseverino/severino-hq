@@ -11,9 +11,11 @@ from hq.domains.control_plane.models import ManagedResource
 from .approval_subjects import Change, ToRun
 from .approvals import baseline_of
 from .containers.standard import docker_carriers
+from .entity_links import entity_link
 from .findings.steps import ByHand, Why
 from .hq_self import WEB_UNITS, hq_hostnames, is_own, kept_by_systemd, sign_in_hostname
 from .machines import RESOLVES, ROUTES, SIGNS_IN, Serving, connections_inside, served_by, supervision
+from .references import Kind
 
 START_AGAIN = "To start it again, run:"
 
@@ -48,7 +50,8 @@ def _takes_with_it(resource: ManagedResource) -> Iterator[str | ToRun]:
     elif machines := docker_carriers().get(at, ()):
         yield f"HQ can't manage containers on {get_text_list([*machines], 'and')} until it starts."
     elif cut := connections_inside().get(at, ()):
-        yield f"HQ loses {get_text_list([row.connection_ref for row in cut], 'and')} until it starts."
+        lost = [entity_link(Kind.CONNECTION, row.connection_ref).label for row in cut]
+        yield f"HQ loses {get_text_list(lost, 'and')} until it starts."
         return
     else:
         return

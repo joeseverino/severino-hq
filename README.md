@@ -78,7 +78,7 @@ repository. This one names none of them: it holds the contract they meet at
 | [Forgejo](docs/Connections.md#forgejo) | Your servers' sites in git | Your servers' sites in git |
 | Ansible | Playbooks and their runs | What a playbook changes |
 | Calendar feeds | Events | Nothing, only reads |
-| Pocket ID | Clients, settings | HQ's own API |
+| Pocket ID | Clients, settings | HQ's own API, sign-in addresses |
 | HQ's own machine | Firewall, disk, restarts due, HQ's units | HQ's units |
 | National Weather Service | Forecast and alerts | Nothing, only reads |
 | Public registries | Domains, addresses, images, vulnerabilities | Nothing, only reads |

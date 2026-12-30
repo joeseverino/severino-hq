@@ -48,8 +48,8 @@ TWIN, TWIN_NAME = "grafana", f"graphs.{ZONE}"
 SHARED_PORT = next(port for _name, app, port, _image in SERVICES if app == "forgejo")
 # A device a name leads to that serves nothing HQ knows of.
 DEVICE, DEVICE_NAME, DEVICE_ADDRESS = "printer", f"printer.{ZONE}", "10.100.200.60"
-# A sign-in in front of the DNS server's own page, both on the machine's
-# network: git alone says where each answers, and that one leads to the other.
+# The sign-in proxy, and a name of the DNS server's own page behind it, both on
+# the machine's network: git alone says where each answers.
 # Its name is a level below the wildcard HQ issues, so Caddy serves its own.
 GATE, GATE_NAME, GATE_PORT = "oauth2-proxy", f"dns.home.{ZONE}", 4180
 # A name whose requests go to one app or the other by their path, so neither is its app.
@@ -155,7 +155,7 @@ def _run(name):
 
 def _in_git(record):
     said = {"path": f"compose/{GATE}/compose.yaml", "service": GATE, "image": docker.pinned(ADDED[GATE][0])}
-    asked = {"health": f"http://{LOOPBACK}:{GATE_PORT}", "upstreams": [f"http://{LOOPBACK}:{docker.HOST_NETWORK_PORT}"]}
+    asked = {"health": f"http://{LOOPBACK}:{GATE_PORT}", "sign_in_client": "example-sites"}
     return {
         **record,
         "compose": [*record["compose"], said["path"]],
@@ -177,7 +177,7 @@ def _routes():
     added = {
         TWIN_NAME: (SSH, EDGE_PORT),
         DOWN_NAME: (SSH, DOWN_PORT),
-        GATE_NAME: (SSH, GATE_PORT),
+        GATE_NAME: (SSH, docker.HOST_NETWORK_PORT),
         ANSWERED_NAME: (EDGE, None),
         SHARED_NAME: (SSH, None),
     }
@@ -192,7 +192,8 @@ def _routes():
             for hostname, (ref, port) in added.items()
         ),
     )
-    amend("caddy.route", change={"sign_ins": [f"{LOOPBACK}:{GATE_PORT}"]}, domain=TWIN_NAME)
+    for name in (TWIN_NAME, GATE_NAME):
+        amend("caddy.route", change={"sign_ins": [f"{LOOPBACK}:{GATE_PORT}"]}, domain=name)
     ports = {container: port for _name, container, port, _image in SERVICES}
     amend("caddy.route", change={"several": [f"{LOOPBACK}:{ports[each]}" for each in SHARED]}, domain=SHARED_NAME)
     device = network.rewrite(DEVICE_NAME) | {"answer": DEVICE_ADDRESS}

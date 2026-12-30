@@ -282,11 +282,11 @@ def _from_last(kind: str, last: ProviderInventory | None, records: list[Any]) ->
     """The records with what their reading takes from the last stored ones
     (``ObservationSpec.from_last``)."""
 
-    observation = OBSERVATIONS.get(kind)
-    if observation is None or observation.from_last is None:
+    spec = OBSERVATIONS.get(kind) or PROVIDERS.get(kind)
+    if spec is None or spec.from_last is None:
         return records
     before: list[Any] = last.records if last is not None else []
-    return observation.from_last(before, records)
+    return spec.from_last(before, records)
 
 
 def _with_held(

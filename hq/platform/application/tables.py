@@ -192,6 +192,8 @@ class Cell:
     # names the row ("and 3 more").
     after: str = ""
     shows: Shows = ""
+    # A gist an approval is decided on, never held to its first lines.
+    in_full: bool = False
     # Its line is its row's title, bold, each mark after it a box of its own
     # (`row-line`) that wraps whole, as a line holding a gist always is.
     lead: bool = False

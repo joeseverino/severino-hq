@@ -155,6 +155,10 @@ def _hour(*, minute=0, used, spent=40, resets="2030-01-02T17:50:00+00:00", **fie
     }
 
 
+def _route(unread):
+    return {"connection_ref": "edge-1", "domain": "app.example.com", "certificate_unread": unread}
+
+
 def _unit(condition, condition_at):
     return {"unit": "example-backup.service", "condition": condition, "condition_at": condition_at}
 
@@ -175,6 +179,7 @@ class FromLastTests(SimpleTestCase):
     """A reading HQ derives from the one it last stored, never from what a controller sends."""
 
     def test_every_reading_derived_from_the_last_is_shown_at_work(self):
+        from hq.domains.control_plane.observations.caddy import unread_again
         from hq.domains.control_plane.observations.github import carry_held, with_others_spent, with_standing_runs
         from hq.domains.control_plane.observations.host import security_waiting_since, skipped_before_boot
         from hq.domains.control_plane.observations.portainer import with_cpu_share
@@ -229,9 +234,17 @@ class FromLastTests(SimpleTestCase):
                 ([_unit("no", "a")], _unit("yes", "b"), {"condition": "yes", "condition_at": "b"}),
                 ([_unit("yes", "a")], _unit("no", ""), {"condition_at": ""}),
             ),
+            unread_again: (
+                # Said twice in a row, and never carried past a read that says otherwise.
+                ([_route("a")], _route("a"), {"unread_again": True}),
+                ([_route("a")], _route("b"), {"unread_again": False}),
+                ([_route("")], _route(""), {"unread_again": False}),
+                ([], _route("a"), {"unread_again": False}),
+            ),
         }
 
-        self.assertEqual(set(examples), {spec.from_last for spec in OBSERVATIONS.values() if spec.from_last})
+        specs = (*OBSERVATIONS.values(), *PROVIDERS.values())
+        self.assertEqual(set(examples), {spec.from_last for spec in specs if spec.from_last})
         for derive, cases in examples.items():
             for last, sent, kept in cases:
                 with self.subTest(derive=derive.__name__, sent=sent):

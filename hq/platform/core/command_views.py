@@ -318,7 +318,7 @@ class CommandView(CapabilityCommandMixin, PageMixin, FormView):
         about_one = self._named_record(form, press.given)
         start = None if about_one else starting_page(self.spec) or (page_named("notifications") if waits else None)
         # What the page was opened for and where a switch stands, facts the form names.
-        form.stands = (*filter(None, (chosen, about_one, state and Fact(self.spec.title, state))), *self._beside())
+        form.stands = (*filter(None, (chosen, about_one, state and Fact("Now", state))), *self._beside())
         form.opened_for_one = chosen is not None
         about = self.spec.about(web_principal(self.request.user)) if self.spec.about is not None else None
         return (
@@ -448,7 +448,7 @@ class CommandView(CapabilityCommandMixin, PageMixin, FormView):
             for variant, value in (("on", True), ("off", False))
             if state is not value
         )
-        return field, "" if state is None else ("On" if state else "Off"), choices
+        return field, "" if state is None else self.spec.states[not state], choices
 
     @cached_property
     def chosen(self) -> Fact | None:

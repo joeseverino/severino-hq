@@ -20,6 +20,8 @@ from hq.platform.application.labels import short_digests
 from hq.platform.application.payload_words import ChangeRow, Entry, path_words, value_words
 from hq.platform.application.ui import counted
 lazy from hq.domains.control_plane.bridge_actions import ACTIONS
+lazy from hq.domains.control_plane.models import CapabilityRule
+lazy from hq.domains.control_plane.provider_adapters.pocket_id import API_RECORD
 lazy from hq.domains.reports.services import EXPORT
 lazy from hq.platform.application import capabilities
 lazy from hq.platform.application.agent_access import DECLARE
@@ -32,6 +34,7 @@ lazy from hq.platform.application.approvals import (
 lazy from hq.platform.application.automation_heads import PREVIEW_HEAD
 lazy from hq.platform.application.automation_sources import SCAN
 lazy from hq.platform.application.doors import Attribution, by_name
+lazy from hq.platform.application.entity_links import entity_link
 lazy from hq.platform.application.outbound_work import job_names
 lazy from hq.platform.application.references import Kind, Reference
 lazy from hq.platform.application.release_snapshots import TAKE
@@ -46,7 +49,7 @@ lazy from .audit import (
     private_fields,
     subject_of,
 )
-lazy from .models import AuditLog
+lazy from .models import AgentDevice, AgentIdentity, AuditLog
 
 # What a value whose words never reach the log is stored as.
 REDACTED = "«redacted»"
@@ -195,7 +198,24 @@ def called(row: AuditLog) -> str:
 
     if withheld(row):
         return NAME_WITHHELD
-    return row.type_label if masked(row) else by_name(row.object_repr)
+    return row.type_label if masked(row) else _agents_named(row, row.object_repr)
+
+
+def _agents_named(row: AuditLog, text: str, *clients: str) -> str:
+    """``text`` of ``row`` with ``clients``, and the agent and device its record is of, by name (``by_name``)."""
+
+    labels, called = audited_labels(), row.object_repr
+    first, last = called.partition(" ")[0], called.rpartition(" ")[2]
+    device = bool(last) and row.object_type == labels[AgentDevice]
+    if device or row.object_type == labels[AgentIdentity]:
+        clients += (first,)
+    elif row.object_type == labels[CapabilityRule]:
+        clients += (last,)
+    elif row.subject == API_RECORD:
+        # Each grant of HQ's API is filed under its client's id.
+        clients += (*text.split(),)
+    said = by_name(text, *clients)
+    return said.replace(last, entity_link(Kind.DEVICE, last).label) if device else said
 
 
 def changed_in(row: AuditLog) -> tuple[ChangeRow, ...]:
@@ -241,7 +261,7 @@ def message_of(row: AuditLog) -> str:
     metadata = row.metadata if isinstance(row.metadata, dict) else {}
     # The agent that acted, whose id may be any word: told by its door, so no row reads who its person is.
     agent = str(metadata.get("actor") or "") if is_agent(str(metadata.get("interface") or "")) else ""
-    said = by_name(row.message, agent)
+    said = _agents_named(row, row.message, agent)
     changes = metadata.get("changes")
     if not isinstance(changes, dict):
         return said

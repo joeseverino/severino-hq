@@ -21,12 +21,10 @@ import (
 
 const caddyRole = "caddy"
 
-// Why a route's certificate was not read, where its name was not asked or the
-// server showed another's.
+// Why a route's certificate was not read, where its name was not asked.
 const (
-	caddyWildcard     = "a wildcard is no one name to ask for"
-	caddyWithoutTLS   = "it is served on port 80 alone, without TLS"
-	caddyAnothersName = "the server shows a certificate that does not cover this name"
+	caddyWildcard   = "a wildcard is no one name to ask for"
+	caddyWithoutTLS = "it is served on port 80 alone, without TLS"
 )
 
 // outdated is what to do about a receiver of version, "" where it is as new as
@@ -292,7 +290,7 @@ func shownCertificate(domain string, peer TLSPeer) (*runtime.ProxyCertificate, s
 		return nil, peer.err.Error()
 	}
 	if leaf.VerifyHostname(domain) != nil {
-		return nil, caddyAnothersName
+		return nil, string(runtime.CaddyAnothersName)
 	}
 	domains := distinctNames(leaf.DNSNames, hostname)
 	return &runtime.ProxyCertificate{Name: cmp.Or(leaf.Subject.CommonName, domains[0]), Provider: issuerName(leaf), NotBefore: stamp(leaf.NotBefore), ExpiresOn: stamp(leaf.NotAfter), Domains: domains}, ""

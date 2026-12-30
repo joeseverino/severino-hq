@@ -510,9 +510,7 @@ it for a machine's ports, where nobody holds the port and one running container
 exposes it. The proxy's hop is named for the container that is its machine's
 reverse proxy.
 
-A path that ends at a sign-in goes on to the app behind it: the one address in
-its Compose file's `OAUTH2_PROXY_UPSTREAMS`, the only environment value HQ
-reads from a Compose file. What a service, a machine and a finding say of a
+What a service, a machine and a finding say of a
 name (`Service.origin`, `machines.served_by`) is read off its path.
 
 A service's page draws each route as its stops (`service_context.walked`):
@@ -1165,8 +1163,9 @@ the App's bot opened, the login its update run opens pull requests as, held
 as `updater`), and for each update every
 service whose image differs between the pull request's base and head, read
 by compose-go, the loader Docker Compose uses, from those files alone, with
-the address its health is asked at and, for a sign-in, the one it forwards to
-(scheme, host and port, never a path). An
+the address its health is asked at (scheme, host and port, never a path) and,
+for a sign-in proxy, its `OAUTH2_PROXY_CLIENT_ID`, the only environment value
+HQ reads from a Compose file. An
 image that needs a variable only the host sets leaves its app unread, never
 blank. With them it holds each server's Caddy folder (`reverse-proxy/<server>/`)
 and its [firewall](#a-machines-ports). It also holds branch rules,

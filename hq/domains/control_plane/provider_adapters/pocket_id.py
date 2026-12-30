@@ -55,6 +55,8 @@ MANAGER_SCOPES = (
     PocketID.CONFIG_READ,
     PocketID.GROUPS_READ,
 )
+# What the token that writes a sign-in proxy's callback URLs asks for, alone.
+CALLBACK_SCOPE = PocketID.CLIENTS_WRITE
 # What Pocket ID v3.0.0 takes for a permission (backend/internal/api/dto.go,
 # apiPermissionInputDto) and for an API's resource (apiCreateDto).
 KEY_LIMIT, NAME_LIMIT, DESCRIPTION_LIMIT, RESOURCE_LIMIT = 128, 50, 200, 350
@@ -110,6 +112,7 @@ API_NAME = "Severino HQ"
 # More than HQ's catalog holds, so a list Pocket ID would take whole is never cut.
 PERMISSIONS_LIMIT = 1000
 GRANTS_LIMIT = 200
+CALLBACKS_LIMIT = 1000
 # Every client Pocket ID lists, people's apps among them.
 NAMES_LIMIT = 2000
 _HELD = Reason("held_listed", "must grant a client only listed permissions")
@@ -141,6 +144,8 @@ PermissionKey = Annotated[
     Field(min_length=1, max_length=KEY_LIMIT, pattern=SCOPE_TOKEN, json_schema_extra={"not": {"pattern": _KEPT}}),
     Checked(_unkept, Reason("reserved", "must not be a scope Pocket ID keeps or the device permission")),
 ]
+# Where a sign-in proxy has Pocket ID send a person back to a site.
+CallbackURL = Annotated[str, Field(max_length=RESOURCE_LIMIT, pattern=r"^https://[^/\s]+/oauth2/callback$")]
 # An agent's client, by the id Pocket ID registered.
 ClientID = Annotated[str, Field(min_length=1, max_length=128, pattern=REGISTERED_CLIENT_ID)]
 
@@ -234,6 +239,11 @@ class PocketIDAPISpec(ProviderModel):
     grants: Annotated[
         dict[ClientID, PocketIDGrant], Describe(api="What each agent's client may ask for, by its client id.")
     ] = Field(default_factory=dict, max_length=GRANTS_LIMIT, title="Grants")
+    # An empty list would refuse every sign-in through its client, so none is one.
+    callbacks: Annotated[
+        dict[ClientID, Annotated[tuple[CallbackURL, ...], Field(min_length=1, max_length=CALLBACKS_LIMIT)]],
+        Describe(api="The callback URLs a sign-in proxy's client is to hold, one for each site, by its client id."),
+    ] = Field(default_factory=dict, max_length=GRANTS_LIMIT, title="Sign-in addresses")
     signing: Annotated[
         SigningAlgorithm,
         Describe(api="The algorithm Pocket ID signs the API's access tokens with, and the one HQ verifies them by."),
@@ -387,6 +397,12 @@ class PocketIDAPIStatus(_Reported):
     signing_since: Annotated[
         str, Describe(api="When an apply changed it, as an RFC 3339 instant; empty while none has.")
     ] = ""
+    callbacks_unpermitted: Annotated[
+        bool,
+        Describe(
+            api="Whether a site's callback URL is missing in Pocket ID because the manager client may not write clients."
+        ),
+    ] = False
     key_command: Annotated[
         str, Describe(api="The command on the host that makes the manager's key usable again, when it is not.")
     ] = ""
@@ -482,9 +498,9 @@ DEFINITIONS = (API,)
 SHARED = (
     SharedValue(
         "PocketIDScope",
-        (" ".join(scope.api for scope in MANAGER_SCOPES),),
-        "The scope the manager client's token asks Pocket ID's own API for, and nothing else.",
-        varnames=("PocketIDManagerScopes",),
+        (" ".join(scope.api for scope in MANAGER_SCOPES), CALLBACK_SCOPE.api),
+        "The scope a token of the manager client's asks Pocket ID's own API for, and nothing else.",
+        varnames=("PocketIDManagerScopes", "PocketIDClientScope"),
     ),
     SharedValue(
         "PocketIDDevice",
@@ -547,6 +563,7 @@ WORKS_WITH = {
         },
         changes={
             "HQ's own API": ("pocket_id.api",),
+            "sign-in addresses": ("pocket_id.api",),
         },
     ),
 }

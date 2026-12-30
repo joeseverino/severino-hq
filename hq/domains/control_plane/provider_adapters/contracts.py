@@ -35,7 +35,9 @@ class ServedCertificate:
     ``issuer`` is who issued it, as the provider's own code means; ``unread``
     says why the record cannot name it, and ``name`` is then empty. ``life``
     is how long it is valid in all, where its start was read, and
-    ``renewed_by`` what renews it with nobody asking.
+    ``renewed_by`` what renews it with nobody asking. ``anothers`` is whether
+    it was unread because the server showed one for another name, and
+    ``again`` whether the read before said why too.
     """
 
     hostnames: tuple[str, ...]
@@ -45,6 +47,8 @@ class ServedCertificate:
     issuer: str = ""
     life: timedelta | None = None
     renewed_by: str = ""
+    anothers: bool = False
+    again: bool = False
 
 
 @MESSAGE

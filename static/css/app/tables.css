@@ -326,7 +326,9 @@ a:hover > .scope-chip { color: var(--ink); border-color: var(--muted-2); text-de
 .table-scroll:has(> .data-table[data-narrow-below="64"]) { --narrow-below: 64; }
 .table-scroll:has(> .data-table[data-narrow-below="72"]) { --narrow-below: 72; }
 .table-scroll:has(> .data-table[data-narrow-below="80"]) { --narrow-below: 80; }
-@container table-region (width < 36rem) or ((width < 40rem) and style(--narrow-below: 40)) or ((width < 48rem) and style(--narrow-below: 48)) or ((width < 56rem) and style(--narrow-below: 56)) or ((width < 64rem) and style(--narrow-below: 64)) or ((width < 72rem) and style(--narrow-below: 72)) or ((width < 80rem) and style(--narrow-below: 80)) {
+.table-scroll:has(> .data-table[data-narrow-below="88"]) { --narrow-below: 88; }
+.table-scroll:has(> .data-table[data-narrow-below="100"]) { --narrow-below: 100; }
+@container table-region (width < 36rem) or ((width < 40rem) and style(--narrow-below: 40)) or ((width < 48rem) and style(--narrow-below: 48)) or ((width < 56rem) and style(--narrow-below: 56)) or ((width < 64rem) and style(--narrow-below: 64)) or ((width < 72rem) and style(--narrow-below: 72)) or ((width < 80rem) and style(--narrow-below: 80)) or ((width < 88rem) and style(--narrow-below: 88)) or ((width < 100rem) and style(--narrow-below: 100)) {
   .data-table { --cell-pad: var(--space-4); }
   .data-table > tbody { --row-pad: var(--space-3); }
   .data-table .row-columns { gap: var(--space-3) var(--space-4); padding: var(--panel-rise) 0 0; background: none; }

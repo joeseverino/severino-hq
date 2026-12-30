@@ -13,10 +13,11 @@ output-options:
   # The operations HQ calls: its own API found or made, the algorithm its
   # access tokens are signed with set, its permission list
   # written, what metadata-document clients may ask of it, its clients'
-  # grants read and written; and, read only, Pocket ID's settings, its
-  # clients and its claim-mapping policies, which HQ shows and checks. Nothing
-  # that reaches Pocket ID's own API or its users, or writes a client, a
-  # policy or a setting, is here to call.
+  # grants read and written; the callback URLs of the client a sign-in proxy
+  # uses written; and, read only, Pocket ID's settings, its clients and its
+  # claim-mapping policies, which HQ shows and checks. Nothing that reaches
+  # Pocket ID's own API or its users, or writes a policy or a setting, is here
+  # to call.
   include-operation-ids:
     - GET_/api/admin/application-configuration
     - GET_/api/admin/claim-mapping-policies
@@ -25,6 +26,7 @@ output-options:
     - GET_/api/admin/apis
     - GET_/api/admin/apis/:id/clients
     - PATCH_/api/admin/apis/:id
+    - PATCH_/api/admin/clients/:id
     - POST_/api/admin/apis
     - PUT_/api/admin/apis/:id/cimd-access
     - PUT_/api/admin/apis/:id/clients/:clientId

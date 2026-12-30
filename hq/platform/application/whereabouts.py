@@ -12,7 +12,7 @@ from hq.domains.control_plane.observations.caddy import CaddyServerRecord
 from hq.domains.control_plane.observations.github import ComposeImage
 from hq.domains.control_plane.observations.portainer import ContainerRecord, RuntimeRecord
 from hq.platform.application.labels import dotted
-from hq.platform.core.network import host_of, join_endpoint, split_endpoint
+from hq.platform.core.network import host_of, split_endpoint
 
 from .connections.rows import connection_rows
 from .containers.state import ContainerState
@@ -379,13 +379,11 @@ def held_ports(machine: str) -> frozenset[int]:
     return frozenset(port for at, port in _ports().held if at == machine)
 
 
-def hands_on(machine: str, container: str) -> str:
-    """The one address a sign-in in front of another app sends whom it let in
-    to, as its Compose file in git says it; "" for any other container."""
+def signs_in_as(machine: str, container: str) -> str:
+    """The client a sign-in proxy signs people in as, as its Compose file in git says it; "" where none does."""
 
     found = _composed().get((machine, container))
-    named = found.get("upstreams", []) if found else []
-    return join_endpoint(*split_endpoint(named[0])) if len(named) == 1 else ""
+    return found.get("sign_in_client", "") if found else ""
 
 
 def nothing_on(machine: str, address: str) -> bool:

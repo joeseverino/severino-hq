@@ -37,6 +37,8 @@ from ..notifications import (
     with_dismissals,
 )
 from ..projection import projection_scope
+from ..role_choices import Role
+from ..roles import assign
 from ..security import cli_principal, web_principal
 from ..tone import Tone
 
@@ -358,6 +360,12 @@ class PageTests(TestCase):
         self.assertIn("systemctl restart example.service", copy.attrs["data-copy"])
         # No control says the step's words: it would press what it only copies.
         self.assertNotIn("Restart", [each.text.strip() for each in (*elements(page, "button"), *elements(page, "a"))])
+
+        # One who does not operate the machine is told of it, with no press.
+        assign(self.user, Role.VIEWER)
+        page = self.page()
+        self.assertIn("example.service failed", text(page))
+        self.assertFalse([button for button in elements(page, "button") if button.attrs.get("data-copy")])
 
     def test_what_a_person_decides_offers_no_dismiss(self):
         held, begun = {**OTHER, "held": True}, {**OTHER, "key": "example:begun", "decided": True}

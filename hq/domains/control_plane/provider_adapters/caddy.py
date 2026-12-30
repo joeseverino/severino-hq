@@ -14,11 +14,13 @@ from ..connection_shapes import BlankOrConnectionRef
 from ..names import HOSTNAME_PATTERN, SITE_NAME_PATTERN, normalized_hostname
 from ..observations import caddy as readings
 from ..observations.caddy import (
+    ANOTHERS_NAME,
     CaddyFault,
     CaddyFiles,
     CaddyRouteRecord,
     CaddySite,
     decided_per_request,
+    unread_again,
 )
 from ..provider_spec import ProviderModel, ProviderSpec, ReadoutRow, SharedValue, applies, locked
 from .contracts import GitMerge, Landed, ServedCertificate
@@ -62,8 +64,9 @@ def served_certificate(record: CaddyRouteRecord) -> ServedCertificate | None:
     if held is not None and held.name:
         life = held.expires_on - held.not_before if held.expires_on and held.not_before else None
         return ServedCertificate(names, held.name, held.expires_on, issuer=held.provider, life=life, renewed_by="Caddy")
-    unread = record.certificate_unread
-    return ServedCertificate(names, unread=unread) if unread else None
+    if not (unread := record.certificate_unread):
+        return None
+    return ServedCertificate(names, unread=unread, anothers=unread == ANOTHERS_NAME, again=record.unread_again)
 
 
 # Each is one token: a hostname (a wildcard allowed), and an upstream as
@@ -264,11 +267,18 @@ DEFINITION = ProviderSpec(
         ),
     ),
     record=CaddyRouteRecord,
+    from_last=unread_again,
     adoption_gap="Change this route in the server's own Caddy files.",
 )
 DEFINITIONS = (DEFINITION,)
 
 SHARED = (
+    SharedValue(
+        "CaddyCertificateUnread",
+        (ANOTHERS_NAME,),
+        "What a caddy.route record says of its certificate where the server showed one for another name.",
+        varnames=("CaddyAnothersName",),
+    ),
     SharedValue(
         "CaddySiteName",
         Annotated[str, Field(pattern=SITE_NAME_PATTERN)],

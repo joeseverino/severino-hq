@@ -86,6 +86,21 @@ func (e AutomationLoginRecordOutcome) Valid() bool {
 	}
 }
 
+// Defines values for CaddyCertificateUnread.
+const (
+	CaddyAnothersName CaddyCertificateUnread = "the server shows a certificate that does not cover this name"
+)
+
+// Valid indicates whether the value is a known member of the CaddyCertificateUnread enum.
+func (e CaddyCertificateUnread) Valid() bool {
+	switch e {
+	case CaddyAnothersName:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for CloudflareDNSRecordSpecRecordType.
 const (
 	A     CloudflareDNSRecordSpecRecordType = "A"
@@ -895,12 +910,15 @@ func (e PocketIDDevice) Valid() bool {
 
 // Defines values for PocketIDScope.
 const (
+	PocketIDClientScope   PocketIDScope = "clients:write"
 	PocketIDManagerScopes PocketIDScope = "apis:read apis:write claim-mapping-policies:read clients:read config:read groups:read"
 )
 
 // Valid indicates whether the value is a known member of the PocketIDScope enum.
 func (e PocketIDScope) Valid() bool {
 	switch e {
+	case PocketIDClientScope:
+		return true
 	case PocketIDManagerScopes:
 		return true
 	default:
@@ -2431,6 +2449,9 @@ type CaddyApplied struct {
 	At string `json:"at"`
 }
 
+// CaddyCertificateUnread What a caddy.route record says of its certificate where the server showed one for another name.
+type CaddyCertificateUnread string
+
 // CaddyFault Why a server's files could not be used, and the line that is why.
 type CaddyFault struct {
 	File string `json:"file"`
@@ -2899,14 +2920,14 @@ type CommitVerification struct {
 	Verified bool   `json:"verified"`
 }
 
-// ComposeImage One service's image in an app's Compose files, “path“ its first. “build“ is whether the service builds it on its host, where “image“ is the name the build tags and no registry holds. “health“ is the address its health is asked at, "" where the files say none, and “upstreams“ those a sign-in in front of other apps sends whom it let in to: each a scheme, a host and a port, and the one environment value read.
+// ComposeImage One service's image in an app's Compose files, “path“ its first. “build“ is whether the service builds it on its host, where “image“ is the name the build tags and no registry holds. “health“ is the address its health is asked at, a scheme, a host and a port, "" where the files say none, and “sign_in_client“ the client a sign-in proxy signs people in as, the one environment value read, "" where they do not say it.
 type ComposeImage struct {
-	Build     bool     `json:"build"`
-	Health    string   `json:"health"`
-	Image     string   `json:"image"`
-	Path      string   `json:"path"`
-	Service   string   `json:"service"`
-	Upstreams []string `json:"upstreams"`
+	Build        bool   `json:"build"`
+	Health       string `json:"health"`
+	Image        string `json:"image"`
+	Path         string `json:"path"`
+	Service      string `json:"service"`
+	SignInClient string `json:"sign_in_client"`
 }
 
 // ComposedExtension An extension a release's image composed, as its manifest names it.
@@ -4261,6 +4282,9 @@ type Pending_Input struct {
 
 // PocketIDAPISpec HQ's API in Pocket ID: where, its permissions, and its agents' grants.
 type PocketIDAPISpec struct {
+	// Callbacks The callback URLs a sign-in proxy's client is to hold, one for each site, by its client id.
+	Callbacks map[string][]string `json:"callbacks"`
+
 	// Device The own_device permission, listed beside the rest, which no grant HQ writes gives or takes.
 	Device PocketIDPermission `json:"device"`
 
@@ -4308,6 +4332,9 @@ type PocketIDAPIStatus struct {
 
 	// Allowlisted The metadata documents Pocket ID's allowlist names, each a URL or a pattern of them.
 	Allowlisted []string `json:"allowlisted"`
+
+	// CallbacksUnpermitted Whether a site's callback URL is missing in Pocket ID because the manager client may not write clients.
+	CallbacksUnpermitted bool `json:"callbacks_unpermitted"`
 
 	// Documents Whether Pocket ID admits agents named by a Client ID Metadata Document, at every permission but own_device.
 	Documents bool `json:"documents"`
@@ -4463,7 +4490,7 @@ type PocketIDReads struct {
 	Settings []string `json:"settings"`
 }
 
-// PocketIDScope The scope the manager client's token asks Pocket ID's own API for, and nothing else.
+// PocketIDScope The scope a token of the manager client's asks Pocket ID's own API for, and nothing else.
 type PocketIDScope string
 
 // PocketIDSecret One of a client's secrets as Pocket ID's Client secrets list tells it apart: its first characters, and when it was made.

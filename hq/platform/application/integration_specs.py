@@ -323,6 +323,8 @@ class CapabilitySpec(Requires):
     # called with the record its target finds when it takes one, else with
     # nothing. The command page says it and offers only the button that changes it.
     state: Callable[..., bool] | None = None
+    # What it stands as, on and off, in the words the page of its record says.
+    states: tuple[str, str] = ("On", "Off")
     # What the command's page says of it beside its form, read when the page
     # is drawn, so what it lists (a run that just ended) is current, and
     # given its reader, so it lists only what they may read.

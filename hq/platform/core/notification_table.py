@@ -12,7 +12,7 @@ from hq.platform.application import notifications
 from hq.platform.application.action_links import offer, read_now
 from hq.platform.application.asks import Ask, Standing, read_ask
 from hq.platform.application.cadence import CONTROLLER_REFRESH, ControllerSweepCommand
-from hq.platform.application.decisions import decision
+from hq.platform.application.decisions import Doing, decision, doing
 from hq.platform.application.derived_inputs import region
 from hq.platform.application.display_words import Code
 from hq.platform.application.findings.model import rule_of
@@ -142,7 +142,7 @@ def _rows(context: Any, items: Iterable[Told], where: Where, *, folded: str = ""
         # A row with nothing to press or open copies the command a person runs by hand.
         if not offers:
             by_hand = next((step["command"] for step in item["steps"] if step["kind"] == "run"), "")
-            offers = (PageAction.copy(by_hand),) if by_hand else ()
+            offers = (copy,) if by_hand and (copy := PageAction.copy(by_hand)) else ()
         yield Row(
             (_said(item, title, where, _refused(offers)),),
             actions=offers,
@@ -218,6 +218,7 @@ def _said(item: Mapping[str, Any], title: Cell, where: Where, refused: frozenset
         said = Cell(
             words,
             shows="gist",
+            in_full=doing(item) is Doing.APPROVE,
             data={"notification-detail": ""},
             parts=Listed(late, join="spaced"),
         )
@@ -227,9 +228,9 @@ def _said(item: Mapping[str, Any], title: Cell, where: Where, refused: frozenset
     if item["key"] not in where.answered:
         line.append(Cell(piece=Piece(Partial.ORIGIN_PANEL, raised_by(item), words="")))
     # What the work does now, where its claim is not that work's own words, is said in its fold.
-    doing = Cell(standing.note) if standing and standing.note and not item["says_its_work"] else None
+    does = Cell(standing.note) if standing and standing.note and not item["says_its_work"] else None
     # Away from Notifications a row of work folds nothing: what it did is its page's.
-    below = () if where.glance and work else _below(item, refused, doing, where)
+    below = () if where.glance and work else _below(item, refused, does, where)
     return replace(title, parts=Listed(*line, join="spaced"), below=below)
 
 

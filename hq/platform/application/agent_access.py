@@ -23,6 +23,7 @@ from hq.domains.control_plane.provider_adapters.pocket_id import (
     API_KIND,
     API_RECORD,
     DEFAULT_SIGNING,
+    MANAGER_ID,
     PocketIDAPIStatus,
     PocketIDClient,
     in_words,
@@ -715,11 +716,17 @@ DECLARES_API = Need("api-declared", lambda _client: _declares(), "HQ does not si
 
 
 @transaction.atomic
-def declare(*, principal: Principal, grants: Mapping[str, Mapping[str, Any] | None] | None = None) -> bool:
+def declare(
+    *,
+    principal: Principal,
+    grants: Mapping[str, Mapping[str, Any] | None] | None = None,
+    callbacks: Mapping[str, list[str]] | None = None,
+) -> bool:
     """Write HQ's API as the catalog and the grants held say now, as
     ``principal``: each client's in ``grants`` in place of the one it held, or
-    withdrawn for None. False while HQ names no issuer or no resource, so it
-    declares none; unchanged, it writes nothing."""
+    withdrawn for None. The ``callbacks`` of each sign-in proxy's client stand
+    as declared where none are given (``sign_in_addresses.callbacks``). False while HQ
+    names no issuer or no resource, so it declares none; unchanged, it writes nothing."""
 
     if not _declares():
         return False
@@ -730,6 +737,9 @@ def declare(*, principal: Principal, grants: Mapping[str, Mapping[str, Any] | No
     known = current.spec.get("permissions", {}) if current else {}
     permissions = dict(sorted({**{key: said for key, said in known.items() if key in off}, **catalog()}.items()))
     held = {**(DeclaredAPI(current.spec).grants if current else {}), **(grants or {})}
+    if callbacks is None:
+        callbacks = current.spec.get("callbacks", {}) if current else {}
+    own = {settings.OIDC_RP_CLIENT_ID, MANAGER_ID}
     spec = validate_spec(
         API_KIND,
         {
@@ -744,6 +754,8 @@ def declare(*, principal: Principal, grants: Mapping[str, Mapping[str, Any] | No
                 for client, grant in sorted(held.items())
                 if grant
             },
+            # HQ's own clients hold addresses of their own.
+            "callbacks": {client: addresses for client, addresses in callbacks.items() if client not in own},
         },
     )
     if current is None or current.spec != spec:
@@ -819,6 +831,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             passkey=lambda command, _: not command.paused,
             variants=(("on", "Pause all agents"), ("off", "Resume agents")),
             state=agents_paused,
+            states=("Paused", "Allowed"),
         ),
         CapabilitySpec(
             SET_AGENT_BLOCK,
@@ -833,6 +846,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             variants=(("on", "Block"), ("off", "Allow")),
             reached_from="agent_policy",
             state=lambda agent: agent.blocked_at is not None,
+            states=("Blocked", "Allowed"),
             passkey=lambda command, _: not command.blocked,
         ),
         CapabilitySpec(
@@ -869,6 +883,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             variants=(("on", "Approve"), ("off", "Withdraw")),
             reached_from="agent_policy",
             state=lambda device: device.approved_at is not None,
+            states=(agent_devices.DeviceStanding.APPROVED.label, agent_devices.DeviceStanding.AWAITING.label),
             passkey=lambda command, _: command.approved,
             tools=("tailscale",),
         ),
@@ -885,6 +900,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             variants=(("on", "Block"), ("off", "Allow")),
             reached_from="agent_policy",
             state=lambda device: device.blocked_at is not None,
+            states=("Blocked", "Allowed"),
             passkey=lambda command, _: not command.blocked,
             tools=("tailscale",),
         ),

@@ -115,7 +115,7 @@ func TestCaddyRouteCertificates(t *testing.T) {
 		"app.example.com":   {"Example CA", stamp(soon), "", ""},
 		"ended.example.com": {"Example CA", stamp(ended), "", untrusted},
 		"example.com":       {"Acme Co", stamp(server.Certificate().NotAfter), "", untrusted},
-		"other.example.com": {"", "", caddyAnothersName, untrusted},
+		"other.example.com": {"", "", string(runtime.CaddyAnothersName), untrusted},
 		"none.example.com":  {"", "", "the server refused TLS for this name", "the server refused TLS for this name"},
 		"plain.example.com": {"", "", caddyWithoutTLS, untrusted},
 		"*.example.org":     {"", "", caddyWildcard, untrusted},

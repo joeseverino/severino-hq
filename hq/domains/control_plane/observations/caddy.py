@@ -1,7 +1,10 @@
 """What a server's Caddy configuration is read as."""
 
 import re
-from typing import Annotated, Any, NotRequired, TypedDict
+from collections.abc import Iterable, Mapping
+from typing import Annotated, Any, Final, NotRequired, TypedDict
+
+from pydantic.json_schema import SkipJsonSchema
 
 from hq.platform.application.json_schemas import LEFT_OUT
 
@@ -82,6 +85,8 @@ class CaddyRouteRecord(ObservationRecord):
     # What it is served with, or why that could not be read.
     certificate: ProxyCertificate | None = None
     certificate_unread: str = ""
+    # Whether the read before said that of it too: HQ's, set as it keeps the record (``unread_again``).
+    unread_again: SkipJsonSchema[bool] = False
     # Whether its site answered a request made as this was read; None where it
     # was not asked, or where what came back does not tell.
     answers: bool | None = None
@@ -95,6 +100,20 @@ class CaddyRouteRecord(ObservationRecord):
         """The fixed address it forwards to: a placeholder names none."""
 
         return "" if decided_per_request(self.upstream) else self.upstream
+
+
+# Why a route's certificate was not read where the server showed one for another name.
+ANOTHERS_NAME: Final = "the server shows a certificate that does not cover this name"
+
+
+def unread_again(last: Iterable[Mapping[str, Any]], records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Each route with whether its certificate went unread for the same reason in the read before."""
+
+    before = {(each["connection_ref"], each["domain"]): each.get("certificate_unread") for each in last}
+    for record in records:
+        unread = record.get("certificate_unread")
+        record["unread_again"] = bool(unread) and unread == before.get((record["connection_ref"], record["domain"]))
+    return records
 
 
 SERVER_KIND = "caddy.server"

@@ -70,10 +70,12 @@ NAME_KIND = REWRITE.kind
 # The snippets that forward a site as it is: with the certificate HQ installs, and
 # with one from a private authority, which the server keeps.
 PLAIN, PRIVATE_CA = "app", "private_ca"
+# The one that asks who is there first.
+SSO = "sso"
 _ANYONE, SIGNED_IN = "Anyone on the network", "Signed-in users"
 # Who each snippet any site may use lets in, the first the one to prefer. Any
 # other is made for the sites whose lines have it, and is offered to no more.
-LETS_IN = {PLAIN: _ANYONE, PRIVATE_CA: _ANYONE, "sso": SIGNED_IN}
+LETS_IN = {PLAIN: _ANYONE, PRIVATE_CA: _ANYONE, SSO: SIGNED_IN}
 # What a server whose load waits for a person needs, wherever that is told.
 NEEDS_APPROVAL = "Caddy files need approval"
 # What a server that refused the files themselves needs (``rejected``), wherever that is told.
@@ -87,12 +89,12 @@ def _served(_record: object) -> Reading:
     if site_servers():
         return Reading.met()
     steps = docs_url("Deployment.md", "sites-from-git")
-    held = [folder_of(each["server"]) for _host, kept in _kept().values() for each in kept.caddy_folders or ()]
+    held = sorted(map(folder_of, folders()))
     if not held:
         return Reading.unmet(fix_url=steps)
     return Reading.unmet(
         detail=worded("No folder in reverse-proxy is named for a server HQ connects to"),
-        details={"looked_for": sorted(map(folder_of, _reached().values())), "found": sorted(held)},
+        details={"looked_for": sorted(map(folder_of, reached_through().values())), "found": held},
         fix_url=steps,
     )
 
@@ -159,6 +161,12 @@ def _kept() -> dict[str, tuple[GitHost, GitRepositoryRecord]]:
         name: (GITHUB, held.record) for name, held in repositories().items() if repository_key(name) in planned
     }
     return found | {record.repository: (FORGEJO, record) for record in records_of(ForgejoRepositoryRecord)}
+
+
+def folders() -> frozenset[str]:
+    """Each server a repository holds a folder of, one HQ does not reach included."""
+
+    return frozenset(folder["server"] for _host, held in _kept().values() for folder in held.caddy_folders or ())
 
 
 def git_host(repository: str) -> GitHost:
@@ -320,7 +328,7 @@ class SiteServer:
 
 
 @projected
-def _reached() -> dict[str, str]:
+def reached_through() -> dict[str, str]:
     """The machine each connection HQ logs in through opens onto, by the
     connection: any two that open onto one machine are of one server."""
 
@@ -333,7 +341,7 @@ def _reached() -> dict[str, str]:
 
 
 def _routes_of(server: SiteServer) -> Iterator[CaddyRouteRecord]:
-    return (each for each in records_of(CaddyRouteRecord) if _reached().get(each.connection_ref) == server.name)
+    return (each for each in records_of(CaddyRouteRecord) if reached_through().get(each.connection_ref) == server.name)
 
 
 @projected
@@ -344,7 +352,7 @@ def site_servers() -> dict[str, SiteServer]:
 
     said = {record.connection_ref: (record, at) for at, record in last_held(CaddyServerRecord)}
     # Where several open onto a machine, the one its receiver answers.
-    through = {machine: ref for ref, machine in sorted(_reached().items(), key=lambda each: each[0] in said)}
+    through = {machine: ref for ref, machine in sorted(reached_through().items(), key=lambda each: each[0] in said)}
     found: dict[str, SiteServer] = {}
     for repository, (_host, held) in sorted(_kept().items()):
         for folder in held.caddy_folders or ():
@@ -431,7 +439,7 @@ def served_by(name: str, *, but: SiteServer) -> tuple[str, str] | None:
     if other is not None and other.name != but.name:
         return other.name, f"{other.repository} · {other.file}"
     for record in records_of(CaddyRouteRecord):
-        its = site_servers().get(_reached().get(record.connection_ref, ""))
+        its = site_servers().get(reached_through().get(record.connection_ref, ""))
         if normalized_hostname(record.domain) != name or (its is not None and its.site(name) is not None):
             continue
         return (its.name, f"{its.repository} · {folder_of(its.name)}/Caddyfile") if its else (record.connection_ref, "")

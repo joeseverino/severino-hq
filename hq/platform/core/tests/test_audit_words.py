@@ -4,6 +4,7 @@ did, and none of what HQ keeps for its own use; and one record's rows are one ad
 import re
 from datetime import date
 from decimal import Decimal
+from unittest import mock
 
 from django.test import TestCase
 from django.urls import reverse
@@ -13,11 +14,13 @@ from hq.domains.control_plane.tests import bridge_client
 from hq.domains.expenses.models import Expense
 from hq.platform.application.capabilities import execute_capability
 from hq.platform.application.markup_testing import text
+from hq.platform.application.projection import projection_scope
 from hq.platform.application.security import cli_principal
 from hq.platform.core import audit
 from hq.platform.core.audit import audited_labels, register_audit
+from hq.platform.core.audit_words import called, message_of
 from hq.platform.core.bindings import operation_context
-from hq.platform.core.models import AuditLog
+from hq.platform.core.models import AgentDevice, AgentIdentity, AuditLog
 from hq.platform.core.testing import declare, managing_everything, operator
 
 KEY = "example-rewrite"
@@ -94,6 +97,26 @@ class UpdateMessageTests(TestCase):
             with self.subTest(row=f"{row.object_type} {row.object_repr}"):
                 self.assertTrue(row.message, row.metadata.get("changes"))
                 self.assertNotRegex(f"{row.message} {row.metadata.get('changes')}", DIGEST)
+
+    def test_a_persons_act_on_an_agent_names_the_agent_and_its_device(self):
+        """The id a client was registered by may be any word, and a device's is Tailscale's own."""
+
+        client, node = "example-registered", "nExample9CNTRL"
+        identity = AgentIdentity.objects.create(client_id=client)
+        device = AgentDevice.objects.create(identity=identity, node_id=node)
+        rows = [
+            AuditLog.objects.filter(object_type=audited_labels()[type(each)]).latest("pk")
+            for each in (identity, device)
+        ]
+        AgentDevice.objects.update(name="example-laptop")
+        rows[1].message = f"Approved {device}"
+
+        with (
+            mock.patch("hq.platform.application.doors.client_names", return_value={client: "Example Agent"}),
+            projection_scope(),
+        ):
+            self.assertEqual([called(row) for row in rows], ["Example Agent", "Example Agent from example-laptop"])
+            self.assertEqual(message_of(rows[1]), "Approved Example Agent from example-laptop")
 
     def test_an_instance_read_with_no_capture_claims_no_change(self):
         expense = Expense.objects.get(pk=self.an_expense().pk)
