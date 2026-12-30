@@ -129,6 +129,11 @@ class JobListView(ListPageMixin, TemplateView):
         return {**table, "toggles": [everything, *table["toggles"]], "active_count": table["active_count"] + on}
 
     @override
+    def scope(self):
+        # The one switch shows all of HQ's own work, the upkeep the list leaves out unasked with it.
+        return {} if self.resource == INSTANCES else {"routine": ("true",)}
+
+    @override
     def table_row(self, row, cells):
         return Row(cells, actions=row["actions"], evidence=evidence_of(row) or None) if "actions" in row else Row(cells)
 
