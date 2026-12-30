@@ -184,7 +184,7 @@ class TracedTests(TestCase):
             operation_context(interface="web", actor="owner", operation="example.press", operation_id=pressed),
         ):
             run = OperationRequest.objects.create(
-                resource=declare("example-queued", "example.record"),
+                resource=declare("example-queued", "machine"),
                 action=OperationRequest.Action.RUN,
                 requested_actor="owner",
                 requested_interface="web",

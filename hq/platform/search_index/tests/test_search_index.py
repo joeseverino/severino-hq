@@ -75,7 +75,9 @@ class IndexTests(TestCase):
             cursor.execute("INSERT INTO search_index_fts(search_index_fts) VALUES ('integrity-check')")
 
     def test_reprojection_redraws_each_row_from_its_record_and_drops_the_rest(self):
-        missing, stale = (declare(key, "example.device", {"hostname": key}) for key in ("recovery", "lighthouse"))
+        missing, stale = (
+            declare(key, "machine", {"name": key, "addresses": ["192.0.2.10"]}) for key in ("recovery", "lighthouse")
+        )
         drawn = SearchDocument.objects.filter(scope="records")
         drawn.filter(object_id=missing.key).delete()
         drawn.filter(object_id=stale.key).update(title="", identifiers="", body="harbor")

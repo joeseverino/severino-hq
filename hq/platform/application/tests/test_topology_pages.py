@@ -240,9 +240,9 @@ class TopologyLensTests(TestCase):
         self.assertNotIn("resource:observed-zone", selected)
 
     def test_a_lens_selects_resources_no_ability_governs(self):
-        declare("unclaimed-kind", "example.unclaimed")
+        declare("example-host", "machine", {"name": "example-host", "addresses": ["192.0.2.10"]})
         selected = {n.id for n in self.narrowed("ungoverned-resources").nodes}
-        self.assertIn("resource:unclaimed-kind", selected)
+        self.assertIn("machine:example-host", selected)
         self.assertNotIn("resource:observed-zone", selected)
 
     def test_a_lens_finds_what_a_sweep_skipped_while_confirming_siblings(self):

@@ -38,7 +38,7 @@ class NamedRowTests(TestCase):
         """SQLite takes one only for a query that leaves the blanks out as the
         index does, and reads the whole log for any other."""
 
-        project, node = Project.objects.create(name="Example"), declare("example-node", "example.device")
+        project, node = Project.objects.create(name="Example"), declare("example-node", "machine")
         for name, rows, index in (
             ("a declaration's story", record_timeline(node.key), "audit_named_subject"),
             ("a record's story", row_timeline(project), "audit_named_subject"),

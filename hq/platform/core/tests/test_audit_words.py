@@ -131,8 +131,8 @@ class UpdateMessageTests(TestCase):
     def test_about_a_record_shows_its_rows_and_no_other_records(self):
         operator(self.client, "owner")
         with operation_context(interface="cli", actor="op", operation="example.one"):
-            declare("example-mine", "example.record")
-            declare("example-other", "example.record")
+            declare("example-mine", "machine")
+            declare("example-other", "machine")
 
         shown = text(self.client.get(reverse("core:audit_list"), {"about": "example-mine"}))
 
