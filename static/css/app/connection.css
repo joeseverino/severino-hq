@@ -15,7 +15,6 @@
    The panel is the nav's dropdown (same box, same shadow, same radius) so
    there is one dropdown in HQ rather than two that nearly match. */
 .overflow-menu { display: inline-flex; vertical-align: middle; align-self: center; }
-.section-aside > .overflow-menu { --control-size: var(--control-compact); }
 /* Exactly a button's height, stated, so the menu matches the buttons beside it
    whatever its icon measures. */
 .overflow-menu > button {

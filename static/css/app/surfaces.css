@@ -228,6 +228,7 @@
      than two keeps two, and one too narrow for three keeps the lead and the
      menu (the head is the container, page.css). */
   .page-head .overflow-menu-copies { display: none; }
+  .section-aside > .overflow-menu { --control-size: var(--control-compact); }
   .page-head .overflow-menu.is-copies { display: none; }
   @container page-head (width < 48rem) {
     .page-head .page-actions:where([data-many]) > :nth-child(n + 3):not(.overflow-menu) { display: none; }

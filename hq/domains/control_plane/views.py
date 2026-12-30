@@ -53,7 +53,6 @@ from hq.platform.application.resource_context import (
 from hq.platform.application.resource_operations import (
     ACTION_CAPABILITY,
     READS_AGAIN,
-    RESTORES,
     changes,
     history_runs,
 )
@@ -152,20 +151,18 @@ def _spec_rows(
 def record_verbs(row: ManagedResource, here: str) -> Iterator[PageAction | None]:
     """Each verb of a record its page offers, coming back to ``here``."""
 
-    drifted = bool(holding(row.conditions, DRIFTED))
     # A press a step of the record's way takes is that way's, drawn in its card alone.
     way = record_way(row.kind)
     for verb in capabilities_of(row).page_verbs:
         if way is None or taken_by(ACTION_CAPABILITY[verb]) is not way:
-            # Applying a record that only reports on itself reads it again.
-            applied = READS_AGAIN if PROVIDERS[row.kind].reported_fields else RESTORES if drifted else ""
             yield verb_action(
                 verb,
                 row.key,
                 origin=here,
                 # What a stopped one is waiting for leads its page.
                 primary=verb in ("renew", "start"),
-                variant=applied if verb == "reconcile" else "",
+                # Applying a record that only reports on itself reads it again.
+                variant=READS_AGAIN if verb == "reconcile" and PROVIDERS[row.kind].reported_fields else "",
             )
 
 

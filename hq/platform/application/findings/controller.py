@@ -25,7 +25,6 @@ from ..labels import field_label, lower_first, plural, prose, say
 from ..moments import Span, length, when
 from ..reading_facts import OnEachConnection, refusals, vault_nodes
 from ..resource_capabilities import UPDATE_CAPABILITY
-from ..resource_operations import RESTORES
 from ..tone import Phrase, Tone
 from ..topology_model import TopologyNode, TopologyRecord
 from ..ui import counted, ended
@@ -379,7 +378,7 @@ def _which_to_keep(node: TopologyRecord) -> tuple[Press, ...]:
 
     return (
         Press("infrastructure.resource.accept_observed", node.key),
-        Press(RECONCILE, node.key, variant=RESTORES),
+        *reconcile_remedy(node),
         *((Press(UPDATE_CAPABILITY, node.key),) if _editable(node) else ()),
     )
 
