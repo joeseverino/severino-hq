@@ -367,9 +367,9 @@ def _hold(row: RowFacts, kinds: dict[int, str], named: int, lined: set[int], sha
             continue
         cell.room = 1 if at in lined else max(1, LINES - beneath) if at == named else LINES
         over = _takes(cell.wide, SHORT if page else share) > LINES
-        narrow = folds or _takes(cell.narrow, tight) > cell.room
         # One value alone loses nothing by being held where its words may break short.
         loose = _takes(cell.wide, share // 2 if page and not cell.beneath[0] else snug) > LINES
+        narrow = folds or (loose and not page) or _takes(cell.narrow, tight) > cell.room
         wide, close, cell.held = wide or over, close or loose, over or narrow or loose
         if cell.held:
             cell.marks.append(f' data-held="{LINES - cell.beneath[0]}"')
