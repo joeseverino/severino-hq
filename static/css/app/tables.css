@@ -101,7 +101,9 @@
 /* A column asks for no width of its own, so every column grows alike from nothing until its values stand whole (the grid's own track sizing): short ones are whole and long ones share the rest, and no word, however long, makes a table wider than its region. A heading, a figure, a date and a row's controls keep their line, so a column starts at those whole. */
 :where(.data-table > :not(thead) > tr:not(.row-detail)) > :not([colspan], .select-column, [data-kind="control"], [data-kind="numeric"]) { min-inline-size: 0; }
 /* Figures right-aligned on fixed digit widths compare by eye; the heading too, so the label sits over them. A cell is a figure by its heading's kind, which the region writes on it (table_tags). */
-.data-table > * > tr > [data-kind="numeric"] { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.data-table > * > tr > [data-kind="numeric"] { text-align: right; font-variant-numeric: tabular-nums; }
+/* A figure is never broken; its heading is words, which wrap where the column needs no more. */
+.data-table > :not(thead) > tr > [data-kind="numeric"] { white-space: nowrap; }
 /* A short list of records is a table with no headings: a row's name is ink however it links, and with no heading to stand under, its day and what it measures end the row, every one on one edge. */
 .data-table:not(:has(> thead)) :is(a > strong[data-cell="name"], strong[data-cell="name"] > a) { color: var(--ink); }
 .data-table:not(:has(> thead)) :is(a:hover > strong[data-cell="name"], strong[data-cell="name"] > a:hover) { color: var(--accent); }

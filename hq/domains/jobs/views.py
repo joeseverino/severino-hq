@@ -48,9 +48,9 @@ def _title(row: dict) -> Cell:
 
 
 def _result(row: dict) -> Cell:
-    """What a workflow says of how it stands, cut to its line; its page has the whole."""
+    """What a workflow says of how it stands."""
 
-    return Cell(row["said"], cut=True, tip=row["said"])
+    return Cell(row["said"])
 
 
 def _workflow(row: dict) -> Cell:
@@ -62,7 +62,7 @@ def _workflow(row: dict) -> Cell:
     if not told:
         return title
     note = str(dotted(when(row["opened_at"]), row["said"]))
-    return replace(title, lines=(Cell(note, cut=True, tip=note, muted=True, shows="narrow"),))
+    return replace(title, lines=(Cell(note, muted=True, shows="narrow"),))
 
 
 # The flag that shows the work behind the workflows, and Runs' columns without it.
@@ -108,7 +108,7 @@ class JobListView(ListPageMixin, TemplateView):
         Field("Requested", sort="created_at", value=lambda row: Cell(moment=moment(row["created_at"]))),
         Field("Duration", kind="numeric", value=lambda row: Cell(worked_for(row["duration_seconds"]))),
         Field("Result", kind="prose", value=lambda row: Cell(row["headline"] or "")),
-        Field("Requested by", kind="prose", value=lambda row: Cell(row["by"], cut=bool(row["by"]))),
+        Field("Requested by", kind="prose", value=lambda row: Cell(row["by"])),
     )
 
     @property

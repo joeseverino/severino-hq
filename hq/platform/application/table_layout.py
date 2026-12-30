@@ -110,8 +110,6 @@ class CellFacts:
     # Whether it names the row with a link to the row's record, whose page
     # shows every value of the row whole.
     record: bool = False
-    # Whether it holds an identifier drawn in code, which its row's line cuts where the row links its record (cuts.css).
-    chip: bool = False
     # Whether its words are its row's line (`row-line`), each part and press on it a box of its own.
     line: bool = False
     # Whether it holds the toggle that opens a folded group.
@@ -316,22 +314,17 @@ def _mark_cells(
 ) -> None:
     """What each cell says of itself: blank, its whole column blank, the
     width its column leaves at, that it stands only in a wide box as its
-    heading does (`wide-only`), that it holds a chip its row's record
-    shows whole (`data-chip`), that its column holds a field (`data-field`)
+    heading does (`wide-only`), that its column holds a field (`data-field`)
     or stands on a line of its own beside a long identifier (`data-lined`),
     and in the body the heading's words, and in the body its kind."""
 
     body = row.section == "tbody"
-    # A chip is cut only where the row links its record, whose page shows it
-    # whole; any other row's chip wraps whole, so no row holds one back.
-    record = any(cell.record for cell in row.cells)
     for at, cell in _placed(row):
         marks = [" data-blank"] if body and cell.says_nothing else []
         if not cell.spans:
             marks += [" data-blank-column"] if at in empty else []
             marks += [f' data-drop="{levels[at]}"'] if at in levels else []
             marks += [" data-wide-only"] if body and at in wide else []
-            marks += [" data-chip"] if body and record and cell.chip else []
             if at in fielded:
                 mark = " data-lined" if at in lined else " data-field"
                 marks.append(f'{mark} data-label="{escape(fielded[at])}"' if body else mark)
@@ -372,7 +365,10 @@ def _hold(row: RowFacts, kinds: dict[int, str], named: int, lined: set[int], sha
         narrow = folds or (loose and not page) or _takes(cell.narrow, tight) > cell.room
         wide, close, cell.held = wide or over, close or loose, over or narrow or loose
         if cell.held:
-            cell.marks.append(f' data-held="{LINES - cell.beneath[0]}"')
+            # A name that may need a second line takes the last of two beneath it, some only below 72rem.
+            last = at == named and cell.beneath[0] == LINES - 1
+            cell.marks.append(f' data-held="{LINES - cell.beneath[0] + (last and cell.wide[0] > share)}"')
+            cell.marks += [" data-held-snug"] if last and share >= cell.wide[0] > share * 2 // 3 else []
         if narrow:
             if cell.beneath[1] >= cell.room:
                 cell.holds.add("narrow-more")

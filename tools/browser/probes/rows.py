@@ -18,9 +18,8 @@ from tools.browser.widths import PHONE_SCREEN, WIDE
 # width, and either the cut draws no ellipsis, so nothing tells a reader there
 # is more to see, or nothing around it carries its whole text as a
 # tip (`data-tip`, app.js), or its box is narrow (`--whole`: 0, tables.css),
-# where no pointer hovers. A chip (`data-chip`, table_layout), and any value of
-# a row that says its name links the page showing it whole (`data-clamped`),
-# are read there. Cut is read as `CUTS` reads it, up to the cell. And a closed
+# where no pointer hovers. Any value of a row that says its name links the page
+# showing it whole (`data-clamped`) is read there. Cut is read as `CUTS` reads it, up to the cell. And a closed
 # row that says more than three lines, or one for its name and each column
 # stacked under it where those are more, however it opens: the most any of its
 # cells says beside its name, and each column on a line of its own beneath it
@@ -73,7 +72,7 @@ CUT_AND_CLOSED = (
     for (const cell of row.querySelectorAll(':scope > :is(td, th)')) {
       for (const {node, boxes, marked} of cutsIn(cell, unseen)) {
         const by = boxes.at(-1);
-        if (marked && (row.dataset.clamped === 'page' || (cell.matches('[data-chip]') && node.parentElement.closest('code')) || node.parentElement.closest('a[data-notification-title]'))) continue;
+        if (marked && (row.dataset.clamped === 'page' || node.parentElement.closest('a[data-notification-title]'))) continue;
         const why = !marked ? 'with no ellipsis' : narrow ? 'in a narrow box' : tipped(node, boxes[0], cell) ? '' : 'with no tip';
         if (why) found.push(`${describe(by)} "${by.textContent.trim().slice(0, 40)}" is cut ${why}, in a row that does not open`);
       }

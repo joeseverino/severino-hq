@@ -447,12 +447,9 @@ DATA_TABLE = Part(
     `td`. Chromium ignores it on a table cell and WebKit does not, so the two engines would size the
     column differently.
 
-    A chip on a row's line, in a row whose name links its record's page
-    (`data-chip`: a readout drawn as code, not part of a sentence, outside the line beneath an open
-    row), is one line, cut with an ellipsis where its column lacks room, open or not, since the
-    record's page shows it whole. Its column asks for nothing at its narrowest and the whole chip at
-    its widest, so it is whole wherever the table has the room. A chip in a row that links no record
-    wraps whole while its cell has the lines. *Gate:* `cut and closed`.
+    An identifier drawn in code wraps at its joins while its cell has the lines, so an address
+    keeps its port. A row's name is the last thing cut: where it may need a
+    second line, the last of two lines beneath it waits for the open row. *Gate:* `cut and closed`.
 
     A box set in a line that cuts what it holds (an inline block whose overflow is not visible) takes
     its bottom edge as its baseline, so its words ride above the line's. So it is set by its top

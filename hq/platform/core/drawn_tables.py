@@ -34,7 +34,6 @@ from hq.platform.core.drawn_values import (
     bare,
     block,
     fitted,
-    in_code,
     joined,
     linked,
     safe,
@@ -595,7 +594,6 @@ def _cell(cell: Cell, context: Any) -> DrawnCell:
         names=int(cell.name),
         # A name that links its own row here has no page that shows the row whole.
         record=cell.name and bool(address := cell.url or (cell.link.url if cell.link else "")) and "#" not in address,
-        chip=any(in_code(part) and not part.link for part in (cell, *cell.parts, *cell.lines)),
         row_header=cell.header,
         line=on_a_line,
         folds=cell.fold,
