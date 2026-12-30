@@ -891,14 +891,14 @@ def update_said(item: Container) -> Phrase:
     return Phrase(state.move.said or state.words, Tone.ATTENTION if has_update(item) else "")
 
 
+@projected
 def update_aim(address: str) -> Aim | None:
     """The release the update of the container at ``address`` moves it to
     (``update_target``): what its image's standing judges every fix and
     names every version against. None where no update names one."""
 
-    with projection_scope():
-        item = _running_at().get(address)
-        return aim_of(item.standing, update_target(item)) if item is not None else None
+    item = _running_at().get(address)
+    return aim_of(item.standing, update_target(item)) if item is not None else None
 
 
 @projected
