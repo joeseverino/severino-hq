@@ -902,6 +902,7 @@ def kept_live(_command: object, current: ManagedResource) -> Change:
         key=current.key,
         before=current.spec,
         after=live_read(_live_version(current)).spec,
+        worded_by=current.kind,
         read=baseline_of(current),
     )
 

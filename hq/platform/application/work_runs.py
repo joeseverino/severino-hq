@@ -278,7 +278,9 @@ def operation_name(operation: OperationRequest) -> str:
     if operation.action == OperationRequest.Action.RECONCILE and not record.observed_generation and _makes(record.kind):
         added = one(lower_first(kind_label(record.kind)))
         return f"Add {added}{_BETWEEN}{record_name(record.kind, record.spec or {}, record.key)}"
-    return f"{operation.get_action_display()}{_BETWEEN}{record_words(record)}"
+    does = operation.get_action_display()
+    # A verb takes the record as its object; a label that names a thing already stands apart from it.
+    return f"{does}{_BETWEEN}{record_words(record)}" if " " in does else f"{does} {lower_first(record_words(record))}"
 
 
 def _makes(kind: str) -> bool:

@@ -493,7 +493,7 @@ class Hold(Toned):
     CANNOT_RUN = "Cannot run", Tone.ATTENTION
     # Nobody's here yet: its machine's setup is asked for on its own row, a scan
     # runs, or the fix is another's. No finding raises these.
-    SETUP = "Setup pending", Tone.NEUTRAL
+    SETUP = "Waiting for server setup", Tone.NEUTRAL
     SCAN = "Scan pending", Tone.NEUTRAL
     FIX = "Fix pending", Tone.NEUTRAL
 

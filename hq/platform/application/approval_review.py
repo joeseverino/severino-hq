@@ -710,12 +710,12 @@ def _names(reads: Iterable[object]) -> tuple[str, ...]:
 
 def titled(what: str, on: str | Iterable[object]) -> str:
     """What work is and where, the same words while it is asked, runs and
-    once it ended: "Write a note on scratch-host"."""
+    once it ended: "Write a note on scratch-host". A run's title is its
+    playbook's own words, and where it runs a name, each kept as written."""
 
-    if isinstance(on, Quoted) and on:
-        return say(t"{Phrase(what)} on {on}")
-    where = on if isinstance(on, str) else ", ".join(map(str, on))
-    return f"{what} on {where}" if where else what
+    does = what if isinstance(what, Phrase) else Quoted(what)
+    where = Quoted(on if isinstance(on, str) else ", ".join(map(str, on)))
+    return say(t"{does} on {where}") if where else does
 
 
 def _wanted(spec, held: ApprovalRequest) -> str:

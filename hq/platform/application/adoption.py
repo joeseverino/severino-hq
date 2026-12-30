@@ -584,7 +584,7 @@ def adopting(command: Any, found: Unmanaged) -> Change:
     """What managing ``found`` writes down: what is live, so nothing there moves."""
 
     key = getattr(command, "key", "") or found.hostname
-    return Change(kind=found.kind, key=key, before={}, after=found.spec, label="Will be managed")
+    return Change(kind=found.kind, key=key, before={}, after=found.spec, worded_by=found.kind, label="Will be managed")
 
 
 def adopting_service(_command: object, found: UnmanagedService) -> Change:

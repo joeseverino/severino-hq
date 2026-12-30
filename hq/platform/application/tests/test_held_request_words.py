@@ -235,7 +235,7 @@ class HeldChangeTests(TestCase):
         )
 
         rows = [(row.label, row.before, row.after) for row in preview(held).rows]
-        self.assertEqual(rows, [("Proxied", "no", "yes")])
+        self.assertEqual(rows, [("Proxy through Cloudflare", "no", "yes")])
 
 
 class HeldEditInTheQueueTests(TestCase):

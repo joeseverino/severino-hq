@@ -13,7 +13,7 @@ from hq.domains.control_plane.provider_adapters.automation import OPERATION_KIND
 from .action_links import READ_NOW_CAPABILITY, Press, offer
 from .app_releases import APPLIES, CARRIED, UNKNOWN
 from .app_update_approval import COMMITS, THEN_RELEASES, reach_fact
-from .approval_review import check_first, review, title
+from .approval_review import ChangePreview, check_first, review, title
 from .automation_heads import RELEASE
 from .decisions import decision
 from .entity_links import EntityLink, declared_link, entity_link, record_link
@@ -103,7 +103,7 @@ def workflow_page(address: str, url: str, *, user: Any) -> WorkflowPage:
                 *(() if lone else map(_request, waits)),
                 Section(
                     "Requested change" if lone and lone["state"] != ApprovalState.APPROVED else "Changes",
-                    changes or (Change(lone["preview"]) if lone and not ran else ()),
+                    changes or (Change(_asked_with(lone)) if lone and not ran else ()),
                     counted=False,
                 ),
                 Section("Details", _one_commits(fact for fact in facts if fact.label not in titles)),
@@ -157,6 +157,15 @@ def _with(card: Mapping[str, Any], facts: tuple[Fact, ...], title: str, *, input
     own = [*(fact for fact in facts if fact.label not in said), *own]
     words = " ".join((title, *(fact.said.text for fact in own)))
     return (*own, *(Fact(row.label, row.after) for row in rows if row.label not in _SAID and row.after not in words))
+
+
+def _asked_with(card: Mapping[str, Any]) -> ChangePreview:
+    """What the request of ``card`` would change, but for the playbook and machines of a run, which are the page's title."""
+
+    asked = card["preview"]
+    if card["held"].resource_kind != OPERATION_KIND:
+        return asked
+    return replace(asked, rows=tuple(row for row in asked.rows if row.label not in ("Playbook", "Machines")))
 
 
 def _one_commits(facts: Iterable[Fact]) -> tuple[Fact, ...]:
