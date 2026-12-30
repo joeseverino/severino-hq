@@ -22,7 +22,8 @@ import (
 //   - only the list of a server that has one there, and in it the one path it
 //     was asked for, while git holds that as whoever asked saw it, or holds
 //     none of its name;
-//   - never a path marked fixed, and never one into fixed;
+//   - never the mark of a path HQ needs (fixed), which a change leaves as git
+//     holds it and a new path never has;
 //   - only a path judged admits, in a list that then reads as before but for it;
 //   - only from a branch under FirewallBranch, onto the head it read.
 //
@@ -125,8 +126,6 @@ func (l firewallFiles) changed(was, now *runtime.FirewallEntry) (*string, error)
 		return nil, nil
 	case at < 0 && was != nil:
 		return nil, refusedChange("%s has no path named %s.", l.paths.path, name)
-	case at >= 0 && before[at].Fixed:
-		return nil, refusedChange("HQ requires this path. It can't be changed.")
 	}
 	var entry firewallEntry
 	after := slices.Clone(before)
@@ -144,6 +143,7 @@ func (l firewallFiles) changed(was, now *runtime.FirewallEntry) (*string, error)
 		if at < 0 {
 			after = slices.Insert(after, beside(before, path), path)
 		} else {
+			path.Fixed = before[at].Fixed
 			after[at] = path
 		}
 	}
