@@ -71,8 +71,8 @@ def workflow_page(address: str, url: str, *, user: Any) -> WorkflowPage:
         log = chains_made(*asked, *row.runs) if row and offered(user, reverse("core:audit_list")) else ()
         return WorkflowPage(
             (
-                Section("Workflow", _facts(held, changed, row, asker(row, principal) if row else "")),
                 Section("Steps", Steps(sequence, takes)),
+                Section("Details", _facts(held, changed, row, asker(row, principal) if row else "")),
                 *(run_diffs(changed or row.runs[0]) if row is not None and row.runs and not held.moves else ()),
                 Section(ENTRIES, History(log), folded=True),
             ),

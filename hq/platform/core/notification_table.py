@@ -12,7 +12,7 @@ from hq.platform.application import notifications
 from hq.platform.application.action_links import offer, read_now
 from hq.platform.application.asks import Ask, Standing, read_ask
 from hq.platform.application.cadence import CONTROLLER_REFRESH, ControllerSweepCommand
-from hq.platform.application.decisions import Doing, decision, doing
+from hq.platform.application.decisions import decision
 from hq.platform.application.derived_inputs import region
 from hq.platform.application.display_words import Code
 from hq.platform.application.findings.model import rule_of
@@ -204,7 +204,6 @@ def _said(item: Mapping[str, Any], title: Cell, where: Where, refused: frozenset
         and item["claim"] != item["title"]
         and item["claim"].casefold().endswith(standing.label.casefold())
     )
-    work = _of_work(item)
     # A row that says how its work stands says that alone.
     line = [
         *(() if standing and standing.label else (mark,)),
@@ -218,7 +217,6 @@ def _said(item: Mapping[str, Any], title: Cell, where: Where, refused: frozenset
         said = Cell(
             words,
             shows="gist",
-            in_full=doing(item) is Doing.APPROVE,
             data={"notification-detail": ""},
             parts=Listed(late, join="spaced"),
         )
@@ -229,9 +227,7 @@ def _said(item: Mapping[str, Any], title: Cell, where: Where, refused: frozenset
         line.append(Cell(piece=Piece(Partial.ORIGIN_PANEL, raised_by(item), words="")))
     # What the work does now, where its claim is not that work's own words, is said in its fold.
     does = Cell(standing.note) if standing and standing.note and not item["says_its_work"] else None
-    # Away from Notifications a row of work folds nothing: what it did is its page's.
-    below = () if where.glance and work else _below(item, refused, does, where)
-    return replace(title, parts=Listed(*line, join="spaced"), below=below)
+    return replace(title, parts=Listed(*line, join="spaced"), below=_below(item, refused, does, where))
 
 
 def read_facts(read: Iterable[Mapping[str, Any]]) -> tuple[Fact, ...]:

@@ -696,6 +696,7 @@ EXAMPLES = (
         command="automation.run.apply",
         kept=passed_preview,
         breaks={
+            "preview-ended": changed(OperationRequest, state=OperationRequest.State.QUEUED),
             "preview-passed": changed(OperationRequest, state=OperationRequest.State.FAILED),
             "preview-current": previewed_at("1" * 40),
             "preview-newest": previewed_since,
@@ -711,6 +712,7 @@ EXAMPLES = (
         kept=passed_preview,
         payload={"reason": "Not on a Friday"},
         breaks={
+            "preview-ended": changed(OperationRequest, state=OperationRequest.State.QUEUED),
             "preview-passed": changed(OperationRequest, state=OperationRequest.State.FAILED),
             "preview-unapplied": preview_decided("automation.run.apply"),
             MISSING: gone(OperationRequest),

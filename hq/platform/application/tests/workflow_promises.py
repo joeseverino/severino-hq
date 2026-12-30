@@ -649,9 +649,10 @@ class Promises:
                 continue
             if item["asked"] or item["rule"] not in {each.name for each in spec.rules()} or not spec.offered(key):
                 continue
-            # A row that offers the press says what its reader weighs before it.
+            # A row that offers the press says what its reader weighs before it, on its line or in its open row.
             weighed = spec.carried_now(spec.subject_of(key)[1])
-            unsaid = [each.label for each in weighed.weighed if each.label not in item["gist"]] if weighed else []
+            told = " ".join((item["gist"], *(fact["label"] for fact in item["evidence"])))
+            unsaid = [each.label for each in weighed.weighed if each.label not in told] if weighed else []
             assert not unsaid, f"{name} offers its press on a row that leaves out {unsaid}"
         for name in listed.keys() | rows.keys():
             sequence = listed[name].sequence if name in listed else way_of(name, self.test.person)

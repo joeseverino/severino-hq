@@ -16,6 +16,7 @@ from django.utils.text import get_text_list
 
 lazy from hq.domains.control_plane.models import (
     TAKES_ITS_TURN,
+    UNENDED,
     ManagedResource,
     OperationHost,
     OperationRequest,
@@ -234,6 +235,7 @@ def told(preview: OperationRequest) -> InSync | Changes | NotTold:
 # What a preview must be to be applied, in the order it is refused; whether
 # its run could run now is that run's own answer (``automation_runs.running``).
 APPLICABLE: Final = (
+    Need("preview-ended", lambda preview: preview.state not in UNENDED, "This preview is still running"),
     Need(
         "preview-passed",
         lambda preview: preview.state == OperationState.SUCCEEDED,

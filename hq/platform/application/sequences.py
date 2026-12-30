@@ -408,6 +408,8 @@ class SequenceSpec[Subject]:
     offering: Callable[[str, Principal, str], Mapping[str, tuple[Offer, ...]]] | None = None
     # What an instance opened on a subject carries (``instance_rows.Carried``), None where it adds nothing.
     carries: Callable[[Subject], Carried | None] | None = None
+    # What its press would change, a labeled line each, for the open row that offers it.
+    tells: Callable[[Subject], Iterable[tuple[str, str]]] | None = None
     # Whether each held request, and each run a person or an agent asked, that
     # no other workflow takes is an instance of it (``file_in``).
     asks: bool = False
@@ -791,12 +793,17 @@ class SequenceSpec[Subject]:
         weighed = now.weighed if now else ()
         # What it names (the servers that load a file) is in its detail, each with its page: a phone cuts the line.
         names = ((each.label, one.line) for each in weighed if each.label in NAMED_WHOLE for one in each.each)
-        # What asks to be read leads, since a phone cuts the line.
-        weighs = [(bool(each.tone), each.answer.beside(each.label)) for each in weighed]
-        leads, rest = ([said for toned, said in weighs if toned is first] for first in (True, False))
+        # The line says what asks to be read and why; all else it weighs is read in its open row.
+        leads = [each.answer.beside(each.label) for each in weighed if each.tone]
+        rest = tuple(
+            (each.label, str(dotted(each.said, each.because)))
+            for each in weighed
+            if not each.tone and not (each.each and each.label in NAMED_WHOLE)
+        )
         why = at.standing.sentence
         # A reason one of them says already is said once.
-        why = "" if any(restates(said, why, inside=True) for _toned, said in weighs) else why
+        why = "" if any(restates(said, why, inside=True) for said in leads) else why
+        tells = tuple(self.tells(subject)) if press and self.tells is not None else ()
         lead = self.opens(self.instance(key, subject))
         mends = finds.mends(at) if finds.mends and lines.failed else None
         remedy = mends or finds.remedy
@@ -807,8 +814,8 @@ class SequenceSpec[Subject]:
             **held.placed,
             claim=lines.claim,
             crossed=finds.levels[1 if lines.failed else 0],
-            gist=str(dotted(*leads, why, *rest)) if weighs else lines.explanation,
-            evidence=(*lines.facts, *names),
+            gist=str(dotted(*leads, why)) if weighed else lines.explanation,
+            evidence=(*lines.facts, *tells, *rest, *names),
             primary=lead,
             steps=(
                 self.pressing(

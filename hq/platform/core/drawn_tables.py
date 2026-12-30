@@ -547,7 +547,7 @@ def _cell(cell: Cell, context: Any) -> DrawnCell:
             SHOWN[part.shows]
             for part in (cell, *cell.parts, *cell.lines)
             if part.shows in ("more", "narrow-more")
-            or (part.shows == "gist" and not (part.cut or part.in_full) and _line_length(part) > LONG)
+            or (part.shows == "gist" and not part.cut and _line_length(part) > LONG)
         }
         | ({"line-rest"} if rest else set())
         | ({SHOWN["more"]} if any(part.piece and part.piece.more for part in (cell, *cell.parts)) else set()),

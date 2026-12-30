@@ -52,7 +52,7 @@ from .head_moves import (
     ran_on,
 )
 from .head_rejection import Rejection, rejection
-from .host_recap import Changes, InSync, NotTold, few_parts, hosts_said, only_moves
+from .host_recap import Changes, InSync, NotTold, changed_on, few_parts, hosts_said, only_moves
 from .instance_rows import did_again
 from .labels import say
 from .projection import projected, read_once
@@ -447,6 +447,18 @@ def _carries(way: HeadWay) -> Carried | None:
     said = applies_said(commits, release, adopts, loads)
     brings = () if applied else compared(way)
     return Carried(on=_acts_on(way), weighed=(*brings, *(Weighed.of(label, answer) for label, answer in said)))
+
+
+def _tells(way: HeadWay) -> Iterable[tuple[str, str]]:
+    """Each change its preview found, under its machine."""
+
+    if (preview := way.asked[0]) is None or way.told is None:
+        return ()
+    return (
+        (host, str(say(t"{lead} {Quoted(said)}")) if said else str(lead))
+        for host, lines in changed_on(preview).items()
+        for lead, said in lines
+    )
 
 
 def _acts_on(way: HeadWay) -> tuple[Place, ...]:
@@ -872,6 +884,7 @@ HEAD = SequenceSpec(
     ),
     called=_called,
     carries=_carries,
+    tells=_tells,
     # The loads its last step reads are each a site's own work.
     beside="site",
     # A head is applied once, by whichever command asked, and its preview never once turned down.
