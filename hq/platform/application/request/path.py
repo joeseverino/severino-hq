@@ -222,7 +222,7 @@ def _with_leg(hop: Hop, found: Connection) -> Hop:
     return replace(
         hop,
         name=found.leg_label,
-        detail=dotted(hop.detail, f"handshake {found.handshake}"),
+        detail=dotted(hop.detail, f"handshake {found.handshake}" if presence.peered else ""),
         source=HopSource(TAILNET_KIND, "", presence.observed_at),
     )
 
