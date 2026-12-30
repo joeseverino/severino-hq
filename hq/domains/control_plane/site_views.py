@@ -24,6 +24,7 @@ from hq.platform.application.site_servers import (
     server_of,
     site_servers,
 )
+from hq.platform.application.ui import ended
 from hq.platform.application.url_query import with_query
 from hq.platform.application.whereabouts import front_door, holder, ports_held
 
@@ -62,7 +63,7 @@ class SiteForm(forms.Form):
             return forms.ChoiceField(label=said[name].label, choices=choices, required=False)
 
         signs_in = [each.name for each in servers if SIGNED_IN in {LETS_IN[one] for one in each.offered}]
-        only = "" if len(signs_in) == len(servers) else f"Only on {get_text_list(signs_in, 'and')}."
+        only = "" if len(signs_in) == len(servers) else ended(f"Only on {get_text_list(signs_in, 'and')}")
         apps = [choice for each in servers for choice in _apps(each).items()]
         self.fields |= {
             "hostname": said["hostname"],
