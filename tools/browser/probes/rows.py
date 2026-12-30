@@ -24,9 +24,8 @@ from tools.browser.widths import PHONE_SCREEN, WIDE
 # row that says more than three lines, or one for its name and each column
 # stacked under it where those are more, however it opens: the most any of its
 # cells says beside its name, and each column on a line of its own beneath it
-# in a narrow box. A drawing says no line, a note across the table is no
-# record, and neither is a line what a reader
-# presses or fills in.
+# in a narrow box. A drawing, a note across the table and what a reader
+# presses or fills in say no line.
 CUT_AND_CLOSED = (
     "(unseen) => {"
     + DESCRIBE
@@ -113,9 +112,8 @@ CUT_WHEN_OPEN = (
 # A row offers its toggle only where opening it shows something: an open row
 # whose toggle stands over a line with nothing drawn is a chevron that does
 # nothing, unless a cell of it is held to its lines, which opening releases in
-# place (cuts.css), and whose toggle tables.css shows whether or not the
-# value overran. A group's toggle opens
-# the rows folded under it, so its line may hold nothing.
+# place (cuts.css), and whose toggle tables.css shows whether or not the value
+# overran. A group's toggle opens the rows under it, so its line may hold nothing.
 OPENS_NOTHING = (
     "() => {"
     + DESCRIBE
@@ -278,10 +276,7 @@ _SHOW_POPOVER = """() => {
 
 
 # Every cell held to its lines let go of them, its row still closed.
-_RELEASE_EVERY_CELL = (
-    "() => document.querySelectorAll('main [data-held]').forEach((cell) => cell.removeAttribute('data-held'))"
-)
-
+_RELEASE_EVERY_CELL = "() => document.querySelectorAll('[data-held]').forEach((cell) => delete cell.dataset.held)"
 
 # Every row's toggle pressed.
 _OPEN_EVERY_ROW = "() => document.querySelectorAll('main [data-row-toggle]').forEach((toggle) => toggle.click())"

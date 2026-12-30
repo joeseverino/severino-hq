@@ -585,10 +585,7 @@ def _cell(cell: Cell, context: Any) -> DrawnCell:
         wide=wide,
         narrow=narrow,
         longest=max((line, *wide[len(own) :])),
-        beneath=(
-            len(wide) - len(own) - (not _leads(cell) and len(wide) > len(own)),
-            len(narrow) - len(own) - (not _leads(cell) and len(narrow) > len(own)),
-        ),
+        beneath=tuple(max(0, len(each) - len(own) - (not _leads(cell))) for each in (wide, narrow)),
         controls=bool(cell.url or (cell.link and cell.link.url) or cell.fold or fields),
         fields=fields,
         # A block with nothing in it would open a line that draws nothing.

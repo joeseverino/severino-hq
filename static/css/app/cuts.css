@@ -88,10 +88,10 @@ input:where([type=text], [type=url], [type=email], [type=search], :not([type])) 
    that shows the value whole (`page`). Opening the row releases it in place,
    its lines as tall as they were (`--held: open`). What a row means
    (`row-gist`), where it is longer than a line of words, is held to its second
-   line in a wide box, or its first under a title that takes two; in a narrow one it is held with the mark its words run
-   on from, to the lines the row's title leaves. WebKit lays a value's boxes out past the clamp, so the box
-   holds its lines too. A column's copy on the open line is whole, and with no
-   script no row opens, so there all is. */
+   line in a wide box, or its first under a title that takes two; in a narrow
+   one, with the mark its words run on from, to the lines the title leaves.
+   WebKit lays a value's boxes out past the clamp, so the box holds its lines
+   too. A column's copy on the open line is whole, and so is all with no script. */
 /* A value that names several links has lines a target tall, and its links no padding, which would meet the line above or below where a name wraps. */
 .cell-clamp:not(.row-detail *):has(:is(a[href], strong) ~ a[href]) { line-height: var(--target-min); }
 .data-table > tbody > tr { --held: none; }
@@ -170,10 +170,8 @@ input:where([type=text], [type=url], [type=email], [type=search], :not([type])) 
    its one size. In a cell of words (its prose role, read as base.css
    reads `.prose`) a link is a word of its sentence, and takes no padding. */
 .data-table > tbody > tr > :is(td, th):not([data-cell~=prose]) :is(.stack-list > li, .line-list li) a[href]:not(.btn),
-.data-table > tbody > tr > :is(td, th):not([data-cell~=prose]) > a[href]:not(.btn),
-.data-table > tbody > tr > :is(td, th):not([data-cell~=prose]) > .cell-clamp:not(:has(:is(a[href], strong) ~ a[href])) > a[href]:not(.btn),
-.data-table > tbody > tr > :is(td, th):not([data-cell~=prose]) > strong > a[href]:not(.btn):only-child,
-.data-table > tbody > tr > :is(td, th):not([data-cell~=prose]) > .cell-clamp:not(:has(:is(a[href], strong) ~ a[href])) > strong > a[href]:not(.btn):only-child {
+:is(.data-table > tbody > tr > :is(td, th):not([data-cell~=prose]), .data-table > tbody > tr > :is(td, th):not([data-cell~=prose]) > .cell-clamp:not(:has(:is(a[href], strong) ~ a[href]))) > a[href]:not(.btn),
+:is(.data-table > tbody > tr > :is(td, th):not([data-cell~=prose]), .data-table > tbody > tr > :is(td, th):not([data-cell~=prose]) > .cell-clamp:not(:has(:is(a[href], strong) ~ a[href]))) > strong > a[href]:not(.btn):only-child {
   padding-block: calc((var(--target-min) - 1.2em) / 2);
 }
 .data-table > tbody > tr > [data-cell~=prose] :is(li, a[href]:not(.btn)) { line-height: inherit; }

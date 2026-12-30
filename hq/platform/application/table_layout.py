@@ -101,7 +101,7 @@ class CellFacts:
     longest: int = 0
     # How many lines stand beneath its first, in a wide box and in a narrow
     # one, and how many it may take in all in a narrow one.
-    beneath: tuple[int, int] = (0, 0)
+    beneath: tuple[int, ...] = (0, 0)
     room: int = LINES
     # Whether it holds a control and a field a reader fills in, and in a
     # row's actions what its presses ask (``CONTROLS``).
@@ -263,11 +263,11 @@ def lay_out(rows: list[RowFacts], *, sorts: bool = True, unheaded: Sequence[str]
     )
     if fielded or lined:
         table.marks.append(" data-apart")
-    shares = [min(SHORT, across // max(1, width - len(empty))) for across in (ACROSS, SNUG)]
+    share, snug = (min(SHORT, across // max(1, width - len(empty))) for across in (ACROSS, SNUG))
     apart = {*empty, *_left(levels), *lined, *fielded, *wide, *does, *pressed}
     tight = TIGHT[min(len(TIGHT), max(1, width - len(apart))) - 1 if heads else 0]
     for row in records:
-        _hold(row, kinds, named, set(lined), *shares, tight)
+        _hold(row, kinds, named, set(lined), share, snug, tight)
     # A table whose rows can hold anything back (a column that leaves, a
     # value held to its lines, a part only the open line shows, a fold)
     # keeps the gutter in the column that names each row, so every such
