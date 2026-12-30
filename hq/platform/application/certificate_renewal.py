@@ -138,7 +138,7 @@ def _renewal(certificate: Certificate) -> Read | None:
 DUE = Finds(
     "certificate-renewal",
     "Certificate renewals due",
-    remedy=Yours(Do("Renew it from its page, or read there why its renewal failed.", label="Renew")),
+    remedy=Yours(Do("Renew it. If its last renewal failed, the run says why.", label="Renew")),
     clears="the renewal issues a new certificate",
     under_way="a certificate HQ renews is inside its renewal window",
     failed=f"its renewal failed, or has not run with {SERIOUS_DAYS} left, {SHORTER}",

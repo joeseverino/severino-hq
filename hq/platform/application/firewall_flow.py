@@ -136,7 +136,10 @@ def _preview(changing: Changing) -> Read | None:
         # The next preview says what would change; one that never comes stalls it, so the path is free again.
         return Read(Standing(IDLE, lapsed, since=preview.completed_at, url=run_url(str(preview.pk))))
     stands = _unsaid(standing(preview))
-    return Read(replace(stands, word="No changes") if changing.in_sync else stands)
+    if changing.in_sync:
+        return Read(replace(stands, word="No changes"))
+    # HQ applies it itself only where its preview changes nothing else; the step after says why any other waits.
+    return Read(replace(stands, note="Only this change") if stands.state == DONE and changing.alone else stands)
 
 
 def _approve(changing: Changing) -> Read | None:
