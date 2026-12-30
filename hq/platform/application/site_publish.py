@@ -415,7 +415,7 @@ def _snippet(asked: str, name: str, server: SiteServer, was: CaddySite | None, b
     lets_in = [each for each in server.offered if not asked or LETS_IN[each] == LETS_IN.get(asked)]
     if not lets_in:
         raise RecordNotFound(
-            "That server has no SSO. Clear Require SSO, or add an sso snippet to its Caddyfile."
+            f"{server.name} has no single sign-on yet. Clear Require SSO, or set it up there first."
             if asked == SSO
             else "That server's Caddyfile has no such snippet. Choose a listed snippet.",
             details={"snippets": [*server.offered]},

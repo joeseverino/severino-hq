@@ -7,6 +7,7 @@ from typing import Any, override
 from django import forms
 from django.shortcuts import redirect
 from django.urls import reverse_lazy
+from django.utils.text import get_text_list
 
 from hq.platform.application.command_forms import command_fields
 from hq.platform.application.forms import mark
@@ -60,6 +61,8 @@ class SiteForm(forms.Form):
         def chosen(name: str, choices: list[tuple[str, str]]) -> forms.ChoiceField:
             return forms.ChoiceField(label=said[name].label, choices=choices, required=False)
 
+        signs_in = [each.name for each in servers if SIGNED_IN in {LETS_IN[one] for one in each.offered}]
+        only = "" if len(signs_in) == len(servers) else f"Only on {get_text_list(signs_in, 'and')}."
         apps = [choice for each in servers for choice in _apps(each).items()]
         self.fields |= {
             "hostname": said["hostname"],
@@ -67,7 +70,7 @@ class SiteForm(forms.Form):
             "server": chosen("server", [(each.name, each.name) for each in servers]),
             "upstream": said["upstream"],
             "snippet": forms.BooleanField(
-                label="Require SSO", required=False, widget=forms.CheckboxInput({"value": SSO})
+                label="Require SSO", required=False, widget=forms.CheckboxInput({"value": SSO}), help_text=only
             ),
             "note": said["note"],
             "renames": said["renames"],
