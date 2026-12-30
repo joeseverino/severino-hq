@@ -37,7 +37,7 @@ from django.db.models.functions import RowNumber
 from django.utils import timezone
 
 from hq.domains.control_plane.observations.portainer import RuntimeRecord
-lazy from hq.domains.control_plane.models import ApprovalRequest, OperationRequest
+lazy from hq.domains.control_plane.models import ApprovalRequest, ManagedResource, OperationRequest
 lazy from hq.domains.docs_index.models import DocumentationRecord
 lazy from hq.platform.core.audit import READ_REQUEST_AUDIT_TYPE, ROUTINE_EVENTS, audited_labels, object_type_plural
 lazy from hq.platform.core.audit_words import called, message_of, operation_title, subject_reference, titled, who
@@ -46,7 +46,7 @@ lazy from hq.platform.core.tracing import chain_of
 
 from .derivations import written_with
 from .doors import Attribution
-from .entity_links import container_link
+from .entity_links import container_link, kind_label
 from .facts import records_of
 from .figured import Figure
 from .labels import Listed, lower_first, short_commit
@@ -61,6 +61,7 @@ from .url_query import with_query
 from .web_addresses import web_url
 lazy from .github_estate import repositories
 lazy from .held_answer import request_url
+lazy from .infrastructure import declared_resources
 lazy from .instances import workflow_of
 lazy from .inventory import READING_AUDIT_TYPE
 lazy from .work_runs import run_url
@@ -375,8 +376,12 @@ class HistoryLine:
     @property
     def type_label(self) -> str:
         head = self.steps[0].head if self.steps else self.head
+        if head is None:
+            return ""
+        kind = _record_kind(head) if head.object_type == audited_labels()[ManagedResource] else ""
+        said = kind_label(kind) if kind else head.type_label
         # Said once, where its title is no more than its kind.
-        return head.type_label if head is not None and called(head) not in ("", head.type_label) else ""
+        return said if called(head) not in ("", said) else ""
 
     @property
     def who(self) -> Attribution:
@@ -479,6 +484,13 @@ def table(
         selectable=selectable,
         sorted_by=sorted_by,
     )
+
+
+def _record_kind(row: Any) -> str:
+    """The kind of the record an audit row is about, "" once HQ holds it no more."""
+
+    about = subject_reference(row.subject)
+    return next((each.kind for each in declared_resources() if each.key == about.identity), "")
 
 
 def _row(line: HistoryLine, *, who: bool, folded: str, key: Any, here: str) -> Row:

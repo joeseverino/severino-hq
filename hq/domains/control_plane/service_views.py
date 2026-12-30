@@ -1,6 +1,5 @@
 """Services: the catalog, one service's page, publishing a new one, and the favorites order."""
 
-from dataclasses import replace
 from functools import cached_property
 from typing import override
 
@@ -299,20 +298,14 @@ class ServiceDetailView(RecordPageMixin, TemplateView):
         for route in routes:
             # Two answers of one kind (an A and an AAAA record) are two routes via the same DNS, so each says its answer too.
             to = f" to {route.hops[0].name}" if route.hops and route.hops[0].name else ""
-            stops = walked(service, route, here=here)
-            # A record whose page this is leads nowhere else, and its row holds its presses.
-            hops = (
-                replace(hop, link=None, presses=()) if hop.link and hop.link.url in self.held else hop
-                for hop in stops.hops
-            )
-            way = Way(replace(stops, hops=tuple(hops)))
+            way = Way(walked(service, route, self.held, here=here))
             held.append(Section(f"Via {route.via_phrase}{to}", way) if len(routes) > 1 else way)
         if not routes:
             held = [
                 Cell(muted=True, parts=Listed(*(Cell(capfirst(gap)) for gap in self.record["path"]["unread"]))),
                 *(self._read(hop) for hop in service.path.observed),
             ]
-        if apart := off_the_path(service, here=here):
+        if apart := off_the_path(service, self.held, here=here):
             held.append(Section("Not on the path", apart) if routes else apart)
         gated = Listed("login only at", Listed(*map(Code, exposure["path_gates"])), join="spaced")
         return Section(

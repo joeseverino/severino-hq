@@ -78,7 +78,7 @@ lazy from hq.platform.application.projection import iso
 lazy from hq.platform.application.references import referenced_by
 lazy from hq.platform.application.related import related
 
-from .models import ManagedResource, OperationRequest
+from .models import UNENDED, ManagedResource, OperationRequest
 from .names import LEADS_TO
 from .observations.portainer import CONTAINER_KIND
 from .provider_adapters.tls import PublishedFact
@@ -228,7 +228,9 @@ def records_section(
             menu=(*(() if settled else filter(None, record_verbs(row, here))), *record_copies(row.key)),
         )
 
-    done = changes(OperationRequest.objects.filter(resource__in=[row for row, _alias in held]), 12)
+    # What is under way is the page's own row.
+    ended = OperationRequest.objects.filter(resource__in=[row for row, _alias in held]).exclude(state__in=UNENDED)
+    done = changes(ended, 12)
     history = operation_history(tuple(run_rows(done)), principal=web_principal(request.user))
     return Section(
         "Records",
@@ -639,15 +641,13 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
         phrase = "Points to" if PROVIDERS[kind].answers else "Forwards to"
         # A container declares identity and nothing else, so its facts are the sweep's.
         readout = () if container else readout_rows(self.row)
-        shown = tuple(row for row in readout if not _titled(row, self.get_page_title()))
         origin, provider = record.get("origin_machine"), record.get("provider_machine")
         on = {phrase: entity_link("machine", origin["name"])} if origin else {}
         # The readout row that says where it sends traffic names the machine there.
-        apart = on if not any(row.label == phrase for row in shown) else {}
+        apart = on if not any(row.label == phrase for row in readout) else {}
         # Relationships names the service it is for where it holds that relation.
         served_there = self.relationships.group(RELATIONS["served_through"].inverse) is not None
         services = () if served_there else (entity_link("service", each["hostname"]) for each in record["services"])
-        settings = _spec_rows(kind, record["key"], record["spec"], readout)
         said: tuple[Body, ...] = (
             _waits(self.way),
             # The machine its provider runs on, never the one it is on.
@@ -655,8 +655,7 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
             *(_line(where, machine) for where, machine in apart.items()),
             _line("For", *services),
             declared_facts(container) if container else (),
-            _readout_facts(shown, self.relationships, on, changed_outside(self.row)),
-            Section("Other settings", (*settings["primary"], *settings["advanced"]), folded=True),
+            *record_says(self.row, self.get_page_title(), readout, self.relationships, on),
         )
         return Section(kind_label(kind), said)
 

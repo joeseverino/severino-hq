@@ -7,7 +7,7 @@ name a project publishes at, a document describes, an audit entry changed:
 every side already carries it, and storing the tie again would make two answers.
 """
 
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import replace
 from datetime import datetime, timedelta
 from itertools import compress
@@ -18,7 +18,7 @@ from django.utils.text import get_text_list
 
 from hq.domains.control_plane.names import normalized_hostname
 from hq.platform.application.labels import capfirst, dotted, lower_first
-lazy from hq.domains.control_plane.models import ApprovalRequest, OperationRequest
+lazy from hq.domains.control_plane.models import UNENDED, ApprovalRequest, OperationRequest
 lazy from hq.domains.projects.models import Project
 lazy from hq.platform.core.audit import audited_labels
 lazy from hq.platform.core.network import split_host_port
@@ -41,7 +41,7 @@ lazy from .automation_workers import machines_cell
 lazy from .containers.running import standings_on
 lazy from .domains import HOST_TRAFFIC_DAYS, host_traffic
 lazy from .github_estate import last_push, repository_for
-lazy from .held_answer import reads_every_hold
+lazy from .held_answer import all_waiting, reads_every_hold
 lazy from .infrastructure import ResourceState
 lazy from .pages import PageBadge, page_reader, reads_page
 lazy from .path_model import ANSWERS, CONTAINERS, Hop, Route
@@ -90,7 +90,7 @@ def _activity(service, _project) -> Section | None:
     "what changed here", not "what changed".
     """
 
-    keys = (claim.resource_key for claim in service.claims)
+    keys = (claim.resource_key for claim in (*service.claims, *(claim for _alias, claim in service.alias_claims)))
     return recent_changes(record_timeline(service.hostname, *keys), limit=6, hide_who=True)
 
 
@@ -102,11 +102,16 @@ def recent_changes(
     none. Every page that shows what changed on its thing asks it: a
     service's, a machine's of its declarations, and a record's
     (``RecordPageMixin.closing``), its ``label`` saying what ``of`` covers. What a
-    held request asked is its own page's to say, so its entries are told to whoever reads that."""
+    held request asked is its own page's to say, so its entries are told to whoever reads that.
+    What still waits or runs has changed nothing yet, and the page's own row says it."""
 
+    asked, ran = (audited_labels()[model] for model in (ApprovalRequest, OperationRequest))
+    under_way = OperationRequest.objects.filter(state__in=UNENDED).values_list("pk", flat=True)
+    unended = [*map(str, under_way), *(str(held.pk) for held in all_waiting())]
+    of = of.exclude(object_type__in=(asked, ran), object_id__in=unended)
     reader = page_reader()
     if reader is None or not reads_every_hold(reader):
-        of = of.exclude(object_type=audited_labels()[ApprovalRequest])
+        of = of.exclude(object_type=asked)
     lines = history.recent(of, limit=limit)
     if not lines:
         return None
@@ -422,13 +427,18 @@ def _repository_detail(repo) -> tuple[str | Listed[str], ...]:
     return lines(*parts)
 
 
-def walked(service, route: Route, *, here: str = "") -> Route:
+def walked(service, route: Route, held: Collection[str] = (), *, here: str = "") -> Route:
     """``route`` as the page about the name draws it: each stop with what it was
     last read doing, by its declaration or the reading that covers it, where
-    that was read, and with ``here`` its edit, which returns there."""
+    that was read, and with ``here`` its edit, which returns there. A record
+    whose page this is (``held``, by address) leads nowhere else, and its row holds its presses."""
 
     claims = {claim.url: claim for claim in service.claims}
-    return replace(route, hops=tuple(_stop(route.hops, index, claims, here) for index in range(len(route.hops))))
+    stops = (_stop(route.hops, index, claims, here) for index in range(len(route.hops)))
+    return replace(
+        route,
+        hops=tuple(replace(hop, link=None, presses=()) if hop.link and hop.link.url in held else hop for hop in stops),
+    )
 
 
 def _stop(hops: tuple[Hop, ...], index: int, claims: Mapping[str, Claim], here: str) -> Hop:
@@ -461,8 +471,8 @@ def _edit(claim: Claim, here: str) -> tuple[PageAction, ...]:
     return (edit,) if edit else ()
 
 
-def off_the_path(service, *, here: str = "") -> tuple[Fact, ...]:
-    """Each declaration about the name no route of it meets."""
+def off_the_path(service, held: Collection[str] = (), *, here: str = "") -> tuple[Fact, ...]:
+    """Each declaration about the name no route of it meets, one ``held`` here without the way to it."""
 
     met = {
         link.url
@@ -474,9 +484,9 @@ def off_the_path(service, *, here: str = "") -> tuple[Fact, ...]:
     return tuple(
         Fact(
             kind_label(claim.kind),
-            claim.within_service,
+            claim.within_service.label if claim.url in held else claim.within_service,
             tuple(filter(None, (claim.reading, _claim_state(claim)))),
-            press=_edit(claim, here),
+            press=() if claim.url in held else _edit(claim, here),
         )
         for claim in service.claims
         if claim.url not in met

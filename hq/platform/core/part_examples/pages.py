@@ -748,7 +748,7 @@ def _sections() -> dict[str, tuple[Part, ...]]:
         "sections": (
             Notice("Example connection not read", "Its token has expired.", (connect,)),
             Section("Example service", (Fact("Runs on", "example-host-01"), Fact("Version", Code("2.4.1")))),
-            Section("Installed on", (Fact("Example proxy", "example-host-01"),), presses=(connect, stop)),
+            Section("Installed on", (Fact("Example proxy", "example-host-01"),), presses=(stop,), menu=(connect,)),
             Section("Example runs", runs, more=Linked("All runs", "/example/runs/")),
             Section("Example ports", ports),
             Section("example.conf", Readout("listen 443\nserver_name example.com"), folded=True),
