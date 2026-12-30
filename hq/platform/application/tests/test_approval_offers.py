@@ -113,25 +113,12 @@ class DecisionOfferTests(TestCase):
         self.assertEqual(self.held.state, ApprovalRequest.State.REJECTED)
         self.assertFalse(OperationRequest.objects.exists(), "a rejected change was applied")
 
-    def test_a_request_decided_on_its_page_leads_to_its_workflow_and_a_list_s_press_stays_there(self):
+    def test_a_request_decided_on_its_page_stays_there_with_nothing_left_to_take(self):
         self.client.force_login(self.operator)
-        for pressed_on in ("{page}", "/notifications/?severity=serious"):
-            with self.subTest(pressed_on):
-                answer = execute_capability(
-                    "infrastructure.resource.update",
-                    keyed(update_payload(policy_document("group:elsewhere"))),
-                    principal=mcp_principal(),
-                    target=POLICY_KEY,
-                )
-                held = ApprovalRequest.objects.get(pk=answer["approval"]["id"])
-                # Its page is there at once, though a reading that may still end other work is unread.
-                store("adguard.rewrite", reachable=False)
-                page = reverse("approvals:request", kwargs={"approval_id": held.pk})
-                posted = form_keyed({"next": pressed_on.format(page=page)})
-                lands = self.client.post(_decide_urls(held)["reject"], posted)["Location"]
-                on_its_page = "{page}" in pressed_on
-                self.assertEqual(lands, workflow_of(held).url if on_its_page else pressed_on)
-                self.assertEqual(self.client.get(lands).status_code, 200)
-                # It ended there, so nothing in it is anyone's to take.
-                ended = get_sequence(str(held.instance_id), principal=web_principal(self.operator))
-                self.assertIsNone(ended["next"])
+        # Its page is there at once, though a reading that may still end other work is unread.
+        store("adguard.rewrite", reachable=False)
+        page = workflow_of(self.held).url
+        lands = self.client.post(_decide_urls(self.held)["reject"], form_keyed({"next": page}))["Location"]
+        self.assertEqual((lands, self.client.get(page).status_code), (page, 200))
+        ended = get_sequence(str(self.held.instance_id), principal=web_principal(self.operator))
+        self.assertIsNone(ended["next"])

@@ -5,29 +5,20 @@ lazy import json
 lazy from dataclasses import replace
 lazy from datetime import date, timedelta
 lazy from decimal import Decimal
-lazy from uuid import UUID
 
 from django import forms
 
-from hq.platform.application.doors import NOBODY, Attribution
 from hq.platform.application.tables import Fact
 from hq.platform.core.part_examples import table
 from hq.platform.core.template_parts import Example, Part
-lazy from hq.domains.control_plane.models import ApprovalRequest, ApprovalState
 lazy from hq.platform.application import capability_policy, tables
 lazy from hq.platform.application.approval_review import (
     SUMMARY,
     ChangePreview,
-    applies_to,
-    approval_facts,
     compare,
-    following,
     grouped,
-    settled,
 )
-lazy from hq.platform.application.approval_subjects import ToRun
-lazy from hq.platform.application.approvals import APPROVE, DECISIONS, MOVED, NO_OFFER, Offer, _decision_link
-lazy from hq.platform.application.asks import DONE, QUEUED, RUNNING, Ask, Standing
+lazy from hq.platform.application.asks import QUEUED, Ask, Standing
 lazy from hq.platform.application.capability_policy import Column, Group, PolicyCell, Row, Rule
 lazy from hq.platform.application.checks import Check, Counted, Reading, tallied
 lazy from hq.platform.application.connections.credential_mint import CredentialFix
@@ -35,13 +26,10 @@ lazy from hq.platform.application.contracts import Effect
 lazy from hq.platform.application.entity_links import EntityLink
 lazy from hq.platform.application.findings.steps import ByHand, Do, Why
 lazy from hq.platform.application.labels import Listed, dotted
-lazy from hq.platform.application.linked_accounts import merger
 lazy from hq.platform.application.machines import MachineState
 lazy from hq.platform.application.pages import PageAction, RowMark, RowOrder
 lazy from hq.platform.application.payload_words import UNREAD, ChangeRow, changed_words
 lazy from hq.platform.application.quoted import Found
-lazy from hq.platform.application.record_errors import Refused
-lazy from hq.platform.application.security import MCP_INTERFACE
 lazy from hq.platform.application.short_lists import due, horizon, short_list
 lazy from hq.platform.application.standards import CheckResult
 lazy from hq.platform.application.tables import Cell, DataTable, Field, quiet
@@ -56,11 +44,6 @@ _CHANGED_AFTER = {
     "example_timeout_seconds": 300,
     "example_hosts": ["example-host-01", "example-host-02"],
 }
-
-
-# What a run asks with, which has no before and no state of its own.
-_RUN_PLAYBOOK = "Empty a cache"
-_RUN_SENDS = {"example_playbook": _RUN_PLAYBOOK, "example_hosts": ["example-host-01"], "example_cache": "apt"}
 
 
 _RECORDS = {
@@ -139,81 +122,6 @@ def _policy(agents: int = 1) -> dict[str, DataTable]:
         ),
     )
     return {"table": capability_policy.table("Example rules", columns, groups, settable=True)}
-
-
-def _approval(
-    state: ApprovalState,
-    decided_by: Attribution = NOBODY,
-    *,
-    refused: str = "",
-    ends: str = "",
-    work: Standing | None = None,
-    runs: bool = False,
-    **decided: Any,
-) -> dict[str, Any]:
-    """An approval card's entry (approvals.review()) for a request an agent
-    asked with its reason, in ``state``, with what its decision said: while
-    it waits, both decisions, Approve ``refused`` where its state refuses it
-    now, and what waiting elsewhere ``ends`` it; once approved,
-    the ``work`` its call queued. One that ``runs`` asks for a run with its
-    parameters, else it changes fields."""
-
-    held = ApprovalRequest(
-        id=UUID("00000000-0000-4000-8000-000000000001"),
-        state=state,
-        requested_interface=MCP_INTERFACE,
-        reason="Adopt the example playbooks so the example-host-01 upgrade can run in tonight's window.",
-        created_at=DRAWN_AT - timedelta(minutes=12),
-        expires_at=DRAWN_AT + timedelta(hours=23),
-        **decided,
-    )
-    pending = state == ApprovalRequest.State.PENDING
-    shown, applies, applies_url = applies_to(
-        settled(
-            compare({}, _RUN_SENDS, label="Inputs")
-            if runs
-            else replace(
-                compare({"example_timeout_seconds": 60}, _CHANGED_AFTER, label="Will change"),
-                more_label="Example changes",
-                more_url="/example/changes/",
-            ),
-            held,
-            work,
-        ),
-        # What a run applies to is its playbook, which one of its fields names.
-        _RUN_PLAYBOOK if runs else "Playbooks",
-        "/example/",
-    )
-    entry = {
-        "held": held,
-        "state": state,
-        "who": Attribution("example-agent", MCP_INTERFACE),
-        "decided_by": decided_by,
-        "tone": "attention" if pending else "",
-        "preview": shown,
-        "warnings": (
-            "The check playbook can read changed files beyond its playbook and roles.",
-            ToRun("To start it again, run:", 'ssh example-host-01 "sudo docker start app"'),
-        )
-        if pending
-        else (),
-        "ends": ends,
-        **following(shown, work),
-        "resource_url": applies_url,
-        "resource_label": applies,
-        "merges_as": merger({"login": "example-person", "because": None}, label="Merges as") if pending else None,
-        # As an operator is offered it: both decisions while it waits.
-        "offer": Offer(
-            tuple(
-                _decision_link(held.id, each, Refused(refused) if refused and each == APPROVE else None)
-                for each in DECISIONS
-            ),
-            "",
-        )
-        if pending
-        else NO_OFFER,
-    }
-    return {"entry": entry | {"facts": approval_facts(entry)}}
 
 
 def _arranged_rows() -> DataTable:
@@ -417,67 +325,6 @@ PAGE_ACTION_STATES = {
                 PageAction("Upgrade plan for example-app", "/example/app/"),
             )
         },
-    ),
-}
-
-
-def _approved(work: Standing, *, runs: bool = False) -> dict[str, Any]:
-    """A request ``example-person`` approved, its run standing as ``work`` says."""
-
-    return _approval(
-        ApprovalRequest.State.APPROVED,
-        Attribution("example-person", "web"),
-        decided_at=DRAWN_AT - timedelta(minutes=3),
-        work=work,
-        runs=runs,
-    )
-
-
-# A held request: one waiting, its reason below its change and its
-# decision's two buttons, and one decided, with the note its decider wrote.
-APPROVAL_CARD = Example(context=lambda: _approval(ApprovalRequest.State.PENDING))
-
-
-APPROVAL_CARD_STATES = {
-    # What it acts on moved since it was asked: Approve refused, its panel saying so.
-    "moved": Example(
-        '{% include "partials/_approval_card.html" %}',
-        lambda: _approval(ApprovalRequest.State.PENDING, refused=MOVED),
-    ),
-    # Adopting the playbooks that wait would move what it is measured against.
-    "ending": Example(
-        '{% include "partials/_approval_card.html" %}',
-        lambda: _approval(ApprovalRequest.State.PENDING, ends="The waiting playbook changes are adopted"),
-    ),
-    # Approved, and the run its call queued under way, then done, when its rows say what it did.
-    "applying": Example(
-        '{% include "partials/_approval_card.html" %}',
-        lambda: _approved(Standing(RUNNING, "Flush the cache on example-host-01", url="/jobs/runs/example/")),
-    ),
-    "applied": Example(
-        '{% include "partials/_approval_card.html" %}',
-        lambda: _approved(Standing(DONE, "Flushed the cache on example-host-01", url="/jobs/runs/example/")),
-    ),
-    # Approved while another run is on its machine, so its own waits, naming that one.
-    "run-waiting": Example(
-        '{% include "partials/_approval_card.html" %}',
-        lambda: _approved(
-            Standing(QUEUED, "Runs after “Clear a queue” on example-host-01.", url="/jobs/runs/example/"), runs=True
-        ),
-    ),
-    # A run's parameters have no state: how the run stands is the card's Run fact, which opens it.
-    "run-running": Example(
-        '{% include "partials/_approval_card.html" %}',
-        lambda: _approved(Standing(RUNNING, "Emptying apt on example-host-01", url="/jobs/runs/example/"), runs=True),
-    ),
-    "decided": Example(
-        '{% include "partials/_approval_card.html" %}',
-        lambda: _approval(
-            ApprovalRequest.State.REJECTED,
-            Attribution("example-person", "web"),
-            decided_at=DRAWN_AT - timedelta(minutes=3),
-            decision_note="The upgrade waits for the example-host-02 backup to finish; ask again tomorrow.",
-        ),
     ),
 }
 

@@ -1256,7 +1256,7 @@ call's answer.
 | Cancelled before it started, through `tasks/cancel` or `automation.run.cancel` | `cancelled`, with no `result` |
 
 Every answer carries a `statusMessage`, since a client shows the last one it
-was sent. A hold's is the sentence the approval card and the audit log say the
+was sent. A hold's is the sentence the audit log says the
 hold by (`approval_review.asked`), then where it stands. Queued work's is how
 Runs says the step that decides it stands (`work_runs.call_work`). While it waits, it adds the
 review page's absolute address (`site.site_url`, built from the declared

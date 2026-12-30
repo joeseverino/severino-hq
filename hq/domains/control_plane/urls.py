@@ -15,7 +15,6 @@ from hq.platform.application.site_publish import AGAIN, PUBLISH, REMOVE, REVIEW
 from hq.platform.core.writes import CommandPress
 
 from . import (
-    approval_views,
     change_views,
     connection_views,
     controller_views,
@@ -69,12 +68,12 @@ urlpatterns = [
     path("visit/", visit_views.VisitRefreshView.as_view(), name="visit"),
     path(
         "approvals/<uuid:approval_id>/approve/",
-        approval_views.ApprovalDecisionView.as_view(submits=APPROVE_HELD),
+        CommandPress.as_view(submits=APPROVE_HELD, success_url_name="notifications"),
         name="approval_approve",
     ),
     path(
         "approvals/<uuid:approval_id>/reject/",
-        approval_views.ApprovalDecisionView.as_view(submits=REJECT_HELD),
+        CommandPress.as_view(submits=REJECT_HELD, success_url_name="notifications"),
         name="approval_reject",
     ),
     # Before <slug:key>, which would otherwise swallow "tools" as a resource key.

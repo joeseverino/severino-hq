@@ -317,17 +317,6 @@
   --section-head-rule: var(--surface-inset);
   --section-inset: var(--surface-inset);
 }
-/* A section that fits what it holds (`fits=True`) is as wide as it, up to
-   its frame's: the room past a few short fields is left to the page. Its
-   title, a table's first column and its facts start on one line: the frame is
-   inset by the row toggle's gutter, a toggle standing in that inset where a
-   row can open. */
-.section-fit {
-  inline-size: fit-content; max-inline-size: 100%;
-  --section-side: var(--row-gutter);
-}
-/* An edged section (`edge=`) wears its tone down its frame's starting edge. */
-.section-edge { --surface-edge: 3px solid var(--tone-mark); }
 /* A figure's own margin is the browser's; the page's stacking gives it its room. */
 :where(figure.section) { margin: 0; }
 /* A heading is never left alone at the foot of a printed page: Chromium

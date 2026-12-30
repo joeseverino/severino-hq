@@ -103,18 +103,9 @@ def _section() -> Part:
         A section draws its head inside its frame, over a rule, and a table in its body reaches the
         frame's sides.
 
-        `edge` takes a status tone (`{% section "Request" edge=entry.tone %}`) for a section that stands
-        out from those beside it while it is in a state, such as a request waiting for a decision. The
-        tone runs down the starting edge of whichever box frames it, and with no tone it has no edge.
-
         `tracks=True` lays a section in the tracks of the grid it stands in: it spans them, its head
         across them and its body's members in them, so sections one over another (the map's lanes) line
         their members up through one declaration of tracks, the grid's, and none declares its own.
-
-        `fits=True` draws a section as wide as what it holds, up to its frame's (`section-fit`): a few
-        short fields and facts read beside their names, the room past them left to the page. Its facts keep
-        one pair to a row, and its title, a table's first column and its facts start on one line: the frame
-        is inset by the row toggle's gutter, where a table whose rows open holds its toggles.
 
         A heading is plain words, never markup a filter draws (`|when`): `SectionPart` refuses markup in
         it, and a template meets that only as it renders. A heading that names a moment gives it as
@@ -124,7 +115,7 @@ def _section() -> Part:
         frame and the spacing between, so a page states the content and never the spacing, the frame or
         the count's look.
         """,
-        classes=("section-edge", "section-fit", "section-fold", "section-line", "section-tracks"),
+        classes=("section-fold", "section-line", "section-tracks"),
         pieces=("partials/_section_head.html",),
         partial="partials/_part_section.html",
         about="A titled part of a page in its frame, its head on the page and its body in the frame.",

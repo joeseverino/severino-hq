@@ -115,33 +115,6 @@ PAGE_ACTION = _part(
     example=tags.PAGE_ACTION,
     states=tags.PAGE_ACTION_STATES,
 )
-APPROVAL_CARD = _part(
-    "approval_card",
-    "A held request, from `approvals.review()`: what was asked, its facts, its change and its decisions.",
-    purpose=Purpose.CONTROLS,
-    rules="""
-    Its heading is Decision, with the edge of its tone while it waits, since the page it stands on is
-    titled by what was asked and where (`approval_review.title`). A warning no row
-    of the change carries stands above the change, whose rows stand in the card with no head of their
-    own (`{% change_table %}`). A change that compares says its state once, under its
-    Status: what approving would do while it waits; once approved, how the work its call queued stands
-    (`work_runs.call_work`), its kind of change once that work is done; else how the request ended
-    (`approval_review.settled`). Its facts follow: what it does beside the
-    values it moves (`ChangePreview.facts`), who asked and when, who settled it and when (or when
-    it expires), the reason it was asked, the note its decider wrote, why its reader may take no decision, what
-    waiting elsewhere would end it (`entry.ends`) and the record it applies to. A change that only lists
-    what it sends (a run's parameters) has no Status: how its work stands is its Run fact, linked to the
-    run (`entry.run_fact`, `approval_review.following`). Its buttons come last: the decisions its reader may
-    take (`entry.offer`), one its request's state refuses now (its subject moved, its
-    asker stopped) drawn refused, its panel saying why, or once approved the run's, opening it where no Run fact does and cancelling it
-    while nothing has taken it (`entry.run`); its page draws the card again as that work moves, until it
-    ends. The card is a section that fits what it holds (`{% section fits=True %}`), so a long title or a
-    table of many values wraps inside the frame.
-    """,
-    example=tags.APPROVAL_CARD,
-    states=tags.APPROVAL_CARD_STATES,
-)
-
 RUN_EVIDENCE = _part(
     "run_evidence",
     "What a run of automation shows for itself, from a `run_evidence.RunEvidence` or a run's record.",

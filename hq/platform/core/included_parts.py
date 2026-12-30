@@ -3,7 +3,7 @@ declared once as a ``Part``. A tag's part is declared where its tag is
 registered; the template contract reads both (``template_contract.parts``)."""
 
 from hq.platform.application.pieces import Partial
-from hq.platform.core.included_actions import APPROVAL_CARD, ASK, PAGE_ACTION, RUN_EVIDENCE
+from hq.platform.core.included_actions import ASK, PAGE_ACTION, RUN_EVIDENCE
 from hq.platform.core.included_notifications import (
     ICON_LINKS,
     INSIGHT_FACTS,
@@ -360,7 +360,6 @@ PARTS = (
     ASK,
     PAGE_ACTION,
     RUN_EVIDENCE,
-    APPROVAL_CARD,
     PAGE_HEAD,
     MODAL,
     READING_AGE,

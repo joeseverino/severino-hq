@@ -290,18 +290,9 @@ landmark that never pads itself, whatever `css` names: the frame holds the paddi
 A section draws its head inside its frame, over a rule, and a table in its body reaches the
 frame's sides.
 
-`edge` takes a status tone (`{% section "Request" edge=entry.tone %}`) for a section that stands
-out from those beside it while it is in a state, such as a request waiting for a decision. The
-tone runs down the starting edge of whichever box frames it, and with no tone it has no edge.
-
 `tracks=True` lays a section in the tracks of the grid it stands in: it spans them, its head
 across them and its body's members in them, so sections one over another (the map's lanes) line
 their members up through one declaration of tracks, the grid's, and none declares its own.
-
-`fits=True` draws a section as wide as what it holds, up to its frame's (`section-fit`): a few
-short fields and facts read beside their names, the room past them left to the page. Its facts keep
-one pair to a row, and its title, a table's first column and its facts start on one line: the frame
-is inset by the row toggle's gutter, where a table whose rows open holds its toggles.
 
 A heading is plain words, never markup a filter draws (`|when`): `SectionPart` refuses markup in
 it, and a template meets that only as it renders. A heading that names a moment gives it as
@@ -406,8 +397,7 @@ a chip on each line it wraps to, so a value's first line stands on its label's l
 a label longer than its column wraps inside its own row; the value keeps a chip's end padding free at its end,
 so a wrapped line's chip stays inside its column in any face. A list opened to read more (in a disclosure, a
 popover, a dialog) or set above what a form changes keeps one pair to a row and sits
-closer. A table row's small print, and an approval card's facts, which set its width
-with its change, keep one pair to a row too. Where it stands
+closer. A table row's small print keeps one pair to a row too. Where it stands
 decides this, never an option, so the same summary drawn on a page and in a dialog takes each
 one's spacing.
 
@@ -617,13 +607,13 @@ adopted playbooks, from `approval_review.grouped`) names each field a record mov
 record and the field ("Empty a cache › Access"), says a record that comes or goes whole on one
 row (its name and its summary, its fields folded under it), and names the ones that stay on one
 line under the table. A record a held request's warning names has its rows marked for attention
-(`data-attention` on the `tr`), and the card does not say the warning again. The rows keep the
+(`data-attention` on the `tr`), and the page does not say the warning again. The rows keep the
 change's own order. A preview whose rows are part of a larger change (an app update's pins, its files on GitHub) names
 the whole as `more_label` and `more_url`, a quiet link in its foot. An empty preview says why it is empty (`ChangePreview.nothing`), or
 draws nothing where its title says all of it. What a row leaves out for its reader is
 said under its field (`ChangeRow.note`). A value cleared is Empty under After, and one HQ has
 not read is Not read under Before.
-An approval card and an audit event draw it.
+A workflow's page and an audit event draw it.
 
 #### data_table
 
@@ -1332,26 +1322,6 @@ is `{% command %}` holding its code, then `{% title %}` (where it goes, over the
 detail %}` (the words under it) and `{% notes %}` (`<li>`s, drawn as a stack list), in that order.
 The code wraps rather than scrolls, so a long path stays on screen; with no code the notes stand
 alone.
-
-#### partials/_approval_card.html
-
-Its heading is Decision, with the edge of its tone while it waits, since the page it stands on is
-titled by what was asked and where (`approval_review.title`). A warning no row
-of the change carries stands above the change, whose rows stand in the card with no head of their
-own (`{% change_table %}`). A change that compares says its state once, under its
-Status: what approving would do while it waits; once approved, how the work its call queued stands
-(`work_runs.call_work`), its kind of change once that work is done; else how the request ended
-(`approval_review.settled`). Its facts follow: what it does beside the
-values it moves (`ChangePreview.facts`), who asked and when, who settled it and when (or when
-it expires), the reason it was asked, the note its decider wrote, why its reader may take no decision, what
-waiting elsewhere would end it (`entry.ends`) and the record it applies to. A change that only lists
-what it sends (a run's parameters) has no Status: how its work stands is its Run fact, linked to the
-run (`entry.run_fact`, `approval_review.following`). Its buttons come last: the decisions its reader may
-take (`entry.offer`), one its request's state refuses now (its subject moved, its
-asker stopped) drawn refused, its panel saying why, or once approved the run's, opening it where no Run fact does and cancelling it
-while nothing has taken it (`entry.run`); its page draws the card again as that work moves, until it
-ends. The card is a section that fits what it holds (`{% section fits=True %}`), so a long title or a
-table of many values wraps inside the frame.
 
 #### partials/_ask.html
 

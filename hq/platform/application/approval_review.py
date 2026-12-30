@@ -31,7 +31,6 @@ from .security import Principal, is_interactive
 from .tables import Cell, Fact, Piece
 from .tone import Phrase, Tone
 lazy from . import capabilities
-lazy from .action_links import read_link
 lazy from .asks import DONE, Standing, decided
 lazy from .automation_heads import brings
 lazy from .automation_runs import PREVIEWED, manifest_of
@@ -48,13 +47,11 @@ lazy from .integration_specs import ADD, TARGET, CapabilitySpec, capability_fiel
 lazy from .labels import capfirst, lower_first, one, say
 lazy from .linked_accounts import merger, would_be
 lazy from .moments import when
-lazy from .pages import PageAction
 lazy from .playbook_about import held_title
-lazy from .resource_operations import serialize_operation
 lazy from .resources import resource_registry
 lazy from .sensitivity import readable_records, reads_whole
 lazy from .ui import counted
-lazy from .work_runs import call_work, cancel_action
+lazy from .work_runs import call_work
 
 
 @dataclass(frozen=True, slots=True)
@@ -752,19 +749,6 @@ def _one_move(shown: ChangePreview) -> ChangeRow | None:
     return row
 
 
-def following(shown: ChangePreview, standing: Standing | None, cancel: PageAction | None = None) -> dict[str, Any]:
-    """What a card says of the ``standing`` work an approved request started (``call_work``),
-    beside ``shown``: a change that compares says it under each row's Status
-    and opens the run as a button; one that only lists what it sends (a run's
-    parameters, which have no state of their own) says it once, as its Run
-    fact, which opens the run. ``cancel`` stays a button either way, and
-    ``work`` is what the card follows while it is live."""
-
-    said = standing if standing is not None and not shown.compares else None
-    opened = read_link("open", "Open run", standing.url) if standing and said is None and standing.url else None
-    return {"work": standing, "run_fact": said, "run": tuple(action for action in (opened, cancel) if action)}
-
-
 def settled(shown: ChangePreview, held: ApprovalRequest, standing: Standing | None) -> ChangePreview:
     """``shown`` as each of its rows stands once ``held`` is settled: what
     approving would do while it waits; once approved, how the ``standing``
@@ -781,9 +765,11 @@ def settled(shown: ChangePreview, held: ApprovalRequest, standing: Standing | No
 
 
 def review(held: ApprovalRequest, principal: Principal) -> dict[str, Any]:
-    """What the decision card shows ``principal``: ``tone`` marks one still
-    waiting for a decision, ``who`` who asked for it, and ``offer`` the
-    decisions it offers them (``approvals.offers``)."""
+    """What ``principal`` decides ``held`` on: ``who`` asked for it, and
+    ``offer`` the decisions it offers them (``approvals.offers``). A change
+    that compares says how the work its approval queued stands under each
+    row's Status; one that only lists what it sends (a run's parameters)
+    says it once, as its Run fact."""
 
     work = call_work(held)
     standing = work.standing if work is not None else None
@@ -796,7 +782,6 @@ def review(held: ApprovalRequest, principal: Principal) -> dict[str, Any]:
     by_person = state in (ApprovalState.APPROVED, ApprovalState.REJECTED)
     sentence = asked(held, principal, shown=shown, who=who)
     found = ManagedResource.objects.filter(key=held.resource_key).first() if held.resource_kind else None
-    cancel = cancel_action(serialize_operation(work.at), principal) if work is not None else None
     # The card opens the page the record lives on, which its own page would redirect to.
     record = replace(entity_link("resource", held.resource_key), url=found.get_absolute_url()) if found else None
     decided_by = settler.get(str(held.pk), NOBODY) if by_person else NOBODY
@@ -806,7 +791,6 @@ def review(held: ApprovalRequest, principal: Principal) -> dict[str, Any]:
         "state": state,
         "who": who,
         "decided_by": decided_by,
-        "tone": Tone.ATTENTION if state == ApprovalState.PENDING else "",
         # A settled request offers nothing, and its facts say how it ended.
         "offer": offers(principal, (held,))[held.pk] if state == ApprovalState.PENDING else NO_OFFER,
         "preview": shown,
@@ -816,8 +800,7 @@ def review(held: ApprovalRequest, principal: Principal) -> dict[str, Any]:
         "resource_url": url,
         "resource_label": label,
         "merges_as": _merges_as(held, principal) if state == ApprovalState.PENDING else None,
-        # Once approved, it follows its work and cancels it while nothing has taken it.
-        **following(shown, standing, cancel),
+        "run_fact": None if shown.compares else standing,
     }
     return entry | {"facts": approval_facts(entry)}
 

@@ -18,7 +18,6 @@ class Partial(StrEnum):
     CHART = "partials/_chart.html"
     CHART_TABS = "partials/_chart_tabs.html"
     ACTIVITY_CALENDAR = "partials/_activity_calendar.html"
-    APPROVAL_CARD = "partials/_approval_card.html"
     CALENDAR_ADD = "partials/_calendar_nav.html#adds"
     CALENDAR_NAV = "partials/_calendar_nav.html"
     CALENDAR_SOURCES = "partials/_calendar_sources.html"

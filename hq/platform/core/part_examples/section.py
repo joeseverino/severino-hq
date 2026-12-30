@@ -2,7 +2,6 @@
 
 lazy from datetime import date
 
-from hq.platform.application.quoted import Quoted
 from hq.platform.application.tables import Fact
 from hq.platform.core.part_examples import table
 from hq.platform.core.template_parts import Example
@@ -82,25 +81,6 @@ SECTION_STATES = {
         },
         premise=(_BAND_APART, ".section-body > .facts-band"),
     ),
-    # A section that stands out while in a state, its tone down its frame's
-    # starting edge: framed whole as a held request's card is, and framed by
-    # its body under a head that stands above it.
-    "edge": Example(
-        '{% section "Example request" edge="attention" lede="An example agent wants to change an example record." '
-        'more_label="example.com" more_url="/example/" %}<p>An example line of prose in the frame.</p>'
-        '{% endsection %}{% section "Example hosts 3" edge="serious" %}{% data_table hosts %}{% endsection %}',
-        lambda: {"hosts": table("Example hosts 3", ("Name",), ("example-01",))},
-    ),
-    # A section as wide as what it holds, as a held request's card is: its
-    # heading, its table's names and its facts on one edge.
-    "fits": Example(
-        '{% section "Example fitted request" fits=True %}{% data_table fields %}'
-        "{% facts items=items %}{% endsection %}",
-        lambda: {
-            "fields": table("Example fields", ("Field", "After"), ("Example timeout", "300")),
-            "items": (Fact("Example asker", Quoted("example-agent")),),
-        },
-    ),
     "fold": Example(
         '{% section "Example readings" counts=readings fold=True lede="An example lede of a folded section."'
         " %}{% for reading in readings %}<p>{{ reading }}</p>{% endfor %}{% aside %}<span>Example source</span>"
@@ -141,11 +121,10 @@ SECTION_STATES = {
         "{% for renewal in renewals %}<p>{{ renewal }}</p>{% endfor %}{% endsection %}",
         {"renewals": ("An example renewal.",)},
     ),
-    # A sentence beside a link too long to share its line, as a held
-    # request's card draws one on a phone: the words take the head's width
-    # and the link the line after.
+    # A sentence beside a link too long to share its line on a phone: the
+    # words take the head's width and the link the line after.
     "more-sentence": Example(
-        '{% section "An example agent wants to run an example playbook" edge="attention"'
+        '{% section "An example agent wants to run an example playbook"'
         ' more_label="Apply the merged example update" more_url="/example/" %}'
         "<p>An example line of prose in the frame.</p>"
         "{% aside %}Asked over MCP 15 minutes ago{% dot %}expires in 23 hours{% endsection %}"
